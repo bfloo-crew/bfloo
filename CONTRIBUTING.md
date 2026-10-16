@@ -1,7 +1,18 @@
 # Contributing
 
-Thanks for helping with Bfloo. This page covers what you need, the checks a change passes, and the
-sign-off every commit carries.
+Thanks for helping with Bfloo. This page covers issues, what you need, how a change gets in, the
+checks it passes, and the sign-off every commit carries.
+
+## Issues
+
+A bug or an idea starts as an issue, from one of the forms: they ask for what's needed to act on
+it, such as a way to reproduce a bug. A security problem never goes in an issue: see
+[SECURITY.md](SECURITY.md).
+
+Labels show where an issue stands. `needs triage` means no maintainer has looked yet;
+`needs reproduction` means it can't move until someone can reproduce it; `good first issue` and
+`help wanted` mark work that's open to anyone. You don't need to ask before taking one: say in a
+comment that you're on it, and open a draft pull request early.
 
 ## What you need
 
@@ -14,31 +25,46 @@ sign-off every commit carries.
 
 ## Making a change
 
+A small fix, such as a typo or a clear bug, can go straight to a pull request. For anything bigger,
+open an issue first, so the approach is agreed before you spend time on the code.
+
 1. Branch from `main`, named `<type>/<topic>` after the commit type of the change:
-   `fix/hook-paths`, `docs/contributing`.
+   `fix/hook-paths`, `docs/contributing`. A branch in your own fork can have any name.
 2. `bun install`, then make the change. Scripts run as `bun run <name>`: a bare `bun build` or
    `bun test` starts Bun's own bundler or test runner instead of the script.
 3. `bun run verify` runs the checks of the code and the lockfile: your Bun version, the lockfile,
    formatting, types, lint and the tests, which build the CLI and run the binary. It prints a line
    per check and the output of any that failed; `bun run verify -v` shows everything. The pre-push
    hook runs it too.
-4. Open the pull request against `main`. It is squash-merged, so its title becomes the commit on
-   `main`: write it as a commit subject.
+4. Open the pull request against `main`, as a draft while it's still in progress. The template
+   asks for what changed, why, what to look at, and how you checked it; delete its comments.
+5. A maintainer reviews it. Each conversation is resolved before a merge, and the pull request is
+   squash-merged: its **title becomes the one commit on `main`**, and its description that commit's
+   body. Your branch is deleted after the merge.
 
-## What CI checks
+The title is a conventional commit of at most 75 characters (see Commit messages below), because
+it's what lands on `main` and, later, the changelog line. You can fix a title at any time before
+the merge: the PR policy check runs again on every edit.
 
-As of 2026-10-16, while the repository is private and CI minutes are billed, CI runs once: when a
-pull request opens, reopens or leaves draft. A later push is checked by the pre-push hook, and a
-maintainer can run CI again from the Actions tab. Dependabot's pull requests are the exception:
-CI runs on each of its pushes too, since no hook runs on GitHub's side.
+## What the checks on a pull request do
 
-It installs exactly what `bun.lock` says, fails on a known high or critical vulnerability in a
-dependency or on a package version the pull request adds that is younger than seven days, checks
-every line the pull request adds for credentials and every commit for a sign-off, and runs
-`bun run verify`. It doesn't check commit message formats or the pull request's title.
+Two checks must pass before a merge. A maintainer can turn on auto-merge to have the pull request
+merged as soon as they do.
 
-GitHub runs no workflow for a pull request with a merge conflict. Once the conflict is resolved,
-close and reopen the pull request to have it checked.
+- **Checks** (`.github/workflows/ci.yml`) runs on every push once the pull request is out of draft
+  (a draft shows it as skipped): it installs exactly what `bun.lock` says, fails on a known high or
+  critical vulnerability in a dependency or on a package version the pull request adds that is
+  younger than seven days, checks every line the pull request adds for credentials and every
+  commit for a sign-off, and runs `bun run verify`.
+- **PR policy** (`.github/workflows/pr-policy.yml`) runs on every push and every edit of the title
+  or description: the title is a conventional commit of at most 75 characters, a branch in this
+  repository is named `<type>/<topic>`, a `hotfix/` branch has a `hotfix(scope): …` title, and the
+  description has none of the template's comments left (checked once the pull request is out of
+  draft). It reads only the title, branch name and description, so it runs the same for a pull
+  request from a fork.
+
+GitHub doesn't run Checks for a pull request with a merge conflict. Once the conflict is resolved,
+the next push runs it again.
 
 ## What the git hooks do
 
@@ -52,14 +78,18 @@ close and reopen the pull request to have it checked.
   `bun install`.
 
 `git commit --no-verify` and `git push --no-verify` skip the hooks. Use them for a false alarm
-only: a commit made that way after CI's one run reaches `main` with no credential or sign-off check
-at all.
+only: CI runs the credential and sign-off checks on the pull request all the same.
 
 ## Commit messages
 
 A conventional commit of at most 75 characters, `type(scope): subject`:
-`fix(hooks): find Bun on Windows`. The types are listed in `.husky/commit-msg`. A breaking change
-adds `!`: `feat(cli)!: drop the old flag`.
+`fix(hooks): find Bun on Windows`. A breaking change adds `!`: `feat(cli)!: drop the old flag`.
+
+The types (`.husky/commit-msg` holds the list): `feat` a new capability, `fix` a bug fix,
+`hotfix` an urgent fix for a release already out, `security` a security fix, `perf` faster with
+the same behaviour, `refactor` restructured with the same behaviour, `docs`, `style` formatting
+only, `test`, `build` the build or packaging, `ci`, `chore` upkeep, `deps` dependency updates,
+`revert`. A pull request that corrects an earlier one is a `fix`, not a `hotfix`.
 
 ## Sign-off
 

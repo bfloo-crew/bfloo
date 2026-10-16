@@ -1,0 +1,68 @@
+name: Bug report
+description: Something in bfloo doesn't work as it should.
+labels: ['bug', 'needs triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please search the open issues first: a 👍 on an existing one helps more than a duplicate. A security problem doesn't belong here: see the [security policy](https://github.com/Bfloo-App/bfloo/security/policy) instead.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, and what bfloo did. Paste output as text rather than screenshots.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How to reproduce it
+      description: The smallest steps that show the problem, from a clean start. A link to a small repository is best. Without a way to reproduce it, an issue is hard to fix and may be closed.
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: bfloo version
+      description: Which version, on which platform (e.g. macOS arm64), and how you installed it.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Linux
+        - Windows
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: postgres
+    attributes:
+      label: PostgreSQL version
+      description: When a database is involved, and where it runs (local, Docker, a hosted service).
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output
+      description: Anything bfloo printed. Remove passwords and connection strings first.
+      render: text

@@ -67,4 +67,8 @@ the scripts in `.husky/checks`. `CONTRIBUTING.md` covers setup, the checks and t
 
 A branch is named `<type>/<topic>`, lowercase, after the commit type its PR title will have
 (`chore/foundations`, `fix/hook-paths`). It branches from `main` and comes back through a
-squash-merged PR, whose title becomes the commit on `main`.
+squash-merged PR: the title becomes the commit on `main` and the description its body, so the
+description is written for `git log` and keeps none of the template's comments. `main` takes no
+direct push; a PR needs the `Checks` and `PR policy` checks green and its conversations resolved,
+and no approval (one maintainer, as of 2026-10-16). `.github/workflows/pr-policy.yml` holds the
+title, branch and description rules, with the commit types read from `.husky/commit-msg`.
