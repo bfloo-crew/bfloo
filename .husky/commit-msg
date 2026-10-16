@@ -20,7 +20,8 @@ Merge* | Revert* | "Initial commit"*)
 esac
 
 # The types a PR title uses too: squash merging makes the PR title the commit on main. A breaking
-# change is marked with "!" (feat!: …, fix(api)!: …), not with a "breaking" type
+# change is marked with "!" (feat!: …, fix(api)!: …), not with a "breaking" type.
+# .github/workflows/pr-policy.yml reads this list from main with sed: keep it one TYPES="a|b|c" line
 TYPES="feat|fix|hotfix|security|perf|refactor|docs|style|test|build|ci|chore|deps|revert"
 
 if ! printf '%s' "$SUBJECT" | grep -qE "^($TYPES)(\(.+\))?!?: .+"; then

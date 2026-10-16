@@ -1,0 +1,113 @@
+# What about a pull request lands on main as written: its title, which becomes the squash commit
+# (and later the changelog line), and its description, that commit's body. Also the branch name,
+# for the repository's own branches. A separate workflow, so that editing a title or a description
+# re-runs these seconds of checks rather than CI. `PR policy` is a required check on main.
+#
+# pull_request_target, so that it runs for a fork's pull request as well, where pull_request would
+# get no access. It is safe here because nothing from the pull request runs: the steps read only
+# the event's title, branch and description, through env, and the one checkout is main's own
+# .husky/commit-msg. It runs main's copy of this file, so a change to it takes effect once merged.
+name: PR policy
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: pr-policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  policy:
+    name: PR policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # main's .husky/commit-msg, for the commit types
+    env:
+      TITLE: ${{ github.event.pull_request.title }}
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+      BODY: ${{ github.event.pull_request.body }}
+      # Whether the branch is in this repository: a fork's branch name is its author's business
+      FROM_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+      # Bots write their own titles and descriptions. Judged by who opened the pull request on
+      # GitHub, which a fork can't claim the way it can name a branch dependabot/…
+      FROM_BOT: ${{ github.event.pull_request.user.login == 'dependabot[bot]' }}
+    steps:
+      # The base branch, as pull_request_target does by default: never the pull request's code
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .husky/commit-msg
+          sparse-checkout-cone-mode: false
+
+      # The commit types, from the one list the commit-msg hook holds
+      - name: Commit types
+        id: types
+        run: |
+          types=$(sed -n 's/^TYPES="\(.*\)"$/\1/p' .husky/commit-msg 2> /dev/null || true)
+          if [ -z "$types" ]; then
+            echo "::error::.husky/commit-msg on main has no TYPES=\"…\" line to read the commit types from."
+            exit 1
+          fi
+          echo "types=$types" >> "$GITHUB_OUTPUT"
+
+      # Each check below still answers when one before it failed, so one run shows every problem
+
+      - name: Title is a conventional commit of at most 75 characters
+        if: ${{ !cancelled() && steps.types.outcome == 'success' }}
+        env:
+          TYPES: ${{ steps.types.outputs.types }}
+        run: |
+          status=0
+          if ! printf '%s' "$TITLE" | grep -qE "^($TYPES)(\(.+\))?!?: .+"; then
+            echo "::error::The title should read 'type(scope): subject', e.g. 'fix(cli): exit 1 on a missing file'. Types: ${TYPES//|/, }. A breaking change adds !: 'feat(cli)!: …'."
+            status=1
+          fi
+          # Dependabot's grouped titles run past 75 on their own: the limit is for people
+          if [ "$FROM_BOT" != 'true' ] && [ "${#TITLE}" -gt 75 ]; then
+            echo "::error::The title is ${#TITLE} characters; the limit is 75, as for commits. Put the detail in the description."
+            status=1
+          fi
+          exit $status
+
+      - name: Branch name
+        if: ${{ !cancelled() && steps.types.outcome == 'success' && env.FROM_FORK == 'false' }}
+        env:
+          TYPES: ${{ steps.types.outputs.types }}
+        run: |
+          # <type>/<topic>, lowercase, after the type the title will have, e.g. feat/schema-file
+          if printf '%s' "$BRANCH" | grep -qE "^($TYPES)/[a-z0-9][a-z0-9._/-]*$"; then exit 0; fi
+          # Bots that open pull requests here, and GitHub's Revert button (revert-<number>-<branch>),
+          # whose 'Revert "…"' title still has to become 'revert: …' for the title check
+          if printf '%s' "$BRANCH" | grep -qE '^(dependabot/|release-please--|revert-[0-9]+-)'; then exit 0; fi
+          echo "::error::The branch '$BRANCH' should be named <type>/<topic>, lowercase, e.g. fix/missing-file. Types: ${TYPES//|/, }."
+          exit 1
+
+      - name: A hotfix branch has a hotfix title
+        if: ${{ !cancelled() && env.FROM_FORK == 'false' }}
+        run: |
+          # Branch names vanish on squash: the title's type is what records that this was a hotfix
+          case "$BRANCH" in
+          hotfix/*)
+            if ! printf '%s' "$TITLE" | grep -qE '^hotfix(\(.+\))?!?: '; then
+              echo "::error::A hotfix/ branch needs a 'hotfix(scope): …' title."
+              exit 1
+            fi
+            ;;
+          esac
+
+      - name: Description has no template comments
+        # A draft is still being written: marking it ready for review runs this again
+        if: ${{ !cancelled() && !github.event.pull_request.draft }}
+        run: |
+          # The description becomes the squash commit's body on main, as written, and GitHub keeps
+          # HTML comments in it: the template's guidance has to go before a merge
+          if [ "$FROM_BOT" = 'true' ]; then exit 0; fi
+          if printf '%s' "$BODY" | grep -qF '<!--'; then
+            echo "::error::The description still has the template's comments (<!-- … -->). Delete them: the description becomes the squash commit's body on main."
+            exit 1
+          fi

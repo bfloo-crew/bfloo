@@ -1,10 +1,7 @@
-# Checks a pull request once, when it opens, reopens or leaves draft, and again only when started by
-# hand from the Actions tab (the owner's rule while the repository is private and minutes are
-# billed, 2026-10-16). A later push is checked by the pre-push hook instead, which runs
-# `bun run verify` before it leaves the machine. Dependabot's pushes to its own pull requests are
-# the exception: they come from GitHub, where no hook runs, and the lockfile it rebases is the one
-# that merges, so those run too. Every other push starts the job only to skip it, which isn't
-# billed.
+# Checks a pull request on every push, and on demand from the Actions tab. `Checks` is a required
+# check on main, and a required check must report on each new commit, or the pull request waits
+# for it forever. A run takes under a minute (35 s for the first, 2026-10-16), which GitHub bills
+# as one minute, inside the plan's included minutes; public repositories run free.
 #
 # One job on purpose: GitHub bills every job for at least a minute.
 name: CI
@@ -16,23 +13,17 @@ on:
 
 permissions: {}
 
-# A newer run makes the older run's answer irrelevant, so it cancels it. A push that the job will
-# skip gets a group of its own: queued in the pull request's group, it would cancel the one real
-# run still going
+# A newer run makes the older run's answer irrelevant, so it cancels it
 concurrency:
-  group: >-
-    ${{ (github.event.action == 'synchronize' && github.event.pull_request.user.login != 'dependabot[bot]')
-    && format('skipped-{0}', github.run_id) || format('ci-{0}', github.event.pull_request.number || github.ref) }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   checks:
     name: Checks
-    # A draft isn't ready to be checked; it is once it leaves draft (ready_for_review). A push
-    # (synchronize) runs only on Dependabot's pull requests
-    if: >-
-      ${{ github.event_name == 'workflow_dispatch' || (!github.event.pull_request.draft &&
-      (github.event.action != 'synchronize' || github.event.pull_request.user.login == 'dependabot[bot]')) }}
+    # A draft isn't ready to be checked; it is once it leaves draft (ready_for_review). The job
+    # skipped on a draft counts as passed, and a draft can't merge anyway
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

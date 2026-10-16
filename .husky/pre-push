@@ -11,8 +11,7 @@ while read -r _local_ref local_sha _remote_ref _remote_sha; do
 done
 [ -n "$pushes_code" ] || exit 0
 
-# The checks of the code and the lockfile, on the working tree as it is. The credential and
-# sign-off checks stay with the commit hooks, and CI runs all of them when a pull request opens.
-# As of 2026-10-16 CI runs once per pull request, so this is what checks a later push.
-# Genuinely need to push past it: git push --no-verify
+# The checks of the code and the lockfile, on the working tree as it is, so a push doesn't wait a
+# CI run to find out. CI runs them again on the pull request, with the credential and sign-off
+# checks the commit hooks hold. Genuinely need to push past it: git push --no-verify
 bun run verify

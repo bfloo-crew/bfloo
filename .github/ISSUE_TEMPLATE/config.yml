@@ -1,0 +1,6 @@
+# Every issue starts from a form, so it arrives with what is needed to act on it
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/Bfloo-App/bfloo/security/policy
+    about: Privately, never in a public issue.

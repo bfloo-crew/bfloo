@@ -1,0 +1,4 @@
+# Who is asked to review a pull request: GitHub requests a review from the owners of every path it
+# touches. A request only, not a requirement: main's ruleset needs no approval (as of 2026-10-16,
+# with one maintainer, who can't approve their own pull request)
+* @RepoRover
