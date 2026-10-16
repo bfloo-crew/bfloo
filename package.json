@@ -28,6 +28,7 @@
     "build": "bun run --workspaces --if-present build",
     "check": "bun run --workspaces --if-present check",
     "test": "bun run --workspaces --if-present test",
+    "verify": "bun packages/verify/src/main.ts",
     "lint": "eslint .",
     "format": "prettier --write . --cache --list-different",
     "format:check": "prettier --check . --cache",

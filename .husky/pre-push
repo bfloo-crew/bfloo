@@ -1,0 +1,18 @@
+. "$(dirname -- "$0")/common.sh"
+require_bun
+
+# Git passes one line per ref being pushed: <local ref> <local sha> <remote ref> <remote sha>. A
+# push that only deletes remote refs (an all-zero local sha) sends no code, so it isn't held up
+pushes_code=""
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+  case "$local_sha" in
+  *[!0]*) pushes_code=1 ;;
+  esac
+done
+[ -n "$pushes_code" ] || exit 0
+
+# The checks of the code and the lockfile, on the working tree as it is. The credential and
+# sign-off checks stay with the commit hooks, and CI runs all of them when a pull request opens.
+# As of 2026-10-16 CI runs once per pull request, so this is what checks a later push.
+# Genuinely need to push past it: git push --no-verify
+bun run verify

@@ -26,6 +26,12 @@ git_diff() {
 
 range=""
 
+# An empty argument would turn the range into `...`, which git reads as something else entirely
+if [ $# -ne 0 ] && { [ $# -ne 2 ] || [ -z "$1" ] || [ -z "$2" ]; }; then
+  echo "x Usage: sh .husky/checks/no-secrets.sh [<base> <head>]"
+  exit 2
+fi
+
 if [ $# -eq 2 ]; then
   range="$1...$2"
   changed_files() { git_diff --name-only --diff-filter=ACMR "$range"; }

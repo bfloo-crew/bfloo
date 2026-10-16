@@ -1,0 +1,96 @@
+# Checks a pull request once, when it opens, reopens or leaves draft, and again only when started by
+# hand from the Actions tab (the owner's rule while the repository is private and minutes are
+# billed, 2026-10-16). A later push is checked by the pre-push hook instead, which runs
+# `bun run verify` before it leaves the machine. Dependabot's pushes to its own pull requests are
+# the exception: they come from GitHub, where no hook runs, and the lockfile it rebases is the one
+# that merges, so those run too. Every other push starts the job only to skip it, which isn't
+# billed.
+#
+# One job on purpose: GitHub bills every job for at least a minute.
+name: CI
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+  workflow_dispatch:
+
+permissions: {}
+
+# A newer run makes the older run's answer irrelevant, so it cancels it. A push that the job will
+# skip gets a group of its own: queued in the pull request's group, it would cancel the one real
+# run still going
+concurrency:
+  group: >-
+    ${{ (github.event.action == 'synchronize' && github.event.pull_request.user.login != 'dependabot[bot]')
+    && format('skipped-{0}', github.run_id) || format('ci-{0}', github.event.pull_request.number || github.ref) }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks
+    # A draft isn't ready to be checked; it is once it leaves draft (ready_for_review). A push
+    # (synchronize) runs only on Dependabot's pull requests
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' || (!github.event.pull_request.draft &&
+      (github.event.action != 'synchronize' || github.event.pull_request.user.login == 'dependabot[bot]')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      # The commits under review: what the pull request's head adds to its base branch as that
+      # branch is now (the event's recorded base can be days old), or for a run by hand, what the
+      # branch adds to the default branch. Passed through env, never written into a script
+      BASE: origin/${{ github.event.pull_request.base.ref || github.event.repository.default_branch }}
+      HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the range checks need the pull request's commits and their base
+
+      # ESLint, Prettier and the type checker are Node tools
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false # it only knows npm, pnpm and Yarn
+
+      # Exactly the version package.json's packageManager names; verify checks it again
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - name: Install exactly what bun.lock says
+        id: install
+        env:
+          HUSKY: '0' # no git hooks on a runner
+        run: bun ci
+
+      # Each check below still answers when one before it failed, so one run shows every problem
+
+      - name: No known high or critical vulnerability
+        if: ${{ !cancelled() }}
+        run: bun audit --audit-level=high
+
+      # bunfig.toml holds a local install to it, but Dependabot regenerates bun.lock without
+      # bunfig.toml, so the packages a bumped version pulls in could be minutes old
+      - name: Every package version the pull request adds is old enough
+        if: ${{ !cancelled() }}
+        run: bun packages/verify/src/release-age-check.ts "$BASE" "$HEAD"
+
+      - name: No credentials in the changes
+        if: ${{ !cancelled() }}
+        run: sh .husky/checks/no-secrets.sh "$BASE" "$HEAD"
+
+      # Dependabot can't sign off. Judged by who opened the pull request on GitHub, which a commit
+      # can't claim the way it can claim an author email, or for a run by hand, by the branch
+      # Dependabot names its own
+      - name: Every commit signed off
+        if: >-
+          ${{ !cancelled() && github.event.pull_request.user.login != 'dependabot[bot]' &&
+          !(github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'dependabot/')) }}
+        run: sh .husky/checks/sign-off.sh "$BASE" "$HEAD"
+
+      - name: Verify
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run verify

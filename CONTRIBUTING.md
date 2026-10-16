@@ -16,11 +16,29 @@ sign-off every commit carries.
 
 1. Branch from `main`, named `<type>/<topic>` after the commit type of the change:
    `fix/hook-paths`, `docs/contributing`.
-2. `bun install`, then make the change.
-3. Before you open a pull request, run `bun run check`, `bun run lint`, `bun run format:check`
-   and `bun run test`. The tests build the CLI and run the binary, so they cover the build too.
+2. `bun install`, then make the change. Scripts run as `bun run <name>`: a bare `bun build` or
+   `bun test` starts Bun's own bundler or test runner instead of the script.
+3. `bun run verify` runs the checks of the code and the lockfile: your Bun version, the lockfile,
+   formatting, types, lint and the tests, which build the CLI and run the binary. It prints a line
+   per check and the output of any that failed; `bun run verify -v` shows everything. The pre-push
+   hook runs it too.
 4. Open the pull request against `main`. It is squash-merged, so its title becomes the commit on
    `main`: write it as a commit subject.
+
+## What CI checks
+
+As of 2026-10-16, while the repository is private and CI minutes are billed, CI runs once: when a
+pull request opens, reopens or leaves draft. A later push is checked by the pre-push hook, and a
+maintainer can run CI again from the Actions tab. Dependabot's pull requests are the exception:
+CI runs on each of its pushes too, since no hook runs on GitHub's side.
+
+It installs exactly what `bun.lock` says, fails on a known high or critical vulnerability in a
+dependency or on a package version the pull request adds that is younger than seven days, checks
+every line the pull request adds for credentials and every commit for a sign-off, and runs
+`bun run verify`. It doesn't check commit message formats or the pull request's title.
+
+GitHub runs no workflow for a pull request with a merge conflict. Once the conflict is resolved,
+close and reopen the pull request to have it checked.
 
 ## What the git hooks do
 
@@ -28,10 +46,14 @@ sign-off every commit carries.
   private key, a token, a database URL with a password. Then Prettier and ESLint fix the staged
   files and stage them again.
 - **On each commit message**, a check holds the format and the sign-off below.
+- **Before each push**, `bun run verify` runs, and the push waits for it to pass. A push that only
+  deletes branches skips it.
 - **After a checkout or a pull**, you are told when the dependencies changed, so you know to run
   `bun install`.
 
-`git commit --no-verify` skips the hooks. Use it for a false alarm only.
+`git commit --no-verify` and `git push --no-verify` skip the hooks. Use them for a false alarm
+only: a commit made that way after CI's one run reaches `main` with no credential or sign-off check
+at all.
 
 ## Commit messages
 
@@ -52,8 +74,11 @@ git commit -s
 
 `-s` adds the line from your git name and email: `Signed-off-by: Ada Lovelace <ada@example.com>`.
 Use a name and email you can be reached at. The commit hook refuses a commit without the line;
-`git commit --amend -s` adds it to the last one. A message whose subject starts with `Merge`,
-`Revert` or `Initial commit`, as Git writes them itself, is let through without one.
+`git commit --amend -s` adds it to the last one, and `git rebase --signoff main` to every commit
+of a branch. The commit hook lets a message whose subject starts with `Merge`, `Revert` or
+`Initial commit` through without one, as Git writes those itself. CI looks closer: a `Merge`
+subject passes only on a real merge, and a `Revert` one only with the `This reverts commit` line
+`git revert` writes. A pull request Dependabot opens needs no sign-off.
 
 ## Licence
 

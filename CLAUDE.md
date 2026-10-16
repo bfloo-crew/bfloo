@@ -1,18 +1,30 @@
 # Working in this repository
 
 A Bun workspace for the `bfloo` CLI. As of 2026-10-16 it holds `packages/cli`, a `main` that prints
-a greeting, compiled into one `bfloo` binary, and the shared tooling, `packages/eslint-config` and
-`packages/typescript-config`. `CONTRIBUTING.md` covers setup, the checks and the sign-off.
+a greeting, compiled into one `bfloo` binary, and the shared tooling: `packages/eslint-config`,
+`packages/typescript-config` and `packages/verify`, which runs every check and holds the specs of
+the scripts in `.husky/checks`. `CONTRIBUTING.md` covers setup, the checks and the sign-off.
 
 ## Commands
 
+- Scripts run as `bun run <name>`: `build`, `test` and `install` are Bun's own commands too, so a
+  bare `bun build` starts Bun's bundler, not this repository's script.
 - `bun install` — installs the dependencies under `bunfig.toml`'s rules. `bun ci` installs exactly
-  what `bun.lock` says, and fails when a `package.json` disagrees with it.
+  what `bun.lock` says and fails when a `package.json` asks for something the lockfile lacks; it
+  misses a dependency the lockfile already holds for another package, which `verify`'s lockfile
+  check catches.
 - `bun run check` — types, in each package with a `check` script. `bun run lint` — ESLint over
   every JS and TS file in the repository.
 - `bun run format` writes Prettier's formatting; `bun run format:check` only checks it.
 - `bun run test` — the tests, in each package with a `test` script. `bun run build` — the CLI's
   binary, at `packages/cli/dist/bfloo`.
+- `bun run verify` — the checks of the code and the lockfile, one at a time: the Bun version
+  against `packageManager`, the lockfile (`bun.lock` only, every package from the npm registry, in
+  step with each package.json), formatting, types, lint and the tests. A line per check and the
+  output of the failed ones; `-v` for everything. The pre-push hook runs it. CI runs it with the
+  checks that need the registry or the pull request's commits: `bun audit`, the age of every
+  package version the pull request adds, and the credential and sign-off checks
+  (`.github/workflows/ci.yml`).
 - One package: `bun run --filter <name> <script>`.
 
 ## Conventions
@@ -45,7 +57,8 @@ a greeting, compiled into one `bfloo` binary, and the shared tooling, `packages/
   binary each compile leaves behind (oven-sh/bun#14020, open as of 2026-10-16).
 - A dependency is added only once its version is seven days old: `bunfig.toml` holds the wait, and
   `trustedDependencies` stays empty, so no dependency runs an install script.
-- TypeScript stays on 6: typescript-eslint doesn't support 7 yet (as of 2026-10-16).
+- TypeScript stays below 6.1: typescript-eslint supports versions below it (as of 2026-10-16), and
+  Dependabot is told to propose no 6.1 or 7.
 - Commits and PR titles are conventional commits of at most 75 characters, `type(scope): subject`,
   using the types in `.husky/commit-msg`. A breaking change adds `!`: `feat(cli)!: …`. Every commit
   made with `git commit` carries a `Signed-off-by` line (`git commit -s`, `CONTRIBUTING.md`).
