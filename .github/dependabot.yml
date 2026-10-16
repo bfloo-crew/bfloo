@@ -2,10 +2,9 @@
 # dependencies come from `bun audit` in CI instead: Dependabot opens no security updates for Bun
 # (as of 2026-10-16).
 #
-# Dependabot's support for Bun catalogs, where every version here lives, was merged upstream on
-# 2026-10-13: until it reaches the service, the Bun entry may find nothing to update (check its log
-# under Insights > Dependency graph > Dependabot). Dependabot also regenerates bun.lock without
-# bunfig.toml, so CI checks the age of every package version a pull request adds.
+# Every npm package's version lives in the Bun catalog, which Dependabot updates (as of 2026-10-17:
+# its first run opened two pull requests). It regenerates bun.lock without bunfig.toml, so CI checks
+# the age of every package version a pull request adds.
 #
 # Each pull request Dependabot opens runs CI, on billed minutes while the repository is private.
 version: 2
@@ -23,9 +22,10 @@ updates:
     cooldown:
       default-days: 7
     labels: ['dependencies']
+    # Titles read `deps: bump …`, which squash-merging puts on main. Adding `include: 'scope'` would
+    # make it `deps(deps): …`, the type repeated as the scope
     commit-message:
       prefix: 'deps'
-      include: 'scope'
     ignore:
       # TypeScript stays below 6.1: typescript-eslint supports versions below it (as of 2026-10-16)
       - dependency-name: 'typescript'
@@ -60,7 +60,6 @@ updates:
     labels: ['dependencies']
     commit-message:
       prefix: 'deps'
-      include: 'scope'
     groups:
       github-actions:
         patterns: ['*']
