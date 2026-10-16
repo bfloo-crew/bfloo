@@ -1,0 +1,16 @@
+# Bun's settings for this workspace. The rest live in package.json, the only place Bun reads them:
+# the workspaces and their catalog (one version per dependency), and `trustedDependencies`, empty so
+# that no dependency runs an install script. Left out, Bun would let the 367 packages on its own
+# list run theirs (as of 2026-10-16).
+
+[install]
+# Each package sees only the dependencies it declares. Bun picks this by itself only for a workspace
+# whose lockfile it created, so it is set here.
+# The private tooling packages (eslint-config, typescript-config) ship raw TypeScript, which Node
+# runs by stripping the types as it loads, and only for files outside node_modules. Bun links each
+# workspace package to its real folder, so the files stay outside.
+linker = "isolated"
+
+# A version must be seven days old before it is installed, the window in which a hijacked release is
+# usually caught and pulled. In seconds: Bun 1.4.3 reads no other unit (as of 2026-10-16).
+minimumReleaseAge = 604800

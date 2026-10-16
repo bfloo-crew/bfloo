@@ -1,0 +1,23 @@
+# Normalise line endings.
+#
+# Git hooks run through `sh`, and a shell script checked out with CRLF fails with a
+# baffling "$'\r': command not found" on Windows. Forcing LF for text files keeps hooks,
+# and everything else, identical on every machine.
+* text=auto eol=lf
+
+# Windows-only scripts genuinely need CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Generated: collapsed in GitHub's pull request view and left out of language statistics, but
+# still a text diff, since a lockfile change is a supply-chain change that needs review
+bun.lock linguist-generated=true
+
+# Binary assets, so Git never tries to normalise them
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary
+*.ttf binary
+*.woff binary
+*.woff2 binary

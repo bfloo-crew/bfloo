@@ -1,0 +1,4 @@
+# Git passes: <previous HEAD> <new HEAD> <1 if this was a branch switch, 0 for a file checkout>
+[ "$3" = "1" ] || exit 0
+
+sh "$(dirname -- "$0")/checks/deps-changed.sh" "$1" "$2"

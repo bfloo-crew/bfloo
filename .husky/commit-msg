@@ -1,0 +1,53 @@
+# Validates the commit message: a conventional-commit subject and a DCO sign-off. POSIX sh, so it
+# behaves the same under Git Bash on Windows.
+#
+# Format: type(scope): description
+# Example: fix(hooks): find Bun on Windows
+
+# Without carriage returns, so a message saved with Windows line endings reads the same. Byte-wise
+# (`LC_ALL=C`): in a UTF-8 locale, tr stops at the first byte that isn't UTF-8, and the message
+# would lose its sign-off
+MESSAGE=$(LC_ALL=C tr -d '\r' < "$1")
+SUBJECT=$(printf '%s\n' "$MESSAGE" | head -n 1)
+MAX_LENGTH=75
+
+# Merge commits and other Git-generated messages are not ours to format or sign off
+# (CONTRIBUTING.md, Sign-off). Any subject starting with these words passes, typed or not
+case "$SUBJECT" in
+Merge* | Revert* | "Initial commit"*)
+  exit 0
+  ;;
+esac
+
+# The types a PR title uses too: squash merging makes the PR title the commit on main. A breaking
+# change is marked with "!" (feat!: …, fix(api)!: …), not with a "breaking" type
+TYPES="feat|fix|hotfix|security|perf|refactor|docs|style|test|build|ci|chore|deps|revert"
+
+if ! printf '%s' "$SUBJECT" | grep -qE "^($TYPES)(\(.+\))?!?: .+"; then
+  echo "x Invalid commit message format."
+  echo ""
+  echo "  Format:   type(scope): description"
+  echo "  Example:  fix(hooks): find Bun on Windows"
+  echo "  Breaking: feat(cli)!: drop the old flag"
+  echo "  Types:    $TYPES"
+  exit 1
+fi
+
+# ${#VAR} counts characters in a UTF-8 locale and bytes in the C locale, which a desktop Git client
+# may start the hook in: a subject with accented letters can be refused a little early there
+if [ "${#SUBJECT}" -gt "$MAX_LENGTH" ]; then
+  echo "x Subject line is ${#SUBJECT} characters, the limit is $MAX_LENGTH."
+  echo ""
+  echo "  Move the details into the commit body, after a blank line."
+  exit 1
+fi
+
+# The Developer Certificate of Origin (CONTRIBUTING.md): each commit says, with this line, that its
+# author has the right to contribute it under the project's licence
+if ! printf '%s\n' "$MESSAGE" | grep -qE '^Signed-off-by: .+ <[^>]+@[^>]+>[[:space:]]*$'; then
+  echo "x The commit has no Signed-off-by line."
+  echo ""
+  echo "  Sign it off:  git commit -s   (or git commit --amend -s for the last one)"
+  echo "  Why:          CONTRIBUTING.md, Sign-off"
+  exit 1
+fi

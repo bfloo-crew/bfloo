@@ -1,0 +1,68 @@
+// Packages
+import { rules as commentRules } from '@eslint-community/eslint-plugin-eslint-comments';
+import js from '@eslint/js';
+import type { Linter } from 'eslint';
+import prettier from 'eslint-config-prettier';
+import globals from 'globals';
+import ts from 'typescript-eslint';
+
+// Project
+// Explicit extension: this is resolved by Node, which does not guess extensions the way a
+// bundler does.
+import { docCommentConfig } from './doc-comments.ts';
+import { testOnlyBoundary } from './test-only.ts';
+
+// `prettier` comes after the presets so it can switch off the rules Prettier already decides
+const sharedConfig: Linter.Config[] = [
+  {
+    ignores: ['**/node_modules/**', '**/dist/**', '**/coverage/**', '**/*.bak']
+  },
+  js.configs.recommended,
+  ...ts.configs.recommended,
+  prettier,
+  {
+    // A disable comment that silences nothing fails (the commit hook's `--fix` removes it), so none
+    // outlives what it excused
+    linterOptions: {
+      reportUnusedDisableDirectives: 'error'
+    },
+    languageOptions: {
+      globals: { ...globals.node }
+    },
+    plugins: {
+      '@eslint-community/eslint-comments': { rules: commentRules }
+    },
+    rules: {
+      // Each disable comment says why it is there, after `--`
+      '@eslint-community/eslint-comments/require-description': [
+        'error',
+        { ignore: ['eslint-enable'] }
+      ],
+      // No type assertions: narrow `unknown` at runtime instead (CLAUDE.md). `as const` and
+      // `satisfies` assert nothing, and stay
+      '@typescript-eslint/consistent-type-assertions': ['error', { assertionStyle: 'never' }],
+      '@typescript-eslint/no-non-null-assertion': 'error',
+      // `@ts-expect-error` silences the type check as an assertion does
+      '@typescript-eslint/ban-ts-comment': ['error', { 'ts-expect-error': true }],
+      // TypeScript resolves globals and imports itself, so ESLint's copy only produces noise
+      'no-undef': 'off',
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        {
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_'
+        }
+      ]
+    }
+  },
+  docCommentConfig
+];
+
+/**
+ * The flat config every package shares: the recommended JavaScript and TypeScript rules, this
+ * repository's own (no type assertions, no non-null `!`, a reason on every disable comment), the
+ * doc-comment guide ({@link docCommentConfig}), and test-only imports kept out of each package's
+ * own code ({@link testOnlyBoundary}).
+ */
+export const baseConfig: Linter.Config[] = [...sharedConfig, testOnlyBoundary];

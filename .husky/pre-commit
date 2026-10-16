@@ -1,0 +1,9 @@
+. "$(dirname -- "$0")/common.sh"
+require_bun
+
+# Credentials first: cheap, and the only check here whose failure is expensive to undo
+sh "$(dirname -- "$0")/checks/no-secrets.sh" || exit 1
+
+# Formats and lints only the staged files, then re-stages them. `bun run` and not `bunx`: bunx
+# downloads a tool it doesn't find installed, and a hook downloads nothing
+bun run lint-staged

@@ -1,0 +1,2 @@
+# After `git pull` / `git merge`
+sh "$(dirname -- "$0")/checks/deps-changed.sh" HEAD@{1} HEAD

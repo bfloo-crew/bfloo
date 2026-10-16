@@ -1,0 +1,40 @@
+# Dependencies
+node_modules
+
+# Other package managers' lockfiles: Bun's bun.lock is the only one, and an install by another
+# package manager skips bunfig.toml's seven-day wait and its block on install scripts
+bun.lockb
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+
+# Build output
+dist
+
+# Tests
+coverage
+lcov.info
+
+# Env and secrets
+.env
+.env.*
+!.env.example
+/keys/
+.pgpass
+pg_service.conf
+
+# Logs, which can hold connection strings, and database dumps, which hold real data
+*.log
+*.dump
+
+# Editor and OS
+.DS_Store
+Thumbs.db
+
+# Backup copies
+*.bak
+
+# Local-only scratch and editor files
+.local/
+.claude/settings.local.json
+.claude/launch.json
