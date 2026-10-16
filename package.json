@@ -10,6 +10,7 @@
     "catalog": {
       "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
       "@eslint/js": "^10.0.1",
+      "@types/bun": "^1.4.2",
       "@types/node": "^26.6.4",
       "eslint": "^10.12.0",
       "eslint-config-prettier": "^10.1.8",
@@ -24,7 +25,9 @@
   },
   "trustedDependencies": [],
   "scripts": {
+    "build": "bun run --workspaces --if-present build",
     "check": "bun run --workspaces --if-present check",
+    "test": "bun run --workspaces --if-present test",
     "lint": "eslint .",
     "format": "prettier --write . --cache --list-different",
     "format:check": "prettier --check . --cache",

@@ -4,9 +4,10 @@ import type { Linter } from 'eslint';
 /**
  * The spec files' patterns.
  *
- * `bun test` runs both `*.spec.*` and `*.test.*` files, so both are specs.
+ * Every name `bun test` runs: `*.spec.*`, `*.test.*`, `*_spec.*` and `*_test.*`, in any of the
+ * JavaScript and TypeScript extensions.
  */
-export const SPEC_FILES = ['**/*.{spec,test}.{ts,js}'];
+export const SPEC_FILES = ['**/*{.,_}{spec,test}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'];
 
 // The patterns below start with `**/` because flat config resolves a pattern from the folder of the
 // config file that holds it: a package without an eslint.config.js of its own is linted with the

@@ -8,8 +8,11 @@ package-lock.json
 pnpm-lock.yaml
 yarn.lock
 
-# Build output
+# Build output, and the copy of the binary each `bun build --compile` leaves in the folder it runs
+# from (oven-sh/bun#14020, open as of 2026-10-16). The CLI's build removes its own; this catches a
+# compile run by hand
 dist
+*.bun-build
 
 # Tests
 coverage
