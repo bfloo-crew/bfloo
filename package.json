@@ -1,0 +1,52 @@
+{
+  "name": "bfloo-workspace",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.3",
+  "workspaces": {
+    "packages": [
+      "packages/*"
+    ],
+    "catalog": {
+      "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",
+      "@eslint/js": "^10.0.1",
+      "@types/bun": "^1.4.2",
+      "@types/node": "^26.6.4",
+      "eslint": "^10.12.0",
+      "eslint-config-prettier": "^10.1.8",
+      "eslint-plugin-jsdoc": "^65.1.0",
+      "globals": "^17.13.0",
+      "husky": "^9.1.7",
+      "lint-staged": "^17.6.0",
+      "prettier": "^3.9.9",
+      "typescript": "^6.0.3",
+      "typescript-eslint": "^8.71.1"
+    }
+  },
+  "trustedDependencies": [],
+  "scripts": {
+    "build": "bun run --workspaces --if-present build",
+    "check": "bun run --workspaces --if-present check",
+    "test": "bun run --workspaces --if-present test",
+    "verify": "bun packages/verify/src/main.ts",
+    "lint": "eslint .",
+    "format": "prettier --write . --cache --list-different",
+    "format:check": "prettier --check . --cache",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@bfloo/eslint-config": "workspace:*",
+    "eslint": "catalog:",
+    "husky": "catalog:",
+    "lint-staged": "catalog:",
+    "prettier": "catalog:",
+    "typescript": "catalog:"
+  },
+  "lint-staged": {
+    "!(*.{js,ts})": "prettier --write --ignore-unknown",
+    "*.{js,ts}": [
+      "eslint --fix --no-warn-ignored",
+      "prettier --write"
+    ]
+  }
+}

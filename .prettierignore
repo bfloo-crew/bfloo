@@ -1,0 +1,14 @@
+# Dependencies and the lockfile
+node_modules
+bun.lock
+
+# Build output and caches
+dist
+coverage
+
+# Canonical text, kept byte-identical to the Apache Software Foundation's copy
+LICENSE
+
+# Local-only files
+.local
+*.bak

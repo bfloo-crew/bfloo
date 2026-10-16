@@ -1,0 +1,66 @@
+# Weekly version updates for the Bun dependencies and the GitHub Actions. Security fixes for the
+# dependencies come from `bun audit` in CI instead: Dependabot opens no security updates for Bun
+# (as of 2026-10-16).
+#
+# Dependabot's support for Bun catalogs, where every version here lives, was merged upstream on
+# 2026-10-13: until it reaches the service, the Bun entry may find nothing to update (check its log
+# under Insights > Dependency graph > Dependabot). Dependabot also regenerates bun.lock without
+# bunfig.toml, so CI checks the age of every package version a pull request adds.
+#
+# Each pull request Dependabot opens runs CI, on billed minutes while the repository is private.
+version: 2
+
+updates:
+  - package-ecosystem: 'bun'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '06:00'
+      timezone: 'Europe/Helsinki'
+    # A version must be seven days old, as bunfig.toml's minimumReleaseAge requires of every
+    # install: a hijacked release is usually caught and pulled within days
+    cooldown:
+      default-days: 7
+    labels: ['dependencies']
+    commit-message:
+      prefix: 'deps'
+      include: 'scope'
+    ignore:
+      # TypeScript stays below 6.1: typescript-eslint supports versions below it (as of 2026-10-16)
+      - dependency-name: 'typescript'
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+    # A dependency joins the first group it matches, and a major version joins no group: it gets a
+    # pull request of its own, to be read rather than merged
+    groups:
+      eslint:
+        patterns: ['eslint', 'eslint-*', '@eslint/*', '@eslint-community/*', 'typescript-eslint']
+        update-types: ['minor', 'patch']
+      prettier:
+        patterns: ['prettier']
+        update-types: ['minor', 'patch']
+      types:
+        patterns: ['@types/*']
+        update-types: ['minor', 'patch']
+      minor-and-patch:
+        patterns: ['*']
+        update-types: ['minor', 'patch']
+
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '06:00'
+      timezone: 'Europe/Helsinki'
+    # A moved tag can turn a pinned action into someone else's code, so a new release waits too.
+    # Dependabot updates the commit hash and its version comment together
+    cooldown:
+      default-days: 7
+    labels: ['dependencies']
+    commit-message:
+      prefix: 'deps'
+      include: 'scope'
+    groups:
+      github-actions:
+        patterns: ['*']

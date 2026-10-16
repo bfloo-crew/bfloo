@@ -1,0 +1,9 @@
+{
+  "extends": "@bfloo/typescript-config/tsconfig.node.json",
+  "compilerOptions": {
+    // The CLI is compiled by Bun and runs on it, and its specs import bun:test: Bun's types, which
+    // bring Node's along, take the place of Node's alone
+    "types": ["bun"]
+  },
+  "include": ["src/**/*", "scripts/**/*"]
+}

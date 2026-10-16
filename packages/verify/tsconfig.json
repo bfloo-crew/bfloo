@@ -1,0 +1,9 @@
+{
+  "extends": "@bfloo/typescript-config/tsconfig.node.json",
+  "compilerOptions": {
+    // verify runs on Bun and reads its version, parses bun.lock and spawns the tools with Bun's
+    // APIs; its specs import bun:test
+    "types": ["bun"]
+  },
+  "include": ["src/**/*"]
+}

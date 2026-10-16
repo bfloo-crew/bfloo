@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "display": "Base",
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "sourceMap": true,
+
+    // Node runs .ts files directly by stripping types, but it resolves imports the way Node always
+    // has: the extension is required. Code meant to run under plain `node` therefore imports
+    // `./thing.ts`, which tsc only permits with this flag. Safe because it requires `noEmit`, set
+    // below: nothing here produces JS whose imports could point at a .ts file never emitted.
+    "allowImportingTsExtensions": true,
+
+    // A type-only import must say so, so stripping types never leaves an import of a type behind
+    "verbatimModuleSyntax": true,
+
+    // Nothing here emits: tsc only checks
+    "noEmit": true
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "display": "Node",
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    // What both runtimes here implement, Bun and Node 26, as of 2026-10-16: an API newer than
+    // ES2023 fails the type check instead of relying on both having it
+    "lib": ["ES2023"],
+    "types": ["node"]
+  }
+}

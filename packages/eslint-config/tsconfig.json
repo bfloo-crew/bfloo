@@ -1,0 +1,10 @@
+{
+  "extends": "@bfloo/typescript-config/tsconfig.node.json",
+  "compilerOptions": {
+    // Node runs this package's TypeScript as it is, stripping the types, and stripping can't remove
+    // an enum, a namespace with code or a parameter property: tsc would pass one that Node then
+    // refuses to load
+    "erasableSyntaxOnly": true
+  },
+  "include": ["src/**/*"]
+}
