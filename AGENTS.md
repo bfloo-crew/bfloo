@@ -38,6 +38,7 @@ the scripts in `.husky/checks`. `CONTRIBUTING.md` covers setup, the checks and t
   of that order, and a doc on an enum member. Review checks that a doc is true, that its tables list
   every field and option, and what lint can't see, such as an object constant's keys and a
   factory's members.
+- Tests: how they are written here, and what deserves one, is in `docs/testing/`.
 - Deferred work is `TODO(scope): …` with a scope.
 - No type assertions, no non-null `!` and no `any`: narrow `unknown` at runtime instead. Lint
   refuses `as` and `<T>` casts (`as const` and `satisfies` stay), `!`, `any` and
@@ -53,7 +54,7 @@ the scripts in `.husky/checks`. `CONTRIBUTING.md` covers setup, the checks and t
   passes `--no-compile-autoload-dotenv` and `--no-compile-autoload-bunfig`: a binary built with
   Bun's defaults reads `.env` and `bunfig.toml` from the folder it runs in, so a project's
   bunfig.toml `preload` would run inside `bfloo` and its `.env` would reach `bfloo`'s environment.
-  The CLI's smoke test holds the bunfig.toml half. The script also removes the full copy of the
+  The CLI's binary test holds the bunfig.toml half. The script also removes the full copy of the
   binary each compile leaves behind (oven-sh/bun#14020, open as of 2026-10-16).
 - A dependency is added only once its version is seven days old: `bunfig.toml` holds the wait, and
   `trustedDependencies` stays empty, so no dependency runs an install script.
