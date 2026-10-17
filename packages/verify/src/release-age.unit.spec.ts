@@ -37,26 +37,37 @@ describe('addedPackages', () => {
 
 describe('splitId', () => {
   test.each([
-    ['ms@2.1.3', { name: 'ms', version: '2.1.3' }],
-    ['@types/bun@1.4.2', { name: '@types/bun', version: '1.4.2' }],
-    ['a@1.0.0-beta.1', { name: 'a', version: '1.0.0-beta.1' }]
-  ])('%s', (id, expected) => {
-    expect(splitId(id)).toEqual(expected);
+    { id: 'ms@2.1.3', name: 'ms', version: '2.1.3' },
+    { id: '@types/bun@1.4.2', name: '@types/bun', version: '1.4.2' },
+    { id: 'a@1.0.0-beta.1', name: 'a', version: '1.0.0-beta.1' }
+  ])('splits $id into its name and its version', ({ id, name, version }) => {
+    expect(splitId(id)).toEqual({ name, version });
   });
 });
 
 describe('tooNew', () => {
-  const day = 86_400;
-  const now = Date.parse('2026-10-16T12:00:00Z');
+  const DAY = 86_400;
+  const NOW = Date.parse('2026-10-16T12:00:00Z');
 
   test.each([
-    ['eight days old', '2026-10-08T12:00:00Z', false],
-    ['exactly seven days old', '2026-10-09T12:00:00Z', false],
-    ['a second short of seven days', '2026-10-09T12:00:01Z', true],
-    ['published today', '2026-10-16T08:00:00Z', true],
-    ['with no date', undefined, true],
-    ['with a date that is no date', 'yesterday-ish', true]
-  ])('a version %s', (_name, published, expected) => {
-    expect(tooNew(published, now, 7 * day)).toBe(expected);
+    { age: 'eight days old', published: '2026-10-08T12:00:00Z' },
+    { age: 'exactly seven days old', published: '2026-10-09T12:00:00Z' }
+  ])('lets in a version $age', ({ published }) => {
+    expect(tooNew(published, NOW, 7 * DAY)).toBe(false);
+  });
+
+  test.each([
+    { age: 'a second short of seven days', published: '2026-10-09T12:00:01Z' },
+    { age: 'published today', published: '2026-10-16T08:00:00Z' }
+  ])('holds back a version $age', ({ published }) => {
+    expect(tooNew(published, NOW, 7 * DAY)).toBe(true);
+  });
+
+  test('holds back a version with no date', () => {
+    expect(tooNew(undefined, NOW, 7 * DAY)).toBe(true);
+  });
+
+  test('holds back a version whose date is not a date', () => {
+    expect(tooNew('yesterday-ish', NOW, 7 * DAY)).toBe(true);
   });
 });

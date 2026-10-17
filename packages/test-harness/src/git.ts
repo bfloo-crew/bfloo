@@ -7,15 +7,21 @@ import { devNull } from 'node:os';
 // Project
 import { tempFolder } from './temp-folder.ts';
 
-// git's environment: `PATH` and nothing else of the developer's, so their settings stay out (a
-// global hooks path, commit signing or a diff tool would change what a check sees), and so does
-// every GIT_ variable: run from a git hook, git exports some that would send each command to the
-// real repository instead of the throwaway one
-const gitEnvironment = () => ({
-  PATH: process.env.PATH ?? '',
-  GIT_CONFIG_GLOBAL: devNull,
-  GIT_CONFIG_NOSYSTEM: '1'
-});
+// Nothing else of the developer's environment: their git settings would change what a check sees
+// (a global hooks path, commit signing, a diff tool), and so would a `GIT_` variable: run from a git
+// hook, git exports some that would send each command to the real repository, not the throwaway one
+
+/**
+ * Builds the environment git, and a script that runs git, gets in the specs: none of the
+ * developer's git settings and no `GIT_` variable of theirs.
+ *
+ * @returns An environment of three variables: `PATH`, the test's own; `GIT_CONFIG_GLOBAL`, the
+ * system's null device, so no global settings are read; and `GIT_CONFIG_NOSYSTEM`, `1`, so no
+ * system-wide ones are either.
+ */
+export function gitEnvironment(): Record<string, string> {
+  return { PATH: process.env.PATH ?? '', GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' };
+}
 
 /**
  * Runs git in a repository, with none of the developer's git settings.

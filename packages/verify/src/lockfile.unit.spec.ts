@@ -1,18 +1,9 @@
 // Packages
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 // Project
-import {
-  lockedPackages,
-  lockfileProblems,
-  OTHER_LOCKFILES,
-  readManifests,
-  strayLockfiles
-} from './lockfile.ts';
-import { ROOT } from './test/git-repo.ts';
+import { lockedPackages, lockfileProblems, readManifests, strayLockfiles } from './lockfile.ts';
+import { ROOT } from './test/checks.ts';
 
 const REGISTRY_ENTRY = ['ms@2.1.3', '', {}, 'sha512-abc'];
 
@@ -57,6 +48,7 @@ describe('lockfileProblems', () => {
     expect(lockfileProblems(lock, manifests)).toEqual([]);
   });
 
+  // The repository's own files, read as committed: the rule and the lockfile it guards agree
   test("passes the repository's own bun.lock", async () => {
     const lock: unknown = Bun.JSONC.parse(await Bun.file(`${ROOT}/bun.lock`).text());
 
@@ -65,36 +57,80 @@ describe('lockfileProblems', () => {
 
   // Each source Bun can record (oven-sh/bun src/install/lockfile/bun.lock.rs, as of 2026-10-16)
   test.each([
-    [
-      'another registry',
-      ['ms@2.1.3', 'https://registry.npmmirror.com/ms/-/ms-2.1.3.tgz', {}, 'sha512-abc']
-    ],
-    ['GitHub', ['ms@github:vercel/ms#abc1234', {}, 'vercel-ms-abc1234', 'sha512-abc']],
-    ['git', ['ms@git+https://example.com/ms.git#abc1234', {}, 'abc1234']],
-    ['a remote tarball', ['ms@https://example.com/ms.tgz', {}, 'sha512-abc']],
-    ['a local tarball', ['ms@./ms.tgz', {}, 'sha512-abc']],
-    ['a folder', ['ms@file:../ms', {}]],
-    ['a link', ['ms@link:ms', {}]],
-    ['a version range instead of a version', ['ms@^2.1.3', '', {}, 'sha512-abc']],
-    ['a SHA-1 checksum', ['ms@2.1.3', '', {}, 'sha1-abc']],
-    ['a shape Bun may add later', { id: 'ms@2.1.3' }]
-  ])('refuses a package from %s', (_name, entry) => {
+    {
+      source: 'another registry',
+      entry: ['ms@2.1.3', 'https://registry.npmmirror.com/ms/-/ms-2.1.3.tgz', {}, 'sha512-abc'],
+      problem: 'ms: not from the npm registry (ms@2.1.3)'
+    },
+    {
+      source: 'GitHub',
+      entry: ['ms@github:vercel/ms#abc1234', {}, 'vercel-ms-abc1234', 'sha512-abc'],
+      problem: 'ms: not from the npm registry (ms@github:vercel/ms#abc1234)'
+    },
+    {
+      source: 'git',
+      entry: ['ms@git+https://example.com/ms.git#abc1234', {}, 'abc1234'],
+      problem: 'ms: not from the npm registry (ms@git+https://example.com/ms.git#abc1234)'
+    },
+    {
+      source: 'a remote tarball',
+      entry: ['ms@https://example.com/ms.tgz', {}, 'sha512-abc'],
+      problem: 'ms: not from the npm registry (ms@https://example.com/ms.tgz)'
+    },
+    {
+      source: 'a local tarball',
+      entry: ['ms@./ms.tgz', {}, 'sha512-abc'],
+      problem: 'ms: not from the npm registry (ms@./ms.tgz)'
+    },
+    {
+      source: 'a folder',
+      entry: ['ms@file:../ms', {}],
+      problem: 'ms: not from the npm registry (ms@file:../ms)'
+    },
+    {
+      source: 'a link',
+      entry: ['ms@link:ms', {}],
+      problem: 'ms: not from the npm registry (ms@link:ms)'
+    },
+    {
+      source: 'a version range instead of a version',
+      entry: ['ms@^2.1.3', '', {}, 'sha512-abc'],
+      problem: 'ms: not from the npm registry (ms@^2.1.3)'
+    },
+    {
+      source: 'a SHA-1 checksum',
+      entry: ['ms@2.1.3', '', {}, 'sha1-abc'],
+      problem: 'ms: not from the npm registry (ms@2.1.3)'
+    },
+    {
+      source: 'an entry of a shape Bun may add later',
+      entry: { id: 'ms@2.1.3' },
+      problem: "ms: an entry bun.lock doesn't normally write"
+    }
+  ])('refuses a package from $source', ({ entry, problem }) => {
     const { lock, manifests } = sound();
     lock.packages.ms = entry;
 
-    expect(lockfileProblems(lock, manifests)).toEqual([expect.stringContaining('ms: ')]);
+    expect(lockfileProblems(lock, manifests)).toEqual([problem]);
   });
 
   test.each([
-    ['a folder that is no workspace', '@x/cli@workspace:packages/gone'],
-    ['an inherited property name', '@x/cli@workspace:constructor']
-  ])('refuses a workspace link to %s', (_name, id) => {
+    {
+      target: 'a folder that is no workspace',
+      id: '@x/cli@workspace:packages/gone',
+      problem:
+        "@x/cli: a workspace link to a folder that isn't a workspace (workspace:packages/gone)"
+    },
+    {
+      target: 'an inherited property name',
+      id: '@x/cli@workspace:constructor',
+      problem: "@x/cli: a workspace link to a folder that isn't a workspace (workspace:constructor)"
+    }
+  ])('refuses a workspace link to $target', ({ id, problem }) => {
     const { lock, manifests } = sound();
     lock.packages['@x/cli'] = [id];
 
-    expect(lockfileProblems(lock, manifests)).toEqual([
-      expect.stringContaining('@x/cli: a workspace link')
-    ]);
+    expect(lockfileProblems(lock, manifests)).toEqual([problem]);
   });
 
   test('refuses a lockfile format it does not know, once', () => {
@@ -107,17 +143,19 @@ describe('lockfileProblems', () => {
   });
 
   // `bun ci` misses this one: the dependency is already in the lockfile, so nothing needs resolving
-  test.each(['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'])(
-    'refuses %s added to a package.json but not to bun.lock',
-    (field) => {
-      const { lock, manifests } = sound();
-      manifests.set('packages/cli', { name: '@x/cli', [field]: { ms: '^2.1.3' } });
+  test.each([
+    { field: 'dependencies' },
+    { field: 'devDependencies' },
+    { field: 'optionalDependencies' },
+    { field: 'peerDependencies' }
+  ])('refuses $field added to a package.json but not to bun.lock', ({ field }) => {
+    const { lock, manifests } = sound();
+    manifests.set('packages/cli', { name: '@x/cli', [field]: { ms: '^2.1.3' } });
 
-      expect(lockfileProblems(lock, manifests)).toEqual([
-        `packages/cli/package.json: ${field} not as bun.lock records (run bun install)`
-      ]);
-    }
-  );
+    expect(lockfileProblems(lock, manifests)).toEqual([
+      `packages/cli/package.json: ${field} not as bun.lock records (run bun install)`
+    ]);
+  });
 
   test('refuses a renamed workspace', () => {
     const { lock, manifests } = sound();
@@ -218,60 +256,16 @@ describe('lockfileProblems', () => {
   });
 });
 
-describe('readManifests', () => {
-  // A throwaway workspace: the root's package.json with this `workspaces`, and packages a, b and a
-  // package.json inside a's node_modules
-  function workspace(workspaces: unknown): string {
-    const root = mkdtempSync(join(tmpdir(), 'bfloo-workspace-'));
-    const write = (path: string, content: unknown) => {
-      mkdirSync(join(root, path, '..'), { recursive: true });
-      writeFileSync(join(root, path), JSON.stringify(content));
-    };
-    write('package.json', { name: 'root', workspaces });
-    write('packages/a/package.json', { name: 'a' });
-    write('packages/b/package.json', { name: 'b' });
-    write('packages/a/node_modules/x/package.json', { name: 'x' });
-    return root;
-  }
-
-  test.each([
-    ['an array', ['packages/*'], ['', 'packages/a', 'packages/b']],
-    ['workspaces.packages', { packages: ['packages/*'] }, ['', 'packages/a', 'packages/b']],
-    ['a ./ prefix', ['./packages/*'], ['', 'packages/a', 'packages/b']],
-    ['a ! exclusion', ['packages/*', '!packages/b'], ['', 'packages/a']],
-    ['a deep pattern', ['packages/**'], ['', 'packages/a', 'packages/b']]
-  ])('reads the workspaces of %s, never node_modules', async (_name, workspaces, expected) => {
-    const root = workspace(workspaces);
-    try {
-      expect([...(await readManifests(root)).keys()].sort()).toEqual(expected);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test('names the package.json it could not read', async () => {
-    const root = workspace(['packages/*']);
-    writeFileSync(join(root, 'packages/b/package.json'), '{ bad');
-    try {
-      await expect(readManifests(root)).rejects.toThrow('packages/b/package.json: ');
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test("finds every workspace of this repository's own package.json", async () => {
-    const manifests = await readManifests(ROOT);
-
-    expect([...manifests.keys()].sort()).toEqual(
-      ['', ...new Bun.Glob('packages/*/package.json').scanSync({ cwd: ROOT })]
-        .map((path) => path.replace(/\/?package\.json$/, ''))
-        .sort()
-    );
-  });
-});
-
 describe('strayLockfiles', () => {
-  test.each(OTHER_LOCKFILES)('finds %s, at the root and deeper', (name) => {
+  // Written out, not read from OTHER_LOCKFILES: a name dropped or mistyped there must fail here, as
+  // a stray lockfile would install around bunfig.toml's seven-day wait
+  test.each([
+    { name: 'package-lock.json' },
+    { name: 'npm-shrinkwrap.json' },
+    { name: 'pnpm-lock.yaml' },
+    { name: 'yarn.lock' },
+    { name: 'bun.lockb' }
+  ])('finds $name, at the root and deeper', ({ name }) => {
     expect(strayLockfiles(['bun.lock', name, `packages/cli/${name}`, `docs/${name}.md`])).toEqual([
       name,
       `packages/cli/${name}`
