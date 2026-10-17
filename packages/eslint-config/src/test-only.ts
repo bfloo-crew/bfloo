@@ -14,7 +14,7 @@ export const SPEC_FILES = ['**/*{.,_}{spec,test}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}
 // root's, where a bare `src/**` would only reach the root's own src
 
 /**
- * The patterns of code only the tests run (CLAUDE.md): specs, the builders they share and a
+ * The patterns of code only the tests run (AGENTS.md): specs, the builders they share and a
  * package's own test tooling.
  */
 export const TEST_FILES = [...SPEC_FILES, '**/*.fixtures.ts', '**/src/test/**'];
@@ -22,7 +22,7 @@ export const TEST_FILES = [...SPEC_FILES, '**/*.fixtures.ts', '**/src/test/**'];
 // Modules only the tests use, each refused with its subpaths
 const TEST_ONLY_PACKAGES = ['bun:test'];
 
-const TEST_ONLY_MESSAGE = 'Test only: code outside the tests never imports it (CLAUDE.md).';
+const TEST_ONLY_MESSAGE = 'Test only: code outside the tests never imports it (AGENTS.md).';
 
 /**
  * What code outside the tests never imports, as `no-restricted-imports` patterns: `bun:test`, any

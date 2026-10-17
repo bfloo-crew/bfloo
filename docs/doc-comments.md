@@ -14,7 +14,7 @@ files, the only kind of source here as of 2026-10-16.
 | `TODO(scope): …`       | Work deferred, with the area it belongs to                    | Whoever picks the work up        |
 
 The conventions for `//` comments, `TODO(scope)` and dated comments are in
-[CLAUDE.md](../CLAUDE.md). A doc comment never carries a reason that belongs beside the code, and a
+[AGENTS.md](../AGENTS.md). A doc comment never carries a reason that belongs beside the code, and a
 `//` comment never carries a contract a caller needs.
 
 ## What a doc comment is for

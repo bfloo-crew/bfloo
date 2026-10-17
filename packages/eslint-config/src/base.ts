@@ -57,7 +57,7 @@ const sharedConfig: Linter.Config[] = [
         'error',
         { ignore: ['eslint-enable'] }
       ],
-      // No type assertions: narrow `unknown` at runtime instead (CLAUDE.md). `as const` and
+      // No type assertions: narrow `unknown` at runtime instead (AGENTS.md). `as const` and
       // `satisfies` assert nothing, and stay
       '@typescript-eslint/consistent-type-assertions': ['error', { assertionStyle: 'never' }],
       '@typescript-eslint/no-non-null-assertion': 'error',
