@@ -1,0 +1,22 @@
+{
+  "name": "@bfloo/test-harness",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "bfloo-test": "./src/run.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "bun --no-env-file src/run.ts"
+  },
+  "devDependencies": {
+    "@bfloo/eslint-config": "workspace:*",
+    "@bfloo/typescript-config": "workspace:*",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

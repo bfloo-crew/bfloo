@@ -1,0 +1,8 @@
+# The settings every package's `bun test` runs with, passed by the test script with `--config`:
+# Bun reads a bunfig.toml only from the folder it runs in, so one placed in each package would be
+# copied, and the root's is never read when a package's tests run
+
+[test]
+# Test-only code is not what coverage maps: the builders the specs share, a package's own test
+# tooling, and this harness, whose setup every spec file loads
+coveragePathIgnorePatterns = ["**/*.fixtures.ts", "**/src/test/**", "**/test-harness/**"]

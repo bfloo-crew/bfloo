@@ -17,8 +17,9 @@ const ONLY_MESSAGE = 'A .only left in a spec skips the rest of its file.';
 // A `.only` left in a spec runs that test alone and skips the rest of its file without a word;
 // bun test refuses one only when `CI` is set (Bun 1.4.3, as of 2026-10-16). Matched on any object,
 // since Bun focuses chained forms too (`test.each(rows).only`, `describe.concurrent.only`) and an
-// import can be renamed. Specs are outside testOnlyBoundary, the other config that sets
-// `no-restricted-syntax`, so neither replaces the other's options
+// import can be renamed. Specs are outside the configs in test-only.ts that also set
+// `no-restricted-syntax` (testOnlyBoundary and testToolingConfig), so none replaces another's
+// options
 const specConfig: Linter.Config = {
   files: SPEC_FILES,
   rules: {

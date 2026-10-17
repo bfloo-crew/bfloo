@@ -1,0 +1,8 @@
+{
+  "extends": "@bfloo/typescript-config/tsconfig.node.json",
+  "compilerOptions": {
+    // The harness runs on Bun, spawns with Bun's APIs and registers bun:test hooks
+    "types": ["bun"]
+  },
+  "include": ["src/**/*"]
+}

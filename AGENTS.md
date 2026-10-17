@@ -1,9 +1,10 @@
 # Working in this repository
 
-A Bun workspace for the `bfloo` CLI. As of 2026-10-16 it holds `packages/cli`, a `main` that prints
+A Bun workspace for the `bfloo` CLI. As of 2026-10-17 it holds `packages/cli`, a `main` that prints
 a greeting, compiled into one `bfloo` binary, and the shared tooling: `packages/eslint-config`,
-`packages/typescript-config` and `packages/verify`, which runs every check and holds the specs of
-the scripts in `.husky/checks`. `CONTRIBUTING.md` covers setup, the checks and the sign-off.
+`packages/typescript-config`, `packages/test-harness` (what every package's tests run with) and
+`packages/verify`, which runs every check and holds the specs of the scripts in `.husky/checks`.
+`CONTRIBUTING.md` covers setup, the checks and the sign-off.
 
 ## Commands
 
@@ -16,8 +17,12 @@ the scripts in `.husky/checks`. `CONTRIBUTING.md` covers setup, the checks and t
 - `bun run check` — types, in each package with a `check` script. `bun run lint` — ESLint over
   every JS and TS file in the repository.
 - `bun run format` writes Prettier's formatting; `bun run format:check` only checks it.
-- `bun run test` — the tests, in each package with a `test` script. `bun run build` — the CLI's
-  binary, at `packages/cli/dist/bfloo`.
+- `bun run test` — the tests, in each package with a `test` script, which is `bfloo-test`, the test
+  harness's script, never a bare `bun test`: it keeps `.env` files out, runs each spec file in a
+  fresh process state with the harness's setup, and builds the binary first where binary specs
+  need it (the harness runs the same script from its source, as it can't depend on itself).
+  Arguments pass through: `bun run --filter @bfloo/cli test src/x.unit.spec.ts`.
+  `bun run build` — the CLI's binary, at `packages/cli/dist/bfloo`.
 - `bun run verify` — the checks of the code and the lockfile, one at a time: the Bun version
   against `packageManager`, the lockfile (`bun.lock` only, every package from the npm registry, in
   step with each package.json), formatting, types, lint and the tests. A line per check and the
@@ -46,10 +51,10 @@ the scripts in `.husky/checks`. `CONTRIBUTING.md` covers setup, the checks and t
 - Imports are grouped under `// Packages` (from npm, and the runtime's own: `node:*`, `bun`,
   `bun:*`), `// Project packages` (the workspace's `@bfloo/*`) and `// Project` (relative paths), in
   that order.
-- Test-only code lives in `src/test/` or a `*.fixtures.ts` file and opens with a `// Test only:`
-  line saying what uses it. No other code under `src/` imports test-only files or `bun:test`,
-  statically or with `import()`; specs and other test-only files may. A spec leaves no `.only`
-  behind. `@bfloo/eslint-config` enforces both.
+- Test-only code lives in `src/test/`, a `*.fixtures.ts` file or `@bfloo/test-harness`, and opens
+  with a `// Test only:` line saying what uses it. No other code under `src/` imports test-only
+  files, `bun:test` or the harness, statically or with `import()`; specs and other test-only files
+  may. A spec leaves no `.only` behind. `@bfloo/eslint-config` enforces both.
 - The CLI is built by `packages/cli/scripts/build.ts`, never a bare `bun build --compile`. It
   passes `--no-compile-autoload-dotenv` and `--no-compile-autoload-bunfig`: a binary built with
   Bun's defaults reads `.env` and `bunfig.toml` from the folder it runs in, so a project's

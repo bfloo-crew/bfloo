@@ -17,6 +17,7 @@
       "name": "@bfloo/cli",
       "version": "0.0.0",
       "devDependencies": {
+        "@bfloo/test-harness": "workspace:*",
         "@bfloo/typescript-config": "workspace:*",
         "@types/bun": "catalog:",
         "typescript": "catalog:",
@@ -40,6 +41,19 @@
         "typescript": "catalog:",
       },
     },
+    "packages/test-harness": {
+      "name": "@bfloo/test-harness",
+      "version": "0.0.0",
+      "bin": {
+        "bfloo-test": "./src/run.ts",
+      },
+      "devDependencies": {
+        "@bfloo/eslint-config": "workspace:*",
+        "@bfloo/typescript-config": "workspace:*",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "packages/typescript-config": {
       "name": "@bfloo/typescript-config",
       "version": "0.0.0",
@@ -48,6 +62,7 @@
       "name": "@bfloo/verify",
       "version": "0.0.0",
       "devDependencies": {
+        "@bfloo/test-harness": "workspace:*",
         "@bfloo/typescript-config": "workspace:*",
         "@types/bun": "catalog:",
         "typescript": "catalog:",
@@ -73,6 +88,8 @@
     "@bfloo/cli": ["@bfloo/cli@workspace:packages/cli"],
 
     "@bfloo/eslint-config": ["@bfloo/eslint-config@workspace:packages/eslint-config"],
+
+    "@bfloo/test-harness": ["@bfloo/test-harness@workspace:packages/test-harness"],
 
     "@bfloo/typescript-config": ["@bfloo/typescript-config@workspace:packages/typescript-config"],
 
