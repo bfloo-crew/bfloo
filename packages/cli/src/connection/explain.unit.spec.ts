@@ -1,0 +1,213 @@
+import { describe, expect, test } from 'bun:test';
+
+import { NO_PASSWORD } from './client-config.ts';
+import { explain } from './explain.ts';
+import type { Settings } from './settings.ts';
+
+// A connection written in parts
+const PARTS: Settings = {
+  host: 'db.example.com',
+  port: 5432,
+  database: 'app',
+  user: 'app',
+  password: 'p@ss word',
+  tls: { mode: 'verify-full', chosen: true },
+  channelBinding: 'prefer',
+  ignored: []
+};
+
+// The same connection, from the address DATABASE_URL holds
+const FROM_URL: Settings = { ...PARTS, url: 'DATABASE_URL' };
+
+// An error as Node, TLS or pg throws it: a message, and a code
+function failure(code: string, message = 'what the library said'): Error {
+  return Object.assign(new Error(message), { code });
+}
+
+describe('explain', () => {
+  test.each([
+    {
+      code: 'ECONNREFUSED',
+      said: 'db.example.com:5432 refused the connection: is PostgreSQL running there?'
+    },
+    { code: 'ENOTFOUND', said: "The host 'db.example.com' can't be found." },
+    {
+      code: 'EAI_AGAIN',
+      said: "The host 'db.example.com' can't be found right now: is the network up?"
+    },
+    { code: 'ETIMEDOUT', said: "db.example.com:5432 didn't answer in time." },
+    { code: 'EHOSTUNREACH', said: "db.example.com:5432 can't be reached from this machine." },
+    {
+      code: 'ENETUNREACH',
+      said: "db.example.com:5432 can't be reached: this machine has no route to it."
+    },
+    { code: 'ECONNRESET', said: 'db.example.com:5432 closed the connection before it was made.' },
+    { code: 'EPIPE', said: 'db.example.com:5432 closed the connection before it was made.' },
+    {
+      code: '28P01',
+      said: "The server refused the password for 'app', or has no role by that name."
+    },
+    { code: '3D000', said: "db.example.com:5432 has no database 'app'." },
+    {
+      code: '53300',
+      said: 'db.example.com:5432 has too many connections open: try again, or raise its max_connections.'
+    },
+    {
+      code: '57P03',
+      said: 'db.example.com:5432 is starting up or shutting down: try again in a moment.'
+    },
+    {
+      code: 'CERT_HAS_EXPIRED',
+      said: "The server's certificate has expired: the server needs a new one."
+    },
+    {
+      code: 'CERT_NOT_YET_VALID',
+      said: "The server's certificate isn't valid yet: is this machine's clock right?"
+    },
+    { code: 'CERT_REVOKED', said: "The server's certificate has been revoked." },
+    {
+      code: 'ERR_SSL_WRONG_VERSION_NUMBER',
+      said: "db.example.com:5432 doesn't speak TLS as PostgreSQL does: is it a PostgreSQL server?"
+    }
+  ])('says what $code means', ({ code, said }) => {
+    expect(explain(failure(code), PARTS)).toBe(said);
+  });
+
+  // Node gives a host with several addresses, as localhost often is, every refusal at once
+  test('reads the code of a refusal from every address of a host', () => {
+    const error = Object.assign(new AggregateError([failure('ECONNREFUSED')], ''), {
+      code: 'ECONNREFUSED'
+    });
+
+    expect(explain(error, PARTS)).toBe(
+      'db.example.com:5432 refused the connection: is PostgreSQL running there?'
+    );
+  });
+
+  // What to change is said in the words the connection is written in
+  describe('in the words of parts, or of an address', () => {
+    test.each([
+      { code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' },
+      { code: 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY' },
+      { code: 'SELF_SIGNED_CERT_IN_CHAIN' },
+      { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }
+    ])('says where the authority of an untrusted certificate goes, for $code', ({ code }) => {
+      expect({
+        parts: explain(failure(code), PARTS),
+        url: explain(failure(code), FROM_URL)
+      }).toEqual({
+        parts:
+          "The server's certificate isn't signed by an authority trusted here: set tls.ca_file " +
+          'to the certificate of the authority that signed it.',
+        url:
+          "The server's certificate isn't signed by an authority trusted here: add sslrootcert= " +
+          'with the certificate of the authority that signed it to DATABASE_URL.'
+      });
+    });
+
+    test('says how to reach a server by the name its certificate is for', () => {
+      const error = failure('ERR_TLS_CERT_ALTNAME_INVALID');
+
+      expect({ parts: explain(error, PARTS), url: explain(error, FROM_URL) }).toEqual({
+        parts:
+          "The server's certificate isn't for 'db.example.com': set tls.server_name to the name " +
+          'it is for.',
+        url: "The server's certificate isn't for 'db.example.com': connect by the name it is for, in DATABASE_URL."
+      });
+    });
+
+    test('names the server name the certificate was checked for, where one is given', () => {
+      const settings = { ...PARTS, tls: { ...PARTS.tls, serverName: 'db.internal' } };
+
+      expect(explain(failure('ERR_TLS_CERT_ALTNAME_INVALID'), settings)).toBe(
+        "The server's certificate isn't for 'db.internal': set tls.server_name to the name it is for."
+      );
+    });
+
+    test('says where to give the password a server asks for', () => {
+      const error = failure(NO_PASSWORD);
+
+      expect({ parts: explain(error, PARTS), url: explain(error, FROM_URL) }).toEqual({
+        parts:
+          'The server asks for a password, and the connection gives none: add password: { env: … }.',
+        url: 'The server asks for a password, and DATABASE_URL gives none.'
+      });
+    });
+
+    test("says a server that doesn't encrypt can't be reached with the TLS bfloo chose", () => {
+      const error = new Error('The server does not support SSL connections');
+
+      expect(explain(error, PARTS)).toBe(
+        "db.example.com:5432 doesn't encrypt connections, and bfloo asks for TLS by default: turn " +
+          "TLS on at the server, or set tls.mode to 'disable' if the network between is yours."
+      );
+    });
+
+    test("says a server that doesn't encrypt can't be reached with the TLS an address asks for", () => {
+      const error = new Error('The server does not support SSL connections');
+      const settings = { ...FROM_URL, tls: { mode: 'require', chosen: false } } satisfies Settings;
+
+      expect(explain(error, settings)).toBe(
+        "db.example.com:5432 doesn't encrypt connections, and the connection asks for TLS: turn " +
+          'TLS on at the server, or add sslmode=disable to DATABASE_URL if the network between is yours.'
+      );
+    });
+
+    test('says a server that only takes encrypted connections needs TLS', () => {
+      const error = failure(
+        '28000',
+        'no pg_hba.conf entry for host "10.0.0.5", user "app", database "app", no encryption'
+      );
+
+      expect({ parts: explain(error, PARTS), url: explain(error, FROM_URL) }).toEqual({
+        parts:
+          "db.example.com:5432 only takes encrypted connections: set tls.mode to 'verify-full'.",
+        url: 'db.example.com:5432 only takes encrypted connections: add sslmode=verify-full to DATABASE_URL.'
+      });
+    });
+  });
+
+  // pg's own words for a connection, and for a query, that took too long
+  test.each([{ message: 'timeout expired' }, { message: 'Query read timeout' }])(
+    "says a server that gave '$message' didn't answer in time",
+    ({ message }) => {
+      expect(explain(new Error(message), PARTS)).toBe("db.example.com:5432 didn't answer in time.");
+    }
+  );
+
+  test("passes on anything else in the error's own words", () => {
+    expect(explain(failure('XX000', 'something unforeseen'), PARTS)).toBe(
+      "Couldn't connect to db.example.com:5432: something unforeseen"
+    );
+  });
+
+  // Whatever a server or a library writes, the password never reaches a person: it stands as
+  // written, and percent-encoded as an address holds it
+  test.each([
+    {
+      form: 'as written',
+      message: 'login failed with p@ss word',
+      said: "Couldn't connect to db.example.com:5432: login failed with ***"
+    },
+    // Assembled at run time, so the repository passes its own credential check
+    {
+      form: 'percent-encoded',
+      message: ['bad address postgres://app', 'p%40ss%20word@db'].join(':'),
+      said: "Couldn't connect to db.example.com:5432: bad address postgres://app:***@db"
+    }
+  ])('takes the password out of a message, $form', ({ message, said }) => {
+    expect(explain(failure('XX000', message), PARTS)).toBe(said);
+  });
+
+  test("leaves a known failure's own message unsaid, and with it any password", () => {
+    expect(explain(failure('28P01', 'password p@ss word refused'), PARTS)).toBe(
+      "The server refused the password for 'app', or has no role by that name."
+    );
+  });
+
+  test("passes on what isn't an Error, as text", () => {
+    expect(explain('a string thrown', PARTS)).toBe(
+      "Couldn't connect to db.example.com:5432: a string thrown"
+    );
+  });
+});

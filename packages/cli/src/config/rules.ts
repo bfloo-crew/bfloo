@@ -2,9 +2,9 @@
 // another, and every value looked into. They read the file's value as YAML gave it, so they
 // report even where the schema found other problems, and every problem shows at once
 
-import { nearest } from './nearest.ts';
-import { keyPath, listed, type Problem } from './problems.ts';
-import type { YamlFile } from './yaml.ts';
+import { keyPath, listed, type Problem } from '../lib/problems.ts';
+import { nearest } from '../lib/utils/nearest.ts';
+import type { YamlFile } from '../lib/yaml/read.ts';
 
 /**
  * Finds each connection that names a database the config doesn't list under `databases`, with
@@ -98,7 +98,7 @@ function holdsPassword(text: string): boolean {
 }
 
 // Every value in a value, itself included, with its path, in the order it is written. The YAML
-// reader refuses a file nested deeply enough to strain the recursion (yaml.ts)
+// reader refuses a file nested deeply enough to strain the recursion (`readYaml`)
 function nodes(
   value: unknown,
   path: (string | number)[] = []

@@ -1,13 +1,14 @@
-// Reading `bfloo/config.yaml` from its text: YAML first (yaml.ts), then the schema (schema.ts) and
-// the rules across the file (rules.ts), every problem placed where a person will look for it
+// Reading `bfloo/config.yaml` from its text: YAML first (`readYaml`), then the schema
+// (`Config_Schema`) and the rules across the file, every problem placed where a person will look
+// for it
 
 import type { z } from 'zod';
 
-import { nearest } from './nearest.ts';
-import { keyPath, type Problem } from './problems.ts';
+import { keyPath, type Problem } from '../lib/problems.ts';
+import { nearest } from '../lib/utils/nearest.ts';
+import { readYaml, type YamlFile } from '../lib/yaml/read.ts';
 import { addressesWithPasswords, reservedKeys, unlistedDatabases } from './rules.ts';
-import { Config_Schema, fixFor, issueOf } from './schema.ts';
-import { readYaml, type YamlFile } from './yaml.ts';
+import { Config_Schema, fixFor, issueOf } from './schema/file.ts';
 
 // The issues that are about a key: the problem points at the key, not at its value
 const ABOUT_THE_KEY = new Set(['unrecognized_keys', 'invalid_key', 'custom']);

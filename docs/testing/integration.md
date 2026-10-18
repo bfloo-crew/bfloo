@@ -46,7 +46,7 @@ spec file runs on its own through its package's test script, which sets up what 
 ([the overview](README.md#commands)):
 
 ```sh
-bun run --filter @bfloo/cli test src/connect/check.integration.spec.ts
+bun run --filter @bfloo/cli test src/connection/session.integration.spec.ts
 ```
 
 **PostgreSQL.** A spec that needs the server wraps its tests in `describePostgres(…)` from
