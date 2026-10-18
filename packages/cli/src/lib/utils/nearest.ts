@@ -1,16 +1,18 @@
 // "Did you mean …?": the known word a mistyped one was most likely meant to be
 
+import { MOST_EDITS } from './constants.ts';
+
 /**
  * Finds the known word a mistyped one is closest to: the fewest letters added, removed or changed
- * (Levenshtein distance), ignoring case, at most two, and fewer than the word's own length, so a
- * short word never matches everything. The first of several equally close wins.
+ * (Levenshtein distance), ignoring case, at most {@link MOST_EDITS}, and fewer than the word's own
+ * length, so a short word never matches everything. The first of several equally close wins.
  *
- * | Word          | Known                               | Nearest        |
- * | ------------- | ----------------------------------- | -------------- |
- * | `enviroments` | `databases`, `environments`         | `environments` |
- * | `mian`        | `main`, `analytics`                 | `main`         |
- * | `x`           | `main`                              | none           |
- * | `production`  | `local`                             | none           |
+ * | Word         | Known               | Nearest   |
+ * | ------------ | ------------------- | --------- |
+ * | `adress`     | `name`, `address`   | `address` |
+ * | `mian`       | `main`, `analytics` | `main`    |
+ * | `x`          | `main`              | none      |
+ * | `production` | `local`             | none      |
  *
  * @param word - The word as written.
  * @param known - The words it could have been meant as, in the order to prefer them.
@@ -21,7 +23,7 @@ export function nearest(word: string, known: readonly string[]): string | undefi
   for (const candidate of known) {
     const distance = levenshtein(word.toLowerCase(), candidate.toLowerCase());
     if (
-      distance <= 2 &&
+      distance <= MOST_EDITS &&
       distance < word.length &&
       (best === undefined || distance < best.distance)
     ) {

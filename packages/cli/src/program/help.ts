@@ -1,8 +1,9 @@
 // The help `bfloo --help` and `bfloo <command> --help` print, written from the commands and
 // options as they are declared, so no command or option can be added without its help
 
-import type { Line, Text } from '../output/terminal.ts';
-import { type Command, type CommandOption, commandOptions, GLOBAL_OPTIONS } from './types.ts';
+import type { Line, Text } from '../output/index.ts';
+import { commandOptions, GLOBAL_OPTIONS } from './options.ts';
+import type { Command, CommandOptions } from './types.ts';
 
 /**
  * The help of `bfloo` itself: how to call it, each command with its summary, and the options of
@@ -57,9 +58,7 @@ function columns(rows: readonly (readonly [string, string])[]): Text {
 
 // An option with no letter starts with four spaces, the width of `-h, `, so every `--name` starts
 // in the same column and the eye runs down the long names
-function optionRows(
-  options: Readonly<Record<string, CommandOption>>
-): (readonly [string, string])[] {
+function optionRows(options: CommandOptions): (readonly [string, string])[] {
   return Object.entries(options).map(([name, option]) => {
     const short = option.short === undefined ? '    ' : `-${option.short}, `;
     const value = option.type === 'string' ? ` <${option.value ?? 'value'}>` : '';

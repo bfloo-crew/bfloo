@@ -2,9 +2,9 @@
 // another, and every value looked into. They read the file's value as YAML gave it, so they
 // report even where the schema found other problems, and every problem shows at once
 
-import { keyPath, listed, type Problem } from '../lib/problems.ts';
-import { nearest } from '../lib/utils/nearest.ts';
-import type { YamlFile } from '../lib/yaml/read.ts';
+import { keyPath, type Problem } from '../lib/problems.ts';
+import { listed, nearest } from '../lib/utils/index.ts';
+import type { YamlFile } from '../lib/yaml/index.ts';
 
 /**
  * Finds each connection that names a database the config doesn't list under `databases`, with

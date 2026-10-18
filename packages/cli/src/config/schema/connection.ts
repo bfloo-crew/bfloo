@@ -1,0 +1,160 @@
+// How the config writes the way to one database: a whole address read from a variable, or its
+// parts, with how it is encrypted. Each shape speaks in its own words, never in a union's
+
+import { z } from 'zod';
+
+import { TLS_MODES, WEAK_TLS_MODES } from '../../lib/postgres.ts';
+import { listed } from '../../lib/utils/index.ts';
+import { withFix } from './fixes.ts';
+import { strict } from './mappings.ts';
+import { Config_VariableSchema, secret, text } from './values.ts';
+
+// The rule a port keeps to: TCP's ports, or one read from a variable
+const PORT_RULE = "'port' is a number from 1 to 65535, or read from a variable as { env: NAME }.";
+
+// The rule of a connection's two shapes, with the text that writes the first
+const CONNECTION_RULE = withFix(
+  "A connection is a 'url' read from a variable, or its parts: 'host', 'name', 'user'.",
+  ['url: { env: DATABASE_URL }']
+);
+
+// What a connection without a `url` may hold, none of which can sit beside one
+const PARTS = ['host', 'port', 'name', 'user', 'password', 'tls'];
+
+/**
+ * How a connection is encrypted.
+ *
+ * | Field         | Rules                                                                    |
+ * | ------------- | ------------------------------------------------------------------------ |
+ * | `mode`        | One of `TLS_MODES`                                                       |
+ * | `ca_file`     | Optional: the authority's certificate file, text or read from a variable |
+ * | `server_name` | Optional: the name the certificate holds, text or read from a variable   |
+ *
+ * libpq's `allow` and `prefer` are refused: they may connect without encryption.
+ */
+export const Config_TlsSchema = strict(
+  {
+    mode: z.enum(TLS_MODES, {
+      error: (issue) => {
+        if (issue.input === undefined) {
+          return withFix("TLS names its 'mode': disable, require, verify-ca or verify-full.", [
+            'mode: verify-full'
+          ]);
+        }
+        if (typeof issue.input === 'string' && WEAK_TLS_MODES.has(issue.input)) {
+          return (
+            `'${issue.input}' may connect without encryption, and never checks the server: ` +
+            "write 'require', or 'verify-full' to check it too."
+          );
+        }
+        return "'mode' is disable, require, verify-ca or verify-full.";
+      }
+    }),
+    ca_file: text('ca_file').optional(),
+    server_name: text('server_name').optional()
+  },
+  { wrong: withFix("'tls' is written as { mode: verify-full }.", ['tls: { mode: verify-full }']) }
+);
+
+// A connection by its whole address, read from a variable. A part beside it is refused as a part,
+// not as an unknown key
+const UrlConnection = strict(
+  {
+    url: secret(
+      'url',
+      "The address can't be written in this file, as it usually holds a password: read it from a " +
+        'variable.',
+      'DATABASE_URL'
+    )
+  },
+  {
+    wrong: CONNECTION_RULE,
+    unknown: (keys) =>
+      keys.every((key) => PARTS.includes(key))
+        ? `A connection is written as a 'url' or as its parts, not both: remove ${listed(keys)}.`
+        : undefined
+  }
+);
+
+// A connection by its parts: each needed one missing is a problem of its own
+const PartsConnection = strict(
+  {
+    host: text('host', "A connection without a 'url' needs 'host'."),
+    port: z
+      .union(
+        [
+          z.number().int().min(1, { error: PORT_RULE }).max(65535, { error: PORT_RULE }),
+          Config_VariableSchema
+        ],
+        { error: PORT_RULE }
+      )
+      .optional(),
+    name: text('name', "A connection without a 'url' needs 'name'."),
+    user: text('user', "A connection without a 'url' needs 'user'."),
+    password: secret(
+      'password',
+      "A password can't be written in this file: read it from a variable.",
+      'DB_PASSWORD'
+    ).optional(),
+    tls: Config_TlsSchema.optional()
+  },
+  { wrong: CONNECTION_RULE }
+);
+
+/**
+ * How to reach one database, in one of two shapes told apart by `url`. Checking the shape it has
+ * gives every problem at once, in that shape's words, where a zod union answers only "invalid
+ * input" for the whole connection; and what comes out is one shape or the other, never a mix.
+ *
+ * | Field      | With `url`           | Without                                       |
+ * | ---------- | -------------------- | --------------------------------------------- |
+ * | `url`      | Read from a variable | Not written                                   |
+ * | `host`     | Not written          | Text, or read from a variable                 |
+ * | `port`     | Not written          | Optional: 1 to 65535, or read from a variable |
+ * | `name`     | Not written          | Text, or read from a variable                 |
+ * | `user`     | Not written          | Text, or read from a variable                 |
+ * | `password` | Not written          | Optional: read from a variable                |
+ * | `tls`      | Not written          | Optional: a {@link Config_TlsSchema}          |
+ *
+ * A shape's issues come out as custom issues, which {@link issueOf} reads back.
+ */
+export const Config_ConnectionSchema = z.unknown().transform((value, context) => {
+  const shape =
+    typeof value === 'object' && value !== null && 'url' in value ? UrlConnection : PartsConnection;
+  const parsed = shape.safeParse(value, { reportInput: true });
+  if (parsed.success) {
+    return parsed.data;
+  }
+  // zod takes an issue back only as a new one, typed by its code; each goes back as a custom issue
+  // carrying its code and keys, which `readConfig` reads through `issueOf`
+  for (const issue of parsed.error.issues) {
+    context.issues.push({
+      code: 'custom',
+      message: issue.message,
+      path: issue.path,
+      input: issue.input,
+      params: { code: issue.code, keys: issue.code === 'unrecognized_keys' ? issue.keys : [] }
+    });
+  }
+  return z.NEVER;
+});
+
+/**
+ * What an issue of the config's schema (`Config_Schema`) is: its code and the keys it names,
+ * whether zod raised it directly or a connection's shape raised it and passed it on as a custom
+ * issue ({@link Config_ConnectionSchema}).
+ *
+ * @param issue - One of the schema's issues.
+ * @returns The issue's code, `unrecognized_keys` included, and the unknown keys it names; none for
+ * any other code.
+ */
+export function issueOf(issue: z.core.$ZodIssue): { code: string; keys: readonly string[] } {
+  if (issue.code === 'unrecognized_keys') {
+    return { code: issue.code, keys: issue.keys };
+  }
+  const passed = issue.code === 'custom' ? issue.params : undefined;
+  if (typeof passed?.code === 'string' && Array.isArray(passed.keys)) {
+    return { code: passed.code, keys: passed.keys.filter((key) => typeof key === 'string') };
+  }
+  return { code: issue.code, keys: [] };
+}

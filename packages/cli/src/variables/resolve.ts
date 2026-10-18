@@ -4,7 +4,7 @@
 
 import type { z } from 'zod';
 
-import type { Config_Schema } from '../config/schema/file.ts';
+import { type Config_Schema, variablesIn } from '../config/index.ts';
 import type { EnvFile } from './env-files.ts';
 
 /** A place in a `.env` file: the file, as the config lists it, and the line, where known. */
@@ -166,21 +166,4 @@ export function resolveEnvironment(
 // A file and its line, where known
 function at({ file, line }: { file: string; line?: number }): FileLine {
   return line === undefined ? { file } : { file, line };
-}
-
-/**
- * Every variable a value of the config reads: each `{ env: NAME }` wherever it sits, in the order
- * it is written, as often as it is written.
- *
- * @param value - Any value of the config, such as one connection.
- * @returns The variables' names.
- */
-export function variablesIn(value: unknown): string[] {
-  if (typeof value !== 'object' || value === null) {
-    return [];
-  }
-  if ('env' in value && typeof value.env === 'string') {
-    return [value.env];
-  }
-  return Object.values(value).flatMap(variablesIn);
 }

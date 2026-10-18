@@ -6,7 +6,7 @@ import { tempFolder } from '@bfloo/test-harness';
 
 import { render } from '../../output/terminal.ts';
 import { run } from '../../program/run.ts';
-import { COMMANDS } from '../../program/types.ts';
+import { COMMANDS } from '../index.ts';
 
 const CONFIG = [
   'env_files: [.env]',

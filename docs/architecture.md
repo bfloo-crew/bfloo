@@ -1,0 +1,134 @@
+# How the CLI's code is laid out
+
+`packages/cli/src` is one **area** per concern. Each area takes the shape its work has: a
+pipeline whose files are its stages, a registry, or a few files by role. The names below mean the
+same thing everywhere, and lint holds most of what this page says (as of 2026-10-19).
+
+## Words
+
+- **Area**: a folder or a file directly in `src/`, or directly in `src/lib/`, with one focus.
+  `lib/` itself is no area, and neither is `test/`, which holds fixtures only.
+- **Door**: an area folder's `index.ts`, the one way other areas reach it. It holds named
+  re-exports only (`export { readConfig } from './read.ts'`), never `export *` and no declaration,
+  and it exports what other areas import today. It opens with the area's overview: what it is
+  for, its files in the order the work flows through them, and what it may import. An area nobody
+  imports has no door yet; a file area is its own door.
+- **Registry**: an `index.ts` that imports and declares one table instead, as `commands/index.ts`
+  declares `COMMANDS`.
+- **Role files**: `index.ts` (a door or a registry), `types.ts` (the types an area shares that
+  no single function makes) and `constants.ts` (an area's named settings). Each exists only when it holds something, and lint
+  keeps each to its role (`bfloo/role-files`).
+- **`lib/`**: what knows nothing of bfloo. A part belongs there only if it holds no bfloo concept
+  or word, imports only `lib/`, has one focus, and could be published as it is. `lib/utils/` holds
+  small helpers, each pure, one topic a file, and used by two areas or more.
+
+## The tree
+
+```
+src/
+├── main.ts          the process boundary: argv, the shell, streams and the exit code
+├── program/         the shell: what a command is, how a call is parsed and answered
+├── commands/        the registry, and one folder per command (command.ts, report.ts)
+├── output/          what a run hands back, and how text reaches a terminal
+├── config/          bfloo/config.yaml's format: YAML, then the schema, then the rules
+│   └── schema/      the schema, file by file as the config nests
+├── project/         the project on disk: its config found upward and loaded
+├── variables/       where each { env: NAME } comes from: the shell, then .env files
+├── connection/      one database: url, settings, TLS, pg's options, failures in words
+├── lib/
+│   ├── postgres.ts  what PostgreSQL and libpq define: TLS modes, channel binding, the port
+│   ├── problems.ts  the one shape every reader reports a problem in
+│   ├── yaml/        YAML 1.2 with places, refusing what isn't plain
+│   └── utils/       english, nearest, error codes
+└── test/            Test only: fixtures shared across folders
+```
+
+## What each area may import
+
+The table is in `packages/cli/eslint.config.js`, and `bfloo/area-imports` holds it. `import type`
+keeps to the areas and the doors, but is free of the modules column.
+
+| Area                                              | May import                                            | Runtime modules          |
+| ------------------------------------------------- | ----------------------------------------------------- | ------------------------ |
+| `lib/utils`, `lib/problems.ts`, `lib/postgres.ts` | nothing                                               |                          |
+| `lib/yaml`                                        | lib/problems.ts, lib/utils                            | `yaml`                   |
+| `output`                                          | lib/problems.ts                                       | `node:util`              |
+| `config`                                          | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils | `zod`                    |
+| `project`                                         | config, lib/problems.ts, lib/utils                    | `node:fs`, `node:path`   |
+| `variables`                                       | config, project, lib/utils                            | `node:fs`, `node:util`   |
+| `connection`                                      | config, project, lib/postgres.ts, lib/utils           | `node:tls`, `pg`         |
+| `program`                                         | project, output, lib/utils                            | `node:util`, `node:path` |
+| `commands`                                        | program, project, variables, output, lib/utils        |                          |
+| `main.ts`                                         | program, commands, output, lib/utils                  | the `process` global     |
+
+- Files inside an area import each other directly, never their own door.
+- Command folders never import each other: what two share moves up into an area.
+- `program` never imports `commands`: `main.ts` hands it `COMMANDS`.
+- Only `main.ts` reads `process` or `Bun`; every other area is given what it needs.
+- Below `program`, an area returns values and plain messages, never styled `Text`: `output`,
+  `program` and the commands lay out what is printed.
+- Specs and fixtures sit outside the table, and import what they test from the file that declares
+  it.
+
+## Where things live
+
+| Looking for                                      | Home                                                        |
+| ------------------------------------------------ | ----------------------------------------------------------- |
+| libpq's schemes, TLS modes, the default port     | `lib/postgres.ts`                                           |
+| Where TLS is decided                             | `connection/tls.ts`                                         |
+| A connection's time limit, its name, local hosts | `connection/constants.ts`                                   |
+| Where the config is found, read, and checked     | `project/find.ts`, `project/load.ts`, then `config/read.ts` |
+| A config message                                 | beside its rule: `config/schema/`, or `config/rules.ts`     |
+| How many problems are shown                      | `output/constants.ts`                                       |
+| What an exit code means                          | `output/types.ts`                                           |
+| What a command is                                | `program/types.ts`                                          |
+| An error's code, in words                        | `lib/utils/error-code.ts`                                   |
+
+**Values.** Every named setting of an area (a limit, a default, a name, a code, a list of hosts
+it treats one way) lives in its `constants.ts`, from the first one. Three kinds of value stay where
+they are used instead: a lookup table that is part of how one function works (the YAML refusals,
+the failure words by code, the parameters an address may hold), a fact of a format (the byte-order
+mark, TCP's 65535), and a message, which sits beside its rule. What PostgreSQL and libpq define is
+in `lib/postgres.ts`. `program/version.ts` holds the version alone, as the seam a release build
+stamps.
+
+**Types.** A type sits beside the function that makes it, and other files import it from there
+(`Settings`, `LoadedConfig`). An area's `types.ts` holds the types it shares that no single
+function makes (`Command`, `Outcome`). zod types are written `z.infer<typeof X_Schema>` where used,
+never aliased. A union another file names gets a name (`LoadedConfig`).
+
+**Results.** A person's mistake or the world's state comes back as a value, its failure side always
+`{ problem }` or `{ problems }`, and a `found:` union for three outcomes or more. It is thrown only
+where a library's callback or a deep search must carry it out, and is caught and turned into a
+value at its area's edge (`ConfigSearchError`, in `loadConfig`). A bug throws.
+
+**Messages.** A message sits beside its rule; there is no `messages.ts`.
+
+## Adding
+
+- **A command**: a folder in `commands/` with `command.ts` (its `Command` and its run) and
+  `report.ts` (what it shows, pure), and a row in `COMMANDS`.
+- **A config rule**: a function in `config/rules.ts`, run by `readConfig`. A fourth rule turns the
+  file into `rules/`, a registry of one file per rule.
+- **An area**: a decision, made in the table of `packages/cli/eslint.config.js` and on this page
+  together. Code moves up into an area only when a second area needs it, and no folder exists
+  before its first file.
+
+## Reserved homes
+
+Named here only; none exists before its first file (as of 2026-10-19).
+
+- **`bfloo check`**: `commands/check/`; `connection/index.ts`, `open.ts` (which reads the CA file,
+  so `node:fs` joins `connection`'s row) and `session.ts` (`BEGIN READ ONLY` with
+  `SET LOCAL statement_timeout`); `project/targets.ts`, the `--env`/`--db` choice moved up from
+  `env`; `lib/postgres/` once server versions join it.
+- **`bfloo init`**: `commands/init/`, `config/write.ts`, `lib/yaml/write.ts`, and `lib/git.ts`, the
+  only home of `node:child_process`.
+- **`bfloo dev`**: the areas `watch/`, `canvas/` and `live/`.
+
+## Code copied across packages
+
+A decision, not an oversight: each package stays free of the others' code until a second shipped
+package needs a piece. Copied as of 2026-10-19: `isRecord`/`isMapping` (verify's `lockfile.ts`, the CLI's
+`config/rules.ts`), CI detection (the harness, verify's `main.ts`), the `PG*` scrub (the CLI's
+`main.ts`, the harness's `run.ts`), reading an error's code, and the colour check.

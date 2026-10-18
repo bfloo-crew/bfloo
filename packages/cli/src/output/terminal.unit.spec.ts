@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { render, type Text, wantsColour } from './terminal.ts';
+import { render, wantsColour } from './terminal.ts';
+import type { Text } from './types.ts';
 
 const USAGE: Text = [[{ text: 'Usage:', style: 'bold' }, ' bfloo [options]'], [], ['Done.']];
 

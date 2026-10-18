@@ -1,11 +1,12 @@
 // Finding a project's config from the folder bfloo runs in, as git finds `.git`: so any command
-// works from anywhere inside the project
+// works from anywhere inside the project. And what a path the config writes means: one from the
+// project's folder
 
 import { statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 
-/** Where a project's config sits, from the folder that holds it: `bfloo/config.yaml`. */
-export const CONFIG_FILE = join('bfloo', 'config.yaml');
+import { errorCode, reason } from '../lib/utils/index.ts';
+import { CONFIG_FILE } from './constants.ts';
 
 /**
  * The search for a project's config stopped at a folder whose config it couldn't check, such as
@@ -24,22 +25,6 @@ export class ConfigSearchError extends Error {
   }
 }
 
-const REASONS = new Map([
-  ['EACCES', 'permission denied'],
-  ['EPERM', 'permission denied'],
-  ['ELOOP', 'a symbolic link points back at itself']
-]);
-
-/**
- * Says in a few words why the system refused to look at or read a file.
- *
- * @param code - The system's error code, such as `EACCES`.
- * @returns The reason in words, or the code itself for one without words here.
- */
-export function reason(code: string): string {
-  return REASONS.get(code) ?? code;
-}
-
 /**
  * The project a config belongs to: the folder holding its `bfloo/`, where `.env` files are found.
  *
@@ -48,6 +33,18 @@ export function reason(code: string): string {
  */
 export function projectFolder(config: string): string {
   return dirname(dirname(config));
+}
+
+/**
+ * What a path the config writes means: one from the project's folder, unless it is absolute. A
+ * `.env` file and a certificate authority's file are both found this way.
+ *
+ * @param root - The project's folder, which holds `bfloo/`.
+ * @param path - The path, as the config writes it.
+ * @returns The path to read.
+ */
+export function projectPath(root: string, path: string): string {
+  return isAbsolute(path) ? path : join(root, path);
 }
 
 /**
@@ -80,13 +77,14 @@ function isFile(path: string, folder: string): boolean {
   try {
     return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
   } catch (error) {
-    if (!(error instanceof Error && 'code' in error && typeof error.code === 'string')) {
+    const code = errorCode(error);
+    if (code === undefined) {
       throw error;
     }
     // A `bfloo` that is a file: nothing can be inside it
-    if (error.code === 'ENOTDIR') {
+    if (code === 'ENOTDIR') {
       return false;
     }
-    throw new ConfigSearchError(folder, error.code);
+    throw new ConfigSearchError(folder, code);
   }
 }

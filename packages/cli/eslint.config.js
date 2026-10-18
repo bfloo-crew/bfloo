@@ -1,0 +1,60 @@
+// The CLI's lint: the shared config, its one entry point, what each area of src/ may import and
+// which modules, and the process and Bun kept to main.ts (docs/architecture.md)
+
+import { join } from 'node:path';
+
+import { areas } from '@bfloo/eslint-config/areas';
+import { baseConfig } from '@bfloo/eslint-config/base';
+import { entryPoints } from '@bfloo/eslint-config/entry-points';
+import { TEST_FILES } from '@bfloo/eslint-config/test-only';
+
+// What a file outside main.ts is told when it reaches for the process or for Bun's own APIs
+const PROCESS =
+  'Only main.ts reads the process and Bun: an area is given what it needs (docs/architecture.md).';
+
+export default [
+  ...baseConfig,
+  entryPoints('src/main.ts'),
+  areas({
+    root: join(import.meta.dirname, 'src'),
+    // Each area and the areas it may import: bfloo's first, then lib/'s, which import only lib/
+    areas: {
+      'main.ts': ['program', 'commands', 'output', 'lib/utils'],
+      commands: ['program', 'project', 'variables', 'output', 'lib/utils'],
+      program: ['project', 'output', 'lib/utils'],
+      connection: ['config', 'project', 'lib/postgres.ts', 'lib/utils'],
+      variables: ['config', 'project', 'lib/utils'],
+      project: ['config', 'lib/problems.ts', 'lib/utils'],
+      config: ['lib/yaml', 'lib/problems.ts', 'lib/postgres.ts', 'lib/utils'],
+      output: ['lib/problems.ts'],
+      'lib/yaml': ['lib/problems.ts', 'lib/utils'],
+      'lib/postgres.ts': [],
+      'lib/problems.ts': [],
+      'lib/utils': []
+    },
+    // Each command's folder is its own: commands share code through an area, never each other
+    separate: ['commands'],
+    // Every module a runtime import may name, with the areas that may; one not listed is refused
+    modules: {
+      'node:fs': ['project', 'variables'],
+      'node:path': ['program', 'project'],
+      'node:tls': ['connection'],
+      'node:util': ['program', 'output', 'variables'],
+      pg: ['connection'],
+      yaml: ['lib/yaml'],
+      zod: ['config']
+    }
+  }),
+  // Only main.ts reads the process; `no-restricted-globals` is set nowhere else (as of 2026-10-19)
+  {
+    files: ['src/**'],
+    ignores: [...TEST_FILES, 'src/main.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        { name: 'process', message: PROCESS },
+        { name: 'Bun', message: PROCESS }
+      ]
+    }
+  }
+];

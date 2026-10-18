@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { NO_PASSWORD } from './client-config.ts';
+import { NO_PASSWORD } from './constants.ts';
 import { explain } from './explain.ts';
 import type { Settings } from './settings.ts';
 

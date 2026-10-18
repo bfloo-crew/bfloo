@@ -4,37 +4,64 @@
 import { readFileSync } from 'node:fs';
 import type { z } from 'zod';
 
-import { readConfig } from '../config/read.ts';
-import type { Config_Schema } from '../config/schema/file.ts';
+import { type Config_Schema, readConfig } from '../config/index.ts';
 import type { Problem } from '../lib/problems.ts';
-import { ConfigSearchError, findConfig, projectFolder, reason } from './find.ts';
+import { errorCode, reason } from '../lib/utils/index.ts';
+import { ConfigSearchError, findConfig, projectFolder } from './find.ts';
+
+/**
+ * What {@link loadConfig} found, by `found`.
+ *
+ * | `found`      | When                                 |
+ * | ------------ | ------------------------------------ |
+ * | `none`       | No `bfloo/config.yaml` here or above |
+ * | `unreadable` | A folder or the file can't be read   |
+ * | `problems`   | The file breaks a rule               |
+ * | `config`     | The file is sound                    |
+ *
+ * What each case holds is beside it: the message, the file, its problems, the project's folder,
+ * the config as {@link Config_Schema} gives it.
+ */
+export type LoadedConfig =
+  | {
+      /** No project here. */
+      found: 'none';
+    }
+  | {
+      /** The config, or a folder on the way to it, can't be read. */
+      found: 'unreadable';
+      /** Where, and why, for a person to read. */
+      message: string;
+    }
+  | {
+      /** The config breaks a rule. */
+      found: 'problems';
+      /** The config's absolute path. */
+      file: string;
+      /** Every problem in it, in the order of the text. */
+      problems: Problem[];
+    }
+  | {
+      /** The config is sound. */
+      found: 'config';
+      /** The config's absolute path. */
+      file: string;
+      /** The project's folder, which holds `bfloo/` and from which `.env` files are found. */
+      root: string;
+      /** The config, as {@link Config_Schema} gives it. */
+      config: z.infer<typeof Config_Schema>;
+    };
 
 /**
  * Finds the config of the project a folder belongs to ({@link findConfig}), reads it and checks it
  * ({@link readConfig}). Never throws for what a person can put right: each case is a value.
  *
- * | `found`      | When                                 | With                                           |
- * | ------------ | ------------------------------------ | ---------------------------------------------- |
- * | `none`       | No `bfloo/config.yaml` here or above | Nothing more                                   |
- * | `unreadable` | A folder or the file can't be read   | `message`: where, and why                      |
- * | `problems`   | The file breaks a rule               | `file`, its absolute path; every `problems`    |
- * | `config`     | The file is sound                    | `file`; `root`, the project's folder; `config` |
- *
  * @param cwd - The folder to start from: where bfloo runs.
- * @returns What was found, by `found`: `message`, what to tell the person; `file`, the config's
- * absolute path; `problems`, every one in the file, in the order of the text; `root`, the folder
- * holding `bfloo/`, which `.env` files are found from; `config`, the config as
- * {@link Config_Schema} gives it.
+ * @returns What was found ({@link LoadedConfig}).
  * @throws {unknown} What reading the disk throws that is no person's to put right: an error with no
  * system code, which is a bug.
  */
-export function loadConfig(
-  cwd: string
-):
-  | { found: 'none' }
-  | { found: 'unreadable'; message: string }
-  | { found: 'problems'; file: string; problems: Problem[] }
-  | { found: 'config'; file: string; root: string; config: z.infer<typeof Config_Schema> } {
+export function loadConfig(cwd: string): LoadedConfig {
   let file: string | undefined;
   try {
     file = findConfig(cwd);
@@ -52,8 +79,9 @@ export function loadConfig(
   try {
     text = readFileSync(file, 'utf8');
   } catch (error) {
-    if (error instanceof Error && 'code' in error && typeof error.code === 'string') {
-      return { found: 'unreadable', message: `Can't read '${file}': ${reason(error.code)}.` };
+    const code = errorCode(error);
+    if (code !== undefined) {
+      return { found: 'unreadable', message: `Can't read '${file}': ${reason(code)}.` };
     }
     throw error;
   }

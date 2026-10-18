@@ -3,10 +3,8 @@
 
 import { relative } from 'node:path';
 
-import { renderProblems } from '../lib/problems.ts';
-import type { Outcome } from '../output/terminal.ts';
-import { CONFIG_FILE } from '../project/find.ts';
-import type { loadConfig } from '../project/load.ts';
+import { type Outcome, renderProblems } from '../output/index.ts';
+import { CONFIG_FILE, type LoadedConfig } from '../project/index.ts';
 
 // TODO(cli): add "Start one with 'bfloo init'" once init joins the table
 /** The message for a folder that belongs to no project. */
@@ -21,12 +19,12 @@ export const NO_PROJECT = `No Bfloo project here: no ${CONFIG_FILE} in this fold
  * | `unreadable` | Where, and why                                                 |
  * | `problems`   | Every problem, its file relative to the folder bfloo runs in   |
  *
- * @param loaded - What {@link loadConfig} found, short of a config.
+ * @param loaded - What `loadConfig` found, short of a config ({@link LoadedConfig}).
  * @param cwd - The folder bfloo runs in, which the config's path is shown from.
  * @returns What the command ends with.
  */
 export function withoutConfig(
-  loaded: Exclude<ReturnType<typeof loadConfig>, { found: 'config' }>,
+  loaded: Exclude<LoadedConfig, { found: 'config' }>,
   cwd: string
 ): Outcome {
   switch (loaded.found) {

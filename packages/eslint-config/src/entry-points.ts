@@ -29,7 +29,7 @@ export const exitCodeBoundary: Linter.Config = {
  * which {@link exitCodeBoundary} refuses everywhere else. It goes after the shared config.
  *
  * @param files - The entry points, as paths from the folder of the eslint.config.js that lists
- * them, such as `packages/cli/src/main.ts` from the root's.
+ * them: `src/main.ts` from a package's own, `packages/verify/src/main.ts` from the root's.
  * @returns A config for those files alone.
  */
 export function entryPoints(...files: string[]): Linter.Config {

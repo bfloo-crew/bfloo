@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { render } from '../../output/terminal.ts';
 import type { EnvFile } from '../../variables/env-files.ts';
-import { type EnvironmentReport, renderEnv } from './command.ts';
+import { type EnvironmentReport, renderEnv } from './report.ts';
 
 const READ: EnvFile = { found: 'file', values: new Map() };
 

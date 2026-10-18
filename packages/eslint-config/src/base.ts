@@ -63,8 +63,9 @@ const sharedConfig: Linter.Config[] = [
   docCommentConfig,
   importOrder,
   exitCodeBoundary,
-  // The names of folders and files under every package's src/, specs and test tooling included
-  { files: ['**/src/**'], rules: { 'bfloo/file-names': 'error' } },
+  // The names of folders and files under every package's src/, specs and test tooling included,
+  // and its role files (index.ts, types.ts, constants.ts) kept to their roles
+  { files: ['**/src/**'], rules: { 'bfloo/file-names': 'error', 'bfloo/role-files': 'error' } },
   ...specConfig
 ];
 
@@ -75,6 +76,7 @@ const sharedConfig: Linter.Config[] = [
  * testing guides for specs ({@link specConfig}), the exit code set only by an entry point
  * ({@link exitCodeBoundary}), and test-only imports kept out of each package's own code
  * ({@link testOnlyBoundary}). It registers the `bfloo` plugin ({@link bflooPlugin}) and turns on
- * `bfloo/file-names`; a package turns on the plugin's other rules where its code is ready for them.
+ * `bfloo/file-names` and `bfloo/role-files`; a package turns on the plugin's other rules where its
+ * code is ready for them.
  */
 export const baseConfig: Linter.Config[] = [...sharedConfig, testOnlyBoundary];

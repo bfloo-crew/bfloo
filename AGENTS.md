@@ -56,6 +56,17 @@ specs of the scripts in `.husky/checks`.
   each named for its one topic or operation: never `helpers`, `misc`, `common`, `shared` or
   `core`. `lib` is only `src/lib`, the code that knows nothing of the product, and `utils` only
   `src/lib/utils`. Lint holds both (`bfloo/file-names`).
+- Structure: `packages/cli/src` is one area per concern, a folder or a file: bfloo's at the top,
+  those that know nothing of bfloo in `src/lib/`. What each area may import, and which modules, is
+  the table in `packages/cli/eslint.config.js`, which lint holds; a folder other areas import is
+  reached through its `index.ts`. An area's named settings live in its `constants.ts`, its shared
+  types in its `types.ts`. `docs/architecture.md` says where new code goes; a new area is a
+  decision made in both.
+- Results: a person's mistake or the world's state comes back as a value, its failure side always
+  `{ problem }` or `{ problems }` (`{ settings } | { problem }`), and a `found:`-tagged union for
+  three outcomes or more (`LoadedConfig`). It is thrown only where a library's callback or a deep
+  search must carry it out, and is caught and turned into a value at its area's edge
+  (`ConfigSearchError`, in `loadConfig`), its class beside its thrower. A bug throws.
 - Deferred work is `TODO(scope): …` with a scope.
 - No type assertions, no non-null `!` and no `any`: narrow `unknown` at runtime instead. Lint
   refuses `as` and `<T>` casts (`as const` and `satisfies` stay), `!`, `any` and

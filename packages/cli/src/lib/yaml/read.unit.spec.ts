@@ -239,7 +239,7 @@ describe('readYaml', () => {
         {
           line: 1,
           column: 67,
-          message: 'Values nest more than 64 levels deep here, which no config needs.'
+          message: 'Values nest more than 64 levels deep here, far past what a file needs.'
         }
       ]
     });

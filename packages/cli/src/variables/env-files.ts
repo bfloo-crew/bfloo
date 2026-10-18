@@ -2,10 +2,10 @@
 // is written on, so a person can be told where a value came from without ever seeing it
 
 import { readFileSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
 import { parseEnv } from 'node:util';
 
-import { reason } from '../project/find.ts';
+import { errorCode, reason } from '../lib/utils/index.ts';
+import { projectPath } from '../project/index.ts';
 
 /** One variable a `.env` file sets: its value, and where and how it is written. */
 export interface EnvValue {
@@ -107,23 +107,17 @@ function settings(text: string): Map<string, { line: number; cut: boolean }> {
  * @returns Each file by its path as listed, read or not.
  */
 export function readEnvFiles(root: string, paths: readonly string[]): ReadonlyMap<string, EnvFile> {
-  return new Map(
-    paths.map((path) => [path, readEnvFile(isAbsolute(path) ? path : join(root, path))])
-  );
+  return new Map(paths.map((path) => [path, readEnvFile(projectPath(root, path))]));
 }
 
 function readEnvFile(path: string): EnvFile {
   try {
     return { found: 'file', values: parseEnvFile(readFileSync(path, 'utf8')) };
   } catch (error) {
-    if (!(error instanceof Error && 'code' in error && typeof error.code === 'string')) {
+    const code = errorCode(error);
+    if (code === undefined) {
       throw error;
     }
-    return error.code === 'ENOENT'
-      ? { found: 'missing' }
-      : {
-          found: 'unreadable',
-          reason: error.code === 'EISDIR' ? 'it is a folder' : reason(error.code)
-        };
+    return code === 'ENOENT' ? { found: 'missing' } : { found: 'unreadable', reason: reason(code) };
   }
 }

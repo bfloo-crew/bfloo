@@ -118,13 +118,17 @@ test holds it.
 ## By kind
 
 The examples below use a made-up library catalogue (books, loans and members), so they decide
-nothing about this repository's code: the comment is the shape to follow. Likewise, the rules for
-zod schemas and for a `Result` apply once the code uses them; neither is chosen as of 2026-10-16.
+nothing about this repository's code: the comment is the shape to follow. The rules for zod schemas
+apply to its schemas (`Config_Schema`). The `Result` in the examples is a library's shape: this
+repository returns a failure as named fields (`{ settings } | { problem }`, AGENTS.md), listed
+under a run-in label, as `connectionSettings` lists its **Problems**.
 
 ### Functions and methods
 
-The summary says what it does. The body says what a caller can rely on. **Failures** go in a
-table when the function returns a `Result` (the `Err` side), and in `@throws` when it throws.
+The summary says what it does. The body says what a caller can rely on. A failure returned as a
+value (named fields here, a `Result`'s `Err` side in the examples) is listed under a run-in label,
+**Failures** or **Problems**, as a table when each needs its own words and as a list when a line
+each says it; what is thrown goes in `@throws`.
 
 ```ts
 // lend.ts
@@ -156,7 +160,7 @@ export async function lendBook(
 ): Promise<Result<Loan, LendBook_ErrorTag>>;
 ```
 
-A function that both returns `Result` and throws says which is which. A side effect is named in
+A function that both returns a failure and throws says which is which. A side effect is named in
 the body, in bold when a caller could miss it:
 
 ```ts
@@ -671,7 +675,8 @@ export const Search_ResultSchema = z.discriminatedUnion('status', [...]);
 - [ ] A function documents every parameter or none (none only when each is plain from its name and
       type), and a generic one each type parameter; the tags are only the five, in order, with no
       type in any.
-- [ ] A `Result`'s `Err` side is a **Failures** table, and what is thrown is in `@throws`.
+- [ ] A failure returned as a value is listed under a run-in label, and what is thrown is in
+      `@throws`.
 - [ ] A zod prop lists every rule in the order it runs; an object schema lists every field, linked
       or written out; a discriminated union lists every member; an enum lists every option, in its
       own doc and not on its members.

@@ -4,17 +4,12 @@
 
 import { parseArgs } from 'node:util';
 
-import type { Outcome } from '../output/terminal.ts';
-import { loadConfig } from '../project/load.ts';
+import { errorCode, withFullStop } from '../lib/utils/index.ts';
+import type { Outcome } from '../output/index.ts';
+import { loadConfig } from '../project/index.ts';
 import { commandHelp, help } from './help.ts';
-import {
-  type Command,
-  type CommandOption,
-  commandOptions,
-  type Context,
-  GLOBAL_OPTIONS,
-  type OptionValues
-} from './types.ts';
+import { commandOptions, GLOBAL_OPTIONS } from './options.ts';
+import type { Command, CommandOptions, Context, OptionValues } from './types.ts';
 import { VERSION } from './version.ts';
 import { NO_PROJECT, withoutConfig } from './without-config.ts';
 
@@ -108,7 +103,7 @@ function wrongCall(problem: readonly string[], hint: string): Outcome {
 // mistake to show them, where a thrown error is a bug in bfloo
 function parse(
   args: readonly string[],
-  options: Readonly<Record<string, CommandOption>>
+  options: CommandOptions
 ): { values: OptionValues } | { problem: readonly string[] } {
   // Only the type and the letter: parseArgs refuses a `short` key whose value is undefined, and
   // the other fields are the help's
@@ -143,8 +138,7 @@ function parse(
       // Its message is one sentence or several, a line each, and the last one may lack its full
       // stop
       const lines = error.message.split('\n');
-      const last = lines.at(-1) ?? '';
-      return { problem: [...lines.slice(0, -1), /[.?!]$/.test(last) ? last : `${last}.`] };
+      return { problem: [...lines.slice(0, -1), withFullStop(lines.at(-1) ?? '')] };
     }
     throw error;
   }
@@ -152,11 +146,6 @@ function parse(
 
 // parseArgs refuses a wrong call with an error whose code starts with ERR_PARSE_ARGS_; anything
 // else it throws is a bug, and is passed on
-function isParseError(error: unknown): error is Error & { code: string } {
-  return (
-    error instanceof Error &&
-    'code' in error &&
-    typeof error.code === 'string' &&
-    error.code.startsWith('ERR_PARSE_ARGS_')
-  );
+function isParseError(error: unknown): error is Error {
+  return error instanceof Error && (errorCode(error)?.startsWith('ERR_PARSE_ARGS_') ?? false);
 }

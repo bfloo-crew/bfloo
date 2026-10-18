@@ -22,6 +22,7 @@
         "zod": "catalog:",
       },
       "devDependencies": {
+        "@bfloo/eslint-config": "workspace:*",
         "@bfloo/test-harness": "workspace:*",
         "@bfloo/typescript-config": "workspace:*",
         "@types/bun": "catalog:",

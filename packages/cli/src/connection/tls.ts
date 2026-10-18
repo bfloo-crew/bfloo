@@ -1,0 +1,134 @@
+// Every decision about how a connection is encrypted, in one place: the mode bfloo chooses when
+// none is written, an address's `sslmode` and `sslrootcert` read as libpq reads them, and the TLS
+// options each mode gives `pg`
+
+import { checkServerIdentity } from 'node:tls';
+import type { ClientConfig } from 'pg';
+
+import { TLS_MODES, type TlsMode, WEAK_TLS_MODES } from '../lib/postgres.ts';
+import { LOCAL_HOSTS } from './constants.ts';
+
+/** How a connection is encrypted. */
+export interface TlsSettings {
+  /** The mode, as written or as bfloo chose it. */
+  mode: TlsMode;
+  /** Whether bfloo chose the mode, as nothing wrote one: `verify-full`, or `disable` locally. */
+  chosen: boolean;
+  /** The certificate authority's file, absolute; left out for the authorities Bun trusts. */
+  caFile?: string;
+  /** The name the server's certificate must hold, when it isn't the host. */
+  serverName?: string;
+}
+
+/**
+ * The mode bfloo chooses for a host no mode is written for: `disable` for this machine
+ * ({@link LOCAL_HOSTS}, in any case, with or without a trailing dot), `verify-full` for every
+ * other host.
+ *
+ * @param host - The server's host name or address.
+ * @returns The mode.
+ */
+export function defaultMode(host: string): 'disable' | 'verify-full' {
+  return LOCAL_HOSTS.has(host.toLowerCase().replace(/\.$/, '')) ? 'disable' : 'verify-full';
+}
+
+/**
+ * An address's TLS, from its `sslmode` and `sslrootcert`, in libpq's words: `require` with an
+ * authority named checks the certificate's signer, as libpq does (`verify-ca`);
+ * `sslrootcert=system` asks for the authorities Bun trusts, and `verify-full`.
+ *
+ * **Problems**, each naming the variable: a weak mode (`allow`, `prefer`); a mode libpq has no word
+ * for; `sslrootcert=system` with a mode weaker than `verify-full`.
+ *
+ * @param sslmode - The address's `sslmode`; left out for none.
+ * @param sslrootcert - The address's `sslrootcert`; left out for none.
+ * @param variable - The variable that holds the address, which a problem names.
+ * @param host - The server's host, for the mode bfloo chooses when none is written.
+ * @param file - Turns the authority's path, as written, into the one to read.
+ * @returns The TLS settings, or what is wrong with them.
+ */
+export function urlTls(
+  sslmode: string | undefined,
+  sslrootcert: string | undefined,
+  variable: string,
+  host: string,
+  file: (path: string) => string
+): TlsSettings | { problem: string } {
+  if (sslmode !== undefined && WEAK_TLS_MODES.has(sslmode)) {
+    return {
+      problem:
+        `${variable} asks for sslmode=${sslmode}, which may connect without encryption and never ` +
+        'checks the server: use sslmode=require, or verify-full to check it too.'
+    };
+  }
+  const written = TLS_MODES.find((known) => known === sslmode);
+  if (sslmode !== undefined && written === undefined) {
+    return {
+      problem:
+        `${variable} asks for sslmode=${sslmode}: it is disable, require, verify-ca or ` +
+        'verify-full.'
+    };
+  }
+
+  if (sslrootcert === 'system') {
+    // libpq's rule: the authorities everyone trusts are only worth checking a name against
+    if (written !== undefined && written !== 'verify-full') {
+      return {
+        problem: `${variable} gives sslrootcert=system, which needs sslmode=verify-full, or none.`
+      };
+    }
+    return { mode: 'verify-full', chosen: false };
+  }
+  const caFile = sslrootcert === undefined ? {} : { caFile: file(sslrootcert) };
+  if (written === undefined) {
+    return { mode: defaultMode(host), chosen: true, ...caFile };
+  }
+  // libpq checks the certificate's signer for require too, when an authority is named
+  return {
+    mode: written === 'require' && sslrootcert !== undefined ? 'verify-ca' : written,
+    chosen: false,
+    ...caFile
+  };
+}
+
+/**
+ * The TLS options `pg` is given for a connection's TLS settings.
+ *
+ * | Mode          | TLS | The certificate                                         |
+ * | ------------- | --- | ------------------------------------------------------- |
+ * | `disable`     | Off |                                                         |
+ * | `require`     | On  | Not checked                                             |
+ * | `verify-ca`   | On  | Signed by the authorities trusted; its name not checked |
+ * | `verify-full` | On  | Signed by the authorities trusted, and for the name     |
+ *
+ * The authorities are those Bun trusts, or the one in `ca`. The name is the host, or
+ * `serverName` when the settings give one.
+ *
+ * @param tls - The connection's TLS settings.
+ * @param ca - The certificate authority's certificate, read from `tls.caFile`; left out for the
+ * authorities Bun trusts.
+ * @returns The `ssl` option of `pg`'s client options.
+ */
+export function sslOptions(tls: TlsSettings, ca: string | undefined): ClientConfig['ssl'] {
+  const checked = { rejectUnauthorized: true, ...(ca === undefined ? {} : { ca }) };
+  switch (tls.mode) {
+    case 'disable':
+      return false;
+    case 'require':
+      return { rejectUnauthorized: false };
+    case 'verify-ca':
+      // The signature is checked; the name the certificate holds is not
+      return { ...checked, checkServerIdentity: () => undefined };
+    case 'verify-full': {
+      const { serverName } = tls;
+      // pg sends the host as the TLS server name for every host name, over a servername given,
+      // so the name is checked here
+      return serverName === undefined
+        ? checked
+        : {
+            ...checked,
+            checkServerIdentity: (_, certificate) => checkServerIdentity(serverName, certificate)
+          };
+    }
+  }
+}

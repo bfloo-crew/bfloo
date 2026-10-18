@@ -5,17 +5,19 @@
 import type { z } from 'zod';
 
 import { keyPath, type Problem } from '../lib/problems.ts';
-import { nearest } from '../lib/utils/nearest.ts';
-import { readYaml, type YamlFile } from '../lib/yaml/read.ts';
+import { nearest } from '../lib/utils/index.ts';
+import { readYaml, type YamlFile } from '../lib/yaml/index.ts';
 import { addressesWithPasswords, reservedKeys, unlistedDatabases } from './rules.ts';
-import { Config_Schema, fixFor, issueOf } from './schema/file.ts';
+import { issueOf } from './schema/connection.ts';
+import { Config_Schema } from './schema/file.ts';
+import { fixFor } from './schema/fixes.ts';
 
 // The issues that are about a key: the problem points at the key, not at its value
 const ABOUT_THE_KEY = new Set(['unrecognized_keys', 'invalid_key', 'custom']);
 
 /**
  * Reads a config from its text, and checks every rule of {@link Config_Schema} and those across
- * the file (`rules.ts`).
+ * the file: {@link unlistedDatabases}, {@link reservedKeys} and {@link addressesWithPasswords}.
  *
  * Every problem comes at once, in the order of the text, each where a person looks for it:
  *

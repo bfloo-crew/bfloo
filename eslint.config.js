@@ -8,10 +8,7 @@ export default [
   // Notes kept out of git (.gitignore), which nothing ships or runs
   { ignores: ['.local/**'] },
   ...baseConfig,
-  // The CLI, verify's checks, and the release-age check CI runs on its own (ci.yml)
-  entryPoints(
-    'packages/cli/src/main.ts',
-    'packages/verify/src/main.ts',
-    'packages/verify/src/release-age-check.ts'
-  )
+  // verify's checks, and the release-age check CI runs on its own (ci.yml); the CLI's entry point is
+  // in its own config
+  entryPoints('packages/verify/src/main.ts', 'packages/verify/src/release-age-check.ts')
 ];

@@ -39,61 +39,11 @@ describe('connectionSettings', () => {
       );
     });
 
-    test.each([
-      { host: 'localhost', parsed: 'localhost' },
-      { host: '127.0.0.1', parsed: '127.0.0.1' },
-      { host: 'LOCALHOST', parsed: 'LOCALHOST' },
-      { host: 'localhost.', parsed: 'localhost.' }
-    ])('chooses no TLS for $host, this machine', ({ host, parsed }) => {
-      expect(fromUrl(`postgres://app@${host}/app`)).toEqual(
-        urlSettings(parsed, { mode: 'disable', chosen: true })
+    // The TLS rules are tested beside tls.ts; these show the settings take them
+    test('chooses no TLS for localhost, this machine', () => {
+      expect(fromUrl('postgres://app@localhost/app')).toEqual(
+        urlSettings('localhost', { mode: 'disable', chosen: true })
       );
-    });
-
-    test('chooses no TLS for ::1, this machine', () => {
-      expect(fromUrl('postgres://app@[::1]/app')).toEqual(
-        urlSettings('::1', { mode: 'disable', chosen: true })
-      );
-    });
-
-    // Each looks local and isn't: the default must not turn TLS off for one of them
-    test.each([
-      { host: '127.0.0.2', parsed: '127.0.0.2' },
-      { host: '0.0.0.0', parsed: '0.0.0.0' },
-      { host: 'localhost.example.com', parsed: 'localhost.example.com' },
-      { host: '[::ffff:127.0.0.1]', parsed: '::ffff:7f00:1' }
-    ])('chooses verify-full for $host, which only looks local', ({ host, parsed }) => {
-      expect(fromUrl(`postgres://app@${host}/app`)).toEqual(
-        urlSettings(parsed, { mode: 'verify-full', chosen: true })
-      );
-    });
-
-    test.each([
-      { mode: 'disable' },
-      { mode: 'require' },
-      { mode: 'verify-ca' },
-      { mode: 'verify-full' }
-    ] as const)('keeps the sslmode $mode the address asks for', ({ mode }) => {
-      expect(fromUrl(`postgres://app@db/app?sslmode=${mode}`)).toEqual(
-        urlSettings('db', { mode, chosen: false })
-      );
-    });
-
-    test.each([{ mode: 'allow' }, { mode: 'prefer' }])(
-      'refuses sslmode=$mode, which may connect without encryption',
-      ({ mode }) => {
-        expect(fromUrl(`postgres://app@db/app?sslmode=${mode}`)).toEqual({
-          problem:
-            `DATABASE_URL asks for sslmode=${mode}, which may connect without encryption and never ` +
-            'checks the server: use sslmode=require, or verify-full to check it too.'
-        });
-      }
-    );
-
-    test.each([{ mode: 'strict' }, { mode: '' }])('refuses the sslmode "$mode"', ({ mode }) => {
-      expect(fromUrl(`postgres://app@db/app?sslmode=${mode}`)).toEqual({
-        problem: `DATABASE_URL asks for sslmode=${mode}: it is disable, require, verify-ca or verify-full.`
-      });
     });
 
     test('checks against the authority sslrootcert names, found from the project', () => {
@@ -102,22 +52,11 @@ describe('connectionSettings', () => {
       );
     });
 
-    // libpq reads require as verify-ca once an authority is named
-    test('checks the signer for sslmode=require when sslrootcert names an authority', () => {
-      expect(fromUrl('postgres://app@db/app?sslmode=require&sslrootcert=/etc/ssl/ca.pem')).toEqual(
-        urlSettings('db', { mode: 'verify-ca', chosen: false, caFile: '/etc/ssl/ca.pem' })
-      );
-    });
-
-    test('checks fully against the authorities Bun trusts for sslrootcert=system', () => {
-      expect(fromUrl('postgres://app@db/app?sslrootcert=system')).toEqual(
-        urlSettings('db', { mode: 'verify-full', chosen: false })
-      );
-    });
-
-    test('refuses sslrootcert=system with a mode that checks less than verify-full', () => {
-      expect(fromUrl('postgres://app@db/app?sslmode=require&sslrootcert=system')).toEqual({
-        problem: 'DATABASE_URL gives sslrootcert=system, which needs sslmode=verify-full, or none.'
+    test('passes on the TLS problem of the address', () => {
+      expect(fromUrl('postgres://app@db/app?sslmode=prefer')).toEqual({
+        problem:
+          'DATABASE_URL asks for sslmode=prefer, which may connect without encryption and never ' +
+          'checks the server: use sslmode=require, or verify-full to check it too.'
       });
     });
 

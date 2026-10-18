@@ -4,9 +4,10 @@ import { join } from 'node:path';
 
 import { tempFolder } from '@bfloo/test-harness';
 
+import { COMMANDS } from '../commands/index.ts';
 import { render } from '../output/terminal.ts';
+import { SOUND } from '../test/config.fixtures.ts';
 import { run } from './run.ts';
-import { COMMANDS } from './types.ts';
 
 const HELP = [
   'Usage: bfloo <command> [options]',
@@ -21,10 +22,6 @@ const HELP = [
   "Run 'bfloo <command> --help' for a command's options.",
   ''
 ].join('\n');
-
-const SOUND =
-  'databases:\n  main: { file: main.yaml }\n' +
-  'environments:\n  local:\n    connections:\n      main: { url: { env: DATABASE_URL } }\n';
 
 // A project at `folder` whose config holds `text`, with a `src` folder to run in
 function project(folder: string, text: string): string {

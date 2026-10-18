@@ -4,11 +4,8 @@ import { join } from 'node:path';
 
 import { tempFolder } from '@bfloo/test-harness';
 
+import { SOUND } from '../test/config.fixtures.ts';
 import { loadConfig } from './load.ts';
-
-const SOUND =
-  'databases:\n  main: { file: main.yaml }\n' +
-  'environments:\n  local:\n    connections:\n      main: { url: { env: DATABASE_URL } }\n';
 
 // A project at `folder` whose config holds `text`
 function project(folder: string, text: string): string {

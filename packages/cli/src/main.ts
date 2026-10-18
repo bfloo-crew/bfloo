@@ -1,9 +1,10 @@
 // The entry point of `bfloo`: reads what the process was given, runs it, writes what came back to
 // each stream and exits with its code. Everything else is a value, worked out in `run`
 
-import { render, wantsColour } from './output/terminal.ts';
-import { run } from './program/run.ts';
-import { COMMANDS } from './program/types.ts';
+import { COMMANDS } from './commands/index.ts';
+import { errorCode } from './lib/utils/index.ts';
+import { render, wantsColour } from './output/index.ts';
+import { run } from './program/index.ts';
 
 // The shell's variables, kept for the config's `{ env: NAME }`; then libpq's `PG*` variables are
 // taken out of bfloo's own environment, as `pg` reads PGOPTIONS, PGPASSWORD and the rest for any
@@ -20,7 +21,7 @@ const outcome = await run(process.argv.slice(2), COMMANDS, { cwd: process.cwd(),
 // end it with a stack trace and exit code 1, which says a check failed
 for (const stream of [process.stdout, process.stderr]) {
   stream.on('error', (error) => {
-    if (!('code' in error && error.code === 'EPIPE')) {
+    if (errorCode(error) !== 'EPIPE') {
       throw error;
     }
   });

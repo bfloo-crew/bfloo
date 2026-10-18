@@ -2,7 +2,8 @@
 // what to do about it, in the words of the way the connection is written (a URL's parameters, or
 // the config's keys). The password is never in a message, whatever a library wrote
 
-import { NO_PASSWORD } from './client-config.ts';
+import { errorCode } from '../lib/utils/index.ts';
+import { NO_PASSWORD } from './constants.ts';
 import type { Settings } from './settings.ts';
 
 // What each failure is, by its code: a system's (ECONNREFUSED), TLS's (CERT_HAS_EXPIRED),
@@ -67,16 +68,16 @@ const BY_CODE = new Map<string, (settings: Settings, place: string) => string>([
 /**
  * Says why a connection failed, in a person's words: what to do, not what the library threw.
  *
- * | Failure                                                     | Says                                  |
- * | ----------------------------------------------------------- | ------------------------------------- |
- * | Refused, unknown host, unreachable, closed, timed out       | Which, and where                      |
- * | Wrong password or role (`28P01`), no database (`3D000`)     | Which, naming the user or database    |
- * | Too many connections (`53300`), starting up (`57P03`)       | Which, and to try again               |
- * | A password asked for and none given                         | Where to give it                      |
- * | A certificate untrusted, for another name, expired, revoked | Which, and what puts it right         |
- * | No TLS at a server bfloo asks it of                         | To turn TLS on, or not to ask for it  |
- * | TLS only, where the connection doesn't ask for it           | To ask for it                         |
- * | Anything else                                               | Its own message, the password out     |
+ * | Failure                                                     | Says                         |
+ * | ----------------------------------------------------------- | ---------------------------- |
+ * | Refused, unknown host, unreachable, closed, timed out       | Which, and where             |
+ * | Wrong password or role (`28P01`), no database (`3D000`)     | Which, naming which          |
+ * | Too many connections (`53300`), starting up (`57P03`)       | Which, and to try again      |
+ * | A password asked for and none given                         | Where to give it             |
+ * | A certificate untrusted, for another name, expired, revoked | Which, and what fixes it     |
+ * | No TLS at a server bfloo asks it of                         | Turn TLS on, or don't ask    |
+ * | TLS only, where the connection doesn't ask for it           | To ask for it                |
+ * | Anything else                                               | Its message, password hidden |
  *
  * What to change is said in the words of the way the connection is written: `sslmode=` and
  * `sslrootcert=` for a URL, `tls.mode` and `tls.ca_file` for parts. The password is taken out of
@@ -90,10 +91,7 @@ const BY_CODE = new Map<string, (settings: Settings, place: string) => string>([
 export function explain(error: unknown, settings: Settings): string {
   const place = `${settings.host}:${settings.port}`;
   const message = error instanceof Error ? error.message : String(error);
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
-      ? error.code
-      : undefined;
+  const code = errorCode(error);
 
   const known = code === undefined ? undefined : BY_CODE.get(code);
   if (known !== undefined) {

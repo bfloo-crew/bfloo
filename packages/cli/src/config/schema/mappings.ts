@@ -1,0 +1,91 @@
+// The config's mappings in zod, in our words: a mapping of known keys, which names an unknown key
+// with the one it likely meant, and a mapping of names a person picks
+
+import { z } from 'zod';
+
+import { listed, nearest } from '../../lib/utils/index.ts';
+
+// The rule a name a person picks keeps to
+const NAME_RULE = "A name is lowercase letters, digits, '-' and '_', starting with a letter.";
+
+/**
+ * The messages a mapping's own issues get: `missing`, when it is left out where it must be written;
+ * `wrong`, when it is something else than a mapping, which may depend on what it is; and `unknown`,
+ * in place of the usual message for keys it doesn't know, when the keys call for another.
+ */
+export interface Messages {
+  /** For the mapping left out; `wrong`'s when not given. */
+  missing?: string;
+  /** For something else written in its place. */
+  wrong: string | ((written: unknown) => string);
+  /** For unknown keys, when they call for other words; `undefined` keeps the usual message. */
+  unknown?: (keys: readonly string[]) => string | undefined;
+}
+
+/**
+ * A mapping with only these keys, its messages ours: an unknown key is named, with the known one it
+ * most likely meant among those not yet written.
+ *
+ * @typeParam Shape - The mapping's keys and what each holds.
+ * @param shape - The mapping's keys and what each holds.
+ * @param messages - What its own issues say ({@link Messages}).
+ * @returns The schema.
+ */
+export function strict<Shape extends z.ZodRawShape>(shape: Shape, messages: Messages) {
+  const known = Object.keys(shape);
+  const wrong = (written: unknown) =>
+    typeof messages.wrong === 'string' ? messages.wrong : messages.wrong(written);
+  return z.strictObject(shape, {
+    error: (issue) => {
+      if (issue.code === 'unrecognized_keys') {
+        // A key already written isn't what a mistyped one was meant as
+        const written = typeof issue.input === 'object' && issue.input !== null ? issue.input : {};
+        const open = known.filter((key) => !(key in written));
+        return messages.unknown?.(issue.keys) ?? unknownKeys(issue.keys, known, open);
+      }
+      return issue.input === undefined
+        ? (messages.missing ?? wrong(undefined))
+        : wrong(issue.input);
+    }
+  });
+}
+
+// What a mapping says of keys it doesn't know: one, with what it likely meant; several, listed
+function unknownKeys(
+  keys: readonly string[],
+  known: readonly string[],
+  open: readonly string[]
+): string {
+  const [key] = keys;
+  if (keys.length === 1 && key !== undefined) {
+    const meant = nearest(key, open);
+    return meant === undefined
+      ? `Unknown key '${key}': the keys here are ${listed(known)}.`
+      : `Unknown key '${key}': did you mean '${meant}'?`;
+  }
+  return `Unknown keys ${listed(keys)}: the keys here are ${listed(known)}.`;
+}
+
+/**
+ * A mapping from names a person picks to what each names, holding at least one.
+ *
+ * @typeParam Value - What each name maps to.
+ * @param value - The schema of what each name maps to.
+ * @param messages - What it says when it is left out, written as something else, or empty.
+ * @returns The schema.
+ */
+export function named<Value extends z.ZodType>(
+  value: Value,
+  messages: { missing: string; wrong: string; empty: string }
+) {
+  return z
+    .record(z.string().regex(/^[a-z][a-z0-9_-]*$/), value, {
+      error: (issue) => {
+        if (issue.code === 'invalid_key') {
+          return NAME_RULE;
+        }
+        return issue.input === undefined ? messages.missing : messages.wrong;
+      }
+    })
+    .refine((names) => Object.keys(names).length > 0, { error: messages.empty });
+}

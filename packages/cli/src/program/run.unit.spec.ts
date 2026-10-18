@@ -1,8 +1,10 @@
 import { describe, expect, mock, test } from 'bun:test';
 
-import { type Outcome, render } from '../output/terminal.ts';
+import { COMMANDS } from '../commands/index.ts';
+import { render } from '../output/terminal.ts';
+import type { Outcome } from '../output/types.ts';
 import { run } from './run.ts';
-import { type Command, COMMANDS, type OptionValues } from './types.ts';
+import type { Command, OptionValues } from './types.ts';
 
 // A folder no test reads: only a bare `bfloo` looks in its folder, and run.integration.spec.ts
 // covers that
