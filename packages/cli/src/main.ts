@@ -5,10 +5,15 @@ import { run } from './cli.ts';
 import { COMMANDS } from './commands.ts';
 import { render, wantsColour } from './output.ts';
 
-const outcome = await run(process.argv.slice(2), COMMANDS, {
-  cwd: process.cwd(),
-  shell: process.env
-});
+// The shell's variables, kept for the config's `{ env: NAME }`; then libpq's `PG*` variables are
+// taken out of bfloo's own environment, as `pg` reads PGOPTIONS, PGPASSWORD and the rest for any
+// option it isn't given, and a connection must be only what the config says
+const shell = { ...process.env };
+for (const name of Object.keys(process.env).filter((key) => key.startsWith('PG'))) {
+  delete process.env[name];
+}
+
+const outcome = await run(process.argv.slice(2), COMMANDS, { cwd: process.cwd(), shell });
 
 // A reader that stops early, as `bfloo --help | head -1` does, closes the pipe. What is left
 // unwritten is unwanted, and the run still ends with its own code: unheard, the closed pipe would

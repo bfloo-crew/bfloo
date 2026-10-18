@@ -168,8 +168,14 @@ function at({ file, line }: { file: string; line?: number }): FileLine {
   return line === undefined ? { file } : { file, line };
 }
 
-// Every variable a value reads, `{ env: NAME }` wherever it sits, in the order it is written
-function variablesIn(value: unknown): string[] {
+/**
+ * Every variable a value of the config reads: each `{ env: NAME }` wherever it sits, in the order
+ * it is written, as often as it is written.
+ *
+ * @param value - Any value of the config, such as one connection.
+ * @returns The variables' names.
+ */
+export function variablesIn(value: unknown): string[] {
   if (typeof value !== 'object' || value === null) {
     return [];
   }

@@ -17,6 +17,7 @@
       "name": "@bfloo/cli",
       "version": "0.0.0",
       "dependencies": {
+        "pg": "catalog:",
         "yaml": "catalog:",
         "zod": "catalog:",
       },
@@ -24,6 +25,7 @@
         "@bfloo/test-harness": "workspace:*",
         "@bfloo/typescript-config": "workspace:*",
         "@types/bun": "catalog:",
+        "@types/pg": "catalog:",
         "typescript": "catalog:",
       },
     },

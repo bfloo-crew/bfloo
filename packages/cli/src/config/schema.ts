@@ -48,9 +48,22 @@ const CONNECTION_RULE = withFix(
   "A connection is a 'url' read from a variable, or its parts: 'host', 'name', 'user'.",
   ['url: { env: DATABASE_URL }']
 );
-const MODES = ['disable', 'require', 'verify-ca', 'verify-full'] as const;
-// libpq's modes that may connect with no encryption at all, and never check the server
-const WEAK_MODES = new Set(['allow', 'prefer']);
+/**
+ * The TLS modes a connection takes, libpq's words, weakest first.
+ *
+ * | Mode          | Encrypted | The server's certificate checked                 |
+ * | ------------- | --------- | ------------------------------------------------ |
+ * | `disable`     | No        | No                                               |
+ * | `require`     | Yes       | No                                               |
+ * | `verify-ca`   | Yes       | Signed by a trusted authority; its name not      |
+ * | `verify-full` | Yes       | Signed by a trusted authority, and for this host |
+ *
+ * libpq's `allow` and `prefer` are left out ({@link WEAK_MODES}).
+ */
+export const TLS_MODES = ['disable', 'require', 'verify-ca', 'verify-full'] as const;
+
+/** libpq's modes that may connect with no encryption at all, and never check the server. */
+export const WEAK_MODES: ReadonlySet<string> = new Set(['allow', 'prefer']);
 // What a connection without a `url` may hold, none of which can sit beside one
 const PARTS = ['host', 'port', 'name', 'user', 'password', 'tls'];
 
@@ -151,7 +164,7 @@ function secret(key: string, inFile: string, variable: string) {
 // How a connection is encrypted
 const Tls = strict(
   {
-    mode: z.enum(MODES, {
+    mode: z.enum(TLS_MODES, {
       error: (issue) => {
         if (issue.input === undefined) {
           return withFix("TLS names its 'mode': disable, require, verify-ca or verify-full.", [

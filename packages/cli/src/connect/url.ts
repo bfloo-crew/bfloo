@@ -1,0 +1,144 @@
+// A PostgreSQL address taken apart, `postgres://user:password@host:5432/name?sslmode=require`, so
+// a URL and a connection written in parts reach a database the same way. Its text never appears
+// in a message: it usually holds the password
+
+/** The parts of a PostgreSQL address. */
+export interface UrlParts {
+  /** The server's host name or address, percent-decoded, an IPv6 one without its brackets. */
+  host: string;
+  /** The server's port: 5432 when the address names none. */
+  port: number;
+  /** The database's name: the user's, when the address names none, as libpq does. */
+  database: string;
+  /** The role to connect as. */
+  user: string;
+  /** The role's password; left out when the address has none. */
+  password?: string;
+  /** The address's `sslmode`, as written; left out when it has none. */
+  sslmode?: string;
+  /** The address's `sslrootcert`: a certificate authority's file, or `system`; left out for none. */
+  sslrootcert?: string;
+  /** The address's `channel_binding`: `disable`, `prefer` or `require`; left out for none. */
+  channelBinding?: 'disable' | 'prefer' | 'require';
+  /** The names of the parameters bfloo doesn't use, such as `pgbouncer`, in order. */
+  ignored: string[];
+}
+
+const SCHEMES = new Set(['postgres:', 'postgresql:']);
+// The parameters bfloo reads: each once, as libpq would take the last of two
+const READ = new Set(['sslmode', 'sslrootcert', 'channel_binding']);
+// The parameters that change how a connection is secured, which bfloo can't do yet: ignoring one
+// would quietly secure a connection less than its address asks
+const UNSUPPORTED = new Set([
+  'sslcert',
+  'sslkey',
+  'sslpassword',
+  'sslcrl',
+  'sslcrldir',
+  'require_auth'
+]);
+const CHANNEL_BINDINGS = ['disable', 'prefer', 'require'] as const;
+
+/**
+ * Takes a PostgreSQL address apart, as libpq reads it: `postgres://` or `postgresql://`, the user,
+ * password, host and database percent-decoded, an IPv6 host in brackets.
+ *
+ * **Problems**, each naming the variable, never the address:
+ *
+ * - not an address, or not a PostgreSQL one;
+ * - a Unix socket (`postgres:///name`, `?host=/run/postgresql`): bfloo connects over TCP;
+ * - several hosts (`h1,h2`), no user, port 0, a malformed percent-encoding, a NUL character;
+ * - `sslmode`, `sslrootcert` or `channel_binding` written twice, or a `channel_binding` libpq has
+ *   no word for;
+ * - a client certificate (`sslcert`, `sslkey`), a revocation list or `require_auth`, which bfloo
+ *   doesn't support yet.
+ *
+ * @param text - The address, from the variable that holds it.
+ * @param variable - The variable's name, which every problem names instead of the address.
+ * @returns The address's parts, or what is wrong with it.
+ */
+export function parseUrl(text: string, variable: string): { url: UrlParts } | { problem: string } {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return { problem: `${variable} isn't an address bfloo can read.` };
+  }
+  if (!SCHEMES.has(url.protocol)) {
+    return {
+      problem: `${variable} isn't a PostgreSQL address: it starts with neither postgres:// nor postgresql://.`
+    };
+  }
+
+  const decoded = decode(url);
+  if (decoded === undefined) {
+    return { problem: `${variable} has a part that isn't percent-encoded right.` };
+  }
+  if (decoded.host === '' || decoded.host.startsWith('/') || url.searchParams.has('host')) {
+    return {
+      problem: `${variable} reaches its server through a Unix socket: bfloo connects over TCP.`
+    };
+  }
+  if (decoded.host.includes(',')) {
+    return { problem: `${variable} names several hosts: bfloo connects to one.` };
+  }
+  if (decoded.user === '') {
+    return { problem: `${variable} names no user to connect as.` };
+  }
+  if (url.port === '0') {
+    return { problem: `${variable} names port 0: a port is a number from 1 to 65535.` };
+  }
+
+  const names = [...url.searchParams.keys()];
+  const twice = names.find((name, index) => READ.has(name) && names.indexOf(name) !== index);
+  if (twice !== undefined) {
+    return { problem: `${variable} gives ${twice} twice: give it once.` };
+  }
+  const unsupported = names.find((name) => UNSUPPORTED.has(name));
+  if (unsupported !== undefined) {
+    return {
+      problem: `${variable} asks for ${unsupported}, which bfloo doesn't support yet: remove it.`
+    };
+  }
+  const binding = url.searchParams.get('channel_binding');
+  const channelBinding = CHANNEL_BINDINGS.find((known) => known === binding);
+  if (binding !== null && channelBinding === undefined) {
+    return {
+      problem: `${variable} asks for channel_binding=${binding}: it is disable, prefer or require.`
+    };
+  }
+
+  const sslmode = url.searchParams.get('sslmode');
+  const sslrootcert = url.searchParams.get('sslrootcert');
+  return {
+    url: {
+      host: decoded.host.replace(/^\[(.*)\]$/, '$1'),
+      port: url.port === '' ? 5432 : Number(url.port),
+      database: decoded.database === '' ? decoded.user : decoded.database,
+      user: decoded.user,
+      ...(decoded.password === '' ? {} : { password: decoded.password }),
+      ...(sslmode === null ? {} : { sslmode }),
+      ...(sslrootcert === null ? {} : { sslrootcert }),
+      ...(channelBinding === undefined ? {} : { channelBinding }),
+      ignored: [...new Set(names.filter((name) => !READ.has(name)))]
+    }
+  };
+}
+
+// The address's host, user, password and database, percent-decoded; undefined when one is
+// malformed or holds a NUL, which libpq refuses
+function decode(
+  url: URL
+): { host: string; user: string; password: string; database: string } | undefined {
+  try {
+    const decoded = {
+      host: decodeURIComponent(url.hostname),
+      user: decodeURIComponent(url.username),
+      password: decodeURIComponent(url.password),
+      database: decodeURIComponent(url.pathname.replace(/^\//, ''))
+    };
+    return Object.values(decoded).some((part) => part.includes('\0')) ? undefined : decoded;
+  } catch {
+    return undefined;
+  }
+}
