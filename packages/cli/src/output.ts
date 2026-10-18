@@ -7,11 +7,11 @@ import { styleText } from 'node:util';
 /**
  * The code `bfloo` exits with.
  *
- * | Code | Meaning                                                               |
- * | ---- | --------------------------------------------------------------------- |
- * | `0`  | It did what was asked                                                 |
- * | `1`  | It ran, and what it checked failed                                    |
- * | `2`  | The call was wrong: an unknown command or option, or a value left out |
+ * | Code | Meaning                                                                 |
+ * | ---- | ----------------------------------------------------------------------- |
+ * | `0`  | It did what was asked                                                   |
+ * | `1`  | It ran, and what it checked failed, or it couldn't look where it had to |
+ * | `2`  | The call was wrong: an unknown command or option, or a value left out   |
  *
  * A script tells a wrong call from a failed check by the code alone. A crash, a bug in `bfloo`,
  * also ends with `1`, with Bun's report of it on stderr (as of 2026-10-18).
@@ -48,7 +48,7 @@ export type Text = readonly Line[];
 export interface Outcome {
   /** The code to exit with. */
   exitCode: ExitCode;
-  /** What was asked for: the help, the version, a command's report. */
+  /** What was asked for: the help, the version, a command's report, whether a project is here. */
   stdout: Text;
   /** What went wrong, and what to do about it. */
   stderr: Text;
@@ -81,8 +81,18 @@ export function wantsColour({ isTTY, env }: StreamFacts): boolean {
   return isTTY && env.TERM !== 'dumb';
 }
 
+// Characters a terminal acts on rather than shows: the C0 and C1 controls but the tab (escape
+// codes, a carriage return that overwrites the line, a line break inside a line), DEL, and the
+// bidirectional controls that make text read in another order than it is written
+// eslint-disable-next-line no-control-regex -- the control characters are what it matches
+const CONTROLS = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/g;
+
 /**
  * Renders text for a stream, each line ending with a line break.
+ *
+ * Text can carry what a person or a file wrote, such as a key's name, so a character the terminal
+ * would act on instead of show (an escape code, a carriage return, a bidirectional control) is
+ * written as its code, `\u001b`: nothing printed can recolour or rewrite the terminal.
  *
  * @param text - The lines to render.
  * @param colour - Whether the stream is in colour ({@link wantsColour}): styled spans get their
@@ -95,9 +105,18 @@ export function render(text: Text, colour: boolean): string {
 
 function paint(span: Span, colour: boolean): string {
   if (typeof span === 'string') {
-    return span;
+    return visible(span);
   }
   // The stream was judged by wantsColour already: styleText's own check would read
   // process.stdout, whichever stream the text is for
-  return colour ? styleText(span.style, span.text, { validateStream: false }) : span.text;
+  return colour
+    ? styleText(span.style, visible(span.text), { validateStream: false })
+    : visible(span.text);
+}
+
+function visible(text: string): string {
+  return text.replace(
+    CONTROLS,
+    (control) => `\\u${control.charCodeAt(0).toString(16).padStart(4, '0')}`
+  );
 }

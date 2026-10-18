@@ -1,6 +1,6 @@
-// What `bfloo` does with its arguments: finds the command, parses its options strictly, and answers
-// `--help` and `--version`. A wrong call never reaches a command: it ends with exit code 2 and a
-// line saying what was wrong
+// What `bfloo` does with its arguments: finds the command, parses its options strictly, answers
+// `--help` and `--version`, and for a bare `bfloo` says whether it runs in a project. A wrong call
+// never reaches a command: it ends with exit code 2 and a line saying what was wrong
 
 import { parseArgs } from 'node:util';
 
@@ -8,9 +8,11 @@ import {
   type Command,
   type CommandOption,
   commandOptions,
+  type Context,
   GLOBAL_OPTIONS,
   type OptionValues
 } from './commands.ts';
+import { CONFIG_FILE, ConfigSearchError, findConfig } from './config/find.ts';
 import { commandHelp, help } from './help.ts';
 import type { Outcome } from './output.ts';
 import { VERSION } from './version.ts';
@@ -19,13 +21,19 @@ import { VERSION } from './version.ts';
  * Runs `bfloo` with its arguments, and returns what to print and the code to exit with. Prints
  * nothing itself.
  *
- * | Arguments                   | Outcome                                    |
- * | --------------------------- | ------------------------------------------ |
- * | none, `--help` or `-h`      | The help, on stdout; exit code 0           |
- * | `--version`                 | The version, on stdout; exit code 0        |
- * | `--version` and `--help`    | The help, as for `--help` alone            |
- * | `<command> --help`          | The command's help, on stdout; exit code 0 |
- * | `<command>` and its options | What the command ends with                 |
+ * | Arguments                   | Outcome                                                   |
+ * | --------------------------- | --------------------------------------------------------- |
+ * | none, in a project          | The help, on stdout; exit code 0                          |
+ * | none, outside one           | That no project is here, then the help; on stdout, code 0 |
+ * | `--help` or `-h`            | The help, on stdout; exit code 0                          |
+ * | `--version`                 | The version, on stdout; exit code 0                       |
+ * | `--version` and `--help`    | The help, as for `--help` alone                           |
+ * | `<command> --help`          | The command's help, on stdout; exit code 0                |
+ * | `<command>` and its options | What the command ends with                                |
+ *
+ * A project is a folder holding `bfloo/config.yaml`: the one bfloo runs in, or any above it
+ * ({@link findConfig}). When a folder on the way can't be checked, a bare `bfloo` says which and
+ * why, on stderr, with exit code 1.
  *
  * A wrong call runs nothing, and ends with what was wrong and where to look, on stderr, and exit
  * code 2: an unknown command or option, an option's value left out, a value given twice, or an
@@ -34,17 +42,23 @@ import { VERSION } from './version.ts';
  *
  * @param args - The arguments after `bfloo`.
  * @param commands - The commands, by name.
+ * @param context - What the run was given besides its arguments.
  * @returns What the run ended with.
  * @throws {unknown} What a command throws, and what parseArgs throws for an option the command
  * table gives it wrongly: a bug in `bfloo`, never a wrong call.
  */
 export async function run(
   args: readonly string[],
-  commands: ReadonlyMap<string, Command>
+  commands: ReadonlyMap<string, Command>,
+  context: Context
 ): Promise<Outcome> {
   const [name, ...rest] = args;
 
-  if (name === undefined || name.startsWith('-')) {
+  if (name === undefined) {
+    return bare(commands, context);
+  }
+
+  if (name.startsWith('-')) {
     const parsed = parse(args, GLOBAL_OPTIONS);
     if ('problem' in parsed) {
       return wrongCall(parsed.problem, "Run 'bfloo --help' to see how to call it.");
@@ -68,7 +82,33 @@ export async function run(
   if (parsed.values.help === true) {
     return { exitCode: 0, stdout: commandHelp(name, command), stderr: [] };
   }
-  return command.run(parsed.values);
+  return command.run(parsed.values, context);
+}
+
+// A bare `bfloo`: the help, opened inside a project by nothing, outside one by saying so
+function bare(commands: ReadonlyMap<string, Command>, { cwd }: Context): Outcome {
+  let config: string | undefined;
+  try {
+    config = findConfig(cwd);
+  } catch (error) {
+    if (error instanceof ConfigSearchError) {
+      return { exitCode: 1, stdout: [], stderr: [[error.message]] };
+    }
+    throw error;
+  }
+  if (config !== undefined) {
+    return { exitCode: 0, stdout: help(commands), stderr: [] };
+  }
+  // TODO(cli): add "Start one with 'bfloo init'" once init joins the table
+  return {
+    exitCode: 0,
+    stdout: [
+      [`No Bfloo project here: no ${CONFIG_FILE} in this folder or any folder above it.`],
+      [],
+      ...help(commands)
+    ],
+    stderr: []
+  };
 }
 
 function wrongCall(problem: readonly string[], hint: string): Outcome {

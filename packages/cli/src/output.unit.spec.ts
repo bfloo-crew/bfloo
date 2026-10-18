@@ -20,6 +20,24 @@ describe('render', () => {
   test('writes nothing for no lines', () => {
     expect(render([], true)).toBe('');
   });
+
+  test.each([
+    { control: 'an escape code', text: 'a\x1b[31mred', shown: 'a\\u001b[31mred' },
+    { control: 'a carriage return', text: 'safe\rfake', shown: 'safe\\u000dfake' },
+    { control: 'a line break inside a line', text: 'one\ntwo', shown: 'one\\u000atwo' },
+    { control: 'a C1 control', text: 'a\u009bb', shown: 'a\\u009bb' },
+    { control: 'a right-to-left override', text: 'txt.‮exe', shown: 'txt.\\u202eexe' }
+  ])('shows $control as its code, so the terminal never acts on it', ({ text, shown }) => {
+    expect(render([[text]], false)).toBe(`${shown}\n`);
+  });
+
+  test('shows a control inside a styled span as its code, in colour too', () => {
+    expect(render([[{ text: 'a\x1bb', style: 'bold' }]], true)).toBe('\x1b[1ma\\u001bb\x1b[22m\n');
+  });
+
+  test('keeps a tab, and text in any script, as it is', () => {
+    expect(render([['ключ\t😀 é']], false)).toBe('ключ\t😀 é\n');
+  });
 });
 
 describe('wantsColour', () => {

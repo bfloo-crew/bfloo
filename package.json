@@ -24,7 +24,8 @@
       "pg": "^8.23.1",
       "prettier": "^3.9.9",
       "typescript": "^6.0.3",
-      "typescript-eslint": "^8.71.1"
+      "typescript-eslint": "^8.71.1",
+      "yaml": "^2.9.1"
     }
   },
   "trustedDependencies": [],

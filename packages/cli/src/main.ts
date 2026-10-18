@@ -5,7 +5,7 @@ import { run } from './cli.ts';
 import { COMMANDS } from './commands.ts';
 import { render, wantsColour } from './output.ts';
 
-const outcome = await run(process.argv.slice(2), COMMANDS);
+const outcome = await run(process.argv.slice(2), COMMANDS, { cwd: process.cwd() });
 
 // A reader that stops early, as `bfloo --help | head -1` does, closes the pipe. What is left
 // unwritten is unwanted, and the run still ends with its own code: unheard, the closed pipe would

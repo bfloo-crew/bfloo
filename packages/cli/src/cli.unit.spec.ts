@@ -4,9 +4,13 @@ import { run } from './cli.ts';
 import { type Command, COMMANDS, type OptionValues } from './commands.ts';
 import { type Outcome, render } from './output.ts';
 
+// A folder no test reads: only a bare `bfloo` looks in its folder, and cli.integration.spec.ts
+// covers that
+const CONTEXT = { cwd: '/nowhere' };
+
 // A run's outcome as a person reads it, with colour off
 async function bfloo(args: readonly string[], commands: ReadonlyMap<string, Command> = COMMANDS) {
-  const outcome = await run(args, commands);
+  const outcome = await run(args, commands, CONTEXT);
   return {
     exitCode: outcome.exitCode,
     stdout: render(outcome.stdout, false),
@@ -55,7 +59,6 @@ const CHECK_HELP = [
 
 describe('run', () => {
   test.each([
-    { call: 'no arguments', args: [] },
     { call: '--help', args: ['--help'] },
     { call: '-h', args: ['-h'] },
     { call: '--help and --version', args: ['--version', '--help'] },
@@ -120,6 +123,17 @@ describe('run', () => {
         stdout: '{"env":"production","quiet":true}\n',
         stderr: 'production is unreachable\n'
       });
+    });
+
+    test('gives it the folder bfloo runs in', async () => {
+      const where: Command = {
+        ...CHECK,
+        run: async (_, { cwd }) => ({ exitCode: 0, stdout: [[cwd]], stderr: [] })
+      };
+
+      const outcome = await bfloo(['check'], new Map([['check', where]]));
+
+      expect(outcome).toEqual({ exitCode: 0, stdout: '/nowhere\n', stderr: '' });
     });
 
     test.each([
@@ -214,7 +228,7 @@ describe('run', () => {
 
     // A line holds no line break (output.ts), so the problem's sentences come as lines of their own
     test('gives each line of a problem a line of its own', async () => {
-      const outcome = await run(['check', '--env', '-q'], WITH_CHECK);
+      const outcome = await run(['check', '--env', '-q'], WITH_CHECK, CONTEXT);
 
       expect(outcome.stderr).toEqual([
         ["Option '--env' argument is ambiguous."],
@@ -231,7 +245,7 @@ describe('run', () => {
         options: { env: { type: 'string', short: 'en', description: 'Only this environment' } }
       };
 
-      const running = run(['check'], new Map([['check', broken]]));
+      const running = run(['check'], new Map([['check', broken]]), CONTEXT);
 
       await expect(running).rejects.toThrow(TypeError);
       await expect(running).rejects.toThrow(
@@ -247,7 +261,7 @@ describe('run', () => {
         }
       };
 
-      const running = run(['check'], new Map([['check', broken]]));
+      const running = run(['check'], new Map([['check', broken]]), CONTEXT);
 
       await expect(running).rejects.toThrow(TypeError);
       await expect(running).rejects.toThrow(new TypeError('a bug in the command'));

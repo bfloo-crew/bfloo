@@ -23,6 +23,15 @@ export interface CommandOption {
  */
 export type OptionValues = Readonly<Record<string, string | boolean | undefined>>;
 
+/**
+ * What a run is given besides its arguments, read once where the program starts (main.ts), so the
+ * code below it never reaches for the process itself.
+ */
+export interface Context {
+  /** The folder bfloo runs in, absolute. */
+  cwd: string;
+}
+
 /** A command, as `bfloo <name>`. */
 export interface Command {
   /** What it does, in one line of `bfloo --help` and at the top of its own help. */
@@ -36,9 +45,10 @@ export interface Command {
    * Does the command's work. Called only once its options parsed, and never for `--help`.
    *
    * @param values - Its options, as given.
+   * @param context - What the run was given besides its arguments.
    * @returns What it ended with.
    */
-  run: (values: OptionValues) => Promise<Outcome>;
+  run: (values: OptionValues, context: Context) => Promise<Outcome>;
 }
 
 /** The help switch, `-h` or `--help`: shows the help of `bfloo`, or of the command before it. */

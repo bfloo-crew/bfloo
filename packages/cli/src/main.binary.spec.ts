@@ -1,8 +1,17 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { bflooBinary, runBfloo, runProcess, tempFolder } from '@bfloo/test-harness';
+
+const HELP = [
+  'Usage: bfloo [options]',
+  '',
+  'Options:',
+  '  -h, --help     Show this help',
+  "      --version  Show bfloo's version",
+  ''
+].join('\n');
 
 // A folder set up the way a project could be: its bunfig.toml preloads a script that leaves a file
 // named `ran`, so a run that reads the folder's bunfig.toml shows it
@@ -21,20 +30,26 @@ describe('the compiled bfloo', () => {
   });
 
   // stdout is a pipe here, so the help's headings come without colour
-  test('prints its help on stdout when run with nothing', async () => {
+  test('prints its help when run with nothing inside a project', async () => {
+    const folder = tempFolder();
+    mkdirSync(join(folder, 'bfloo'));
+    writeFileSync(join(folder, 'bfloo', 'config.yaml'), '');
+    mkdirSync(join(folder, 'src'));
+
+    const run = await runBfloo([], { cwd: join(folder, 'src') });
+
+    expect(run).toEqual({ exitCode: 0, signal: null, stdout: HELP, stderr: '' });
+  });
+
+  test('says no project is here when run with nothing outside one', async () => {
     const run = await runBfloo([], { cwd: tempFolder() });
 
     expect(run).toEqual({
       exitCode: 0,
       signal: null,
-      stdout: [
-        'Usage: bfloo [options]',
-        '',
-        'Options:',
-        '  -h, --help     Show this help',
-        "      --version  Show bfloo's version",
-        ''
-      ].join('\n'),
+      stdout:
+        'No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.\n\n' +
+        HELP,
       stderr: ''
     });
   });
