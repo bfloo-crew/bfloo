@@ -363,6 +363,16 @@ describe.each([{ m: 1 }])('add $m', ({ m }) => {
       line: 5
     },
     {
+      form: 'a loop around describePostgres',
+      code: `import { describePostgres } from '@bfloo/test-harness';
+
+for (const n of [1]) {
+  describePostgres(\`database \${n}\`, () => {});
+}
+`,
+      line: 4
+    },
+    {
       form: "a loop in another function's suite",
       code: `import { expect, test } from 'bun:test';
 

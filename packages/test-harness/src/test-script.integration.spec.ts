@@ -1,18 +1,31 @@
 // Packages
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, onTestFinished, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 
 // Project
 import { eventually } from './eventually.ts';
+import { describePostgres } from './postgres.ts';
 import { runProcess } from './process.ts';
 import { tempFolder } from './temp-folder.ts';
-import { findBinarySpecs, HARNESS_FOLDER } from './test-script.ts';
+import {
+  findBinarySpecs,
+  findPostgresSpecs,
+  HARNESS_FOLDER,
+  imageFrom,
+  POSTGRES_DOCKERFILE,
+  RUN_LABEL
+} from './test-script.ts';
 
 const RUN_SCRIPT = join(HARNESS_FOLDER, 'src', 'run.ts');
 const HARNESS_INDEX = join(HARNESS_FOLDER, 'src', 'index.ts');
 
-// A run of a throwaway project's specs takes a few hundred milliseconds, more with a build
+// pg as the harness has it: a project in a temporary folder has no node_modules of its own
+const PG_MODULE = Bun.resolveSync('pg', HARNESS_FOLDER);
+
+// A run of a throwaway project's specs takes a few hundred milliseconds; a build or PostgreSQL's
+// start adds a second or two, and a startup that fails waits five seconds for a port
 const SLOW = 20_000;
 
 // A throwaway project holding the given files, its paths relative to the project's folder
@@ -55,6 +68,68 @@ const markingSpec = (name: string) =>
   "import { writeFileSync } from 'node:fs';\n" +
   `test('${name}', () => { writeFileSync('${name}.ran', ''); expect(true).toBe(true); });\n`;
 
+// A PostgreSQL spec whose test writes down the containers labelled with its run while it runs, and
+// the run (the test script is its process's parent), queries a database of its own, then does
+// `then`
+const postgresSpec = (then = '') =>
+  "import { expect, test } from 'bun:test';\n" +
+  "import { writeFileSync } from 'node:fs';\n" +
+  "import { hostname } from 'node:os';\n" +
+  `import { describePostgres, freshDatabase } from '${HARNESS_INDEX}';\n` +
+  "describePostgres('database', () => {\n" +
+  "  test('answers', async () => {\n" +
+  '    const run = `${hostname()}/${process.ppid}`;\n' +
+  `    writeFileSync('during.txt', Bun.spawnSync(['docker', 'ps', '--all', '--quiet', '--filter', 'label=${RUN_LABEL}=' + run]).stdout.toString());\n` +
+  "    writeFileSync('run.txt', run);\n" +
+  '    const { sql } = await freshDatabase();\n' +
+  "    expect((await sql.query('SELECT 1 AS one')).rows).toEqual([{ one: 1 }]);\n" +
+  `    ${then}\n` +
+  '  }, 15_000);\n' +
+  '});\n';
+
+// Docker's own settings from this run, so a project's test script reaches the same Docker
+function dockerEnvironment(): Record<string, string> {
+  return Object.fromEntries(
+    ['HOME', 'DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG'].flatMap((name) => {
+      const value = process.env[name];
+      return value === undefined ? [] : [[name, value]];
+    })
+  );
+}
+
+// Docker as it is on a machine where it doesn't run: a socket that isn't there
+const NO_DOCKER = { DOCKER_HOST: 'unix:///nonexistent/docker.sock' };
+
+// Creates a container, not started, labelled with a run, and returns its ID
+function createContainer(image: string, run: string): string {
+  const created = Bun.spawnSync(['docker', 'create', '--label', `${RUN_LABEL}=${run}`, image]);
+  if (!created.success) {
+    throw new Error(`docker create failed: ${created.stderr.toString()}`);
+  }
+  return created.stdout.toString().trim();
+}
+
+// The run named on the `docker run` call a docker stand-in logged
+function loggedRun(log: string): string {
+  const run = /--label bfloo-test\.run=(\S+)/.exec(readFileSync(log, 'utf8'))?.[1];
+  if (run === undefined) {
+    throw new Error(`No docker run call in ${log}.`);
+  }
+  return run;
+}
+
+// The IDs of the containers labelled with a run, one per line
+function containersOf(run: string): string {
+  return Bun.spawnSync([
+    'docker',
+    'ps',
+    '--all',
+    '--quiet',
+    '--filter',
+    `label=${RUN_LABEL}=${run}`
+  ]).stdout.toString();
+}
+
 describe('findBinarySpecs', () => {
   test('lists the binary specs under src/, in order, and nothing else', () => {
     const folder = project({
@@ -69,6 +144,208 @@ describe('findBinarySpecs', () => {
       'src/z.binary.spec.ts'
     ]);
   });
+});
+
+// A drift check: a Dependabot update, or a hand, could leave the tag alone and the digest out
+describe('postgres.Dockerfile', () => {
+  test('pins PostgreSQL 16 by its digest', () => {
+    expect(imageFrom(readFileSync(POSTGRES_DOCKERFILE, 'utf8'))).toMatch(
+      /^postgres:16-alpine@sha256:[0-9a-f]{64}$/
+    );
+  });
+});
+
+describe('findPostgresSpecs', () => {
+  test('lists the test files under src/ that call describePostgres, in order', () => {
+    const uses = "describePostgres('database', () => {});\n";
+    const folder = project({
+      'src/z.integration.spec.ts': uses,
+      'src/check/a.integration.spec.ts': uses,
+      'src/database.fixtures.ts': uses,
+      'src/test/postgres.ts': uses,
+      'src/a.unit.spec.ts': "describe('database', () => {});\n",
+      'src/shipped.ts': uses,
+      'scripts/b.integration.spec.ts': uses
+    });
+
+    expect(findPostgresSpecs(folder)).toEqual([
+      'src/check/a.integration.spec.ts',
+      'src/database.fixtures.ts',
+      'src/test/postgres.ts',
+      'src/z.integration.spec.ts'
+    ]);
+  });
+});
+
+describe('the test script, in a package whose specs use PostgreSQL, without Docker', () => {
+  test.each([
+    { reason: "Docker isn't running", env: NO_DOCKER },
+    // Only Bun's own folder on the PATH: no docker command at all
+    { reason: "Docker isn't installed", env: { PATH: dirname(process.execPath) } }
+  ])(
+    'skips the PostgreSQL suites when $reason, lists them, and runs the rest',
+    async ({ reason, env }) => {
+      const folder = project({
+        'src/a.integration.spec.ts': postgresSpec(),
+        'src/b.unit.spec.ts': markingSpec('unit')
+      });
+      const notes = join(tempFolder(), 'notes.txt');
+
+      const run = await testScript(folder, [], { ...env, BFLOO_TEST_NOTES: notes });
+
+      expect(run.exitCode).toBe(0);
+      expect(run.stdout).toContain(
+        `1 PostgreSQL suite skipped: ${reason}. They run when Docker does:\n  src/a.integration.spec.ts > database\n`
+      );
+      expect(existsSync(join(folder, 'unit.ran'))).toBe(true);
+      expect(readFileSync(notes, 'utf8')).toBe(`1 PostgreSQL suite skipped: ${reason}\n`);
+    },
+    SLOW
+  );
+
+  test(
+    'fails before the first spec in CI',
+    async () => {
+      const folder = project({
+        'src/a.integration.spec.ts': postgresSpec(),
+        'src/b.unit.spec.ts': markingSpec('unit')
+      });
+
+      const run = await testScript(folder, [], { ...NO_DOCKER, CI: 'true' });
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toBe(
+        "Docker isn't running, and CI runs every PostgreSQL spec: the run needs Docker.\n"
+      );
+      expect(existsSync(join(folder, 'unit.ran'))).toBe(false);
+    },
+    SLOW
+  );
+});
+
+// These start containers of their own, so they need Docker as the PostgreSQL specs do
+describePostgres('the test script, in a package whose specs use PostgreSQL, with Docker', () => {
+  test.each([
+    { outcome: 'passes', then: '', exitCode: 0 },
+    { outcome: 'fails', then: "expect('failed').toBe('passed');", exitCode: 1 }
+  ])(
+    'starts PostgreSQL for a run whose test $outcome, and removes it after',
+    async ({ then, exitCode }) => {
+      const folder = project({ 'src/a.integration.spec.ts': postgresSpec(then) });
+
+      const run = await testScript(folder, [], dockerEnvironment());
+      const name = readFileSync(join(folder, 'run.txt'), 'utf8');
+
+      expect(run.exitCode).toBe(exitCode);
+      // The positive control: the run's container was there while its test ran
+      expect(readFileSync(join(folder, 'during.txt'), 'utf8')).toMatch(/^\w+\n$/);
+      expect(containersOf(name)).toBe('');
+    },
+    SLOW
+  );
+
+  test(
+    'removes the container when the run is stopped',
+    async () => {
+      const folder = project({
+        'src/a.integration.spec.ts': postgresSpec('await Bun.sleep(10_000);')
+      });
+      const script = Bun.spawn([RUN_SCRIPT], {
+        cwd: folder,
+        env: { PATH: process.env.PATH ?? '', ...dockerEnvironment() },
+        stdout: 'ignore',
+        stderr: 'ignore'
+      });
+      const name = await eventually(() => readFileSync(join(folder, 'run.txt'), 'utf8'), {
+        timeout: 10_000
+      });
+
+      script.kill('SIGTERM');
+
+      expect(await script.exited).toBe(143);
+      expect(containersOf(name)).toBe('');
+    },
+    SLOW
+  );
+
+  test(
+    "removes what it started when PostgreSQL doesn't start, and fails",
+    async () => {
+      // A docker that never names the container's port, and logs every call
+      const bin = tempFolder();
+      writeFileSync(
+        join(bin, 'docker'),
+        `#!/bin/sh\necho "$@" >> '${join(bin, 'calls.log')}'\n[ "$1" = port ] && exit 1\nexec '${Bun.which('docker')}' "$@"\n`,
+        { mode: 0o755 }
+      );
+      const folder = project({ 'src/a.integration.spec.ts': postgresSpec() });
+
+      const run = await testScript(folder, [], {
+        ...dockerEnvironment(),
+        PATH: `${bin}:${process.env.PATH ?? ''}`
+      });
+      const name = loggedRun(join(bin, 'calls.log'));
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toContain(
+        "PostgreSQL didn't start, so its specs can't run. Docker named no port on 127.0.0.1 for the PostgreSQL container"
+      );
+      expect(containersOf(name)).toBe('');
+    },
+    SLOW
+  );
+
+  test(
+    "removes the containers finished runs left behind, and keeps a running run's",
+    async () => {
+      const image = imageFrom(readFileSync(POSTGRES_DOCKERFILE, 'utf8'));
+      // A process that has ended, so its run is gone; this test's own is still running
+      const ended = Bun.spawnSync(['true']).pid;
+      const [left, running] = [`${hostname()}/${ended}`, `${hostname()}/${process.pid}`];
+      const ids = [left, running].map((run) => createContainer(image, run));
+      onTestFinished(() => {
+        Bun.spawnSync(['docker', 'rm', '--force', ...ids]);
+      });
+      const folder = project({ 'src/a.integration.spec.ts': postgresSpec() });
+
+      const run = await testScript(folder, [], dockerEnvironment());
+
+      expect(run.exitCode).toBe(0);
+      expect([containersOf(left), containersOf(running)]).toEqual([
+        '',
+        expect.stringMatching(/^\w+\n$/)
+      ]);
+    },
+    SLOW
+  );
+
+  test(
+    'fails a test that leaves a connection to its database open',
+    async () => {
+      const folder = project({
+        'src/a.integration.spec.ts':
+          "import { expect, test } from 'bun:test';\n" +
+          `import { Client } from '${PG_MODULE}';\n` +
+          `import { describePostgres, freshDatabase } from '${HARNESS_INDEX}';\n` +
+          "describePostgres('database', () => {\n" +
+          "  test('leaks', async () => {\n" +
+          '    const { connection } = await freshDatabase();\n' +
+          '    const client = new Client(connection);\n' +
+          '    await client.connect();\n' +
+          "    expect((await client.query('SELECT 1 AS one')).rows).toEqual([{ one: 1 }]);\n" +
+          '  });\n' +
+          '});\n'
+      });
+
+      const run = await testScript(folder, [], dockerEnvironment());
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toContain(
+        "A connection to the test's database was still open when the test ended: the code under test, or the test, left one behind."
+      );
+    },
+    SLOW
+  );
 });
 
 describe('the test script, in a package with binary specs', () => {
@@ -109,6 +386,19 @@ describe('the test script, in a package with binary specs', () => {
 });
 
 describe('the test script', () => {
+  test(
+    'needs no Docker in a package with no PostgreSQL specs, even in CI',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': markingSpec('unit') });
+
+      const run = await testScript(folder, [], { ...NO_DOCKER, CI: 'true' });
+
+      expect(run.exitCode).toBe(0);
+      expect(existsSync(join(folder, 'unit.ran'))).toBe(true);
+    },
+    SLOW
+  );
+
   test(
     'builds nothing in a package with no binary specs',
     async () => {
@@ -398,6 +688,26 @@ describe('a bare bun test, which bypasses the test script', () => {
       expect(run.stderr).toContain(
         `${helper}() needs the test script's setup: run the tests with \`bun run test\`, not a bare \`bun test\`.`
       );
+    },
+    SLOW
+  );
+
+  // A suite skipped there would pass as one skipped for want of Docker
+  test(
+    'fails the suites of describePostgres, saying how to run the tests',
+    async () => {
+      const folder = project({ 'src/a.integration.spec.ts': postgresSpec() });
+
+      const run = await runProcess([process.execPath, 'test', '--no-env-file'], {
+        cwd: folder,
+        timeout: 15_000
+      });
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toContain(
+        "describePostgres() needs the test script's setup: run the tests with `bun run test`, not a bare `bun test`."
+      );
+      expect(run.stderr).toContain('(fail) database > needs PostgreSQL from the test script');
     },
     SLOW
   );

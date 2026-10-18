@@ -50,13 +50,17 @@ bun run --filter @bfloo/cli test src/connect/check.integration.spec.ts
 ```
 
 **PostgreSQL.** A spec that needs the server wraps its tests in `describePostgres(…)` from
-`@bfloo/test-harness`, instead of `describe`:
+`@bfloo/test-harness`, instead of `describe`: one per spec file, around everything that needs the
+server, with `describe` blocks inside for the situations. Lint knows a suite by `describe` alone,
+so the titles and the tests are checked there.
 
 - the test script of a package whose specs use `describePostgres` starts **one PostgreSQL 16
   container** for that package's run, before the first spec file, and removes it after the last,
   also when the run fails or is interrupted; a package with no such spec starts nothing;
-- the image is `postgres:16-alpine`, pinned by digest in the harness; the container listens on a
-  port Docker picks on `127.0.0.1`, never 5432, so a development database there is never touched;
+- the image is `postgres:16-alpine`, pinned by digest in
+  `packages/test-harness/postgres.Dockerfile`, which Dependabot keeps current; the container
+  listens on a port Docker picks on `127.0.0.1`, never 5432, so a development database there is
+  never touched;
 - a spec reaches it only through the harness ([Every test starts from empty](#every-test-starts-from-empty)),
   never through `.env` or a fixed port;
 - **locally, without Docker**, the specs inside `describePostgres` are skipped and everything else
@@ -86,16 +90,19 @@ counters or random suffixes to keep them apart.
   compared after `realpathSync`: on macOS the temporary folder lives under a link
   (`/var` is `/private/var`).
 - **A database of its own:** `freshDatabase()` creates an empty database on the run's server for
-  the test, and drops it when the test ends. A test that needs a role or another object that
-  belongs to the whole server, not one database, creates it under a name of its own and drops it
-  the same way.
+  the test, and drops it when the test ends. It returns `connection`, what the code under test is
+  given to reach it, and `sql`, the harness's own open connection to it. A test that needs a role
+  or another object that belongs to the whole server, not one database, creates it under a name
+  of its own and drops it the same way.
 - **A repository of its own:** `createRepo()` makes an empty git repository with a fixed
   identity, and nothing from the developer's git configuration reaches it.
 - **Arrange the database with SQL** in the test, through the connection the harness gives it, with
   a comment saying what state each statement makes. The CLI reads databases; it has no API of its
   own to write one.
-- **Every connection the test opens, the test closes**, whatever happens: the harness closes the
-  ones it made, and the test registers the end of its own with `onTestFinished(…)`.
+- **Every connection is closed by whoever opened it.** The harness closes `sql`, the connection it
+  gives the test; the code under test closes its own, and a test that opens one closes it before
+  it ends. A connection still open to the test's database when the test ends fails the test, so a
+  session the code leaves behind is caught.
 - **No shared data.** Nothing seeds the server for every test; each makes what it needs.
 - **Shared helpers** follow [unit.md](unit.md#readable-on-its-own): one a spec uses stays in it, and
   a shared one goes in a `<name>.fixtures.ts`, beside the specs of one folder or in the package's
@@ -143,10 +150,12 @@ and each is real and cheap:
 
 ## TLS
 
-- **Certificates are made per run**, inside the PostgreSQL container, whose `openssl` is the same
-  everywhere: a certificate authority, a server certificate for `localhost` and `127.0.0.1`, and
-  the variants the specs need (another authority, another host name, an expired one). The harness
-  copies out what a test needs. A private key is never committed: the credential check refuses one.
+- **Certificates are made per run**: a certificate authority, a server certificate for
+  `localhost` and `127.0.0.1`, and the variants the specs need (another authority, another host
+  name, an expired one). The harness copies out what a test needs. A private key is never
+  committed: the credential check refuses one. As of 2026-10-18 none are made yet: the PostgreSQL
+  image has no `openssl`, so how they are made is decided with the first TLS specs, and until
+  then the server runs without TLS.
 - **Expired is made in the certificate,** with its dates, not by moving a clock: TLS judges the
   certificate against the machine's real time, which a fake clock in the test process can't reach.
 - **Every TLS spec sets the mode it tests.** The container is on `127.0.0.1`, which the defaults
@@ -159,7 +168,8 @@ and each is real and cheap:
   row's timestamp.
 - **Never sleep.** Bun has no `expect.poll`: wait for a state with the harness's `eventually(…)`,
   which re-runs an assertion until it passes or its time limit ends, and then fails with the last
-  failure. Container readiness and a session's end are waited for that way.
+  failure. A session's end is waited for that way, as the test script waits for the container to
+  answer a query before the first spec.
 - **Fake only `Date`**, where the code compares dates it reads itself: `setSystemTime(…)` from
   `bun:test`, restored after each test by the harness ([unit.md](unit.md#nothing-carries-over)).
   Faking every timer would stop the driver's own.
@@ -247,8 +257,9 @@ describe('a bunfig.toml in the folder', () => {
 ## Speed and flakiness
 
 - **Starting the real things is the cost:** pulling the image on a machine that doesn't have it,
-  starting the container, building the binary. Each happens once per package's run; a test itself
-  takes milliseconds (a database of its own adds a little; measured once the first suites exist).
+  starting the container, building the binary. Each happens once per package's run: about 115 MB
+  to pull the first time, and a second or two to start (as of 2026-10-18). A test itself takes
+  milliseconds; a database of its own adds about 30 (made, connected to and dropped).
 - **Files run one at a time**, each in a fresh process state, sharing the package's one server and
   one binary.
 - **Docker picks every port**, and the harness delivers it: no fixed ports or container names.

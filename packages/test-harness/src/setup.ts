@@ -5,11 +5,14 @@
 import { afterEach, beforeEach, expect, jest, mock, setSystemTime } from 'bun:test';
 
 // Project
-import { beginTest, endTest } from './temp-folder.ts';
+import { removeFolders } from './temp-folder.ts';
+import { beginTest, endTest } from './test-state.ts';
 
 beforeEach(() => {
   // A test that runs no `expect` fails: it can't pass by asserting nothing
   expect.hasAssertions();
+  // A folder whose removal was skipped goes before the next test
+  removeFolders();
   beginTest();
 });
 

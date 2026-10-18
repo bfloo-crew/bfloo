@@ -8,11 +8,7 @@ import { join } from 'node:path';
 
 // Project
 import { requireHarness } from './harness-env.ts';
-
-// Whether a test is running: the setup turns it on before each test, before the file's own
-// beforeEach, and off after. A folder made outside a test, in a beforeAll, would be removed after
-// the first test and leave the next ones a folder that is gone
-let insideTest = false;
+import { requireTest } from './test-state.ts';
 
 // Every folder made in this spec file, so one whose removal was skipped (Bun skips the test's
 // onTestFinished callbacks when an afterEach throws) is still removed: before the next test, or
@@ -42,24 +38,17 @@ function remove(folder: string): void {
   }
 }
 
-function removeAll(): void {
+/**
+ * Removes every folder made in this spec file that is still there, for the setup to call before
+ * each test.
+ */
+export function removeFolders(): void {
   for (const folder of made.splice(0)) {
     remove(folder);
   }
 }
 
-process.on('exit', removeAll);
-
-/** Marks the start of a test, for the setup to call before each one. */
-export function beginTest(): void {
-  removeAll();
-  insideTest = true;
-}
-
-/** Marks the end of a test, for the setup to call after each one. */
-export function endTest(): void {
-  insideTest = false;
-}
+process.on('exit', removeFolders);
 
 /**
  * Makes an empty folder under the system's temporary folder, for the test that is running, and
@@ -80,11 +69,7 @@ export function endTest(): void {
  */
 export function tempFolder(): string {
   requireHarness('tempFolder');
-  if (!insideTest) {
-    throw new Error(
-      'tempFolder() makes a folder for one test: call it in the test or a beforeEach. In a beforeAll it would be removed after the first test.'
-    );
-  }
+  requireTest('tempFolder', 'a folder');
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'bfloo-test-')));
   made.push(folder);
   onTestFinished(() => {

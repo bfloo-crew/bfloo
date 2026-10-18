@@ -1,0 +1,187 @@
+// Test only: PostgreSQL for the integration specs: the suites that need it, and a database of its
+// own for each test (docs/testing/integration.md)
+
+// Packages
+import { describe, onTestFinished, test } from 'bun:test';
+import { appendFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { relative } from 'node:path';
+import { Client } from 'pg';
+
+// Project
+import type { PostgresServer } from './container.ts';
+import { eventually } from './eventually.ts';
+import {
+  POSTGRES_SKIPPED_VARIABLE,
+  POSTGRES_VARIABLE,
+  SKIP_LOG_VARIABLE,
+  harnessProblem,
+  requireHarness
+} from './harness-env.ts';
+import { requireTest } from './test-state.ts';
+
+/** How to reach a test's database: the server the test script started, and the database. */
+export interface DatabaseConnection extends PostgresServer {
+  /** The database's name, made for the test. */
+  database: string;
+}
+
+/** A database made for one test by {@link freshDatabase}. */
+export interface TestDatabase {
+  /** How to reach it, as the code under test is given it. */
+  connection: DatabaseConnection;
+  /**
+   * The harness's own connection to it, as the superuser, open: the test arranges the database and
+   * reads effects back through it. The harness closes it when the test ends.
+   */
+  sql: Client;
+}
+
+// The server the test script started, or why there is none to use
+function postgres(helper: string): PostgresServer | { problem: string } | { skipped: string } {
+  const problem = harnessProblem(helper);
+  if (problem !== undefined) {
+    return { problem };
+  }
+  const skipped = process.env[POSTGRES_SKIPPED_VARIABLE];
+  if (skipped !== undefined) {
+    return { skipped };
+  }
+  const server = process.env[POSTGRES_VARIABLE];
+  if (server === undefined) {
+    return {
+      problem: `${helper}() found no PostgreSQL: the test script starts it for a package whose specs, *.fixtures.ts files or src/test/ files call describePostgres(…).`
+    };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(server);
+  } catch {
+    parsed = undefined;
+  }
+  if (
+    typeof parsed !== 'object' ||
+    parsed === null ||
+    !('host' in parsed && typeof parsed.host === 'string') ||
+    !('port' in parsed && typeof parsed.port === 'number') ||
+    !('user' in parsed && typeof parsed.user === 'string') ||
+    !('password' in parsed && typeof parsed.password === 'string')
+  ) {
+    return { problem: `${POSTGRES_VARIABLE} doesn't describe a server: ${server}` };
+  }
+  return { host: parsed.host, port: parsed.port, user: parsed.user, password: parsed.password };
+}
+
+/**
+ * Declares the suite of a spec that needs PostgreSQL, in place of `describe`. Run by the test
+ * script, its tests run against the server the script started for the package. When Docker isn't
+ * there locally, they are skipped, and the test script lists the suite after the run. Run by a bare
+ * `bun test`, the suite holds one failing test that says to run the test script instead, so a run
+ * that never started PostgreSQL can't pass as one that skipped it.
+ *
+ * @param name - The suite's name, as `describe` takes it.
+ * @param body - The suite's tests, as `describe` takes them.
+ */
+export function describePostgres(name: string, body: () => void): void {
+  const found = postgres('describePostgres');
+  if ('problem' in found) {
+    describe(name, () => {
+      test('needs PostgreSQL from the test script', () => {
+        throw new Error(found.problem);
+      });
+    });
+    return;
+  }
+  if ('skipped' in found) {
+    const log = process.env[SKIP_LOG_VARIABLE];
+    if (log !== undefined) {
+      appendFileSync(log, `${relative(process.cwd(), Bun.main)} > ${name}\n`);
+    }
+    describe.skip(name, body);
+    return;
+  }
+  describe(name, body);
+}
+
+// Runs `work` with a connection as the superuser to the server's own `postgres` database
+async function asSuperuser(server: PostgresServer, work: (client: Client) => Promise<unknown>) {
+  const client = new Client({ ...server, database: 'postgres' });
+  client.on('error', () => {});
+  try {
+    await client.connect();
+    await work(client);
+  } finally {
+    await client.end();
+  }
+}
+
+const LEFT_OPEN =
+  "A connection to the test's database was still open when the test ended: the code under test, or the test, left one behind.";
+
+// Throws while a session other than the asker's is on the database
+async function refuseOtherSessions(client: Client, database: string): Promise<void> {
+  const { rows } = await client.query<{ sessions: number }>(
+    // Client sessions only: one of the server's own workers, such as autovacuum, may visit it
+    "SELECT count(*)::int AS sessions FROM pg_stat_activity WHERE datname = $1 AND backend_type = 'client backend' AND pid <> pg_backend_pid()",
+    [database]
+  );
+  if (rows[0]?.sessions !== 0) {
+    throw new Error(LEFT_OPEN);
+  }
+}
+
+/**
+ * Makes an empty database for the test that is running, on the server the test script started,
+ * and drops it when the test ends, passed or failed, after the test's own `afterEach`. Called in a
+ * test inside {@link describePostgres}, or in its `beforeEach`.
+ *
+ * The drop fails the test while any other connection to the database is still open, so a session
+ * the code under test leaves behind is caught. The test arranges and reads back through `sql`,
+ * which the harness closes first; a connection the test opens itself, it closes in the test (an
+ * `onTestFinished` callback registered after this call runs after the drop). When Bun skips the
+ * test's `onTestFinished` callbacks, as it does after an `afterEach` that throws, the database
+ * stays until the run's container goes.
+ *
+ * @returns The database: how to reach it, and the harness's own connection to it.
+ * @throws {Error} When no test is running, as in a `beforeAll`; when the run bypassed the test
+ * script; when it started no PostgreSQL; or what `pg` throws when the server refuses to create the
+ * database or to connect.
+ */
+export async function freshDatabase(): Promise<TestDatabase> {
+  requireHarness('freshDatabase');
+  requireTest('freshDatabase', 'a database');
+  const found = postgres('freshDatabase');
+  if ('problem' in found || 'skipped' in found) {
+    throw new Error(
+      'problem' in found
+        ? found.problem
+        : `freshDatabase() has no PostgreSQL, skipped because ${found.skipped}: call it inside describePostgres(…).`
+    );
+  }
+
+  // A name no other test of the run can hold; the test itself never needs to know it
+  const database = `test_${randomUUID().replaceAll('-', '')}`;
+  const sql = new Client({ ...found, database });
+  // An `error` event with no listener ends the process: a test that ends its own session would
+  // take the whole run with it. Its queries fail all the same
+  sql.on('error', () => {});
+
+  onTestFinished(async () => {
+    await sql.end();
+    await asSuperuser(found, async (client) => {
+      // A session just closed takes a moment to leave; one still there after a second was left
+      // open. DROP DATABASE would wait five seconds for it, past the time a test's clean-up has,
+      // and the database stays until the run's container goes
+      await eventually(() => refuseOtherSessions(client, database), {
+        timeout: 1000,
+        interval: 20
+      });
+      // IF EXISTS: when CREATE DATABASE failed, its error is the test's, and the only one
+      await client.query(`DROP DATABASE IF EXISTS "${database}"`);
+    });
+  });
+
+  await asSuperuser(found, (client) => client.query(`CREATE DATABASE "${database}"`));
+  await sql.connect();
+  return { connection: { ...found, database }, sql };
+}

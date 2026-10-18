@@ -11,9 +11,10 @@ type Selector = { selector: string; message: string };
 
 // The names a spec's tests and suites are called by, which lint knows them by: a spec imports
 // them from bun:test as they are, never renamed (a selector below). Bun's `xit`, `xtest` and
-// `xdescribe` are skips, which `no-disabled-tests` reports (as of 2026-10-18)
+// `xdescribe` are skips, which `no-disabled-tests` reports (as of 2026-10-18). `describePostgres`
+// is the test harness's suite for the specs that need PostgreSQL
 const TEST_NAMES = 'test|it|xit|xtest';
-const SUITE_NAMES = 'describe|xdescribe';
+const SUITE_NAMES = 'describe|xdescribe|describePostgres';
 const ALL_NAMES = `${TEST_NAMES}|${SUITE_NAMES}`;
 
 // Where a chain starts, as paths below its part at `from` (`callee.` of a call, `object.` of a

@@ -11,6 +11,7 @@ import { join } from 'node:path';
 
 // Project
 import { lockedPackages, lockfileProblems, readManifests, strayLockfiles } from './lockfile.ts';
+import { withNotes, withTestNotes } from './test-notes.ts';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 
@@ -52,10 +53,16 @@ const sanitize = (text: string) =>
 
 let running: ReturnType<typeof Bun.spawn> | undefined;
 
-// Runs a root package.json script, so verify runs exactly what `bun run <script>` does
-async function script(name: string, beVerbose: boolean): Promise<Outcome> {
+// Runs a root package.json script, so verify runs exactly what `bun run <script>` does, with
+// `env` added to verify's own environment
+async function script(
+  name: string,
+  beVerbose: boolean,
+  env: Record<string, string> = {}
+): Promise<Outcome> {
   const child = Bun.spawn([process.execPath, 'run', name], {
     cwd: ROOT,
+    env: { ...process.env, ...env },
     stdin: 'ignore',
     stdout: beVerbose ? 'inherit' : 'pipe',
     stderr: beVerbose ? 'inherit' : 'pipe'
@@ -145,13 +152,20 @@ async function formatting(beVerbose: boolean): Promise<Outcome> {
   };
 }
 
+// What the test script noted about the run, such as the PostgreSQL suites it skipped without
+// Docker, goes on the Tests line, passed or not: a skip must not pass unseen
+async function tests(beVerbose: boolean): Promise<Outcome> {
+  const { result, notes } = await withTestNotes((env) => script('test', beVerbose, env));
+  return withNotes(result, notes);
+}
+
 const CHECKS: Check[] = [
   { label: 'Bun version', run: bunVersion },
   { label: 'Lockfile', run: lockfile },
   { label: 'Formatting', run: formatting },
   { label: 'Types', run: (beVerbose) => script('check', beVerbose) },
   { label: 'Lint', run: (beVerbose) => script('lint', beVerbose) },
-  { label: 'Tests', run: (beVerbose) => script('test', beVerbose) }
+  { label: 'Tests', run: tests }
 ];
 
 // Set by Ctrl+C or SIGTERM: verify stops once the running tool has stopped

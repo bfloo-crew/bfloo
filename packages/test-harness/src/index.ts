@@ -2,5 +2,12 @@
 
 export { eventually, type EventuallyOptions } from './eventually.ts';
 export { createRepo, git, gitEnvironment } from './git.ts';
+export { NOTES_VARIABLE } from './harness-env.ts';
+export {
+  describePostgres,
+  freshDatabase,
+  type DatabaseConnection,
+  type TestDatabase
+} from './postgres.ts';
 export { runBfloo, runProcess, type ProcessRun, type RunOptions } from './process.ts';
 export { tempFolder } from './temp-folder.ts';

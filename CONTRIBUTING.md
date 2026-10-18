@@ -22,6 +22,10 @@ comment that you're on it, and open a draft pull request early.
 - **Node**, at the version in `.nvmrc`, for ESLint, Prettier and the type checker, which run on
   Node.
 - **Git.** `bun install` sets up the repository's git hooks.
+- **Docker**, running, for the specs that need PostgreSQL: the tests start a PostgreSQL 16
+  container for the run, pulling its image (about 115 MB as of 2026-10-18) the first time, and
+  remove it after. Without Docker those specs are skipped, and `bun run verify` says how many; CI
+  runs them all.
 
 ## Making a change
 
@@ -33,9 +37,9 @@ open an issue first, so the approach is agreed before you spend time on the code
 2. `bun install`, then make the change. Scripts run as `bun run <name>`: a bare `bun build` or
    `bun test` starts Bun's own bundler or test runner instead of the script.
 3. `bun run verify` runs the checks of the code and the lockfile: your Bun version, the lockfile,
-   formatting, types, lint and the tests, which build the CLI and run the binary. It prints a line
-   per check and the output of any that failed; `bun run verify -v` shows everything. The pre-push
-   hook runs it too.
+   formatting, types, lint and the tests, which build the CLI and run the binary, and run against
+   PostgreSQL when Docker is running. It prints a line per check and the output of any that
+   failed; `bun run verify -v` shows everything. The pre-push hook runs it too.
 4. Open the pull request against `main`, as a draft while it's still in progress. The template
    asks for what changed, why, what to look at, and how you checked it; delete its comments.
 5. A maintainer reviews it. Each conversation is resolved before a merge, and the pull request is

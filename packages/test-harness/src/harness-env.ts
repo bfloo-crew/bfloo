@@ -1,5 +1,5 @@
-// Test only: what the test script (run.ts) tells the spec files it runs, through their environment,
-// and the check the helpers make before they rely on it
+// Test only: what the test script (run.ts) tells the spec files it runs, and what verify tells the
+// test script, through their environment, and the check the helpers make before they rely on it
 
 /** The variable the test script sets to `1` for every spec file it runs. */
 export const HARNESS_VARIABLE = 'BFLOO_TEST_HARNESS';
@@ -7,8 +7,44 @@ export const HARNESS_VARIABLE = 'BFLOO_TEST_HARNESS';
 /** The variable holding the path of the binary the test script built for this run. */
 export const BINARY_VARIABLE = 'BFLOO_TEST_BINARY';
 
+/**
+ * The variable holding the PostgreSQL server the test script started for this run, as JSON:
+ * `{ "host": "127.0.0.1", "port": 55830, "user": "postgres", "password": "…" }`.
+ */
+export const POSTGRES_VARIABLE = 'BFLOO_TEST_POSTGRES';
+
+/**
+ * The variable holding why the test script started no PostgreSQL, such as `Docker isn't running`:
+ * `describePostgres` then skips its suites.
+ */
+export const POSTGRES_SKIPPED_VARIABLE = 'BFLOO_TEST_POSTGRES_SKIPPED';
+
+/**
+ * The variable holding the file where `describePostgres` adds each suite it skips, one
+ * `<spec file> > <suite>` per line, for the test script to list after the run.
+ */
+export const SKIP_LOG_VARIABLE = 'BFLOO_TEST_SKIP_LOG';
+
+/**
+ * The variable holding the file where the test script adds a line about the run that `verify`
+ * shows on its Tests line, such as the PostgreSQL suites it skipped. `verify` sets it.
+ */
+export const NOTES_VARIABLE = 'BFLOO_TEST_NOTES';
+
 /** The command that runs a package's tests through the test script. */
 export const TEST_COMMAND = 'bun run test';
+
+/**
+ * Says what keeps a helper from working when the spec file runs outside the test script.
+ *
+ * @param helper - The helper's name, for the message.
+ * @returns How to run the tests instead, or `undefined` when the test script runs them.
+ */
+export function harnessProblem(helper: string): string | undefined {
+  return process.env[HARNESS_VARIABLE] === '1'
+    ? undefined
+    : `${helper}() needs the test script's setup: run the tests with \`${TEST_COMMAND}\`, not a bare \`bun test\`.`;
+}
 
 /**
  * Throws unless the spec file runs under the test script, so a run that skipped its setup fails
@@ -18,9 +54,8 @@ export const TEST_COMMAND = 'bun run test';
  * @throws {Error} When the run bypassed the test script, as a bare `bun test` does.
  */
 export function requireHarness(helper: string): void {
-  if (process.env[HARNESS_VARIABLE] !== '1') {
-    throw new Error(
-      `${helper}() needs the test script's setup: run the tests with \`${TEST_COMMAND}\`, not a bare \`bun test\`.`
-    );
+  const problem = harnessProblem(helper);
+  if (problem !== undefined) {
+    throw new Error(problem);
   }
 }

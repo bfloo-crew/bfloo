@@ -13,6 +13,10 @@
     "check": "tsc --noEmit",
     "test": "bun --no-env-file src/run.ts"
   },
+  "dependencies": {
+    "@types/pg": "catalog:",
+    "pg": "catalog:"
+  },
   "devDependencies": {
     "@bfloo/eslint-config": "workspace:*",
     "@bfloo/typescript-config": "workspace:*",
