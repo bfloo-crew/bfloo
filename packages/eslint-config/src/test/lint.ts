@@ -1,6 +1,6 @@
 // Test only: linting a snippet as if it sat at a path, and fixing it, for the specs of the configs
-// here (specs.unit.spec.ts, entry-points.unit.spec.ts, test-only.unit.spec.ts,
-// imports.unit.spec.ts)
+// and rules here (specs.unit.spec.ts, entry-points.unit.spec.ts, test-only.unit.spec.ts,
+// imports.unit.spec.ts, and each rule's in rules/)
 
 import { Linter } from 'eslint';
 
@@ -33,6 +33,28 @@ export function lint(code: string, path: string, config: Linter.Config[] = baseC
   return linter
     .verify(code, config, { filename: path })
     .map(({ line, ruleId, message }) => ({ line, rule: ruleId, message }));
+}
+
+/**
+ * Lints a snippet as {@link lint} does, and keeps only what one rule reports: the other rules'
+ * problems with a snippet written to test that rule (an unused import, a missing doc) are not its
+ * spec's business.
+ *
+ * @param rule - The rule, such as `bfloo/file-names`.
+ * @param code - The file's text.
+ * @param path - Where the file sits, from the repository's root. Nothing is read there.
+ * @param config - The flat config to lint with: the shared one unless a test adds to it.
+ * @returns The line and the message of each problem the rule reports, in the order of the file.
+ */
+export function problemsOf(
+  rule: string,
+  code: string,
+  path: string,
+  config: Linter.Config[] = baseConfig
+): { line: number; message: string }[] {
+  return lint(code, path, config)
+    .filter((problem) => problem.rule === rule)
+    .map(({ line, message }) => ({ line, message }));
 }
 
 /**

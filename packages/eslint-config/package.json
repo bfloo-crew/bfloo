@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./areas": "./src/areas.ts",
     "./base": "./src/base.ts",
+    "./comments": "./src/comments.ts",
     "./entry-points": "./src/entry-points.ts",
     "./test-only": "./src/test-only.ts"
   },

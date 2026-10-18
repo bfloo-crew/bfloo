@@ -10,6 +10,7 @@ import ts from 'typescript-eslint';
 import { docCommentConfig } from './doc-comments.ts';
 import { exitCodeBoundary } from './entry-points.ts';
 import { importOrder } from './imports.ts';
+import { bflooPlugin } from './rules/index.ts';
 import { specConfig } from './specs.ts';
 import { testOnlyBoundary } from './test-only.ts';
 
@@ -30,8 +31,10 @@ const sharedConfig: Linter.Config[] = [
     languageOptions: {
       globals: { ...globals.node }
     },
+    // This repository's own rules, registered here once for every config that turns one on
     plugins: {
-      '@eslint-community/eslint-comments': { rules: commentRules }
+      '@eslint-community/eslint-comments': { rules: commentRules },
+      bfloo: bflooPlugin
     },
     rules: {
       // Each disable comment says why it is there, after `--`
@@ -60,6 +63,8 @@ const sharedConfig: Linter.Config[] = [
   docCommentConfig,
   importOrder,
   exitCodeBoundary,
+  // The names of folders and files under every package's src/, specs and test tooling included
+  { files: ['**/src/**'], rules: { 'bfloo/file-names': 'error' } },
   ...specConfig
 ];
 
@@ -69,6 +74,7 @@ const sharedConfig: Linter.Config[] = [
  * doc-comment guide ({@link docCommentConfig}), the order of imports ({@link importOrder}), the
  * testing guides for specs ({@link specConfig}), the exit code set only by an entry point
  * ({@link exitCodeBoundary}), and test-only imports kept out of each package's own code
- * ({@link testOnlyBoundary}).
+ * ({@link testOnlyBoundary}). It registers the `bfloo` plugin ({@link bflooPlugin}) and turns on
+ * `bfloo/file-names`; a package turns on the plugin's other rules where its code is ready for them.
  */
 export const baseConfig: Linter.Config[] = [...sharedConfig, testOnlyBoundary];

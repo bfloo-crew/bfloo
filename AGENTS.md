@@ -52,6 +52,10 @@ specs of the scripts in `.husky/checks`.
   every field and option, and what lint can't see, such as an object constant's keys and a
   factory's members.
 - Tests: how they are written here, and what deserves one, is in `docs/testing/`.
+- Names under a package's `src/` are kebab-case, folders and files alike (`client-config.ts`),
+  each named for its one topic or operation: never `helpers`, `misc`, `common`, `shared` or
+  `core`. `lib` is only `src/lib`, the code that knows nothing of the product, and `utils` only
+  `src/lib/utils`. Lint holds both (`bfloo/file-names`).
 - Deferred work is `TODO(scope): …` with a scope.
 - No type assertions, no non-null `!` and no `any`: narrow `unknown` at runtime instead. Lint
   refuses `as` and `<T>` casts (`as const` and `satisfies` stay), `!`, `any` and
