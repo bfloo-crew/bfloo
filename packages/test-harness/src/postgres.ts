@@ -7,14 +7,15 @@ import { appendFileSync } from 'node:fs';
 import { relative } from 'node:path';
 import { Client } from 'pg';
 
-import type { PostgresServer } from './container.ts';
+import type { PostgresServer, ServerTls } from './container.ts';
 import { eventually } from './eventually.ts';
 import {
   harnessProblem,
   POSTGRES_SKIPPED_VARIABLE,
   POSTGRES_VARIABLE,
   requireHarness,
-  SKIP_LOG_VARIABLE
+  SKIP_LOG_VARIABLE,
+  TLS_SKIPPED_VARIABLE
 } from './harness-env.ts';
 import { requireTest } from './test-state.ts';
 
@@ -67,21 +68,80 @@ function postgres(helper: string): PostgresServer | { problem: string } | { skip
   ) {
     return { problem: `${POSTGRES_VARIABLE} doesn't describe a server: ${server}` };
   }
-  return { host: parsed.host, port: parsed.port, user: parsed.user, password: parsed.password };
+  const tls = 'tls' in parsed ? parsed.tls : undefined;
+  if (tls !== undefined && !isServerTls(tls)) {
+    return { problem: `${POSTGRES_VARIABLE} doesn't describe a server's TLS: ${server}` };
+  }
+  return {
+    host: parsed.host,
+    port: parsed.port,
+    user: parsed.user,
+    password: parsed.password,
+    ...(tls === undefined ? {} : { tls })
+  };
+}
+
+// Whether a value is a server's TLS, as the test script describes it
+function isServerTls(value: unknown): value is ServerTls {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'authority' in value &&
+    typeof value.authority === 'string' &&
+    'otherAuthority' in value &&
+    typeof value.otherAuthority === 'string' &&
+    'names' in value &&
+    Array.isArray(value.names) &&
+    value.names.every((name) => typeof name === 'string')
+  );
+}
+
+// The server a suite runs against, or why it can't. A suite that needs TLS is skipped where the
+// run had no openssl to make its certificates; given a server without TLS for any other reason,
+// it fails, so a run set up wrong can't pass as one that skipped it
+function serverFor(
+  helper: string,
+  tls: boolean
+): PostgresServer | { problem: string } | { skipped: string } {
+  const found = postgres(helper);
+  if (!tls || 'problem' in found || 'skipped' in found || found.tls !== undefined) {
+    return found;
+  }
+  const skipped = process.env[TLS_SKIPPED_VARIABLE];
+  return skipped === undefined
+    ? {
+        problem: `${helper}(…, { tls: true }) found a PostgreSQL without TLS: the test script starts it with TLS whenever openssl runs.`
+      }
+    : { skipped };
+}
+
+/** How a suite of {@link describePostgres} uses the server. */
+export interface PostgresSuiteOptions {
+  /**
+   * Whether its tests need the server's TLS: then, where the run had no openssl to make the
+   * certificates, the suite is skipped and listed. Left out: `false`.
+   */
+  tls?: boolean;
 }
 
 /**
  * Declares the suite of a spec that needs PostgreSQL, in place of `describe`. Run by the test
  * script, its tests run against the server the script started for the package. When Docker isn't
- * there locally, they are skipped, and the test script lists the suite after the run. Run by a bare
- * `bun test`, the suite holds one failing test that says to run the test script instead, so a run
- * that never started PostgreSQL can't pass as one that skipped it.
+ * there locally, they are skipped, and the test script lists the suite after the run; so is a
+ * suite that asks for TLS when openssl isn't there. Run by a bare `bun test`, the suite holds one
+ * failing test that says to run the test script instead, so a run that never started PostgreSQL
+ * can't pass as one that skipped it.
  *
  * @param name - The suite's name, as `describe` takes it.
  * @param body - The suite's tests, as `describe` takes them.
+ * @param options - Whether the suite needs TLS.
  */
-export function describePostgres(name: string, body: () => void): void {
-  const found = postgres('describePostgres');
+export function describePostgres(
+  name: string,
+  body: () => void,
+  options: PostgresSuiteOptions = {}
+): void {
+  const found = serverFor('describePostgres', options.tls === true);
   if ('problem' in found) {
     describe(name, () => {
       test('needs PostgreSQL from the test script', () => {
@@ -99,6 +159,23 @@ export function describePostgres(name: string, body: () => void): void {
     return;
   }
   describe(name, body);
+}
+
+/**
+ * Gives what a test checks its server's TLS against, in a suite declared with
+ * `describePostgres(…, { tls: true })`.
+ *
+ * @param connection - How the test reaches its database, from {@link freshDatabase}.
+ * @returns The server's certificate authority, another authority, and the names it is for.
+ * @throws {Error} When the server has no TLS, as in a suite that doesn't ask for it.
+ */
+export function serverTls(connection: DatabaseConnection): ServerTls {
+  if (connection.tls === undefined) {
+    throw new Error(
+      "The test's server has no TLS: declare its suite with describePostgres(…, { tls: true }), which is skipped where the run has no openssl."
+    );
+  }
+  return connection.tls;
 }
 
 // Runs `work` with a connection as the superuser to the server's own `postgres` database

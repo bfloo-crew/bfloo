@@ -22,12 +22,13 @@ specs of the scripts in `.husky/checks`.
 - `bun run format` writes Prettier's formatting; `bun run format:check` only checks it.
 - `bun run test` — the tests, in each package with a `test` script, which is `bfloo-test`, the test
   harness's script (which the harness runs from its source, as it can't depend on itself), never a
-  bare `bun test`: it keeps `.env` files out, runs each spec file in a fresh process state with the
-  harness's setup, builds the binary first where binary specs need it, and starts one PostgreSQL
-  16 container where specs call `describePostgres`. Without Docker, those suites are skipped
-  locally and listed after the run; in CI, the run fails. The image is pinned in
-  `packages/test-harness/postgres.Dockerfile`. Arguments pass through:
-  `bun run --filter @bfloo/cli test src/x.unit.spec.ts`.
+  bare `bun test`: it keeps `.env` files and libpq's `PG*` variables out, runs each spec file in a
+  fresh process state with the harness's setup, builds the binary first where binary specs need
+  it, and starts one PostgreSQL 16 container where specs call `describePostgres`, with TLS from
+  certificates the host's `openssl` makes for the run. Without Docker, those suites are skipped locally and listed after
+  the run, and so, without openssl, are the ones declared with `{ tls: true }`; in CI, the run
+  fails. The image is pinned in `packages/test-harness/postgres.Dockerfile`. Arguments pass
+  through: `bun run --filter @bfloo/cli test src/x.unit.spec.ts`.
   `bun run build` — the CLI's binary, at `packages/cli/dist/bfloo`.
 - `bun run verify` — the checks of the code and the lockfile, one at a time: the Bun version
   against `packageManager`, the lockfile (`bun.lock` only, every package from the npm registry, in

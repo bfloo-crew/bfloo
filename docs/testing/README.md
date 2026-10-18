@@ -171,10 +171,11 @@ the PostgreSQL and binary specs notice and fail with one message saying so.
 
 - **Before every push**, the pre-push hook runs `bun run verify`
   ([the git hooks](../../CONTRIBUTING.md#what-the-git-hooks-do)). The PostgreSQL specs run when
-  Docker is running; when it isn't, they are skipped, and `verify`'s Tests line says how many and
-  why even when everything else passes. `bun run test` lists them by name.
-- **On every pull request**, CI runs `bun run verify` with Docker, and every PostgreSQL spec runs:
-  in CI, a missing Docker fails the run instead of skipping.
+  Docker is running, and their TLS specs when openssl is there too; when either isn't, the specs
+  that need it are skipped, and `verify`'s Tests line says how many and why even when everything
+  else passes. `bun run test` lists them by name.
+- **On every pull request**, CI runs `bun run verify` with Docker and openssl, and every
+  PostgreSQL spec runs: in CI, a missing Docker or openssl fails the run instead of skipping.
 - **Nothing is cached**: every run runs every test.
 - **Once there are releases**, a smoke of each released binary joins these
   ([smoke.md](smoke.md)).

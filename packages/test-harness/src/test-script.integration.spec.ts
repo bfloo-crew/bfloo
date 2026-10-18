@@ -1,5 +1,5 @@
 import { describe, expect, onTestFinished, test } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -84,6 +84,26 @@ const postgresSpec = (then = '') =>
   `    ${then}\n` +
   '  }, 15_000);\n' +
   '});\n';
+
+// A suite that needs the server's TLS, and asserts nothing more
+const tlsSpec =
+  "import { expect, test } from 'bun:test';\n" +
+  `import { describePostgres } from '${HARNESS_INDEX}';\n` +
+  "describePostgres('encrypted', () => {\n" +
+  "  test('runs', () => { expect(true).toBe(true); });\n" +
+  '}, { tls: true });\n';
+
+// A PATH holding Bun and docker alone, as on a machine with no openssl
+function withoutOpenssl(): string {
+  const docker = Bun.which('docker');
+  if (docker === null) {
+    throw new Error('No docker on the PATH, which the suite needs.');
+  }
+  const bin = tempFolder();
+  symlinkSync(process.execPath, join(bin, 'bun'));
+  symlinkSync(docker, join(bin, 'docker'));
+  return bin;
+}
 
 // Docker's own settings from this run, so a project's test script reaches the same Docker
 function dockerEnvironment(): Record<string, string> {
@@ -318,6 +338,89 @@ describePostgres('the test script, in a package whose specs use PostgreSQL, with
   );
 
   test(
+    "says why when PostgreSQL stops as it starts, with its container's last lines, at once",
+    async () => {
+      // Without openssl, so the server starts as the image does and the setting reaches it; in
+      // front, a docker that hands the server a setting it doesn't know, so it stops as it
+      // starts, and logs every call
+      const plain = withoutOpenssl();
+      const docker = join(plain, 'docker');
+      const bin = tempFolder();
+      writeFileSync(
+        join(bin, 'docker'),
+        `#!/bin/sh\necho "$@" >> '${join(bin, 'calls.log')}'\n` +
+          `[ "$1" = run ] && exec '${docker}' "$@" -c no_such_setting=1\nexec '${docker}' "$@"\n`,
+        { mode: 0o755 }
+      );
+      const folder = project({ 'src/a.integration.spec.ts': postgresSpec() });
+      const started = performance.now();
+
+      const run = await testScript(folder, [], {
+        ...dockerEnvironment(),
+        PATH: `${bin}:${plain}`
+      });
+      const name = loggedRun(join(bin, 'calls.log'));
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toContain(
+        "PostgreSQL didn't start, so its specs can't run. Its container stopped before it answered.\nIts container's last lines:\n"
+      );
+      expect(run.stderr).toContain('unrecognized configuration parameter "no_such_setting"');
+      expect(performance.now() - started).toBeLessThan(15_000);
+      expect(containersOf(name)).toBe('');
+    },
+    SLOW
+  );
+
+  test(
+    'skips the TLS suites without openssl, lists them, and runs the rest',
+    async () => {
+      const folder = project({
+        'src/a.integration.spec.ts': tlsSpec,
+        'src/b.integration.spec.ts': postgresSpec()
+      });
+      const notes = join(tempFolder(), 'notes.txt');
+
+      const run = await testScript(folder, [], {
+        ...dockerEnvironment(),
+        PATH: withoutOpenssl(),
+        BFLOO_TEST_NOTES: notes
+      });
+
+      expect(run.exitCode).toBe(0);
+      expect(run.stdout).toContain(
+        "1 TLS suite skipped: openssl isn't installed. They run when openssl does:\n  src/a.integration.spec.ts > encrypted\n"
+      );
+      expect(existsSync(join(folder, 'run.txt'))).toBe(true);
+      expect(readFileSync(notes, 'utf8')).toBe("1 TLS suite skipped: openssl isn't installed\n");
+    },
+    SLOW
+  );
+
+  test(
+    'fails before the first spec without openssl in CI',
+    async () => {
+      const folder = project({
+        'src/a.integration.spec.ts': tlsSpec,
+        'src/b.integration.spec.ts': postgresSpec()
+      });
+
+      const run = await testScript(folder, [], {
+        ...dockerEnvironment(),
+        PATH: withoutOpenssl(),
+        CI: 'true'
+      });
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toBe(
+        "openssl isn't installed, and CI runs every TLS spec: the run needs openssl.\n"
+      );
+      expect(existsSync(join(folder, 'run.txt'))).toBe(false);
+    },
+    SLOW
+  );
+
+  test(
     'fails a test that leaves a connection to its database open',
     async () => {
       const folder = project({
@@ -477,6 +580,23 @@ describe('the test script', () => {
       });
 
       const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(0);
+    },
+    SLOW
+  );
+
+  // pg would read them for any option a connection isn't given
+  test(
+    "keeps libpq's PG variables away from the specs",
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts':
+          "import { expect, test } from 'bun:test';\n" +
+          "test('reads the environment', () => { expect([process.env.PGSSLMODE, process.env.PGPASSWORD]).toEqual([undefined, undefined]); });\n"
+      });
+
+      const run = await testScript(folder, [], { PGSSLMODE: 'verify-full', PGPASSWORD: 'x' });
 
       expect(run.exitCode).toBe(0);
     },
@@ -706,6 +826,39 @@ describe('a bare bun test, which bypasses the test script', () => {
         "describePostgres() needs the test script's setup: run the tests with `bun run test`, not a bare `bun test`."
       );
       expect(run.stderr).toContain('(fail) database > needs PostgreSQL from the test script');
+    },
+    SLOW
+  );
+});
+
+// A run that described its server wrong, which must not pass as one that skipped the suite
+describe('describePostgres asking for TLS, given a server described wrong', () => {
+  const server = { host: '127.0.0.1', port: 1, user: 'postgres', password: 'unused' };
+
+  test.each([
+    {
+      situation: 'a server without TLS, and no reason for it',
+      described: server,
+      said: 'describePostgres(…, { tls: true }) found a PostgreSQL without TLS: the test script starts it with TLS whenever openssl runs.'
+    },
+    {
+      situation: 'TLS without its names',
+      described: { ...server, tls: { authority: 'a', otherAuthority: 'b' } },
+      said: "BFLOO_TEST_POSTGRES doesn't describe a server's TLS: "
+    }
+  ])(
+    'fails the suite for $situation',
+    async ({ described, said }) => {
+      const folder = project({ 'src/a.integration.spec.ts': tlsSpec });
+
+      const run = await runProcess([process.execPath, 'test', '--no-env-file'], {
+        cwd: folder,
+        env: { BFLOO_TEST_HARNESS: '1', BFLOO_TEST_POSTGRES: JSON.stringify(described) },
+        timeout: 15_000
+      });
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toContain(said);
     },
     SLOW
   );

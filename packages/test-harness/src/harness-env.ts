@@ -9,7 +9,8 @@ export const BINARY_VARIABLE = 'BFLOO_TEST_BINARY';
 
 /**
  * The variable holding the PostgreSQL server the test script started for this run, as JSON:
- * `{ "host": "127.0.0.1", "port": 55830, "user": "postgres", "password": "…" }`.
+ * `{ "host": "127.0.0.1", "port": 55830, "user": "postgres", "password": "…" }`, and `"tls"` with
+ * `"authority"`, `"otherAuthority"` and `"names"` when it has TLS.
  */
 export const POSTGRES_VARIABLE = 'BFLOO_TEST_POSTGRES';
 
@@ -18,6 +19,12 @@ export const POSTGRES_VARIABLE = 'BFLOO_TEST_POSTGRES';
  * `describePostgres` then skips its suites.
  */
 export const POSTGRES_SKIPPED_VARIABLE = 'BFLOO_TEST_POSTGRES_SKIPPED';
+
+/**
+ * The variable holding why the test script started PostgreSQL without TLS, such as
+ * `openssl isn't installed`: `describePostgres` then skips the suites that ask for TLS.
+ */
+export const TLS_SKIPPED_VARIABLE = 'BFLOO_TEST_TLS_SKIPPED';
 
 /**
  * The variable holding the file where `describePostgres` adds each suite it skips, one

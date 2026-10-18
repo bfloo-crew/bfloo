@@ -5,6 +5,17 @@ import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
 import { leftovers, RUN_LABEL } from './test-script.ts';
+import { type Certificates, SERVER_NAMES } from './tls.ts';
+
+/** What a spec checks a server's TLS against. */
+export interface ServerTls {
+  /** The certificate authority that signed the server's certificate, as PEM text. */
+  authority: string;
+  /** An authority that signed nothing, as PEM text: checked against it, the server is untrusted. */
+  otherAuthority: string;
+  /** The names the server's certificate is for: {@link SERVER_NAMES}. */
+  names: string[];
+}
 
 /** A PostgreSQL server the test script started: where it listens, and the superuser's login. */
 export interface PostgresServer {
@@ -16,6 +27,57 @@ export interface PostgresServer {
   user: string;
   /** The superuser's password, made for the run. */
   password: string;
+  /** Its TLS, when it has it: left out when the run had no openssl to make the certificates. */
+  tls?: ServerTls;
+}
+
+// Where PostgreSQL reads its TLS files inside the container
+const TLS_FOLDER = '/etc/bfloo-tls';
+
+// The access rules of a server with TLS. The image's setup connects over the container's own
+// socket; a role named tls_only_… is refused without TLS, for the specs of a server that only
+// takes encrypted connections (PostgreSQL 16 matches a role by a pattern after `/`); every other
+// login, with or without TLS, is checked by password, as the image's own rules check it
+const TLS_ACCESS = [
+  'local all all trust',
+  'hostnossl all /^tls_only_ all reject',
+  'host all all all scram-sha-256'
+].join('\n');
+
+// The container's first command when it has TLS, run as root as the image starts: writes the
+// certificate, the key and the access rules from its environment, owned by PostgreSQL's user, as
+// PostgreSQL refuses a key another user owns, then hands over to the image's own entrypoint,
+// which sets the server up as that user. The files come as text, so no folder of this machine
+// has to be shared with Docker's
+const TLS_START = [
+  'set -e',
+  'umask 077',
+  `mkdir -p ${TLS_FOLDER}`,
+  `printf %s "$BFLOO_TLS_CERTIFICATE" | base64 -d > ${TLS_FOLDER}/server.crt`,
+  `printf %s "$BFLOO_TLS_KEY" | base64 -d > ${TLS_FOLDER}/server.key`,
+  `printf %s "$BFLOO_TLS_ACCESS" | base64 -d > ${TLS_FOLDER}/pg_hba.conf`,
+  `chown -R postgres:postgres ${TLS_FOLDER}`,
+  [
+    'exec docker-entrypoint.sh postgres -c ssl=on',
+    `-c ssl_cert_file=${TLS_FOLDER}/server.crt`,
+    `-c ssl_key_file=${TLS_FOLDER}/server.key`,
+    `-c hba_file=${TLS_FOLDER}/pg_hba.conf`
+  ].join(' ')
+].join('\n');
+
+// What `docker run` is given for a server with TLS, before the image and after it
+function withTls(certificates: Certificates): { before: string[]; after: string[] } {
+  const encoded = (text: string) => Buffer.from(text).toString('base64');
+  return {
+    before: [
+      ...['--env', `BFLOO_TLS_CERTIFICATE=${encoded(certificates.serverCertificate)}`],
+      // A throwaway key, made for this run: that `docker inspect` shows it does no harm
+      ...['--env', `BFLOO_TLS_KEY=${encoded(certificates.serverKey)}`],
+      ...['--env', `BFLOO_TLS_ACCESS=${encoded(`${TLS_ACCESS}\n`)}`],
+      ...['--entrypoint', 'sh']
+    ],
+    after: ['-c', TLS_START]
+  };
 }
 
 // Runs docker and waits for it, at most `timeout` milliseconds
@@ -23,9 +85,12 @@ function docker(args: string[], timeout: number) {
   return Bun.spawnSync(['docker', ...args], { stdin: 'ignore', timeout });
 }
 
-// The IDs of the containers a filter matches, stopped ones included
-function containers(filter: string): string[] {
-  return docker(['ps', '--all', '--quiet', '--filter', filter], 20_000)
+// The IDs of the containers every filter matches, stopped ones included
+function containers(...filters: string[]): string[] {
+  return docker(
+    ['ps', '--all', '--quiet', ...filters.flatMap((filter) => ['--filter', filter])],
+    20_000
+  )
     .stdout.toString()
     .split('\n')
     .filter(Boolean);
@@ -123,28 +188,39 @@ export async function pullImage(image: string): Promise<void> {
 
 /**
  * Starts PostgreSQL in a container labelled with the run, on a port Docker picks on `127.0.0.1`.
- * The container is removed once it stops. Whatever happens here, {@link removeRunContainers}
- * removes it by the run's label, so one Docker started is never lost for want of its ID.
+ * A container that stops stays, so its log can say why ({@link lastLines}); whatever happens,
+ * {@link removeRunContainers} removes it by the run's label, so one Docker started is never lost
+ * for want of its ID.
+ *
+ * Given certificates, the server takes TLS connections with them, and plain ones as before,
+ * except for a role named `tls_only_…`, which it refuses without TLS.
  *
  * @param image - The image, pinned by digest, already pulled.
  * @param run - The run's name, for the container's label.
+ * @param certificates - The run's certificates, for a server with TLS; left out for one without.
  * @returns The server in the container, which may not be ready yet: see {@link waitUntilReady}.
  * @throws {Error} When Docker can't start the container, or names no port for it.
  */
-export async function startPostgres(image: string, run: string): Promise<PostgresServer> {
+export async function startPostgres(
+  image: string,
+  run: string,
+  certificates?: Certificates
+): Promise<PostgresServer> {
   const password = randomUUID();
+  const tls = certificates === undefined ? { before: [], after: [] } : withTls(certificates);
   const started = docker(
     [
       'run',
       '--detach',
-      '--rm',
       '--label',
       `${RUN_LABEL}=${run}`,
       '--env',
       `POSTGRES_PASSWORD=${password}`,
       '--publish',
       '127.0.0.1::5432',
-      image
+      ...tls.before,
+      image,
+      ...tls.after
     ],
     60_000
   );
@@ -160,7 +236,21 @@ export async function startPostgres(image: string, run: string): Promise<Postgre
       docker(['port', id, '5432/tcp'], 20_000).stdout.toString()
     )?.[1];
     if (port !== undefined) {
-      return { host: '127.0.0.1', port: Number(port), user: 'postgres', password };
+      return {
+        host: '127.0.0.1',
+        port: Number(port),
+        user: 'postgres',
+        password,
+        ...(certificates === undefined
+          ? {}
+          : {
+              tls: {
+                authority: certificates.authority,
+                otherAuthority: certificates.otherAuthority,
+                names: [...SERVER_NAMES]
+              }
+            })
+      };
     }
     await Bun.sleep(20);
   }
@@ -168,13 +258,45 @@ export async function startPostgres(image: string, run: string): Promise<Postgre
 }
 
 /**
- * Waits until the server answers a query over TCP.
+ * Says whether a run's container has stopped, or is gone.
+ *
+ * @param run - The run's name, as its container's label holds it.
+ * @returns `true` unless a container labelled with the run is running.
+ */
+export function hasStopped(run: string): boolean {
+  return containers(`label=${RUN_LABEL}=${run}`, 'status=running').length === 0;
+}
+
+/**
+ * Gives the last lines a run's container wrote: once it has stopped, they say why, such as a key
+ * PostgreSQL refused.
+ *
+ * @param run - The run's name, as its container's label holds it.
+ * @returns Its last 20 lines of log, both streams, or an empty string when there is none.
+ */
+export function lastLines(run: string): string {
+  const [id] = containers(`label=${RUN_LABEL}=${run}`);
+  if (id === undefined) {
+    return '';
+  }
+  const logs = docker(['logs', '--tail', '20', id], 20_000);
+  return `${logs.stdout.toString()}${logs.stderr.toString()}`.trim();
+}
+
+/**
+ * Waits until the server answers a query over TCP, giving up at once when its container stops.
  *
  * @param server - The server to wait for.
+ * @param stopped - Says whether the server's container has stopped, as {@link hasStopped} does.
  * @param timeout - How long to wait, in milliseconds.
- * @throws {Error} When the server hasn't answered in time, with the last failure.
+ * @throws {Error} When the server hasn't answered in time, with the last failure, or its container
+ * stopped first.
  */
-export async function waitUntilReady(server: PostgresServer, timeout = 30_000): Promise<void> {
+export async function waitUntilReady(
+  server: PostgresServer,
+  stopped: () => boolean,
+  timeout = 30_000
+): Promise<void> {
   // Over TCP, as the specs connect: Docker's port answers before PostgreSQL does, and the image's
   // first server, for its setup, listens on a local socket only, so a check inside the container
   // would pass too early (as of 2026-10-18)
@@ -193,6 +315,11 @@ export async function waitUntilReady(server: PostgresServer, timeout = 30_000): 
       failure = error;
     } finally {
       await client.end();
+    }
+    // A server that refused to start, as over a key it can't read, never answers: waiting out
+    // the time would only hide why
+    if (stopped()) {
+      throw new Error('Its container stopped before it answered.');
     }
     await Bun.sleep(50);
   }

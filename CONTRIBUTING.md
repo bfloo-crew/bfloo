@@ -26,6 +26,10 @@ comment that you're on it, and open a draft pull request early.
   container for the run, pulling its image (about 115 MB as of 2026-10-18) the first time, and
   remove it after. Without Docker those specs are skipped, and `bun run verify` says how many; CI
   runs them all.
+- **openssl**, for the TLS specs: the tests make the server's certificates with it. macOS has
+  one; on Linux, install the `openssl` package where it's missing; on Windows, put Git for
+  Windows' `usr\bin` on the PATH. Without it those specs are skipped, and `bun run verify` says
+  how many; CI runs them all.
 
 ## Making a change
 

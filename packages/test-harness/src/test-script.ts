@@ -128,22 +128,33 @@ export function leftovers(
     .map(({ id }) => id);
 }
 
+// The suites a run can skip: those that need PostgreSQL, without Docker, and those that need its
+// TLS, without openssl. A run skips one kind only, as without Docker every PostgreSQL suite goes
+const SKIPPED = {
+  postgres: { suites: 'PostgreSQL', when: 'Docker does' },
+  tls: { suites: 'TLS', when: 'openssl does' }
+} as const;
+
 /**
- * Words what a run skipped for want of PostgreSQL: the list the test script prints after the run,
- * and the note `verify` shows on its Tests line.
+ * Words what a run skipped for want of PostgreSQL, or of its TLS: the list the test script prints
+ * after the run, and the note `verify` shows on its Tests line.
  *
  * @param suites - The suites skipped, each `<spec file> > <suite>`, as `describePostgres` logs them.
- * @param reason - Why no PostgreSQL ran, such as `Docker isn't running`.
+ * @param reason - Why they were skipped, such as `Docker isn't running` or
+ * `openssl isn't installed`.
+ * @param kind - What they needed: `postgres`, the server, or `tls`, the server's TLS.
  * @returns `list`, a heading that says what runs them and a line per suite, and `note`, one line.
  */
 export function skipReport(
   suites: readonly string[],
-  reason: string
+  reason: string,
+  kind: keyof typeof SKIPPED
 ): { list: string; note: string } {
-  const counted = `${suites.length} PostgreSQL ${suites.length === 1 ? 'suite' : 'suites'} skipped`;
+  const { suites: noun, when } = SKIPPED[kind];
+  const counted = `${suites.length} ${noun} ${suites.length === 1 ? 'suite' : 'suites'} skipped`;
   return {
     list: [
-      `${counted}: ${reason}. They run when Docker does:`,
+      `${counted}: ${reason}. They run when ${when}:`,
       ...suites.map((suite) => `  ${suite}`)
     ].join('\n'),
     note: `${counted}: ${reason}`

@@ -101,15 +101,26 @@ describe('leftovers', () => {
 });
 
 describe('skipReport', () => {
-  test('lists one suite skipped, and notes it', () => {
-    expect(skipReport(['src/a.integration.spec.ts > check'], "Docker isn't running")).toEqual({
+  test('lists one suite skipped for want of PostgreSQL, and notes it', () => {
+    expect(
+      skipReport(['src/a.integration.spec.ts > check'], "Docker isn't running", 'postgres')
+    ).toEqual({
       list: "1 PostgreSQL suite skipped: Docker isn't running. They run when Docker does:\n  src/a.integration.spec.ts > check",
       note: "1 PostgreSQL suite skipped: Docker isn't running"
     });
   });
 
+  test('lists one suite skipped for want of TLS, and notes it', () => {
+    expect(
+      skipReport(['src/a.integration.spec.ts > over TLS'], "openssl isn't installed", 'tls')
+    ).toEqual({
+      list: "1 TLS suite skipped: openssl isn't installed. They run when openssl does:\n  src/a.integration.spec.ts > over TLS",
+      note: "1 TLS suite skipped: openssl isn't installed"
+    });
+  });
+
   test('counts several suites in the plural', () => {
-    expect(skipReport(['a > x', 'b > y'], "Docker isn't installed").note).toBe(
+    expect(skipReport(['a > x', 'b > y'], "Docker isn't installed", 'postgres').note).toBe(
       "2 PostgreSQL suites skipped: Docker isn't installed"
     );
   });

@@ -65,8 +65,11 @@ so the titles and the tests are checked there.
   never through `.env` or a fixed port;
 - **locally, without Docker**, the specs inside `describePostgres` are skipped and everything else
   runs: `bun run test` lists the skipped ones by name, and `verify`'s Tests line says how many and
-  why, even when everything else passes;
-- **in CI**, Docker is required: without it the run fails before the first spec, it doesn't skip;
+  why, even when everything else passes; **without openssl**, so are the suites declared with
+  `describePostgres(…, { tls: true })` ([TLS](#tls)), and the other PostgreSQL suites still run,
+  against a server without TLS;
+- **in CI**, Docker and openssl are required: without either, the run fails before the first
+  spec, it doesn't skip;
 - **a bare `bun test`**, which bypasses the test script, makes `describePostgres` fail with a
   message naming the script to run, so a run that never started PostgreSQL can't pass as one that
   skipped it.
@@ -150,14 +153,26 @@ and each is real and cheap:
 
 ## TLS
 
-- **Certificates are made per run**: a certificate authority, a server certificate for
-  `localhost` and `127.0.0.1`, and the variants the specs need (another authority, another host
-  name, an expired one). The harness copies out what a test needs. A private key is never
-  committed: the credential check refuses one. As of 2026-10-18 none are made yet: the PostgreSQL
-  image has no `openssl`, so how they are made is decided with the first TLS specs, and until
-  then the server runs without TLS.
-- **Expired is made in the certificate,** with its dates, not by moving a clock: TLS judges the
-  certificate against the machine's real time, which a fake clock in the test process can't reach.
+- **Certificates are made per run**, by this machine's `openssl` (macOS's LibreSSL; on Linux,
+  the `openssl` package; on Windows, Git for Windows' copy once its `usr\bin` is on the PATH), as
+  the PostgreSQL image has none: a certificate authority, a server certificate it signs for
+  `localhost` and `127.0.0.1`, and another authority, which signs nothing. The test script hands
+  the server its certificate and key as text when it starts the container, and no key is left on
+  disk. A private key is never committed: the credential check refuses one.
+- **A suite that needs TLS says so:** `describePostgres('…', () => { … }, { tls: true })`. In its
+  tests, `serverTls(connection)` gives the authority, the other authority and the names, as PEM
+  text and strings; a test writes an authority where the code under test reads it, such as the
+  project's `certs/ca.pem` in its temporary folder.
+- **The server takes plain connections too**, as the harness connects without TLS, except for a
+  role whose name starts with `tls_only_`, which it refuses without TLS: a test creates one to
+  meet a server that only takes encrypted connections.
+- **Another host name needs no other certificate:** a test reaches `127.0.0.1` and has the
+  certificate checked for a name it isn't for, such as `tls.server_name: db.other`.
+- **Not made yet (as of 2026-10-18):** an expired certificate and a server without TLS. The
+  server has one certificate and TLS on for every connection, so each needs a second server or a
+  stand-in, decided with the specs of `bfloo check`. Expired, once made, is made in the
+  certificate, with its dates, not by moving a clock: TLS judges the certificate against the
+  machine's real time, which a fake clock in the test process can't reach.
 - **Every TLS spec sets the mode it tests.** The container is on `127.0.0.1`, which the defaults
   treat as local; the default itself, which hosts get verified TLS, is a decision tested in a unit
   test.
