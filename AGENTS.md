@@ -1,9 +1,10 @@
 # Working in this repository
 
-A Bun workspace for the `bfloo` CLI. As of 2026-10-17 it holds `packages/cli`, a `main` that prints
-a greeting, compiled into one `bfloo` binary, and the shared tooling: `packages/eslint-config`,
-`packages/typescript-config`, `packages/test-harness` (what every package's tests run with) and
-`packages/verify`, which runs every check and holds the specs of the scripts in `.husky/checks`.
+A Bun workspace for the `bfloo` CLI. As of 2026-10-18 it holds `packages/cli`, compiled into one
+`bfloo` binary that answers `--help` and `--version` and has no commands yet, and the shared
+tooling: `packages/eslint-config`, `packages/typescript-config`, `packages/test-harness` (what
+every package's tests run with) and `packages/verify`, which runs every check and holds the specs
+of the scripts in `.husky/checks`.
 `CONTRIBUTING.md` covers setup, the checks and the sign-off.
 
 ## Commands

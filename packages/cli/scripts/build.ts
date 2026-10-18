@@ -22,8 +22,9 @@ const build = Bun.spawnSync(
     '--compile',
     // A binary built with Bun's defaults reads `.env` and `bunfig.toml` from the folder it runs
     // in: a project's bunfig.toml `preload` would run inside bfloo, and its `.env` would reach
-    // bfloo's environment. The binary test holds the bunfig.toml half; a binary that only prints a
-    // greeting can't show whether it read a `.env`
+    // bfloo's environment. The binary test holds the bunfig.toml half; the `.env` half waits for a
+    // variable whose effect a test can see: only colour reads any, and a test's pipe gets none
+    // (as of 2026-10-18)
     '--no-compile-autoload-dotenv',
     '--no-compile-autoload-bunfig',
     join(PACKAGE_DIR, 'src', 'main.ts'),

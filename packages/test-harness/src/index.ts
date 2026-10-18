@@ -9,5 +9,5 @@ export {
   type DatabaseConnection,
   type TestDatabase
 } from './postgres.ts';
-export { runBfloo, runProcess, type ProcessRun, type RunOptions } from './process.ts';
+export { bflooBinary, runBfloo, runProcess, type ProcessRun, type RunOptions } from './process.ts';
 export { tempFolder } from './temp-folder.ts';

@@ -192,6 +192,8 @@ The CLI tested whole, as it ships.
     still running then is killed, and the test fails saying so;
   - **`signal`** in the result is the signal that ended it, or `null` when it exited by itself;
   - stdout is not a terminal, so the output has no colour, as when piped.
+- **A run `runBfloo` can't set up**, such as a pipe whose reader is gone before `bfloo` writes,
+  starts the binary from a shell given to `runProcess`, with its path from `bflooBinary()`.
 - **Assert the whole run**, the code and both streams in one value,
   `toEqual({ exitCode, signal, stdout, stderr })`: a failure then prints all of it at once, and a
   message on the wrong stream fails.

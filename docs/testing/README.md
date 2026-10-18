@@ -5,7 +5,7 @@ the map: what each kind is for, what deserves a test, where its files live, when
 guide says how to write one.
 
 The commands these guides take their examples from (`bfloo init`, `bfloo env`, `bfloo check`) are
-the ones being built next; as of 2026-10-17 the CLI only prints a greeting.
+the ones being built next; as of 2026-10-18 the CLI only answers `--help` and `--version`.
 
 ## The kinds of test
 

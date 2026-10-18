@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 
 // Project
-import { runBfloo, runProcess } from './process.ts';
+import { bflooBinary, runBfloo, runProcess } from './process.ts';
 import { tempFolder } from './temp-folder.ts';
 
 describe('runProcess', () => {
@@ -84,6 +84,17 @@ describe('runBfloo', () => {
     await expect(run).rejects.toThrow(
       new Error(
         'runBfloo() has no binary: the test script builds one only for a package with a *.binary.spec.ts.'
+      )
+    );
+  });
+});
+
+describe('bflooBinary', () => {
+  // This package has no binary specs, so the test script builds no binary for its run
+  test('fails in a package with no binary specs, saying why', () => {
+    expect(() => bflooBinary()).toThrow(
+      new Error(
+        'bflooBinary() has no binary: the test script builds one only for a package with a *.binary.spec.ts.'
       )
     );
   });

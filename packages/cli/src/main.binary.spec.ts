@@ -4,7 +4,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Project packages
-import { runBfloo, runProcess, tempFolder } from '@bfloo/test-harness';
+import { bflooBinary, runBfloo, runProcess, tempFolder } from '@bfloo/test-harness';
 
 // A folder set up the way a project could be: its bunfig.toml preloads a script that leaves a file
 // named `ran`, so a run that reads the folder's bunfig.toml shows it
@@ -16,10 +16,73 @@ function trap(): string {
 }
 
 describe('the compiled bfloo', () => {
-  test('prints the greeting', async () => {
+  test('prints its version on stdout', async () => {
+    const run = await runBfloo(['--version'], { cwd: tempFolder() });
+
+    expect(run).toEqual({ exitCode: 0, signal: null, stdout: '0.0.0-dev\n', stderr: '' });
+  });
+
+  // stdout is a pipe here, so the help's headings come without colour
+  test('prints its help on stdout when run with nothing', async () => {
     const run = await runBfloo([], { cwd: tempFolder() });
 
-    expect(run).toEqual({ exitCode: 0, signal: null, stdout: 'Hello, world!\n', stderr: '' });
+    expect(run).toEqual({
+      exitCode: 0,
+      signal: null,
+      stdout: [
+        'Usage: bfloo [options]',
+        '',
+        'Options:',
+        '  -h, --help     Show this help',
+        "      --version  Show bfloo's version",
+        ''
+      ].join('\n'),
+      stderr: ''
+    });
+  });
+
+  test('refuses an unknown command on stderr, with exit code 2', async () => {
+    const run = await runBfloo(['chekc'], { cwd: tempFolder() });
+
+    expect(run).toEqual({
+      exitCode: 2,
+      signal: null,
+      stdout: '',
+      stderr: "Unknown command 'chekc'.\nRun 'bfloo --help' to see the commands.\n"
+    });
+  });
+});
+
+// Runs the command after it with stdout a pipe whose reader is gone, as when `bfloo --help | head -1`
+// has read its line: the reader end is closed before the command starts, so its first write fails
+const CLOSED_PIPE = 'mkfifo pipe && exec 3<>pipe 4>pipe 3<&- && rm pipe && exec "$@" >&4';
+
+describe('a pipe its reader closed', () => {
+  // The positive control: a Bun program that doesn't handle it ends with a stack trace and code 1
+  test('ends plain bun with exit code 1', async () => {
+    const folder = tempFolder();
+
+    const run = await runProcess(
+      ['bash', '-c', CLOSED_PIPE, 'bash', process.execPath, '-e', 'process.stdout.write("x")'],
+      { cwd: folder }
+    );
+
+    expect(run).toEqual({
+      exitCode: 1,
+      signal: null,
+      stdout: '',
+      stderr: expect.stringContaining('EPIPE: broken pipe')
+    });
+  });
+
+  test('leaves bfloo to end with its own exit code, saying nothing', async () => {
+    const folder = tempFolder();
+
+    const run = await runProcess(['bash', '-c', CLOSED_PIPE, 'bash', bflooBinary(), '--help'], {
+      cwd: folder
+    });
+
+    expect(run).toEqual({ exitCode: 0, signal: null, stdout: '', stderr: '' });
   });
 });
 
@@ -39,9 +102,9 @@ describe('a bunfig.toml in the folder', () => {
   test('runs no preload in the compiled bfloo', async () => {
     const folder = trap();
 
-    const run = await runBfloo([], { cwd: folder });
+    const run = await runBfloo(['--version'], { cwd: folder });
 
-    expect(run).toEqual({ exitCode: 0, signal: null, stdout: 'Hello, world!\n', stderr: '' });
+    expect(run).toEqual({ exitCode: 0, signal: null, stdout: '0.0.0-dev\n', stderr: '' });
     expect(existsSync(join(folder, 'ran'))).toBe(false);
   });
 });

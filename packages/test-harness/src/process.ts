@@ -128,12 +128,29 @@ export async function runProcess(command: string[], options: RunOptions): Promis
  * no binary was built; or when `bfloo` was still running after `options.timeout`.
  */
 export async function runBfloo(args: string[], options: RunOptions): Promise<ProcessRun> {
-  requireHarness('runBfloo');
+  return runProcess([builtBinary('runBfloo'), ...args], options);
+}
+
+/**
+ * The path of the compiled `bfloo` the test script built for this run, for a binary test that
+ * starts it some other way than {@link runBfloo}, such as from a shell given to {@link runProcess}.
+ *
+ * @returns The binary's absolute path.
+ * @throws {Error} When the run bypassed the test script, or when the package has no binary specs,
+ * so no binary was built.
+ */
+export function bflooBinary(): string {
+  return builtBinary('bflooBinary');
+}
+
+// The binary's path, or an error naming the helper that needed it
+function builtBinary(helper: string): string {
+  requireHarness(helper);
   const binary = process.env[BINARY_VARIABLE];
   if (binary === undefined) {
     throw new Error(
-      'runBfloo() has no binary: the test script builds one only for a package with a *.binary.spec.ts.'
+      `${helper}() has no binary: the test script builds one only for a package with a *.binary.spec.ts.`
     );
   }
-  return runProcess([binary, ...args], options);
+  return binary;
 }
