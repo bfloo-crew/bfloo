@@ -1,6 +1,7 @@
 // What `bfloo` takes: its commands, one entry each, and the options of `bfloo` itself. The parsing
 // in cli.ts and the help in help.ts read both from here, so they can't disagree about a command
 
+import { ENV } from './commands/env.ts';
 import type { Outcome } from './output.ts';
 
 /** An option, written `--name`, and `-x` too when it has a {@link CommandOption.short} letter. */
@@ -30,6 +31,8 @@ export type OptionValues = Readonly<Record<string, string | boolean | undefined>
 export interface Context {
   /** The folder bfloo runs in, absolute. */
   cwd: string;
+  /** The process's environment: the shell's variables, CI's secrets. */
+  shell: Readonly<Record<string, string | undefined>>;
 }
 
 /** A command, as `bfloo <name>`. */
@@ -83,8 +86,5 @@ export function commandOptions(command: Command): Readonly<Record<string, Comman
   return { ...command.options, help: HELP_OPTION };
 }
 
-/**
- * Every command, by the name typed after `bfloo`, in the order `bfloo --help` lists them. Empty
- * (as of 2026-10-18).
- */
-export const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>();
+/** Every command, by the name typed after `bfloo`, in the order `bfloo --help` lists them. */
+export const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([['env', ENV]]);

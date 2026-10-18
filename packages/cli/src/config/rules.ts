@@ -48,8 +48,8 @@ export function unlistedDatabases({ value, at }: YamlFile): Problem[] {
 /**
  * Finds every value that holds an address with a password in it, wherever it is written: a
  * `postgres://user:password@host` URL, the same without its scheme (`user:password@host`), or a
- * password setting (`password=…`, `DB_PASSWORD=…`), pasted into `host`, a file's name or anywhere
- * else. The file is committed, so the password would be too. Each points at the value.
+ * password setting (`password=<value>`, `DB_PASSWORD=<value>`), pasted into `host`, a file's name
+ * or anywhere else. The file is committed, so the password would be too. Each points at the value.
  *
  * @param file - The config, read as YAML.
  * @returns A problem for each such value, in the order of the file.

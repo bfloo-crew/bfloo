@@ -6,25 +6,19 @@ import type { Line, Text } from './output.ts';
 
 /**
  * The help of `bfloo` itself: how to call it, each command with its summary, and the options of
- * `bfloo` itself. With no commands, how to call it and the options alone.
+ * `bfloo` itself.
  *
  * @param commands - The commands, in the order to list them.
  * @returns The help's lines, its headings in bold.
  */
 export function help(commands: ReadonlyMap<string, Command>): Text {
-  const options = section('Options', optionRows(GLOBAL_OPTIONS));
-  // TODO(cli): drop this branch once the first command joins the table
-  if (commands.size === 0) {
-    return [usage('bfloo [options]'), [], ...options];
-  }
-
   const rows = [...commands].map(([name, command]) => [name, command.summary] as const);
   return [
     usage('bfloo <command> [options]'),
     [],
     ...section('Commands', rows),
     [],
-    ...options,
+    ...section('Options', optionRows(GLOBAL_OPTIONS)),
     [],
     ["Run 'bfloo <command> --help' for a command's options."]
   ];

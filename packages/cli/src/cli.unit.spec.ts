@@ -6,7 +6,7 @@ import { type Outcome, render } from './output.ts';
 
 // A folder no test reads: only a bare `bfloo` looks in its folder, and cli.integration.spec.ts
 // covers that
-const CONTEXT = { cwd: '/nowhere' };
+const CONTEXT = { cwd: '/nowhere', shell: {} };
 
 // A run's outcome as a person reads it, with colour off
 async function bfloo(args: readonly string[], commands: ReadonlyMap<string, Command> = COMMANDS) {
@@ -37,11 +37,16 @@ const CHECK: Command = {
 const WITH_CHECK = new Map([['check', CHECK]]);
 
 const BFLOO_HELP = [
-  'Usage: bfloo [options]',
+  'Usage: bfloo <command> [options]',
+  '',
+  'Commands:',
+  "  env  Show where the config's variables come from, never their values",
   '',
   'Options:',
   '  -h, --help     Show this help',
   "      --version  Show bfloo's version",
+  '',
+  "Run 'bfloo <command> --help' for a command's options.",
   ''
 ].join('\n');
 

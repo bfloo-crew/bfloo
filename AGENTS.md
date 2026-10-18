@@ -1,11 +1,12 @@
 # Working in this repository
 
 A Bun workspace for the `bfloo` CLI. As of 2026-10-18 it holds `packages/cli`, compiled into one
-`bfloo` binary that answers `--help` and `--version`, checks the project's `bfloo/config.yaml`
-when run bare (`packages/cli/src/config`) and has no commands yet, and the shared tooling:
-`packages/eslint-config`, `packages/typescript-config`, `packages/test-harness` (what every
-package's tests run with) and `packages/verify`, which runs every check and holds the specs of the
-scripts in `.husky/checks`.
+`bfloo` binary. It answers `--help` and `--version`, checks the project's `bfloo/config.yaml` when
+run bare (`packages/cli/src/config`), and has one command, `bfloo env`, which shows where each
+variable the config reads comes from (`packages/cli/src/commands`, reading `src/env`). The rest is
+shared tooling: `packages/eslint-config`, `packages/typescript-config`, `packages/test-harness`
+(what every package's tests run with) and `packages/verify`, which runs every check and holds the
+specs of the scripts in `.husky/checks`.
 `CONTRIBUTING.md` covers setup, the checks and the sign-off.
 
 ## Commands
@@ -66,8 +67,8 @@ scripts in `.husky/checks`.
   passes `--no-compile-autoload-dotenv` and `--no-compile-autoload-bunfig`: a binary built with
   Bun's defaults reads `.env` and `bunfig.toml` from the folder it runs in, so a project's
   bunfig.toml `preload` would run inside `bfloo` and its `.env` would reach `bfloo`'s environment.
-  The CLI's binary test holds the bunfig.toml half. The script also removes the full copy of the
-  binary each compile leaves behind (oven-sh/bun#14020, open as of 2026-10-16).
+  The CLI's binary test holds both halves. The script also removes the full copy of the binary
+  each compile leaves behind (oven-sh/bun#14020, open as of 2026-10-16).
 - A dependency is added only once its version is seven days old: `bunfig.toml` holds the wait, and
   `trustedDependencies` stays empty, so no dependency runs an install script.
 - TypeScript stays below 6.1: typescript-eslint supports versions below it (as of 2026-10-16), and

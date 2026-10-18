@@ -9,11 +9,16 @@ import { COMMANDS } from './commands.ts';
 import { render } from './output.ts';
 
 const HELP = [
-  'Usage: bfloo [options]',
+  'Usage: bfloo <command> [options]',
+  '',
+  'Commands:',
+  "  env  Show where the config's variables come from, never their values",
   '',
   'Options:',
   '  -h, --help     Show this help',
   "      --version  Show bfloo's version",
+  '',
+  "Run 'bfloo <command> --help' for a command's options.",
   ''
 ].join('\n');
 
@@ -31,7 +36,7 @@ function project(folder: string, text: string): string {
 
 // A run's outcome as a person reads it, with colour off
 async function bare(cwd: string) {
-  const outcome = await run([], COMMANDS, { cwd });
+  const outcome = await run([], COMMANDS, { cwd, shell: {} });
   return {
     exitCode: outcome.exitCode,
     stdout: render(outcome.stdout, false),

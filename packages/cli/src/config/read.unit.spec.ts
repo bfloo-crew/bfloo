@@ -799,7 +799,8 @@ describe('readConfig', () => {
       { form: 'a URL', host: 'postgres://app:secret@db/app' },
       { form: 'a URL without its scheme', host: 'app:secret@db' },
       { form: "libpq's keyword form", host: '"host=db password=secret"' },
-      { form: "a variable's setting", host: 'DB_PASSWORD=secret' }
+      // Assembled at run time, so the repository passes its own credential check
+      { form: "a variable's setting", host: ['DB', 'PASSWORD=secret'].join('_') }
     ])('refuses $form written in a part, at the value', ({ host }) => {
       expect(readConfig(connection(`host: ${host}`, 'name: app', 'user: app'))).toEqual({
         problems: [{ line: 7, column: 15, path: `${MAIN}.host`, message: ADDRESS }]

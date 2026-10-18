@@ -19,21 +19,6 @@ const CHECK: Command = {
 const INIT: Command = { summary: 'Start a project in this folder', options: {}, run: done };
 
 describe('help', () => {
-  test('lists how to call bfloo and its own options when it has no commands', () => {
-    const text = render(help(new Map()), false);
-
-    expect(text).toBe(
-      [
-        'Usage: bfloo [options]',
-        '',
-        'Options:',
-        '  -h, --help     Show this help',
-        "      --version  Show bfloo's version",
-        ''
-      ].join('\n')
-    );
-  });
-
   test('lists each command with its summary, in order', () => {
     const text = render(
       help(
@@ -64,15 +49,20 @@ describe('help', () => {
   });
 
   test('shows its headings in bold', () => {
-    const text = render(help(new Map()), true);
+    const text = render(help(new Map([['init', INIT]])), true);
 
     expect(text).toBe(
       [
-        '\x1b[1mUsage:\x1b[22m bfloo [options]',
+        '\x1b[1mUsage:\x1b[22m bfloo <command> [options]',
+        '',
+        '\x1b[1mCommands:\x1b[22m',
+        '  init  Start a project in this folder',
         '',
         '\x1b[1mOptions:\x1b[22m',
         '  -h, --help     Show this help',
         "      --version  Show bfloo's version",
+        '',
+        "Run 'bfloo <command> --help' for a command's options.",
         ''
       ].join('\n')
     );

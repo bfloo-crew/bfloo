@@ -5,13 +5,32 @@ import { join } from 'node:path';
 import { bflooBinary, runBfloo, runProcess, tempFolder } from '@bfloo/test-harness';
 
 const HELP = [
-  'Usage: bfloo [options]',
+  'Usage: bfloo <command> [options]',
+  '',
+  'Commands:',
+  "  env  Show where the config's variables come from, never their values",
   '',
   'Options:',
   '  -h, --help     Show this help',
   "      --version  Show bfloo's version",
+  '',
+  "Run 'bfloo <command> --help' for a command's options.",
   ''
 ].join('\n');
+
+// A project reaching its database by DATABASE_URL, which the config reads from the files listed in
+// `envFiles`, and a `.env` in its folder setting it
+function envProject(envFiles: string): string {
+  const folder = tempFolder();
+  mkdirSync(join(folder, 'bfloo'));
+  writeFileSync(
+    join(folder, 'bfloo', 'config.yaml'),
+    `env_files: ${envFiles}\ndatabases:\n  main: { file: main.yaml }\n` +
+      'environments:\n  local:\n    connections:\n      main: { url: { env: DATABASE_URL } }\n'
+  );
+  writeFileSync(join(folder, '.env'), 'DATABASE_URL=postgres://app:secret@db/app\n');
+  return folder;
+}
 
 // A folder set up the way a project could be: its bunfig.toml preloads a script that leaves a file
 // named `ran`, so a run that reads the folder's bunfig.toml shows it
@@ -133,9 +152,59 @@ describe('a pipe its reader closed', () => {
   });
 });
 
-// A binary built with Bun's defaults reads `.env` and `bunfig.toml` from the folder it runs in, so
-// a preload in a project's bunfig.toml would run inside bfloo. scripts/build.ts turns both off; this
-// holds the bunfig.toml half
+describe('bfloo env', () => {
+  test('says where each variable comes from, from a listed .env, and prints no value', async () => {
+    const run = await runBfloo(['env'], { cwd: envProject('[.env]') });
+
+    expect(run).toEqual({
+      exitCode: 0,
+      signal: null,
+      stdout: 'local\n  DATABASE_URL  .env, line 1\n',
+      stderr: ''
+    });
+  });
+
+  test("takes a variable from the shell before a listed .env, and names the .env's value", async () => {
+    const run = await runBfloo(['env'], {
+      cwd: envProject('[.env]'),
+      env: { DATABASE_URL: 'postgres://shell/app' }
+    });
+
+    expect(run).toEqual({
+      exitCode: 0,
+      signal: null,
+      stdout: 'local\n  DATABASE_URL  the shell (.env, line 1, has another value, not used)\n',
+      stderr: ''
+    });
+  });
+});
+
+// A binary built with Bun's defaults reads `.env` and `bunfig.toml` from the folder it runs in:
+// the .env's values would reach bfloo's environment, and a preload in a project's bunfig.toml
+// would run inside bfloo. scripts/build.ts turns both off; these hold each half
+describe('a .env in the folder', () => {
+  // The positive control: without the build's switch, Bun reads the folder's .env by itself
+  test('reaches the environment of plain bun', async () => {
+    const run = await runProcess(
+      [process.execPath, '-e', 'console.log(process.env.DATABASE_URL ?? "unset")'],
+      { cwd: envProject('[]') }
+    );
+
+    expect(run.stdout).toBe('postgres://app:secret@db/app\n');
+  });
+
+  test("doesn't reach bfloo when the config doesn't list it", async () => {
+    const run = await runBfloo(['env'], { cwd: envProject('[]') });
+
+    expect(run).toEqual({
+      exitCode: 0,
+      signal: null,
+      stdout: 'local\n  DATABASE_URL  not set: looked in the shell\n',
+      stderr: ''
+    });
+  });
+});
+
 describe('a bunfig.toml in the folder', () => {
   // The positive control: without the build's switch, Bun runs the preload, so the trap works
   test('runs its preload in plain bun', async () => {

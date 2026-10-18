@@ -2,7 +2,6 @@
 // `--help` and `--version`, and for a bare `bfloo` checks the project it runs in, if any. A wrong
 // call never reaches a command: it ends with exit code 2 and a line saying what was wrong
 
-import { relative } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import {
@@ -13,11 +12,10 @@ import {
   GLOBAL_OPTIONS,
   type OptionValues
 } from './commands.ts';
-import { CONFIG_FILE } from './config/find.ts';
 import { loadConfig } from './config/load.ts';
-import { renderProblems } from './config/problems.ts';
 import { commandHelp, help } from './help.ts';
 import type { Outcome } from './output.ts';
+import { NO_PROJECT, withoutConfig } from './project.ts';
 import { VERSION } from './version.ts';
 
 /**
@@ -93,29 +91,13 @@ export async function run(
 // before the help
 function bare(commands: ReadonlyMap<string, Command>, { cwd }: Context): Outcome {
   const loaded = loadConfig(cwd);
-  switch (loaded.found) {
-    case 'config':
-      return { exitCode: 0, stdout: help(commands), stderr: [] };
-    case 'problems':
-      return {
-        exitCode: 1,
-        stdout: [],
-        stderr: renderProblems(relative(cwd, loaded.file), loaded.problems)
-      };
-    case 'unreadable':
-      return { exitCode: 1, stdout: [], stderr: [[loaded.message]] };
-    case 'none':
-      // TODO(cli): add "Start one with 'bfloo init'" once init joins the table
-      return {
-        exitCode: 0,
-        stdout: [
-          [`No Bfloo project here: no ${CONFIG_FILE} in this folder or any folder above it.`],
-          [],
-          ...help(commands)
-        ],
-        stderr: []
-      };
+  if (loaded.found === 'config') {
+    return { exitCode: 0, stdout: help(commands), stderr: [] };
   }
+  if (loaded.found === 'none') {
+    return { exitCode: 0, stdout: [[NO_PROJECT], [], ...help(commands)], stderr: [] };
+  }
+  return withoutConfig(loaded, cwd);
 }
 
 function wrongCall(problem: readonly string[], hint: string): Outcome {

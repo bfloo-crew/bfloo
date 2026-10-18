@@ -4,9 +4,9 @@ Each kind of test here answers one question, and none of them can answer another
 the map: what each kind is for, what deserves a test, where its files live, when it runs, and which
 guide says how to write one.
 
-The commands these guides take their examples from (`bfloo init`, `bfloo env`, `bfloo check`) are
-the ones being built next; as of 2026-10-18 the CLI answers `--help` and `--version`, and a bare
-`bfloo` checks the project's `bfloo/config.yaml`.
+The commands these guides take their examples from are `bfloo init`, `bfloo env` and `bfloo check`;
+as of 2026-10-18 `bfloo env` is built, `init` and `check` come next, and a bare `bfloo` checks the
+project's `bfloo/config.yaml`.
 
 ## The kinds of test
 
