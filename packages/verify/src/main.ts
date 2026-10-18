@@ -5,11 +5,9 @@
 // hook runs it before each push, and CI on a pull request, with the checks that need the registry
 // or the pull request's commits
 
-// Packages
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Project
 import { lockedPackages, lockfileProblems, readManifests, strayLockfiles } from './lockfile.ts';
 import { withNotes, withTestNotes } from './test-notes.ts';
 

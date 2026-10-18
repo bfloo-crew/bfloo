@@ -1,7 +1,5 @@
-// Packages
 import { describe, expect, test } from 'bun:test';
 
-// Project
 import { baseConfig } from './base.ts';
 import { testToolingConfig } from './test-only.ts';
 import { lint } from './test/lint.ts';
@@ -60,7 +58,7 @@ describe('testOnlyBoundary', () => {
     { place: 'test-only code', path: 'packages/x/src/test/a.ts' },
     { place: 'a fixtures file', path: 'packages/x/src/a.fixtures.ts' }
   ])('lets $place import the tests', ({ path }) => {
-    const code = "import '@bfloo/test-harness';\nimport './test/x.ts';\n";
+    const code = "import '@bfloo/test-harness';\n\nimport './test/x.ts';\n";
 
     expect(lint(code, path)).toEqual([]);
   });

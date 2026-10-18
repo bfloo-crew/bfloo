@@ -1,8 +1,6 @@
-// Packages
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, realpathSync } from 'node:fs';
 
-// Project
 import { tempFolder } from './temp-folder.ts';
 
 describe('tempFolder', () => {

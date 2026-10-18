@@ -1,8 +1,6 @@
-// Packages
 import vitest from '@vitest/eslint-plugin';
 import type { Linter } from 'eslint';
 
-// Project
 // Explicit extension: this is resolved by Node, which does not guess extensions the way a
 // bundler does.
 import { SPEC_FILES } from './test-only.ts';

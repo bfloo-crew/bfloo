@@ -1,12 +1,9 @@
-// Packages
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-// Project packages
 import { createRepo, git } from '@bfloo/test-harness';
 
-// Project
 import { type CheckRun, ROOT, runCheck } from './test/checks.ts';
 
 // Every fake credential is written in pieces and joined when the test runs: written whole, it would

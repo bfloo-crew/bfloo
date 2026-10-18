@@ -5,10 +5,8 @@
 // is old enough, 1 when one isn't, couldn't be looked up, or the lockfile can't be read, 2 for a
 // wrong call
 
-// Packages
 import { join } from 'node:path';
 
-// Project
 import { lockedPackages } from './lockfile.ts';
 import { addedPackages, splitId, tooNew } from './release-age.ts';
 

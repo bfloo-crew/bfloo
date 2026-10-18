@@ -1,7 +1,5 @@
-// Packages
 import { describe, expect, test } from 'bun:test';
 
-// Project
 import { bflooBinary, runBfloo, runProcess } from './process.ts';
 import { tempFolder } from './temp-folder.ts';
 

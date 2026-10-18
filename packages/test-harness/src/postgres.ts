@@ -1,22 +1,20 @@
 // Test only: PostgreSQL for the integration specs: the suites that need it, and a database of its
 // own for each test (docs/testing/integration.md)
 
-// Packages
 import { describe, onTestFinished, test } from 'bun:test';
-import { appendFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { appendFileSync } from 'node:fs';
 import { relative } from 'node:path';
 import { Client } from 'pg';
 
-// Project
 import type { PostgresServer } from './container.ts';
 import { eventually } from './eventually.ts';
 import {
+  harnessProblem,
   POSTGRES_SKIPPED_VARIABLE,
   POSTGRES_VARIABLE,
-  SKIP_LOG_VARIABLE,
-  harnessProblem,
-  requireHarness
+  requireHarness,
+  SKIP_LOG_VARIABLE
 } from './harness-env.ts';
 import { requireTest } from './test-state.ts';
 

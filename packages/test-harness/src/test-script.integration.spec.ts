@@ -1,10 +1,8 @@
-// Packages
 import { describe, expect, onTestFinished, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 
-// Project
 import { eventually } from './eventually.ts';
 import { describePostgres } from './postgres.ts';
 import { runProcess } from './process.ts';

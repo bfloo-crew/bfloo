@@ -3,7 +3,6 @@
 // most drift, but not a dependency added to a package.json that the lockfile already holds for
 // another package: the install succeeds and the lockfile stays as it was
 
-// Packages
 import { Glob } from 'bun';
 import { join } from 'node:path';
 

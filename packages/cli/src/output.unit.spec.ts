@@ -1,7 +1,5 @@
-// Packages
 import { describe, expect, test } from 'bun:test';
 
-// Project
 import { render, type Text, wantsColour } from './output.ts';
 
 const USAGE: Text = [[{ text: 'Usage:', style: 'bold' }, ' bfloo [options]'], [], ['Done.']];

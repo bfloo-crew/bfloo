@@ -1,7 +1,6 @@
 // The entry point of `bfloo`: reads what the process was given, runs it, writes what came back to
 // each stream and exits with its code. Everything else is a value, worked out in cli.ts
 
-// Project
 import { run } from './cli.ts';
 import { COMMANDS } from './commands.ts';
 import { render, wantsColour } from './output.ts';

@@ -1,12 +1,10 @@
 // Test only: a temporary folder for one test, removed when the test ends
 
-// Packages
 import { onTestFinished } from 'bun:test';
 import { chmodSync, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// Project
 import { requireHarness } from './harness-env.ts';
 import { requireTest } from './test-state.ts';
 

@@ -1,9 +1,7 @@
-// Packages
 import { describe, expect, test } from 'bun:test';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Project packages
 import { bflooBinary, runBfloo, runProcess, tempFolder } from '@bfloo/test-harness';
 
 // A folder set up the way a project could be: its bunfig.toml preloads a script that leaves a file

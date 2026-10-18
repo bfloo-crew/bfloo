@@ -1,12 +1,9 @@
-// Packages
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Project packages
 import { tempFolder } from '@bfloo/test-harness';
 
-// Project
 import { readManifests } from './lockfile.ts';
 import { ROOT } from './test/checks.ts';
 

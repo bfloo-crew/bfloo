@@ -1,7 +1,5 @@
-// Packages
 import { describe, expect, test } from 'bun:test';
 
-// Project
 import type { Command } from './commands.ts';
 import { commandHelp, help } from './help.ts';
 import { render } from './output.ts';

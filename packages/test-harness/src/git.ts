@@ -1,10 +1,8 @@
 // Test only: throwaway git repositories, for the specs of what runs git (the checks in
 // .husky/checks)
 
-// Packages
 import { devNull } from 'node:os';
 
-// Project
 import { tempFolder } from './temp-folder.ts';
 
 // Nothing else of the developer's environment: their git settings would change what a check sees

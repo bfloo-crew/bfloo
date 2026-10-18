@@ -1,7 +1,5 @@
-// Packages
 import { describe, expect, setSystemTime, test } from 'bun:test';
 
-// Project
 import { eventually } from './eventually.ts';
 
 describe('eventually', () => {

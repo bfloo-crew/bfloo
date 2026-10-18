@@ -1,7 +1,5 @@
-// Packages
 import { describe, expect, mock, test } from 'bun:test';
 
-// Project
 import { run } from './cli.ts';
 import { type Command, COMMANDS, type OptionValues } from './commands.ts';
 import { type Outcome, render } from './output.ts';

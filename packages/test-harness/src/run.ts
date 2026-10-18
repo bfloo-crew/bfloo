@@ -15,15 +15,13 @@
 // The first line turns off Bun's own `.env` loading for this script: without it, Bun would read
 // the folder's `.env` into this process, and the environment handed to `bun test` would carry it
 
-// Packages
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// Project
 import {
-  type PostgresServer,
   dockerProblem,
+  type PostgresServer,
   pullImage,
   removeRunContainers,
   startPostgres,
@@ -39,12 +37,12 @@ import {
   SKIP_LOG_VARIABLE
 } from './harness-env.ts';
 import {
-  POSTGRES_DOCKERFILE,
   binaryPath,
   findBinarySpecs,
   findPostgresSpecs,
   imageFrom,
   inCi,
+  POSTGRES_DOCKERFILE,
   runName,
   skipReport,
   testCommand

@@ -1,4 +1,3 @@
-// Packages
 import type { Linter } from 'eslint';
 
 /**

@@ -1,8 +1,6 @@
-// Packages
 import type { Linter } from 'eslint';
 import jsdoc from 'eslint-plugin-jsdoc';
 
-// Project
 // Explicit extension: this is resolved by Node, which does not guess extensions the way a
 // bundler does.
 import { SPEC_FILES } from './test-only.ts';

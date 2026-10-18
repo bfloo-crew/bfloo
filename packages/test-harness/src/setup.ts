@@ -1,10 +1,8 @@
 // Test only: the setup every spec file gets, loaded by the test script (run.ts) with --preload.
 // Under --isolate it runs again for each file, so each file gets its own copy of these hooks
 
-// Packages
 import { afterEach, beforeEach, expect, jest, mock, setSystemTime } from 'bun:test';
 
-// Project
 import { removeFolders } from './temp-folder.ts';
 import { beginTest, endTest } from './test-state.ts';
 

@@ -1,7 +1,5 @@
-// Packages
 import { describe, expect, test } from 'bun:test';
 
-// Project
 import { lockedPackages, lockfileProblems, readManifests, strayLockfiles } from './lockfile.ts';
 import { ROOT } from './test/checks.ts';
 

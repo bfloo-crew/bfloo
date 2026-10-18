@@ -1,7 +1,6 @@
 // Test only: running a program as a person runs it, for the binary tests and the specs of programs
 // the repository runs (git, the checks in .husky/checks)
 
-// Project
 import { BINARY_VARIABLE, requireHarness } from './harness-env.ts';
 
 /** What a program did, start to finish. */

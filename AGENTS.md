@@ -52,9 +52,11 @@ of the scripts in `.husky/checks`.
 - No type assertions, no non-null `!` and no `any`: narrow `unknown` at runtime instead. Lint
   refuses `as` and `<T>` casts (`as const` and `satisfies` stay), `!`, `any` and
   `@ts-expect-error`.
-- Imports are grouped under `// Packages` (from npm, and the runtime's own: `node:*`, `bun`,
-  `bun:*`), `// Project packages` (the workspace's `@bfloo/*`) and `// Project` (relative paths), in
-  that order.
+- Imports come in three groups, a blank line between each: what we don't own (the runtime's own,
+  `node:*`, `bun` and `bun:*`, and npm's packages), the workspace's `@bfloo/*`, then relative
+  paths, each sorted by where it imports from. Lint holds the order, and `eslint --fix` (the commit
+  hook runs it) puts it right; no comment labels the groups. A side-effect import
+  (`import './setup.ts'`) stays where it is, and the imports on each side of it are sorted apart.
 - Test-only code lives in `src/test/`, a `*.fixtures.ts` file or `@bfloo/test-harness`, and opens
   with a `// Test only:` line saying what uses it. No other code under `src/` imports test-only
   files, `bun:test` or the harness, statically or with `import()`; specs and other test-only files

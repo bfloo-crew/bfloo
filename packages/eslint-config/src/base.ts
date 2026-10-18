@@ -1,4 +1,3 @@
-// Packages
 import { rules as commentRules } from '@eslint-community/eslint-plugin-eslint-comments';
 import js from '@eslint/js';
 import type { Linter } from 'eslint';
@@ -6,11 +5,11 @@ import prettier from 'eslint-config-prettier';
 import globals from 'globals';
 import ts from 'typescript-eslint';
 
-// Project
 // Explicit extension: this is resolved by Node, which does not guess extensions the way a
 // bundler does.
 import { docCommentConfig } from './doc-comments.ts';
 import { exitCodeBoundary } from './entry-points.ts';
+import { importOrder } from './imports.ts';
 import { specConfig } from './specs.ts';
 import { testOnlyBoundary } from './test-only.ts';
 
@@ -59,6 +58,7 @@ const sharedConfig: Linter.Config[] = [
     }
   },
   docCommentConfig,
+  importOrder,
   exitCodeBoundary,
   ...specConfig
 ];
@@ -66,8 +66,9 @@ const sharedConfig: Linter.Config[] = [
 /**
  * The flat config every package shares: the recommended JavaScript and TypeScript rules, this
  * repository's own (no type assertions, no non-null `!`, a reason on every disable comment), the
- * doc-comment guide ({@link docCommentConfig}), the testing guides for specs
- * ({@link specConfig}), the exit code set only by an entry point ({@link exitCodeBoundary}), and
- * test-only imports kept out of each package's own code ({@link testOnlyBoundary}).
+ * doc-comment guide ({@link docCommentConfig}), the order of imports ({@link importOrder}), the
+ * testing guides for specs ({@link specConfig}), the exit code set only by an entry point
+ * ({@link exitCodeBoundary}), and test-only imports kept out of each package's own code
+ * ({@link testOnlyBoundary}).
  */
 export const baseConfig: Linter.Config[] = [...sharedConfig, testOnlyBoundary];

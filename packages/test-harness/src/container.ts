@@ -1,12 +1,10 @@
 // Test only: the PostgreSQL container the test script (run.ts) starts for a package's run, through
 // the docker command (docs/testing/integration.md, "Where tests live and run")
 
-// Packages
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
-// Project
-import { RUN_LABEL, leftovers } from './test-script.ts';
+import { leftovers, RUN_LABEL } from './test-script.ts';
 
 /** A PostgreSQL server the test script started: where it listens, and the superuser's login. */
 export interface PostgresServer {

@@ -213,12 +213,10 @@ The CLI tested whole, as it ships.
   mean anything.
 
 ```ts
-// Packages
 import { describe, expect, test } from 'bun:test';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Project packages
 import { runBfloo, tempFolder } from '@bfloo/test-harness';
 
 // A folder whose bunfig.toml runs a preload that leaves a file named `ran`

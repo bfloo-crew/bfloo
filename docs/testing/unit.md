@@ -194,10 +194,8 @@ rules are different tests. Rows are one rule when the test's name is true of eve
 objects names its columns, and `$name` puts a column in the title:
 
 ```ts
-// Packages
 import { describe, expect, test } from 'bun:test';
 
-// Project
 import { tooNew } from './release-age.ts';
 
 const DAY = 86_400;
@@ -302,10 +300,8 @@ connects with can be given a stub that answers as PostgreSQL would, or one that 
 unreachable server does:
 
 ```ts
-// Packages
 import { describe, expect, mock, test } from 'bun:test';
 
-// Project
 import { checkConnection } from './check.ts';
 
 // A connection that answers the check's questions as PostgreSQL 16 does

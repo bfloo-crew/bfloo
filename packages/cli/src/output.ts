@@ -2,7 +2,6 @@
 // and the code to exit with. All of it stays a value until main.ts prints it, so a unit test reads
 // it as it is (docs/testing/unit.md, "Output and exit codes")
 
-// Packages
 import { styleText } from 'node:util';
 
 /**

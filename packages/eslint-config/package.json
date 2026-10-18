@@ -14,6 +14,7 @@
     "@vitest/eslint-plugin": "catalog:",
     "eslint-config-prettier": "catalog:",
     "eslint-plugin-jsdoc": "catalog:",
+    "eslint-plugin-perfectionist": "catalog:",
     "globals": "catalog:",
     "typescript-eslint": "catalog:"
   },

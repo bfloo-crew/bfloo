@@ -1,8 +1,6 @@
-// Packages
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-// Project
 import {
   binaryPath,
   imageFrom,

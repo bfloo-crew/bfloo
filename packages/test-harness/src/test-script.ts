@@ -1,6 +1,5 @@
 // Test only: what the test script (run.ts) decides, apart from the running it does
 
-// Packages
 import { Glob } from 'bun';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

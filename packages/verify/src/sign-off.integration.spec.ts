@@ -1,12 +1,9 @@
-// Packages
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Project packages
 import { createRepo, git } from '@bfloo/test-harness';
 
-// Project
 import { type CheckRun, runCheck } from './test/checks.ts';
 
 const SIGNED = 'Signed-off-by: Test Author <test@example.com>';

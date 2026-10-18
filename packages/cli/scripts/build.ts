@@ -1,7 +1,6 @@
 // Builds the CLI into one binary: dist/bfloo, or dist/bfloo.exe on Windows if Bun adds the extension
 // there as expected (untested on Windows as of 2026-10-16)
 
-// Packages
 import { Glob } from 'bun';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';

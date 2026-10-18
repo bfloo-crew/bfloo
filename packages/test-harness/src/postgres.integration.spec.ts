@@ -1,8 +1,6 @@
-// Packages
 import { expect, onTestFinished, test } from 'bun:test';
 import { Client } from 'pg';
 
-// Project
 import { type DatabaseConnection, describePostgres, freshDatabase } from './postgres.ts';
 
 // Runs one query as the superuser on the server's own `postgres` database, and returns its rows

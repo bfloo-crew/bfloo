@@ -1,7 +1,5 @@
-// Packages
 import { describe, expect, test } from 'bun:test';
 
-// Project
 import { baseConfig } from './base.ts';
 import { entryPoints } from './entry-points.ts';
 import { lint } from './test/lint.ts';

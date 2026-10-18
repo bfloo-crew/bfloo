@@ -1,12 +1,9 @@
-// Packages
 import { describe, expect, test } from 'bun:test';
 import { appendFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-// Project packages
 import { NOTES_VARIABLE } from '@bfloo/test-harness';
 
-// Project
 import { TEST_NOTES_VARIABLE, withNotes, withTestNotes } from './test-notes.ts';
 
 // The notes file a run was given

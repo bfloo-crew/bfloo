@@ -1,7 +1,6 @@
 // What `bfloo` takes: its commands, one entry each, and the options of `bfloo` itself. The parsing
 // in cli.ts and the help in help.ts read both from here, so they can't disagree about a command
 
-// Project
 import type { Outcome } from './output.ts';
 
 /** An option, written `--name`, and `-x` too when it has a {@link CommandOption.short} letter. */

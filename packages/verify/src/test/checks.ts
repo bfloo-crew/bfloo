@@ -2,10 +2,8 @@
 // no-secrets.integration.spec.ts), and running the checks in .husky/checks the way the hooks and CI
 // do, for their specs (no-secrets.integration.spec.ts, sign-off.integration.spec.ts)
 
-// Packages
 import { join } from 'node:path';
 
-// Project packages
 import { gitEnvironment } from '@bfloo/test-harness';
 
 /** The repository's root folder. */

@@ -1,7 +1,5 @@
-// Packages
 import { describe, expect, test } from 'bun:test';
 
-// Project
 import { lint } from './test/lint.ts';
 
 const SPEC = 'packages/x/src/a.unit.spec.ts';

@@ -1,4 +1,3 @@
-// Project packages
 import { baseConfig } from '@bfloo/eslint-config/base';
 import { entryPoints } from '@bfloo/eslint-config/entry-points';
 import { testToolingConfig } from '@bfloo/eslint-config/test-only';

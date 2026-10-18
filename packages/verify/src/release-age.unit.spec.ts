@@ -1,7 +1,5 @@
-// Packages
 import { describe, expect, test } from 'bun:test';
 
-// Project
 import { addedPackages, splitId, tooNew } from './release-age.ts';
 
 const lock = (...ids: string[]) => ({

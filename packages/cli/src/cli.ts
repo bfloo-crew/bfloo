@@ -2,14 +2,12 @@
 // `--help` and `--version`. A wrong call never reaches a command: it ends with exit code 2 and a
 // line saying what was wrong
 
-// Packages
 import { parseArgs } from 'node:util';
 
-// Project
 import {
   type Command,
-  commandOptions,
   type CommandOption,
+  commandOptions,
   GLOBAL_OPTIONS,
   type OptionValues
 } from './commands.ts';

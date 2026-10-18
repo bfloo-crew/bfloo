@@ -1,10 +1,9 @@
-// Test only: linting a snippet as if it sat at a path, for the specs of the configs here
-// (specs.unit.spec.ts, entry-points.unit.spec.ts, test-only.unit.spec.ts)
+// Test only: linting a snippet as if it sat at a path, and fixing it, for the specs of the configs
+// here (specs.unit.spec.ts, entry-points.unit.spec.ts, test-only.unit.spec.ts,
+// imports.unit.spec.ts)
 
-// Packages
 import { Linter } from 'eslint';
 
-// Project
 import { baseConfig } from '../base.ts';
 
 /** One problem lint reports in a snippet. */
@@ -34,4 +33,17 @@ export function lint(code: string, path: string, config: Linter.Config[] = baseC
   return linter
     .verify(code, config, { filename: path })
     .map(({ line, ruleId, message }) => ({ line, rule: ruleId, message }));
+}
+
+/**
+ * Fixes a snippet as `eslint --fix` would if it were the file at `path`, in a repository that uses
+ * `config`.
+ *
+ * @param code - The file's text.
+ * @param path - Where the file sits, from the repository's root. Nothing is read there.
+ * @param config - The flat config to fix with: the shared one unless a test adds to it.
+ * @returns The text with every fix lint could make, or as it was when there was none.
+ */
+export function fix(code: string, path: string, config: Linter.Config[] = baseConfig): string {
+  return linter.verifyAndFix(code, config, { filename: path }).output;
 }
