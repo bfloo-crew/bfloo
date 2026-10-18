@@ -121,8 +121,9 @@ two tests.
 
 - **The whole value**, when it is known: `toEqual` with the full object. `toStrictEqual` when a
   missing key must differ from `undefined` or the class matters.
-- **Weak matchers hide bugs:** `toBeTruthy`, `toBeDefined`, `expect.anything()`, or `toMatchObject`
-  where the whole value is known all pass for wrong values. Lint refuses the first three.
+- **Weak matchers hide bugs:** `toBeTruthy`, `toBeFalsy`, `toBeDefined`, `expect.anything()`, or
+  `toMatchObject` where the whole value is known all pass for wrong values. Lint refuses all but
+  the last; `.not.toBeDefined()` is exact, and stays.
 - **One field**, when the test's name is about that field and the rest of the value is another
   test's subject: a test about a problem's line checks the line, and a schema's rejection is
   matched by the issue's path.
@@ -227,9 +228,10 @@ Bun has no `test.for` and no `describe.for`: `.each` is the table. Rows of array
 their titles are fussier: `%s` puts in a string cell and is left as written for anything else (a
 number needs `%d`, an object `%j`), and a title that is only `%s` says nothing a failure can be
 checked against. Prefer rows of objects with `$name` titles.
-The tagged-template table (`` test.each`a | b ${1} | ${2}` ``) is **not supported**: Bun runs it
-without a word and fails with nonsense, so lint refuses it. A loop that writes tests is refused as
-well: the table is the loop.
+The tagged-template table (`` test.each`a | b ${1} | ${2}` ``) is **not supported**: Bun turns
+each chunk of the template's text into a test of its own, called with that text instead of a row,
+so the test fails with nonsense, or passes while it tests nothing. Lint refuses it. A loop or a
+condition that writes tests is refused as well: the table is the loop.
 
 ### Property tests
 
@@ -392,11 +394,11 @@ now, minimumSeconds)` in `packages/verify` is given `now`, and its test passes a
 default to `Date.now()`.
 
 **Fake timers** when the code reads the clock itself or schedules work. Import `jest` from
-`bun:test`, as every spec imports what it uses: `jest.useFakeTimers()` replaces `setTimeout`,
-`setInterval` and every clock (`Date`, `performance.now`, `process.hrtime`, `Bun.nanoseconds`),
-which then stand still until the test moves time with `jest.advanceTimersByTime(ms)`. Set the date
-with `setSystemTime(…)`, also from `bun:test`. Bun has no `advanceTimersByTimeAsync`, and
-`setImmediate` is not faked. A test never sleeps.
+`bun:test`, as every spec imports what it uses, by its own name: `jest.useFakeTimers()` replaces
+`setTimeout`, `setInterval` and every clock (`Date`, `performance.now`, `process.hrtime`,
+`Bun.nanoseconds`), which then stand still until the test moves time with
+`jest.advanceTimersByTime(ms)`. Set the date with `setSystemTime(…)`, also from `bun:test`. Bun has
+no `advanceTimersByTimeAsync`, and `setImmediate` is not faked. A test never sleeps.
 
 **Randomness.** A value the code draws needs no double when the assertion holds for any draw. What
 holds for every value is a [property test](#property-tests): one draw proves little. What is
@@ -420,8 +422,9 @@ or a script run on its own, such as `packages/verify`'s `main.ts` and `release-a
   one more reason the text is a value.
 - **The exit code is returned, never set.** `process.exit(0)` in code under test ends the whole
   test run on the spot with exit code 0 and no summary, even after a failure printed earlier, and
-  every later file never runs; `process.exitCode` set in a passing test makes the run exit with it. Only an entry point sets either, and lint refuses both
-  anywhere else under `src/`.
+  every later file never runs; `process.exitCode` set in a passing test makes the run exit with
+  it. Only an entry point sets either, and lint refuses both anywhere else under `src/`. An entry
+  point is listed with `entryPoints(…)` in the `eslint.config.js` that lints it.
 - **The wiring itself** (arguments in, the right command called, text to the right stream, the code
   out) is what [binary tests](integration.md#binary-tests) prove, on the binary that ships.
 
@@ -496,10 +499,14 @@ here or for real in an integration test.
 - **`.only` fails lint, and CI.** Lint refuses a skipped test too. One that must be skipped carries
   its `TODO(scope)` as the reason lint requires in the comment that allows it,
   `// eslint-disable-next-line vitest/no-disabled-tests -- TODO(scope): why`. Once the skip is
-  gone, lint reports the comment. `test.skipIf` and `test.if` are skips too, and lint refuses them;
-  the one exception is the harness's own gate for PostgreSQL specs
+  gone, lint reports the comment. `test.skipIf`, `test.if` and `test.todoIf` are skips too, and
+  lint refuses them; the one exception is the harness's own gate for PostgreSQL specs
   ([integration.md](integration.md#where-tests-live-and-run)). `test.todo` names a test not written
   yet.
+- **One test at a time.** The harness's setup resets spies, timers and the clock around each test,
+  which tests running together would share, so lint refuses Bun's `concurrent`, and `serial` too,
+  which is what a test already is. A known failure is skipped as above, not made to pass with
+  `test.failing`, which lint refuses as well.
 - **A flaky test is a bug**, in the test or in the code, and is fixed the day it is found. One that
   can't be is skipped with a `TODO(scope)`, as above, and an issue; it is deleted only when another
   test covers its behaviour. Never retry it (Bun's `retry` option is refused by lint). The usual
@@ -519,11 +526,14 @@ its old entry behind, unreported, until a full `--update-snapshots` run prunes i
 ## Before you push
 
 Lint checks the mechanical items: the file's name and place, `.only` and unexplained skips,
-unawaited assertions, loops, conditions and `try` in a test, the weak matchers, the tagged-template
-table, sleeps, the blank lines around assertions, titles that start with "should", `toThrow()` with
-no argument, `mock.module`, writes to `process.env` and `process.chdir`, `process.exit` and
-`process.exitCode` outside an entry point, a spec importing another, `as`, `!` and `any`. The rest is
-yours to check, and review's.
+`test.if` and the other conditional modifiers, Bun's `concurrent`, `serial` and `failing`,
+unawaited assertions, a test with no assertion or one outside a test, loops, conditions and `try`
+in a test, tests written by a loop or a condition, `it` for `test`, a title used twice or that
+starts with "should", a test commented out, the weak matchers, the tagged-template table, sleeps,
+retries, the blank lines around assertions, `toThrow()` with no argument, `mock.module`, writes to
+`process.env` and `process.chdir`, `process.exit` and `process.exitCode` outside an entry point,
+`bun:test` imported under another name, a spec importing another, `as`, `!` and `any`. The rest
+is yours to check, and review's.
 
 - The file is `x.unit.spec.ts` beside `x.ts`, under `src/`.
 - Named after its behaviour, it reads as a sentence with its `describe`.

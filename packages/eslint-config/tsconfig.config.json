@@ -1,0 +1,9 @@
+{
+  // The config's own code alone, with Node's types only: Node runs it, so a Bun API fails the type
+  // check here instead of the lint run that loads it. tsconfig.json adds Bun's for the specs
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "exclude": ["src/**/*.spec.ts", "src/test/**"]
+}

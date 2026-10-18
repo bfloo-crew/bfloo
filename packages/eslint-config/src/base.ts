@@ -10,27 +10,9 @@ import ts from 'typescript-eslint';
 // Explicit extension: this is resolved by Node, which does not guess extensions the way a
 // bundler does.
 import { docCommentConfig } from './doc-comments.ts';
-import { SPEC_FILES, testOnlyBoundary } from './test-only.ts';
-
-const ONLY_MESSAGE = 'A .only left in a spec skips the rest of its file.';
-
-// A `.only` left in a spec runs that test alone and skips the rest of its file without a word;
-// bun test refuses one only when `CI` is set (Bun 1.4.3, as of 2026-10-16). Matched on any object,
-// since Bun focuses chained forms too (`test.each(rows).only`, `describe.concurrent.only`) and an
-// import can be renamed. Specs are outside the configs in test-only.ts that also set
-// `no-restricted-syntax` (testOnlyBoundary and testToolingConfig), so none replaces another's
-// options
-const specConfig: Linter.Config = {
-  files: SPEC_FILES,
-  rules: {
-    'no-restricted-syntax': [
-      'error',
-      { selector: 'MemberExpression[computed=false][property.name="only"]', message: ONLY_MESSAGE },
-      { selector: 'MemberExpression[computed=true][property.value="only"]', message: ONLY_MESSAGE },
-      { selector: 'ObjectPattern > Property[key.name="only"]', message: ONLY_MESSAGE }
-    ]
-  }
-};
+import { exitCodeBoundary } from './entry-points.ts';
+import { specConfig } from './specs.ts';
+import { testOnlyBoundary } from './test-only.ts';
 
 // `prettier` comes after the presets so it can switch off the rules Prettier already decides
 const sharedConfig: Linter.Config[] = [
@@ -77,13 +59,15 @@ const sharedConfig: Linter.Config[] = [
     }
   },
   docCommentConfig,
-  specConfig
+  exitCodeBoundary,
+  ...specConfig
 ];
 
 /**
  * The flat config every package shares: the recommended JavaScript and TypeScript rules, this
- * repository's own (no type assertions, no non-null `!`, a reason on every disable comment, no
- * `.only` left in a spec), the doc-comment guide ({@link docCommentConfig}), and test-only imports
- * kept out of each package's own code ({@link testOnlyBoundary}).
+ * repository's own (no type assertions, no non-null `!`, a reason on every disable comment), the
+ * doc-comment guide ({@link docCommentConfig}), the testing guides for specs
+ * ({@link specConfig}), the exit code set only by an entry point ({@link exitCodeBoundary}), and
+ * test-only imports kept out of each package's own code ({@link testOnlyBoundary}).
  */
 export const baseConfig: Linter.Config[] = [...sharedConfig, testOnlyBoundary];

@@ -11,7 +11,9 @@ describe('eventually', () => {
     const value = await eventually(
       () => {
         tries += 1;
+
         expect(tries).toBe(3);
+
         return 'ready';
       },
       { interval: 1 }
@@ -26,7 +28,9 @@ describe('eventually', () => {
     const value = await eventually(
       async () => {
         tries += 1;
+
         expect(tries).toBe(3);
+
         return 'ready';
       },
       { interval: 1 }

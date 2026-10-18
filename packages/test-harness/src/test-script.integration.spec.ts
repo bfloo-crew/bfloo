@@ -366,6 +366,7 @@ describe('the test script', () => {
       script.kill('SIGTERM');
 
       expect(await script.exited).not.toBe(0);
+
       await eventually(() => {
         expect(() => process.kill(testsPid, 0)).toThrow('ESRCH');
       });
