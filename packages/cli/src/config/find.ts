@@ -20,7 +20,7 @@ export class ConfigSearchError extends Error {
    * @param code - The system's code for why, such as `EACCES`.
    */
   constructor(folder: string, code: string) {
-    super(`Can't look for ${CONFIG_FILE} in '${folder}': ${REASONS.get(code) ?? code}.`);
+    super(`Can't look for ${CONFIG_FILE} in '${folder}': ${reason(code)}.`);
   }
 }
 
@@ -29,6 +29,26 @@ const REASONS = new Map([
   ['EPERM', 'permission denied'],
   ['ELOOP', 'a symbolic link points back at itself']
 ]);
+
+/**
+ * Says in a few words why the system refused to look at or read a file.
+ *
+ * @param code - The system's error code, such as `EACCES`.
+ * @returns The reason in words, or the code itself for one without words here.
+ */
+export function reason(code: string): string {
+  return REASONS.get(code) ?? code;
+}
+
+/**
+ * The project a config belongs to: the folder holding its `bfloo/`, where `.env` files are found.
+ *
+ * @param config - The config's path, as {@link findConfig} gives it.
+ * @returns The project's folder.
+ */
+export function projectFolder(config: string): string {
+  return dirname(dirname(config));
+}
 
 /**
  * Finds the config of the project a folder belongs to: the first `bfloo/config.yaml` in the folder

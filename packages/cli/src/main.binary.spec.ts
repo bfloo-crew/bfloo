@@ -30,15 +30,49 @@ describe('the compiled bfloo', () => {
   });
 
   // stdout is a pipe here, so the help's headings come without colour
-  test('prints its help when run with nothing inside a project', async () => {
+  test('prints its help when run with nothing inside a sound project', async () => {
     const folder = tempFolder();
     mkdirSync(join(folder, 'bfloo'));
-    writeFileSync(join(folder, 'bfloo', 'config.yaml'), '');
+    writeFileSync(
+      join(folder, 'bfloo', 'config.yaml'),
+      'databases:\n  main: { file: main.yaml }\n' +
+        'environments:\n  local:\n    connections:\n      main: { url: { env: DATABASE_URL } }\n'
+    );
+
+    const run = await runBfloo([], { cwd: folder });
+
+    expect(run).toEqual({ exitCode: 0, signal: null, stdout: HELP, stderr: '' });
+  });
+
+  test("shows its config's problems when run with nothing inside a project", async () => {
+    const folder = tempFolder();
+    mkdirSync(join(folder, 'bfloo'));
+    writeFileSync(
+      join(folder, 'bfloo', 'config.yaml'),
+      [
+        'databases:',
+        '  main: { file: main.yaml }',
+        'environments:',
+        '  local:',
+        '    conections:',
+        '      main: { url: { env: DATABASE_URL } }',
+        ''
+      ].join('\n')
+    );
     mkdirSync(join(folder, 'src'));
 
     const run = await runBfloo([], { cwd: join(folder, 'src') });
 
-    expect(run).toEqual({ exitCode: 0, signal: null, stdout: HELP, stderr: '' });
+    expect(run).toEqual({
+      exitCode: 1,
+      signal: null,
+      stdout: '',
+      stderr: [
+        '../bfloo/config.yaml:5:5  environments.local.conections',
+        "  Unknown key 'conections': did you mean 'connections'?",
+        ''
+      ].join('\n')
+    });
   });
 
   test('says no project is here when run with nothing outside one', async () => {

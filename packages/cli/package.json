@@ -9,7 +9,8 @@
     "test": "bfloo-test"
   },
   "dependencies": {
-    "yaml": "catalog:"
+    "yaml": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@bfloo/test-harness": "workspace:*",

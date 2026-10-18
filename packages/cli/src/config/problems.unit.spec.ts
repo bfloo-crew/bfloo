@@ -1,11 +1,22 @@
 import { describe, expect, test } from 'bun:test';
 
 import { render } from '../output.ts';
-import { keyPath, type Problem, renderProblems } from './problems.ts';
+import { keyPath, listed, type Problem, renderProblems } from './problems.ts';
+
+describe('listed', () => {
+  test.each([
+    { names: ['main'], text: "'main'" },
+    { names: ['host', 'user'], text: "'host' and 'user'" },
+    { names: ['a', 'b', 'c'], text: "'a', 'b' and 'c'" },
+    { names: [], text: '' }
+  ])('lists $names as $text', ({ names, text }) => {
+    expect(listed(names)).toBe(text);
+  });
+});
 
 describe('keyPath', () => {
   test.each([
-    { path: ['environments', 'local', 'edit_live'], written: 'environments.local.edit_live' },
+    { path: ['environments', 'local', 'env_files'], written: 'environments.local.env_files' },
     { path: ['env_files', 0], written: 'env_files[0]' },
     { path: [0, 'name'], written: '[0].name' },
     { path: ['databases', 'read-replica'], written: 'databases.read-replica' },

@@ -37,9 +37,9 @@ describe('readYaml', () => {
 
   // YAML 1.1 read `yes` as true and `0644` as an octal number; 1.2 reads what is written
   test('reads yes as text and a leading zero as a decimal, as YAML 1.2 does', () => {
-    const file = readYaml('edit_live: yes\nport: 05432\n');
+    const file = readYaml('confirm: yes\nport: 05432\n');
 
-    expect(file).toEqual({ value: { edit_live: 'yes', port: 5432 }, at: expect.any(Function) });
+    expect(file).toEqual({ value: { confirm: 'yes', port: 5432 }, at: expect.any(Function) });
   });
 
   test('reads an empty file as null', () => {
@@ -229,8 +229,31 @@ describe('readYaml', () => {
     });
   });
 
+  // A config nests six levels at most; this is far past that, and past what a walk that calls
+  // itself can take
+  test('refuses values nested deeper than 64 levels, alone, without throwing', () => {
+    const result = readYaml(`a: ${'['.repeat(10_000)}${']'.repeat(10_000)}\n`);
+
+    expect(result).toEqual({
+      problems: [
+        {
+          line: 1,
+          column: 67,
+          message: 'Values nest more than 64 levels deep here, which no config needs.'
+        }
+      ]
+    });
+  });
+
+  // The mapping is the first level; 63 lists inside it make 64
+  test('reads values nested 64 levels deep', () => {
+    const result = readYaml(`a: ${'['.repeat(63)}${']'.repeat(63)}\n`);
+
+    expect('problems' in result).toBe(false);
+  });
+
   test('refuses a directive', () => {
-    expect(readYaml('%YAML 1.1\n---\nedit_live: yes\n')).toEqual({
+    expect(readYaml('%YAML 1.1\n---\nconfirm: yes\n')).toEqual({
       problems: [
         {
           line: 1,

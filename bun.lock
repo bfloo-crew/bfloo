@@ -18,6 +18,7 @@
       "version": "0.0.0",
       "dependencies": {
         "yaml": "catalog:",
+        "zod": "catalog:",
       },
       "devDependencies": {
         "@bfloo/test-harness": "workspace:*",
@@ -99,6 +100,7 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.71.1",
     "yaml": "^2.9.1",
+    "zod": "^4.6.5",
   },
   "packages": {
     "@bfloo/cli": ["@bfloo/cli@workspace:packages/cli"],
@@ -390,6 +392,8 @@
     "yaml": ["yaml@2.9.1", "", { "bin": { "yaml": "bin.mjs" } }, "sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw=="],
 
     "yocto-queue": ["yocto-queue@0.1.0", "", {}, "sha512-rVksvsnNCdJ/ohGc6xgPwyN8eheCxsiLM8mxuE/t/mOVqJewPuO1miLpTHQiRgTKCLexL4MeAFVagts7HmNZ2Q=="],
+
+    "zod": ["zod@4.6.5", "", {}, "sha512-v5l/aFXZQeai4awLbOpSoHecE9UiMrnfx75tEXLjNonXVARxQ5mOeipTjROUchszUNCqnE+hqAMujRsRHsut2Q=="],
 
     "@eslint-community/eslint-plugin-eslint-comments/ignore": ["ignore@7.0.12", "", {}, "sha512-/8UvqAPU9DGTI9k4mxtf49U37Isfwr8Uts96+SBHIkFxPJnHS0Ew4f00sM4Scd8V8EjM0jUNtVDdv1kPdt35lg=="],
 

@@ -17,31 +17,54 @@ const HELP = [
   ''
 ].join('\n');
 
+const SOUND =
+  'databases:\n  main: { file: main.yaml }\n' +
+  'environments:\n  local:\n    connections:\n      main: { url: { env: DATABASE_URL } }\n';
+
+// A project at `folder` whose config holds `text`, with a `src` folder to run in
+function project(folder: string, text: string): string {
+  mkdirSync(join(folder, 'bfloo'));
+  writeFileSync(join(folder, 'bfloo', 'config.yaml'), text);
+  mkdirSync(join(folder, 'src'));
+  return join(folder, 'src');
+}
+
+// A run's outcome as a person reads it, with colour off
+async function bare(cwd: string) {
+  const outcome = await run([], COMMANDS, { cwd });
+  return {
+    exitCode: outcome.exitCode,
+    stdout: render(outcome.stdout, false),
+    stderr: render(outcome.stderr, false)
+  };
+}
+
 describe('run with no arguments', () => {
-  test('prints the help inside a project', async () => {
-    const folder = tempFolder();
-    mkdirSync(join(folder, 'bfloo'));
-    writeFileSync(join(folder, 'bfloo', 'config.yaml'), '');
-    mkdirSync(join(folder, 'src'));
+  test('prints the help inside a project whose config is sound', async () => {
+    const src = project(tempFolder(), SOUND);
 
-    const outcome = await run([], COMMANDS, { cwd: join(folder, 'src') });
+    expect(await bare(src)).toEqual({ exitCode: 0, stdout: HELP, stderr: '' });
+  });
 
-    expect({ ...outcome, stdout: render(outcome.stdout, false) }).toEqual({
-      exitCode: 0,
-      stdout: HELP,
-      stderr: []
+  test("shows the config's problems, from where it runs, with exit code 1", async () => {
+    const src = project(tempFolder(), `${SOUND}colour: red\n`);
+
+    expect(await bare(src)).toEqual({
+      exitCode: 1,
+      stdout: '',
+      stderr:
+        '../bfloo/config.yaml:7:1  colour\n' +
+        "  Unknown key 'colour': the keys here are 'env_files', 'databases' and 'environments'.\n"
     });
   });
 
   test('says no project is here, then prints the help, outside one', async () => {
-    const outcome = await run([], COMMANDS, { cwd: tempFolder() });
-
-    expect({ ...outcome, stdout: render(outcome.stdout, false) }).toEqual({
+    expect(await bare(tempFolder())).toEqual({
       exitCode: 0,
       stdout:
         'No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.\n\n' +
         HELP,
-      stderr: []
+      stderr: ''
     });
   });
 
@@ -50,11 +73,9 @@ describe('run with no arguments', () => {
     mkdirSync(join(folder, 'bfloo'));
     symlinkSync('config.yaml', join(folder, 'bfloo', 'config.yaml'));
 
-    const outcome = await run([], COMMANDS, { cwd: folder });
-
-    expect({ ...outcome, stderr: render(outcome.stderr, false) }).toEqual({
+    expect(await bare(folder)).toEqual({
       exitCode: 1,
-      stdout: [],
+      stdout: '',
       stderr: `Can't look for bfloo/config.yaml in '${folder}': a symbolic link points back at itself.\n`
     });
   });

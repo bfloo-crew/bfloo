@@ -1,0 +1,975 @@
+import { describe, expect, test } from 'bun:test';
+
+import { readConfig } from './read.ts';
+
+// Lines 1-2: one database, `main`
+const DATABASES = 'databases:\n  main: { file: main.yaml }\n';
+// Lines 3-6 after DATABASES: one environment, `local`, reaching `main` by its URL
+const ENVIRONMENTS =
+  'environments:\n  local:\n    connections:\n      main: { url: { env: DATABASE_URL } }\n';
+
+// A config whose one connection, `local`'s `main`, is written from line 7 on, at column 9
+function connection(...lines: string[]): string {
+  return `${DATABASES}environments:\n  local:\n    connections:\n      main:\n${lines.map((line) => `        ${line}\n`).join('')}`;
+}
+
+// The three parts a connection without a URL needs, lines 7-9 of `connection(…)`
+const PARTS = ['host: db', 'name: app', 'user: app'];
+
+const DATABASES_FIX = ['databases:', '  main: { file: main.yaml }'];
+const CONNECTION_FIX = ['connections:', '  main: { url: { env: DATABASE_URL } }'];
+const ENVIRONMENTS_FIX = [
+  'environments:',
+  '  local:',
+  '    connections:',
+  '      main: { url: { env: DATABASE_URL } }'
+];
+const MODES = "'mode' is disable, require, verify-ca or verify-full.";
+const PORT = "'port' is a number from 1 to 65535, or read from a variable as { env: NAME }.";
+const ADDRESS =
+  "An address with a password in it can't be written in this file: read it from a variable, " +
+  '{ env: NAME }.';
+const MAIN = 'environments.local.connections.main';
+
+// The messages of a result's problems that are zod's own, which all start like these
+function zodWords(result: ReturnType<typeof readConfig>): string[] {
+  const messages = 'problems' in result ? result.problems.map(({ message }) => message) : [];
+  return messages.filter((message) => /^(Invalid|Too |Expected|Unrecognized)/.test(message));
+}
+
+describe('readConfig', () => {
+  test('reads a config with every option into its value', () => {
+    const text = [
+      'env_files: [.env]',
+      DATABASES,
+      'environments:',
+      '  local:',
+      '    connections:',
+      '      main: { url: { env: DATABASE_URL } }',
+      '  production:',
+      '    env_files: [.env.production]',
+      '    connections:',
+      '      main:',
+      '        host: { env: DB_HOST }',
+      '        port: 5432',
+      '        name: app',
+      '        user: { env: DB_USER }',
+      '        password: { env: DB_PASSWORD }',
+      '        tls: { mode: verify-ca, ca_file: certs/ca.pem, server_name: db.internal }',
+      ''
+    ].join('\n');
+
+    expect(readConfig(text)).toEqual({
+      config: {
+        env_files: ['.env'],
+        databases: { main: { file: 'main.yaml' } },
+        environments: {
+          local: { connections: { main: { url: { env: 'DATABASE_URL' } } } },
+          production: {
+            env_files: ['.env.production'],
+            connections: {
+              main: {
+                host: { env: 'DB_HOST' },
+                port: 5432,
+                name: 'app',
+                user: { env: 'DB_USER' },
+                password: { env: 'DB_PASSWORD' },
+                tls: { mode: 'verify-ca', ca_file: 'certs/ca.pem', server_name: 'db.internal' }
+              }
+            }
+          }
+        }
+      }
+    });
+  });
+
+  test('gives the YAML problems alone, as the schema has nothing to check', () => {
+    expect(readConfig('databases: &all {}\n')).toEqual({
+      problems: [
+        {
+          line: 1,
+          column: 12,
+          message: "'&all' marks a value for reuse, which this file doesn't allow: remove it."
+        }
+      ]
+    });
+  });
+
+  describe('the file', () => {
+    test.each([
+      { file: 'an empty file', text: '' },
+      { file: 'a list', text: '- main\n' }
+    ])('refuses $file, showing what it holds', ({ text }) => {
+      expect(readConfig(text)).toEqual({
+        problems: [
+          {
+            line: 1,
+            column: 1,
+            message: "The file holds the project's 'databases' and 'environments'.",
+            fix: [...DATABASES_FIX, ...ENVIRONMENTS_FIX]
+          }
+        ]
+      });
+    });
+
+    test('names an unknown key with the one it most likely meant', () => {
+      expect(readConfig(`${DATABASES}${ENVIRONMENTS}env_file: [.env]\n`)).toEqual({
+        problems: [
+          {
+            line: 7,
+            column: 1,
+            path: 'env_file',
+            message: "Unknown key 'env_file': did you mean 'env_files'?"
+          }
+        ]
+      });
+    });
+
+    test('gives a required key written with a typo as one problem, not also as missing', () => {
+      const text = `${DATABASES}${ENVIRONMENTS.replace('environments', 'enviroments')}`;
+
+      expect(readConfig(text)).toEqual({
+        problems: [
+          {
+            line: 3,
+            column: 1,
+            path: 'enviroments',
+            message: "Unknown key 'enviroments': did you mean 'environments'?"
+          }
+        ]
+      });
+    });
+
+    test('still says a required key is missing when no unknown key is like it', () => {
+      const text = `${DATABASES}${ENVIRONMENTS.replace('environments', 'places')}`;
+
+      expect(readConfig(text)).toEqual({
+        problems: [
+          {
+            line: 1,
+            column: 1,
+            path: 'environments',
+            message: "The config lists where its databases run under 'environments'.",
+            fix: ENVIRONMENTS_FIX
+          },
+          {
+            line: 3,
+            column: 1,
+            path: 'places',
+            message:
+              "Unknown key 'places': the keys here are 'env_files', 'databases' and 'environments'."
+          }
+        ]
+      });
+    });
+
+    test('names an unknown key like no known one with the keys there are', () => {
+      expect(readConfig(`${DATABASES}${ENVIRONMENTS}colour: red\n`)).toEqual({
+        problems: [
+          {
+            line: 7,
+            column: 1,
+            path: 'colour',
+            message:
+              "Unknown key 'colour': the keys here are 'env_files', 'databases' and 'environments'."
+          }
+        ]
+      });
+    });
+
+    test('names every unknown key of a block in one problem, at the first', () => {
+      expect(readConfig(`${DATABASES}${ENVIRONMENTS}colour: red\nsize: 2\n`)).toEqual({
+        problems: [
+          {
+            line: 7,
+            column: 1,
+            path: 'colour',
+            message:
+              "Unknown keys 'colour' and 'size': the keys here are 'env_files', 'databases' and " +
+              "'environments'."
+          }
+        ]
+      });
+    });
+
+    test('refuses env_files that is not a list', () => {
+      expect(readConfig(`env_files: .env\n${DATABASES}${ENVIRONMENTS}`)).toEqual({
+        problems: [
+          {
+            line: 1,
+            column: 12,
+            path: 'env_files',
+            message: "'env_files' lists .env files.",
+            fix: ['env_files: [.env]']
+          }
+        ]
+      });
+    });
+
+    test('refuses an empty name in env_files', () => {
+      expect(readConfig(`env_files: [""]\n${DATABASES}${ENVIRONMENTS}`)).toEqual({
+        problems: [
+          {
+            line: 1,
+            column: 13,
+            path: 'env_files[0]',
+            message: 'A file is named by its path, as text.'
+          }
+        ]
+      });
+    });
+  });
+
+  describe('databases', () => {
+    test('refuses a config without them, at the top of the file', () => {
+      expect(readConfig(ENVIRONMENTS)).toEqual({
+        problems: [
+          {
+            line: 1,
+            column: 1,
+            path: 'databases',
+            message: "The config lists its databases under 'databases'.",
+            fix: DATABASES_FIX
+          }
+        ]
+      });
+    });
+
+    test('refuses databases written as a list', () => {
+      expect(readConfig(`databases: [main]\n${ENVIRONMENTS}`)).toEqual({
+        problems: [
+          {
+            line: 1,
+            column: 12,
+            path: 'databases',
+            message: "'databases' maps each database's name to its schema file.",
+            fix: DATABASES_FIX
+          }
+        ]
+      });
+    });
+
+    test('refuses a config with none', () => {
+      expect(readConfig(`databases: {}\n${ENVIRONMENTS}`)).toEqual({
+        problems: [
+          {
+            line: 1,
+            column: 1,
+            path: 'databases',
+            message: "The config lists at least one database under 'databases'.",
+            fix: DATABASES_FIX
+          }
+        ]
+      });
+    });
+
+    test('refuses a name that is not lowercase letters, digits, - and _', () => {
+      expect(
+        readConfig(`${DATABASES}  Analytics: { file: analytics.yaml }\n${ENVIRONMENTS}`)
+      ).toEqual({
+        problems: [
+          {
+            line: 3,
+            column: 3,
+            path: 'databases.Analytics',
+            message: "A name is lowercase letters, digits, '-' and '_', starting with a letter."
+          }
+        ]
+      });
+    });
+
+    test('refuses a database without its file, at the database', () => {
+      expect(readConfig(`databases:\n  main: {}\n${ENVIRONMENTS}`)).toEqual({
+        problems: [
+          {
+            line: 2,
+            column: 3,
+            path: 'databases.main.file',
+            message: "A database names its schema file, relative to bfloo/, under 'file'.",
+            fix: ['file: main.yaml']
+          }
+        ]
+      });
+    });
+
+    test('refuses a file that is not text, at the value', () => {
+      expect(readConfig(`databases:\n  main: { file: 3 }\n${ENVIRONMENTS}`)).toEqual({
+        problems: [
+          {
+            line: 2,
+            column: 17,
+            path: 'databases.main.file',
+            message: "'file' is the schema file's path, relative to bfloo/, as text."
+          }
+        ]
+      });
+    });
+
+    test('refuses a database written as text', () => {
+      expect(readConfig(`databases:\n  main: main.yaml\n${ENVIRONMENTS}`)).toEqual({
+        problems: [
+          {
+            line: 2,
+            column: 9,
+            path: 'databases.main',
+            message: 'A database names its schema file.',
+            fix: ['main: { file: main.yaml }']
+          }
+        ]
+      });
+    });
+  });
+
+  describe('environments', () => {
+    test('refuses a config without them, at the top of the file', () => {
+      expect(readConfig(DATABASES)).toEqual({
+        problems: [
+          {
+            line: 1,
+            column: 1,
+            path: 'environments',
+            message: "The config lists where its databases run under 'environments'.",
+            fix: ENVIRONMENTS_FIX
+          }
+        ]
+      });
+    });
+
+    test('refuses a config with none', () => {
+      expect(readConfig(`${DATABASES}environments: {}\n`)).toEqual({
+        problems: [
+          {
+            line: 3,
+            column: 1,
+            path: 'environments',
+            message: "The config lists at least one environment under 'environments'.",
+            fix: ENVIRONMENTS_FIX
+          }
+        ]
+      });
+    });
+
+    test('refuses an environment written as text', () => {
+      expect(readConfig(`${DATABASES}environments:\n  local: yes\n`)).toEqual({
+        problems: [
+          {
+            line: 4,
+            column: 10,
+            path: 'environments.local',
+            message: 'An environment lists its connections.',
+            fix: CONNECTION_FIX
+          }
+        ]
+      });
+    });
+
+    test('refuses an environment without connections, at the environment', () => {
+      expect(readConfig(`${DATABASES}environments:\n  local: {}\n`)).toEqual({
+        problems: [
+          {
+            line: 4,
+            column: 3,
+            path: 'environments.local.connections',
+            message: "An environment lists how to reach its databases under 'connections'.",
+            fix: CONNECTION_FIX
+          }
+        ]
+      });
+    });
+
+    test('refuses an environment with no connection', () => {
+      expect(readConfig(`${DATABASES}environments:\n  local:\n    connections: {}\n`)).toEqual({
+        problems: [
+          {
+            line: 5,
+            column: 5,
+            path: 'environments.local.connections',
+            message: "An environment lists at least one connection under 'connections'.",
+            fix: CONNECTION_FIX
+          }
+        ]
+      });
+    });
+
+    test('refuses a connection to a database not listed, with the one it most likely meant', () => {
+      const text = `${DATABASES}environments:\n  local:\n    connections:\n      mian: { url: { env: DATABASE_URL } }\n`;
+
+      expect(readConfig(text)).toEqual({
+        problems: [
+          {
+            line: 6,
+            column: 7,
+            path: 'environments.local.connections.mian',
+            message: "'mian' isn't one of the databases: did you mean 'main'?"
+          }
+        ]
+      });
+    });
+
+    test('refuses a connection to a database not listed, though the connection is wrong too', () => {
+      const text = `${DATABASES}environments:\n  local:\n    connections:\n      mian: localhost\n`;
+
+      expect(readConfig(text)).toEqual({
+        problems: [
+          {
+            line: 6,
+            column: 7,
+            path: 'environments.local.connections.mian',
+            message: "'mian' isn't one of the databases: did you mean 'main'?"
+          },
+          {
+            line: 6,
+            column: 13,
+            path: 'environments.local.connections.mian',
+            message:
+              "A connection is a 'url' read from a variable, or its parts: 'host', 'name', 'user'.",
+            fix: ['url: { env: DATABASE_URL }']
+          }
+        ]
+      });
+    });
+
+    test('refuses a connection to a database not listed, naming those that are', () => {
+      const text = `${DATABASES}environments:\n  local:\n    connections:\n      cache: { url: { env: CACHE_URL } }\n`;
+
+      expect(readConfig(text)).toEqual({
+        problems: [
+          {
+            line: 6,
+            column: 7,
+            path: 'environments.local.connections.cache',
+            message: "'cache' isn't one of the databases, which are 'main'."
+          }
+        ]
+      });
+    });
+  });
+
+  describe('a connection', () => {
+    test('refuses one written as text', () => {
+      const text = `${DATABASES}environments:\n  local:\n    connections:\n      main: localhost\n`;
+
+      expect(readConfig(text)).toEqual({
+        problems: [
+          {
+            line: 6,
+            column: 13,
+            path: MAIN,
+            message:
+              "A connection is a 'url' read from a variable, or its parts: 'host', 'name', 'user'.",
+            fix: ['url: { env: DATABASE_URL }']
+          }
+        ]
+      });
+    });
+
+    test('refuses a url beside a part, at the part', () => {
+      expect(readConfig(connection('url: { env: DATABASE_URL }', 'host: db'))).toEqual({
+        problems: [
+          {
+            line: 8,
+            column: 9,
+            path: `${MAIN}.host`,
+            message: "A connection is written as a 'url' or as its parts, not both: remove 'host'."
+          }
+        ]
+      });
+    });
+
+    test('refuses parts without each one it needs, at the connection', () => {
+      expect(readConfig(connection('port: 5432'))).toEqual({
+        problems: [
+          {
+            line: 6,
+            column: 7,
+            path: `${MAIN}.host`,
+            message: "A connection without a 'url' needs 'host'."
+          },
+          {
+            line: 6,
+            column: 7,
+            path: `${MAIN}.name`,
+            message: "A connection without a 'url' needs 'name'."
+          },
+          {
+            line: 6,
+            column: 7,
+            path: `${MAIN}.user`,
+            message: "A connection without a 'url' needs 'user'."
+          }
+        ]
+      });
+    });
+
+    test('gives a needed part written with a typo as one problem, not also as missing', () => {
+      expect(readConfig(connection('host: db', 'name: app', 'usr: app'))).toEqual({
+        problems: [
+          {
+            line: 9,
+            column: 9,
+            path: `${MAIN}.usr`,
+            message: "Unknown key 'usr': did you mean 'user'?"
+          }
+        ]
+      });
+    });
+
+    test('refuses a url beside every part it is written with', () => {
+      expect(
+        readConfig(connection('url: { env: DATABASE_URL }', 'host: db', 'port: 5432'))
+      ).toEqual({
+        problems: [
+          {
+            line: 8,
+            column: 9,
+            path: `${MAIN}.host`,
+            message:
+              "A connection is written as a 'url' or as its parts, not both: remove 'host' and " +
+              "'port'."
+          }
+        ]
+      });
+    });
+
+    test('refuses a url beside a part, though the part is wrong too', () => {
+      expect(readConfig(connection('url: { env: DATABASE_URL }', 'host: 5'))).toEqual({
+        problems: [
+          {
+            line: 8,
+            column: 9,
+            path: `${MAIN}.host`,
+            message: "A connection is written as a 'url' or as its parts, not both: remove 'host'."
+          }
+        ]
+      });
+    });
+
+    test.each([
+      { port: '1', accepted: 1 },
+      { port: '65535', accepted: 65535 },
+      { port: '{ env: DB_PORT }', accepted: { env: 'DB_PORT' } }
+    ])('takes the port $port', ({ port, accepted }) => {
+      const result = readConfig(connection(...PARTS, `port: ${port}`));
+
+      expect(result).toEqual({
+        config: {
+          databases: { main: { file: 'main.yaml' } },
+          environments: {
+            local: {
+              connections: { main: { host: 'db', name: 'app', user: 'app', port: accepted } }
+            }
+          }
+        }
+      });
+    });
+
+    test.each([
+      { port: '0' },
+      { port: '65536' },
+      { port: '"5432"' },
+      { port: '5432.5' },
+      { port: 'true' }
+    ])('refuses the port $port', ({ port }) => {
+      expect(readConfig(connection(...PARTS, `port: ${port}`))).toEqual({
+        problems: [{ line: 10, column: 15, path: `${MAIN}.port`, message: PORT }]
+      });
+    });
+
+    // A value written as a variable is held to the variable's rules, at the name
+    test('refuses a port read from a variable whose name starts with a digit', () => {
+      expect(readConfig(connection(...PARTS, 'port: { env: 1PORT }'))).toEqual({
+        problems: [
+          {
+            line: 10,
+            column: 22,
+            path: `${MAIN}.port.env`,
+            message: "A variable's name is letters, digits and '_', not starting with a digit."
+          }
+        ]
+      });
+    });
+
+    test.each([{ host: '5' }, { host: '""' }, { host: '[db]' }])(
+      'refuses the host $host',
+      ({ host }) => {
+        expect(readConfig(connection(`host: ${host}`, 'name: app', 'user: app'))).toEqual({
+          problems: [
+            {
+              line: 7,
+              column: 15,
+              path: `${MAIN}.host`,
+              message: "'host' is text, or read from a variable as { env: NAME }."
+            }
+          ]
+        });
+      }
+    );
+
+    test('refuses a url written in the file, at the value', () => {
+      expect(readConfig(connection('url: localhost'))).toEqual({
+        problems: [
+          {
+            line: 7,
+            column: 14,
+            path: `${MAIN}.url`,
+            message:
+              "The address can't be written in this file, as it usually holds a password: read " +
+              'it from a variable.',
+            fix: ['url: { env: DATABASE_URL }']
+          }
+        ]
+      });
+    });
+
+    test('refuses a url with a password in it once', () => {
+      expect(readConfig(connection('url: postgres://app:secret@db/app'))).toEqual({
+        problems: [
+          {
+            line: 7,
+            column: 14,
+            path: `${MAIN}.url`,
+            message:
+              "The address can't be written in this file, as it usually holds a password: read " +
+              'it from a variable.',
+            fix: ['url: { env: DATABASE_URL }']
+          }
+        ]
+      });
+    });
+
+    test('refuses a password written in the file', () => {
+      expect(readConfig(connection(...PARTS, 'password: secret'))).toEqual({
+        problems: [
+          {
+            line: 10,
+            column: 19,
+            path: `${MAIN}.password`,
+            message: "A password can't be written in this file: read it from a variable.",
+            fix: ['password: { env: DB_PASSWORD }']
+          }
+        ]
+      });
+    });
+
+    test('refuses a password that is neither text nor a variable', () => {
+      expect(readConfig(connection(...PARTS, 'password: 5'))).toEqual({
+        problems: [
+          {
+            line: 10,
+            column: 19,
+            path: `${MAIN}.password`,
+            message: "'password' is read from a variable.",
+            fix: ['password: { env: DB_PASSWORD }']
+          }
+        ]
+      });
+    });
+
+    test('refuses a variable whose name starts with a digit', () => {
+      expect(readConfig(connection('url: { env: 1X }'))).toEqual({
+        problems: [
+          {
+            line: 7,
+            column: 21,
+            path: `${MAIN}.url.env`,
+            message: "A variable's name is letters, digits and '_', not starting with a digit."
+          }
+        ]
+      });
+    });
+
+    test('refuses a variable without a name, at the key it is for', () => {
+      expect(readConfig(connection('url: {}'))).toEqual({
+        problems: [
+          {
+            line: 7,
+            column: 9,
+            path: `${MAIN}.url.env`,
+            message: "A variable is named under 'env'."
+          }
+        ]
+      });
+    });
+
+    test('refuses an unknown key beside a variable', () => {
+      expect(readConfig(connection('url: { env: X, default: y }'))).toEqual({
+        problems: [
+          {
+            line: 7,
+            column: 24,
+            path: `${MAIN}.url.default`,
+            message: "Unknown key 'default': the keys here are 'env'."
+          }
+        ]
+      });
+    });
+  });
+
+  describe('tls', () => {
+    test.each([
+      { mode: 'disable' },
+      { mode: 'require' },
+      { mode: 'verify-ca' },
+      { mode: 'verify-full' }
+    ])("takes the mode '$mode'", ({ mode }) => {
+      const result = readConfig(connection(...PARTS, `tls: { mode: ${mode} }`));
+
+      expect(result).toEqual({
+        config: {
+          databases: { main: { file: 'main.yaml' } },
+          environments: {
+            local: {
+              connections: { main: { host: 'db', name: 'app', user: 'app', tls: { mode } } }
+            }
+          }
+        }
+      });
+    });
+
+    test.each([{ mode: 'allow' }, { mode: 'prefer' }])(
+      "refuses '$mode', which may connect without encryption",
+      ({ mode }) => {
+        expect(readConfig(connection(...PARTS, `tls: { mode: ${mode} }`))).toEqual({
+          problems: [
+            {
+              line: 10,
+              column: 22,
+              path: `${MAIN}.tls.mode`,
+              message:
+                `'${mode}' may connect without encryption, and never checks the server: write ` +
+                "'require', or 'verify-full' to check it too."
+            }
+          ]
+        });
+      }
+    );
+
+    test('refuses a mode libpq has no word for', () => {
+      expect(readConfig(connection(...PARTS, 'tls: { mode: yes }'))).toEqual({
+        problems: [{ line: 10, column: 22, path: `${MAIN}.tls.mode`, message: MODES }]
+      });
+    });
+
+    test('refuses tls without a mode, at tls', () => {
+      expect(readConfig(connection(...PARTS, 'tls: { ca_file: ca.pem }'))).toEqual({
+        problems: [
+          {
+            line: 10,
+            column: 9,
+            path: `${MAIN}.tls.mode`,
+            message: "TLS names its 'mode': disable, require, verify-ca or verify-full.",
+            fix: ['mode: verify-full']
+          }
+        ]
+      });
+    });
+
+    test('refuses tls written as text', () => {
+      expect(readConfig(connection(...PARTS, 'tls: on'))).toEqual({
+        problems: [
+          {
+            line: 10,
+            column: 14,
+            path: `${MAIN}.tls`,
+            message: "'tls' is written as { mode: verify-full }.",
+            fix: ['tls: { mode: verify-full }']
+          }
+        ]
+      });
+    });
+
+    test('refuses tls beside a url', () => {
+      expect(
+        readConfig(connection('url: { env: DATABASE_URL }', 'tls: { mode: require }'))
+      ).toEqual({
+        problems: [
+          {
+            line: 8,
+            column: 9,
+            path: `${MAIN}.tls`,
+            message: "A connection is written as a 'url' or as its parts, not both: remove 'tls'."
+          }
+        ]
+      });
+    });
+  });
+
+  describe('an address with a password', () => {
+    test.each([
+      { form: 'a URL', host: 'postgres://app:secret@db/app' },
+      { form: 'a URL without its scheme', host: 'app:secret@db' },
+      { form: "libpq's keyword form", host: '"host=db password=secret"' },
+      { form: "a variable's setting", host: 'DB_PASSWORD=secret' }
+    ])('refuses $form written in a part, at the value', ({ host }) => {
+      expect(readConfig(connection(`host: ${host}`, 'name: app', 'user: app'))).toEqual({
+        problems: [{ line: 7, column: 15, path: `${MAIN}.host`, message: ADDRESS }]
+      });
+    });
+
+    test.each([
+      {
+        place: 'a .env file',
+        text: `env_files: [postgres://app:secret@db/app]\n${DATABASES}${ENVIRONMENTS}`,
+        line: 1,
+        column: 13,
+        path: 'env_files[0]'
+      },
+      {
+        place: 'a TLS setting',
+        text: connection(...PARTS, 'tls: { mode: require, server_name: app:secret@db }'),
+        line: 10,
+        column: 44,
+        path: `${MAIN}.tls.server_name`
+      }
+    ])('refuses one written as $place', ({ text, line, column, path }) => {
+      expect(readConfig(text)).toEqual({ problems: [{ line, column, path, message: ADDRESS }] });
+    });
+
+    test('takes an address without a password as it is', () => {
+      const result = readConfig(connection('host: postgres://db/app', 'name: app', 'user: app'));
+
+      expect(result).toEqual({
+        config: {
+          databases: { main: { file: 'main.yaml' } },
+          environments: {
+            local: {
+              connections: { main: { host: 'postgres://db/app', name: 'app', user: 'app' } }
+            }
+          }
+        }
+      });
+    });
+  });
+
+  test('refuses a key named __proto__, which zod would pass over', () => {
+    const text = `${DATABASES}  __proto__: { file: other.yaml }\n${ENVIRONMENTS}`;
+
+    expect(readConfig(text)).toEqual({
+      problems: [
+        {
+          line: 3,
+          column: 3,
+          path: 'databases.__proto__',
+          message: "'__proto__' can't be a key in this file: rename it."
+        }
+      ]
+    });
+  });
+
+  test('points a key written with no value at the key', () => {
+    expect(readConfig(`databases:\n${ENVIRONMENTS}`)).toEqual({
+      problems: [
+        {
+          line: 1,
+          column: 1,
+          path: 'databases',
+          message: "'databases' maps each database's name to its schema file.",
+          fix: DATABASES_FIX
+        }
+      ]
+    });
+  });
+
+  test('suggests no key that is already written', () => {
+    expect(readConfig(connection(...PARTS, 'hots: db'))).toEqual({
+      problems: [
+        {
+          line: 10,
+          column: 9,
+          path: `${MAIN}.hots`,
+          message:
+            "Unknown key 'hots': the keys here are 'host', 'port', 'name', 'user', 'password' and " +
+            "'tls'."
+        }
+      ]
+    });
+  });
+
+  // zod's own messages ("Invalid input: expected string") say nothing a person can act on; each
+  // rule carries ours, and these are the values most likely to reach one without it
+  test.each([
+    { value: 'env_files: [3]' },
+    { value: 'env_files: [[]]' },
+    { value: 'databases: { main: { file: [] } }' },
+    { value: 'databases: { main: { file: "" } }' },
+    { value: 'databases: { 1: { file: a.yaml } }' },
+    { value: 'environments: { local: { connections: [] } }' },
+    { value: 'environments: { local: { connections: { main: [] } } }' },
+    { value: 'environments: { local: { connections: { main: { url: [] } } } }' },
+    { value: 'environments: { local: { connections: { main: { url: { env: [] } } } } }' },
+    { value: 'environments: { local: { connections: { main: { url: { env: "" } } } } }' },
+    { value: 'environments: { local: { connections: { main: { host: {}, name: a, user: a } } } }' },
+    {
+      value:
+        'environments: { local: { connections: { main: { host: { env: a b }, name: a, user: a } } } }'
+    },
+    {
+      value:
+        'environments: { local: { connections: { main: { host: a, name: a, user: a, port: -1 } } } }'
+    },
+    {
+      value:
+        'environments: { local: { connections: { main: { host: a, name: a, user: a, tls: [] } } } }'
+    },
+    {
+      value:
+        'environments: { local: { connections: { main: { host: a, name: a, user: a, tls: { mode: 1 } } } } }'
+    },
+    {
+      value:
+        'environments: { local: { connections: { main: { host: a, name: a, user: a, tls: { mode: require, ca_file: 1 } } } } }'
+    }
+  ])('says what is wrong in its own words for $value', ({ value }) => {
+    expect(zodWords(readConfig(`${value}\n`))).toEqual([]);
+  });
+
+  test('gives every problem at once, in the order of the text', () => {
+    const text = [
+      'colour: red',
+      'databases:',
+      '  main: { file: 3 }',
+      'environments:',
+      '  local:',
+      '    connections:',
+      '      mian:',
+      '        host: db',
+      ''
+    ].join('\n');
+
+    expect(readConfig(text)).toEqual({
+      problems: [
+        {
+          line: 1,
+          column: 1,
+          path: 'colour',
+          message:
+            "Unknown key 'colour': the keys here are 'env_files', 'databases' and 'environments'."
+        },
+        {
+          line: 3,
+          column: 17,
+          path: 'databases.main.file',
+          message: "'file' is the schema file's path, relative to bfloo/, as text."
+        },
+        {
+          line: 7,
+          column: 7,
+          path: 'environments.local.connections.mian',
+          message: "'mian' isn't one of the databases: did you mean 'main'?"
+        },
+        {
+          line: 7,
+          column: 7,
+          path: 'environments.local.connections.mian.name',
+          message: "A connection without a 'url' needs 'name'."
+        },
+        {
+          line: 7,
+          column: 7,
+          path: 'environments.local.connections.mian.user',
+          message: "A connection without a 'url' needs 'user'."
+        }
+      ]
+    });
+  });
+});

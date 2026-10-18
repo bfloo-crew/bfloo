@@ -43,7 +43,7 @@ const SHOWN = 20;
  *
  * | Path                                     | Written                        |
  * | ---------------------------------------- | ------------------------------ |
- * | `['environments', 'local', 'edit_live']` | `environments.local.edit_live` |
+ * | `['environments', 'local', 'env_files']` | `environments.local.env_files` |
  * | `['env_files', 0]`                       | `env_files[0]`                 |
  * | `['databases', 'my db']`                 | `databases["my db"]`           |
  *
@@ -64,6 +64,24 @@ export function keyPath(path: readonly PropertyKey[]): string {
       return index === 0 ? name : `.${name}`;
     })
     .join('');
+}
+
+/**
+ * Lists names the way a sentence does: each in single quotes, the last joined by "and".
+ *
+ * | Names                 | Listed                 |
+ * | --------------------- | ---------------------- |
+ * | `main`                | `'main'`               |
+ * | `host`, `user`        | `'host' and 'user'`    |
+ * | `a`, `b`, `c`         | `'a', 'b' and 'c'`     |
+ *
+ * @param names - The names, in the order to list them.
+ * @returns The list as text. Empty for no names.
+ */
+export function listed(names: readonly string[]): string {
+  const quoted = names.map((name) => `'${name}'`);
+  const last = quoted.pop();
+  return quoted.length === 0 ? (last ?? '') : `${quoted.join(', ')} and ${last}`;
 }
 
 /**

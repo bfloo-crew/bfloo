@@ -75,6 +75,12 @@ const REFUSED = new Map<string, (written: string) => string>([
 
 const BYTE_ORDER_MARK = '﻿';
 
+// The parser's tokens that open a level: a block mapping, a block list, a flow `{}` or `[]`
+const COLLECTIONS = new Set(['block-map', 'block-seq', 'flow-collection']);
+// The deepest a config nests is six levels (environments.local.connections.main.tls.mode); a text
+// past this is refused before anything reads it level by level
+const DEEPEST = 64;
+
 /**
  * Reads YAML text as YAML 1.2, the core schema, and refuses what would make a value mean
  * something other than what is written where it stands:
@@ -82,7 +88,9 @@ const BYTE_ORDER_MARK = '﻿';
  * - a key written twice in one mapping, or a key that is a list or a mapping;
  * - more than one document (`---`);
  * - a directive (`%YAML 1.1`), an anchor (`&name`), an alias (`*name`) or a tag (`!!str`), so no
- *   value is borrowed, typed or read another way, and no file can expand into gigabytes.
+ *   value is borrowed, typed or read another way, and no file can expand into gigabytes;
+ * - values nested more than 64 levels deep, as no config is, refused alone before anything else
+ *   is read.
  *
  * `<<` is a key like any other: merge keys belong to YAML 1.1. A byte-order mark at the start is
  * left out, so positions match what an editor shows. Never throws, whatever the text.
@@ -93,26 +101,31 @@ const BYTE_ORDER_MARK = '﻿';
 export function readYaml(source: string): YamlFile | YamlProblems {
   const text = source.startsWith(BYTE_ORDER_MARK) ? source.slice(1) : source;
   const lines = new LineCounter();
+  const place = (offset: number): Position => {
+    const { line, col } = lines.linePos(offset);
+    return { line, column: col };
+  };
+  // The tokens first, and alone for a text too deep: what reads the document after them calls
+  // itself once per level
+  const tokens = scanTokens([...new Parser(lines.addNewLine).parse(text)], place);
+  if (tokens.tooDeep) {
+    return { problems: tokens.problems };
+  }
+
   const document = parseDocument(text, {
     version: '1.2',
     schema: 'core',
     merge: false,
     uniqueKeys: true,
-    prettyErrors: false,
-    lineCounter: lines
+    prettyErrors: false
   });
-  const place = (offset: number): Position => {
-    const { line, col } = lines.linePos(offset);
-    return { line, column: col };
-  };
-
   const keys = scanKeys(document, place);
   const problems = [
     ...[...document.errors, ...document.warnings]
       // A tag is refused from the tokens, wherever it is
       .filter(({ code }) => code !== 'TAG_RESOLVE_FAILED')
       .map((error) => fromYaml(error, keys.written, place)),
-    ...refusedTokens(text, place),
+    ...tokens.problems,
     ...keys.problems
   ].sort((a, b) => a.line - b.line || a.column - b.column);
 
@@ -152,34 +165,42 @@ function fromYaml(
   return { ...place(offset), message: /[.?!]$/.test(message) ? message : `${message}.` };
 }
 
-// Every directive, anchor, alias and tag the text writes, from the parser's tokens
-function refusedTokens(text: string, place: (offset: number) => Position): Problem[] {
+// Every directive, anchor, alias and tag the text writes, from the parser's tokens; or, for a text
+// nested deeper than any config needs, that alone. A loop, not recursion: a file a thousand levels
+// deep would overflow the call stack of a walk that calls itself
+function scanTokens(
+  tokens: readonly unknown[],
+  place: (offset: number) => Position
+): { problems: Problem[]; tooDeep: boolean } {
   const problems: Problem[] = [];
-  const walk = (token: unknown): void => {
+  const stack = tokens.map((token) => ({ token, depth: 0 }));
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    const { token, depth } = next;
     if (Array.isArray(token)) {
-      token.forEach(walk);
-      return;
+      stack.push(...token.map((item: unknown) => ({ token: item, depth })));
+      continue;
     }
     if (typeof token !== 'object' || token === null) {
-      return;
+      continue;
     }
-    if (
-      'type' in token &&
-      typeof token.type === 'string' &&
-      'offset' in token &&
-      typeof token.offset === 'number' &&
-      'source' in token &&
-      typeof token.source === 'string'
-    ) {
+    let inner = depth;
+    if ('type' in token && typeof token.type === 'string') {
+      const offset = 'offset' in token && typeof token.offset === 'number' ? token.offset : 0;
+      if (COLLECTIONS.has(token.type)) {
+        inner = depth + 1;
+        if (inner > DEEPEST) {
+          const message = `Values nest more than ${DEEPEST} levels deep here, which no config needs.`;
+          return { problems: [{ ...place(offset), message }], tooDeep: true };
+        }
+      }
       const refusal = REFUSED.get(token.type);
-      if (refusal !== undefined) {
-        problems.push({ ...place(token.offset), message: refusal(token.source) });
+      if (refusal !== undefined && 'source' in token && typeof token.source === 'string') {
+        problems.push({ ...place(offset), message: refusal(token.source) });
       }
     }
-    Object.values(token).forEach(walk);
-  };
-  walk([...new Parser().parse(text)]);
-  return problems;
+    stack.push(...Object.values(token).map((item: unknown) => ({ token: item, depth: inner })));
+  }
+  return { problems, tooDeep: false };
 }
 
 // One pass over the keys: each written key by where it starts, for the duplicates the yaml package
@@ -244,7 +265,11 @@ function offsetsOf(
         break;
       }
       const key = start(pair.key);
-      found = { key, value: isNode(pair.value) ? start(pair.value) : key };
+      // `databases:` with nothing after it holds a scalar that takes no characters, starting past
+      // the colon; `""` takes two, and is written
+      const { value } = pair;
+      const written = isNode(value) && value.range?.[0] !== value.range?.[1];
+      found = { key, value: written ? start(value) : key };
       node = pair.value;
     } else if (isSeq(node) && typeof step === 'number') {
       const item = node.items[step];
