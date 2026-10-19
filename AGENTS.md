@@ -8,8 +8,8 @@ comes from (`packages/cli/src/commands/env`, reading `src/variables`), and `bflo
 connects to each database read-only and says whether it can be reached, safely, on PostgreSQL 16
 (`packages/cli/src/commands/check`, through `src/connection`). The rest is
 shared tooling: `packages/eslint-config`, `packages/typescript-config`, `packages/test-harness`
-(what every package's tests run with) and `packages/verify`, which runs every check and holds the
-specs of the scripts in `.husky/checks`.
+(what every package's tests run with, and the playground script, `bun run playground`) and
+`packages/verify`, which runs every check and holds the specs of the scripts in `.husky/checks`.
 `CONTRIBUTING.md` covers setup, the checks and the sign-off.
 
 ## Commands
@@ -33,6 +33,10 @@ specs of the scripts in `.husky/checks`.
   fails. The image is pinned in `packages/test-harness/postgres.Dockerfile`. Arguments pass
   through: `bun run --filter @bfloo/cli test src/x.unit.spec.ts`.
   `bun run build` — the CLI's binary, at `packages/cli/dist/bfloo`.
+- `bun run playground` — a project in `~/bfloo-playground/<n>` with a PostgreSQL 16 container of
+  its own, to try the built binary by hand; development only, never in the binary
+  (`packages/test-harness/src/playground.ts`). `bun run playground --clean` removes every
+  playground's container and deletes the folders it marked as its own.
 - `bun run verify` — the checks of the code and the lockfile, one at a time: the Bun version
   against `packageManager`, the lockfile (`bun.lock` only, every package from the npm registry, in
   step with each package.json), formatting, types, lint and the tests. A line per check and the
@@ -103,9 +107,10 @@ specs of the scripts in `.husky/checks`.
   hook runs it) puts it right; no comment labels the groups. A side-effect import
   (`import './setup.ts'`) stays where it is, and the imports on each side of it are sorted apart.
 - Test-only code lives in `src/test/`, a `*.fixtures.ts` file or `@bfloo/test-harness`, and opens
-  with a `// Test only:` line saying what uses it. No other code under `src/` imports test-only
-  files, `bun:test` or the harness, statically or with `import()`; specs and other test-only files
-  may. A spec leaves no `.only` behind. `@bfloo/eslint-config` enforces both.
+  with a `// Test only:` line saying what uses it; the harness's playground script and its
+  machinery, used by no test, open with `// Development only:` instead. No other code under
+  `src/` imports test-only files, `bun:test` or the harness, statically or with `import()`; specs
+  and other test-only files may. A spec leaves no `.only` behind. `@bfloo/eslint-config` enforces both.
 - The CLI is built by `packages/cli/scripts/build.ts`, never a bare `bun build --compile`. It
   passes `--no-compile-autoload-dotenv` and `--no-compile-autoload-bunfig`: a binary built with
   Bun's defaults reads `.env` and `bunfig.toml` from the folder it runs in, so a project's

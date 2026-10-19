@@ -25,7 +25,7 @@ comment that you're on it, and open a draft pull request early.
 - **Docker**, running, for the specs that need PostgreSQL: the tests start a PostgreSQL 16
   container for the run, pulling its image (about 115 MB as of 2026-10-18) the first time, and
   remove it after. Without Docker those specs are skipped, and `bun run verify` says how many; CI
-  runs them all.
+  runs them all. The playground, below, needs it too.
 - **openssl**, for the TLS specs: the tests make the server's certificates with it. macOS has
   one; on Linux, install the `openssl` package where it's missing; on Windows, put Git for
   Windows' `usr\bin` on the PATH. Without it those specs are skipped, and `bun run verify` says
@@ -53,6 +53,12 @@ open an issue first, so the approach is agreed before you spend time on the code
 The title is a conventional commit of at most 75 characters (see Commit messages below), because
 it's what lands on `main` and, later, the changelog line. You can fix a title at any time before
 the merge: the PR policy check runs again on every edit.
+
+**Trying bfloo by hand.** `bun run build`, then `bun run playground`: it starts a PostgreSQL 16 of
+its own in Docker, makes a project for it in `~/bfloo-playground/<n>`, says how to run the built
+`bfloo` there, and exits, the database left running. `bun run playground --clean` removes every
+playground's database and deletes the folders it made, and only those. It is for development
+only, and never part of `bfloo`.
 
 ## What the checks on a pull request do
 

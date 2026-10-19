@@ -1,4 +1,5 @@
-// Test only: what the test script (run.ts) decides, apart from the running it does
+// Test only: what the test script (run.ts) decides, apart from the running it does, and the facts
+// the playground script (playground.ts) shares with it: the image, the labels, the binary's path
 
 import { Glob } from 'bun';
 import { readFileSync } from 'node:fs';
@@ -12,6 +13,12 @@ export const POSTGRES_DOCKERFILE = join(HARNESS_FOLDER, 'postgres.Dockerfile');
 
 /** The label on every PostgreSQL container the test script starts, its value the run's name. */
 export const RUN_LABEL = 'bfloo-test.run';
+
+/**
+ * The label on every playground's container, its value the playground's name: a key apart from
+ * {@link RUN_LABEL}'s, so a test run's sweep never removes one.
+ */
+export const PLAYGROUND_LABEL = 'bfloo-playground.name';
 
 /**
  * Builds the `bun test` command the test script runs: every spec file in a fresh process state

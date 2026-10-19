@@ -1,5 +1,7 @@
-// Test only: the PostgreSQL container the test script (run.ts) starts for a package's run, through
-// the docker command (docs/testing/integration.md, "Where tests live and run")
+// Test only: the PostgreSQL container the test script (run.ts) starts for a package's run, and the
+// playground script (playground.ts) for a person to try bfloo against, through the docker command
+// (docs/testing/integration.md, "Where tests live and run"). Each labels its containers its own
+// way, so the test script's sweep never touches a playground's
 
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
@@ -65,6 +67,34 @@ function docker(args: string[], timeout: number) {
   return Bun.spawnSync(['docker', ...args], { stdin: 'ignore', timeout });
 }
 
+/**
+ * Lists the containers carrying a label, stopped ones included, with the label's value.
+ *
+ * @param label - The label's key, such as the test script's `RUN_LABEL`.
+ * @returns Each container's ID and the value its label holds.
+ * @throws {Error} When Docker can't list the containers.
+ */
+export function labelledContainers(label: string): { id: string; value: string }[] {
+  // 1. Every container carrying the label, by its ID and the label's value
+  const listed = docker(
+    ['ps', '--all', '--filter', `label=${label}`, '--format', `{{.ID}}\t{{.Label "${label}"}}`],
+    20_000
+  );
+  if (!listed.success) {
+    throw new Error(`docker ps failed: ${listed.stderr.toString().trim()}`);
+  }
+
+  // 2. Each line read as its ID and its value
+  return listed.stdout
+    .toString()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [id = '', value = ''] = line.split('\t');
+      return { id, value };
+    });
+}
+
 // The IDs of the containers every filter matches, stopped ones included
 function containers(...filters: string[]): string[] {
   return docker(
@@ -113,32 +143,9 @@ function isRunning(pid: number): boolean {
  */
 export function sweepLeftovers(host: string): void {
   // 1. Every container a run labelled, by its ID and the run's name
-  const listed = docker(
-    [
-      'ps',
-      '--all',
-      '--filter',
-      `label=${RUN_LABEL}`,
-      '--format',
-      `{{.ID}}\t{{.Label "${RUN_LABEL}"}}`
-    ],
-    20_000
-  );
-  if (!listed.success) {
-    throw new Error(`docker ps failed: ${listed.stderr.toString().trim()}`);
-  }
+  const labelled = labelledContainers(RUN_LABEL).map(({ id, value }) => ({ id, run: value }));
 
-  // 2. Each line read as its ID and its run
-  const labelled = listed.stdout
-    .toString()
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => {
-      const [id = '', run = ''] = line.split('\t');
-      return { id, run };
-    });
-
-  // 3. Those whose run on this machine has ended, removed
+  // 2. Those whose run on this machine has ended, removed
   const ids = leftovers(labelled, host, isRunning);
   if (ids.length > 0) {
     docker(['rm', '--force', ...ids], 60_000);
@@ -169,7 +176,7 @@ export async function pullImage(image: string): Promise<void> {
   });
   if ((await pull.exited) !== 0) {
     throw new Error(
-      `docker pull ${image} failed, or took more than five minutes: check the network, then run the tests again.`
+      `docker pull ${image} failed, or took more than five minutes: check the network, then try again.`
     );
   }
 }
@@ -186,13 +193,15 @@ export async function pullImage(image: string): Promise<void> {
  * @param image - The image, pinned by digest, already pulled.
  * @param run - The run's name, for the container's label.
  * @param certificates - The run's certificates, for a server with TLS; left out for one without.
+ * @param label - The label's key: the test script's {@link RUN_LABEL} unless given.
  * @returns The server in the container, which may not be ready yet: see {@link waitUntilReady}.
  * @throws {Error} When Docker can't start the container, or names no port for it.
  */
 export async function startPostgres(
   image: string,
   run: string,
-  certificates?: Certificates
+  certificates?: Certificates,
+  label = RUN_LABEL
 ): Promise<PostgresServer> {
   // 1. The container, labelled with the run, a superuser password made for it, its TLS when given,
   // and PostgreSQL's port published on a port Docker picks
@@ -203,7 +212,7 @@ export async function startPostgres(
       'run',
       '--detach',
       '--label',
-      `${RUN_LABEL}=${run}`,
+      `${label}=${run}`,
       '--env',
       `POSTGRES_PASSWORD=${password}`,
       '--publish',
@@ -258,10 +267,11 @@ export async function startPostgres(
  * Says whether a run's container has stopped, or is gone.
  *
  * @param run - The run's name, as its container's label holds it.
+ * @param label - The label's key: the test script's {@link RUN_LABEL} unless given.
  * @returns `true` unless a container labelled with the run is running.
  */
-export function hasStopped(run: string): boolean {
-  return containers(`label=${RUN_LABEL}=${run}`, 'status=running').length === 0;
+export function hasStopped(run: string, label = RUN_LABEL): boolean {
+  return containers(`label=${label}=${run}`, 'status=running').length === 0;
 }
 
 /**
@@ -269,11 +279,12 @@ export function hasStopped(run: string): boolean {
  * PostgreSQL refused.
  *
  * @param run - The run's name, as its container's label holds it.
+ * @param label - The label's key: the test script's {@link RUN_LABEL} unless given.
  * @returns Its last 20 lines of log, both streams, or an empty string when there is none.
  */
-export function lastLines(run: string): string {
+export function lastLines(run: string, label = RUN_LABEL): string {
   // No container, no lines
-  const [id] = containers(`label=${RUN_LABEL}=${run}`);
+  const [id] = containers(`label=${label}=${run}`);
   if (id === undefined) {
     return '';
   }
@@ -329,14 +340,16 @@ export async function waitUntilReady(
 }
 
 /**
- * Stops and removes every container labelled with a run, at once, waiting for Docker: fit for a
- * handler of the process's end. A removal that fails is left to a later run's sweep.
+ * Stops and removes every container labelled with a run or a playground, at once, waiting for
+ * Docker: fit for a handler of the process's end. A test run's container that stays is left to a
+ * later run's sweep; a playground's, to the next `bun run playground --clean`.
  *
- * @param run - The run's name, as its containers' label holds it.
+ * @param run - The run's or the playground's name, as its containers' label holds it.
+ * @param label - The label's key: the test script's {@link RUN_LABEL} unless given.
+ * @returns Whether none is left: `false` when Docker refused a removal.
  */
-export function removeRunContainers(run: string): void {
-  const ids = containers(`label=${RUN_LABEL}=${run}`);
-  if (ids.length > 0) {
-    docker(['rm', '--force', ...ids], 60_000);
-  }
+export function removeRunContainers(run: string, label = RUN_LABEL): boolean {
+  // Every container carrying the label, removed together, and Docker's word on it
+  const ids = containers(`label=${label}=${run}`);
+  return ids.length === 0 || docker(['rm', '--force', ...ids], 60_000).success;
 }

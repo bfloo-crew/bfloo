@@ -79,10 +79,13 @@ titles and the tests are checked there.
 The container is labelled with the run that owns it, and the test script removes a labelled
 container only when the run that started it is gone: a crashed run's leftover goes, another run's
 live server stays. The image is pulled in a step of its own, with its own time limit, so a slow
-first download isn't mistaken for a server that won't start. The script's machinery is the
-harness's `src/runner/`, which only the script imports, in the order a run goes through it:
-`plan.ts` (what the run decides from facts), `tls.ts` (the certificates made for the run) and
-`container.ts` (the PostgreSQL container it starts).
+first download isn't mistaken for a server that won't start. A playground's container
+(`bun run playground`, CONTRIBUTING.md) carries a label of its own, so the sweep never touches it.
+The scripts' machinery is the harness's `src/runner/`, which of the harness's code only the two
+scripts and runner's own specs import. In the order a test run goes through it: `plan.ts` (what
+the run decides from facts), `tls.ts` (the certificates made for the run) and `container.ts` (the
+PostgreSQL container it starts). Beside them, `playground.ts` holds the playground script's
+folders.
 
 **Files and git** need no Docker: their specs always run.
 

@@ -35,8 +35,8 @@ export interface ServerTls {
 }
 
 /**
- * A PostgreSQL server the test script started: where it listens, and the superuser's login. What
- * {@link POSTGRES_VARIABLE} holds.
+ * A PostgreSQL server the test script started, or the playground script: where it listens, and
+ * the superuser's login. What {@link POSTGRES_VARIABLE} holds for a run.
  */
 export interface PostgresServer {
   /** Always `127.0.0.1`. */
@@ -45,7 +45,7 @@ export interface PostgresServer {
   port: number;
   /** The superuser, `postgres`. */
   user: string;
-  /** The superuser's password, made for the run. */
+  /** The superuser's password, made for the run or the playground. */
   password: string;
   /** Its TLS, when it has it: left out when the run had no openssl to make the certificates. */
   tls?: ServerTls;
