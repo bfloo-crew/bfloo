@@ -2,7 +2,7 @@
 // refuses when staged and in a range, what it lets through, and this repository's own files
 
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { createRepo, git } from '@bfloo/test-harness';
@@ -374,21 +374,32 @@ describe('no-secrets.sh in range mode', () => {
   });
 });
 
-// A copy of the repository as it would be committed, in a repository of its own with every file
-// staged, and the list of files copied
-function copyOfRepository(): { copy: string; files: string[] } {
-  // The repository's files, committed or not, but never what .gitignore leaves out
+// A copy of a repository (this one unless given another), as it would be committed, in a
+// repository of its own with every file staged, and the list of files copied
+function copyOfRepository(source = ROOT): { copy: string; files: string[] } {
+  // 1. The repository to copy into
   const copy = createRepo();
-  const files = git(ROOT, 'ls-files', '-z', '--cached', '--others', '--exclude-standard')
-    .split('\0')
-    .filter(Boolean);
 
-  // Each copied to the same path in the copy
+  // 2. The files to copy: committed or not, but never what .gitignore leaves out, nor a file
+  // deleted but not yet staged as deleted, which git still lists and isn't there to copy. Each
+  // list is git's own, every path ending in a NUL
+  const listed = (...args: string[]) =>
+    git(source, 'ls-files', '-z', ...args)
+      .split('\0')
+      .filter(Boolean);
+  const deleted = new Set(listed('--deleted'));
+  const files = listed('--cached', '--others', '--exclude-standard').filter(
+    (path) => !deleted.has(path)
+  );
+
+  // 3. Each copied to the same path in the copy
   for (const path of files) {
     mkdirSync(dirname(join(copy, path)), { recursive: true });
-    cpSync(join(ROOT, path), join(copy, path));
+    cpSync(join(source, path), join(copy, path));
   }
-  // --force: a file .gitignore would leave out is still checked once it is forced in
+
+  // 4. All of it staged in the copy; --force, as a file .gitignore would leave out is still
+  // checked once it is forced in
   git(copy, 'add', '--all', '--force');
   return { copy, files };
 }
@@ -404,3 +415,16 @@ test("no-secrets.sh passes the repository's own files", () => {
   expect(files).toContain('.husky/checks/no-secrets.sh');
   expect(run).toEqual(PASSED);
 }, 30_000);
+
+describe('copyOfRepository', () => {
+  test('leaves out a file deleted but not yet staged as deleted', () => {
+    const repo = createRepo();
+    writeFileSync(join(repo, 'kept.txt'), 'kept\n');
+    writeFileSync(join(repo, 'gone.txt'), 'gone\n');
+    git(repo, 'add', '--all');
+    git(repo, 'commit', '--quiet', '--message', 'chore: two files');
+    rmSync(join(repo, 'gone.txt'));
+
+    expect(copyOfRepository(repo).files).toEqual(['kept.txt']);
+  });
+});
