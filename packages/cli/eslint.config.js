@@ -28,6 +28,7 @@ export default [
       config: ['lib/yaml', 'lib/problems.ts', 'lib/postgres.ts', 'lib/utils'],
       output: ['lib/problems.ts'],
       'lib/yaml': ['lib/problems.ts', 'lib/utils'],
+      'lib/git.ts': ['lib/utils'],
       'lib/postgres.ts': [],
       'lib/problems.ts': [],
       'lib/utils': []
@@ -38,8 +39,10 @@ export default [
     modules: {
       // The workspace's own: what a stream shows, safe text and the spinner
       '@bfloo/terminal': ['main.ts', 'output', 'commands'],
+      // git, run as the person has it installed: only lib/git.ts starts a program
+      'node:child_process': ['lib/git.ts'],
       'node:fs': ['project', 'variables', 'connection'],
-      'node:path': ['program', 'project'],
+      'node:path': ['program', 'project', 'lib/git.ts'],
       'node:tls': ['connection'],
       'node:util': ['program', 'output', 'variables'],
       pg: ['connection'],

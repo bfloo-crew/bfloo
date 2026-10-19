@@ -35,6 +35,7 @@ src/
 ├── variables/       where each { env: NAME } comes from: the shell, then .env files
 ├── connection/      one database: url, settings, TLS, a read-only session, failures in words
 ├── lib/
+│   ├── git.ts       what git says of a file: in a repository, tracked, ignored and by which rule
 │   ├── postgres.ts  what PostgreSQL and libpq define: TLS modes, channel binding, the port
 │   ├── problems.ts  the one shape every reader reports a problem in
 │   ├── yaml/        YAML 1.2 with places, refusing what isn't plain; and written, with comments
@@ -90,6 +91,7 @@ keeps to the areas, but is free of the modules column.
 | ------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------- |
 | `lib/utils`, `lib/problems.ts`, `lib/postgres.ts` | nothing                                                    |                                         |
 | `lib/yaml`                                        | lib/problems.ts, lib/utils                                 | `yaml`                                  |
+| `lib/git.ts`                                      | lib/utils                                                  | `node:child_process`, `node:path`       |
 | `output`                                          | lib/problems.ts                                            | `node:util`, `@bfloo/terminal`          |
 | `config`                                          | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils      | `zod`                                   |
 | `project`                                         | config, lib/problems.ts, lib/utils                         | `node:fs`, `node:path`                  |
@@ -107,6 +109,8 @@ keeps to the areas, but is free of the modules column.
 - Command folders never import each other: what two share moves up into an area.
 - `program` never imports `commands`: `main.ts` hands it `COMMANDS`.
 - Only `main.ts` reads `process` or `Bun`; every other area is given what it needs.
+- Only `lib/git.ts` starts another program (`node:child_process`): git, with the environment its
+  caller gives it.
 - Below `program`, an area returns values and plain messages, never styled `Text`: `output`,
   `program` and the commands lay out what is printed.
 - Specs and fixtures sit outside the table, and import what they test from the file that declares
@@ -177,7 +181,7 @@ lists `JSON_OPTION` and reads it with `formatOf`.
 
 Named here only; none exists before its first file (as of 2026-10-20).
 
-- **`bfloo init`**: `commands/init/`, and `lib/git.ts`, the only home of `node:child_process`.
+- **`bfloo init`**: `commands/init/`.
 - **`bfloo dev`**: the areas `watch/`, `canvas/` and `live/`.
 
 ## Code copied across packages
