@@ -32,27 +32,26 @@ import {
   TLS_SKIPPED_VARIABLE
 } from './harness-env.ts';
 import {
-  dockerProblem,
-  hasStopped,
-  lastLines,
-  pullImage,
-  removeRunContainers,
-  startPostgres,
-  sweepLeftovers,
-  waitUntilReady
-} from './runner/container.ts';
-import {
   binaryPath,
+  dockerProblem,
   findBinarySpecs,
   findPostgresSpecs,
+  hasStopped,
   imageFrom,
   inCi,
+  lastLines,
+  makeCertificates,
+  opensslProblem,
   POSTGRES_DOCKERFILE,
+  pullImage,
+  removeRunContainers,
   runName,
   skipReport,
-  testCommand
-} from './runner/plan.ts';
-import { makeCertificates, opensslProblem } from './runner/tls.ts';
+  startPostgres,
+  sweepLeftovers,
+  testCommand,
+  waitUntilReady
+} from './runner/index.ts';
 
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 

@@ -1,20 +1,14 @@
 import { describe, expect, onTestFinished, test } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { eventually } from './eventually.ts';
 import { describePostgres } from './postgres.ts';
 import { runProcess } from './process.ts';
-import {
-  findBinarySpecs,
-  findPostgresSpecs,
-  HARNESS_FOLDER,
-  imageFrom,
-  POSTGRES_DOCKERFILE,
-  RUN_LABEL
-} from './runner/plan.ts';
+import { HARNESS_FOLDER, imageFrom, POSTGRES_DOCKERFILE, RUN_LABEL } from './runner/plan.ts';
 import { tempFolder } from './temp-folder.ts';
+import { project } from './test/project.fixtures.ts';
 
 const RUN_SCRIPT = join(HARNESS_FOLDER, 'src', 'run.ts');
 const HARNESS_INDEX = join(HARNESS_FOLDER, 'src', 'index.ts');
@@ -25,16 +19,6 @@ const PG_MODULE = Bun.resolveSync('pg', HARNESS_FOLDER);
 // A run of a throwaway project's specs takes a few hundred milliseconds; a build or PostgreSQL's
 // start adds a second or two, and a startup that fails waits five seconds for a port
 const SLOW = 20_000;
-
-// A throwaway project holding the given files, its paths relative to the project's folder
-function project(files: Record<string, string>): string {
-  const folder = tempFolder();
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(folder, path)), { recursive: true });
-    writeFileSync(join(folder, path), text);
-  }
-  return folder;
-}
 
 // Runs a project's specs as a package's `bfloo-test` command does: the script itself, started by
 // its first line, with only PATH and what the test gives from this run's environment, so nothing of
@@ -147,53 +131,6 @@ function containersOf(run: string): string {
     `label=${RUN_LABEL}=${run}`
   ]).stdout.toString();
 }
-
-describe('findBinarySpecs', () => {
-  test('lists the binary specs under src/, in order, and nothing else', () => {
-    const folder = project({
-      'src/z.binary.spec.ts': '',
-      'src/commands/a.binary.spec.ts': '',
-      'src/a.unit.spec.ts': '',
-      'scripts/b.binary.spec.ts': ''
-    });
-
-    expect(findBinarySpecs(folder)).toEqual([
-      'src/commands/a.binary.spec.ts',
-      'src/z.binary.spec.ts'
-    ]);
-  });
-});
-
-// A drift check: a Dependabot update, or a hand, could leave the tag alone and the digest out
-describe('postgres.Dockerfile', () => {
-  test('pins PostgreSQL 16 by its digest', () => {
-    expect(imageFrom(readFileSync(POSTGRES_DOCKERFILE, 'utf8'))).toMatch(
-      /^postgres:16-alpine@sha256:[0-9a-f]{64}$/
-    );
-  });
-});
-
-describe('findPostgresSpecs', () => {
-  test('lists the test files under src/ that call describePostgres, in order', () => {
-    const uses = "describePostgres('database', () => {});\n";
-    const folder = project({
-      'src/z.integration.spec.ts': uses,
-      'src/check/a.integration.spec.ts': uses,
-      'src/database.fixtures.ts': uses,
-      'src/test/postgres.ts': uses,
-      'src/a.unit.spec.ts': "describe('database', () => {});\n",
-      'src/shipped.ts': uses,
-      'scripts/b.integration.spec.ts': uses
-    });
-
-    expect(findPostgresSpecs(folder)).toEqual([
-      'src/check/a.integration.spec.ts',
-      'src/database.fixtures.ts',
-      'src/test/postgres.ts',
-      'src/z.integration.spec.ts'
-    ]);
-  });
-});
 
 describe('the test script, in a package whose specs use PostgreSQL, without Docker', () => {
   test.each([
