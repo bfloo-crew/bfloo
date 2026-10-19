@@ -32,7 +32,8 @@ src/
 ├── config/          bfloo/config.yaml's format: YAML, then the schema, then the rules; a config written out
 │   └── schema/      the schema, file by file as the config nests
 ├── project/         the project on disk: its config found upward and loaded, targets chosen
-├── variables/       where each { env: NAME } comes from: the shell, then .env files
+├── variables/       where each { env: NAME } comes from: the shell, then .env files; and a first
+│                    config's connection guessed from them
 ├── connection/      one database: url, settings, TLS, a read-only session, failures in words
 ├── lib/
 │   ├── git.ts       what git says of a file: in a repository, tracked, ignored and by which rule
@@ -67,8 +68,10 @@ this list: a change that adds, moves or removes a file updates it.
   the folder bfloo runs in, and what a path in it means), `load.ts` (the config read through
   `config`), `targets.ts` (the environments and databases a command covers, as `--env` and `--db`
   choose).
-- **`variables`**: `env-files.ts` (the `.env` files a config lists, read with the line of each
-  value), `resolve.ts` (where each variable's value comes from, the shell first).
+- **`variables`**: `constants.ts` (the `.env` files a guess looks in, and the names it looks
+  for), `env-files.ts` (the `.env` files a config lists, read with the line of each value),
+  `resolve.ts` (where each variable's value comes from, the shell first), `guess.ts` (a first
+  config's connection guessed from the variables a project already sets, by name only).
 - **`connection`**: `url.ts` (an address taken apart), `tls.ts` (every decision about encryption),
   `settings.ts` (a config's connection made into settings), `client-config.ts` (the settings as
   `pg`'s options), `open.ts` (the certificate authority's file read, the connection opened),
@@ -95,7 +98,7 @@ keeps to the areas, but is free of the modules column.
 | `output`                                          | lib/problems.ts                                            | `node:util`, `@bfloo/terminal`          |
 | `config`                                          | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils      | `zod`                                   |
 | `project`                                         | config, lib/problems.ts, lib/utils                         | `node:fs`, `node:path`                  |
-| `variables`                                       | config, project, lib/utils                                 | `node:fs`, `node:util`                  |
+| `variables`                                       | config, project, lib/postgres.ts, lib/utils                | `node:fs`, `node:util`                  |
 | `connection`                                      | config, project, lib/postgres.ts, lib/utils                | `node:fs`, `node:tls`, `pg`             |
 | `program`                                         | project, output, lib/utils                                 | `node:util`, `node:path`                |
 | `commands`                                        | program, project, variables, connection, output, lib/utils | `@bfloo/terminal`                       |

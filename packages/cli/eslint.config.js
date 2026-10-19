@@ -23,7 +23,7 @@ export default [
       commands: ['program', 'project', 'variables', 'connection', 'output', 'lib/utils'],
       program: ['project', 'output', 'lib/utils'],
       connection: ['config', 'project', 'lib/postgres.ts', 'lib/utils'],
-      variables: ['config', 'project', 'lib/utils'],
+      variables: ['config', 'project', 'lib/postgres.ts', 'lib/utils'],
       project: ['config', 'lib/problems.ts', 'lib/utils'],
       config: ['lib/yaml', 'lib/problems.ts', 'lib/postgres.ts', 'lib/utils'],
       output: ['lib/problems.ts'],
