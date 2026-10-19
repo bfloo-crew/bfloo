@@ -47,13 +47,19 @@ export interface Problem extends Position {
 export function keyPath(path: readonly PropertyKey[]): string {
   return path
     .map((step, index) => {
+      // 1. A list's item, by its index
       if (typeof step === 'number') {
         return `[${step}]`;
       }
+
+      // 2. A name that isn't a plain word, quoted, so a dot or a control character in it can't
+      // misread
       const name = String(step);
       if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)) {
         return `[${JSON.stringify(name)}]`;
       }
+
+      // 3. A plain name, joined to the one before it by a dot
       return index === 0 ? name : `.${name}`;
     })
     .join('');

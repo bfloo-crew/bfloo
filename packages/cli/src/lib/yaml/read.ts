@@ -59,19 +59,23 @@ const BYTE_ORDER_MARK = '﻿';
  * @returns The file, or every problem in it.
  */
 export function readYaml(source: string): YamlFile | YamlProblems {
+  // 1. The text without a byte-order mark, and a way to turn an offset in it into the line and
+  // column an editor shows; the parser counts the lines as it goes
   const text = source.startsWith(BYTE_ORDER_MARK) ? source.slice(1) : source;
   const lines = new LineCounter();
   const place = (offset: number): Position => {
     const { line, col } = lines.linePos(offset);
     return { line, column: col };
   };
-  // The tokens first, and alone for a text too deep: what reads the document after them calls
+
+  // 2. The tokens first, and alone for a text too deep: what reads the document after them calls
   // itself once per level
   const tokens = scanTokens([...new Parser(lines.addNewLine).parse(text)], place);
   if (tokens.tooDeep) {
     return { problems: tokens.problems };
   }
 
+  // 3. The document, as YAML 1.2 with merge keys off and a key written twice reported
   const document = parseDocument(text, {
     version: '1.2',
     schema: 'core',
@@ -79,6 +83,9 @@ export function readYaml(source: string): YamlFile | YamlProblems {
     uniqueKeys: true,
     prettyErrors: false
   });
+
+  // 4. Every problem at once, in the order of the text: the yaml package's, the refused tokens and
+  // the keys that aren't plain text
   const keys = scanKeys(document, place);
   const problems = [
     ...[...document.errors, ...document.warnings]
@@ -89,6 +96,8 @@ export function readYaml(source: string): YamlFile | YamlProblems {
     ...keys.problems
   ].sort((a, b) => a.line - b.line || a.column - b.column);
 
+  // 5. Any problem, and the value isn't handed out; none, and it comes with a way to find where
+  // each of its keys and values is written
   if (problems.length > 0) {
     return { problems };
   }
@@ -108,6 +117,7 @@ function fromYaml(
   written: ReadonlyMap<number, WrittenKey>,
   place: (offset: number) => Position
 ): Problem {
+  // 1. A key written twice, named with its path, which the package's message leaves out
   const repeated = written.get(offset);
   if (code === 'DUPLICATE_KEY' && repeated !== undefined) {
     return {
@@ -116,11 +126,15 @@ function fromYaml(
       message: `'${repeated.key}' is written twice in the same block: keep one.`
     };
   }
+
+  // 2. More than one document, said as the rule the file breaks
   if (code === 'MULTIPLE_DOCS') {
     return {
       ...place(offset),
       message: "The file holds more than one YAML document, split by '---': it must hold one."
     };
   }
+
+  // 3. Any other, in the package's own words, ended as a sentence
   return { ...place(offset), message: withFullStop(message) };
 }

@@ -1,9 +1,13 @@
+// `renderEnv`'s report, read whole as a person sees it: where each variable comes from, the notes
+// on the files, and never a value
+
 import { describe, expect, test } from 'bun:test';
 
 import { render } from '../../output/terminal.ts';
 import type { EnvFile } from '../../variables/env-files.ts';
 import { type EnvironmentReport, renderEnv } from './report.ts';
 
+// A `.env` file that was read and sets nothing
 const READ: EnvFile = { found: 'file', values: new Map() };
 
 // The report of `environments`, as a person reads it, every file listed read

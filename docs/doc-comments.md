@@ -7,11 +7,11 @@ files, the only kind of source here as of 2026-10-16.
 
 ## Doc comments and the other comments
 
-| Comment                | Says                                                          | Read by                          |
-| ---------------------- | ------------------------------------------------------------- | -------------------------------- |
-| `/** … */` doc comment | The contract: what it is, what to rely on, what can go wrong  | Someone using the code, on hover |
-| `//` comment           | The reason: why it is done this way, what a reader could miss | Someone changing the code        |
-| `TODO(scope): …`       | Work deferred, with the area it belongs to                    | Whoever picks the work up        |
+| Comment                | Says                                                                        | Read by                              |
+| ---------------------- | --------------------------------------------------------------------------- | ------------------------------------ |
+| `/** … */` doc comment | The contract: what it is, what to rely on, what can go wrong                | Someone using the code, on hover     |
+| `//` comment           | The walk-through: what each step achieves and why, what a reader could miss | Someone reading or changing the code |
+| `TODO(scope): …`       | Work deferred, with the area it belongs to                                  | Whoever picks the work up            |
 
 The conventions for `//` comments, `TODO(scope)` and dated comments are in
 [AGENTS.md](../AGENTS.md). A doc comment never carries a reason that belongs beside the code, and a
@@ -24,8 +24,8 @@ someone who has not opened the file and does not want to.
 
 - **The doc comment is the contract.** What the thing is, what a caller can rely on, what they
   must provide, what comes back, and what goes wrong.
-- **A `//` comment is the reason.** How it works inside, and why it is done that way, next to the
-  code it explains.
+- **A `//` comment is the walk-through.** What each step achieves, and why it is done that way,
+  next to the code it explains.
 - **The type is not repeated.** The editor already shows it. A doc comment says what the type
   can't: units, ranges, what `null` or an empty value means, what is returned and what is thrown.
 
@@ -33,7 +33,7 @@ someone who has not opened the file and does not want to.
 
 Every exported declaration: a function, class, method, type, interface, zod schema, prop, enum or
 constant, including one that only other files in its folder or package import. A declaration that
-isn't exported needs only a `//` comment where something isn't obvious.
+isn't exported gets a `//` line saying what it is for (AGENTS.md).
 
 An overview of a file is a `//` comment too. A `/** */` at the top of a file belongs to the
 statement below it: above an import it shows nowhere, above a declaration with its own doc it is

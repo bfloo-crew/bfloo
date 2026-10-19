@@ -28,10 +28,13 @@ export function renderEnv(
   environments: readonly EnvironmentReport[],
   files: ReadonlyMap<string, EnvFile>
 ): Text {
+  // 1. The longest variable's name, which every name is padded to so the places start in line
   const width = Math.max(
     0,
     ...environments.flatMap(({ variables }) => variables.map(({ name }) => name.length))
   );
+
+  // 2. Each environment's name in bold, then each variable it reads and where it comes from
   const report = environments.flatMap(({ name, variables, files: order }): Line[] => [
     [{ text: name, style: 'bold' }],
     ...(variables.length === 0
@@ -41,8 +44,10 @@ export function renderEnv(
         ]))
   ]);
 
+  // 3. The notes, each once, a set dropping the repeats
   const used = [...new Set(environments.flatMap(({ files: order }) => order))];
   const notes = new Set([
+    // Each file the shown environments read that isn't there or can't be read
     ...used.flatMap((file) => {
       const read = files.get(file);
       if (read?.found === 'missing') {
@@ -53,6 +58,7 @@ export function renderEnv(
       }
       return [];
     }),
+    // Then each value an unquoted `#` cut short
     ...environments
       .flatMap(({ variables }) => variables)
       .flatMap(({ name, found }) =>
@@ -64,31 +70,44 @@ export function renderEnv(
           : []
       )
   ]);
+
+  // 4. The notes after the report, a blank line between, when there are any
   return notes.size === 0 ? report : [...report, [], ...[...notes].map((note) => [note])];
 }
 
+// Where one variable comes from, in words: a file and its line, the shell, or where it was looked
+// for
 function whereFrom(variable: Variable, files: readonly string[]): string {
   const { found } = variable;
   if (found === undefined) {
+    // 1. Set, but only to nothing: said where
     if (variable.empty !== undefined) {
       return `set but empty in ${place(variable.empty)}`;
     }
+
+    // 2. Set nowhere: every place looked in, the shell first
     const places = ['the shell', ...files];
     const last = places.pop();
     return `not set: looked in ${places.length === 0 ? last : `${places.join(', ')} and ${last}`}`;
   }
+
+  // 3. From a file
   if (found.source.from === 'file') {
     return where(found.source);
   }
+
+  // 4. From the shell, naming a file whose other value it hides
   return found.source.hides === undefined
     ? 'the shell'
     : `the shell (${where(found.source.hides)}, has another value, not used)`;
 }
 
+// A place a variable is set, in words: the shell, or a file and its line
 function place(found: Place): string {
   return found.from === 'shell' ? 'the shell' : where(found);
 }
 
+// A file and its line, where known, in words
 function where({ file, line }: FileLine): string {
   return line === undefined ? file : `${file}, line ${line}`;
 }

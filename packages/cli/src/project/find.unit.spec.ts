@@ -1,3 +1,5 @@
+// `ConfigSearchError`'s message: where the search stopped, and why, in words
+
 import { describe, expect, test } from 'bun:test';
 
 import { ConfigSearchError } from './find.ts';

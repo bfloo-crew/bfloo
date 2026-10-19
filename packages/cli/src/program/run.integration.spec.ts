@@ -1,3 +1,6 @@
+// A bare `bfloo` in folders on disk: the help in a sound project, the config's problems, no
+// project, and a folder it can't look in
+
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,6 +12,7 @@ import { render } from '../output/terminal.ts';
 import { SOUND } from '../test/config.fixtures.ts';
 import { run } from './run.ts';
 
+// What `bfloo --help` prints
 const HELP = [
   'Usage: bfloo <command> [options]',
   '',

@@ -36,17 +36,22 @@ export const Config_TlsSchema = strict(
   {
     mode: z.enum(TLS_MODES, {
       error: (issue) => {
+        // 1. Left out: the modes, with the one to write
         if (issue.input === undefined) {
           return withFix("TLS names its 'mode': disable, require, verify-ca or verify-full.", [
             'mode: verify-full'
           ]);
         }
+
+        // 2. One of libpq's weak modes: why it is refused, and what to write instead
         if (typeof issue.input === 'string' && WEAK_TLS_MODES.has(issue.input)) {
           return (
             `'${issue.input}' may connect without encryption, and never checks the server: ` +
             "write 'require', or 'verify-full' to check it too."
           );
         }
+
+        // 3. Anything else: the modes
         return "'mode' is disable, require, verify-ca or verify-full.";
       }
     }),
@@ -119,14 +124,16 @@ const PartsConnection = strict(
  * A shape's issues come out as custom issues, which {@link issueOf} reads back.
  */
 export const Config_ConnectionSchema = z.unknown().transform((value, context) => {
+  // The shape the connection is written in: `url` makes it the address, its parts otherwise
   const shape =
     typeof value === 'object' && value !== null && 'url' in value ? UrlConnection : PartsConnection;
   const parsed = shape.safeParse(value, { reportInput: true });
   if (parsed.success) {
     return parsed.data;
   }
-  // zod takes an issue back only as a new one, typed by its code; each goes back as a custom issue
-  // carrying its code and keys, which `readConfig` reads through `issueOf`
+
+  // Its issues, passed on. zod takes an issue back only as a new one, typed by its code; each goes
+  // back as a custom issue carrying its code and keys, which `readConfig` reads through `issueOf`
   for (const issue of parsed.error.issues) {
     context.issues.push({
       code: 'custom',
@@ -149,12 +156,17 @@ export const Config_ConnectionSchema = z.unknown().transform((value, context) =>
  * any other code.
  */
 export function issueOf(issue: z.core.$ZodIssue): { code: string; keys: readonly string[] } {
+  // 1. Raised by zod itself: its own code and keys
   if (issue.code === 'unrecognized_keys') {
     return { code: issue.code, keys: issue.keys };
   }
+
+  // 2. Passed on by a connection's shape: the code and keys it carries
   const passed = issue.code === 'custom' ? issue.params : undefined;
   if (typeof passed?.code === 'string' && Array.isArray(passed.keys)) {
     return { code: passed.code, keys: passed.keys.filter((key) => typeof key === 'string') };
   }
+
+  // 3. Any other names no key
   return { code: issue.code, keys: [] };
 }

@@ -49,12 +49,14 @@ export async function run(
   commands: ReadonlyMap<string, Command>,
   context: Context
 ): Promise<Outcome> {
+  // 1. No arguments: a bare `bfloo`
   const [name, ...rest] = args;
-
   if (name === undefined) {
     return bare(commands, context);
   }
 
+  // 2. `bfloo`'s own options, with no command: the version when it is asked for alone, the help
+  // otherwise
   if (name.startsWith('-')) {
     const parsed = parse(args, GLOBAL_OPTIONS);
     if ('problem' in parsed) {
@@ -67,11 +69,13 @@ export async function run(
     return { exitCode: 0, stdout: help(commands), stderr: [] };
   }
 
+  // 3. The command named
   const command = commands.get(name);
   if (command === undefined) {
     return wrongCall([`Unknown command '${name}'.`], "Run 'bfloo --help' to see the commands.");
   }
 
+  // 4. Its options: its help when asked for, its run otherwise
   const parsed = parse(rest, commandOptions(command));
   if ('problem' in parsed) {
     return wrongCall(parsed.problem, `Run 'bfloo ${name} --help' to see its options.`);
@@ -85,16 +89,22 @@ export async function run(
 // A bare `bfloo`: inside a project, its config's problems or the help; outside one, saying so
 // before the help
 function bare(commands: ReadonlyMap<string, Command>, { cwd }: Context): Outcome {
+  // 1. The project's config: inside a sound project, the help
   const loaded = loadConfig(cwd);
   if (loaded.found === 'config') {
     return { exitCode: 0, stdout: help(commands), stderr: [] };
   }
+
+  // 2. Outside any: saying so, then the help, as a first run is often here
   if (loaded.found === 'none') {
     return { exitCode: 0, stdout: [[NO_PROJECT], [], ...help(commands)], stderr: [] };
   }
+
+  // 3. A config that can't be read, or has problems: what every command says of it
   return withoutConfig(loaded, cwd);
 }
 
+// A wrong call's outcome: what was wrong, a line each, then where to look, with exit code 2
 function wrongCall(problem: readonly string[], hint: string): Outcome {
   return { exitCode: 2, stdout: [], stderr: [...problem.map((line) => [line]), [hint]] };
 }
@@ -105,8 +115,8 @@ function parse(
   args: readonly string[],
   options: CommandOptions
 ): { values: OptionValues } | { problem: readonly string[] } {
-  // Only the type and the letter: parseArgs refuses a `short` key whose value is undefined, and
-  // the other fields are the help's
+  // 1. The options as parseArgs takes them: only the type and the letter, as parseArgs refuses a
+  // `short` key whose value is undefined, and the other fields are the help's
   const config = Object.fromEntries(
     Object.entries(options).map(([name, { type, short }]) => [
       name,
@@ -114,6 +124,7 @@ function parse(
     ])
   );
   try {
+    // 2. The arguments, strictly: no option it doesn't know, and no argument no option takes
     const { values, tokens } = parseArgs({
       args: [...args],
       options: config,
@@ -121,8 +132,8 @@ function parse(
       allowPositionals: false,
       tokens: true
     });
-    // parseArgs keeps the last of two values, so `--env production --env staging` would quietly
-    // mean staging
+    // 3. A value given twice, refused: parseArgs keeps the last of two, so
+    // `--env production --env staging` would quietly mean staging
     const named = new Set<string>();
     for (const token of tokens) {
       if (token.kind === 'option' && token.value !== undefined) {
@@ -134,9 +145,8 @@ function parse(
     }
     return { values };
   } catch (error) {
+    // 4. A wrong call, in parseArgs' words, a line each, the last ended (`withFullStop`)
     if (isParseError(error)) {
-      // Its message is one sentence or several, a line each, and the last one may lack its full
-      // stop
       const lines = error.message.split('\n');
       return { problem: [...lines.slice(0, -1), withFullStop(lines.at(-1) ?? '')] };
     }

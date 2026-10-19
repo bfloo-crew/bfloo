@@ -1,3 +1,5 @@
+// `parseEnvFile`: each value as Bun reads it, with its line and whether an unquoted `#` cut it
+
 import { describe, expect, test } from 'bun:test';
 
 import { parseEnvFile } from './env-files.ts';

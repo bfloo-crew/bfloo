@@ -1,3 +1,6 @@
+// `explain`: every failure in a person's words, said in the words of the way the connection is
+// written, and never the password
+
 import { describe, expect, test } from 'bun:test';
 
 import { NO_PASSWORD } from './constants.ts';

@@ -62,29 +62,38 @@ export function projectPath(root: string, path: string): string {
  * symbolic link that loops.
  */
 export function findConfig(from: string): string | undefined {
+  // Each folder from where bfloo runs up to the root, the first with a config winning
   for (let folder = resolve(from); ; folder = dirname(folder)) {
     const file = join(folder, CONFIG_FILE);
     if (isFile(file, folder)) {
       return file;
     }
+
+    // The filesystem's root is its own parent: there is no config anywhere above
     if (dirname(folder) === folder) {
       return undefined;
     }
   }
 }
 
+// Whether a folder's config is there for the search to count, throwing when it can't be checked
 function isFile(path: string, folder: string): boolean {
+  // 1. Nothing at the path, or something other than a file, is no config
   try {
     return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
   } catch (error) {
+    // 2. An error with no system code is a bug, not the disk's state
     const code = errorCode(error);
     if (code === undefined) {
       throw error;
     }
-    // A `bfloo` that is a file: nothing can be inside it
+
+    // 3. A `bfloo` that is a file: nothing can be inside it
     if (code === 'ENOTDIR') {
       return false;
     }
+
+    // 4. Any other: the folder can't be checked, and the search stops there
     throw new ConfigSearchError(folder, code);
   }
 }

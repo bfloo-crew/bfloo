@@ -26,9 +26,12 @@ export interface StreamFacts {
  * @returns `true` when the stream gets colour.
  */
 export function wantsColour({ isTTY, env }: StreamFacts): boolean {
+  // The person's word first: colour turned off is off everywhere
   if (env.NO_COLOR !== undefined && env.NO_COLOR !== '') {
     return false;
   }
+
+  // Then only a terminal that can show it
   return isTTY && env.TERM !== 'dumb';
 }
 
@@ -54,17 +57,22 @@ export function render(text: Text, colour: boolean): string {
   return text.map((line) => `${line.map((span) => paint(span, colour)).join('')}\n`).join('');
 }
 
+// One span as the stream gets it: every control made visible, and its style's escape codes when
+// the stream is in colour
 function paint(span: Span, colour: boolean): string {
+  // Plain text only has its controls made visible
   if (typeof span === 'string') {
     return visible(span);
   }
-  // The stream was judged by wantsColour already: styleText's own check would read
-  // process.stdout, whichever stream the text is for
+
+  // Styled text, in colour or plain. The stream was judged by wantsColour already: styleText's own
+  // check would read process.stdout, whichever stream the text is for
   return colour
     ? styleText(span.style, visible(span.text), { validateStream: false })
     : visible(span.text);
 }
 
+// Text with each control written as its code, `\u001b`, for the terminal to show, not act on
 function visible(text: string): string {
   return text.replace(
     CONTROLS,

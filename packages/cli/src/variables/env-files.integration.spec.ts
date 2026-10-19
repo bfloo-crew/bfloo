@@ -1,3 +1,6 @@
+// `readEnvFiles` on files on disk: read from the project's folder or an absolute path, missing, or
+// unreadable
+
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

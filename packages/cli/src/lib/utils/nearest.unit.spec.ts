@@ -1,3 +1,5 @@
+// `nearest`: the known word a mistyped one meant, and the words too far from any to mean one
+
 import { describe, expect, test } from 'bun:test';
 
 import { nearest } from './nearest.ts';

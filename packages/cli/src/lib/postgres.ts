@@ -1,7 +1,9 @@
 // What PostgreSQL and libpq define: an address's schemes, the TLS modes, the channel binding
 // choices and the default port. Facts of theirs, not choices of ours
 
-/** The schemes a PostgreSQL address starts with, as `URL` reads them: `postgres:`, `postgresql:`. */
+/**
+ * The schemes a PostgreSQL address starts with, as `URL` reads them: `postgres:`, `postgresql:`.
+ */
 export const URL_SCHEMES: ReadonlySet<string> = new Set(['postgres:', 'postgresql:']);
 
 /**

@@ -17,6 +17,8 @@ import type { YamlFile } from '../lib/yaml/index.ts';
  * @returns A problem for each connection to a database not listed, in the order of the file.
  */
 export function unlistedDatabases({ value, at }: YamlFile): Problem[] {
+  // 1. The databases listed; nothing to check against when the blocks aren't mappings or none is
+  // listed
   if (!isMapping(value) || !isMapping(value.databases) || !isMapping(value.environments)) {
     return [];
   }
@@ -24,6 +26,8 @@ export function unlistedDatabases({ value, at }: YamlFile): Problem[] {
   if (databases.length === 0) {
     return [];
   }
+
+  // 2. Every environment's connections, each name checked against them
   return Object.entries(value.environments).flatMap(([environment, settings]) => {
     if (!isMapping(settings) || !isMapping(settings.connections)) {
       return [];
@@ -31,6 +35,7 @@ export function unlistedDatabases({ value, at }: YamlFile): Problem[] {
     return Object.keys(settings.connections)
       .filter((name) => !databases.includes(name))
       .map((name) => {
+        // 3. The connection's name, with the listed database it most likely meant
         const path = ['environments', environment, 'connections', name];
         const meant = nearest(name, databases);
         return {
@@ -84,15 +89,18 @@ export function reservedKeys({ value, at }: YamlFile): Problem[] {
     }));
 }
 
+// Whether a text carries a password: as a setting, in an address without a scheme, or in a URL
 function holdsPassword(text: string): boolean {
-  // A setting, in libpq's keyword form or a variable's, and an address with no scheme
+  // 1. A setting, in libpq's keyword form or a variable's, and an address with no scheme
   if (/password\s*=\s*\S/i.test(text) || /^[^\s:/@]+:[^\s/@]+@\S/.test(text)) {
     return true;
   }
+
+  // 2. A URL with a password in it
   try {
     return new URL(text).password !== '';
   } catch {
-    // Not an address at all
+    // 3. Not an address at all
     return false;
   }
 }
@@ -103,6 +111,7 @@ function nodes(
   value: unknown,
   path: (string | number)[] = []
 ): { path: (string | number)[]; node: unknown }[] {
+  // The value itself first, then each item of a list or entry of a mapping, all the way down
   const found = [{ path, node: value }];
   if (Array.isArray(value)) {
     value.forEach((item, index) => found.push(...nodes(item, [...path, index])));
@@ -114,6 +123,7 @@ function nodes(
   return found;
 }
 
+// Whether a value read from YAML is a mapping: an object, neither a list nor `null`
 function isMapping(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

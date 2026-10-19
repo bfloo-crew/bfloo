@@ -38,18 +38,23 @@ const ABOUT_THE_KEY = new Set(['unrecognized_keys', 'invalid_key', 'custom']);
 export function readConfig(
   text: string
 ): { config: z.infer<typeof Config_Schema> } | { problems: Problem[] } {
+  // 1. The YAML; a problem there stops the reading, as the schema would have nothing to check
   const file = readYaml(text);
   if ('problems' in file) {
     return file;
   }
 
+  // 2. The schema's issues as problems, less each missing key that an unknown one beside it was
+  // meant as
   const parsed = Config_Schema.safeParse(file.value, { reportInput: true });
   const issues = parsed.success ? [] : parsed.error.issues;
   const found = issues
     .filter((issue) => !mistyped(issue, issues))
     .map((issue) => fromIssue(issue, file));
-  // A rule about a value says nothing where the schema already spoke of that value: a URL written
-  // as `url` is one problem, not two
+
+  // 3. The rules across the file beside them, in the order of the text. A rule about a value says
+  // nothing where the schema already spoke of that value: a URL written as `url` is one problem,
+  // not two
   const spoken = new Set(found.map(({ path }) => path));
   const problems = [
     ...found,
@@ -59,6 +64,7 @@ export function readConfig(
     )
   ].sort((a, b) => a.line - b.line || a.column - b.column || byPath(a, b));
 
+  // 4. The config only when neither the schema nor a rule found a problem
   if (parsed.success && problems.length === 0) {
     return { config: parsed.data };
   }
@@ -75,10 +81,13 @@ function byPath(a: Problem, b: Problem): number {
 // Whether a missing key is one an unknown key beside it was most likely meant as: `conections`
 // written for `connections` is one problem, the unknown key's "did you mean", not two
 function mistyped(issue: z.core.$ZodIssue, issues: readonly z.core.$ZodIssue[]): boolean {
+  // Only a key not written at all can be one a typo was meant as
   const key = issue.path.at(-1);
   if (issue.input !== undefined || typeof key !== 'string') {
     return false;
   }
+
+  // The typo: an unknown key in the same block close enough to this one to have been meant as it
   const block = keyPath(issue.path.slice(0, -1));
   return issues.some((other) => {
     const { code, keys } = issueOf(other);
@@ -90,12 +99,18 @@ function mistyped(issue: z.core.$ZodIssue, issues: readonly z.core.$ZodIssue[]):
   });
 }
 
+// One of the schema's issues as a problem: placed at its key or its value, with the fix its
+// message has
 function fromIssue(issue: z.core.$ZodIssue, { at }: YamlFile): Problem {
+  // 1. The path it is about; for unknown keys, the first of them, where it points
   const { code, keys } = issueOf(issue);
   const path = code === 'unrecognized_keys' ? [...issue.path, ...keys.slice(0, 1)] : issue.path;
-  // A value not written at all, whatever the rule it breaks: a missing choice comes as a wrong
+
+  // 2. A value not written at all, whatever the rule it breaks: a missing choice comes as a wrong
   // choice, so the issue's code can't say
   const missing = issue.input === undefined;
+
+  // 3. At the key for an issue about the key or a value not written, at the value otherwise
   const place = at(path);
   const fix = fixFor(issue.message);
   return {

@@ -6,17 +6,18 @@ import { errorCode } from './lib/utils/index.ts';
 import { render, wantsColour } from './output/index.ts';
 import { run } from './program/index.ts';
 
-// The shell's variables, kept for the config's `{ env: NAME }`; then libpq's `PG*` variables are
-// taken out of bfloo's own environment, as `pg` reads PGOPTIONS, PGPASSWORD and the rest for any
-// option it isn't given, and a connection must be only what the config says
+// 1. The shell's variables, kept for the config's `{ env: NAME }`; then libpq's `PG*` variables
+// are taken out of bfloo's own environment, as `pg` reads PGOPTIONS, PGPASSWORD and the rest for
+// any option it isn't given, and a connection must be only what the config says
 const shell = { ...process.env };
 for (const name of Object.keys(process.env).filter((key) => key.startsWith('PG'))) {
   delete process.env[name];
 }
 
+// 2. The run, given only what it needs of the process
 const outcome = await run(process.argv.slice(2), COMMANDS, { cwd: process.cwd(), shell });
 
-// A reader that stops early, as `bfloo --help | head -1` does, closes the pipe. What is left
+// 3. A reader that stops early, as `bfloo --help | head -1` does, closes the pipe. What is left
 // unwritten is unwanted, and the run still ends with its own code: unheard, the closed pipe would
 // end it with a stack trace and exit code 1, which says a check failed
 for (const stream of [process.stdout, process.stderr]) {
@@ -27,6 +28,7 @@ for (const stream of [process.stdout, process.stderr]) {
   });
 }
 
+// 4. What came back, written to each stream, in colour only where that stream wants it
 for (const [stream, text] of [
   [process.stdout, outcome.stdout],
   [process.stderr, outcome.stderr]
@@ -34,7 +36,7 @@ for (const [stream, text] of [
   stream.write(render(text, wantsColour({ isTTY: stream.isTTY === true, env: process.env })));
 }
 
-// Set, never passed to process.exit: in Bun, an exit right after a large write to a pipe cuts the
-// output short (seen at 64 KB and at 128 KB, Bun 1.4.3, 2026-10-18), while setting the code lets
-// the process end once every write is out
+// 5. The exit code, set, never passed to process.exit: in Bun, an exit right after a large write
+// to a pipe cuts the output short (seen at 64 KB and at 128 KB, Bun 1.4.3, 2026-10-18), while
+// setting the code lets the process end once every write is out
 process.exitCode = outcome.exitCode;

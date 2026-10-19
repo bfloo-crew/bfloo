@@ -1,3 +1,6 @@
+// `readYaml`: a text's value and where each key and value is written, and what it refuses, every
+// problem at once in the order of the text
+
 import { describe, expect, test } from 'bun:test';
 
 import { readYaml } from './read.ts';
@@ -13,6 +16,7 @@ function places(result: ReturnType<typeof readYaml>): [number, number][] {
   return 'problems' in result ? result.problems.map(({ line, column }) => [line, column]) : [];
 }
 
+// A file of mappings and a list, read without a problem
 const PROJECT = [
   'databases:',
   '  main:',
@@ -23,6 +27,7 @@ const PROJECT = [
   ''
 ].join('\n');
 
+// What an alias is told, after the alias as written
 const ALIAS =
   "reuses a value from elsewhere in the file, which this file doesn't allow: write the value out " +
   'here instead.';

@@ -1,11 +1,16 @@
+// The help of `bfloo` and of one command, laid out from the commands and options as declared
+
 import { describe, expect, test } from 'bun:test';
 
 import { render } from '../output/terminal.ts';
 import { commandHelp, help } from './help.ts';
 import type { Command } from './types.ts';
 
+// A run that does nothing, for commands whose run no test calls
 const done = async () => ({ exitCode: 0 as const, stdout: [], stderr: [] });
 
+// A command with an option of each kind: a value with its own name, a value without, and a
+// switch with a letter
 const CHECK: Command = {
   summary: 'Check that every database can be reached',
   options: {
@@ -16,6 +21,7 @@ const CHECK: Command = {
   run: done
 };
 
+// A command with no options of its own
 const INIT: Command = { summary: 'Start a project in this folder', options: {}, run: done };
 
 describe('help', () => {

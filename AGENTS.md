@@ -42,9 +42,32 @@ specs of the scripts in `.husky/checks`.
 
 ## Conventions
 
-- Comments explain why, not what, at the density of the surrounding code. A comment that will go
-  stale describes today and carries its date: "(as of 2026-10-16)". A comment a change makes false
-  is fixed in the same change.
+- Comments: one for every step, so the code reads as a walk-through.
+  - Files. Every file opens with a `//` overview of what it is for, then a blank line (after a
+    shebang, if any). A door's overview is its area's: its job, its files in the order the work
+    flows through them, and what it may import. A `*.fixtures.ts` or `src/test/` file's overview
+    is its `// Test only:` line.
+  - Declarations. Every top-level declaration has a comment directly above it: a doc comment when
+    exported (`docs/doc-comments.md`), a `//` line saying what it is for when not. A data table (a
+    `Map`, rows, a schema's fields, a private type's fields) takes one comment above it, none per
+    row.
+  - Steps. Inside a body, each step (the few lines that achieve one thing) has a `//` above it
+    saying what it achieves, in the function's own terms, and why when that isn't obvious. Three
+    or more steps are numbered (`// 1. The project's config`). About eight lines of code at most
+    go without a comment.
+  - Never: a comment that restates the line below it or carries a callee's contract (name the
+    callee: its doc says it), import-group labels, section banners (a file that needs one holds
+    two things, and is split), or commented-out code.
+  - Specs carry the file's overview and a comment on each helper and shared value; titles and
+    blank lines carry the steps.
+  - Names. A comment names symbols and areas, which move less than files. A door may name its own
+    files, a `// Test only:` line the specs that use it, and any comment a path outside the
+    package's `src/` or its entry point.
+  - Dates. A comment that will go stale carries its date: "(as of 2026-10-16)". A comment a change
+    makes false is fixed in the same change.
+  - Lint holds the overviews and the declaration comments in `packages/cli` (`bfloo/file-overview`,
+    `bfloo/commented-declarations`; the other packages are brought up to them next, as of
+    2026-10-19); review holds the steps.
 - Doc comments: how they are written here is in `docs/doc-comments.md`. Lint refuses an exported
   declaration without one (configs and specs aside), a parameter left out where others are
   documented, a tag other than `@typeParam`, `@param`, `@returns`, `@throws` and `@see` or one out

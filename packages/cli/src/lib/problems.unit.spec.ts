@@ -1,3 +1,5 @@
+// `keyPath`: a key path written as a person reads it, each name that isn't a plain word quoted
+
 import { describe, expect, test } from 'bun:test';
 
 import { keyPath } from './problems.ts';

@@ -1,5 +1,6 @@
 // How to reach one database: a config's connection, its variables filled in, made into the settings
-// every connection is opened with, a URL and parts alike. Its TLS is decided by `tls.ts`
+// every connection is opened with, a URL and parts alike. Its TLS is decided by `urlTls` and
+// `defaultMode`
 
 import type { z } from 'zod';
 
@@ -66,20 +67,25 @@ export function connectionSettings(
   values: ReadonlyMap<string, string>,
   root: string
 ): { settings: Settings } | { problem: string } {
-  // A connection's variables are resolved before it is made; one still missing is said all the
-  // same, as this function can be given any values
+  // 1. Every variable it reads, set. They are resolved before it is made; one still missing is
+  // said all the same, as this function can be given any values
   const missing = variablesIn(connection).find((name) => !values.has(name));
   if (missing !== undefined) {
     return { problem: `${missing} isn't set.` };
   }
+
+  // 2. A value as the config writes it or as its variable holds it, and a file the config names
+  // as found from the project's folder
   const read = (value: string | { env: string }) =>
     typeof value === 'string' ? value : (values.get(value.env) ?? '');
   const file = (path: string) => projectPath(root, path);
 
+  // 3. A `url` makes its settings on its own
   if ('url' in connection) {
     return fromUrl(read(connection.url), connection.url.env, file);
   }
 
+  // 4. Parts: a host reached over TCP, and the port as written, as read, or the default
   const host = read(connection.host);
   if (host.startsWith('/')) {
     return { problem: `The host '${host}' is a Unix socket: bfloo connects over TCP.` };
@@ -88,6 +94,8 @@ export function connectionSettings(
   if (typeof port !== 'number') {
     return port;
   }
+
+  // 5. The settings, their TLS as the connection writes it or the mode chosen for its host
   const { tls } = connection;
   return {
     settings: {
@@ -108,20 +116,28 @@ export function connectionSettings(
   };
 }
 
+// The settings of a connection written as a `url`: the address's parts, and its TLS from its
+// parameters
 function fromUrl(
   text: string,
   variable: string,
   file: (path: string) => string
 ): { settings: Settings } | { problem: string } {
+  // 1. The address, taken apart
   const parsed = parseUrl(text, variable);
   if ('problem' in parsed) {
     return parsed;
   }
+
+  // 2. Its TLS, as libpq would read its `sslmode` and `sslrootcert`
   const { url } = parsed;
   const tls = urlTls(url.sslmode, url.sslrootcert, variable, url.host, file);
   if ('problem' in tls) {
     return tls;
   }
+
+  // 3. The settings, binding the channel when the server offers it, unless the address says
+  // otherwise, as libpq does
   return {
     settings: {
       url: variable,
@@ -142,9 +158,12 @@ function portOf(
   written: number | { env: string },
   read: (value: { env: string }) => string
 ): number | { problem: string } {
+  // Written in the file: the schema has held it to TCP's ports
   if (typeof written === 'number') {
     return written;
   }
+
+  // Read from a variable: its text must be one of them
   const port = Number(read(written));
   return Number.isInteger(port) && port >= 1 && port <= 65535
     ? port

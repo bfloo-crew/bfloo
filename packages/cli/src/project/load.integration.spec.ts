@@ -1,3 +1,5 @@
+// `loadConfig` on projects on disk: each outcome, from a sound config to one it can't read
+
 import { describe, expect, test } from 'bun:test';
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

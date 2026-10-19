@@ -13,28 +13,35 @@ import { loadConfig } from '../../project/index.ts';
 import { envFilesOf, readEnvFiles, resolveEnvironment } from '../../variables/index.ts';
 import { renderEnv } from './report.ts';
 
+// `ENV`'s run: where each variable comes from, as a report, and the code the run ends with
 async function run(values: OptionValues, { cwd, shell }: Context): Promise<Outcome> {
+  // 1. The project's config, or the outcome saying why there is none
   const loaded = loadConfig(cwd);
   if (loaded.found !== 'config') {
     return withoutConfig(loaded, cwd);
   }
   const { config, root } = loaded;
+
+  // 2. The environments to show: every one, or the one `--env` names, if the config has it
   const names = Object.keys(config.environments);
   const asked = typeof values.env === 'string' ? values.env : undefined;
   if (asked !== undefined && !names.includes(asked)) {
     return unknownEnvironment(asked, names);
   }
-
   const shown = asked === undefined ? names : [asked];
+
+  // 3. Every `.env` file the config lists, each read once
   const files = readEnvFiles(root, [...new Set(names.flatMap((name) => envFilesOf(config, name)))]);
+
+  // 4. Where each shown environment's variables come from, as the report
   const environments = shown.map((name) => ({
     name,
     ...resolveEnvironment(config, name, shell, files)
   }));
   const report = renderEnv(environments, files);
 
-  // Asked about one environment, a variable not set fails the run, so a CI step can rely on it;
-  // across them all it is a report, and production's are rarely on a laptop
+  // 5. The exit code: asked about one environment, a variable not set fails the run, so a CI step
+  // can rely on it; across them all it is a report, as production's are rarely on a laptop
   const unset = environments.flatMap(({ variables }) =>
     variables.filter(({ found }) => found === undefined)
   ).length;
@@ -45,6 +52,7 @@ async function run(values: OptionValues, { cwd, shell }: Context): Promise<Outco
   return { exitCode: 1, stdout: report, stderr: [[`${variables} set in ${asked}.`]] };
 }
 
+// The wrong call of an environment the config doesn't have, with the one it likely meant
 function unknownEnvironment(asked: string, names: readonly string[]): Outcome {
   const meant = nearest(asked, names);
   return {

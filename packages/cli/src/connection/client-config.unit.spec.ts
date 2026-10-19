@@ -1,9 +1,13 @@
+// `clientConfig`: the pg options a database is reached with, from its settings: the limits, the
+// name, the refused password, the authority reaching the TLS options, and channel binding
+
 import { describe, expect, test } from 'bun:test';
 
 import { clientConfig } from './client-config.ts';
 import { NO_PASSWORD } from './constants.ts';
 import type { Settings } from './settings.ts';
 
+// A connection to db.example.com with a password, its TLS chosen as verify-full
 const SETTINGS: Settings = {
   host: 'db.example.com',
   port: 5432,
@@ -50,7 +54,8 @@ describe('clientConfig', () => {
     await expect(asked).rejects.toHaveProperty('code', NO_PASSWORD);
   });
 
-  // The TLS options of each mode are tested beside tls.ts; this shows the authority reaches them
+  // The TLS options of each mode have their own specs (`sslOptions`); this shows the authority
+  // reaches them
   test('checks the certificate against the authority given', () => {
     const config = clientConfig(SETTINGS, 'THE CERTIFICATE');
 

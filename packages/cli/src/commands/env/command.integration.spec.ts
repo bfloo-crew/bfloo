@@ -1,3 +1,6 @@
+// `bfloo env` in a project on disk: its config and `.env` files read, the report, and the exit
+// code with and without `--env`
+
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,6 +11,8 @@ import { render } from '../../output/terminal.ts';
 import { run } from '../../program/run.ts';
 import { COMMANDS } from '../index.ts';
 
+// A config with a project-wide `.env` and two environments, each reaching `main` by its own
+// variable
 const CONFIG = [
   'env_files: [.env]',
   'databases:',

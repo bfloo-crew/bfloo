@@ -1,3 +1,6 @@
+// `resolveEnvironment` and `envFilesOf`: where each variable comes from, the shell first, then
+// the files in order, an empty value passed over
+
 import { describe, expect, test } from 'bun:test';
 
 import type { EnvFile } from './env-files.ts';

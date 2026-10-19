@@ -1,3 +1,6 @@
+// `readConfig` on texts written to break each rule: every problem, where it points, what it says
+// and its fix, and never zod's own words
+
 import { describe, expect, test } from 'bun:test';
 
 import { readConfig } from './read.ts';
@@ -16,19 +19,32 @@ function connection(...lines: string[]): string {
 // The three parts a connection without a URL needs, lines 7-9 of `connection(…)`
 const PARTS = ['host: db', 'name: app', 'user: app'];
 
+// The fix that writes one database
 const DATABASES_FIX = ['databases:', '  main: { file: main.yaml }'];
+
+// The fix that writes one connection
 const CONNECTION_FIX = ['connections:', '  main: { url: { env: DATABASE_URL } }'];
+
+// The fix that writes one environment, with its connection
 const ENVIRONMENTS_FIX = [
   'environments:',
   '  local:',
   '    connections:',
   '      main: { url: { env: DATABASE_URL } }'
 ];
+
+// What a TLS mode written wrong is told
 const MODES = "'mode' is disable, require, verify-ca or verify-full.";
+
+// What a port that isn't one is told
 const PORT = "'port' is a number from 1 to 65535, or read from a variable as { env: NAME }.";
+
+// What an address with a password in it is told, wherever it is written
 const ADDRESS =
   "An address with a password in it can't be written in this file: read it from a variable, " +
   '{ env: NAME }.';
+
+// The key path of `local`'s connection to `main`
 const MAIN = 'environments.local.connections.main';
 
 // The messages of a result's problems that are zod's own, which all start like these

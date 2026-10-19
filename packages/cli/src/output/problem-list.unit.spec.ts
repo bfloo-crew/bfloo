@@ -1,9 +1,13 @@
+// `renderProblems`: a file's problems laid out with their places, messages and fixes, and those
+// past the limit counted
+
 import { describe, expect, test } from 'bun:test';
 
 import type { Problem } from '../lib/problems.ts';
 import { renderProblems } from './problem-list.ts';
 import { render } from './terminal.ts';
 
+// A problem with a key path and a fix
 const PASSWORD: Problem = {
   line: 12,
   column: 9,
@@ -12,6 +16,7 @@ const PASSWORD: Problem = {
   fix: ['password: { env: DB_PASSWORD }']
 };
 
+// A problem in the text itself, with neither
 const BRACKET: Problem = { line: 3, column: 1, message: 'A list is never closed.' };
 
 // Problems on lines 1 to `count`, each saying only that it is wrong

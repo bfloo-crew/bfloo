@@ -14,8 +14,11 @@
  * @returns The list as text. Empty for no names.
  */
 export function listed(names: readonly string[]): string {
+  // Each name quoted, and the last taken off to join the rest with "and"
   const quoted = names.map((name) => `'${name}'`);
   const last = quoted.pop();
+
+  // One name stands alone, and none lists as empty text
   return quoted.length === 0 ? (last ?? '') : `${quoted.join(', ')} and ${last}`;
 }
 

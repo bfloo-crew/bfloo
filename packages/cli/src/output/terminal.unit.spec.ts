@@ -1,8 +1,12 @@
+// The terminal: whether a stream is in colour, and text rendered with nothing in it able to
+// recolour or rewrite the terminal
+
 import { describe, expect, test } from 'bun:test';
 
 import { render, wantsColour } from './terminal.ts';
 import type { Text } from './types.ts';
 
+// Lines with a bold span and a blank line between
 const USAGE: Text = [[{ text: 'Usage:', style: 'bold' }, ' bfloo [options]'], [], ['Done.']];
 
 describe('render', () => {

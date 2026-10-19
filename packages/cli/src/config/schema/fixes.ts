@@ -15,10 +15,13 @@ const FIXES = new Map<string, readonly string[]>();
  * @throws {Error} When the message already has another fix.
  */
 export function withFix(message: string, fix: readonly string[]): string {
+  // The same words with another fix: two rules disagree, a mistake in the schema
   const registered = FIXES.get(message);
   if (registered !== undefined && registered.join('\n') !== fix.join('\n')) {
     throw new Error(`Two fixes for one message: ${message}`);
   }
+
+  // Kept, so the reader finds the fix by the message alone
   FIXES.set(message, fix);
   return message;
 }

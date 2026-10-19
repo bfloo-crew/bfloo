@@ -13,6 +13,7 @@ import type { Command, CommandOptions } from './types.ts';
  * @returns The help's lines, its headings in bold.
  */
 export function help(commands: ReadonlyMap<string, Command>): Text {
+  // The commands' rows, a name and its summary each
   const rows = [...commands].map(([name, command]) => [name, command.summary] as const);
   return [
     usage('bfloo <command> [options]'),
@@ -43,14 +44,17 @@ export function commandHelp(name: string, command: Command): Text {
   ];
 }
 
+// The line saying how to call it: its label in bold, then the call
 function usage(call: string): Line {
   return [{ text: 'Usage:', style: 'bold' }, ` ${call}`];
 }
 
+// A titled list: its heading in bold, then its rows
 function section(title: string, rows: readonly (readonly [string, string])[]): Text {
   return [[{ text: `${title}:`, style: 'bold' }], ...columns(rows)];
 }
 
+// Rows as two columns, the left padded to the widest, so the right ones start in line
 function columns(rows: readonly (readonly [string, string])[]): Text {
   const width = Math.max(...rows.map(([left]) => left.length));
   return rows.map(([left, right]) => [`  ${left.padEnd(width)}  ${right}`]);

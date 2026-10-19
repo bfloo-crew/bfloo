@@ -54,6 +54,7 @@ export function urlTls(
   host: string,
   file: (path: string) => string
 ): TlsSettings | { problem: string } {
+  // 1. A weak mode, refused with why
   if (sslmode !== undefined && WEAK_TLS_MODES.has(sslmode)) {
     return {
       problem:
@@ -61,6 +62,8 @@ export function urlTls(
         'checks the server: use sslmode=require, or verify-full to check it too.'
     };
   }
+
+  // 2. A mode libpq has no word for, refused with the modes
   const written = TLS_MODES.find((known) => known === sslmode);
   if (sslmode !== undefined && written === undefined) {
     return {
@@ -70,8 +73,9 @@ export function urlTls(
     };
   }
 
+  // 3. The authorities Bun trusts, which libpq takes only with the name checked too: the
+  // authorities everyone trusts are only worth checking a name against
   if (sslrootcert === 'system') {
-    // libpq's rule: the authorities everyone trusts are only worth checking a name against
     if (written !== undefined && written !== 'verify-full') {
       return {
         problem: `${variable} gives sslrootcert=system, which needs sslmode=verify-full, or none.`
@@ -79,11 +83,15 @@ export function urlTls(
     }
     return { mode: 'verify-full', chosen: false };
   }
+
+  // 4. No mode written: the one bfloo chooses for the host, with the authority named, if one is
   const caFile = sslrootcert === undefined ? {} : { caFile: file(sslrootcert) };
   if (written === undefined) {
     return { mode: defaultMode(host), chosen: true, ...caFile };
   }
-  // libpq checks the certificate's signer for require too, when an authority is named
+
+  // 5. The mode written; libpq checks the certificate's signer for require too, when an authority
+  // is named
   return {
     mode: written === 'require' && sslrootcert !== undefined ? 'verify-ca' : written,
     chosen: false,
@@ -110,7 +118,11 @@ export function urlTls(
  * @returns The `ssl` option of `pg`'s client options.
  */
 export function sslOptions(tls: TlsSettings, ca: string | undefined): ClientConfig['ssl'] {
+  // What every mode that checks the certificate starts from: one no authority trusted signed is
+  // refused, against the authority given or those Bun trusts
   const checked = { rejectUnauthorized: true, ...(ca === undefined ? {} : { ca }) };
+
+  // Each mode, as the table above lays out
   switch (tls.mode) {
     case 'disable':
       return false;

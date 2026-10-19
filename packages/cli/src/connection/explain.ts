@@ -89,37 +89,51 @@ const BY_CODE = new Map<string, (settings: Settings, place: string) => string>([
  * @returns The message, one or more sentences.
  */
 export function explain(error: unknown, settings: Settings): string {
+  // 1. Where the server is, and what the error says and its code
   const place = `${settings.host}:${settings.port}`;
   const message = error instanceof Error ? error.message : String(error);
   const code = errorCode(error);
 
+  // 2. A failure known by its code
   const known = code === undefined ? undefined : BY_CODE.get(code);
   if (known !== undefined) {
     return known(settings, place);
   }
+
+  // 3. A server with no TLS, asked for it: turn TLS on there, or off for the connection, in the
+  // words of the way the connection is written; pg says so in words only, with no code
   const { url, tls } = settings;
   if (/does not support SSL/i.test(message)) {
     const asked = tls.chosen ? 'bfloo asks for TLS by default' : 'the connection asks for TLS';
     const lower = url === undefined ? "set tls.mode to 'disable'" : `add sslmode=disable to ${url}`;
     return `${place} doesn't encrypt connections, and ${asked}: turn TLS on at the server, or ${lower} if the network between is yours.`;
   }
+
+  // 4. A server that takes only encrypted connections, reached without: its code, 28000, is that of
+  // every refusal its access rules make, so the words tell this one apart
   if (code === '28000' && /no encryption/i.test(message)) {
     const raise =
       url === undefined ? "set tls.mode to 'verify-full'" : `add sslmode=verify-full to ${url}`;
     return `${place} only takes encrypted connections: ${raise}.`;
   }
+
+  // 5. A time limit reached: pg's own limits say so in words, with no code
   if (/timeout/i.test(message)) {
     return `${place} didn't answer in time.`;
   }
+
+  // 6. Anything else, in the library's words, the password taken out
   return `Couldn't connect to ${place}: ${hide(message, settings)}`;
 }
 
-// A library's message with the password taken out: the percent-encoded form first, as it is the
-// longer, so no part of it is left behind
+// A library's message with the password taken out, as written and as an address encodes it
 function hide(message: string, { password }: Settings): string {
+  // No password, nothing to hide
   if (password === undefined || password === '') {
     return message;
   }
+
+  // The percent-encoded form first, as it is the longer, so no part of it is left behind
   return [encodeURIComponent(password), password].reduce(
     (text, secret) => text.split(secret).join('***'),
     message

@@ -1,3 +1,5 @@
+// `listed`: names listed the way a sentence lists them
+
 import { describe, expect, test } from 'bun:test';
 
 import { listed } from './english.ts';

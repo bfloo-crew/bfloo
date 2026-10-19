@@ -32,17 +32,22 @@ export interface Messages {
  * @returns The schema.
  */
 export function strict<Shape extends z.ZodRawShape>(shape: Shape, messages: Messages) {
+  // The keys the mapping knows, and what it says of something else in its place
   const known = Object.keys(shape);
   const wrong = (written: unknown) =>
     typeof messages.wrong === 'string' ? messages.wrong : messages.wrong(written);
+
   return z.strictObject(shape, {
     error: (issue) => {
+      // Unknown keys: the mapping's own words for them, or what they likely meant. A key already
+      // written isn't what a mistyped one was meant as
       if (issue.code === 'unrecognized_keys') {
-        // A key already written isn't what a mistyped one was meant as
         const written = typeof issue.input === 'object' && issue.input !== null ? issue.input : {};
         const open = known.filter((key) => !(key in written));
         return messages.unknown?.(issue.keys) ?? unknownKeys(issue.keys, known, open);
       }
+
+      // The mapping itself, left out or something else written in its place
       return issue.input === undefined
         ? (messages.missing ?? wrong(undefined))
         : wrong(issue.input);
@@ -56,6 +61,7 @@ function unknownKeys(
   known: readonly string[],
   open: readonly string[]
 ): string {
+  // One: what it likely meant, or else every key the mapping knows
   const [key] = keys;
   if (keys.length === 1 && key !== undefined) {
     const meant = nearest(key, open);
@@ -63,6 +69,8 @@ function unknownKeys(
       ? `Unknown key '${key}': the keys here are ${listed(known)}.`
       : `Unknown key '${key}': did you mean '${meant}'?`;
   }
+
+  // Several: each named, and every key the mapping knows
   return `Unknown keys ${listed(keys)}: the keys here are ${listed(known)}.`;
 }
 
@@ -78,12 +86,16 @@ export function named<Value extends z.ZodType>(
   value: Value,
   messages: { missing: string; wrong: string; empty: string }
 ) {
+  // Names that keep to the naming rule, and at least one, as an empty mapping names nothing
   return z
     .record(z.string().regex(/^[a-z][a-z0-9_-]*$/), value, {
       error: (issue) => {
+        // A name that breaks the naming rule
         if (issue.code === 'invalid_key') {
           return NAME_RULE;
         }
+
+        // The mapping itself, left out or something else written in its place
         return issue.input === undefined ? messages.missing : messages.wrong;
       }
     })

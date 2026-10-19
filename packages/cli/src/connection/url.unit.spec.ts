@@ -1,10 +1,15 @@
+// `parseUrl`: a PostgreSQL address taken apart as libpq reads it, and each address it refuses,
+// named by its variable
+
 import { describe, expect, test } from 'bun:test';
 
 import { parseUrl, type UrlParts } from './url.ts';
 
-// Addresses with a password, assembled at run time so the repository passes its own credential
-// check
+// An address with a password, assembled at run time so the repository passes its own credential
+// check, as is `PASSWORD_WITH_COLON`
 const WITH_PASSWORD = ['postgres://app', 'p%40ss@db.example.com:6543/my%20db'].join(':');
+
+// An address whose password holds a colon: only the first one, after the user, splits them
 const PASSWORD_WITH_COLON = ['postgres://app', 'a:b%40c@db/app'].join(':');
 
 describe('parseUrl', () => {
@@ -146,8 +151,8 @@ describe('parseUrl', () => {
     expect(parseUrl(text, 'DATABASE_URL')).toEqual({ problem });
   });
 
-  // Each secures a connection in a way bfloo can't yet: passed over, the connection would be
-  // secured less than its address asks
+  // Each secures a connection in a way bfloo can't yet (as of 2026-10-19): passed over, the
+  // connection would be secured less than its address asks
   test.each([
     { parameter: 'sslcert' },
     { parameter: 'sslkey' },

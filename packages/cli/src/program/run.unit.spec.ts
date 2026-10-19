@@ -1,3 +1,6 @@
+// `run` with every kind of call: the command found, its options parsed strictly, the help and the
+// version answered, and each wrong call refused with exit code 2
+
 import { describe, expect, mock, test } from 'bun:test';
 
 import { COMMANDS } from '../commands/index.ts';
@@ -6,8 +9,8 @@ import type { Outcome } from '../output/types.ts';
 import { run } from './run.ts';
 import type { Command, OptionValues } from './types.ts';
 
-// A folder no test reads: only a bare `bfloo` looks in its folder, and run.integration.spec.ts
-// covers that
+// A folder no test reads: only a bare `bfloo` looks in its folder, and the integration specs cover
+// that
 const CONTEXT = { cwd: '/nowhere', shell: {} };
 
 // A run's outcome as a person reads it, with colour off
@@ -27,6 +30,7 @@ const runCheck = mock(async (values: OptionValues): Promise<Outcome> => ({
   stderr: [['production is unreachable']]
 }));
 
+// A command with a value and a switch, whose run is `runCheck`
 const CHECK: Command = {
   summary: 'Check that every database can be reached',
   options: {
@@ -36,8 +40,10 @@ const CHECK: Command = {
   run: runCheck
 };
 
+// The commands of a run that has only `check`
 const WITH_CHECK = new Map([['check', CHECK]]);
 
+// What `bfloo --help` prints
 const BFLOO_HELP = [
   'Usage: bfloo <command> [options]',
   '',
@@ -52,6 +58,7 @@ const BFLOO_HELP = [
   ''
 ].join('\n');
 
+// `check`'s own help
 const CHECK_HELP = [
   'Usage: bfloo check [options]',
   '',

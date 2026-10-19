@@ -25,16 +25,19 @@ export function scanKeys(
   document: Document,
   place: (offset: number) => Position
 ): { written: Map<number, WrittenKey>; problems: Problem[] } {
+  // Each key written, by where it starts, and the problems found on the way
   const written = new Map<number, WrittenKey>();
   const problems: Problem[] = [];
   visit(document, {
     Pair(_, pair, ancestors) {
+      // A plain key, kept with its path for the yaml package's report of one written twice
       if (isScalar(pair.key)) {
         written.set(start(pair.key), {
           key: String(pair.key.value),
           path: [...pathOf(ancestors), String(pair.key.value)]
         });
       } else if (isNode(pair.key)) {
+        // A list or a mapping as a key, refused where it starts, under the mapping it sits in
         const parent = pathOf(ancestors);
         problems.push({
           ...place(start(pair.key)),
@@ -50,12 +53,17 @@ export function scanKeys(
 // The key path of what sits below the mappings and lists given, from the top of the document
 function pathOf(ancestors: readonly unknown[]): (string | number)[] {
   return ancestors.flatMap<string | number>((link, index) => {
+    // 1. A pair's key names the step below it
     if (isPair(link)) {
       return [isScalar(link.key) ? String(link.key.value) : String(link.key)];
     }
+
+    // 2. A list's step is the index of the item below it, the next ancestor
     if (isSeq(link) && index + 1 < ancestors.length) {
       return [link.items.indexOf(ancestors[index + 1])];
     }
+
+    // 3. The document and a mapping take no step of their own: their pairs do
     return [];
   });
 }
@@ -73,10 +81,14 @@ export function offsetsOf(
   document: Document,
   path: readonly PropertyKey[]
 ): { key: number; value: number } {
+  // 1. The top of the document, where a path with no step points
   let node: unknown = document.contents;
   const top = isNode(node) ? start(node) : 0;
   let found = { key: top, value: top };
+
+  // 2. One step down at a time, stopping at the first the document doesn't have
   for (const step of path) {
+    // A mapping's step: the pair whose key is the step's name
     if (isMap(node)) {
       const pair = node.items.find(
         (item) => isScalar(item.key) && String(item.key.value) === String(step)
@@ -92,6 +104,7 @@ export function offsetsOf(
       found = { key, value: written ? start(value) : key };
       node = pair.value;
     } else if (isSeq(node) && typeof step === 'number') {
+      // A list's step: the item at that index, which is both its key and its value
       const item = node.items[step];
       if (!isNode(item)) {
         break;
@@ -99,9 +112,12 @@ export function offsetsOf(
       found = { key: start(item), value: start(item) };
       node = item;
     } else {
+      // A step into a scalar, or a name into a list: the path leaves the document here
       break;
     }
   }
+
+  // 3. The places of the last step the document has
   return found;
 }
 

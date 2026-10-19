@@ -62,6 +62,8 @@ export type LoadedConfig =
  * system code, which is a bug.
  */
 export function loadConfig(cwd: string): LoadedConfig {
+  // 1. The config, searched for upward: a folder that can't be checked is the `unreadable` case,
+  // and no config anywhere above is no project
   let file: string | undefined;
   try {
     file = findConfig(cwd);
@@ -75,10 +77,12 @@ export function loadConfig(cwd: string): LoadedConfig {
     return { found: 'none' };
   }
 
+  // 2. Its text: a file the system won't read is the `unreadable` case, with the reason
   let text: string;
   try {
     text = readFileSync(file, 'utf8');
   } catch (error) {
+    // An error with no system code is a bug, not the disk's state
     const code = errorCode(error);
     if (code !== undefined) {
       return { found: 'unreadable', message: `Can't read '${file}': ${reason(code)}.` };
@@ -86,6 +90,7 @@ export function loadConfig(cwd: string): LoadedConfig {
     throw error;
   }
 
+  // 3. Its problems, or the config with the project's folder beside it
   const read = readConfig(text);
   if ('problems' in read) {
     return { found: 'problems', file, problems: read.problems };

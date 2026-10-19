@@ -44,17 +44,25 @@ export function scanTokens(
   tokens: readonly unknown[],
   place: (offset: number) => Position
 ): { problems: Problem[]; tooDeep: boolean } {
+  // Every token waits on a stack with the depth it sits at, the top-level ones at none
   const problems: Problem[] = [];
   const stack = tokens.map((token) => ({ token, depth: 0 }));
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
     const { token, depth } = next;
+
+    // 1. A list of tokens: each waits its turn at the same depth
     if (Array.isArray(token)) {
       stack.push(...token.map((item: unknown) => ({ token: item, depth })));
       continue;
     }
+
+    // 2. Only an object is a token or holds one
     if (typeof token !== 'object' || token === null) {
       continue;
     }
+
+    // 3. What the token holds sits at its depth, or one deeper when the token opens a level; past
+    // the limit, the text is refused there, alone
     let inner = depth;
     if ('type' in token && typeof token.type === 'string') {
       const offset = 'offset' in token && typeof token.offset === 'number' ? token.offset : 0;
@@ -65,11 +73,15 @@ export function scanTokens(
           return { problems: [{ ...place(offset), message }], tooDeep: true };
         }
       }
+
+      // 4. A refused token, with what to say about it as written
       const refusal = REFUSED.get(token.type);
       if (refusal !== undefined && 'source' in token && typeof token.source === 'string') {
         problems.push({ ...place(offset), message: refusal(token.source) });
       }
     }
+
+    // 5. Whatever the token holds waits its turn, at the depth inside it
     stack.push(...Object.values(token).map((item: unknown) => ({ token: item, depth: inner })));
   }
   return { problems, tooDeep: false };

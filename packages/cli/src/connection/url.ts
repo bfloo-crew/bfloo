@@ -35,7 +35,9 @@ export interface UrlParts {
 
 // The parameters bfloo reads: each once, as libpq would take the last of two
 const READ = new Set(['sslmode', 'sslrootcert', 'channel_binding']);
-// The parameters that change how a connection is secured, which bfloo can't do yet: ignoring one
+
+// The parameters that change how a connection is secured, which bfloo can't do yet (as of
+// 2026-10-19): ignoring one
 // would quietly secure a connection less than its address asks
 const UNSUPPORTED = new Set([
   'sslcert',
@@ -58,13 +60,14 @@ const UNSUPPORTED = new Set([
  * - `sslmode`, `sslrootcert` or `channel_binding` written twice, or a `channel_binding` libpq has
  *   no word for;
  * - a client certificate (`sslcert`, `sslkey`), a revocation list or `require_auth`, which bfloo
- *   doesn't support yet.
+ *   doesn't support yet (as of 2026-10-19).
  *
  * @param text - The address, from the variable that holds it.
  * @param variable - The variable's name, which every problem names instead of the address.
  * @returns The address's parts, or what is wrong with it.
  */
 export function parseUrl(text: string, variable: string): { url: UrlParts } | { problem: string } {
+  // 1. An address at all, and a PostgreSQL one
   let url: URL;
   try {
     url = new URL(text);
@@ -77,10 +80,13 @@ export function parseUrl(text: string, variable: string): { url: UrlParts } | { 
     };
   }
 
+  // 2. Its parts, percent-decoded
   const decoded = decode(url);
   if (decoded === undefined) {
     return { problem: `${variable} has a part that isn't percent-encoded right.` };
   }
+
+  // 3. One server, reached over TCP: no Unix socket, no list of hosts
   if (decoded.host === '' || decoded.host.startsWith('/') || url.searchParams.has('host')) {
     return {
       problem: `${variable} reaches its server through a Unix socket: bfloo connects over TCP.`
@@ -89,6 +95,8 @@ export function parseUrl(text: string, variable: string): { url: UrlParts } | { 
   if (decoded.host.includes(',')) {
     return { problem: `${variable} names several hosts: bfloo connects to one.` };
   }
+
+  // 4. A role to connect as, and a port that is one
   if (decoded.user === '') {
     return { problem: `${variable} names no user to connect as.` };
   }
@@ -96,17 +104,22 @@ export function parseUrl(text: string, variable: string): { url: UrlParts } | { 
     return { problem: `${variable} names port 0: a port is a number from 1 to 65535.` };
   }
 
+  // 5. Each parameter bfloo reads, given once
   const names = [...url.searchParams.keys()];
   const twice = names.find((name, index) => READ.has(name) && names.indexOf(name) !== index);
   if (twice !== undefined) {
     return { problem: `${variable} gives ${twice} twice: give it once.` };
   }
+
+  // 6. None that would have the connection secured another way than bfloo can
   const unsupported = names.find((name) => UNSUPPORTED.has(name));
   if (unsupported !== undefined) {
     return {
       problem: `${variable} asks for ${unsupported}, which bfloo doesn't support yet: remove it.`
     };
   }
+
+  // 7. A channel binding libpq has a word for
   const binding = url.searchParams.get('channel_binding');
   const channelBinding = CHANNEL_BINDINGS.find((known) => known === binding);
   if (binding !== null && channelBinding === undefined) {
@@ -115,6 +128,8 @@ export function parseUrl(text: string, variable: string): { url: UrlParts } | { 
     };
   }
 
+  // 8. The parts, with what libpq fills in for those not written: the default port, and the
+  // user's name for the database's; the TLS parameters as written, for the TLS rules to read
   const sslmode = url.searchParams.get('sslmode');
   const sslrootcert = url.searchParams.get('sslrootcert');
   return {
@@ -137,6 +152,7 @@ export function parseUrl(text: string, variable: string): { url: UrlParts } | { 
 function decode(
   url: URL
 ): { host: string; user: string; password: string; database: string } | undefined {
+  // Each part decoded, and all refused for a NUL in any
   try {
     const decoded = {
       host: decodeURIComponent(url.hostname),
@@ -146,6 +162,7 @@ function decode(
     };
     return Object.values(decoded).some((part) => part.includes('\0')) ? undefined : decoded;
   } catch {
+    // A `%` not followed by two hex digits, or bytes that aren't UTF-8
     return undefined;
   }
 }

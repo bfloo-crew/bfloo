@@ -1,3 +1,6 @@
+// `findConfig` in folders on disk: the nearest config upward, what doesn't count as one, and a
+// folder it can't check
+
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';

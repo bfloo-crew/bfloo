@@ -119,12 +119,15 @@ export function resolveEnvironment(
   shell: Readonly<Record<string, string | undefined>>,
   files: ReadonlyMap<string, EnvFile>
 ): Resolution {
+  // 1. The files in the order they are looked in, and every variable the connections read, once
   const order = envFilesOf(config, environment);
   const connections = Object.values(config.environments[environment]?.connections ?? {});
   const names = [...new Set(connections.flatMap(variablesIn))];
 
   const variables = names.map((name): Variable => {
-    // Only the shell's own variables: `constructor` is no variable, though every object has one
+    // 2. What each place sets it to: the shell, from its own variables only (`constructor` is no
+    // variable, though every object has one), and each file that sets it, the first value not
+    // empty among them
     const fromShell = Object.hasOwn(shell, name) ? shell[name] : undefined;
     const inFiles = order.flatMap((file) => {
       const read = files.get(file);
@@ -133,6 +136,7 @@ export function resolveEnvironment(
     });
     const inFile = inFiles.find(({ value }) => value !== '');
 
+    // 3. The shell's value wins, naming a file whose other value it hides
     if (fromShell !== undefined && fromShell !== '') {
       const hides = inFile !== undefined && inFile.value !== fromShell ? inFile : undefined;
       return {
@@ -143,13 +147,16 @@ export function resolveEnvironment(
         }
       };
     }
+
+    // 4. Then the first file with a value, and whether a `#` cut it there
     if (inFile !== undefined) {
       return {
         name,
         found: { value: inFile.value, source: { from: 'file', cut: inFile.cut, ...at(inFile) } }
       };
     }
-    // Every place left sets it empty, if any does: the first is named
+
+    // 5. Not set: every place left sets it empty, if any does, and the first is named
     const [emptyFile] = inFiles;
     if (fromShell === '') {
       return { name, found: undefined, empty: { from: 'shell' } };

@@ -20,6 +20,7 @@ import type { Line, Text } from './types.ts';
  * @returns The lines to print.
  */
 export function renderProblems(file: string, problems: readonly Problem[]): Text {
+  // The problems shown, each its place, message and fix, a blank line before all but the first
   const shown = problems
     .slice(0, SHOWN_PROBLEMS)
     .flatMap<Line>(({ line, column, path, message, fix = [] }, index) => [
@@ -28,6 +29,8 @@ export function renderProblems(file: string, problems: readonly Problem[]): Text
       [`  ${message}`],
       ...fix.map((text) => [`    ${text}`])
     ]);
+
+  // The rest, counted on a last line
   const more = problems.length - SHOWN_PROBLEMS;
   if (more <= 0) {
     return shown;

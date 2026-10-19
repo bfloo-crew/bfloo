@@ -1,8 +1,14 @@
+// `connectionSettings`: a URL and parts made into the same settings, their TLS decided, and every
+// problem naming its variable, never a value
+
 import { describe, expect, test } from 'bun:test';
 
 import { connectionSettings, type Settings } from './settings.ts';
 
+// The project's folder, which a relative file is found from
 const ROOT = '/work/app';
+
+// A connection written as a `url`, read from DATABASE_URL
 const URL_CONNECTION = { url: { env: 'DATABASE_URL' } };
 
 // The values of `DATABASE_URL`, `DB_PORT` and the rest, none empty
@@ -39,7 +45,8 @@ describe('connectionSettings', () => {
       );
     });
 
-    // The TLS rules are tested beside tls.ts; these show the settings take them
+    // The TLS rules have their own specs (`urlTls`, `defaultMode`); these show the settings take
+    // them
     test('chooses no TLS for localhost, this machine', () => {
       expect(fromUrl('postgres://app@localhost/app')).toEqual(
         urlSettings('localhost', { mode: 'disable', chosen: true })

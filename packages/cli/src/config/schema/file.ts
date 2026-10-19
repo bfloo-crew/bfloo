@@ -9,9 +9,13 @@ import { Config_ConnectionSchema } from './connection.ts';
 import { withFix } from './fixes.ts';
 import { named, strict } from './mappings.ts';
 
-// The text that writes one connection, one database and one environment, for the fixes below
+// The text that writes one connection, for the fixes below
 const CONNECTION_FIX = ['connections:', '  main: { url: { env: DATABASE_URL } }'];
+
+// The text that writes one database
 const DATABASES_FIX = ['databases:', '  main: { file: main.yaml }'];
+
+// The text that writes one environment, with its connection
 const ENVIRONMENTS_FIX = [
   'environments:',
   '  local:',

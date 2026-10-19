@@ -1,9 +1,13 @@
+// The compiled `bfloo`, run as a person runs it: its output and exit codes, a pipe closed early,
+// `bfloo env`, and a folder's `.env` and `bunfig.toml` kept out, each beside plain Bun's behaviour
+
 import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { bflooBinary, runBfloo, runProcess, tempFolder } from '@bfloo/test-harness';
 
+// What `bfloo --help` prints
 const HELP = [
   'Usage: bfloo <command> [options]',
   '',
@@ -119,8 +123,9 @@ describe('the compiled bfloo', () => {
   });
 });
 
-// Runs the command after it with stdout a pipe whose reader is gone, as when `bfloo --help | head -1`
-// has read its line: the reader end is closed before the command starts, so its first write fails
+// Runs the command after it with stdout a pipe whose reader is gone, as when
+// `bfloo --help | head -1` has read its line: the reader end is closed before the command starts,
+// so its first write fails
 const CLOSED_PIPE = 'mkfifo pipe && exec 3<>pipe 4>pipe 3<&- && rm pipe && exec "$@" >&4';
 
 describe('a pipe its reader closed', () => {

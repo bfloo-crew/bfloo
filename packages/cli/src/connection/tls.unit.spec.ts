@@ -1,3 +1,6 @@
+// The TLS rules: the mode chosen for a host, an address's `sslmode` and `sslrootcert`, and the
+// options each mode gives pg, its name check tried on a real certificate
+
 import { describe, expect, test } from 'bun:test';
 import { X509Certificate } from 'node:crypto';
 import type { PeerCertificate } from 'node:tls';

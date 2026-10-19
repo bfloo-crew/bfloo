@@ -40,6 +40,8 @@ export const Config_VariableSchema = strict(
  * @returns The schema.
  */
 export function text(key: string, missing?: string) {
+  // Text that isn't empty, or a variable: one message for whatever else is written, and the
+  // caller's `missing` for a value left out that must be written
   const message = `'${key}' is text, or read from a variable as { env: NAME }.`;
   return z.union([z.string().min(1, { error: message }), Config_VariableSchema], {
     error: (issue) => (issue.input === undefined && missing !== undefined ? missing : message)
@@ -56,9 +58,12 @@ export function text(key: string, missing?: string) {
  * @returns The schema.
  */
 export function secret(key: string, inFile: string, variable: string) {
+  // Both messages share the fix: the text that reads the secret from a variable
   const fix = [`${key}: { env: ${variable} }`];
   const written = withFix(inFile, fix);
   const wrong = withFix(`'${key}' is read from a variable.`, fix);
+
+  // Only a variable is taken: text is told it can't be in this file, anything else that it is read
   return strict(
     { env: VariableName },
     { wrong: (value) => (typeof value === 'string' ? written : wrong) }
@@ -73,11 +78,16 @@ export function secret(key: string, inFile: string, variable: string) {
  * @returns The variables' names.
  */
 export function variablesIn(value: unknown): string[] {
+  // 1. A scalar reads no variable
   if (typeof value !== 'object' || value === null) {
     return [];
   }
+
+  // 2. A variable: its name
   if ('env' in value && typeof value.env === 'string') {
     return [value.env];
   }
+
+  // 3. A list or a mapping: every variable in what it holds, in order
   return Object.values(value).flatMap(variablesIn);
 }
