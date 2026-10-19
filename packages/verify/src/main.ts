@@ -6,24 +6,8 @@
 // or the pull request's commits
 
 import { appendFileSync } from 'node:fs';
-import { join } from 'node:path';
 
-import { lockedPackages, lockfileProblems, readManifests, strayLockfiles } from './lockfile.ts';
-import { withNotes, withTestNotes } from './test-notes.ts';
-
-const ROOT = join(import.meta.dirname, '..', '..', '..');
-
-type Outcome = {
-  passed: boolean;
-  // A few words for the checklist line
-  detail?: string;
-  // What failed, shown under the checklist
-  output?: string;
-  // Whether the output already went to the terminal as the tool wrote it
-  streamed?: boolean;
-};
-
-type Check = { label: string; run: (verbose: boolean) => Promise<Outcome> };
+import { CHECKS, count, type Outcome, stopRunning } from './checklist.ts';
 
 const ci = !['', '0', 'false', undefined].includes(process.env.CI);
 const verbose = ci || process.argv.includes('-v') || process.argv.includes('--verbose');
@@ -33,138 +17,6 @@ const coloured = process.stdout.isTTY === true && !process.env.NO_COLOR;
 const paint = (code: string, text: string) => (coloured ? `\x1b[${code}m${text}\x1b[0m` : text);
 
 const seconds = (ms: number) => (ms < 100 ? '<0.1s' : `${(ms / 1000).toFixed(1)}s`);
-
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
-
-// What a tool printed, kept to its final state: a progress line rewritten with `\r` keeps its last
-// version, and cursor moves are dropped, so the failure report reads like a plain log. Windows
-// line endings go first, or their `\r` would empty every line
-const sanitize = (text: string) =>
-  text
-    .replace(/\r\n/g, '\n')
-    // eslint-disable-next-line no-control-regex -- terminal escape codes start with the ESC control character
-    .replace(/\x1b\[\?25[hl]|\x1b\[\d*[ABCDEFGJK]/g, '')
-    .split('\n')
-    .map((line) => line.split('\r').at(-1) ?? '')
-    .join('\n')
-    .trim();
-
-let running: ReturnType<typeof Bun.spawn> | undefined;
-
-// Runs a root package.json script, so verify runs exactly what `bun run <script>` does, with
-// `env` added to verify's own environment
-async function script(
-  name: string,
-  beVerbose: boolean,
-  env: Record<string, string> = {}
-): Promise<Outcome> {
-  const child = Bun.spawn([process.execPath, 'run', name], {
-    cwd: ROOT,
-    env: { ...process.env, ...env },
-    stdin: 'ignore',
-    stdout: beVerbose ? 'inherit' : 'pipe',
-    stderr: beVerbose ? 'inherit' : 'pipe'
-  });
-  running = child;
-
-  // Both pipes are read as the tool writes: one left unread fills up and stalls the tool
-  const [stdout, stderr] = await Promise.all(
-    [child.stdout, child.stderr].map((stream) =>
-      stream instanceof ReadableStream ? new Response(stream).text() : Promise.resolve('')
-    )
-  );
-  const code = await child.exited;
-  running = undefined;
-
-  return { passed: code === 0, output: sanitize(`${stdout}\n${stderr}`), streamed: beVerbose };
-}
-
-async function bunVersion(): Promise<Outcome> {
-  const manifest: unknown = await Bun.file(join(ROOT, 'package.json')).json();
-  const field =
-    typeof manifest === 'object' && manifest !== null && 'packageManager' in manifest
-      ? manifest.packageManager
-      : undefined;
-  // The version alone: Corepack's form adds `+sha512.<hash>` after it
-  const pinned = typeof field === 'string' ? /^bun@([^+]+)/.exec(field)?.[1] : undefined;
-
-  if (pinned === undefined) {
-    return { passed: false, output: 'package.json names no `"packageManager": "bun@<version>"`.' };
-  }
-  if (Bun.version !== pinned) {
-    return {
-      passed: false,
-      detail: `${Bun.version}, not ${pinned}`,
-      output: `This is Bun ${Bun.version}, and package.json pins ${pinned}: CI builds with exactly that.\nInstall it (CONTRIBUTING.md, What you need) and run verify again.`
-    };
-  }
-  return { passed: true, detail: pinned };
-}
-
-async function lockfile(): Promise<Outcome> {
-  // The repository's files, committed or not, but never what .gitignore leaves out: a lockfile
-  // counts before its first commit, and one in node_modules never does
-  const command = ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'];
-  const listed = Bun.spawnSync(command, { cwd: ROOT });
-  if (!listed.success) {
-    return {
-      passed: false,
-      detail: 'git failed',
-      output: `git ls-files failed, so stray lockfiles can't be looked for: ${listed.stderr.toString().trim()}`
-    };
-  }
-  const files = listed.stdout.toString().split('\0').filter(Boolean);
-  const problems = strayLockfiles(files).map(
-    (path) => `${path}: another package manager's lockfile`
-  );
-
-  const lock: unknown = Bun.JSONC.parse(await Bun.file(join(ROOT, 'bun.lock')).text());
-  problems.push(...lockfileProblems(lock, await readManifests(ROOT)));
-
-  return problems.length === 0
-    ? { passed: true, detail: `${lockedPackages(lock).length} packages, all from npm` }
-    : { passed: false, detail: count(problems.length, 'problem'), output: problems.join('\n') };
-}
-
-// Prettier names each file it would change on a `[warn] <file>` line, and a file it can't read on
-// an `[error] <file>: …` line, which `bun run format` can't fix either
-async function formatting(beVerbose: boolean): Promise<Outcome> {
-  const outcome = await script('format:check', beVerbose);
-  if (outcome.passed || beVerbose) {
-    return outcome;
-  }
-  const lines = (outcome.output ?? '').split('\n');
-  const files = lines
-    .filter((line) => line.startsWith('[warn] ') && !line.includes('Code style issues'))
-    .map((line) => line.slice('[warn] '.length));
-  const errors = lines.filter((line) => line.startsWith('[error] '));
-  if (files.length === 0) {
-    return outcome;
-  }
-  return {
-    passed: false,
-    detail: count(files.length, 'file'),
-    output: [files.join('\n'), errors.join('\n'), 'Fix with: bun run format']
-      .filter(Boolean)
-      .join('\n\n')
-  };
-}
-
-// What the test script noted about the run, such as the PostgreSQL suites it skipped without
-// Docker, goes on the Tests line, passed or not: a skip must not pass unseen
-async function tests(beVerbose: boolean): Promise<Outcome> {
-  const { result, notes } = await withTestNotes((env) => script('test', beVerbose, env));
-  return withNotes(result, notes);
-}
-
-const CHECKS: Check[] = [
-  { label: 'Bun version', run: bunVersion },
-  { label: 'Lockfile', run: lockfile },
-  { label: 'Formatting', run: formatting },
-  { label: 'Types', run: (beVerbose) => script('check', beVerbose) },
-  { label: 'Lint', run: (beVerbose) => script('lint', beVerbose) },
-  { label: 'Tests', run: tests }
-];
 
 // Set by Ctrl+C or SIGTERM: verify stops once the running tool has stopped
 let stopped: 'SIGINT' | 'SIGTERM' | undefined;
@@ -177,11 +29,11 @@ process.on('SIGINT', () => {
     process.exit(130);
   }
   stopped = 'SIGINT';
-  running?.kill('SIGINT');
+  stopRunning('SIGINT');
 });
 process.on('SIGTERM', () => {
   stopped = 'SIGTERM';
-  running?.kill('SIGTERM');
+  stopRunning('SIGTERM');
 });
 
 const started = performance.now();
