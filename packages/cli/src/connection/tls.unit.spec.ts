@@ -5,7 +5,7 @@ import { describe, expect, test } from 'bun:test';
 import { X509Certificate } from 'node:crypto';
 import type { PeerCertificate } from 'node:tls';
 
-import { defaultMode, sslOptions, type TlsSettings, urlTls } from './tls.ts';
+import { defaultMode, sslOptions, type TlsSettings, unverified, urlTls } from './tls.ts';
 
 // A certificate for db.internal, as a server presents it: its public part only, made for these
 // tests with openssl, valid until 2126
@@ -41,6 +41,21 @@ function identity(tls: TlsSettings, host: string): Error | undefined | 'no check
     ? ssl.checkServerIdentity(host, DB_INTERNAL)
     : 'no check of its own';
 }
+
+describe('unverified', () => {
+  test.each([
+    { mode: 'require', host: 'db.example.com', unchecked: true },
+    { mode: 'disable', host: 'db', unchecked: true },
+    { mode: 'disable', host: '127.0.0.2', unchecked: true },
+    { mode: 'verify-ca', host: 'db.example.com', unchecked: false },
+    { mode: 'verify-full', host: 'db.example.com', unchecked: false },
+    { mode: 'require', host: 'localhost', unchecked: false },
+    { mode: 'disable', host: '::1', unchecked: false },
+    { mode: 'disable', host: 'LOCALHOST.', unchecked: false }
+  ] as const)('judges $mode to $host unchecked: $unchecked', ({ mode, host, unchecked }) => {
+    expect(unverified({ mode, chosen: false }, host)).toBe(unchecked);
+  });
+});
 
 describe('defaultMode', () => {
   test.each([
@@ -85,7 +100,7 @@ describe('urlTls', () => {
       expect(fromAddress(mode)).toEqual({
         problem:
           `DATABASE_URL asks for sslmode=${mode}, which may connect without encryption and never ` +
-          'checks the server: use sslmode=require, or verify-full to check it too.'
+          'checks the server: use sslmode=verify-full.'
       });
     }
   );

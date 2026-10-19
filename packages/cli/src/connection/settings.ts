@@ -7,7 +7,7 @@ import type { z } from 'zod';
 import { type Config_ConnectionSchema, variablesIn } from '../config/index.ts';
 import { type ChannelBinding, DEFAULT_PORT } from '../lib/postgres.ts';
 import { projectPath } from '../project/index.ts';
-import { defaultMode, type TlsSettings, urlTls } from './tls.ts';
+import { defaultMode, type TlsSettings, unverified, urlTls } from './tls.ts';
 import { parseUrl } from './url.ts';
 
 /**
@@ -52,21 +52,25 @@ export interface Settings {
  * - **TLS** is `verify-full` when nothing writes a mode, but `disable` for this machine
  *   (`defaultMode`). libpq's `allow` and `prefer` are refused: they may connect without
  *   encryption. A relative certificate authority's file is found from the project's folder.
+ * - **Unverified TLS** (`require` or `disable`) to a host other than this machine is refused
+ *   (`unverified`), unless the connection says `allow_unverified_tls: true`: nothing would check
+ *   it reaches the server it names. Its refusal carries that key as its `fix`.
  *
  * **Problems**, each naming the variable it came from, never a value: a variable not set; an
- * address `parseUrl` refuses; a weak, unknown or contradicting TLS mode; a port no port is; a host
- * that is a Unix socket.
+ * address `parseUrl` refuses; a weak, unknown or contradicting TLS mode; unverified TLS not
+ * allowed; a port no port is; a host that is a Unix socket.
  *
  * @param connection - The connection, as the config gives it.
  * @param values - The value of each variable it reads, by name, none empty (`resolveEnvironment`).
  * @param root - The project's folder, which a relative certificate authority's file is found from.
- * @returns The settings, or what is wrong with them.
+ * @returns The settings, or what is wrong with them, with the text that puts it right when there is
+ * some.
  */
 export function connectionSettings(
   connection: z.infer<typeof Config_ConnectionSchema>,
   values: ReadonlyMap<string, string>,
   root: string
-): { settings: Settings } | { problem: string } {
+): { settings: Settings } | { problem: string; fix?: readonly string[] } {
   // 1. Every variable it reads, set. They are resolved before it is made; one still missing is
   // said all the same, as this function can be given any values
   const missing = variablesIn(connection).find((name) => !values.has(name));
@@ -80,9 +84,10 @@ export function connectionSettings(
     typeof value === 'string' ? value : (values.get(value.env) ?? '');
   const file = (path: string) => projectPath(root, path);
 
-  // 3. A `url` makes its settings on its own
+  // 3. A `url` makes its settings on its own, held to the rule of unverified TLS like parts
+  const allowed = connection.allow_unverified_tls === true;
   if ('url' in connection) {
-    return fromUrl(read(connection.url), connection.url.env, file);
+    return refusingUnverified(fromUrl(read(connection.url), connection.url.env, file), allowed);
   }
 
   // 4. Parts: a host reached over TCP, and the port as written, as read, or the default
@@ -95,24 +100,57 @@ export function connectionSettings(
     return port;
   }
 
-  // 5. The settings, their TLS as the connection writes it or the mode chosen for its host
+  // 5. The settings, their TLS as the connection writes it or the mode chosen for its host, held to
+  // the rule of unverified TLS
   const { tls } = connection;
+  return refusingUnverified(
+    {
+      settings: {
+        host,
+        port,
+        database: read(connection.name),
+        user: read(connection.user),
+        ...(connection.password === undefined ? {} : { password: read(connection.password) }),
+        tls: {
+          mode: tls?.mode ?? defaultMode(host),
+          chosen: tls?.mode === undefined,
+          ...(tls?.ca_file === undefined ? {} : { caFile: file(read(tls.ca_file)) }),
+          ...(tls?.server_name === undefined ? {} : { serverName: read(tls.server_name) })
+        },
+        channelBinding: 'prefer',
+        ignored: []
+      }
+    },
+    allowed
+  );
+}
+
+// The settings as made, or their refusal when their TLS leaves another machine's server unchecked
+// (`unverified`) and the connection doesn't allow it, said in the words of the way it is written,
+// with the key that allows it as the fix
+function refusingUnverified(
+  made: { settings: Settings } | { problem: string },
+  allowed: boolean
+): { settings: Settings } | { problem: string; fix?: readonly string[] } {
+  // 1. A problem already, a connection that allows it, or TLS that checks the server: as made
+  if ('problem' in made || allowed || !unverified(made.settings.tls, made.settings.host)) {
+    return made;
+  }
+
+  // 2. What the connection asks for, and what that leaves open, in its own words
+  const { url, tls } = made.settings;
+  const asked =
+    url === undefined ? `tls.mode is ${tls.mode}` : `${url} asks for sslmode=${tls.mode}`;
+  const open =
+    tls.mode === 'require'
+      ? 'the connection is encrypted, but nothing checks it reaches your server'
+      : "the connection isn't encrypted, and nothing checks it reaches your server";
+  const instead = url === undefined ? 'Set tls.mode to verify-full' : 'Use sslmode=verify-full';
+
+  // 3. The refusal, the key that allows it written out as the fix
   return {
-    settings: {
-      host,
-      port,
-      database: read(connection.name),
-      user: read(connection.user),
-      ...(connection.password === undefined ? {} : { password: read(connection.password) }),
-      tls: {
-        mode: tls?.mode ?? defaultMode(host),
-        chosen: tls?.mode === undefined,
-        ...(tls?.ca_file === undefined ? {} : { caFile: file(read(tls.ca_file)) }),
-        ...(tls?.server_name === undefined ? {} : { serverName: read(tls.server_name) })
-      },
-      channelBinding: 'prefer',
-      ignored: []
-    }
+    problem: `${asked}: ${open}. ${instead}, or allow it for this connection in the configuration file with:`,
+    fix: ['allow_unverified_tls: true']
   };
 }
 

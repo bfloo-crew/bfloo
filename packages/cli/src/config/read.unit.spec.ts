@@ -753,7 +753,7 @@ describe('readConfig', () => {
               path: `${MAIN}.tls.mode`,
               message:
                 `'${mode}' may connect without encryption, and never checks the server: write ` +
-                "'require', or 'verify-full' to check it too."
+                "'verify-full'."
             }
           ]
         });
@@ -804,6 +804,27 @@ describe('readConfig', () => {
             column: 9,
             path: `${MAIN}.tls`,
             message: "A connection is written as a 'url' or as its parts, not both: remove 'tls'."
+          }
+        ]
+      });
+    });
+
+    test.each([
+      { shape: 'a url', lines: ['url: { env: DATABASE_URL }', 'allow_unverified_tls: true'] },
+      { shape: 'parts', lines: [...PARTS, 'tls: { mode: require }', 'allow_unverified_tls: true'] },
+      { shape: 'parts, written false', lines: [...PARTS, 'allow_unverified_tls: false'] }
+    ])('takes allow_unverified_tls beside $shape', ({ lines }) => {
+      expect('config' in readConfig(connection(...lines))).toBe(true);
+    });
+
+    test('refuses an allow_unverified_tls that is not true or false', () => {
+      expect(readConfig(connection(...PARTS, 'allow_unverified_tls: yes'))).toEqual({
+        problems: [
+          {
+            line: 10,
+            column: 31,
+            path: `${MAIN}.allow_unverified_tls`,
+            message: "'allow_unverified_tls' is true or false."
           }
         ]
       });
@@ -895,8 +916,8 @@ describe('readConfig', () => {
           column: 9,
           path: `${MAIN}.hots`,
           message:
-            "Unknown key 'hots': the keys here are 'host', 'port', 'name', 'user', 'password' and " +
-            "'tls'."
+            "Unknown key 'hots': the keys here are 'host', 'port', 'name', 'user', 'password', " +
+            "'tls' and 'allow_unverified_tls'."
         }
       ]
     });

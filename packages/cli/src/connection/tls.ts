@@ -1,6 +1,6 @@
 // Every decision about how a connection is encrypted, in one place: the mode bfloo chooses when
-// none is written, an address's `sslmode` and `sslrootcert` read as libpq reads them, and the TLS
-// options each mode gives `pg`
+// none is written, which TLS leaves another machine's server unchecked, an address's `sslmode` and
+// `sslrootcert` read as libpq reads them, and the TLS options each mode gives `pg`
 
 import { checkServerIdentity } from 'node:tls';
 import type { ClientConfig } from 'pg';
@@ -29,7 +29,27 @@ export interface TlsSettings {
  * @returns The mode.
  */
 export function defaultMode(host: string): 'disable' | 'verify-full' {
-  return LOCAL_HOSTS.has(host.toLowerCase().replace(/\.$/, '')) ? 'disable' : 'verify-full';
+  return isThisMachine(host) ? 'disable' : 'verify-full';
+}
+
+/**
+ * Says whether a connection's TLS leaves its server unchecked across a network: `require`
+ * (encrypted, but its certificate not checked, so anyone in between can pose as the server) or
+ * `disable` (not encrypted at all), to a host other than this machine ({@link LOCAL_HOSTS}). A
+ * connection to this machine never crosses a network, so its TLS doesn't matter; `verify-ca`
+ * checks the signer, and passes.
+ *
+ * @param tls - The connection's TLS.
+ * @param host - The server's host name or address.
+ * @returns `true` when nothing checks the connection reaches the server it names.
+ */
+export function unverified(tls: TlsSettings, host: string): boolean {
+  return (tls.mode === 'require' || tls.mode === 'disable') && !isThisMachine(host);
+}
+
+// Whether a host is this machine, by one of its names, in any case, with or without a trailing dot
+function isThisMachine(host: string): boolean {
+  return LOCAL_HOSTS.has(host.toLowerCase().replace(/\.$/, ''));
 }
 
 /**
@@ -59,7 +79,7 @@ export function urlTls(
     return {
       problem:
         `${variable} asks for sslmode=${sslmode}, which may connect without encryption and never ` +
-        'checks the server: use sslmode=require, or verify-full to check it too.'
+        'checks the server: use sslmode=verify-full.'
     };
   }
 

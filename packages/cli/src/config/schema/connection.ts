@@ -21,6 +21,12 @@ const CONNECTION_RULE = withFix(
 // What a connection without a `url` may hold, none of which can sit beside one
 const PARTS = ['host', 'port', 'name', 'user', 'password', 'tls'];
 
+// The permission a connection gives to reach another machine's server without checking it, in
+// either shape (`connectionSettings`): `true`; `false`, as when left out, for one written out
+const AllowUnverifiedTls = z
+  .boolean({ error: "'allow_unverified_tls' is true or false." })
+  .optional();
+
 /**
  * How a connection is encrypted.
  *
@@ -47,7 +53,7 @@ export const Config_TlsSchema = strict(
         if (typeof issue.input === 'string' && WEAK_TLS_MODES.has(issue.input)) {
           return (
             `'${issue.input}' may connect without encryption, and never checks the server: ` +
-            "write 'require', or 'verify-full' to check it too."
+            "write 'verify-full'."
           );
         }
 
@@ -70,7 +76,8 @@ const UrlConnection = strict(
       "The address can't be written in this file, as it usually holds a password: read it from a " +
         'variable.',
       'DATABASE_URL'
-    )
+    ),
+    allow_unverified_tls: AllowUnverifiedTls
   },
   {
     wrong: CONNECTION_RULE,
@@ -101,7 +108,8 @@ const PartsConnection = strict(
       "A password can't be written in this file: read it from a variable.",
       'DB_PASSWORD'
     ).optional(),
-    tls: Config_TlsSchema.optional()
+    tls: Config_TlsSchema.optional(),
+    allow_unverified_tls: AllowUnverifiedTls
   },
   { wrong: CONNECTION_RULE }
 );
@@ -120,6 +128,11 @@ const PartsConnection = strict(
  * | `user`     | Not written          | Text, or read from a variable                 |
  * | `password` | Not written          | Optional: read from a variable                |
  * | `tls`      | Not written          | Optional: a {@link Config_TlsSchema}          |
+ * | `allow_unverified_tls` | Optional: true or false | Optional: true or false |
+ *
+ * In either shape, `allow_unverified_tls: true` lets the connection reach another machine's server
+ * with TLS that doesn't check it (`require`, or `disable`), which is refused otherwise; `false` is
+ * the same as leaving it out.
  *
  * A shape's issues come out as custom issues, which {@link issueOf} reads back.
  */

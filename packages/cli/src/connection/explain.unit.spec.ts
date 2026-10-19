@@ -153,7 +153,22 @@ describe('explain', () => {
 
       expect(explain(error, PARTS)).toBe(
         "db.example.com:5432 doesn't encrypt connections, and bfloo asks for TLS by default: turn " +
-          "TLS on at the server, or set tls.mode to 'disable' if the network between is yours."
+          "TLS on at the server, or, if the network between is yours, set tls.mode to 'disable' " +
+          'and allow it with allow_unverified_tls: true.'
+      );
+    });
+
+    test("says a server on this machine that doesn't encrypt needs no permission to go without", () => {
+      const error = new Error('The server does not support SSL connections');
+      const settings = {
+        ...PARTS,
+        host: 'localhost',
+        tls: { mode: 'require', chosen: false }
+      } satisfies Settings;
+
+      expect(explain(error, settings)).toBe(
+        "localhost:5432 doesn't encrypt connections, and the connection asks for TLS: turn TLS " +
+          "on at the server, or, if the network between is yours, set tls.mode to 'disable'."
       );
     });
 
@@ -163,7 +178,8 @@ describe('explain', () => {
 
       expect(explain(error, settings)).toBe(
         "db.example.com:5432 doesn't encrypt connections, and the connection asks for TLS: turn " +
-          'TLS on at the server, or add sslmode=disable to DATABASE_URL if the network between is yours.'
+          'TLS on at the server, or, if the network between is yours, add sslmode=disable to ' +
+          'DATABASE_URL and allow it with allow_unverified_tls: true.'
       );
     });
 

@@ -5,6 +5,7 @@
 import { errorCode } from '../lib/utils/index.ts';
 import { NO_PASSWORD } from './constants.ts';
 import type { Settings } from './settings.ts';
+import { unverified } from './tls.ts';
 
 // What each failure is, by its code: a system's (ECONNREFUSED), TLS's (CERT_HAS_EXPIRED),
 // PostgreSQL's (28P01) or bfloo's own. The place is the server's `host:port`
@@ -101,12 +102,16 @@ export function explain(error: unknown, settings: Settings): string {
   }
 
   // 3. A server with no TLS, asked for it: turn TLS on there, or off for the connection, in the
-  // words of the way the connection is written; pg says so in words only, with no code
-  const { url, tls } = settings;
+  // words of the way the connection is written; pg says so in words only, with no code. TLS off to
+  // another machine needs the connection's permission too (`unverified`), so it is said with it
+  const { url, tls, host } = settings;
   if (/does not support SSL/i.test(message)) {
     const asked = tls.chosen ? 'bfloo asks for TLS by default' : 'the connection asks for TLS';
     const lower = url === undefined ? "set tls.mode to 'disable'" : `add sslmode=disable to ${url}`;
-    return `${place} doesn't encrypt connections, and ${asked}: turn TLS on at the server, or ${lower} if the network between is yours.`;
+    const allowed = unverified({ mode: 'disable', chosen: false }, host)
+      ? ' and allow it with allow_unverified_tls: true'
+      : '';
+    return `${place} doesn't encrypt connections, and ${asked}: turn TLS on at the server, or, if the network between is yours, ${lower}${allowed}.`;
   }
 
   // 4. A server that takes only encrypted connections, reached without: its code, 28000, is that of

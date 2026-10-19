@@ -63,7 +63,7 @@ describe('connectionSettings', () => {
       expect(fromUrl('postgres://app@db/app?sslmode=prefer')).toEqual({
         problem:
           'DATABASE_URL asks for sslmode=prefer, which may connect without encryption and never ' +
-          'checks the server: use sslmode=require, or verify-full to check it too.'
+          'checks the server: use sslmode=verify-full.'
       });
     });
 
@@ -191,8 +191,24 @@ describe('connectionSettings', () => {
         tls: { mode: 'verify-full', chosen: true }
       },
       {
-        case: 'another host with disable written',
-        connection: { host: 'db', name: 'app', user: 'app', tls: { mode: 'disable' } },
+        case: 'localhost with require written',
+        connection: { host: 'localhost', name: 'app', user: 'app', tls: { mode: 'require' } },
+        tls: { mode: 'require', chosen: false }
+      },
+      {
+        case: 'another host with verify-ca written',
+        connection: { host: 'db', name: 'app', user: 'app', tls: { mode: 'verify-ca' } },
+        tls: { mode: 'verify-ca', chosen: false }
+      },
+      {
+        case: 'another host with disable written, and allowed',
+        connection: {
+          host: 'db',
+          name: 'app',
+          user: 'app',
+          tls: { mode: 'disable' },
+          allow_unverified_tls: true
+        },
         tls: { mode: 'disable', chosen: false }
       }
     ] as const)('takes the TLS for $case', ({ connection, tls }) => {
@@ -272,5 +288,134 @@ describe('connectionSettings', () => {
     );
 
     expect(result).toEqual({ problem: "DB_USER isn't set." });
+  });
+
+  // Nothing would check such a connection reaches the server it names; the config can allow it
+  describe('unverified TLS to another machine', () => {
+    test.each([
+      {
+        case: 'parts with require',
+        connection: { host: 'db.example.com', name: 'app', user: 'app', tls: { mode: 'require' } },
+        address: '',
+        problem:
+          'tls.mode is require: the connection is encrypted, but nothing checks it reaches your ' +
+          'server. Set tls.mode to verify-full, or allow it for this connection in the ' +
+          'configuration file with:'
+      },
+      {
+        case: 'parts with disable, to a docker-compose name',
+        connection: { host: 'db', name: 'app', user: 'app', tls: { mode: 'disable' } },
+        address: '',
+        problem:
+          "tls.mode is disable: the connection isn't encrypted, and nothing checks it reaches " +
+          'your server. Set tls.mode to verify-full, or allow it for this connection in the ' +
+          'configuration file with:'
+      },
+      {
+        case: 'an address with sslmode=require',
+        connection: URL_CONNECTION,
+        address: 'postgres://app@db.example.com/app?sslmode=require',
+        problem:
+          'DATABASE_URL asks for sslmode=require: the connection is encrypted, but nothing checks ' +
+          'it reaches your server. Use sslmode=verify-full, or allow it for this connection in the ' +
+          'configuration file with:'
+      },
+      {
+        case: 'an address with sslmode=disable',
+        connection: URL_CONNECTION,
+        address: 'postgres://app@db.example.com/app?sslmode=disable',
+        problem:
+          "DATABASE_URL asks for sslmode=disable: the connection isn't encrypted, and nothing " +
+          'checks it reaches your server. Use sslmode=verify-full, or allow it for this ' +
+          'connection in the configuration file with:'
+      }
+    ] as const)(
+      'refuses $case, with the key that allows it',
+      ({ connection, address, problem }) => {
+        const result = connectionSettings(connection, values({ DATABASE_URL: address }), ROOT);
+
+        expect(result).toEqual({ problem, fix: ['allow_unverified_tls: true'] });
+      }
+    );
+
+    test('refuses parts with require and an authority, as parts write verify-ca to check one', () => {
+      const result = connectionSettings(
+        {
+          host: 'db.example.com',
+          name: 'app',
+          user: 'app',
+          tls: { mode: 'require', ca_file: 'ca.pem' }
+        },
+        values({}),
+        ROOT
+      );
+
+      expect(result).toEqual({
+        problem:
+          'tls.mode is require: the connection is encrypted, but nothing checks it reaches your ' +
+          'server. Set tls.mode to verify-full, or allow it for this connection in the ' +
+          'configuration file with:',
+        fix: ['allow_unverified_tls: true']
+      });
+    });
+
+    test.each([
+      { address: 'postgres://app@db.example.com/app?sslmode=disable', mode: 'disable' },
+      { address: 'postgres://app@db.example.com/app?sslmode=require', mode: 'require' }
+    ] as const)('takes sslmode=$mode that the connection allows', ({ address, mode }) => {
+      const result = connectionSettings(
+        { ...URL_CONNECTION, allow_unverified_tls: true },
+        values({ DATABASE_URL: address }),
+        ROOT
+      );
+
+      expect(result).toEqual(urlSettings('db.example.com', { mode, chosen: false }));
+    });
+
+    test.each([
+      { host: 'localhost', address: 'postgres://app@localhost/app?sslmode=require' },
+      { host: '::1', address: 'postgres://app@[::1]/app?sslmode=disable' }
+    ])('takes unverified TLS to $host, this machine, unasked', ({ host, address }) => {
+      const result = connectionSettings(URL_CONNECTION, values({ DATABASE_URL: address }), ROOT);
+
+      expect('settings' in result && result.settings.host).toBe(host);
+    });
+
+    test('takes parts with require that the connection allows', () => {
+      const result = connectionSettings(
+        {
+          host: 'db.example.com',
+          name: 'app',
+          user: 'app',
+          tls: { mode: 'require' },
+          allow_unverified_tls: true
+        },
+        values({}),
+        ROOT
+      );
+
+      expect('settings' in result && result.settings.tls).toEqual({
+        mode: 'require',
+        chosen: false
+      });
+    });
+
+    test('takes sslmode=require with an authority, which checks the signer', () => {
+      const result = connectionSettings(
+        URL_CONNECTION,
+        values({
+          DATABASE_URL: 'postgres://app@db.example.com/app?sslmode=require&sslrootcert=ca.pem'
+        }),
+        ROOT
+      );
+
+      expect(result).toEqual(
+        urlSettings('db.example.com', {
+          mode: 'verify-ca',
+          chosen: false,
+          caFile: '/work/app/ca.pem'
+        })
+      );
+    });
   });
 });
