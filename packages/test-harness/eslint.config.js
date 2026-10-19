@@ -6,10 +6,14 @@ import { baseConfig } from '@bfloo/eslint-config/base';
 import { entryPoints } from '@bfloo/eslint-config/entry-points';
 import { TEST_FILES, testToolingConfig } from '@bfloo/eslint-config/test-only';
 
-// What a file is told when it crosses the line between the specs' helpers and the test script
+// What a file is told when it reaches into the test script's machinery from the specs' side
 const APART =
-  'The helpers the specs import and the test script share only harness-env.ts: the script reaches ' +
-  'its machinery through runner/index.ts.';
+  'The helpers the specs import and the test script share only harness-env.ts: ' +
+  "runner/ is the script's alone.";
+
+// What a file of the machinery is told when it reaches out into the rest of the harness
+const CONTAINED =
+  'runner/ reads only harness-env.ts of the rest of the harness: what the script tells the specs.';
 
 // The selector of an `import()` whose path matches a pattern, each `/` in it written as its
 // six-character Unicode escape, because a `/` would end the selector's regex (as
@@ -43,30 +47,13 @@ export default [
     rules: {
       'no-restricted-imports': [
         'error',
-        { patterns: [{ group: ['../*', '!../harness-env.ts'], message: APART }] }
+        { patterns: [{ group: ['../*', '!../harness-env.ts'], message: CONTAINED }] }
       ],
       'no-restricted-syntax': [
         'error',
         {
           selector: `${importOf(String.raw`^\.\./`)}[source.value!='../harness-env.ts']`,
-          message: APART
-        }
-      ]
-    }
-  },
-  // The script reaches its machinery through the door
-  {
-    files: ['src/run.ts'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        { patterns: [{ group: ['./runner/*', '!./runner/index.ts'], message: APART }] }
-      ],
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: `${importOf(String.raw`^\./runner/`)}[source.value!='./runner/index.ts']`,
-          message: APART
+          message: CONTAINED
         }
       ]
     }

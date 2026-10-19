@@ -2,8 +2,9 @@
 // value, then what a person should know about the `.env` files; or the same facts as `--json`
 // data. The unit specs check both whole
 
-import type { Line, Text } from '../../output/index.ts';
-import type { EnvFile, FileLine, Place, Resolution, Variable } from '../../variables/index.ts';
+import type { Line, Text } from '../../output/types.ts';
+import type { EnvFile } from '../../variables/env-files.ts';
+import type { FileLine, Place, Resolution, Variable } from '../../variables/resolve.ts';
 
 /** One environment's variables, as {@link renderEnv} shows them: its name, and its resolution. */
 export interface EnvironmentReport extends Resolution {

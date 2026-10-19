@@ -4,9 +4,10 @@
 
 import { parseArgs } from 'node:util';
 
-import { errorCode, withFullStop } from '../lib/utils/index.ts';
-import type { Outcome } from '../output/index.ts';
-import { loadConfig } from '../project/index.ts';
+import { withFullStop } from '../lib/utils/english.ts';
+import { errorCode } from '../lib/utils/error-code.ts';
+import type { Outcome } from '../output/types.ts';
+import { loadConfig } from '../project/load.ts';
 import { commandHelp, help } from './help.ts';
 import { commandOptions, GLOBAL_OPTIONS } from './options.ts';
 import type { Command, CommandOptions, Context, OptionValues } from './types.ts';

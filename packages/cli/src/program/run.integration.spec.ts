@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import { tempFolder } from '@bfloo/test-harness';
 
-import { COMMANDS } from '../commands/index.ts';
+import { COMMANDS } from '../commands/registry.ts';
 import { render } from '../output/terminal.ts';
 import { SOUND } from '../test/config.fixtures.ts';
 import { run } from './run.ts';

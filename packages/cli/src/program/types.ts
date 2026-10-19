@@ -1,7 +1,7 @@
 // What a command of `bfloo` is: its options, what a run is given, and what it does. The parsing in
 // `run` and the help in `help` read commands in this one shape, so they can't disagree about one
 
-import type { Outcome } from '../output/index.ts';
+import type { Outcome } from '../output/types.ts';
 
 /** An option, written `--name`, and `-x` too when it has a {@link CommandOption.short} letter. */
 export interface CommandOption {

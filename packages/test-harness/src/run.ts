@@ -33,26 +33,27 @@ import {
   TLS_SKIPPED_VARIABLE
 } from './harness-env.ts';
 import {
-  binaryPath,
   dockerProblem,
-  findBinarySpecs,
-  findPostgresSpecs,
   hasStopped,
-  imageFrom,
-  inCi,
   lastLines,
-  makeCertificates,
-  opensslProblem,
-  POSTGRES_DOCKERFILE,
   pullImage,
   removeRunContainers,
-  runName,
-  skipReport,
   startPostgres,
   sweepLeftovers,
-  testCommand,
   waitUntilReady
-} from './runner/index.ts';
+} from './runner/container.ts';
+import {
+  binaryPath,
+  findBinarySpecs,
+  findPostgresSpecs,
+  imageFrom,
+  inCi,
+  POSTGRES_DOCKERFILE,
+  runName,
+  skipReport,
+  testCommand
+} from './runner/plan.ts';
+import { makeCertificates, opensslProblem } from './runner/tls.ts';
 
 // The signals the script passes on to what it runs, and stops on while PostgreSQL starts
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;

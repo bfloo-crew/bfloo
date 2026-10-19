@@ -44,9 +44,9 @@ specs of the scripts in `.husky/checks`.
 
 - Comments: one for every step, so the code reads as a walk-through.
   - Files. Every file opens with a `//` overview of what it is for, then a blank line (after a
-    shebang, if any). A door's overview is its area's: its job, its files in the order the work
-    flows through them, and what it may import. A `*.fixtures.ts` or `src/test/` file's overview
-    is its `// Test only:` line.
+    shebang, if any). Each area's files, in the order the work flows through them, are listed in
+    `docs/architecture.md`. A `*.fixtures.ts` or `src/test/` file's overview is its
+    `// Test only:` line.
   - Declarations. Every top-level declaration has a comment directly above it: a doc comment when
     exported (`docs/doc-comments.md`), a `//` line saying what it is for when not. A data table (a
     `Map`, rows, a schema's fields, a private type's fields) takes one comment above it, none per
@@ -60,9 +60,9 @@ specs of the scripts in `.husky/checks`.
     two things, and is split), or commented-out code.
   - Specs carry the file's overview and a comment on each helper and shared value; titles and
     blank lines carry the steps.
-  - Names. A comment names symbols and areas, which move less than files. A door may name its own
-    files, a `// Test only:` line the specs that use it, and any comment a path outside the
-    package's `src/` or its entry point.
+  - Names. A comment names symbols and areas, which move less than files. A `// Test only:` line
+    may name the specs that use it, and any comment a path outside the package's `src/` or its
+    entry point.
   - Dates. A comment that will go stale carries its date: "(as of 2026-10-16)". A comment a change
     makes false is fixed in the same change.
   - Lint holds the overviews and the declaration comments (`bfloo/file-overview`,
@@ -80,9 +80,11 @@ specs of the scripts in `.husky/checks`.
   `src/lib/utils`. Lint holds both (`bfloo/file-names`).
 - Structure: `packages/cli/src` is one area per concern, a folder or a file: bfloo's at the top,
   those that know nothing of bfloo in `src/lib/`. What each area may import, and which modules, is
-  the table in `packages/cli/eslint.config.js`, which lint holds; a folder other areas import is
-  reached through its `index.ts`. An area's named settings live in its `constants.ts`, its shared
-  types in its `types.ts`. `docs/architecture.md` says where new code goes; a new area is a
+  the table in `packages/cli/eslint.config.js`, which lint holds. An import names the file that
+  declares what it needs: there are no barrels, and an `index.ts` is only a package's entry,
+  directly in its `src/`. A table of every command, or every rule, is a `registry.ts`. An area's
+  named settings live in its `constants.ts`, its shared types in its `types.ts`.
+  `docs/architecture.md` says where new code goes and lists each area's files; a new area is a
   decision made in both.
 - Results: a person's mistake or the world's state comes back as a value, its failure side always
   `{ problem }` or `{ problems }` (`{ settings } | { problem }`), and a `found:`-tagged union for

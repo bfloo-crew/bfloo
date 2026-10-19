@@ -3,8 +3,9 @@
 // report even where the schema found other problems, and every problem shows at once
 
 import { keyPath, type Problem } from '../lib/problems.ts';
-import { listed, nearest } from '../lib/utils/index.ts';
-import type { YamlFile } from '../lib/yaml/index.ts';
+import { listed } from '../lib/utils/english.ts';
+import { nearest } from '../lib/utils/nearest.ts';
+import type { YamlFile } from '../lib/yaml/read.ts';
 
 /**
  * Finds each connection that names a database the config doesn't list under `databases`, with

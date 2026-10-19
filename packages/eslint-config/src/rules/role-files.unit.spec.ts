@@ -1,5 +1,6 @@
-// The rule `bfloo/role-files`, run on snippets named index.ts, types.ts and constants.ts: what each
-// role file may hold, and where the rule says it holds something else
+// The rule `bfloo/role-files`, run on snippets named index.ts, registry.ts, types.ts and
+// constants.ts: what each role file may hold and where, and where the rule says it holds something
+// else
 
 import { describe, expect, test } from 'bun:test';
 import type { Linter } from 'eslint';
@@ -21,13 +22,13 @@ function roleProblems(path: string, code: string) {
 describe('bfloo/role-files', () => {
   test.each([
     {
-      case: 'a door of named re-exports',
-      path: 'a/index.ts',
+      case: "a package's entry of named re-exports, directly in src/",
+      path: 'index.ts',
       code: "export { a } from './a.ts';\nexport type { B } from './b.ts';\n"
     },
     {
       case: 'a registry: imports and one exported const',
-      path: 'a/index.ts',
+      path: 'a/registry.ts',
       code: "import { a } from './a.ts';\n\nexport const ALL = [a];\n"
     },
     {
@@ -52,61 +53,116 @@ describe('bfloo/role-files', () => {
   // Each row's problems are copied out of the table, which Bun hands back read-only
   test.each([
     {
-      case: '`export *` in an index.ts',
+      case: 'a barrel: an index.ts in a folder below src/',
       path: 'a/index.ts',
+      code: "export { a } from './a.ts';\n",
+      problems: [
+        {
+          line: 1,
+          message:
+            "No barrels: import from the file that declares what you need; an index.ts is only a package's entry, directly in src/ (docs/architecture.md)."
+        }
+      ]
+    },
+    {
+      case: 'a barrel in a folder below src/ that is itself named src',
+      path: 'a/src/index.ts',
+      code: "export { a } from './a.ts';\n",
+      problems: [
+        {
+          line: 1,
+          message:
+            "No barrels: import from the file that declares what you need; an index.ts is only a package's entry, directly in src/ (docs/architecture.md)."
+        }
+      ]
+    },
+    {
+      case: "`export *` in a package's entry",
+      path: 'index.ts',
       code: "export * from './a.ts';\n",
       problems: [
         {
           line: 1,
           message:
-            'A door names each thing it re-exports: `export *` hides its surface (docs/architecture.md).'
+            'An entry names each thing it re-exports: `export *` hides its surface (docs/architecture.md).'
         }
       ]
     },
     {
-      case: '`export * as` in an index.ts',
-      path: 'a/index.ts',
+      case: "`export * as` in a package's entry",
+      path: 'index.ts',
       code: "export * as a from './a.ts';\n",
       problems: [
         {
           line: 1,
           message:
-            'A door names each thing it re-exports: `export *` hides its surface (docs/architecture.md).'
+            'An entry names each thing it re-exports: `export *` hides its surface (docs/architecture.md).'
         }
       ]
     },
     {
-      case: 'a declaration in a door',
-      path: 'a/index.ts',
+      case: "`export type *` in a package's entry",
+      path: 'index.ts',
+      code: "export type * from './a.ts';\n",
+      problems: [
+        {
+          line: 1,
+          message:
+            'An entry names each thing it re-exports: `export *` hides its surface (docs/architecture.md).'
+        }
+      ]
+    },
+    {
+      case: "an import in a package's entry",
+      path: 'index.ts',
+      code: "import './a.ts';\nexport { b } from './b.ts';\n",
+      problems: [
+        {
+          line: 1,
+          message: "A package's entry holds named re-exports only (docs/architecture.md)."
+        }
+      ]
+    },
+    {
+      case: "a declaration in a package's entry",
+      path: 'index.ts',
       code: "export { a } from './a.ts';\n\nexport const b = 1;\n",
       problems: [
         {
           line: 3,
-          message:
-            'An index.ts holds named re-exports only, or imports and one exported const (docs/architecture.md).'
+          message: "A package's entry holds named re-exports only (docs/architecture.md)."
         }
       ]
     },
     {
-      case: 'an export of its own names in a door',
-      path: 'a/index.ts',
+      case: "an export of its own names in a package's entry",
+      path: 'index.ts',
       code: "export { a } from './a.ts';\n\nconst b = 1;\nexport { b };\n",
       problems: [
         {
           line: 3,
-          message:
-            'An index.ts holds named re-exports only, or imports and one exported const (docs/architecture.md).'
+          message: "A package's entry holds named re-exports only (docs/architecture.md)."
         },
         {
           line: 4,
-          message:
-            'An index.ts holds named re-exports only, or imports and one exported const (docs/architecture.md).'
+          message: "A package's entry holds named re-exports only (docs/architecture.md)."
+        }
+      ]
+    },
+    {
+      case: 'a registry without its table',
+      path: 'a/registry.ts',
+      code: "import { a } from './a.ts';\n",
+      problems: [
+        {
+          line: 1,
+          message: 'A registry.ts declares its table: one exported const (docs/architecture.md).'
         }
       ]
     },
     {
       case: 'a second table in a registry',
-      path: 'a/index.ts',
+      path: 'a/registry.ts',
       code: "import { a } from './a.ts';\n\nexport const A = [a];\nexport const B = [a];\n",
       problems: [
         {
@@ -118,13 +174,12 @@ describe('bfloo/role-files', () => {
     },
     {
       case: 'a function in a registry',
-      path: 'a/index.ts',
+      path: 'a/registry.ts',
       code: "import { a } from './a.ts';\n\nexport const A = [a];\nexport function f() {}\n",
       problems: [
         {
           line: 4,
-          message:
-            'An index.ts holds named re-exports only, or imports and one exported const (docs/architecture.md).'
+          message: 'A registry.ts holds imports and one exported const (docs/architecture.md).'
         }
       ]
     },

@@ -4,7 +4,7 @@
 import { z } from 'zod';
 
 import { TLS_MODES, WEAK_TLS_MODES } from '../../lib/postgres.ts';
-import { listed } from '../../lib/utils/index.ts';
+import { listed } from '../../lib/utils/english.ts';
 import { withFix } from './fixes.ts';
 import { strict } from './mappings.ts';
 import { Config_VariableSchema, secret, text } from './values.ts';

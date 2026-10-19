@@ -5,8 +5,8 @@
 import type { z } from 'zod';
 
 import { keyPath, type Problem } from '../lib/problems.ts';
-import { nearest } from '../lib/utils/index.ts';
-import { readYaml, type YamlFile } from '../lib/yaml/index.ts';
+import { nearest } from '../lib/utils/nearest.ts';
+import { readYaml, type YamlFile } from '../lib/yaml/read.ts';
 import { addressesWithPasswords, reservedKeys, unlistedDatabases } from './rules.ts';
 import { issueOf } from './schema/connection.ts';
 import { Config_Schema } from './schema/file.ts';

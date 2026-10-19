@@ -4,7 +4,8 @@
 
 import type { z } from 'zod';
 
-import { type Config_Schema, variablesIn } from '../config/index.ts';
+import type { Config_Schema } from '../config/schema/file.ts';
+import { variablesIn } from '../config/schema/values.ts';
 import type { EnvFile } from './env-files.ts';
 
 /** A place in a `.env` file: the file, as the config lists it, and the line, where known. */

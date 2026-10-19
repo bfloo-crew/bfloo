@@ -17,7 +17,7 @@ import { project } from './test/project.fixtures.ts';
 // The test script, run as a program
 const RUN_SCRIPT = join(HARNESS_FOLDER, 'src', 'run.ts');
 
-// The harness's door, for the throwaway projects' specs to import by its path
+// The harness's entry, for the throwaway projects' specs to import by its path
 const HARNESS_INDEX = join(HARNESS_FOLDER, 'src', 'index.ts');
 
 // pg as the harness has it: a project in a temporary folder has no node_modules of its own

@@ -1,19 +1,16 @@
 // `bfloo env`: where each variable the config reads comes from, per environment, and never a
 // value. The reading is done here, around the pure report (`renderEnv`)
 
-import { listed, nearest } from '../../lib/utils/index.ts';
-import { json, type Outcome, problemsJson } from '../../output/index.ts';
-import {
-  type Command,
-  type Context,
-  type Format,
-  formatOf,
-  JSON_OPTION,
-  type OptionValues,
-  withoutConfig
-} from '../../program/index.ts';
-import { loadConfig } from '../../project/index.ts';
-import { envFilesOf, readEnvFiles, resolveEnvironment } from '../../variables/index.ts';
+import { listed } from '../../lib/utils/english.ts';
+import { nearest } from '../../lib/utils/nearest.ts';
+import { json, problemsJson } from '../../output/json.ts';
+import type { Outcome } from '../../output/types.ts';
+import { formatOf, JSON_OPTION } from '../../program/options.ts';
+import type { Command, Context, Format, OptionValues } from '../../program/types.ts';
+import { withoutConfig } from '../../program/without-config.ts';
+import { loadConfig } from '../../project/load.ts';
+import { readEnvFiles } from '../../variables/env-files.ts';
+import { envFilesOf, resolveEnvironment } from '../../variables/resolve.ts';
 import { envJson, renderEnv } from './report.ts';
 
 // `ENV`'s run: where each variable comes from, as a report, and the code the run ends with

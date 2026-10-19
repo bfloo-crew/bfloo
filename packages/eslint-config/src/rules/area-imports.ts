@@ -1,5 +1,5 @@
 // The rule that holds a package's area table: each file of `src/` belongs to one area, and each
-// area imports only the areas and the modules its row lists, through their doors
+// area imports only the areas and the modules its row lists, from the files that declare them
 
 import type { Rule } from 'eslint';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
@@ -58,20 +58,14 @@ function moduleOf(source: string): string {
   return source.startsWith('@') ? parts.slice(0, 2).join('/') : (parts[0] ?? source);
 }
 
-// The file a path names, read as Bun reads one written without its extension: a folder area, or
-// `root` itself, by its `index.ts`, and any other path as a `.ts` file
+// The file a path names, read as Bun reads one written without its extension: a folder area as its
+// `index.ts`, and any other path as a `.ts` file, so a folder written bare still counts as its
+// area's
 function fileOf(path: string, areas: readonly string[]): string {
-  // 1. Written with its extension: the file itself
+  // Written with its extension, the file itself; else a folder area, or a file
   if (extname(path) !== '') {
     return path;
   }
-
-  // 2. `root` itself: its door
-  if (path === '') {
-    return 'index.ts';
-  }
-
-  // 3. A folder area by its door; anything else as a `.ts` file
   return areas.includes(path) ? `${path}/index.ts` : `${path}.ts`;
 }
 
@@ -117,15 +111,14 @@ function readTable(table: AreaOptions | undefined): AreaOptions {
  * | ------------------------- | --------------------------------------------------------- |
  * | A file in no area         | Its path matches no area of the table                     |
  * | An area not on the row    | It imports an area its row doesn't list                   |
- * | Past a door               | It reaches into a folder area, not through its `index.ts` |
- * | Its own door              | It imports its own area's `index.ts`                      |
  * | Separate folders          | Two folders of a `separate` area import each other        |
  * | A module not in the table | A runtime import names a module the table leaves out      |
  * | A module not on the row   | A runtime import names a module its row doesn't list      |
  * | Out of `src/`             | A relative or absolute import leaves `root`               |
  *
- * A new area or a new module is a decision, made in the table. Types keep to the areas and the
- * doors, and are free of the modules. An `import()` of a path worked out at runtime is beyond it.
+ * An area is imported from the file that declares what is needed, as there are no barrels
+ * (`role-files`). A new area or a new module is a decision, made in the table. Types keep to the
+ * areas, and are free of the modules. An `import()` of a path worked out at runtime is beyond it.
  * Each message names `docs/architecture.md`, where the table is explained.
  *
  * @throws {Error} As the rule loads, when its table is missing, its `root` isn't absolute, a key
@@ -157,8 +150,6 @@ export const areaImports: Rule.RuleModule = {
     messages: {
       noArea: `{{file}} belongs to no area: add one to the table, as a new area is a decision ${WHY}.`,
       notOnRow: `{{importer}} may not import {{target}}: its row in the table doesn't list it ${WHY}.`,
-      pastDoor: `Import {{target}} through its door, {{door}} ${WHY}.`,
-      ownDoor: `A file of {{area}} imports its neighbours directly, never its own door ${WHY}.`,
       separate: `{{importer}} and {{target}} are separate: they share code through an area, never each other ${WHY}.`,
       unlistedModule: `{{module}} isn't in the table of modules: a new module is a decision ${WHY}.`,
       moduleNotOnRow: `{{area}} may not import {{module}} at runtime; \`import type\` may ${WHY}.`,
@@ -221,12 +212,8 @@ export const areaImports: Rule.RuleModule = {
         return;
       }
 
-      // 2c. Within the area: never its own door, and never across the folders of a separate area
+      // 2c. Within the area: never across the folders of a separate area
       if (targetArea === area) {
-        if (target === `${area}/index.ts`) {
-          context.report({ node, messageId: 'ownDoor', data: { area } });
-          return;
-        }
         const from = subfolderOf(area, file);
         const to = subfolderOf(area, target);
         if (separate.has(area) && from !== undefined && to !== undefined && from !== to) {
@@ -239,18 +226,13 @@ export const areaImports: Rule.RuleModule = {
         return;
       }
 
-      // 2d. Another area: on this area's row, and reached through its door when it is a folder
+      // 2d. Another area: on this area's row
       if (!(rows.get(area) ?? []).includes(targetArea)) {
         context.report({
           node,
           messageId: 'notOnRow',
           data: { importer: area, target: targetArea }
         });
-        return;
-      }
-      const door = `${targetArea}/index.ts`;
-      if (target !== targetArea && target !== door) {
-        context.report({ node, messageId: 'pastDoor', data: { target: targetArea, door } });
       }
     };
 

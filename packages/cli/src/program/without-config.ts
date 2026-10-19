@@ -4,8 +4,11 @@
 
 import { relative } from 'node:path';
 
-import { type JsonProblem, type Outcome, problemsJson, renderProblems } from '../output/index.ts';
-import { CONFIG_FILE, type LoadedConfig } from '../project/index.ts';
+import { type JsonProblem, problemsJson } from '../output/json.ts';
+import { renderProblems } from '../output/problem-list.ts';
+import type { Outcome } from '../output/types.ts';
+import { CONFIG_FILE } from '../project/constants.ts';
+import type { LoadedConfig } from '../project/load.ts';
 import type { Format } from './types.ts';
 
 // TODO(cli): add "Start one with 'bfloo init'" once init joins the table

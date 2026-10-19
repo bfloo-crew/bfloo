@@ -77,7 +77,10 @@ so the titles and the tests are checked there.
 The container is labelled with the run that owns it, and the test script removes a labelled
 container only when the run that started it is gone: a crashed run's leftover goes, another run's
 live server stays. The image is pulled in a step of its own, with its own time limit, so a slow
-first download isn't mistaken for a server that won't start.
+first download isn't mistaken for a server that won't start. The script's machinery is the
+harness's `src/runner/`, which only the script imports, in the order a run goes through it:
+`plan.ts` (what the run decides from facts), `tls.ts` (the certificates made for the run) and
+`container.ts` (the PostgreSQL container it starts).
 
 **Files and git** need no Docker: their specs always run.
 

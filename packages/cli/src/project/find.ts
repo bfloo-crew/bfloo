@@ -5,7 +5,7 @@
 import { statSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
-import { errorCode, reason } from '../lib/utils/index.ts';
+import { errorCode, reason } from '../lib/utils/error-code.ts';
 import { CONFIG_FILE } from './constants.ts';
 
 /**

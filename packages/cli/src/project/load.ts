@@ -4,9 +4,10 @@
 import { readFileSync } from 'node:fs';
 import type { z } from 'zod';
 
-import { type Config_Schema, readConfig } from '../config/index.ts';
+import { readConfig } from '../config/read.ts';
+import type { Config_Schema } from '../config/schema/file.ts';
 import type { Problem } from '../lib/problems.ts';
-import { errorCode, reason } from '../lib/utils/index.ts';
+import { errorCode, reason } from '../lib/utils/error-code.ts';
 import { ConfigSearchError, findConfig, projectFolder } from './find.ts';
 
 /**

@@ -1,10 +1,11 @@
 // The entry point of `bfloo`: reads what the process was given, runs it, writes what came back to
 // each stream and exits with its code. Everything else is a value, worked out in `run`
 
-import { COMMANDS } from './commands/index.ts';
-import { errorCode } from './lib/utils/index.ts';
-import { render, wantsColour } from './output/index.ts';
-import { crashed, run } from './program/index.ts';
+import { COMMANDS } from './commands/registry.ts';
+import { errorCode } from './lib/utils/error-code.ts';
+import { render, wantsColour } from './output/terminal.ts';
+import { crashed } from './program/crash.ts';
+import { run } from './program/run.ts';
 
 // 1. The shell's variables, kept for the config's `{ env: NAME }`; then libpq's `PG*` variables
 // are taken out of bfloo's own environment, as `pg` reads PGOPTIONS, PGPASSWORD and the rest for

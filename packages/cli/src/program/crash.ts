@@ -1,8 +1,8 @@
 // What a run ends with when it throws: a bug in bfloo, by the Results rule, said plainly with exit
 // code 3, so a script tells it apart from a check that failed
 
-import { withFullStop } from '../lib/utils/index.ts';
-import type { Outcome } from '../output/index.ts';
+import { withFullStop } from '../lib/utils/english.ts';
+import type { Outcome } from '../output/types.ts';
 
 /**
  * The outcome of a run that threw: on stderr, that bfloo crashed, what it threw, and what to do,

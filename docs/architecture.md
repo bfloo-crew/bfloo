@@ -8,16 +8,15 @@ same thing everywhere, and lint holds most of what this page says (as of 2026-10
 
 - **Area**: a folder or a file directly in `src/`, or directly in `src/lib/`, with one focus.
   `lib/` itself is no area, and neither is `test/`, which holds fixtures only.
-- **Door**: an area folder's `index.ts`, the one way other areas reach it. It holds named
-  re-exports only (`export { readConfig } from './read.ts'`), never `export *` and no declaration,
-  and it exports what other areas import today. It opens with the area's overview: what it is
-  for, its files in the order the work flows through them, and what it may import. An area nobody
-  imports has no door yet; a file area is its own door.
-- **Registry**: an `index.ts` that imports and declares one table instead, as `commands/index.ts`
+- **Import**: names the file that declares what it needs
+  (`import { readConfig } from '../config/read.ts'`), inside an area or across. There are no
+  barrels: an `index.ts` is only a package's entry, directly in its `src/`, of named re-exports
+  (the harness's `src/index.ts`); the CLI's entry is `main.ts`.
+- **Registry**: a `registry.ts` that imports and declares one table, as `commands/registry.ts`
   declares `COMMANDS`.
-- **Role files**: `index.ts` (a door or a registry), `types.ts` (the types an area shares that
-  no single function makes) and `constants.ts` (an area's named settings). Each exists only when it holds something, and lint
-  keeps each to its role (`bfloo/role-files`).
+- **Role files**: `registry.ts`, `types.ts` (the types an area shares that no single function
+  makes), `constants.ts` (an area's named settings), and `index.ts` as a package's entry. Each
+  exists only when it holds something, and lint keeps each to its role (`bfloo/role-files`).
 - **`lib/`**: what knows nothing of bfloo. A part belongs there only if it holds no bfloo concept
   or word, imports only `lib/`, has one focus, and could be published as it is. `lib/utils/` holds
   small helpers, each pure, one topic a file, and used by two areas or more.
@@ -43,10 +42,42 @@ src/
 └── test/            Test only: fixtures shared across folders
 ```
 
+## Each area's files
+
+In the order the work flows through them; what each may import is the table below. Lint can't see
+this list: a change that adds, moves or removes a file updates it.
+
+- **`program`**: `types.ts` (what a command is), `options.ts` (the options `bfloo` itself takes,
+  and those commands share), `run.ts` (a call parsed and answered, through `help.ts` and
+  `version.ts`), `without-config.ts` (what any command says without a sound config), `crash.ts`
+  (what a run that throws ends with).
+- **`commands`**: `registry.ts` (`COMMANDS`, in the order `bfloo --help` lists them), then a folder
+  per command: `command.ts` (its run) and `report.ts` (what it shows, pure).
+- **`output`**: `types.ts` (the text and the outcome), `constants.ts` (how much is shown),
+  `problem-list.ts` (a file's problems laid out), `json.ts` (the `--json` line), `terminal.ts`
+  (colour decided, text rendered safely).
+- **`config`**, pure, text in and a config or every problem out: `schema/` (the shape, mirroring
+  the file's nesting: `fixes`, `mappings`, `values`, `connection`, `file`), `rules.ts` (what the
+  schema can't see), `read.ts` (YAML, then the schema, then the rules).
+- **`project`**: `constants.ts` (where the config sits), `find.ts` (the config found upward from
+  the folder bfloo runs in, and what a path in it means), `load.ts` (the config read through
+  `config`).
+- **`variables`**: `env-files.ts` (the `.env` files a config lists, read with the line of each
+  value), `resolve.ts` (where each variable's value comes from, the shell first).
+- **`connection`**: `url.ts` (an address taken apart), `tls.ts` (every decision about encryption),
+  `settings.ts` (a config's connection made into settings), `client-config.ts` (the settings as
+  `pg`'s options), `explain.ts` (a failure in a person's words), `constants.ts` (the time limit,
+  the name, the local hosts).
+- **`lib/yaml`**: `constants.ts` (the depth limit), `refusals.ts` (what is never read), `keys.ts`
+  (where each key is written), `read.ts` (the reading).
+- **`lib/utils`**, one topic a file: `constants.ts` (their settings), `english.ts` (text written as
+  a sentence is), `nearest.ts` (what a mistyped word meant), `error-code.ts` (an error's code, and
+  a file's in words).
+
 ## What each area may import
 
 The table is in `packages/cli/eslint.config.js`, and `bfloo/area-imports` holds it. `import type`
-keeps to the areas and the doors, but is free of the modules column.
+keeps to the areas, but is free of the modules column.
 
 | Area                                              | May import                                            | Runtime modules          |
 | ------------------------------------------------- | ----------------------------------------------------- | ------------------------ |
@@ -61,7 +92,6 @@ keeps to the areas and the doors, but is free of the modules column.
 | `commands`                                        | program, project, variables, output, lib/utils        |                          |
 | `main.ts`                                         | program, commands, output, lib/utils                  | the `process` global     |
 
-- Files inside an area import each other directly, never their own door.
 - Command folders never import each other: what two share moves up into an area.
 - `program` never imports `commands`: `main.ts` hands it `COMMANDS`.
 - Only `main.ts` reads `process` or `Bun`; every other area is given what it needs.
@@ -119,7 +149,7 @@ slip in. A command that gives JSON lists `JSON_OPTION` and reads it with `format
 - **A command**: a folder in `commands/` with `command.ts` (its `Command` and its run) and
   `report.ts` (what it shows, pure), and a row in `COMMANDS`.
 - **A config rule**: a function in `config/rules.ts`, run by `readConfig`. A fourth rule turns the
-  file into `rules/`, a registry of one file per rule.
+  file into a `rules/` folder: a `registry.ts` and one file per rule.
 - **An area**: a decision, made in the table of `packages/cli/eslint.config.js` and on this page
   together. Code moves up into an area only when a second area needs it, and no folder exists
   before its first file.
@@ -128,7 +158,7 @@ slip in. A command that gives JSON lists `JSON_OPTION` and reads it with `format
 
 Named here only; none exists before its first file (as of 2026-10-19).
 
-- **`bfloo check`**: `commands/check/`; `connection/index.ts`, `open.ts` (which reads the CA file,
+- **`bfloo check`**: `commands/check/`; `connection/open.ts` (which reads the CA file,
   so `node:fs` joins `connection`'s row) and `session.ts` (`BEGIN READ ONLY` with
   `SET LOCAL statement_timeout`); `project/targets.ts`, the `--env`/`--db` choice moved up from
   `env`; `lib/postgres/` once server versions join it.

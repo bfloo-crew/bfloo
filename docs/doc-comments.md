@@ -48,8 +48,8 @@ Documented too, though not exported:
 
 Nothing is written for:
 
-- **A barrel, a re-export, or a `default` that aliases a named export.** The declaration it points
-  to has the doc.
+- **A package's entry, a re-export, or a `default` that aliases a named export.** The declaration
+  it points to has the doc.
 - **A tool config's default export** (`eslint.config.js` and the like). Only the tool reads it, and
   the file's name says what it serves; anything in it that isn't obvious is explained with `//`.
 

@@ -2,7 +2,7 @@
 // what to do about it, in the words of the way the connection is written (a URL's parameters, or
 // the config's keys). The password is never in a message, whatever a library wrote
 
-import { errorCode } from '../lib/utils/index.ts';
+import { errorCode } from '../lib/utils/error-code.ts';
 import { NO_PASSWORD } from './constants.ts';
 import type { Settings } from './settings.ts';
 import { unverified } from './tls.ts';

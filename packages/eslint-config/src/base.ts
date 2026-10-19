@@ -14,7 +14,7 @@ import { commentConfig } from './comments.ts';
 import { docCommentConfig } from './doc-comments.ts';
 import { exitCodeBoundary } from './entry-points.ts';
 import { importOrder } from './imports.ts';
-import { bflooPlugin } from './rules/index.ts';
+import { bflooPlugin } from './rules/registry.ts';
 import { specConfig } from './specs.ts';
 import { testOnlyBoundary } from './test-only.ts';
 
@@ -68,7 +68,7 @@ const sharedConfig: Linter.Config[] = [
   importOrder,
   exitCodeBoundary,
   // The names of folders and files under every package's src/, specs and test tooling included,
-  // and its role files (index.ts, types.ts, constants.ts) kept to their roles
+  // and its role files (index.ts, registry.ts, types.ts, constants.ts) kept to their roles
   { files: ['**/src/**'], rules: { 'bfloo/file-names': 'error', 'bfloo/role-files': 'error' } },
   ...specConfig
 ];

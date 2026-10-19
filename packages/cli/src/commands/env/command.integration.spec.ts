@@ -10,7 +10,7 @@ import { tempFolder } from '@bfloo/test-harness';
 
 import { render } from '../../output/terminal.ts';
 import { run } from '../../program/run.ts';
-import { COMMANDS } from '../index.ts';
+import { COMMANDS } from '../registry.ts';
 
 // A config with a project-wide `.env` and two environments, each reaching `main` by its own
 // variable

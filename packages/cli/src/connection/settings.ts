@@ -4,9 +4,10 @@
 
 import type { z } from 'zod';
 
-import { type Config_ConnectionSchema, variablesIn } from '../config/index.ts';
+import type { Config_ConnectionSchema } from '../config/schema/connection.ts';
+import { variablesIn } from '../config/schema/values.ts';
 import { type ChannelBinding, DEFAULT_PORT } from '../lib/postgres.ts';
-import { projectPath } from '../project/index.ts';
+import { projectPath } from '../project/find.ts';
 import { defaultMode, type TlsSettings, unverified, urlTls } from './tls.ts';
 import { parseUrl } from './url.ts';
 

@@ -3,7 +3,8 @@
 
 import { z } from 'zod';
 
-import { listed, nearest } from '../../lib/utils/index.ts';
+import { listed } from '../../lib/utils/english.ts';
+import { nearest } from '../../lib/utils/nearest.ts';
 
 // The rule a name a person picks keeps to
 const NAME_RULE = "A name is lowercase letters, digits, '-' and '_', starting with a letter.";

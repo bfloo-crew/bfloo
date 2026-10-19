@@ -16,7 +16,7 @@ import { roleFiles } from './role-files.ts';
  * | Rule                           | Holds                                                     |
  * | ------------------------------ | --------------------------------------------------------- |
  * | `bfloo/area-imports`           | Each file of `src/` to its area, each import to the table |
- * | `bfloo/role-files`             | `index.ts`, `types.ts` and `constants.ts` to their roles  |
+ * | `bfloo/role-files`             | `index.ts`, `registry.ts`, `types.ts`, `constants.ts`     |
  * | `bfloo/file-names`             | Kebab-case names, with `lib` and `utils` in their places  |
  * | `bfloo/file-overview`          | A `//` overview opening every file                        |
  * | `bfloo/commented-declarations` | A comment above every declaration not exported            |

@@ -8,8 +8,8 @@ import { baseConfig } from '../base.ts';
 import { lint, problemsOf } from '../test/lint.ts';
 import type { AreaOptions } from './area-imports.ts';
 
-// A small table in the shape of the CLI's: an entry file, a folder with a door, a separate area of
-// command folders with an area of its own inside it, and two areas under lib/
+// A small table in the shape of the CLI's: an entry file, a folder area, a separate area of command
+// folders with an area of its own inside it, and two areas under lib/
 const OPTIONS: AreaOptions = {
   root: '/repository/packages/x/src',
   areas: {
@@ -47,12 +47,12 @@ function withOptions(options: readonly unknown[]) {
 describe('bfloo/area-imports', () => {
   test.each([
     {
-      case: 'an area on the row, through its door',
+      case: 'a file of an area on the row, named directly',
       path: 'src/main.ts',
-      code: "import './program/index.ts';"
+      code: "import './program/run.ts';"
     },
     {
-      case: 'a file area, which is its own door',
+      case: 'a file area on the row',
       path: 'src/program/run.ts',
       code: "import '../lib/postgres.ts';"
     },
@@ -78,18 +78,18 @@ describe('bfloo/area-imports', () => {
     },
     {
       case: "the registry's command folders",
-      path: 'src/commands/index.ts',
+      path: 'src/commands/registry.ts',
       code: "import './env/command.ts';"
     },
     {
-      case: 'an area inside a separate one, through its door',
+      case: 'an area inside a separate one, on the row',
       path: 'src/commands/env/command.ts',
-      code: "import '../shared/index.ts';"
+      code: "import '../shared/targets.ts';"
     },
     {
       case: 'a re-export of everything, from an area on the row',
       path: 'src/program/run.ts',
-      code: "export * from '../lib/utils/index.ts';"
+      code: "export * from '../lib/utils/text.ts';"
     },
     { case: 'a module on the row', path: 'src/program/run.ts', code: "import 'node:fs';" },
     {
@@ -115,7 +115,7 @@ describe('bfloo/area-imports', () => {
     {
       case: 'an import() of a path worked out at runtime',
       path: 'src/program/run.ts',
-      code: "const at = '../commands/index.ts';\nvoid import(at);"
+      code: "const at = '../commands/registry.ts';\nvoid import(at);"
     },
     { case: 'any import in a file outside src/', path: 'scripts/build.ts', code: "import 'zod';" }
   ])('accepts $case', ({ path, code }) => {
@@ -133,49 +133,56 @@ describe('bfloo/area-imports', () => {
     {
       case: 'an area not on the row',
       path: 'src/program/run.ts',
-      code: "import '../commands/index.ts';",
+      code: "import '../commands/registry.ts';",
+      message:
+        "program may not import commands: its row in the table doesn't list it (docs/architecture.md)."
+    },
+    {
+      case: 'a folder written bare, read as its index.ts, of an area not on the row',
+      path: 'src/program/run.ts',
+      code: "import '../commands';",
       message:
         "program may not import commands: its row in the table doesn't list it (docs/architecture.md)."
     },
     {
       case: 'types from an area not on the row',
       path: 'src/program/run.ts',
-      code: "import type { Command } from '../commands/index.ts';",
+      code: "import type { Command } from '../commands/registry.ts';",
       message:
         "program may not import commands: its row in the table doesn't list it (docs/architecture.md)."
     },
     {
       case: 'a type written as import() of an area not on the row',
       path: 'src/program/run.ts',
-      code: "type C = import('../commands/index.ts').Command;",
+      code: "type C = import('../commands/registry.ts').Command;",
       message:
         "program may not import commands: its row in the table doesn't list it (docs/architecture.md)."
     },
     {
       case: 'a re-export from an area not on the row',
       path: 'src/program/run.ts',
-      code: "export { COMMANDS } from '../commands/index.ts';",
+      code: "export { COMMANDS } from '../commands/registry.ts';",
       message:
         "program may not import commands: its row in the table doesn't list it (docs/architecture.md)."
     },
     {
       case: 'a re-export of everything from an area not on the row',
       path: 'src/program/run.ts',
-      code: "export * from '../commands/index.ts';",
+      code: "export * from '../commands/registry.ts';",
       message:
         "program may not import commands: its row in the table doesn't list it (docs/architecture.md)."
     },
     {
       case: 'an import() of an area not on the row',
       path: 'src/program/run.ts',
-      code: "void import('../commands/index.ts');",
+      code: "void import('../commands/registry.ts');",
       message:
         "program may not import commands: its row in the table doesn't list it (docs/architecture.md)."
     },
     {
       case: 'an import() of a template with nothing worked out in it',
       path: 'src/program/run.ts',
-      code: 'void import(`../commands/index.ts`);',
+      code: 'void import(`../commands/registry.ts`);',
       message:
         "program may not import commands: its row in the table doesn't list it (docs/architecture.md)."
     },
@@ -183,29 +190,9 @@ describe('bfloo/area-imports', () => {
       // The most specific area holds the file: commands/shared, not commands
       case: 'an area inside another, not on the row',
       path: 'src/main.ts',
-      code: "import './commands/shared/index.ts';",
+      code: "import './commands/shared/targets.ts';",
       message:
         "main.ts may not import commands/shared: its row in the table doesn't list it (docs/architecture.md)."
-    },
-    {
-      case: 'a file past its door',
-      path: 'src/main.ts',
-      code: "import './program/run.ts';",
-      message: 'Import program through its door, program/index.ts (docs/architecture.md).'
-    },
-    {
-      case: "a file's own door",
-      path: 'src/program/run.ts',
-      code: "import './index.ts';",
-      message:
-        'A file of program imports its neighbours directly, never its own door (docs/architecture.md).'
-    },
-    {
-      case: "a file's own door, named without its extension",
-      path: 'src/program/run.ts',
-      code: "import './index';",
-      message:
-        'A file of program imports its neighbours directly, never its own door (docs/architecture.md).'
     },
     {
       case: 'one command folder importing another',

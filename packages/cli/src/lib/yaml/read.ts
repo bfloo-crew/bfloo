@@ -4,7 +4,7 @@
 import { LineCounter, parseDocument, Parser, type YAMLError } from 'yaml';
 
 import { keyPath, type Position, type Problem } from '../problems.ts';
-import { withFullStop } from '../utils/index.ts';
+import { withFullStop } from '../utils/english.ts';
 import { offsetsOf, scanKeys, type WrittenKey } from './keys.ts';
 import { scanTokens } from './refusals.ts';
 

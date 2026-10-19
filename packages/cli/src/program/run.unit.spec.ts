@@ -3,7 +3,7 @@
 
 import { describe, expect, mock, test } from 'bun:test';
 
-import { COMMANDS } from '../commands/index.ts';
+import { COMMANDS } from '../commands/registry.ts';
 import { render } from '../output/terminal.ts';
 import type { Outcome } from '../output/types.ts';
 import { run } from './run.ts';
