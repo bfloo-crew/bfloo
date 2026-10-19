@@ -193,8 +193,8 @@ reading an error's code.
 the work flows through them: `constants.ts` (the spinner's look, its marks and its pace),
 `types.ts` (how a task ends), `capabilities.ts` (whether a stream shows colour, and motion),
 `printable.ts` (text made safe for a terminal), `width.ts` (text's width in a terminal's
-columns, and padding by it), `tide.ts` (the wave, pure), `slot.ts` (a mark padded to the
-spinner's slot), `progress.ts` (the spinner drawn on a stream), `progress-on.ts`
+columns, and padding by it), `snake.ts` (the snake's frames, pure), `slot.ts` (a mark padded to
+the spinner's slot), `progress.ts` (the spinner drawn on a stream), `progress-on.ts`
 (a spinner on a stream as it is, in one line). Its code imports nothing of the workspace; its
 specs run with the test harness, which uses it in turn for the playground's spinner. The two
 packages know of each other that way only: the harness's tests never need the terminal's

@@ -1,5 +1,5 @@
-// `createProgress` on a terminal and off one: a task's tide, each way it ends and the mark it
-// settles into, a progress finished or stopped, several tasks at once, a terminal too narrow or
+// `createProgress` on a terminal and off one: a task's snake, each way it ends and the mark that
+// takes its place, a progress finished or stopped, several tasks at once, a terminal too narrow or
 // too short, and what a stream that can't show motion, or colour, gets instead
 
 import { describe, expect, test } from 'bun:test';
@@ -42,11 +42,12 @@ function written(options: ProgressOptions = {}, colour = false) {
   return { progress, text: () => text };
 }
 
-// More frames than any ending takes to settle and show its mark
-const SETTLED = 20;
+// More frames than any snake takes to finish its pass and show its mark: a pass of twelve, and
+// the frames tasks start apart
+const SETTLED = 30;
 
 describe('createProgress, on a terminal', () => {
-  test('draws a task as its tide and its text, the cursor hidden, and moves the tide each frame', () => {
+  test('draws a task as its snake and its text, the cursor hidden, and moves the snake each frame', () => {
     const { progress, shown, time } = onScreen();
 
     progress.task('Pulling PostgreSQL 16…');
@@ -54,8 +55,8 @@ describe('createProgress, on a terminal', () => {
     time.tick(2);
 
     expect({ first, later: shown.lines(), hidden: shown.cursorHidden() }).toEqual({
-      first: ['⣤⡀⠀ Pulling PostgreSQL 16…'],
-      later: ['⣿⣦⣀ Pulling PostgreSQL 16…'],
+      first: ['⠁ Pulling PostgreSQL 16…'],
+      later: ['⠙ Pulling PostgreSQL 16…'],
       hidden: true
     });
   });
@@ -67,7 +68,7 @@ describe('createProgress, on a terminal', () => {
     task.update('Reading the server…');
     time.tick();
 
-    expect(shown.lines()).toEqual(['⣶⣄⠀ Reading the server…']);
+    expect(shown.lines()).toEqual(['⠉ Reading the server…']);
   });
 
   test("keeps an ended task's words when it is updated after", () => {
@@ -78,18 +79,18 @@ describe('createProgress, on a terminal', () => {
     task.update('Something else…');
     time.tick(SETTLED);
 
-    expect(shown.lines()).toEqual(['✓   Pulled.']);
+    expect(shown.lines()).toEqual(['✓ Pulled.']);
   });
 
   test.each([
-    { ending: 'succeed', said: 'Pulled in 14 s', line: '✓   Pulled in 14 s' },
-    { ending: 'warn', said: 'Pulled, from a mirror', line: '⚠   Pulled, from a mirror' },
+    { ending: 'succeed', said: 'Pulled in 14 s', line: '✓ Pulled in 14 s' },
+    { ending: 'warn', said: 'Pulled, from a mirror', line: '⚠ Pulled, from a mirror' },
     {
       ending: 'fail',
       said: "Couldn't pull: the network is down",
-      line: "✗   Couldn't pull: the network is down"
+      line: "✗ Couldn't pull: the network is down"
     },
-    { ending: 'skip', said: 'Nothing to pull', line: '–   Nothing to pull' }
+    { ending: 'skip', said: 'Nothing to pull', line: '– Nothing to pull' }
   ] as const)(
     'settles a task that ends with $ending into its mark and its words',
     ({ ending, said, line }) => {
@@ -106,28 +107,51 @@ describe('createProgress, on a terminal', () => {
     }
   );
 
-  // From the first frame, ⣤⡀⠀, the last column climbs eight levels to full, or four to half or
-  // to empty; the settled tide holds three frames, and the mark shows on the fourth
-  test.each([
-    { ending: 'succeed', on: '⣿⣿⣿', settled: 8 },
-    { ending: 'warn', on: '⣤⣤⣤', settled: 4 },
-    { ending: 'fail', on: '⠀⠀⠀', settled: 4 }
-  ] as const)(
-    'holds the tide of a task that ends with $ending at $on for three frames, then shows its mark',
-    ({ ending, on, settled }) => {
-      const { progress, shown, time } = onScreen();
-      progress.task('Pulling…')[ending]('Done.');
+  // A pass is twelve frames, the last blank: ended on the first, the snake goes on through its
+  // pass, the cell shows blank on the twelfth, and the mark takes its place on the next
+  test('lets the snake of an ended task finish its pass, a blank frame, then shows its mark', () => {
+    const { progress, shown, time } = onScreen();
+    progress.task('Pulling…').succeed('Pulled.');
 
-      time.tick(settled + 2);
-      const held = shown.lines();
-      time.tick();
+    time.tick(10);
+    const passing = shown.lines();
+    time.tick();
+    const blank = shown.lines();
+    time.tick();
 
-      expect({ held, then: shown.lines()[0]?.slice(0, 1) }).toEqual({
-        held: [`${on} Pulling…`],
-        then: { succeed: '✓', warn: '⚠', fail: '✗' }[ending]
-      });
-    }
-  );
+    expect({ passing, blank, then: shown.lines() }).toEqual({
+      passing: ['⡀ Pulling…'],
+      blank: ['⠀ Pulling…'],
+      then: ['✓ Pulled.']
+    });
+  });
+
+  test('shows the mark on the next frame for a task ended while its cell shows blank', () => {
+    const { progress, shown, time } = onScreen();
+    const task = progress.task('Pulling…');
+    time.tick(11);
+    const blank = shown.lines();
+
+    task.succeed('Pulled.');
+    time.tick();
+
+    expect({ blank, then: shown.lines() }).toEqual({ blank: ['⠀ Pulling…'], then: ['✓ Pulled.'] });
+  });
+
+  test('lets each of two tasks finish its own pass, their snakes apart', () => {
+    const { progress, shown, time } = onScreen();
+    progress.task('One…', 'a ').succeed('One.');
+    progress.task('Two…', 'b ').succeed('Two.');
+
+    time.tick(8);
+    const apart = shown.lines();
+    time.tick(SETTLED);
+
+    expect({ apart, then: shown.lines() }).toEqual({
+      apart: ['a ⣠ One…', 'b ⠀ Two…'],
+      then: ['a ✓ One.', 'b ✓ Two.']
+    });
+  });
 
   test('holds the text in place: a running task and an ended one start their text at one column', () => {
     const { progress, shown, time } = onScreen();
@@ -136,10 +160,10 @@ describe('createProgress, on a terminal', () => {
 
     time.tick(SETTLED);
 
-    expect(shown.lines().map((line) => line.indexOf('Pull'))).toEqual([9, 9]);
+    expect(shown.lines().map((line) => line.indexOf('Pull'))).toEqual([7, 7]);
   });
 
-  test('draws several tasks, and a line between them, each under the lines before it, their waves apart', () => {
+  test('draws several tasks, and a line between them, each under the lines before it, their snakes apart', () => {
     const { progress, shown } = onScreen();
 
     progress.line('local');
@@ -149,9 +173,9 @@ describe('createProgress, on a terminal', () => {
 
     expect(shown.lines()).toEqual([
       'local',
-      '  main  ⣤⡀⠀ Connecting…',
+      '  main  ⠁ Connecting…',
       'production',
-      '  stats ⣿⣶⣀ Connecting…'
+      '  stats ⠛ Connecting…'
     ]);
   });
 
@@ -161,15 +185,15 @@ describe('createProgress, on a terminal', () => {
     progress.task('Pulling PostgreSQL 16 (about 115 MB)…');
 
     // Nineteen columns: one is left free, as a line that fills the last wraps on some terminals
-    expect(shown.lines()).toEqual(['⣤⡀⠀ Pulling Postgr…']);
+    expect(shown.lines()).toEqual(['⠁ Pulling PostgreS…']);
   });
 
-  test('cuts a label too long for the terminal, its tide still shown', () => {
+  test('cuts a label too long for the terminal, its snake still shown', () => {
     const { progress, shown } = onScreen({}, { columns: 12 });
 
     progress.task('Connecting…', 'a-very-long-database-name ');
 
-    expect(shown.lines()).toEqual(['a-ver… ⣤⡀⠀ ']);
+    expect(shown.lines()).toEqual(['a-very-… ⠁ ']);
   });
 
   // `script`'s terminal, and others, give a width of 0
@@ -178,7 +202,7 @@ describe('createProgress, on a terminal', () => {
 
     progress.task('Pulling PostgreSQL 16 (about 115 MB)…');
 
-    expect(shown.lines()).toEqual(['⣤⡀⠀ Pulling PostgreSQL 16 (about 115 MB)…']);
+    expect(shown.lines()).toEqual(['⠁ Pulling PostgreSQL 16 (about 115 MB)…']);
   });
 
   test('shows a tab as a space, as a terminal draws a tab as wide as it likes', () => {
@@ -186,7 +210,7 @@ describe('createProgress, on a terminal', () => {
 
     progress.task('a\tb');
 
-    expect(shown.lines()).toEqual(['⣤⡀⠀ a b']);
+    expect(shown.lines()).toEqual(['⠁ a b']);
   });
 
   test('shows a control character in a text as its code, never acting on it', () => {
@@ -194,7 +218,7 @@ describe('createProgress, on a terminal', () => {
 
     progress.task('a\x1b[2Jb');
 
-    expect(shown.lines()).toEqual(['⣤⡀⠀ a\\u001b[2Jb']);
+    expect(shown.lines()).toEqual(['⠁ a\\u001b[2Jb']);
   });
 
   test('throws when a task ends a second time', () => {
@@ -219,7 +243,7 @@ describe('createProgress, on a terminal too short for its lines', () => {
     time.tick(SETTLED);
 
     expect({ lines: shown.lines(), hidden: shown.cursorHidden() }).toEqual({
-      lines: ['local', 'one ✓   Reachable.', 'two     Connecting…'],
+      lines: ['local', 'one ✓ Reachable.', 'two   Connecting…'],
       hidden: false
     });
   });
@@ -241,7 +265,7 @@ describe('createProgress, transient, on a terminal too short for its lines', () 
 });
 
 describe('finish', () => {
-  test('waits for every task to settle into its mark, then gives the cursor back, the lines kept', async () => {
+  test('waits for every task to give way to its mark, then gives the cursor back, the lines kept', async () => {
     const { progress, shown, time } = onScreen();
     progress.task('Pulling…').succeed('Pulled.');
     let finished = false;
@@ -257,7 +281,7 @@ describe('finish', () => {
 
     expect({ early, lines: shown.lines(), hidden: shown.cursorHidden() }).toEqual({
       early: false,
-      lines: ['✓   Pulled.'],
+      lines: ['✓ Pulled.'],
       hidden: false
     });
   });
@@ -314,19 +338,19 @@ describe('stop', () => {
       hidden: shown.cursorHidden(),
       running: time.running()
     }).toEqual({
-      lines: ['✓   Pulled.', '■   Pulling Postgr… (stopped)'],
+      lines: ['✓ Pulled.', '■ Pulling PostgreS… (stopped)'],
       hidden: false,
       running: false
     });
   });
 
-  test('shows a task that ended but was still settling with its mark, not as stopped', () => {
+  test('shows a task that ended but was still finishing its pass with its mark, not as stopped', () => {
     const { progress, shown } = onScreen();
     progress.task('Connecting…').succeed('Reachable.');
 
     progress.stop();
 
-    expect(shown.lines()).toEqual(['✓   Reachable.']);
+    expect(shown.lines()).toEqual(['✓ Reachable.']);
   });
 
   test('ignores a task ended after it, and a second stop', () => {
@@ -337,7 +361,7 @@ describe('stop', () => {
     task.succeed('Reachable.');
     progress.stop();
 
-    expect(shown.lines()).toEqual(['■   Connecting (stopped)']);
+    expect(shown.lines()).toEqual(['■ Connecting (stopped)']);
   });
 
   // main.ts stops every progress as the process ends, one that finished normally among them
@@ -362,7 +386,7 @@ describe('stop', () => {
     progress.stop();
     await finishing;
 
-    expect(shown.lines()).toEqual(['■   Connecting (stopped)']);
+    expect(shown.lines()).toEqual(['■ Connecting (stopped)']);
   });
 
   test('lets a waiting finish go', async () => {
@@ -385,7 +409,7 @@ describe('createProgress, where the stream shows no motion', () => {
     task.succeed('Pulled in 14 s');
     await progress.finish();
 
-    expect(text()).toBe('    Pulling PostgreSQL 16…\n✓   Pulled in 14 s\n');
+    expect(text()).toBe('  Pulling PostgreSQL 16…\n✓ Pulled in 14 s\n');
   });
 
   test('writes a stopped task as stopped', () => {
@@ -394,7 +418,7 @@ describe('createProgress, where the stream shows no motion', () => {
 
     progress.stop();
 
-    expect(text()).toBe('    Pulling…\n■   Pulling (stopped)\n');
+    expect(text()).toBe('  Pulling…\n■ Pulling (stopped)\n');
   });
 
   test('writes nothing for a transient progress, as what follows shows the same', async () => {
@@ -424,23 +448,23 @@ describe('createProgress, in colour', () => {
         .filter((line) => !line.startsWith(' '))
     ).toEqual([
       '\x1b[1mlocal\x1b[22m',
-      '\x1b[32m✓  \x1b[39m One.',
-      '\x1b[33m⚠  \x1b[39m Two.',
-      '\x1b[31m✗  \x1b[39m Three.',
-      '\x1b[90m–  \x1b[39m \x1b[90mFour.\x1b[39m',
+      '\x1b[32m✓\x1b[39m One.',
+      '\x1b[33m⚠\x1b[39m Two.',
+      '\x1b[31m✗\x1b[39m Three.',
+      '\x1b[90m–\x1b[39m \x1b[90mFour.\x1b[39m',
       ''
     ]);
   });
 
-  test('paints the tide cyan, and a stopped task grey, on a terminal', () => {
+  test('paints the snake cyan, and a stopped task grey, on a terminal', () => {
     const { progress, raw } = onScreen({}, { colour: true });
     progress.task('One…');
 
     progress.stop();
 
     expect(raw()).toBe(
-      '\x1b[?25l\r\x1b[2K\x1b[36m⣤⡀⠀\x1b[39m One…\n' +
-        '\x1b[1A\r\x1b[2K\x1b[90m■  \x1b[39m \x1b[90mOne (stopped)\x1b[39m\n' +
+      '\x1b[?25l\r\x1b[2K\x1b[36m⠁\x1b[39m One…\n' +
+        '\x1b[1A\r\x1b[2K\x1b[90m■\x1b[39m \x1b[90mOne (stopped)\x1b[39m\n' +
         '\x1b[?25h'
     );
   });

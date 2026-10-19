@@ -5,13 +5,10 @@
  * How many columns the spinner takes, and every mark that ends one: a line's text starts at the
  * same column whether it runs or has ended, so nothing moves.
  */
-export const SLOT_WIDTH = 3;
+export const SLOT_WIDTH = 1;
 
-/**
- * The braille cells a tide is drawn with, from empty to full: each column of the spinner shows
- * one, as high as the wave is there.
- */
-export const TIDE_LEVELS = ['⠀', '⡀', '⣀', '⣄', '⣤', '⣦', '⣶', '⣷', '⣿'] as const;
+/** How many dots long the snake is, as it weaves through the braille cell's eight. */
+export const SNAKE_LENGTH = 4;
 
 /**
  * The mark each ending shows in the slot, and its colour, as `node:util`'s `styleText` names
@@ -34,7 +31,4 @@ export const MARKS = {
 } as const;
 
 /** How long one frame of the spinner shows, in milliseconds. */
-export const FRAME_MS = 90;
-
-/** How many frames a settled tide holds its level before its mark takes its place. */
-export const HOLD_FRAMES = 3;
+export const FRAME_MS = 80;

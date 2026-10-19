@@ -1,12 +1,13 @@
-// The spinner: lines of progress drawn on a terminal, each task a tide that settles into its mark
-// when it ends, or, where the stream can't show motion, each line written once
+// The spinner: lines of progress drawn on a terminal, each task a snake weaving through one cell,
+// which finishes its pass and gives way to its mark when the task ends, or, where the stream
+// can't show motion, each line written once
 
 import { styleText } from 'node:util';
 
-import { FRAME_MS, HOLD_FRAMES, MARKS, SLOT_WIDTH } from './constants.ts';
+import { FRAME_MS, MARKS, SLOT_WIDTH } from './constants.ts';
 import { printable } from './printable.ts';
 import { markSlot } from './slot.ts';
-import { cellsOf, FULL_LEVEL, settleToward, waveAt } from './tide.ts';
+import { betweenPasses, snakeAt } from './snake.ts';
 import type { Ending } from './types.ts';
 
 /**
@@ -15,7 +16,7 @@ import type { Ending } from './types.ts';
 export interface ProgressOutput {
   /** Writes text to the stream, as it is. */
   write: (text: string) => void;
-  /** Whether the stream can show motion (`wantsMotion`): lines redrawn in place, tides moving. */
+  /** Whether the stream can show motion (`wantsMotion`): lines redrawn in place, snakes moving. */
   motion: boolean;
   /** Whether the stream is in colour (`wantsColour`). */
   colour: boolean;
@@ -52,16 +53,17 @@ export interface ProgressOptions {
 }
 
 /**
- * One task's line: its tide moves while it runs, then settles into the mark of how it ended (the
- * `MARKS` table), the running text replaced by the text it ends with. A task ends once; once
- * ended, or stopped, `update` changes nothing.
+ * One task's line: its snake weaves through its cell while it runs; once it ends, the snake
+ * finishes its pass and leaves, and the mark of how it ended (the `MARKS` table) takes its place,
+ * the running text replaced by the text it ends with. A task ends once; once ended, or stopped,
+ * `update` changes nothing.
  *
- * | Ends with | The tide        | Mark     |
- * | --------- | --------------- | -------- |
- * | `succeed` | Rises to full   | ✓ green  |
- * | `warn`    | Settles halfway | ⚠ yellow |
- * | `fail`    | Drains to empty | ✗ red    |
- * | `skip`    | Drains, fast    | – grey   |
+ * | Ends with | Mark     | When                              |
+ * | --------- | -------- | --------------------------------- |
+ * | `succeed` | ✓ green  | It worked                         |
+ * | `warn`    | ⚠ yellow | It worked, with something to know |
+ * | `fail`    | ✗ red    | It didn't work                    |
+ * | `skip`    | – grey   | There was nothing to do           |
  */
 export interface Task {
   /**
@@ -102,7 +104,7 @@ export interface Task {
 
 /**
  * Lines of progress, drawn together in the order they are added: plain lines, such as a heading,
- * and tasks ({@link Task}), each with its tide. A command ends it one of two ways: `finish`,
+ * and tasks ({@link Task}), each with its snake. A command ends it one of two ways: `finish`,
  * awaited once its work is done, which waits for every task to settle; or `stop`, at once, when
  * the work is abandoned.
  */
@@ -119,14 +121,14 @@ export interface Progress {
    * Starts a task on a line of its own.
    *
    * @param text - What it is doing, one line, such as `Pulling PostgreSQL 16…`.
-   * @param label - Text before its tide, such as a database's name, which the caller pads so the
-   * tides line up; left out: none.
+   * @param label - Text before its snake, such as a database's name, which the caller pads so
+   * the snakes line up; left out: none.
    * @returns The task, to update and end.
    * @throws {Error} When the progress has finished or stopped: start another.
    */
   task: (text: string, label?: string) => Task;
   /**
-   * Waits until every task has ended and its tide has settled into its mark, then gives the
+   * Waits until every task has ended and its snake has given way to its mark, then gives the
    * terminal's cursor back; a transient progress erases its lines. A task never ended keeps it
    * waiting, the process with it: end every task, or `stop` instead. A second call does nothing.
    *
@@ -141,13 +143,8 @@ export interface Progress {
   stop: () => void;
 }
 
-// How each ending's tide settles: the level it settles at, and how many levels a frame
-const SETTLING: Record<Ending, { level: number; step: number }> = {
-  succeed: { level: FULL_LEVEL, step: 1 },
-  warn: { level: Math.round(FULL_LEVEL / 2), step: 1 },
-  fail: { level: 0, step: 1 },
-  skip: { level: 0, step: 3 }
-};
+// How many frames apart the snakes of tasks shown together start, so they don't move in step
+const TASK_OFFSET = 3;
 
 // What a stopped task's text ends with
 const STOPPED_SUFFIX = ' (stopped)';
@@ -162,17 +159,15 @@ const CODES = {
   showCursor: '\x1b[?25h'
 };
 
-// A task's line: its label and text, where its wave starts, its tide's levels now, and how it
-// ended (with what words, held how many frames, its mark showing), or that it was stopped
+// A task's line: its label and text, the frame its snake is on, and how it ended (with what
+// words, its mark showing), or that it was stopped
 interface TaskRow {
   kind: 'task';
   label: string;
   text: string;
-  phase: number;
-  levels: number[];
+  at: number;
   ending?: Ending;
   final?: string;
-  held: number;
   done: boolean;
   stopped: boolean;
 }
@@ -215,9 +210,9 @@ function cut(text: string, room: number): string {
  * Makes a progress drawn on a stream ({@link Progress}); `progressOn` makes one for a stream as
  * it is, in one line.
  *
- * On a stream that shows motion, every line is redrawn in place each frame (every 90 ms) while a
- * task runs or settles, the cursor hidden, no line longer than the terminal is wide; a progress
- * with more lines than the terminal has rows writes them once each instead. Where the stream
+ * On a stream that shows motion, every line is redrawn in place each frame (every 80 ms) while a
+ * task runs or finishes its snake's pass, the cursor hidden, no line longer than the terminal is
+ * wide; a progress with more lines than the terminal has rows writes them once each instead. Where the stream
  * can't show motion, each line is written once: a task's running text when it starts, then the
  * line it ended with, so a log reads like the finished screen; a transient progress writes
  * nothing there. Text is shown as `printable` makes it, a tab as a space.
@@ -227,13 +222,12 @@ function cut(text: string, room: number): string {
  * @returns The progress, empty.
  */
 export function createProgress(output: ProgressOutput, options: ProgressOptions = {}): Progress {
-  // 1. Its lines; whether it moves, and is done with; the frame, the lines on the screen, the
-  // cursor, the frames' timer, and who waits on `finish`
+  // 1. Its lines; whether it moves, and is done with; the lines on the screen, the cursor, the
+  // frames' timer, and who waits on `finish`
   const rows: Row[] = [];
   const schedule = options.schedule ?? everyInterval;
   let moving = output.motion;
   let used = false;
-  let frame = 0;
   let drawn = 0;
   let hidden = false;
   let cancel: (() => void) | undefined;
@@ -253,7 +247,7 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
     return moving && columns > 0 ? columns - 1 - before : Infinity;
   };
 
-  // 4. One row as it shows: a line's text, or a task's label, its slot (the tide, or the mark it
+  // 4. One row as it shows: a line's text, or a task's label, its slot (the snake, or the mark it
   // ended with) and its text
   const shown = (row: Row): string => {
     // 4a. A plain line, bold where asked
@@ -284,9 +278,9 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
       return `${label}${slot(row.ending)} ${row.ending === 'skip' ? paint('gray', text) : text}`;
     }
 
-    // 4e. Running or settling: its tide, and its running text
+    // 4e. Running, or finishing its pass: its snake, and its running text
     const text = cut(clean(row.text), roomAfter(before));
-    return `${label}${paint('cyan', cellsOf(row.levels))} ${text}`;
+    return `${label}${paint('cyan', snakeAt(row.at))} ${text}`;
   };
 
   // 5. Every row redrawn over the ones on the screen, the cursor hidden first
@@ -308,7 +302,7 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
     }
   };
 
-  // 7. A task's line as it starts, where the stream shows no motion: no tide, its running text
+  // 7. A task's line as it starts, where the stream shows no motion: no snake, its running text
   const startLine = (row: TaskRow) =>
     `${clean(row.label)}${' '.repeat(SLOT_WIDTH)} ${clean(row.text)}`;
 
@@ -359,31 +353,24 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
     release();
   };
 
-  // 11. One frame: each running tide moved on, each ending one a step nearer its level, and held
-  // there a few frames before its mark takes its place
+  // 11. One frame: each snake moved on a step; an ending task's, once its pass has left the cell
+  // blank for a frame, gives way to its mark
   const tick = () => {
-    frame += 1;
     for (const row of rows) {
       // 11a. Only a task still moving: a line, a settled task or a stopped one stays as it is
       if (row.kind !== 'task' || row.done || row.stopped) {
         continue;
       }
 
-      // 11b. A running tide, rolled on
-      if (row.ending === undefined) {
-        row.levels = waveAt(frame, row.phase);
-        continue;
+      // 11b. An ending task whose cell has shown blank: its mark now; any other, a step on
+      if (row.ending !== undefined && betweenPasses(row.at)) {
+        row.done = true;
+      } else {
+        row.at += 1;
       }
-
-      // 11c. An ending one, a step nearer its level, counting the frames it has held there
-      const settling = SETTLING[row.ending];
-      const next = settleToward(row.levels, settling.level, settling.step);
-      row.held = next.every((level, column) => level === row.levels[column]) ? row.held + 1 : 0;
-      row.levels = next;
-      row.done = row.held >= HOLD_FRAMES;
     }
 
-    // 11d. Drawn, and the frames stopped once nothing moves
+    // 11c. Drawn, and the frames stopped once nothing moves
     draw();
     release();
   };
@@ -438,18 +425,9 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
     },
 
     task(text, label = '') {
-      // 1. Its row, its wave starting apart from the tasks before it
-      const phase = rows.filter((row) => row.kind === 'task').length * 1.3;
-      const row: TaskRow = {
-        kind: 'task',
-        label,
-        text,
-        phase,
-        levels: waveAt(frame, phase),
-        held: 0,
-        done: false,
-        stopped: false
-      };
+      // 1. Its row, its snake starting a few frames apart from the tasks before it
+      const at = rows.filter((row) => row.kind === 'task').length * TASK_OFFSET;
+      const row: TaskRow = { kind: 'task', label, text, at, done: false, stopped: false };
       add(row);
 
       // 2. Drawn, and the frames started, on a terminal; its running text written once elsewhere

@@ -1,5 +1,6 @@
 // A mark as it sits in the spinner's slot: padded by its measured width to the slot's columns, so
-// the text after it starts where a running tide's text does, even for a mark a terminal draws wide
+// the text after it starts where a running snake's text does, even for a mark a terminal draws
+// wide
 
 import { MARKS, SLOT_WIDTH } from './constants.ts';
 import { padTo } from './width.ts';

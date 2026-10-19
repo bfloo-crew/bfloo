@@ -11,14 +11,14 @@ function stream(isTTY: boolean) {
 }
 
 describe('progressOn', () => {
-  test('draws on a terminal: the cursor hidden, the tide in colour', () => {
+  test('draws on a terminal: the cursor hidden, the snake in colour', () => {
     const terminal = stream(true);
     const progress = progressOn(terminal, { TERM: 'xterm-256color' });
 
     progress.task('Pulling…');
     progress.stop();
 
-    expect(terminal.written[0]).toBe('\x1b[?25l\r\x1b[2K\x1b[36m⣤⡀⠀\x1b[39m Pulling…\n');
+    expect(terminal.written[0]).toBe('\x1b[?25l\r\x1b[2K\x1b[36m⠁\x1b[39m Pulling…\n');
   });
 
   test('writes each line once, plain, on a pipe', () => {
@@ -27,7 +27,7 @@ describe('progressOn', () => {
 
     progress.task('Pulling…').succeed('Pulled.');
 
-    expect(pipe.written).toEqual(['    Pulling…\n', '✓   Pulled.\n']);
+    expect(pipe.written).toEqual(['  Pulling…\n', '✓ Pulled.\n']);
   });
 
   test('moves without colour where NO_COLOR is set', () => {
@@ -37,6 +37,6 @@ describe('progressOn', () => {
     progress.task('Pulling…');
     progress.stop();
 
-    expect(terminal.written[0]).toBe('\x1b[?25l\r\x1b[2K⣤⡀⠀ Pulling…\n');
+    expect(terminal.written[0]).toBe('\x1b[?25l\r\x1b[2K⠁ Pulling…\n');
   });
 });

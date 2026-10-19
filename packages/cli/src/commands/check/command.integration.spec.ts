@@ -83,7 +83,7 @@ describe('bfloo check, without a server', () => {
       exitCode: 1,
       stdout: [
         'production',
-        "  main  ✗   PRODUCTION_DATABASE_URL isn't set (bfloo env --env production shows where it's looked for)",
+        "  main  ✗ PRODUCTION_DATABASE_URL isn't set (bfloo env --env production shows where it's looked for)",
         '',
         '1 of 1 connection failed.',
         ''
@@ -111,8 +111,8 @@ describe('bfloo check, without a server', () => {
       exitCode: 1,
       stdout: [
         'local',
-        `  main  ✗   ${WEAK_SAID}`,
-        '              allow_unverified_tls: true',
+        `  main  ✗ ${WEAK_SAID}`,
+        '            allow_unverified_tls: true',
         '',
         '1 of 1 connection failed.',
         ''
@@ -130,7 +130,7 @@ describe('bfloo check, without a server', () => {
 
     expect({ exitCode: outcome.exitCode, line: outcome.stdout.split('\n')[1] }).toEqual({
       exitCode: 1,
-      line: `  main  ✗   DATABASE_URL's sslrootcert names ${join(root, 'certs', 'none.pem')}, which doesn't exist.`
+      line: `  main  ✗ DATABASE_URL's sslrootcert names ${join(root, 'certs', 'none.pem')}, which doesn't exist.`
     });
   });
 
@@ -264,9 +264,9 @@ describe('bfloo check, its progress', () => {
         "fail   analytics  ANALYTICS_URL isn't set (bfloo env --env local shows where it's looked for)"
       ],
       report: [
-        `  main       ✗   ${WEAK_SAID}`,
-        '                   allow_unverified_tls: true',
-        "  analytics  ✗   ANALYTICS_URL isn't set (bfloo env --env local shows where it's looked for)"
+        `  main       ✗ ${WEAK_SAID}`,
+        '                 allow_unverified_tls: true',
+        "  analytics  ✗ ANALYTICS_URL isn't set (bfloo env --env local shows where it's looked for)"
       ]
     });
   });
@@ -296,10 +296,10 @@ describePostgres('bfloo check', () => {
         new RegExp(
           [
             '^local',
-            `  main       ✓   ${VERSION} · ${placeIn(connection)}, role postgres, superuser · no TLS \\(this machine\\)`,
-            String.raw`  analytics  –   not set up here: ANALYTICS_URL isn't set \(bfloo env --env local shows where it's looked for\)`,
+            `  main       ✓ ${VERSION} · ${placeIn(connection)}, role postgres, superuser · no TLS \\(this machine\\)`,
+            String.raw`  analytics  – not set up here: ANALYTICS_URL isn't set \(bfloo env --env local shows where it's looked for\)`,
             'production',
-            String.raw`  main       –   not set up here: PRODUCTION_DATABASE_URL isn't set \(bfloo env --env production shows where it's looked for\)`,
+            String.raw`  main       – not set up here: PRODUCTION_DATABASE_URL isn't set \(bfloo env --env production shows where it's looked for\)`,
             '',
             String.raw`1 connection is reachable; 2 connections aren't set up here\.`,
             '$'
@@ -339,7 +339,7 @@ describePostgres('bfloo check', () => {
 
     expect({ exitCode: outcome.exitCode, line: outcome.stdout.split('\n')[1] }).toEqual({
       exitCode: 0,
-      line: expect.stringMatching(new RegExp(`^  main  ✓   ${VERSION} · ${placeIn(connection)},`))
+      line: expect.stringMatching(new RegExp(`^  main  ✓ ${VERSION} · ${placeIn(connection)},`))
     });
   });
 
@@ -358,7 +358,7 @@ describePostgres('bfloo check', () => {
       exitCode: 1,
       stdout: [
         'local',
-        "  main  ✗   The server refused the password for 'postgres', or has no role by that name.",
+        "  main  ✗ The server refused the password for 'postgres', or has no role by that name.",
         '',
         '1 of 1 connection failed.',
         ''

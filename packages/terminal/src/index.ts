@@ -1,5 +1,5 @@
 // The terminal, for every package that writes to one: what a stream can show (colour, motion),
-// text made safe to show, and the spinner, a progress of tides settling into marks
+// text made safe to show, and the spinner, a progress of snakes giving way to marks
 // (docs/architecture.md, "@bfloo/terminal")
 
 export { wantsColour, wantsMotion, type StreamFacts } from './capabilities.ts';
