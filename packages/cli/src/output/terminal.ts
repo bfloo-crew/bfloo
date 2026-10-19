@@ -35,11 +35,19 @@ export function wantsColour({ isTTY, env }: StreamFacts): boolean {
   return isTTY && env.TERM !== 'dumb';
 }
 
+// A character by its code point, so none of those below sits unseen in this file's text
+const char = (code: number) => String.fromCharCode(code);
+
 // Characters a terminal acts on rather than shows: the C0 and C1 controls but the tab (escape
 // codes, a carriage return that overwrites the line, a line break inside a line), DEL, and the
-// bidirectional controls that make text read in another order than it is written
-// eslint-disable-next-line no-control-regex -- the control characters are what it matches
-const CONTROLS = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/g;
+// bidirectional controls that make text read in another order than it is written (the Arabic
+// letter mark, the left-to-right and right-to-left marks, the embeddings, overrides and isolates)
+const CONTROLS = new RegExp(
+  `[${char(0x00)}-${char(0x08)}${char(0x0a)}-${char(0x1f)}${char(0x7f)}-${char(0x9f)}` +
+    `${char(0x061c)}${char(0x200e)}${char(0x200f)}${char(0x202a)}-${char(0x202e)}` +
+    `${char(0x2066)}-${char(0x2069)}]`,
+  'g'
+);
 
 /**
  * Renders text for a stream, each line ending with a line break.

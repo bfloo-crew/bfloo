@@ -31,7 +31,21 @@ describe('render', () => {
     { control: 'a carriage return', text: 'safe\rfake', shown: 'safe\\u000dfake' },
     { control: 'a line break inside a line', text: 'one\ntwo', shown: 'one\\u000atwo' },
     { control: 'a C1 control', text: 'a\u009bb', shown: 'a\\u009bb' },
-    { control: 'a right-to-left override', text: 'txt.‮exe', shown: 'txt.\\u202eexe' }
+    {
+      control: 'a right-to-left override',
+      text: `txt.${String.fromCodePoint(0x202e)}exe`,
+      shown: 'txt.\\u202eexe'
+    },
+    {
+      control: 'a right-to-left isolate',
+      text: `a${String.fromCodePoint(0x2067)}b`,
+      shown: 'a\\u2067b'
+    },
+    {
+      control: 'the Arabic letter mark',
+      text: `a${String.fromCodePoint(0x061c)}b`,
+      shown: 'a\\u061cb'
+    }
   ])('shows $control as its code, so the terminal never acts on it', ({ text, shown }) => {
     expect(render([[text]], false)).toBe(`${shown}\n`);
   });
