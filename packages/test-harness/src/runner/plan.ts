@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** The harness package's own folder. */
-export const HARNESS_FOLDER = join(import.meta.dirname, '..');
+export const HARNESS_FOLDER = join(import.meta.dirname, '..', '..');
 
 /** The file that names the PostgreSQL image the specs run against, pinned by digest. */
 export const POSTGRES_DOCKERFILE = join(HARNESS_FOLDER, 'postgres.Dockerfile');

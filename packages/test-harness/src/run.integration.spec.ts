@@ -6,7 +6,6 @@ import { dirname, join } from 'node:path';
 import { eventually } from './eventually.ts';
 import { describePostgres } from './postgres.ts';
 import { runProcess } from './process.ts';
-import { tempFolder } from './temp-folder.ts';
 import {
   findBinarySpecs,
   findPostgresSpecs,
@@ -14,7 +13,8 @@ import {
   imageFrom,
   POSTGRES_DOCKERFILE,
   RUN_LABEL
-} from './test-script.ts';
+} from './runner/plan.ts';
+import { tempFolder } from './temp-folder.ts';
 
 const RUN_SCRIPT = join(HARNESS_FOLDER, 'src', 'run.ts');
 const HARNESS_INDEX = join(HARNESS_FOLDER, 'src', 'index.ts');

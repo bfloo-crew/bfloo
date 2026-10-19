@@ -4,9 +4,14 @@ import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client, type ClientConfig } from 'pg';
 
-import { type DatabaseConnection, describePostgres, freshDatabase, serverTls } from './postgres.ts';
-import { runProcess } from './process.ts';
-import { tempFolder } from './temp-folder.ts';
+import {
+  type DatabaseConnection,
+  describePostgres,
+  freshDatabase,
+  serverTls
+} from '../postgres.ts';
+import { runProcess } from '../process.ts';
+import { tempFolder } from '../temp-folder.ts';
 import { makeCertificates } from './tls.ts';
 
 const TLS_MODULE = join(import.meta.dirname, 'tls.ts');

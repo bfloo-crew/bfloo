@@ -7,13 +7,14 @@ import { appendFileSync } from 'node:fs';
 import { relative } from 'node:path';
 import { Client } from 'pg';
 
-import type { PostgresServer, ServerTls } from './container.ts';
 import { eventually } from './eventually.ts';
 import {
   harnessProblem,
   POSTGRES_SKIPPED_VARIABLE,
   POSTGRES_VARIABLE,
+  type PostgresServer,
   requireHarness,
+  type ServerTls,
   SKIP_LOG_VARIABLE,
   TLS_SKIPPED_VARIABLE
 } from './harness-env.ts';

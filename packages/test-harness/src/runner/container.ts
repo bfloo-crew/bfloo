@@ -4,32 +4,9 @@
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
-import { leftovers, RUN_LABEL } from './test-script.ts';
+import type { PostgresServer } from '../harness-env.ts';
+import { leftovers, RUN_LABEL } from './plan.ts';
 import { type Certificates, SERVER_NAMES } from './tls.ts';
-
-/** What a spec checks a server's TLS against. */
-export interface ServerTls {
-  /** The certificate authority that signed the server's certificate, as PEM text. */
-  authority: string;
-  /** An authority that signed nothing, as PEM text: checked against it, the server is untrusted. */
-  otherAuthority: string;
-  /** The names the server's certificate is for: {@link SERVER_NAMES}. */
-  names: string[];
-}
-
-/** A PostgreSQL server the test script started: where it listens, and the superuser's login. */
-export interface PostgresServer {
-  /** Always `127.0.0.1`. */
-  host: string;
-  /** The port Docker picked, never 5432. */
-  port: number;
-  /** The superuser, `postgres`. */
-  user: string;
-  /** The superuser's password, made for the run. */
-  password: string;
-  /** Its TLS, when it has it: left out when the run had no openssl to make the certificates. */
-  tls?: ServerTls;
-}
 
 // Where PostgreSQL reads its TLS files inside the container
 const TLS_FOLDER = '/etc/bfloo-tls';

@@ -22,25 +22,25 @@ import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
-  dockerProblem,
-  hasStopped,
-  lastLines,
-  type PostgresServer,
-  pullImage,
-  removeRunContainers,
-  startPostgres,
-  sweepLeftovers,
-  waitUntilReady
-} from './container.ts';
-import {
   BINARY_VARIABLE,
   HARNESS_VARIABLE,
   NOTES_VARIABLE,
   POSTGRES_SKIPPED_VARIABLE,
   POSTGRES_VARIABLE,
+  type PostgresServer,
   SKIP_LOG_VARIABLE,
   TLS_SKIPPED_VARIABLE
 } from './harness-env.ts';
+import {
+  dockerProblem,
+  hasStopped,
+  lastLines,
+  pullImage,
+  removeRunContainers,
+  startPostgres,
+  sweepLeftovers,
+  waitUntilReady
+} from './runner/container.ts';
 import {
   binaryPath,
   findBinarySpecs,
@@ -51,8 +51,8 @@ import {
   runName,
   skipReport,
   testCommand
-} from './test-script.ts';
-import { makeCertificates, opensslProblem } from './tls.ts';
+} from './runner/plan.ts';
+import { makeCertificates, opensslProblem } from './runner/tls.ts';
 
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 

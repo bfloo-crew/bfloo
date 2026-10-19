@@ -1,9 +1,8 @@
 // Test only: what the specs import from the harness (docs/testing/)
 
-export type { ServerTls } from './container.ts';
 export { eventually, type EventuallyOptions } from './eventually.ts';
 export { createRepo, git, gitEnvironment } from './git.ts';
-export { NOTES_VARIABLE } from './harness-env.ts';
+export { NOTES_VARIABLE, type ServerTls } from './harness-env.ts';
 export {
   describePostgres,
   freshDatabase,

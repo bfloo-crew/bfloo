@@ -9,9 +9,9 @@ import {
   runName,
   skipReport,
   testCommand
-} from './test-script.ts';
+} from './plan.ts';
 
-const HARNESS = join(import.meta.dirname, '..');
+const HARNESS = join(import.meta.dirname, '..', '..');
 
 describe('testCommand', () => {
   test('runs bun test isolated, without .env, with the harness, then the arguments given', () => {
