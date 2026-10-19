@@ -29,7 +29,7 @@ src/
 ├── program/         the shell: what a command is, how a call is parsed and answered
 ├── commands/        the registry, and one folder per command (command.ts, report.ts)
 ├── output/          what a run hands back, and how text or JSON reaches a terminal
-├── config/          bfloo/config.yaml's format: YAML, then the schema, then the rules
+├── config/          bfloo/config.yaml's format: YAML, then the schema, then the rules; a config written out
 │   └── schema/      the schema, file by file as the config nests
 ├── project/         the project on disk: its config found upward and loaded, targets chosen
 ├── variables/       where each { env: NAME } comes from: the shell, then .env files
@@ -37,7 +37,7 @@ src/
 ├── lib/
 │   ├── postgres.ts  what PostgreSQL and libpq define: TLS modes, channel binding, the port
 │   ├── problems.ts  the one shape every reader reports a problem in
-│   ├── yaml/        YAML 1.2 with places, refusing what isn't plain
+│   ├── yaml/        YAML 1.2 with places, refusing what isn't plain; and written, with comments
 │   └── utils/       english, nearest, error codes
 └── test/            Test only: fixtures shared across folders
 ```
@@ -57,9 +57,11 @@ this list: a change that adds, moves or removes a file updates it.
 - **`output`**: `types.ts` (the text and the outcome), `constants.ts` (how much is shown),
   `problem-list.ts` (a file's problems laid out), `json.ts` (the `--json` line), `terminal.ts`
   (text rendered safely for a stream; whether it is in colour is `@bfloo/terminal`'s).
-- **`config`**, pure, text in and a config or every problem out: `schema/` (the shape, mirroring
-  the file's nesting: `fixes`, `mappings`, `values`, `connection`, `file`), `rules.ts` (what the
-  schema can't see), `read.ts` (YAML, then the schema, then the rules).
+- **`config`**, pure, text in and a config or every problem out, and a config out as text:
+  `constants.ts` (where every option is told), `schema/` (the shape, mirroring the file's nesting:
+  `fixes`, `mappings`, `values`, `connection`, `file`), `rules.ts` (what the schema can't see),
+  `read.ts` (YAML, then the schema, then the rules), `write.ts` (a config as the file's text, with
+  its comments).
 - **`project`**: `constants.ts` (where the config sits), `find.ts` (the config found upward from
   the folder bfloo runs in, and what a path in it means), `load.ts` (the config read through
   `config`), `targets.ts` (the environments and databases a command covers, as `--env` and `--db`
@@ -73,7 +75,8 @@ this list: a change that adds, moves or removes a file updates it.
   whether bfloo works with its version), `explain.ts` (a failure in a person's words),
   `constants.ts` (the time limit, the name, the local hosts, the PostgreSQL bfloo works with).
 - **`lib/yaml`**: `constants.ts` (the depth limit), `refusals.ts` (what is never read), `keys.ts`
-  (where each key is written), `read.ts` (the reading).
+  (where each key is written), `read.ts` (the reading), `write.ts` (a value as text, with
+  comments).
 - **`lib/utils`**, one topic a file: `constants.ts` (their settings), `english.ts` (text written as
   a sentence is), `nearest.ts` (what a mistyped word meant), `error-code.ts` (an error's code, and
   a file's in words).
@@ -172,10 +175,9 @@ lists `JSON_OPTION` and reads it with `formatOf`.
 
 ## Reserved homes
 
-Named here only; none exists before its first file (as of 2026-10-19).
+Named here only; none exists before its first file (as of 2026-10-20).
 
-- **`bfloo init`**: `commands/init/`, `config/write.ts`, `lib/yaml/write.ts`, and `lib/git.ts`, the
-  only home of `node:child_process`.
+- **`bfloo init`**: `commands/init/`, and `lib/git.ts`, the only home of `node:child_process`.
 - **`bfloo dev`**: the areas `watch/`, `canvas/` and `live/`.
 
 ## Code copied across packages

@@ -1,0 +1,126 @@
+// `writeYaml`: a value as YAML text that reads back as the same value, short mappings on one line,
+// and the comments its writer chooses, where it chooses them
+
+import { describe, expect, test } from 'bun:test';
+
+import { readYaml } from './read.ts';
+import { writeYaml } from './write.ts';
+
+// A value of every kind a file holds: mappings, short and not, a list, and scalars
+const PROJECT = {
+  databases: { main: { file: 'main.yaml' } },
+  env_files: ['.env', '.env.local'],
+  port: 5432,
+  live: false
+};
+
+// One object, given more than once in a value, which YAML would otherwise write as an alias
+const SHARED = { name: 'a', size: 1 };
+
+// The value a text reads back as, or its problems
+function readBack(text: string): unknown {
+  const read = readYaml(text);
+  return 'problems' in read ? read.problems : read.value;
+}
+
+// A writer's comments, by each key's path written with dots (`main.file`)
+function commentsAt(table: Readonly<Record<string, readonly string[]>>) {
+  return (path: readonly PropertyKey[]) => table[path.map(String).join('.')];
+}
+
+// The path of each key writeYaml asks a comment for, in the order it asks
+function pathsAsked(value: unknown): PropertyKey[][] {
+  const asked: PropertyKey[][] = [];
+  writeYaml(value, {
+    above: (path) => {
+      asked.push([...path]);
+      return undefined;
+    }
+  });
+  return asked;
+}
+
+describe('writeYaml', () => {
+  test('writes short mappings on one line, and lists and longer mappings a line per entry', () => {
+    expect(writeYaml(PROJECT)).toBe(
+      [
+        'databases:',
+        '  main: { file: main.yaml }',
+        'env_files:',
+        '  - .env',
+        '  - .env.local',
+        'port: 5432',
+        'live: false',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test.each([
+    { kind: 'every kind of value', value: PROJECT },
+    { kind: 'text that looks like a boolean', value: { live: 'true' } },
+    { kind: 'text that looks like a number', value: { port: '5432' } },
+    { kind: 'text holding a colon and a hash', value: { file: 'a: b #c' } },
+    { kind: 'text with spaces and quotes', value: { file: `my "schema" 'file'.yaml` } },
+    { kind: 'a path past any line width', value: { file: `${'folder/'.repeat(30)}main.yaml` } },
+    { kind: 'a list of mappings', value: { items: [{ name: 'a' }, { name: 'b', size: 2 }] } },
+    { kind: 'one object given twice', value: { first: SHARED, second: SHARED, list: [SHARED] } }
+  ])('writes $kind so it reads back the same', ({ value }) => {
+    expect(readBack(writeYaml(value))).toEqual(value);
+  });
+
+  test('writes the top a line per key, even when every value is a scalar', () => {
+    expect(writeYaml({ port: 5432, live: false })).toBe('port: 5432\nlive: false\n');
+  });
+
+  test('writes the header at the top, a blank line below it', () => {
+    expect(writeYaml({ port: 5432 }, { header: ['The project.', 'Every option: the docs.'] })).toBe(
+      ['# The project.', '# Every option: the docs.', '', 'port: 5432', ''].join('\n')
+    );
+  });
+
+  test('writes a comment above each key chosen, a blank line before all but the first', () => {
+    const above = commentsAt({
+      databases: ['About databases.'],
+      env_files: ['About env_files.'],
+      live: ['About live.']
+    });
+
+    expect(writeYaml(PROJECT, { above })).toBe(
+      [
+        '# About databases.',
+        'databases:',
+        '  main: { file: main.yaml }',
+        '',
+        '# About env_files.',
+        'env_files:',
+        '  - .env',
+        '  - .env.local',
+        'port: 5432',
+        '',
+        '# About live.',
+        'live: false',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('asks for the comment of each key by its path, list items by their index', () => {
+    expect(pathsAsked({ a: { b: 1 }, c: [{ d: 2 }] })).toEqual([
+      ['a'],
+      ['a', 'b'],
+      ['c'],
+      ['c', 0, 'd']
+    ]);
+  });
+
+  test('writes a mapping with a commented key a line per entry, the comment over two lines', () => {
+    const above = commentsAt({ 'main.file': ['The schema file,', 'relative to bfloo/.'] });
+
+    expect(writeYaml({ main: { file: 'main.yaml' } }, { above })).toBe(
+      ['main:', '  # The schema file,', '  # relative to bfloo/.', '  file: main.yaml', ''].join(
+        '\n'
+      )
+    );
+  });
+});
