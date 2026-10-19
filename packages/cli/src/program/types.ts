@@ -1,7 +1,7 @@
 // What a command of `bfloo` is: its options, what a run is given, and what it does. The parsing in
 // `run` and the help in `help` read commands in this one shape, so they can't disagree about one
 
-import type { Progress, ProgressOptions } from '@bfloo/terminal';
+import type { Answer, Progress, ProgressOptions, Question } from '@bfloo/terminal';
 
 import type { Outcome } from '../output/types.ts';
 
@@ -44,6 +44,20 @@ export interface Context {
    * out, as a spec leaves it: nothing is shown.
    */
   progress?: (options?: ProgressOptions) => Progress;
+  /**
+   * Asks the person a question at the terminal, as `@bfloo/terminal`'s kinds make one
+   * (`textQuestion`, `confirmQuestion`, `chooseQuestion`), and gives the answer. Ctrl+C at a
+   * question ends the run, as at any other time.
+   *
+   * **Problems:** the input ended before an answer (Ctrl+D, a closed stdin).
+   *
+   * Given only where a person can answer (`wantsQuestions`): stdin and stderr both terminals,
+   * outside CI; and never to a command run with `--json` (`run`). Left out, as on a pipe, in CI,
+   * or in a spec: the command takes its options and its guesses instead. It throws, as a bug,
+   * when asked while a progress the command started still runs, or while another question
+   * waits.
+   */
+  ask?: <Value>(question: Question<Value>) => Promise<Answer<Value>>;
 }
 
 /** The form a command gives its result in: `text` for a person, `json` with `--json`. */

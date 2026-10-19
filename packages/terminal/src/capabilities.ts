@@ -1,4 +1,5 @@
-// What an output stream can show: colour, and motion, a line redrawn in place as a spinner is
+// What a stream can show: colour, and motion, a line redrawn in place as a spinner is; and whether
+// a person is there to be asked a question
 
 /** The facts about one output stream that decide what it can show. */
 export interface StreamFacts {
@@ -40,4 +41,31 @@ export function wantsColour({ isTTY, env }: StreamFacts): boolean {
  */
 export function wantsMotion({ isTTY, env }: StreamFacts): boolean {
   return isTTY && env.TERM !== 'dumb';
+}
+
+/** The facts that decide whether a person can be asked a question. */
+export interface QuestionFacts {
+  /** Whether answers would be typed at a terminal: the input, such as stdin, is one. */
+  inputIsTTY: boolean;
+  /** Whether questions would be shown on a terminal: the output, such as stderr, is one. */
+  outputIsTTY: boolean;
+  /** The process's environment, for `CI`. */
+  env: Readonly<Record<string, string | undefined>>;
+}
+
+/**
+ * Whether a person can be asked a question: only where someone sits at a terminal to read it and
+ * type the answer. A pipe on either side means a script or an agent, and CI has no one at all, so
+ * none of them ever meets a question; they give their answers as options instead.
+ *
+ * - Both the input and the output must be terminals.
+ * - `CI` set to anything but the empty string, `0` or `false` is CI, as CI services set it.
+ *
+ * @param facts - The input's and the output's facts, and the environment.
+ * @returns `true` when a question can be asked.
+ */
+export function wantsQuestions({ inputIsTTY, outputIsTTY, env }: QuestionFacts): boolean {
+  // A terminal on both ends can still be CI's, as some services give their steps one: `CI` is the
+  // word that tells, and `0` or `false` is how a person turns it off by hand
+  return inputIsTTY && outputIsTTY && ['', '0', 'false', undefined].includes(env.CI);
 }

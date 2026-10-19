@@ -1,9 +1,9 @@
 // `printable`: every character a terminal would act on written as its code, and the rest, a tab
-// and text in any script, kept as they are
+// and text in any script, kept as they are; `printableLine`, a tab as a space besides
 
 import { describe, expect, test } from 'bun:test';
 
-import { printable } from './printable.ts';
+import { printable, printableLine } from './printable.ts';
 
 describe('printable', () => {
   test.each([
@@ -47,5 +47,11 @@ describe('printable', () => {
 
   test('keeps a tab, and text in any script, as it is', () => {
     expect(printable('ключ\t😀 é')).toBe('ключ\t😀 é');
+  });
+});
+
+describe('printableLine', () => {
+  test('writes a control as its code, and a tab as a space', () => {
+    expect(printableLine('a\tb\x1b[2Jc')).toBe('a b\\u001b[2Jc');
   });
 });

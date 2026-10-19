@@ -9,7 +9,8 @@ export interface RecordedProgress {
   start: (options?: ProgressOptions) => Progress;
   /**
    * Each call, in order, as words: `start`, `start transient`, `line <text>` (and ` (bold)` when
-   * bold), `task <label><text>`, `<ending> <label><text>`, `finish`, `stop`.
+   * bold), `task <label><text>`, `<ending> <label><text>`, `finish`, `stop`. `running`, a
+   * question, isn't recorded.
    */
   events: string[];
 }
@@ -31,7 +32,9 @@ export function recordedProgress(): RecordedProgress {
   return {
     events,
     start: (options) => {
+      // Recorded as started; done with once finished or stopped, which `running` reads, unrecorded
       events.push(options?.transient === true ? 'start transient' : 'start');
+      let used = false;
       return {
         line: (text, style) => {
           events.push(`line ${text}${style === 'bold' ? ' (bold)' : ''}`);
@@ -48,10 +51,13 @@ export function recordedProgress(): RecordedProgress {
         },
         finish: async () => {
           events.push('finish');
+          used = true;
         },
         stop: () => {
           events.push('stop');
-        }
+          used = true;
+        },
+        running: () => !used
       };
     }
   };

@@ -264,6 +264,30 @@ describe('createProgress, transient, on a terminal too short for its lines', () 
   });
 });
 
+describe('running', () => {
+  test('says a progress runs until it has finished, while finish waits for its tasks too', async () => {
+    const { progress, time } = onScreen();
+    const made = progress.running();
+    progress.task('Pulling…').succeed('Pulled.');
+    const finishing = progress.finish();
+    const settling = progress.running();
+
+    time.tick(SETTLED);
+    await finishing;
+
+    expect([made, settling, progress.running()]).toEqual([true, true, false]);
+  });
+
+  test('says a stopped progress no longer runs', () => {
+    const { progress } = onScreen();
+    progress.task('Pulling…');
+
+    progress.stop();
+
+    expect(progress.running()).toBe(false);
+  });
+});
+
 describe('finish', () => {
   test('waits for every task to give way to its mark, then gives the cursor back, the lines kept', async () => {
     const { progress, shown, time } = onScreen();

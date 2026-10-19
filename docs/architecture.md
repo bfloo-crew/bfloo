@@ -105,10 +105,13 @@ keeps to the areas, but is free of the modules column.
 | `main.ts`                                         | program, commands, output, lib/utils                       | the `process` global, `@bfloo/terminal` |
 
 - `@bfloo/terminal` is the workspace's own package for what a stream can show (colour, motion),
-  text made safe for a terminal, and the spinner. A command never writes to a stream: it shows
-  progress through the `progress` its `Context` gives it, which `main.ts` starts on stderr and
-  stops when the run is cut short: a signal (Ctrl+C, SIGTERM, SIGHUP), a crash, or the process
-  ending any other way; a command run with `--json` starts none.
+  text made safe for a terminal, the spinner, and questions. A command never writes to a stream
+  or reads one: it shows progress through the `progress` its `Context` gives it, which `main.ts`
+  starts on stderr and stops when the run is cut short: a signal (Ctrl+C, SIGTERM, SIGHUP), a
+  crash, or the process ending any other way; and it asks through the `ask` its `Context` gives
+  it, only where a person can answer (stdin and stderr terminals, outside CI), `main.ts` reading
+  stdin and letting it go as the run ends. A command run with `--json` starts no progress and
+  asks nothing.
 - Command folders never import each other: what two share moves up into an area.
 - `program` never imports `commands`: `main.ts` hands it `COMMANDS`.
 - Only `main.ts` reads `process` or `Bun`; every other area is given what it needs.
@@ -135,6 +138,7 @@ keeps to the areas, but is free of the modules column.
 | What a command is                                | `program/types.ts`                                          |
 | An error's code, in words                        | `lib/utils/error-code.ts`                                   |
 | The spinner, colour and safe text                | `@bfloo/terminal` (`packages/terminal`)                     |
+| A question, and whether one can be asked         | `@bfloo/terminal`: `questions/`, `wantsQuestions`           |
 
 **Values.** Every named setting of an area (a limit, a default, a name, a code, a list of hosts
 it treats one way) lives in its `constants.ts`, from the first one. Three kinds of value stay where
@@ -173,7 +177,9 @@ lists `JSON_OPTION` and reads it with `formatOf`.
 - **A command**: a folder in `commands/` with `command.ts` (its `Command` and its run) and
   `report.ts` (what it shows, pure), and a row in `COMMANDS`. A slow step shows a spinner in a
   line or two: `const shown = context.progress?.()`, then `const task = shown?.task('Pulling…')`,
-  `task?.succeed('Pulled in 14 s')`, and `await shown?.finish()` before the command returns.
+  `task?.succeed('Pulled in 14 s')`, and `await shown?.finish()` before the command returns. A
+  question is one line too: `await context.ask?.(textQuestion({ text: 'Name', default: 'main' }))`,
+  `undefined` where no one can answer, so the command takes its option or its guess instead.
 - **A config rule**: a function in `config/rules.ts`, run by `readConfig`. A fourth rule turns the
   file into a `rules/` folder: a `registry.ts` and one file per rule.
 - **An area**: a decision, made in the table of `packages/cli/eslint.config.js` and on this page
@@ -191,20 +197,25 @@ Named here only; none exists before its first file (as of 2026-10-20).
 
 A decision, not an oversight: each package stays free of the others' code until a piece earns a
 package of its own, as `@bfloo/terminal` did once the spinner was needed by the CLI and the
-tooling alike, the colour check moving there with it (2026-10-19). Copied as of 2026-10-19:
+tooling alike, the colour check moving there with it (2026-10-19). Copied as of 2026-10-20:
 `isRecord`/`isMapping` (verify's `lockfile.ts`, the CLI's `config/rules.ts`), CI detection (the
-harness, verify's `main.ts`), the `PG*` scrub (the CLI's `main.ts`, the harness's `run.ts`), and
-reading an error's code.
+harness, verify's `main.ts`, the terminal's `wantsQuestions`), the `PG*` scrub (the CLI's
+`main.ts`, the harness's `run.ts`), and reading an error's code.
 
 ## @bfloo/terminal
 
 `packages/terminal`, bundled into the binary and shared with the tooling. Its files, in the order
-the work flows through them: `constants.ts` (the spinner's look, its marks and its pace),
-`types.ts` (how a task ends), `capabilities.ts` (whether a stream shows colour, and motion),
-`printable.ts` (text made safe for a terminal), `width.ts` (text's width in a terminal's
-columns, and padding by it), `snake.ts` (the snake's frames, pure), `slot.ts` (a mark padded to
-the spinner's slot), `progress.ts` (the spinner drawn on a stream), `progress-on.ts`
-(a spinner on a stream as it is, in one line). Its code imports nothing of the workspace; its
-specs run with the test harness, which uses it in turn for the playground's spinner. The two
+the work flows through them: `constants.ts` (the spinner's look, its marks and its pace, and a
+question's marks), `types.ts` (how a task ends, what a question is), `capabilities.ts` (whether a
+stream shows colour, and motion, and whether a person can be asked), `printable.ts` (text made
+safe for a terminal), `width.ts` (text's width in a terminal's columns, and padding by it),
+`snake.ts` (the snake's frames, pure), `slot.ts` (a mark padded to the spinner's slot),
+`progress.ts` (the spinner drawn on a stream), `progress-on.ts` (a spinner on a stream as it is,
+in one line); then the questions: `questions/` (one file per kind: `text.ts`, `confirm.ts`,
+`choose.ts`, each making a `Question`, pure), `prompt.ts` (the prompter, which asks any kind and
+asks again while the answer won't do), `prompt-on.ts` (a prompter reading a stream such as stdin,
+in one line). A new kind of question is a file in `questions/`, nothing in the prompter. Its code
+imports nothing of the workspace; its specs run with the test harness, which uses it in turn for
+the playground's spinner. The two
 packages know of each other that way only: the harness's tests never need the terminal's
 source, and the terminal's source never needs the harness (as of 2026-10-19).

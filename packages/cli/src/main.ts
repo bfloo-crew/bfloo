@@ -1,9 +1,17 @@
 // The entry point of `bfloo`: reads what the process was given, runs it, writes what came back to
-// each stream and exits with its code. Everything else is a value, worked out in `run`; the one
-// thing written while a command works is its progress on stderr, which this file starts for it
-// and stops when the run is cut short
+// each stream and exits with its code. Everything else is a value, worked out in `run`; the only
+// things shown while a command works are its progress and its questions on stderr, which this
+// file gives it and stops when the run is cut short
 
-import { type Progress, progressOn, type ProgressOptions, wantsColour } from '@bfloo/terminal';
+import {
+  type Progress,
+  progressOn,
+  type ProgressOptions,
+  promptOn,
+  type Question,
+  wantsColour,
+  wantsQuestions
+} from '@bfloo/terminal';
 
 import { COMMANDS } from './commands/registry.ts';
 import { errorCode } from './lib/utils/error-code.ts';
@@ -49,44 +57,82 @@ const stopProgress = () => {
   }
 };
 
-// Starts a progress on stderr for a command, as stderr can show it. The first one starts the
-// watch: a signal stops every progress, then ends the run with its code, an exit safe after the
-// few bytes `stop` writes; and the process's end stops them too, whatever ended it. A run that
-// shows no progress is left to the runtime's own handling, as before
-const progress = (options?: ProgressOptions) => {
-  // The watch, set once: a signal's exit kept even when the terminal is gone and writing the
-  // stopped lines fails, as after SIGHUP
-  if (shown.size === 0) {
-    for (const [signal, code] of SIGNALS) {
-      process.on(signal, () => {
-        try {
-          stopProgress();
-        } finally {
-          process.exit(code);
-        }
-      });
-    }
-    process.on('exit', stopProgress);
-  }
+// 4. The questions a command may ask, only where a person can answer them: stdin and stderr both
+// terminals, outside CI. stdin is read only once a question is asked, and let go as the run ends
+const prompter = wantsQuestions({
+  inputIsTTY: process.stdin.isTTY === true,
+  outputIsTTY: process.stderr.isTTY === true,
+  env: process.env
+})
+  ? promptOn(process.stdin, process.stderr, process.env)
+  : undefined;
 
-  // The progress, kept for the watch
+// Whether the watch is set
+let watching = false;
+
+// Sets the watch, once, as the first progress starts or the first question is asked: a signal
+// stops every progress and ends a waiting question's line, then ends the run with its code, an
+// exit safe after the few bytes they write; and the process's end stops every progress too,
+// whatever ended it. A run that shows and asks nothing is left to the runtime's own handling
+const watch = () => {
+  // Set once only
+  if (watching) {
+    return;
+  }
+  watching = true;
+
+  // Each signal, its exit kept even when the terminal is gone and writing to it fails, as after
+  // SIGHUP; then the process's end, however it comes
+  for (const [signal, code] of SIGNALS) {
+    process.on(signal, () => {
+      try {
+        stopProgress();
+        prompter?.close();
+      } finally {
+        process.exit(code);
+      }
+    });
+  }
+  process.on('exit', stopProgress);
+};
+
+// Starts a progress on stderr for a command, as stderr can show it, kept for the watch
+const progress = (options?: ProgressOptions) => {
+  watch();
   const made = progressOn(process.stderr, process.env, options);
   shown.add(made);
   return made;
 };
 
-// 4. The run, given only what it needs of the process. What it throws is a bug, which ends the
-// run with exit code 3 and says so plainly, instead of Bun's own report and exit code 1
+// Asks a command's question on stderr, the watch set first; none where no one can answer. A
+// question while a progress still runs is a bug in the command: the spinner would redraw over the
+// question's line
+const ask =
+  prompter === undefined
+    ? undefined
+    : <Value>(question: Question<Value>) => {
+        if ([...shown].some((made) => made.running())) {
+          throw new Error('A command asks only once its progress has finished or stopped.');
+        }
+        watch();
+        return prompter.ask(question);
+      };
+
+// 5. The run, given only what it needs of the process. What it throws is a bug, which ends the
+// run with exit code 3 and says so plainly, instead of Bun's own report and exit code 1. Then
+// stdin let go, which a question read, so the process can end
 const outcome = await run(process.argv.slice(2), COMMANDS, {
   cwd: process.cwd(),
   shell,
-  progress
+  progress,
+  ...(ask === undefined ? {} : { ask })
 }).catch((error: unknown) => {
   stopProgress();
   return crashed(error);
 });
+prompter?.close();
 
-// 5. What came back, written to each stream, in colour only where that stream wants it
+// 6. What came back, written to each stream, in colour only where that stream wants it
 for (const [stream, text] of [
   [process.stdout, outcome.stdout],
   [process.stderr, outcome.stderr]
@@ -94,7 +140,7 @@ for (const [stream, text] of [
   stream.write(render(text, wantsColour({ isTTY: stream.isTTY === true, env: process.env })));
 }
 
-// 6. The exit code, set, never passed to process.exit: in Bun, an exit right after a large write
+// 7. The exit code, set, never passed to process.exit: in Bun, an exit right after a large write
 // to a pipe cuts the output short (seen at 64 KB and at 128 KB, Bun 1.4.3, 2026-10-18), while
 // setting the code lets the process end once every write is out
 process.exitCode = outcome.exitCode;

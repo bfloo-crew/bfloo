@@ -30,3 +30,15 @@ export function printable(text: string): string {
     (control) => `\\u${control.charCodeAt(0).toString(16).padStart(4, '0')}`
   );
 }
+
+/**
+ * Makes text safe to show on a line whose columns are counted, as the spinner's and a question's
+ * are: as {@link printable} makes it, and a tab as a space, as a terminal draws a tab up to eight
+ * columns wide, which no measure can know.
+ *
+ * @param text - The text, one line of it.
+ * @returns The text, every control written as its code, every tab a space.
+ */
+export function printableLine(text: string): string {
+  return printable(text).replaceAll('\t', ' ');
+}

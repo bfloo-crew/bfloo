@@ -1,9 +1,10 @@
 // What a stream can show: colour, only on a terminal the person hasn't turned it off for, and
-// motion, on any terminal that moves its cursor
+// motion, on any terminal that moves its cursor; and questions, only with a person at a terminal
+// on both ends, outside CI
 
 import { describe, expect, test } from 'bun:test';
 
-import { wantsColour, wantsMotion } from './capabilities.ts';
+import { wantsColour, wantsMotion, wantsQuestions } from './capabilities.ts';
 
 describe('wantsColour', () => {
   test('colours a terminal', () => {
@@ -46,5 +47,25 @@ describe('wantsMotion', () => {
     { stream: 'a terminal with TERM=dumb', isTTY: true, env: { TERM: 'dumb' } }
   ])('keeps $stream still', ({ isTTY, env }) => {
     expect(wantsMotion({ isTTY, env })).toBe(false);
+  });
+});
+
+describe('wantsQuestions', () => {
+  test.each([
+    { case: 'both ends terminals', env: {} },
+    { case: 'CI empty', env: { CI: '' } },
+    { case: 'CI set to 0', env: { CI: '0' } },
+    { case: 'CI set to false', env: { CI: 'false' } }
+  ])('asks with $case', ({ env }) => {
+    expect(wantsQuestions({ inputIsTTY: true, outputIsTTY: true, env })).toBe(true);
+  });
+
+  test.each([
+    { case: 'the input a pipe', inputIsTTY: false, outputIsTTY: true, env: {} },
+    { case: 'the output a pipe', inputIsTTY: true, outputIsTTY: false, env: {} },
+    { case: 'CI set to true', inputIsTTY: true, outputIsTTY: true, env: { CI: 'true' } },
+    { case: 'CI set to 1', inputIsTTY: true, outputIsTTY: true, env: { CI: '1' } }
+  ])('never asks with $case', ({ inputIsTTY, outputIsTTY, env }) => {
+    expect(wantsQuestions({ inputIsTTY, outputIsTTY, env })).toBe(false);
   });
 });

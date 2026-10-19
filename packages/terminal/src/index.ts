@@ -1,11 +1,28 @@
 // The terminal, for every package that writes to one: what a stream can show (colour, motion),
-// text made safe to show, and the spinner, a progress of snakes giving way to marks
-// (docs/architecture.md, "@bfloo/terminal")
+// text made safe to show, the spinner, a progress of snakes giving way to marks, and questions
+// asked of a person sitting at it (docs/architecture.md, "@bfloo/terminal")
 
-export { wantsColour, wantsMotion, type StreamFacts } from './capabilities.ts';
+export {
+  wantsColour,
+  wantsMotion,
+  wantsQuestions,
+  type QuestionFacts,
+  type StreamFacts
+} from './capabilities.ts';
 export { MARKS, SLOT_WIDTH } from './constants.ts';
-export { printable } from './printable.ts';
+export { printable, printableLine } from './printable.ts';
 export { progressOn, type ProgressStream } from './progress-on.ts';
+export { promptOn, type PromptStream } from './prompt-on.ts';
+export {
+  createPrompter,
+  type LineInput,
+  type PromptOutput,
+  type Prompter,
+  type TypedLine
+} from './prompt.ts';
+export { chooseQuestion, type Choice, type ChooseOptions } from './questions/choose.ts';
+export { confirmQuestion, type ConfirmOptions } from './questions/confirm.ts';
+export { textQuestion, type TextOptions } from './questions/text.ts';
 export { markSlot } from './slot.ts';
 export {
   createProgress,
@@ -15,5 +32,5 @@ export {
   type Scheduler,
   type Task
 } from './progress.ts';
-export type { Ending } from './types.ts';
+export type { Answer, Ending, Question, Reading } from './types.ts';
 export { displayWidth, padTo } from './width.ts';

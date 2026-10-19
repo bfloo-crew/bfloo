@@ -5,7 +5,7 @@
 import { styleText } from 'node:util';
 
 import { FRAME_MS, MARKS, SLOT_WIDTH } from './constants.ts';
-import { printable } from './printable.ts';
+import { printableLine } from './printable.ts';
 import { markSlot } from './slot.ts';
 import { betweenPasses, snakeAt } from './snake.ts';
 import type { Ending } from './types.ts';
@@ -141,6 +141,13 @@ export interface Progress {
    * back, and the lines stay, a transient progress's too. Safe to call more than once.
    */
   stop: () => void;
+  /**
+   * Whether it is still in use: made, and neither finished nor stopped, as a question can't share
+   * the screen with it.
+   *
+   * @returns `true` until `finish` has finished or `stop` was called; `false` after.
+   */
+  running: () => boolean;
 }
 
 // How many frames apart the snakes of tasks shown together start, so they don't move in step
@@ -181,10 +188,6 @@ const everyInterval: Scheduler = (ms, tick) => {
   return () => clearInterval(id);
 };
 
-// Text as a line shows it: every control written as its code, and a tab as a space, as a terminal
-// draws a tab up to eight columns wide, which no measure can know
-const clean = (text: string) => printable(text).replaceAll('\t', ' ');
-
 // Text cut to fit a number of columns, an ellipsis ending what was cut
 function cut(text: string, room: number): string {
   // 1. It fits, or nothing does
@@ -215,7 +218,7 @@ function cut(text: string, room: number): string {
  * wide; a progress with more lines than the terminal has rows writes them once each instead. Where the stream
  * can't show motion, each line is written once: a task's running text when it starts, then the
  * line it ended with, so a log reads like the finished screen; a transient progress writes
- * nothing there. Text is shown as `printable` makes it, a tab as a space.
+ * nothing there. Text is shown as `printableLine` makes it.
  *
  * @param output - The stream, and what it can show.
  * @param options - Whether its lines go once it finishes, and how it keeps time.
@@ -252,13 +255,13 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
   const shown = (row: Row): string => {
     // 4a. A plain line, bold where asked
     if (row.kind === 'line') {
-      const text = cut(clean(row.text), roomAfter(0));
+      const text = cut(printableLine(row.text), roomAfter(0));
       return row.bold ? paint('bold', text) : text;
     }
 
     // 4b. A task: its label, cut so its slot fits, a space kept after a cut one, and the room
     // left for its text
-    const full = clean(row.label);
+    const full = printableLine(row.label);
     const room = roomAfter(SLOT_WIDTH + 1);
     const label = Bun.stringWidth(full) <= room ? full : `${cut(full, room - 1)} `;
     const before = Bun.stringWidth(label) + SLOT_WIDTH + 1;
@@ -266,7 +269,7 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
     // 4c. Stopped: grey, its running text cut before the suffix, which always shows
     if (row.stopped) {
       const text = cut(
-        clean(row.text.replace(/…$/, '')),
+        printableLine(row.text.replace(/…$/, '')),
         roomAfter(before + STOPPED_SUFFIX.length)
       );
       return `${label}${slot('stopped')} ${paint('gray', `${text}${STOPPED_SUFFIX}`)}`;
@@ -274,12 +277,12 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
 
     // 4d. Ended and settled: its mark and its words, a skipped task's grey
     if (row.done && row.ending !== undefined) {
-      const text = cut(clean(row.final ?? ''), roomAfter(before));
+      const text = cut(printableLine(row.final ?? ''), roomAfter(before));
       return `${label}${slot(row.ending)} ${row.ending === 'skip' ? paint('gray', text) : text}`;
     }
 
     // 4e. Running, or finishing its pass: its snake, and its running text
-    const text = cut(clean(row.text), roomAfter(before));
+    const text = cut(printableLine(row.text), roomAfter(before));
     return `${label}${paint('cyan', snakeAt(row.at))} ${text}`;
   };
 
@@ -304,7 +307,7 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
 
   // 7. A task's line as it starts, where the stream shows no motion: no snake, its running text
   const startLine = (row: TaskRow) =>
-    `${clean(row.label)}${' '.repeat(SLOT_WIDTH)} ${clean(row.text)}`;
+    `${printableLine(row.label)}${' '.repeat(SLOT_WIDTH)} ${printableLine(row.text)}`;
 
   // 8. The cursor given back, if it was hidden
   const showCursor = () => {
@@ -501,6 +504,8 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
       // 4. The cursor given back, and anyone waiting on `finish` let go
       showCursor();
       release();
-    }
+    },
+
+    running: () => !used
   };
 }

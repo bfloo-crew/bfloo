@@ -9,7 +9,7 @@ import { errorCode } from '../lib/utils/error-code.ts';
 import type { Outcome } from '../output/types.ts';
 import { loadConfig } from '../project/load.ts';
 import { commandHelp, help } from './help.ts';
-import { commandOptions, GLOBAL_OPTIONS } from './options.ts';
+import { commandOptions, formatOf, GLOBAL_OPTIONS } from './options.ts';
 import type { Command, CommandOptions, Context, OptionValues } from './types.ts';
 import { VERSION } from './version.ts';
 import { NO_PROJECT, withoutConfig } from './without-config.ts';
@@ -27,7 +27,7 @@ import { NO_PROJECT, withoutConfig } from './without-config.ts';
  * | `--version`                       | The version, on stdout; exit code 0                       |
  * | `--version` and `--help`          | The help, as for `--help` alone                           |
  * | `<command> --help`                | The command's help, on stdout; exit code 0                |
- * | `<command>` and its options       | What the command ends with                                |
+ * | `<command>` and its options       | What the command ends with; with `--json`, never asking   |
  *
  * A project is a folder holding `bfloo/config.yaml`: the one bfloo runs in, or any above it
  * ({@link loadConfig}). When its config, or a folder on the way, can't be read, a bare `bfloo`
@@ -84,7 +84,18 @@ export async function run(
   if (parsed.values.help === true) {
     return { exitCode: 0, stdout: commandHelp(name, command), stderr: [] };
   }
-  return command.run(parsed.values, context);
+
+  // 5. With `--json`, no questions: a script or an agent reads the JSON, and no one is there to
+  // answer, so a command can't ask even by mistake
+  return command.run(
+    parsed.values,
+    formatOf(parsed.values) === 'json' ? withoutQuestions(context) : context
+  );
+}
+
+// A run's context without the questions it may ask
+function withoutQuestions({ ask: _ask, ...rest }: Context): Context {
+  return rest;
 }
 
 // A bare `bfloo`: inside a project, its config's problems or the help; outside one, saying so

@@ -1,5 +1,5 @@
-// The spinner's named settings: what it is drawn with, the marks it ends with, how wide it is, and
-// how fast it moves
+// The terminal's named settings: what the spinner is drawn with, the marks it ends with, how wide
+// it is and how fast it moves; and what a question is shown with
 
 /**
  * How many columns the spinner takes, and every mark that ends one: a line's text starts at the
@@ -32,3 +32,28 @@ export const MARKS = {
 
 /** How long one frame of the spinner shows, in milliseconds. */
 export const FRAME_MS = 80;
+
+/**
+ * What a question is shown with, and their colours as `styleText` names them: the mark before
+ * it, in the snake's colour; the line an answer is typed on, after a choice's rows; and a
+ * hint, such as the answer Enter gives.
+ *
+ * | Key     | Shows | Colour |
+ * | ------- | ----- | ------ |
+ * | `ask`   | ?     | `cyan` |
+ * | `reply` | ›     | `gray` |
+ * | `hint`  | text  | `gray` |
+ */
+export const QUESTION_MARKS = {
+  ask: { mark: '?', colour: 'cyan' },
+  reply: { mark: '›', colour: 'gray' },
+  hint: { colour: 'gray' }
+} as const;
+
+/**
+ * How soon after a question is shown, in milliseconds, a line that arrives counts as typed before
+ * it: the terminal echoed it above the question, whose line the answer then never ends. Far below
+ * how fast a person reads a question and types an answer, far above how long a line already typed
+ * takes to arrive.
+ */
+export const TYPED_AHEAD_MS = 25;

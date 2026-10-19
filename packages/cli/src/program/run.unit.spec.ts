@@ -1,11 +1,12 @@
 // `run` with every kind of call: the command found, its options parsed strictly, the help and the
-// version answered, and each wrong call refused with exit code 2
+// version answered, each wrong call refused with exit code 2, and no questions given with `--json`
 
 import { describe, expect, mock, test } from 'bun:test';
 
 import { COMMANDS } from '../commands/registry.ts';
 import { render } from '../output/terminal.ts';
 import type { Outcome } from '../output/types.ts';
+import { JSON_OPTION } from './options.ts';
 import { run } from './run.ts';
 import type { Command, OptionValues } from './types.ts';
 
@@ -42,6 +43,21 @@ const CHECK: Command = {
 
 // The commands of a run that has only `check`
 const WITH_CHECK = new Map([['check', CHECK]]);
+
+// A command that says whether its context lets it ask, taking `--json` as a command that gives
+// JSON does
+const ASKING: Command = {
+  summary: 'Say whether questions can be asked',
+  options: { json: JSON_OPTION },
+  run: async (_, { ask }) => ({
+    exitCode: 0,
+    stdout: [[ask === undefined ? 'asks nothing' : 'asks']],
+    stderr: []
+  })
+};
+
+// Questions a context offers, which no spec answers
+const NEVER_ASKED = () => Promise.reject(new Error('No question is answered in this spec.'));
 
 // What `bfloo --help` prints
 const BFLOO_HELP = [
@@ -138,6 +154,15 @@ describe('run', () => {
         stdout: '{"env":"production","quiet":true}\n',
         stderr: 'production is unreachable\n'
       });
+    });
+
+    test.each([
+      { call: 'for text', args: ['ask'], given: 'asks' },
+      { call: 'with --json', args: ['ask', '--json'], given: 'asks nothing' }
+    ])('gives it questions to ask $call: $given', async ({ args, given }) => {
+      const outcome = await run(args, new Map([['ask', ASKING]]), { ...CONTEXT, ask: NEVER_ASKED });
+
+      expect(render(outcome.stdout, false)).toBe(`${given}\n`);
     });
 
     test('gives it the folder bfloo runs in', async () => {
