@@ -30,6 +30,7 @@ const WHY = '(docs/architecture.md)';
 // A path inside `root`, written with `/` whatever the system, so it compares with the table's keys:
 // `''` for `root` itself, undefined for a path outside it
 function insideRoot(root: string, path: string): string | undefined {
+  // Outside when the way there climbs out of `root`, or is another drive altogether
   const inside = relative(root, path);
   const outside = inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside);
   return outside ? undefined : inside.split(sep).join('/');
@@ -60,12 +61,17 @@ function moduleOf(source: string): string {
 // The file a path names, read as Bun reads one written without its extension: a folder area, or
 // `root` itself, by its `index.ts`, and any other path as a `.ts` file
 function fileOf(path: string, areas: readonly string[]): string {
+  // 1. Written with its extension: the file itself
   if (extname(path) !== '') {
     return path;
   }
+
+  // 2. `root` itself: its door
   if (path === '') {
     return 'index.ts';
   }
+
+  // 3. A folder area by its door; anything else as a `.ts` file
   return areas.includes(path) ? `${path}/index.ts` : `${path}.ts`;
 }
 
@@ -79,13 +85,15 @@ function readTable(table: AreaOptions | undefined): AreaOptions {
     );
   }
 
-  // 2. Each name it uses: a path from `root`, written plainly, and every area it mentions listed
+  // 2. Each name it uses: its keys, and every area its rows, its modules and `separate` mention
   const areas = Object.keys(table.areas);
   const mentioned = [
     ...Object.values(table.areas).flat(),
     ...Object.values(table.modules).flat(),
     ...(table.separate ?? [])
   ];
+
+  // 3. A key that isn't a plain path from `root`, or an area mentioned but not listed, refused
   const badKey = areas.find((area) => area.endsWith('/') || area.startsWith('.') || area === '');
   const unlisted = mentioned.find((area) => !areas.includes(area));
   if (badKey !== undefined || unlisted !== undefined) {
@@ -280,13 +288,11 @@ export const areaImports: Rule.RuleModule = {
         }
       },
       TSImportType(node: Rule.Node) {
-        const argument = 'argument' in node ? node.argument : undefined;
-        const literal =
-          typeof argument === 'object' && argument !== null && 'literal' in argument
-            ? argument.literal
-            : argument;
-        if (typeof literal === 'object' && literal !== null && 'value' in literal) {
-          check(node, String(literal.value), true);
+        // Its `source`, the string itself; typescript-eslint's older `argument` warns when read
+        // (as of 8.71.1)
+        const source = 'source' in node ? node.source : undefined;
+        if (typeof source === 'object' && source !== null && 'value' in source) {
+          check(node, String(source.value), true);
         }
       }
     };

@@ -39,20 +39,27 @@ export interface TestDatabase {
 
 // The server the test script started, or why there is none to use
 function postgres(helper: string): PostgresServer | { problem: string } | { skipped: string } {
+  // 1. Only under the test script
   const problem = harnessProblem(helper);
   if (problem !== undefined) {
     return { problem };
   }
+
+  // 2. None, with why, where the script started none locally
   const skipped = process.env[POSTGRES_SKIPPED_VARIABLE];
   if (skipped !== undefined) {
     return { skipped };
   }
+
+  // 3. The server the script described, which a package whose specs need it always has
   const server = process.env[POSTGRES_VARIABLE];
   if (server === undefined) {
     return {
       problem: `${helper}() found no PostgreSQL: the test script starts it for a package whose specs, *.fixtures.ts files or src/test/ files call describePostgres(…).`
     };
   }
+
+  // 4. Its description read as JSON, every field and its TLS checked, as it comes from outside
   let parsed: unknown;
   try {
     parsed = JSON.parse(server);
@@ -104,10 +111,13 @@ function serverFor(
   helper: string,
   tls: boolean
 ): PostgresServer | { problem: string } | { skipped: string } {
+  // A suite without TLS, no server to use, or a server with TLS: what was found stands
   const found = postgres(helper);
   if (!tls || 'problem' in found || 'skipped' in found || found.tls !== undefined) {
     return found;
   }
+
+  // A TLS suite against a server without it: skipped where the script said why, failed otherwise
   const skipped = process.env[TLS_SKIPPED_VARIABLE];
   return skipped === undefined
     ? {
@@ -142,6 +152,7 @@ export function describePostgres(
   body: () => void,
   options: PostgresSuiteOptions = {}
 ): void {
+  // 1. A server that can't be used: the suite is one failing test saying why
   const found = serverFor('describePostgres', options.tls === true);
   if ('problem' in found) {
     describe(name, () => {
@@ -151,6 +162,8 @@ export function describePostgres(
     });
     return;
   }
+
+  // 2. No server here: the suite skipped, and logged for the script to list after the run
   if ('skipped' in found) {
     const log = process.env[SKIP_LOG_VARIABLE];
     if (log !== undefined) {
@@ -159,6 +172,8 @@ export function describePostgres(
     describe.skip(name, body);
     return;
   }
+
+  // 3. A server to run against: the suite as written
   describe(name, body);
 }
 
@@ -181,6 +196,8 @@ export function serverTls(connection: DatabaseConnection): ServerTls {
 
 // Runs `work` with a connection as the superuser to the server's own `postgres` database
 async function asSuperuser(server: PostgresServer, work: (client: Client) => Promise<unknown>) {
+  // Connected, worked with, and closed whatever the work did; its `error` events heard, for the
+  // reason freshDatabase gives
   const client = new Client({ ...server, database: 'postgres' });
   client.on('error', () => {});
   try {
@@ -191,6 +208,7 @@ async function asSuperuser(server: PostgresServer, work: (client: Client) => Pro
   }
 }
 
+// What a test is told when a connection to its database was left open
 const LEFT_OPEN =
   "A connection to the test's database was still open when the test ended: the code under test, or the test, left one behind.";
 
@@ -201,6 +219,8 @@ async function refuseOtherSessions(client: Client, database: string): Promise<vo
     "SELECT count(*)::int AS sessions FROM pg_stat_activity WHERE datname = $1 AND backend_type = 'client backend' AND pid <> pg_backend_pid()",
     [database]
   );
+
+  // Any such session is one left open
   if (rows[0]?.sessions !== 0) {
     throw new Error(LEFT_OPEN);
   }
@@ -224,6 +244,7 @@ async function refuseOtherSessions(client: Client, database: string): Promise<vo
  * database or to connect.
  */
 export async function freshDatabase(): Promise<TestDatabase> {
+  // 1. Only under the test script, inside a test, with a server to make it on
   requireHarness('freshDatabase');
   requireTest('freshDatabase', 'a database');
   const found = postgres('freshDatabase');
@@ -235,13 +256,16 @@ export async function freshDatabase(): Promise<TestDatabase> {
     );
   }
 
-  // A name no other test of the run can hold; the test itself never needs to know it
+  // 2. A name no other test of the run can hold; the test itself never needs to know it
   const database = `test_${randomUUID().replaceAll('-', '')}`;
+
+  // 3. The harness's own connection to it. An `error` event with no listener ends the process: a
+  // test that ends its own session would take the whole run with it. Its queries fail all the same
   const sql = new Client({ ...found, database });
-  // An `error` event with no listener ends the process: a test that ends its own session would
-  // take the whole run with it. Its queries fail all the same
   sql.on('error', () => {});
 
+  // 4. The drop, registered first so it runs whatever the test does: the harness's connection
+  // closed, then the database dropped once no other session is on it
   onTestFinished(async () => {
     await sql.end();
     await asSuperuser(found, async (client) => {
@@ -257,6 +281,7 @@ export async function freshDatabase(): Promise<TestDatabase> {
     });
   });
 
+  // 5. The database made, and the harness's connection opened to it
   await asSuperuser(found, (client) => client.query(`CREATE DATABASE "${database}"`));
   await sql.connect();
   return { connection: { ...found, database }, sql };

@@ -1,7 +1,11 @@
+// The order of imports, fixed as the commit hook fixes it: the three groups, the order in each,
+// a side-effect import left where it is, and the names inside an import
+
 import { describe, expect, test } from 'bun:test';
 
 import { fix, lint } from './test/lint.ts';
 
+// Where each snippet sits
 const FILE = 'packages/x/src/a.ts';
 
 describe('importOrder', () => {

@@ -1,3 +1,6 @@
+// `freshDatabase` against the run's PostgreSQL: a database of each test's own, reachable, dropped
+// when the test ends, on PostgreSQL 16
+
 import { expect, onTestFinished, test } from 'bun:test';
 import { Client } from 'pg';
 
@@ -15,6 +18,7 @@ async function asSuperuser(connection: DatabaseConnection, query: string, values
   }
 }
 
+// The query that finds a database by its name
 const DATABASE_NAMED = 'SELECT datname FROM pg_database WHERE datname = $1';
 
 describePostgres('freshDatabase', () => {

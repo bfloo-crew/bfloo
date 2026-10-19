@@ -1,3 +1,6 @@
+// The flat config every package's lint starts from: the recommended rules, this repository's own,
+// and each guide lint holds, as one list
+
 import { rules as commentRules } from '@eslint-community/eslint-plugin-eslint-comments';
 import js from '@eslint/js';
 import type { Linter } from 'eslint';
@@ -7,6 +10,7 @@ import ts from 'typescript-eslint';
 
 // Explicit extension: this is resolved by Node, which does not guess extensions the way a
 // bundler does.
+import { commentConfig } from './comments.ts';
 import { docCommentConfig } from './doc-comments.ts';
 import { exitCodeBoundary } from './entry-points.ts';
 import { importOrder } from './imports.ts';
@@ -76,7 +80,13 @@ const sharedConfig: Linter.Config[] = [
  * testing guides for specs ({@link specConfig}), the exit code set only by an entry point
  * ({@link exitCodeBoundary}), and test-only imports kept out of each package's own code
  * ({@link testOnlyBoundary}). It registers the `bfloo` plugin ({@link bflooPlugin}) and turns on
- * `bfloo/file-names` and `bfloo/role-files`; a package turns on the plugin's other rules where its
- * code is ready for them.
+ * `bfloo/file-names`, `bfloo/role-files` and the comment standard's two rules
+ * ({@link commentConfig}); a package turns on `bfloo/area-imports` with its own table (`areas`).
  */
-export const baseConfig: Linter.Config[] = [...sharedConfig, testOnlyBoundary];
+export const baseConfig: Linter.Config[] = [...sharedConfig, testOnlyBoundary, commentConfig];
+
+/**
+ * {@link baseConfig} without the comment standard's rules: for the specs that lint a snippet whole,
+ * which carries no overview or declaration comments unless its test is about them.
+ */
+export const codeConfig: Linter.Config[] = [...sharedConfig, testOnlyBoundary];

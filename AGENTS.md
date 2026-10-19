@@ -65,9 +65,8 @@ specs of the scripts in `.husky/checks`.
     package's `src/` or its entry point.
   - Dates. A comment that will go stale carries its date: "(as of 2026-10-16)". A comment a change
     makes false is fixed in the same change.
-  - Lint holds the overviews and the declaration comments in `packages/cli` (`bfloo/file-overview`,
-    `bfloo/commented-declarations`; the other packages are brought up to them next, as of
-    2026-10-19); review holds the steps.
+  - Lint holds the overviews and the declaration comments (`bfloo/file-overview`,
+    `bfloo/commented-declarations`); review holds the steps.
 - Doc comments: how they are written here is in `docs/doc-comments.md`. Lint refuses an exported
   declaration without one (configs and specs aside), a parameter left out where others are
   documented, a tag other than `@typeParam`, `@param`, `@returns`, `@throws` and `@see` or one out

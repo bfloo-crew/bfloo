@@ -1,13 +1,13 @@
+// The exit code kept to entry points: refused in every package's code, and allowed again for the
+// files a package names as its entry points
+
 import type { Linter } from 'eslint';
 
+// What code that isn't an entry point is told when it ends the process or sets its exit code
 const EXIT_MESSAGE =
   'Only an entry point ends the process or touches its exit code: return the code as a value ' +
   '(unit.md). Under the tests, process.exit(0) ends the whole run green.';
 
-// `no-restricted-properties`, not a syntax selector: no other config here sets it for code under
-// src/ (as of 2026-10-18), so an entry point can switch it off without restating anyone else's
-// options; one that comes to set it adds its entries to entryPoints' block too. It sees
-// `process.exitCode = 1` and a destructured `const { exit } = process` as well as the calls
 /**
  * The config that refuses `process.exit` and `process.exitCode` in a package's code, specs and
  * test tooling included: a function returns its exit code, and only an entry point sets it
@@ -15,6 +15,10 @@ const EXIT_MESSAGE =
  */
 export const exitCodeBoundary: Linter.Config = {
   files: ['**/src/**'],
+  // `no-restricted-properties`, not a syntax selector: no other config here sets it for code under
+  // src/ (as of 2026-10-18), so an entry point can switch it off without restating anyone else's
+  // options; one that comes to set it adds its entries to entryPoints' block too. It sees
+  // `process.exitCode = 1` and a destructured `const { exit } = process` as well as the calls
   rules: {
     'no-restricted-properties': [
       'error',

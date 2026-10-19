@@ -4,7 +4,7 @@
 
 import { Linter } from 'eslint';
 
-import { baseConfig } from '../base.ts';
+import { codeConfig } from '../base.ts';
 
 /** One problem lint reports in a snippet. */
 export interface Problem {
@@ -26,10 +26,11 @@ const linter = new Linter({ configType: 'flat', cwd: '/repository' });
  * @param code - The file's text.
  * @param path - Where the file sits, from the repository's root, such as
  * `packages/cli/src/main.unit.spec.ts`. Nothing is read there.
- * @param config - The flat config to lint with: the shared one unless a test adds to it.
+ * @param config - The flat config to lint with: the shared one without the comment rules
+ * (`codeConfig`) unless a test gives another.
  * @returns Each problem reported, in the order of the file.
  */
-export function lint(code: string, path: string, config: Linter.Config[] = baseConfig): Problem[] {
+export function lint(code: string, path: string, config: Linter.Config[] = codeConfig): Problem[] {
   return linter
     .verify(code, config, { filename: path })
     .map(({ line, ruleId, message }) => ({ line, rule: ruleId, message }));
@@ -43,14 +44,14 @@ export function lint(code: string, path: string, config: Linter.Config[] = baseC
  * @param rule - The rule, such as `bfloo/file-names`.
  * @param code - The file's text.
  * @param path - Where the file sits, from the repository's root. Nothing is read there.
- * @param config - The flat config to lint with: the shared one unless a test adds to it.
+ * @param config - The flat config to lint with, as {@link lint} takes it.
  * @returns The line and the message of each problem the rule reports, in the order of the file.
  */
 export function problemsOf(
   rule: string,
   code: string,
   path: string,
-  config: Linter.Config[] = baseConfig
+  config: Linter.Config[] = codeConfig
 ): { line: number; message: string }[] {
   return lint(code, path, config)
     .filter((problem) => problem.rule === rule)
@@ -63,9 +64,9 @@ export function problemsOf(
  *
  * @param code - The file's text.
  * @param path - Where the file sits, from the repository's root. Nothing is read there.
- * @param config - The flat config to fix with: the shared one unless a test adds to it.
+ * @param config - The flat config to fix with, as {@link lint} takes it.
  * @returns The text with every fix lint could make, or as it was when there was none.
  */
-export function fix(code: string, path: string, config: Linter.Config[] = baseConfig): string {
+export function fix(code: string, path: string, config: Linter.Config[] = codeConfig): string {
   return linter.verifyAndFix(code, config, { filename: path }).output;
 }

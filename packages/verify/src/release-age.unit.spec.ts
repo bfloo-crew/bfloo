@@ -1,7 +1,11 @@
+// The release-age rule: the versions a lockfile adds, a package's name and version, and whether a
+// version is too young to use
+
 import { describe, expect, test } from 'bun:test';
 
 import { addedPackages, splitId, tooNew } from './release-age.ts';
 
+// A lockfile of registry packages, as bun.lock writes them, holding the versions given
 const lock = (...ids: string[]) => ({
   lockfileVersion: 2,
   workspaces: { '': { name: 'root' } },
@@ -44,7 +48,10 @@ describe('splitId', () => {
 });
 
 describe('tooNew', () => {
+  // A day, in seconds, as the minimum age is given
   const DAY = 86_400;
+
+  // The moment every case is judged at
   const NOW = Date.parse('2026-10-16T12:00:00Z');
 
   test.each([

@@ -86,8 +86,11 @@ export function opensslProblem(): string | undefined {
  * it ended; when one runs past 20 seconds; or when openssl isn't on the PATH.
  */
 export function makeCertificates(parent = tmpdir()): Certificates {
+  // 1. A folder of its own, and where the settings every command reads will be
   const folder = mkdtempSync(join(parent, 'bfloo-tls-'));
   const config = join(folder, 'openssl.cnf');
+
+  // 2. One openssl command in it, a failure thrown with what openssl wrote, or how it ended
   const run = (args: string[]) => {
     const done = openssl(folder, args, { ...process.env, OPENSSL_CONF: config });
     if (done.success) {
@@ -101,13 +104,17 @@ export function makeCertificates(parent = tmpdir()): Certificates {
         : `it exited with code ${done.exitCode}`;
     throw new Error(`openssl ${args[0]} failed: ${said === '' ? ended : said}`);
   };
+  // A file made there, as text
   const read = (file: string) => readFileSync(join(folder, file), 'utf8');
 
   try {
+    // 3. The settings, then a key for each authority and for the server
     writeFileSync(config, CONFIG);
     for (const key of ['authority', 'other', 'server']) {
       run(['ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', `${key}.key`]);
     }
+
+    // 4. Each authority's certificate, signed by itself
     for (const [key, name] of [
       ['authority', 'bfloo test authority'],
       ['other', 'bfloo other authority']
@@ -117,16 +124,20 @@ export function makeCertificates(parent = tmpdir()): Certificates {
         ...['-config', 'openssl.cnf', '-extensions', 'authority', '-out', `${key}.pem`]
       ]);
     }
+
+    // 5. The server's request, then its certificate, signed by the authority for the server's
+    // names. A serial given, at random, so openssl writes no serial file of its own
     run([
       ...['req', '-new', '-key', 'server.key', '-subj', '/CN=localhost'],
       ...['-config', 'openssl.cnf', '-out', 'server.csr']
     ]);
-    // A serial given, at random, so openssl writes no serial file of its own
     run([
       ...['x509', '-req', '-in', 'server.csr', '-CA', 'authority.pem', '-CAkey', 'authority.key'],
       ...['-set_serial', `0x${randomBytes(8).toString('hex')}`, '-days', DAYS],
       ...['-extfile', 'openssl.cnf', '-extensions', 'server', '-out', 'server.pem']
     ]);
+
+    // 6. What the run needs, read back as text
     return {
       authority: read('authority.pem'),
       otherAuthority: read('other.pem'),
@@ -134,6 +145,7 @@ export function makeCertificates(parent = tmpdir()): Certificates {
       serverKey: read('server.key')
     };
   } finally {
+    // 7. The folder gone, keys and all, whatever happened
     rmSync(folder, { recursive: true, force: true });
   }
 }

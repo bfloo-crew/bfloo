@@ -1,3 +1,6 @@
+// The credential check, .husky/checks/no-secrets.sh, run in throwaway repositories: what it
+// refuses when staged and in a range, what it lets through, and this repository's own files
+
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -10,6 +13,7 @@ import { type CheckRun, ROOT, runCheck } from './test/checks.ts';
 // be the very thing the check refuses, and this file could never be committed
 const fake = (...pieces: string[]) => pieces.join('');
 
+// A GitHub token's shape, fake
 const TOKEN = fake('ghp_', '0123456789abcdefghijklmnopqrstuvwxyzAB');
 
 // 300 lines of about 45 bytes: a NUL after them comes well past the first 8000 bytes, where git
@@ -19,6 +23,7 @@ const FILLER = Array.from(
   (_, line) => `line ${line} of filler, past git's binary test`
 ).join('\n');
 
+// What the check gives when it passes: exit code 0, and nothing printed
 const PASSED: CheckRun = { exitCode: 0, output: '' };
 
 // What the check prints when it refuses a staged change, each reason on a line of its own
@@ -51,6 +56,7 @@ function refusedRange(...reasons: string[]): CheckRun {
 }
 
 describe('no-secrets.sh, on what is staged', () => {
+  // The test's repository, made before each test
   let repo = '';
 
   beforeEach(() => {
@@ -313,6 +319,7 @@ describe('no-secrets.sh in range mode', () => {
   // A repository of three commits: clean (a harmless file) <- leaky (adds the token) <- a third
   // that adds another harmless file
   function rangedRepo() {
+    // A commit that adds one file, giving back its hash
     const repo = createRepo();
     const add = (file: string, content: string) => {
       writeFileSync(join(repo, file), `${content}\n`);
@@ -320,6 +327,8 @@ describe('no-secrets.sh in range mode', () => {
       git(repo, 'commit', '--quiet', '--message', `chore: ${file}`);
       return git(repo, 'rev-parse', 'HEAD').trim();
     };
+
+    // The three commits, in order
     const clean = add('a.txt', 'harmless');
     const leaky = add('b.txt', TOKEN);
     add('c.txt', 'also harmless');
@@ -368,10 +377,13 @@ describe('no-secrets.sh in range mode', () => {
 // A copy of the repository as it would be committed, in a repository of its own with every file
 // staged, and the list of files copied
 function copyOfRepository(): { copy: string; files: string[] } {
+  // The repository's files, committed or not, but never what .gitignore leaves out
   const copy = createRepo();
   const files = git(ROOT, 'ls-files', '-z', '--cached', '--others', '--exclude-standard')
     .split('\0')
     .filter(Boolean);
+
+  // Each copied to the same path in the copy
   for (const path of files) {
     mkdirSync(dirname(join(copy, path)), { recursive: true });
     cpSync(join(ROOT, path), join(copy, path));

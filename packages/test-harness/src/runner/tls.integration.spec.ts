@@ -1,3 +1,6 @@
+// The run's TLS: the certificates openssl makes and what they are for, the server taking TLS with
+// them and refusing a `tls_only_` role without, and an openssl that fails or isn't there
+
 import { describe, expect, onTestFinished, test } from 'bun:test';
 import { createPrivateKey, randomUUID, X509Certificate } from 'node:crypto';
 import { readdirSync, writeFileSync } from 'node:fs';
@@ -14,8 +17,10 @@ import { runProcess } from '../process.ts';
 import { tempFolder } from '../temp-folder.ts';
 import { makeCertificates } from './tls.ts';
 
+// The module under test, for a process of its own to import
 const TLS_MODULE = join(import.meta.dirname, 'tls.ts');
 
+// A day, in milliseconds
 const DAY = 24 * 60 * 60 * 1000;
 
 // A folder for a PATH, holding an openssl that runs the given shell script, or none
@@ -30,8 +35,8 @@ function bin(openssl?: string): string {
 // An openssl that answers `version` and fails every other command, saying so, as a broken one
 const BROKEN = '[ "$1" = version ] && exit 0\necho "unable to load the key" >&2\nexit 1\n';
 
-// Runs JavaScript that has tls.ts as `tls` in a process of its own, with the PATH given, as this
-// process's own PATH, through which openssl is found, can't change. The code reads anything else
+// Runs JavaScript that has the module under test as `tls` in a process of its own, with the PATH
+// given, as this process's own PATH, through which openssl is found, can't change. The code reads anything else
 // it needs from the environment given, never from text pasted into it
 function withPath(path: string, code: string, env: Record<string, string> = {}) {
   return runProcess(
@@ -48,6 +53,7 @@ function withPath(path: string, code: string, env: Record<string, string> = {}) 
 // Whether a connection to the test's database, made with the settings given, is encrypted. The
 // connection is closed before this returns
 async function encrypted(connection: DatabaseConnection, settings: ClientConfig) {
+  // Connected with the settings, the server asked about its own session, then closed
   const client = new Client({ ...connection, ...settings });
   try {
     await client.connect();
@@ -76,9 +82,12 @@ async function refusal(connection: DatabaseConnection, settings: ClientConfig) {
 // A login role of the test's own that the server takes over TLS only, by its name. It is
 // dropped when the test ends, after the test's database, the last thing it could connect to
 async function tlsOnlyRole(connection: DatabaseConnection, sql: Client) {
+  // The role, under a name no other test holds, with a password made for it
   const user = `tls_only_${randomUUID().replaceAll('-', '')}`;
   const password = randomUUID();
   await sql.query(`CREATE ROLE "${user}" LOGIN PASSWORD '${password}'`);
+
+  // Dropped when the test ends, from the server's own database, as roles outlive a database
   onTestFinished(async () => {
     const client = new Client({ ...connection, database: 'postgres' });
     client.on('error', () => {});

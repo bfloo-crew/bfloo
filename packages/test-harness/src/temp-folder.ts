@@ -16,6 +16,7 @@ const made: string[] = [];
 // Gives the owner every right on a folder and everything under it, so a test that made part of it
 // read-only can't stop its removal
 function makeRemovable(folder: string): void {
+  // The folder itself, then each folder in it, all the way down
   chmodSync(folder, 0o700);
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
     if (entry.isDirectory()) {
@@ -24,10 +25,14 @@ function makeRemovable(folder: string): void {
   }
 }
 
+// Removes a folder and everything in it, if it is still there
 function remove(folder: string): void {
+  // Gone already: removed by its test's callback, or by the test itself
   if (!existsSync(folder)) {
     return;
   }
+
+  // Retried after makeRemovable when a test left part of it read-only
   try {
     rmSync(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
   } catch {
@@ -46,6 +51,7 @@ export function removeFolders(): void {
   }
 }
 
+// Every folder still there when the file's run ends goes too
 process.on('exit', removeFolders);
 
 /**
@@ -66,10 +72,15 @@ process.on('exit', removeFolders);
  * script.
  */
 export function tempFolder(): string {
+  // 1. Only under the test script, and inside a test
   requireHarness('tempFolder');
   requireTest('tempFolder', 'a folder');
+
+  // 2. The folder, by its real path, kept for removal before the next test or at the end
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'bfloo-test-')));
   made.push(folder);
+
+  // 3. Removed when the test ends, before any callback the test registers later
   onTestFinished(() => {
     remove(folder);
   });

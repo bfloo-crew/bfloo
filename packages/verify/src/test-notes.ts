@@ -1,9 +1,12 @@
+// What the test script notes about a run, such as the PostgreSQL suites it skipped without Docker,
+// brought back to verify's Tests line through a file the run is given
+
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 /**
- * The variable naming the file where the test script, `bfloo-test`, adds a line about the run,
+ * The variable holding the file where the test script, `bfloo-test`, adds a line about the run,
  * such as the PostgreSQL suites it skipped without Docker. The harness reads the same name
  * (`NOTES_VARIABLE` in packages/test-harness/src/harness-env.ts); verify can't import it, as code
  * outside the tests never imports the harness.
@@ -33,13 +36,16 @@ export function withNotes<T extends { detail?: string }>(outcome: T, notes: read
 export async function withTestNotes<T>(
   run: (env: Record<string, string>) => Promise<T>
 ): Promise<{ result: T; notes: string[] }> {
+  // 1. A file of the run's own, in a fresh temporary folder
   const folder = mkdtempSync(join(tmpdir(), 'bfloo-verify-'));
   const file = join(folder, 'notes.txt');
   try {
+    // 2. The run, told where to note things, then its notes, a line each; none if it wrote none
     const result = await run({ [TEST_NOTES_VARIABLE]: file });
     const notes = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
     return { result, notes };
   } finally {
+    // 3. The folder removed, whatever the run did
     rmSync(folder, { recursive: true, force: true });
   }
 }

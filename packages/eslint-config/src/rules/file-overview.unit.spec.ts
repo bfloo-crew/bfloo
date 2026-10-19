@@ -1,18 +1,14 @@
-// The rule `bfloo/file-overview`, as the comment config turns it on: the openings it accepts, and
+// The rule `bfloo/file-overview`, as the shared config turns it on: the openings it accepts, and
 // the line it points at for each it refuses
 
 import { describe, expect, test } from 'bun:test';
 
 import { baseConfig } from '../base.ts';
-import { commentConfig } from '../comments.ts';
 import { problemsOf } from '../test/lint.ts';
 
 // What the rule alone says of a file's text
 function overviewProblems(code: string) {
-  return problemsOf('bfloo/file-overview', code, 'packages/x/src/a.ts', [
-    ...baseConfig,
-    commentConfig
-  ]);
+  return problemsOf('bfloo/file-overview', code, 'packages/x/src/a.ts', baseConfig);
 }
 
 describe('bfloo/file-overview', () => {

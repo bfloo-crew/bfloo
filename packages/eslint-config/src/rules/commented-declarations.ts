@@ -69,15 +69,15 @@ export const commentedDeclarations: Rule.RuleModule = {
     return {
       Program(program) {
         for (const [index, node] of program.body.entries()) {
-          // Code that declares nothing (a call, a loop) has nothing to name, and an export is the
-          // doc-comment rules' to judge; the type is read as a string, as TypeScript's node types
-          // aren't ESTree's
+          // 1. Code that declares nothing (a call, a loop) has nothing to name, and an export is
+          // the doc-comment rules' to judge; the type is read as a string, as TypeScript's node
+          // types aren't ESTree's
           const type: string = node.type;
           if (!DECLARATIONS.has(type)) {
             continue;
           }
 
-          // An overloaded function is explained once, above its first signature
+          // 2. An overloaded function is explained once, above its first signature
           const previous = program.body[index - 1];
           const previousType: string | undefined = previous?.type;
           if (
@@ -88,7 +88,7 @@ export const commentedDeclarations: Rule.RuleModule = {
             continue;
           }
 
-          // 1. The comments above it, its directives set apart from those that could explain it:
+          // 3. The comments above it, its directives set apart from those that could explain it:
           // neither a trailing comment nor a shebang does
           const comments = sourceCode.getCommentsBefore(node);
           const directives = comments.filter((comment) => isDirective(comment));
@@ -99,7 +99,7 @@ export const commentedDeclarations: Rule.RuleModule = {
               !isTrailing(sourceCode, comment)
           );
 
-          // 2. The line a comment must end on: the one right above, past every directive that ends
+          // 4. The line a comment must end on: the one right above, past every directive that ends
           // on it, however many lines the directive takes
           let line = (node.loc?.start.line ?? 1) - 1;
           let directive = directives.find((comment) => comment.loc?.end.line === line);
@@ -108,7 +108,7 @@ export const commentedDeclarations: Rule.RuleModule = {
             directive = directives.find((comment) => comment.loc?.end.line === line);
           }
 
-          // 3. A comment that explains ends there, or the declaration goes unexplained
+          // 5. A comment that explains ends there, or the declaration goes unexplained
           if (!explaining.some((comment) => comment.loc?.end.line === line)) {
             context.report({ node, messageId: 'missing', data: { name: nameOf(node) } });
           }

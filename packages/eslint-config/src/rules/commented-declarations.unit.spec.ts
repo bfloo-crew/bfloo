@@ -1,10 +1,9 @@
-// The rule `bfloo/commented-declarations`, as the comment config turns it on: which declarations
+// The rule `bfloo/commented-declarations`, as the shared config turns it on: which declarations
 // count as explained, and what it says of each that isn't
 
 import { describe, expect, test } from 'bun:test';
 
 import { baseConfig } from '../base.ts';
-import { commentConfig } from '../comments.ts';
 import { problemsOf } from '../test/lint.ts';
 
 // What the rule alone says of a file's text, an overview of two lines put first
@@ -13,7 +12,7 @@ function declarationProblems(code: string) {
     'bfloo/commented-declarations',
     `// The file\n\n${code}`,
     'packages/x/src/a.ts',
-    [...baseConfig, commentConfig]
+    baseConfig
   );
 }
 

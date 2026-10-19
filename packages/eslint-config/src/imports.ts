@@ -1,3 +1,5 @@
+// The order of every file's imports, in three groups, held and fixed by lint
+
 import type { Linter } from 'eslint';
 import perfectionist from 'eslint-plugin-perfectionist';
 

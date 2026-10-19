@@ -3,7 +3,7 @@
 A doc comment is the `/** … */` block an editor renders when someone hovers a name. For most
 declarations it is the only documentation a caller ever reads. This page is how to write one here:
 what belongs in it, how each kind of declaration is shaped, and what to leave out. It covers `.ts`
-files, the only kind of source here as of 2026-10-16.
+files, the only kind of source the doc comments cover (as of 2026-10-19).
 
 ## Doc comments and the other comments
 

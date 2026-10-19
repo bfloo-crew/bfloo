@@ -1,9 +1,13 @@
+// The test-only boundary: each test-only import refused in a package's own code, static and by
+// `import()`, the tests left free, and the boundary lifted for test tooling
+
 import { describe, expect, test } from 'bun:test';
 
-import { baseConfig } from './base.ts';
+import { codeConfig } from './base.ts';
 import { testToolingConfig } from './test-only.ts';
 import { lint } from './test/lint.ts';
 
+// What a test-only import is told, written out
 const TEST_ONLY = 'Test only: code outside the tests never imports it (AGENTS.md).';
 
 describe('testOnlyBoundary', () => {
@@ -65,7 +69,8 @@ describe('testOnlyBoundary', () => {
 });
 
 describe('testToolingConfig', () => {
-  const config = [...baseConfig, testToolingConfig];
+  // The shared config of a package that is test tooling throughout
+  const config = [...codeConfig, testToolingConfig];
 
   test("lets a test-tooling package's code import bun:test", () => {
     expect(lint("import 'bun:test';\n", 'packages/x/src/a.ts', config)).toEqual([]);

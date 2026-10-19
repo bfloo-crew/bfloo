@@ -5,10 +5,6 @@ import { devNull } from 'node:os';
 
 import { tempFolder } from './temp-folder.ts';
 
-// Nothing else of the developer's environment: their git settings would change what a check sees
-// (a global hooks path, commit signing, a diff tool), and so would a `GIT_` variable: run from a git
-// hook, git exports some that would send each command to the real repository, not the throwaway one
-
 /**
  * Builds the environment git, and a script that runs git, gets in the specs: none of the
  * developer's git settings and no `GIT_` variable of theirs.
@@ -18,6 +14,10 @@ import { tempFolder } from './temp-folder.ts';
  * system-wide ones are either.
  */
 export function gitEnvironment(): Record<string, string> {
+  // Nothing else of the developer's environment: their git settings would change what a check sees
+  // (a global hooks path, commit signing, a diff tool), and so would a `GIT_` variable: run from a
+  // git hook, git exports some that would send each command to the real repository, not the
+  // throwaway one
   return { PATH: process.env.PATH ?? '', GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' };
 }
 
@@ -30,6 +30,7 @@ export function gitEnvironment(): Record<string, string> {
  * @throws {Error} When git exits with a code other than 0, with what it printed on standard error.
  */
 export function git(repo: string, ...args: string[]): string {
+  // git with none of the developer's settings; a failure thrown with what git said
   const run = Bun.spawnSync(['git', ...args], { cwd: repo, env: gitEnvironment() });
   if (!run.success) {
     throw new Error(`git ${args.join(' ')} failed: ${run.stderr.toString()}`);
@@ -46,6 +47,7 @@ export function git(repo: string, ...args: string[]): string {
  * script.
  */
 export function createRepo(): string {
+  // An empty repository on `main`, in the test's folder, with an author for commits
   const repo = tempFolder();
   git(repo, 'init', '--quiet', '--initial-branch=main');
   git(repo, 'config', 'user.name', 'Test Author');

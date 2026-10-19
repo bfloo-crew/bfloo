@@ -1,3 +1,6 @@
+// `createRepo` and `git` with real git: an empty repository on main, an author for commits, the
+// developer's settings kept out, and git's own failure passed on
+
 import { describe, expect, test } from 'bun:test';
 
 import { createRepo, git } from './git.ts';

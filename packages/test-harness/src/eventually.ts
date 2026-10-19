@@ -29,8 +29,12 @@ export async function eventually<T>(
   check: () => T | Promise<T>,
   options: EventuallyOptions = {}
 ): Promise<T> {
+  // When to give up, and how long to wait between tries
   const deadline = performance.now() + (options.timeout ?? 4_000);
   const interval = options.interval ?? 50;
+
+  // Each try: the check's value once it passes; its failure kept back until the deadline, then
+  // thrown
   for (;;) {
     try {
       return await check();

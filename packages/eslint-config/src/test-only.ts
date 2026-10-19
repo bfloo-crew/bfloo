@@ -1,3 +1,7 @@
+// What counts as test-only code, and the line that keeps it out of a package's own: no import of
+// it, static or by `import()`, outside the tests, lifted for a package that is test tooling
+// throughout
+
 import type { Linter } from 'eslint';
 
 /**
@@ -21,6 +25,7 @@ export const TEST_FILES = [...SPEC_FILES, '**/*.fixtures.ts', '**/src/test/**'];
 // Modules only the tests use, each refused with its subpaths
 const TEST_ONLY_PACKAGES = ['bun:test', '@bfloo/test-harness'];
 
+// What code outside the tests is told when it imports test-only code
 const TEST_ONLY_MESSAGE = 'Test only: code outside the tests never imports it (AGENTS.md).';
 
 /**
@@ -59,8 +64,6 @@ const TEST_ONLY_IMPORT_EXPRESSION = {
   message: TEST_ONLY_MESSAGE
 };
 
-// Imported in shipped code, a bundler would build test code into what ships, and nothing would
-// fail
 /**
  * The config that refuses test-only imports, static and `import()`, in a package's own code:
  * `src/` but its tests.
@@ -68,6 +71,8 @@ const TEST_ONLY_IMPORT_EXPRESSION = {
 export const testOnlyBoundary: Linter.Config = {
   files: ['**/src/**'],
   ignores: TEST_FILES,
+  // Imported in shipped code, a bundler would build test code into what ships, and nothing would
+  // fail
   rules: {
     'no-restricted-imports': ['error', { patterns: TEST_ONLY_IMPORTS }],
     'no-restricted-syntax': ['error', TEST_ONLY_IMPORT_EXPRESSION]

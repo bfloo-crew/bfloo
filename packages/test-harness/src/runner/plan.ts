@@ -55,6 +55,7 @@ export function findBinarySpecs(folder: string): string[] {
  * @returns Their paths under `src/`, relative to the folder, in order.
  */
 export function findPostgresSpecs(folder: string): string[] {
+  // The test files under src/, then those whose text calls it, in order
   return [...new Glob('src/**/*.ts').scanSync({ cwd: folder })]
     .filter(
       (path) =>
@@ -72,6 +73,7 @@ export function findPostgresSpecs(folder: string): string[] {
  * @throws {Error} When the text has no `FROM` line, or more than one.
  */
 export function imageFrom(text: string): string {
+  // Every image a `FROM` line names, of which there must be exactly one
   const images = [...text.matchAll(/^FROM\s+(\S+)\s*$/gm)].map((match) => match[1]);
   const [image] = images;
   if (images.length !== 1 || image === undefined) {
@@ -121,6 +123,7 @@ export function leftovers(
 ): string[] {
   return containers
     .filter(({ run }) => {
+      // The run's name split at its last `/`: this machine's, a real process, no longer running
       const at = run.lastIndexOf('/');
       const pid = Number(run.slice(at + 1));
       return run.slice(0, at) === host && Number.isInteger(pid) && pid > 0 && !isRunning(pid);
@@ -139,7 +142,8 @@ const SKIPPED = {
  * Words what a run skipped for want of PostgreSQL, or of its TLS: the list the test script prints
  * after the run, and the note `verify` shows on its Tests line.
  *
- * @param suites - The suites skipped, each `<spec file> > <suite>`, as `describePostgres` logs them.
+ * @param suites - The suites skipped, each `<spec file> > <suite>`, as `describePostgres` logs
+ * them.
  * @param reason - Why they were skipped, such as `Docker isn't running` or
  * `openssl isn't installed`.
  * @param kind - What they needed: `postgres`, the server, or `tls`, the server's TLS.
@@ -150,6 +154,7 @@ export function skipReport(
   reason: string,
   kind: keyof typeof SKIPPED
 ): { list: string; note: string } {
+  // How many were skipped, in words, then the list under a heading and the one-line note
   const { suites: noun, when } = SKIPPED[kind];
   const counted = `${suites.length} ${noun} ${suites.length === 1 ? 'suite' : 'suites'} skipped`;
   return {

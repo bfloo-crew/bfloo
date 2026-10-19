@@ -1,3 +1,6 @@
+// `tempFolder` on disk: an empty folder at its real path, a new one each time, and one made in a
+// beforeEach there for its test (its removal is the test script's spec's)
+
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, realpathSync } from 'node:fs';
 

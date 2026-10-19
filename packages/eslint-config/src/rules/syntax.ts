@@ -14,8 +14,8 @@ const BLOCK_DIRECTIVE = /^\s*(eslint-(disable|enable|env)\b|eslint\s|globals?\s|
 
 /**
  * Says whether a comment is an ESLint directive, which tells the linter something and a reader
- * nothing, as ESLint itself reads one: `// eslint-disable-next-line …`, `/* global x *\/`. A comment
- * that only begins with such a word (`// global state, set once`) is prose.
+ * nothing, as ESLint itself reads one: `// eslint-disable-next-line …`, `/* global x *\/`. A
+ * comment that only begins with such a word (`// global state, set once`) is prose.
  *
  * @param comment - The comment, as ESLint's syntax tree holds it.
  * @returns `true` for a directive.

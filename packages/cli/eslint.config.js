@@ -1,12 +1,10 @@
-// The CLI's lint: the shared config, the comment standard, its one entry point, what each area of
-// src/ may import and which modules, and the process and Bun kept to main.ts
-// (docs/architecture.md)
+// The CLI's lint: the shared config, its one entry point, what each area of src/ may import and
+// which modules, and the process and Bun kept to main.ts (docs/architecture.md)
 
 import { join } from 'node:path';
 
 import { areas } from '@bfloo/eslint-config/areas';
 import { baseConfig } from '@bfloo/eslint-config/base';
-import { commentConfig } from '@bfloo/eslint-config/comments';
 import { entryPoints } from '@bfloo/eslint-config/entry-points';
 import { TEST_FILES } from '@bfloo/eslint-config/test-only';
 
@@ -16,7 +14,6 @@ const PROCESS =
 
 export default [
   ...baseConfig,
-  commentConfig,
   entryPoints('src/main.ts'),
   areas({
     root: join(import.meta.dirname, 'src'),

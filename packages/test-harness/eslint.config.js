@@ -1,3 +1,7 @@
+// The test harness's lint: the shared config, its own code free to import bun:test, the test
+// script as its one entry point, and the line between the specs' helpers and the script's
+// machinery
+
 import { baseConfig } from '@bfloo/eslint-config/base';
 import { entryPoints } from '@bfloo/eslint-config/entry-points';
 import { TEST_FILES, testToolingConfig } from '@bfloo/eslint-config/test-only';

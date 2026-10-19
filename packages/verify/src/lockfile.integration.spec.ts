@@ -1,3 +1,6 @@
+// `readManifests` on workspaces on disk: each form of `workspaces`, a package.json it can't read,
+// and this repository's own
+
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,11 +13,14 @@ import { ROOT } from './test/checks.ts';
 // A throwaway workspace: the root's package.json with this `workspaces`, packages a and b, and a
 // package.json inside a's node_modules, which no workspace pattern may reach
 function workspace(workspaces: unknown): string {
+  // A JSON file written at a path under the workspace, its folders made first
   const root = tempFolder();
   const write = (path: string, content: unknown) => {
     mkdirSync(join(root, path, '..'), { recursive: true });
     writeFileSync(join(root, path), JSON.stringify(content));
   };
+
+  // The root, the two packages, and the one inside node_modules
   write('package.json', { name: 'root', workspaces });
   write('packages/a/package.json', { name: 'a' });
   write('packages/b/package.json', { name: 'b' });

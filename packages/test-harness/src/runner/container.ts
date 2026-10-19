@@ -44,7 +44,10 @@ const TLS_START = [
 
 // What `docker run` is given for a server with TLS, before the image and after it
 function withTls(certificates: Certificates): { before: string[]; after: string[] } {
+  // Each file as base64, so every byte of it survives an environment variable
   const encoded = (text: string) => Buffer.from(text).toString('base64');
+
+  // The files in the environment, and the start line run by `sh` in place of the image's own
   return {
     before: [
       ...['--env', `BFLOO_TLS_CERTIFICATE=${encoded(certificates.serverCertificate)}`],
@@ -109,6 +112,7 @@ function isRunning(pid: number): boolean {
  * @throws {Error} When Docker can't list the containers.
  */
 export function sweepLeftovers(host: string): void {
+  // 1. Every container a run labelled, by its ID and the run's name
   const listed = docker(
     [
       'ps',
@@ -123,6 +127,8 @@ export function sweepLeftovers(host: string): void {
   if (!listed.success) {
     throw new Error(`docker ps failed: ${listed.stderr.toString().trim()}`);
   }
+
+  // 2. Each line read as its ID and its run
   const labelled = listed.stdout
     .toString()
     .split('\n')
@@ -131,6 +137,8 @@ export function sweepLeftovers(host: string): void {
       const [id = '', run = ''] = line.split('\t');
       return { id, run };
     });
+
+  // 3. Those whose run on this machine has ended, removed
   const ids = leftovers(labelled, host, isRunning);
   if (ids.length > 0) {
     docker(['rm', '--force', ...ids], 60_000);
@@ -146,9 +154,12 @@ export function sweepLeftovers(host: string): void {
  * @throws {Error} When the pull fails or takes more than five minutes.
  */
 export async function pullImage(image: string): Promise<void> {
+  // Docker has it already: nothing to pull
   if (docker(['image', 'inspect', image], 20_000).success) {
     return;
   }
+
+  // The pull, said first as it can take a while, Docker's progress shown, five minutes at most
   console.error(`Pulling ${image}, once on this machine (about 115 MB as of 2026-10-18).`);
   const pull = Bun.spawn(['docker', 'pull', image], {
     stdin: 'ignore',
@@ -183,6 +194,8 @@ export async function startPostgres(
   run: string,
   certificates?: Certificates
 ): Promise<PostgresServer> {
+  // 1. The container, labelled with the run, a superuser password made for it, its TLS when given,
+  // and PostgreSQL's port published on a port Docker picks
   const password = randomUUID();
   const tls = certificates === undefined ? { before: [], after: [] } : withTls(certificates);
   const started = docker(
@@ -206,7 +219,8 @@ export async function startPostgres(
   }
   const id = started.stdout.toString().trim();
 
-  // Docker can name the port a moment after `docker run` returns
+  // 2. The port Docker picked, which it can name a moment after `docker run` returns, and the
+  // server as the specs reach it
   const deadline = performance.now() + 5000;
   while (performance.now() < deadline) {
     const port = /^127\.0\.0\.1:(\d+)$/m.exec(
@@ -231,6 +245,8 @@ export async function startPostgres(
     }
     await Bun.sleep(20);
   }
+
+  // 3. No port after five seconds: the start failed
   throw new Error(`Docker named no port on 127.0.0.1 for the PostgreSQL container ${id}.`);
 }
 
@@ -252,6 +268,7 @@ export function hasStopped(run: string): boolean {
  * @returns Its last 20 lines of log, both streams, or an empty string when there is none.
  */
 export function lastLines(run: string): string {
+  // No container, no lines
   const [id] = containers(`label=${RUN_LABEL}=${run}`);
   if (id === undefined) {
     return '';
@@ -274,12 +291,13 @@ export async function waitUntilReady(
   stopped: () => boolean,
   timeout = 30_000
 ): Promise<void> {
-  // Over TCP, as the specs connect: Docker's port answers before PostgreSQL does, and the image's
-  // first server, for its setup, listens on a local socket only, so a check inside the container
-  // would pass too early (as of 2026-10-18)
+  // 1. Tries over TCP, as the specs connect, until the deadline: Docker's port answers before
+  // PostgreSQL does, and the image's first server, for its setup, listens on a local socket only,
+  // so a check inside the container would pass too early (as of 2026-10-18)
   const deadline = performance.now() + timeout;
   let failure: unknown;
   while (performance.now() < deadline) {
+    // 2. A connection and a query; the failure kept, the connection closed either way
     const client = new Client({ ...server, database: 'postgres', connectionTimeoutMillis: 1000 });
     // A connection the server drops while starting is an `error` event, which would end the
     // process with no listener: the failed connect says the same
@@ -293,13 +311,15 @@ export async function waitUntilReady(
     } finally {
       await client.end();
     }
-    // A server that refused to start, as over a key it can't read, never answers: waiting out
+    // 3. A server that refused to start, as over a key it can't read, never answers: waiting out
     // the time would only hide why
     if (stopped()) {
       throw new Error('Its container stopped before it answered.');
     }
     await Bun.sleep(50);
   }
+
+  // 4. Time up: the last failure says why
   const reason = failure instanceof Error ? failure.message : String(failure);
   throw new Error(`PostgreSQL didn't answer within ${timeout / 1000} s (${reason}).`);
 }

@@ -29,6 +29,7 @@ export function strayLockfiles(files: readonly string[]): string[] {
   return files.filter((path) => OTHER_LOCKFILES.includes(path.split('/').at(-1) ?? ''));
 }
 
+// Whether a parsed JSON value is an object of keys, not a list or `null`
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -56,9 +57,12 @@ async function readManifest(root: string, path: string): Promise<unknown> {
  * @throws {Error} When a package.json can't be read or parsed, its path first.
  */
 export async function readManifests(root: string): Promise<Map<string, unknown>> {
+  // 1. The root's own package.json, under `''`
   const rootManifest = await readManifest(root, 'package.json');
   const manifests = new Map<string, unknown>([['', rootManifest]]);
 
+  // 2. The workspace patterns, in either form, without a leading `./`, and those that leave
+  // folders out
   const workspaces = isRecord(rootManifest) ? rootManifest.workspaces : undefined;
   const listed = isRecord(workspaces) ? workspaces.packages : workspaces;
   const patterns = (Array.isArray(listed) ? listed : [])
@@ -68,6 +72,7 @@ export async function readManifests(root: string): Promise<Map<string, unknown>>
     .filter((pattern) => pattern.startsWith('!'))
     .map((p) => new Glob(p.slice(1)));
 
+  // 3. Each package.json a pattern finds, outside node_modules and every folder left out
   for (const pattern of patterns.filter((p) => !p.startsWith('!'))) {
     for (const found of new Glob(`${pattern}/package.json`).scanSync({ cwd: root })) {
       // Windows paths come back with `\`, bun.lock's keys always have `/`
@@ -106,9 +111,12 @@ const canonical = (value: unknown): string | undefined =>
 // A workspace's dependency list as bun.lock records it: a peer named only in
 // `peerDependenciesMeta` is recorded with the range `*`
 function recordedForm(manifest: Record<string, unknown>, field: string): unknown {
+  // Any other list, or peers with no meta, as written
   if (field !== 'peerDependencies' || !isRecord(manifest.peerDependenciesMeta)) {
     return manifest[field];
   }
+
+  // The peers, with each one the meta alone names added at `*`
   const peers = isRecord(manifest.peerDependencies) ? manifest.peerDependencies : {};
   const metaOnly = Object.keys(manifest.peerDependenciesMeta).filter((name) => !(name in peers));
   return { ...peers, ...Object.fromEntries(metaOnly.map((name) => [name, '*'])) };
@@ -124,9 +132,11 @@ function rootCatalogs(manifest: unknown): { catalog: unknown; catalogs: unknown 
   };
 }
 
+// An exact version, as the npm registry gives one: `1.2.3`, with a pre-release or build after it
 const SEMVER = /^\d+\.\d+\.\d+(-[\w.-]+)?(\+[\w.-]+)?$/;
 
-// The bun.lock formats this check knows: 2 is Bun 1.4's, 3 the same with scoped overrides
+// The bun.lock formats this check knows: 2 is Bun 1.4's, 3 the same with scoped overrides (as of
+// 2026-10-19)
 const KNOWN_VERSIONS = [2, 3];
 
 /**
@@ -138,9 +148,12 @@ const KNOWN_VERSIONS = [2, 3];
  * a lockfile.
  */
 export function lockedPackages(lock: unknown): string[] {
+  // Anything that isn't a lockfile lists nothing
   if (!isRecord(lock) || !isRecord(lock.packages)) {
     return [];
   }
+
+  // Each entry's `name@version`, the workspace links left out, each once
   const ids = Object.values(lock.packages)
     .map((entry) => (Array.isArray(entry) && typeof entry[0] === 'string' ? entry[0] : ''))
     .filter((id) => id !== '' && !id.includes('@workspace:'));
@@ -150,20 +163,24 @@ export function lockedPackages(lock: unknown): string[] {
 // One entry of bun.lock's `packages`: a workspace link, or a package from the npm registry, whose
 // second element is empty for the default registry. Anything else is a problem
 function entryProblem(key: string, entry: unknown, workspaces: Record<string, unknown>) {
+  // 1. An entry of a shape bun.lock doesn't write
   if (!Array.isArray(entry) || typeof entry[0] !== 'string') {
     return `${key}: an entry bun.lock doesn't normally write`;
   }
 
+  // 2. What it resolves to, after its name, read from the second character: a scoped name starts
+  // with its own `@`
   const id = entry[0];
-  // From the second character: a scoped name starts with its own `@`
   const spec = id.slice(id.indexOf('@', 1) + 1);
 
+  // 3. A workspace link, to a workspace bun.lock records
   if (spec.startsWith('workspace:')) {
     return entry.length === 1 && Object.hasOwn(workspaces, spec.slice('workspace:'.length))
       ? null
       : `${key}: a workspace link to a folder that isn't a workspace (${spec})`;
   }
 
+  // 4. Otherwise a package from the default registry: an exact version and a SHA-512 checksum
   const fromRegistry =
     entry.length === 4 &&
     entry[1] === '' &&
@@ -195,6 +212,7 @@ function entryProblem(key: string, entry: unknown, workspaces: Record<string, un
  * @returns One line per problem. Empty when bun.lock is sound.
  */
 export function lockfileProblems(lock: unknown, manifests: ReadonlyMap<string, unknown>): string[] {
+  // 1. A lockfile at all, in a format this check knows; anything else is one problem, alone
   if (!isRecord(lock) || !isRecord(lock.packages) || !isRecord(lock.workspaces)) {
     return ['bun.lock has no `packages` or `workspaces`: not a lockfile this check reads'];
   }
@@ -204,9 +222,9 @@ export function lockfileProblems(lock: unknown, manifests: ReadonlyMap<string, u
     ];
   }
 
+  // 2. Every package from the npm registry, every link to a workspace, each problem kept
   const { workspaces } = lock;
   const problems: string[] = [];
-
   for (const [key, entry] of Object.entries(lock.packages)) {
     const problem = entryProblem(key, entry, workspaces);
     if (problem) {
@@ -214,15 +232,17 @@ export function lockfileProblems(lock: unknown, manifests: ReadonlyMap<string, u
     }
   }
 
+  // 3. Every package.json recorded, and recorded as it is now
   for (const [path, manifest] of manifests) {
+    // A package.json bun.lock doesn't record, named as a person finds it
     const recorded = workspaces[path];
     const where = path === '' ? 'the root package.json' : `${path}/package.json`;
-
     if (!isRecord(recorded) || !isRecord(manifest)) {
       problems.push(`${where}: bun.lock has no record of it (run bun install)`);
       continue;
     }
 
+    // The fields that differ from what bun.lock records
     const drifted = ['name', ...DEPENDENCY_FIELDS].filter(
       (field) => canonical(recorded[field]) !== canonical(recordedForm(manifest, field))
     );
@@ -231,12 +251,14 @@ export function lockfileProblems(lock: unknown, manifests: ReadonlyMap<string, u
     }
   }
 
+  // 4. No workspace recorded that is gone
   for (const path of Object.keys(workspaces)) {
     if (!manifests.has(path)) {
       problems.push(`bun.lock records a workspace at ${path || 'the root'} that isn't there`);
     }
   }
 
+  // 5. The catalogs as the root package.json writes them
   const catalogs = rootCatalogs(manifests.get(''));
   for (const field of ['catalog', 'catalogs'] as const) {
     if (canonical(catalogs[field]) !== canonical(lock[field])) {

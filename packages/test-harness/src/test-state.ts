@@ -2,8 +2,8 @@
 // (tempFolder, freshDatabase)
 
 // The setup turns it on before each test, before the file's own beforeEach, and off after. A thing
-// made outside a test, in a beforeAll, would be removed after the first test and leave the next ones
-// a thing that is gone
+// made outside a test, in a beforeAll, would be removed after the first test and leave the next
+// ones a thing that is gone
 let insideTest = false;
 
 /** Marks the start of a test, for the setup to call before each one. */

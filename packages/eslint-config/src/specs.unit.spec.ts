@@ -1,49 +1,91 @@
+// The spec rules, each seen firing on a snippet, and a spec that keeps them all passing: the
+// selectors, the plugin's rules that fit bun:test, and the names a spec may have
+
 import { describe, expect, test } from 'bun:test';
 
 import { lint } from './test/lint.ts';
 
+// Where each snippet sits, unless a test is about the name
 const SPEC = 'packages/x/src/a.unit.spec.ts';
 
-// The messages, written out: a rule whose message changes by mistake fails here
+// The messages below are written out, so a rule whose message changes by mistake fails here
+
+// A `.only` left behind
 const ONLY = 'A .only left in a spec skips the rest of its file (unit.md).';
+
+// A test that runs only under a condition
 const SOMETIMES =
   'A test that runs only sometimes is a skip the rest of the time: skip it with its ' +
   'TODO(scope), or split it (unit.md).';
+
+// A known failure turned into a pass
 const FAILING =
   'A known failure is skipped with its TODO(scope), not turned into a pass (unit.md).';
+
+// Tests run together
 const TOGETHER =
   "Tests run one at a time: the harness's setup resets spies, timers and the clock around each " +
   'test, which tests running together would share. `test` is already serial (unit.md).';
+
+// A table skipped after `.each`
 const SKIPPED_TABLE =
   'Skip a table as `test.skip.each(rows)`, where lint sees the skip and asks for its reason ' +
   '(unit.md).';
+
+// bun:test's names imported under others
 const BY_NAME =
   'Import what a spec uses from bun:test by its own name: lint knows a test by that name ' +
   '(unit.md).';
+
+// Logic in a test
 const NO_LOGIC =
   'No logic in a test: no loops, conditions or try (unit.md). Rows that follow one rule are a ' +
   '`test.each` table, and logic a test needs lives in a helper outside it.';
+
+// Tests written by a loop
 const LOOPED_TESTS =
   'Tests that follow one rule are one `test.each` table, not a loop that writes them (unit.md).';
+
+// A tagged-template table
 const TAGGED_TABLE =
   'Bun runs a tagged-template table as chunks of raw text, not rows: write rows of objects ' +
   '(unit.md).';
+
+// A retried test
 const RETRY = 'A flaky test is a bug, fixed the day it is found, never retried (unit.md).';
+
+// A weak matcher
 const WEAK_MATCHER = 'A weak matcher passes for wrong values: compare the whole value (unit.md).';
+
+// `expect.anything()`
 const ANYTHING = '`expect.anything()` passes for wrong values: assert the value itself (unit.md).';
+
+// A sleep
 const SLEEP =
   "A test never sleeps: fake the timers, or wait for a state with the harness's `eventually(…)` " +
   '(unit.md, integration.md).';
+
+// A module mock
 const MODULE_MOCK =
   'No module mocks: one stays in place for every later test in its file, and replaces the ' +
   'module only after it has run. Pass the collaborator in instead (unit.md).';
+
+// A change to the environment or the working folder
 const ENVIRONMENT =
   "A spec never changes the process's environment or working folder: the code takes them as " +
   'values, and the test builds those (unit.md).';
+
+// An import of another spec
 const SPEC_IMPORT = 'A spec never imports another spec (unit.md).';
+
+// The plugin's own words for a skipped test
 const DISABLED_TEST = 'Disabled test - if you want to skip a test temporarily, use .todo() instead';
+
+// The plugin's own words for a skipped suite
 const DISABLED_SUITE =
   'Disabled test suite - if you want to skip a test suite temporarily, use .todo() instead';
+
+// A spec not named by its kind, or not under src/
 const SPEC_NAME =
   'A spec is x.unit.spec.ts, x.integration.spec.ts or x.binary.spec.ts, under src/ beside the ' +
   'code it tests (docs/testing/README.md).';
@@ -89,6 +131,8 @@ function refused(line: number, message: string) {
   return [{ line, rule: 'no-restricted-syntax', message }];
 }
 
+// A spec that keeps every rule, though it looks close to breaking some: logic in a hook and in a
+// table's rows, a `.rejects` awaited
 const PASSING_SPEC = `import { beforeEach, describe, expect, test } from 'bun:test';
 
 describe('add', () => {

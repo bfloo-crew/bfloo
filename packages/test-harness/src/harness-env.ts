@@ -88,6 +88,7 @@ export function harnessProblem(helper: string): string | undefined {
  * @throws {Error} When the run bypassed the test script, as a bare `bun test` does.
  */
 export function requireHarness(helper: string): void {
+  // Run under the test script, or the error saying how to run the tests
   const problem = harnessProblem(helper);
   if (problem !== undefined) {
     throw new Error(problem);

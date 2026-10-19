@@ -1,3 +1,6 @@
+// What the test script decides from facts: its `bun test` command, where the binary is, the image
+// pinned, whether it runs in CI, a run's name, the leftovers to sweep, and the skip report
+
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
@@ -11,6 +14,7 @@ import {
   testCommand
 } from './plan.ts';
 
+// The harness package's folder, found from here, as the plan finds it from its own
 const HARNESS = join(import.meta.dirname, '..', '..');
 
 describe('testCommand', () => {

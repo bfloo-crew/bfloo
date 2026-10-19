@@ -8,9 +8,10 @@
 //    listed after the run; without openssl, so are the suites that ask for TLS; in CI, the run
 //    fails instead;
 // 3. it runs `bun test` with every spec file in a fresh process state, no `.env` file read, no
-//    libpq `PG*` variable, and the harness's setup, passing on the person's arguments;
-// 4. it removes the container, also when the run fails or is stopped, and exits with `bun test`'s
-//    code. A container that stopped before PostgreSQL answered has its last lines shown first.
+//    libpq `PG*` variable, and the harness's setup, passing on the person's arguments, then
+//    removes the container, also when the run fails or is stopped, and exits with `bun test`'s
+//    code. A container that stopped before PostgreSQL answered has its last lines shown first;
+// 4. it lists the suites it skipped, and notes them for verify's Tests line.
 // Exit codes: 0 every test passed; 1 a test failed, or the build or PostgreSQL did; 128 and the
 // signal's number when one stopped the run; another, `bun test`'s own.
 //
@@ -53,8 +54,10 @@ import {
   waitUntilReady
 } from './runner/index.ts';
 
+// The signals the script passes on to what it runs, and stops on while PostgreSQL starts
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
+// The exit code for each, 128 and the signal's number, as a shell gives it
 const SIGNAL_CODES: Record<(typeof SIGNALS)[number], number> = {
   SIGHUP: 129,
   SIGINT: 130,
@@ -65,16 +68,21 @@ const SIGNAL_CODES: Record<(typeof SIGNALS)[number], number> = {
 // sent to this script alone (as `verify` sends one on Ctrl+C, through `bun run`) would otherwise
 // end it and leave the command running with no parent
 async function runForwarding(command: string[], env: Record<string, string | undefined>) {
+  // 1. The command, writing to this script's own streams
   const child = Bun.spawn(command, {
     cwd: process.cwd(),
     env,
     stdio: ['inherit', 'inherit', 'inherit']
   });
+
+  // 2. Each signal passed on to it while it runs
   const forward = (signal: NodeJS.Signals) => child.kill(signal);
   for (const signal of SIGNALS) {
     process.on(signal, forward);
   }
-  // Ended by a signal, the command reports 128 and the signal's number
+
+  // 3. Its exit code once it ends, the signals no longer passed on. Ended by a signal, the command
+  // reports 128 and the signal's number
   const exitCode = await child.exited;
   for (const signal of SIGNALS) {
     process.off(signal, forward);
@@ -82,14 +90,19 @@ async function runForwarding(command: string[], env: Record<string, string | und
   return exitCode;
 }
 
+// The package's folder, where the script runs
 const folder = process.cwd();
-// libpq's PG* variables are left out: pg reads PGSSLMODE, PGPASSWORD and the rest for any option
-// a connection isn't given, so a developer's own would change how the specs reach the server
+
+// The environment the build and the tests get: this script's, marked as the harness's. libpq's PG*
+// variables are left out: pg reads PGSSLMODE, PGPASSWORD and the rest for any option a connection
+// isn't given, so a developer's own would change how the specs reach the server
 const env: Record<string, string | undefined> = {
   ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('PG'))),
   [HARNESS_VARIABLE]: '1'
 };
 
+// 1. A package with binary specs: the binary built once, with the package's own build, and named
+// for the specs; a failed build ends the run
 if (findBinarySpecs(folder).length > 0) {
   const built = await runForwarding([process.execPath, 'run', 'build'], env);
   if (built !== 0) {
@@ -106,6 +119,8 @@ let run: string | undefined;
 // the suites that need PostgreSQL, or those that need its TLS
 let skipping: { kind: 'postgres' | 'tls'; reason: string; log: string } | undefined;
 
+// Marks the run as skipping the PostgreSQL suites, or the TLS ones, with why, and makes the file
+// describePostgres logs them in
 const skip = (kind: 'postgres' | 'tls', reason: string) => {
   const log = join(mkdtempSync(join(tmpdir(), 'bfloo-test-skips-')), 'skipped.txt');
   env[kind === 'postgres' ? POSTGRES_SKIPPED_VARIABLE : TLS_SKIPPED_VARIABLE] = reason;
@@ -131,29 +146,41 @@ const stopStarting = (signal: (typeof SIGNALS)[number]) => {
   process.exit(SIGNAL_CODES[signal]);
 };
 
+// 2. A package whose specs use PostgreSQL: the server started for the run, or its suites skipped
 if (findPostgresSpecs(folder).length > 0) {
+  // What keeps PostgreSQL from starting; in CI, no Docker fails the run, as CI runs every spec
   const problem = dockerProblem();
   if (problem !== undefined && inCi(process.env)) {
     console.error(`${problem}, and CI runs every PostgreSQL spec: the run needs Docker.`);
     process.exit(1);
   }
+
+  // What keeps its TLS from starting, where Docker runs; in CI, no openssl fails the run too
   const tlsProblem = problem === undefined ? opensslProblem() : undefined;
   if (tlsProblem !== undefined && inCi(process.env)) {
     console.error(`${tlsProblem}, and CI runs every TLS spec: the run needs openssl.`);
     process.exit(1);
   }
+
+  // No Docker here: every PostgreSQL suite skipped
   if (problem !== undefined) {
     skip('postgres', problem);
   } else {
+    // Docker without openssl: the TLS suites skipped
     if (tlsProblem !== undefined) {
       skip('tls', tlsProblem);
     }
+
+    // The run's name, for its container's label, and the signals that stop a start halfway
     const host = hostname();
     const name = runName(host, process.pid);
     run = name;
     for (const signal of SIGNALS) {
       process.on(signal, stopStarting);
     }
+
+    // The server: certificates, crashed runs' containers swept, the pinned image pulled, the
+    // container started and waited for; any failure ends the run, its container gone
     let server: PostgresServer;
     try {
       // Before the pull, so a broken openssl fails the run without waiting for a download
@@ -174,6 +201,8 @@ if (findPostgresSpecs(folder).length > 0) {
       );
       process.exit(1);
     }
+
+    // Started: the signals left to the tests, and the server described for the specs
     for (const signal of SIGNALS) {
       process.off(signal, stopStarting);
     }
@@ -181,6 +210,7 @@ if (findPostgresSpecs(folder).length > 0) {
   }
 }
 
+// 3. The tests, their exit code the script's, and the container removed however they end
 try {
   process.exitCode = await runForwarding(testCommand(process.execPath, process.argv.slice(2)), env);
 } finally {
@@ -189,13 +219,16 @@ try {
   }
 }
 
-// The suites skipped for want of PostgreSQL, or of its TLS, listed by name: Bun's own summary only
-// counts them
+// 4. The suites skipped for want of PostgreSQL, or of its TLS, listed by name, as Bun's own summary
+// only counts them, and noted for verify's Tests line
 if (skipping !== undefined) {
+  // The suites the run logged, none when no suite got as far as logging, and the log gone
   const suites = existsSync(skipping.log)
     ? readFileSync(skipping.log, 'utf8').split('\n').filter(Boolean)
     : [];
   removeSkipLog();
+
+  // The list for the person, and the note for verify's Tests line when verify runs the tests
   if (suites.length > 0) {
     const { list, note } = skipReport(suites, skipping.reason, skipping.kind);
     console.log(`\n${list}`);

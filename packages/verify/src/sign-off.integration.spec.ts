@@ -1,3 +1,6 @@
+// The sign-off check, .husky/checks/sign-off.sh, on ranges of commits in a throwaway repository:
+// signed, unsigned, merged and reverted commits, and a range git can't resolve
+
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,8 +9,10 @@ import { createRepo, git } from '@bfloo/test-harness';
 
 import { type CheckRun, runCheck } from './test/checks.ts';
 
+// The trailer a signed-off commit carries
 const SIGNED = 'Signed-off-by: Test Author <test@example.com>';
 
+// What the check gives when it passes: exit code 0, and nothing printed
 const PASSED: CheckRun = { exitCode: 0, output: '' };
 
 // What the check prints when it refuses commits, each as `<short hash> <subject>`
@@ -23,8 +28,13 @@ function refused(...commits: string[]): CheckRun {
   };
 }
 
+// The test's repository, set before each test
 let repo = '';
+
+// The commit the range starts after
 let base = '';
+
+// How many commits the test has made, so each changes a file of its own
 let changes = 0;
 
 // A repository with one commit, the base the range starts after

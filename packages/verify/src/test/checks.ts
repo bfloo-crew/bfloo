@@ -27,15 +27,19 @@ export interface CheckRun {
  * @throws {Error} When a signal ended the script, which no exit code would describe.
  */
 export function runCheck(script: string, repo: string, ...args: string[]): CheckRun {
+  // 1. The script under `sh`, as the hooks run it, in the repository it checks
   const run = Bun.spawnSync(['sh', join(ROOT, '.husky', 'checks', script), ...args], {
     cwd: repo,
     env: gitEnvironment()
   });
-  // Bun's types promise a number, but a script ended by a signal has none: read as 1, it would pass
-  // every test that expects a refusal
+
+  // 2. A signal's end thrown. Bun's types promise a number, but a script ended by a signal has
+  // none: read as 1, it would pass every test that expects a refusal
   if (run.signalCode) {
     throw new Error(`${script} was ended by ${run.signalCode}.`);
   }
+
+  // 3. Its code, and both streams as one text
   return {
     exitCode: run.exitCode,
     output: `${run.stdout.toString()}${run.stderr.toString()}`

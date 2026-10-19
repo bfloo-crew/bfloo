@@ -1,3 +1,6 @@
+// The test script's notes on verify's Tests line: the file a run is given and read back, removed
+// afterwards, the variable's name shared with the harness, and the notes put on the line
+
 import { describe, expect, test } from 'bun:test';
 import { appendFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -64,6 +67,7 @@ describe('withTestNotes', () => {
 // A check's outcome as verify's checklist holds it
 type Outcome = { passed: boolean; detail: string };
 
+// A passed outcome and a failed one, which the notes take the place of alike
 const OUTCOMES: { outcome: Outcome; state: string }[] = [
   { outcome: { passed: true, detail: '' }, state: 'passed' },
   { outcome: { passed: false, detail: '2 problems' }, state: 'failed' }

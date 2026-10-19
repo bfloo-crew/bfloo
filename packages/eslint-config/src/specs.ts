@@ -1,3 +1,6 @@
+// The testing guides as lint holds them for spec files: the Vitest plugin's rules that fit
+// bun:test, and selectors for what it can't see
+
 import vitest from '@vitest/eslint-plugin';
 import type { Linter } from 'eslint';
 
@@ -5,14 +8,19 @@ import type { Linter } from 'eslint';
 // bundler does.
 import { SPEC_FILES } from './test-only.ts';
 
+// One entry of `no-restricted-syntax`: what it refuses, and what it says
 type Selector = { selector: string; message: string };
 
-// The names a spec's tests and suites are called by, which lint knows them by: a spec imports
-// them from bun:test as they are, never renamed (a selector below). Bun's `xit`, `xtest` and
-// `xdescribe` are skips, which `no-disabled-tests` reports (as of 2026-10-18). `describePostgres`
-// is the test harness's suite for the specs that need PostgreSQL
+// The names a spec's tests are called by, which lint knows them by: a spec imports them from
+// bun:test as they are, never renamed (a selector below). Bun's `xit`, `xtest` and `xdescribe` are
+// skips, which `no-disabled-tests` reports (as of 2026-10-18)
 const TEST_NAMES = 'test|it|xit|xtest';
+
+// The names of a spec's suites, the same way; `describePostgres` is the test harness's suite for
+// the specs that need PostgreSQL
 const SUITE_NAMES = 'describe|xdescribe|describePostgres';
+
+// Every name a test or a suite is called by
 const ALL_NAMES = `${TEST_NAMES}|${SUITE_NAMES}`;
 
 // Where a chain starts, as paths below its part at `from` (`callee.` of a call, `object.` of a
@@ -32,7 +40,10 @@ const callTo = (names: string) =>
     .map((path) => `CallExpression[${path}=/^(${names})$/]`)
     .join(', ')})`;
 
+// A call that declares a test
 const TEST_CALL = callTo(TEST_NAMES);
+
+// A call that declares a test or a suite
 const ANY_CALL = callTo(ALL_NAMES);
 
 // A modifier among `names` on a test or a suite, by dot, by bracket or destructured, anywhere in
@@ -51,6 +62,7 @@ const modifier = (names: string, message: string): Selector[] => [
   }
 ];
 
+// Every kind of loop, as a selector's list
 const LOOPS = 'ForStatement, ForInStatement, ForOfStatement, WhileStatement, DoWhileStatement';
 
 // `process.env`, `Bun.env` (the same object in Bun) and `import.meta.env`, by dot or bracket, as
@@ -59,25 +71,32 @@ const isEnv = (path: string) =>
   `:matches([${path}.object.name=/^(process|Bun)$/], [${path}.object.type='MetaProperty'])` +
   `:matches([${path}.property.name='env'], [${path}.property.value='env'])`;
 
+// What a test or a suite that runs only under a condition is told
 const SOMETIMES =
   'A test that runs only sometimes is a skip the rest of the time: skip it with its ' +
   'TODO(scope), or split it (unit.md).';
 
+// What a test with a loop, a condition or a `try` in it is told
 const NO_LOGIC =
   'No logic in a test: no loops, conditions or try (unit.md). Rows that follow one rule are a ' +
   '`test.each` table, and logic a test needs lives in a helper outside it.';
 
+// What tests written by a loop are told
 const LOOPED_TESTS =
   'Tests that follow one rule are one `test.each` table, not a loop that writes them (unit.md).';
 
+// What a spec that imports another spec is told
 const SPEC_IMPORT = 'A spec never imports another spec (unit.md).';
 
+// What a test that sleeps is told
 const SLEEP =
   "A test never sleeps: fake the timers, or wait for a state with the harness's `eventually(…)` " +
   '(unit.md, integration.md).';
 
+// What a matcher that passes for wrong values is told
 const WEAK_MATCHER = 'A weak matcher passes for wrong values: compare the whole value (unit.md).';
 
+// What a spec that changes the process's environment or folder is told
 const ENVIRONMENT =
   "A spec never changes the process's environment or working folder: the code takes them as " +
   'values, and the test builds those (unit.md).';
@@ -211,6 +230,7 @@ const restrictedSyntax = (...extra: Selector[]): Linter.RuleEntry => [
   ...extra
 ];
 
+// A title that starts with "should", and what it is told
 const SHOULD_TITLE: [string, string] = [
   '^[Ss]hould\\b',
   'Name the behaviour, not a wish: the title completes a sentence with its describe (unit.md).'
@@ -236,9 +256,10 @@ export const specConfig: Linter.Config[] = [
     // Without this, the plugin takes nothing imported from bun:test for a test, and reports
     // nothing at all
     settings: { vitest: { vitestImports: ['bun:test'] } },
-    // Not its recommended set, which holds rules for Vitest alone: `prefer-called-exactly-once-with`
-    // asks for a matcher Bun lacks and `no-import-node-test` rewrites imports to Vitest (as of
-    // 2026-10-18). `.only` is a selector's job, and the file's name the second block's
+    // Not its recommended set, which holds rules for Vitest alone:
+    // `prefer-called-exactly-once-with` asks for a matcher Bun lacks and `no-import-node-test`
+    // rewrites imports to Vitest (as of 2026-10-18). `.only` is a selector's job, and the file's
+    // name the second block's
     rules: {
       'vitest/consistent-test-it': ['error', { fn: 'test', withinDescribe: 'test' }],
       // The assertion stays in the test, where it can be seen (unit.md, "Before you push"): a

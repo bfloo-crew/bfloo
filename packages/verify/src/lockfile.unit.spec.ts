@@ -1,12 +1,18 @@
+// The lockfile rules on lockfiles written for each: the registry rule, the drift from each
+// package.json and the catalogs, other package managers' lockfiles, and the packages listed
+
 import { describe, expect, test } from 'bun:test';
 
 import { lockedPackages, lockfileProblems, readManifests, strayLockfiles } from './lockfile.ts';
 import { ROOT } from './test/checks.ts';
 
+// A package from the default npm registry, as bun.lock writes one
 const REGISTRY_ENTRY = ['ms@2.1.3', '', {}, 'sha512-abc'];
 
 // A small lockfile and the package.json files it matches, for one change at a time
 function sound() {
+  // The lockfile: the root and the CLI as workspaces, a catalog, and one package from the registry,
+  // its fields open for a test to change
   const lock: {
     lockfileVersion: unknown;
     workspaces: Record<string, unknown>;
@@ -25,6 +31,8 @@ function sound() {
       ms: REGISTRY_ENTRY
     }
   };
+
+  // The package.json files it records, as they are
   const manifests = new Map<string, unknown>([
     [
       '',

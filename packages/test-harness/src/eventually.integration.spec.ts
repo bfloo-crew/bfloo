@@ -1,3 +1,6 @@
+// `eventually` against real time: the first pass returned, an async check waited for, the last
+// failure thrown when time is up, and the deadline kept while a test fakes the date
+
 import { describe, expect, setSystemTime, test } from 'bun:test';
 
 import { eventually } from './eventually.ts';

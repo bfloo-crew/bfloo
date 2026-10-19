@@ -1,3 +1,7 @@
+// The test script run as a package runs it, on throwaway projects: PostgreSQL with and without
+// Docker, binary specs, the run's options and environment, signals, a bare `bun test`, and git
+// variables kept out
+
 import { describe, expect, onTestFinished, test } from 'bun:test';
 import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
@@ -10,7 +14,10 @@ import { HARNESS_FOLDER, imageFrom, POSTGRES_DOCKERFILE, RUN_LABEL } from './run
 import { tempFolder } from './temp-folder.ts';
 import { project } from './test/project.fixtures.ts';
 
+// The test script, run as a program
 const RUN_SCRIPT = join(HARNESS_FOLDER, 'src', 'run.ts');
+
+// The harness's door, for the throwaway projects' specs to import by its path
 const HARNESS_INDEX = join(HARNESS_FOLDER, 'src', 'index.ts');
 
 // pg as the harness has it: a project in a temporary folder has no node_modules of its own
@@ -770,6 +777,7 @@ describe('a bare bun test, which bypasses the test script', () => {
 
 // A run that described its server wrong, which must not pass as one that skipped the suite
 describe('describePostgres asking for TLS, given a server described wrong', () => {
+  // A server described rightly, but for its TLS, which no test reaches
   const server = { host: '127.0.0.1', port: 1, user: 'postgres', password: 'unused' };
 
   test.each([

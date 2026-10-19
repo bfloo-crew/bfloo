@@ -1,3 +1,7 @@
+// `runProcess`, `runBfloo` and `bflooBinary` with real programs: the exact environment, input and
+// output kept apart, a signal reported, a program past its time killed, and no binary where none
+// was built
+
 import { describe, expect, test } from 'bun:test';
 
 import { bflooBinary, runBfloo, runProcess } from './process.ts';

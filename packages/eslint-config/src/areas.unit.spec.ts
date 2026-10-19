@@ -7,7 +7,8 @@ import { areas } from './areas.ts';
 import { baseConfig } from './base.ts';
 import { problemsOf } from './test/lint.ts';
 
-// A package at the linter's cwd, whose `src/main.ts` may import nothing, as its config would list it
+// A package at the linter's cwd, whose `src/main.ts` may import nothing, as its config would list
+// it
 const CONFIG = [
   ...baseConfig,
   areas({ root: '/repository/src', areas: { 'main.ts': [] }, modules: {} })
