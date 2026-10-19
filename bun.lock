@@ -70,6 +70,7 @@
         "bfloo-test": "./src/run.ts",
       },
       "dependencies": {
+        "@bfloo/terminal": "workspace:*",
         "@types/pg": "catalog:",
         "pg": "catalog:",
       },

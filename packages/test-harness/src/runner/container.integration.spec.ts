@@ -1,6 +1,7 @@
 // A container labelled apart from the test runs', as a playground's is: started with its own label,
 // listed by it, passed over by a test run's sweep, and removed by it. The label is the spec's own,
-// so the developer's real playgrounds are never touched
+// so the developer's real playgrounds are never touched. Then whether Docker has an image, and a
+// quiet pull's failure, said with Docker's words
 
 import { expect, onTestFinished, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
@@ -9,7 +10,9 @@ import { hostname } from 'node:os';
 
 import { describePostgres } from '../postgres.ts';
 import {
+  hasImage,
   labelledContainers,
+  pullImage,
   removeRunContainers,
   startPostgres,
   sweepLeftovers
@@ -47,5 +50,27 @@ describePostgres('a container labelled apart from the test runs', () => {
       removed: true,
       afterRemoval: false
     });
+  });
+});
+
+// An image name Docker refuses at once, uppercase, so the pull fails without the network
+const INVALID = 'BFLOO_NOT_AN_IMAGE:x';
+
+describePostgres('hasImage and a quiet pullImage', () => {
+  test.each([
+    { image: "the run's image, pulled", given: IMAGE, has: true },
+    { image: 'an image Docker refuses', given: INVALID, has: false }
+  ])('says whether Docker has $image', ({ given, has }) => {
+    expect(hasImage(given)).toBe(has);
+  });
+
+  test('fails quietly with what Docker said', async () => {
+    expect(await pullImage(INVALID, true).catch((error: unknown) => error)).toEqual(
+      new Error(
+        `docker pull ${INVALID} failed, or took more than five minutes: check the network, then ` +
+          'try again. Docker said: invalid reference format: repository name ' +
+          '(library/BFLOO_NOT_AN_IMAGE) must be lowercase'
+      )
+    );
   });
 });

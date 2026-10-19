@@ -2,11 +2,13 @@
 // Development only: `bun run playground`, from the repository's root, for a person to try the built
 // bfloo by hand. It is never part of the binary. Run bare, it:
 // 1. claims a folder, ~/bfloo-playground/<n>, the next number no folder or container holds;
-// 2. starts a PostgreSQL 16 container from the harness's pinned image, on a port Docker picks on
-//    127.0.0.1, labelled as a playground's, so a test run's sweep never removes it;
-// 3. makes the folder a project for it, a git repository of its own, the address in a .env;
-// 4. says where it is, how to run bfloo there, and how to clean up, then exits: the database keeps
+// 2. builds bfloo, so the command it prints runs the code as it is;
+// 3. starts a PostgreSQL 16 container from the harness's pinned image, pulled once, on a port
+//    Docker picks on 127.0.0.1, labelled as a playground's, so a test run's sweep never removes it;
+// 4. makes the folder a project for it, a git repository of its own, the address in a .env;
+// 5. says where it is, how to run bfloo there, and how to clean up, then exits: the database keeps
 //    running in Docker until the clean-up.
+// Each step shows as a task of the spinner on stdout; stderr carries only what went wrong.
 // What fails or is stopped midway removes what this run started. `bun run playground --clean`
 // removes every playground's container, and deletes every playground folder the script marked as
 // its own, and nothing else. Exit codes: 0 done; 1 Docker, PostgreSQL or a removal failed; 2 a
@@ -18,9 +20,13 @@
 import { readdirSync, readFileSync, rmdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { styleText } from 'node:util';
+
+import { progressOn, type Task, wantsColour } from '@bfloo/terminal';
 
 import {
   dockerProblem,
+  hasImage,
   hasStopped,
   labelledContainers,
   lastLines,
@@ -40,8 +46,11 @@ import {
 // The folder playgrounds are made in
 const root = playgroundsFolder(homedir());
 
+// The CLI's package, which the playground builds
+const CLI_FOLDER = join(import.meta.dirname, '..', '..', 'cli');
+
 // The built bfloo a person runs there, the CLI's own build
-const binary = binaryPath(join(import.meta.dirname, '..', '..', 'cli'), process.platform);
+const binary = binaryPath(CLI_FOLDER, process.platform);
 
 // The signals that stop a start halfway
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
@@ -56,8 +65,9 @@ const SIGNAL_CODES: Record<(typeof SIGNALS)[number], number> = {
 // A path as a shell reads it whole, spaces and all, in sh as in cmd
 const quoted = (path: string) => `"${path}"`;
 
-// Makes a playground: its folder claimed, its database started and waited for, then its project;
-// whatever fails, or stops it, removes what this run made, and the run ends with why
+// Makes a playground: its folder claimed, bfloo built, its database pulled when it must be,
+// started and waited for, then its project; whatever fails, or stops it, removes what this run
+// made, and the run ends with why
 async function create(): Promise<void> {
   // 1. Docker, to run the database in
   const problem = dockerProblem();
@@ -81,9 +91,22 @@ async function create(): Promise<void> {
   }
   const { name, folder } = claimed;
 
-  // 3. Undone on the way out: this run's container and its folder, which it alone made, and the
-  // folder playgrounds go in when nothing else is left there
+  // 3. The progress, on stdout, as the person's own output: a task for each step, the one still
+  // running ended as failed when a step fails, so no ended task is ended twice
+  const shown = progressOn(process.stdout, process.env);
+  let step: Task | undefined;
+  const begin = (text: string) => {
+    step = shown.task(text);
+  };
+  const succeed = (text: string) => {
+    step?.succeed(text);
+    step = undefined;
+  };
+
+  // 4. Undone on the way out: the progress stopped, this run's container and its folder, which it
+  // alone made, removed, and the folder playgrounds go in when nothing else is left there
   const undo = () => {
+    shown.stop();
     removeRunContainers(name, PLAYGROUND_LABEL);
     rmSync(folder, { recursive: true, force: true });
     if (readdirSync(root).length === 0) {
@@ -99,35 +122,49 @@ async function create(): Promise<void> {
   }
 
   try {
-    // 4. The database, from the image the tests pin, labelled with the playground's name
+    // 5. bfloo, built now, so the command printed below runs the code as it is
+    begin('Building bfloo…');
+    await buildBfloo();
+    succeed('Built bfloo');
+
+    // 6. The image the tests pin, pulled once on this machine (about 115 MB, as of 2026-10-18)
     const image = imageFrom(readFileSync(POSTGRES_DOCKERFILE, 'utf8'));
-    await pullImage(image);
+    if (!hasImage(image)) {
+      const started = performance.now();
+      begin('Pulling PostgreSQL 16 (about 115 MB), once on this machine…');
+      await pullImage(image, true);
+      succeed(`Pulled PostgreSQL 16 in ${Math.round((performance.now() - started) / 1000)} s`);
+    }
+
+    // 7. The database, labelled with the playground's name, and waited for
+    begin('Starting PostgreSQL 16…');
     const server = await startPostgres(image, name, undefined, PLAYGROUND_LABEL);
     await waitUntilReady(server, () => hasStopped(name, PLAYGROUND_LABEL));
+    succeed(`PostgreSQL 16 on ${server.host}:${server.port}`);
 
-    // 5. Its project, a git repository of its own where git is installed and works
+    // 8. Its project, a git repository of its own where git is installed and works
+    begin('Making the project…');
     makePlayground(folder, server);
-    gitInit(folder);
+    const noGit = gitInit(folder);
+    if (noGit === undefined) {
+      succeed(`Project in ${folder}`);
+    } else {
+      step?.warn(`Project in ${folder}, no git repository: ${noGit}`);
+      step = undefined;
+    }
+    await shown.finish();
 
-    // 6. Where it is, how to run bfloo there, and how to clean up
-    console.log(
-      [
-        `Playground ${name} is ready: PostgreSQL 16 on ${server.host}:${server.port}, ` +
-          'its address in .env.',
-        '',
-        `  cd ${quoted(folder)}`,
-        `  ${quoted(binary)} check`,
-        '',
-        "Build bfloo first with `bun run build` if it isn't there. When you're done, from bfloo's",
-        'repository: bun run playground --clean'
-      ].join('\n')
-    );
+    // 9. Where it is, how to run bfloo there, and how to clean up
+    console.log(readyBlock(name, folder));
   } catch (error) {
-    // 7. A failure: the container's last lines when it stopped, then what this run made removed
+    // 10. A failure: the step that failed said so, the container's last lines when it stopped,
+    // then what this run made removed
+    const message = error instanceof Error ? error.message : String(error);
+    step?.fail("Couldn't finish this step");
     const said = hasStopped(name, PLAYGROUND_LABEL) ? lastLines(name, PLAYGROUND_LABEL) : '';
     undo();
     console.error(
-      `The playground couldn't be made: ${error instanceof Error ? error.message : String(error)}` +
+      `The playground couldn't be made: ${message}` +
         (said === '' ? '' : `\nIts container's last lines:\n${said}`)
     );
     process.exit(1);
@@ -138,19 +175,68 @@ async function create(): Promise<void> {
   }
 }
 
-// Makes a folder a git repository of its own, saying so when git is missing or refuses
-function gitInit(folder: string): void {
+// Builds bfloo with the CLI's own build, as `bun run build` does, without blocking, so the spinner
+// moves and a signal stops the run; its output kept for a failure
+async function buildBfloo(): Promise<void> {
+  // 1. The build, both its streams read while it runs, so neither fills and stalls it
+  const build = Bun.spawn([process.execPath, 'run', 'build'], {
+    cwd: CLI_FOLDER,
+    stdin: 'ignore',
+    stdout: 'pipe',
+    stderr: 'pipe',
+    env: process.env
+  });
+  const [out, err, code] = await Promise.all([
+    build.stdout.text(),
+    build.stderr.text(),
+    build.exited
+  ]);
+
+  // 2. A failure, with what the build said
+  if (code !== 0) {
+    throw new Error(`bfloo's build failed:\n${`${out}${err}`.trim()}`);
+  }
+}
+
+// Makes a folder a git repository of its own: why it couldn't, when git is missing or refuses;
+// nothing when it could
+function gitInit(folder: string): string | undefined {
   // git run once, a missing git or a failure said, the playground made all the same
   try {
     const done = Bun.spawnSync(['git', 'init', '--quiet'], { cwd: folder, stdin: 'ignore' });
-    if (!done.success) {
-      console.error(
-        `git init failed, so the playground is no git repository: ${done.stderr.toString().trim()}`
-      );
-    }
+    return done.success ? undefined : `git init failed: ${done.stderr.toString().trim()}`;
   } catch {
-    console.error("git isn't installed, so the playground is no git repository.");
+    return "git isn't installed";
   }
+}
+
+// What the person reads once a playground is ready, set apart by rules: where it is, the commands
+// to run there, highlighted where stdout is in colour, and how to clean up
+function readyBlock(name: string, folder: string): string {
+  // 1. Text in a style where stdout is in colour, and a rule as wide as the terminal, at most 72;
+  // a terminal that gives no width, or 0, as some do, gets 72
+  const colour = wantsColour({ isTTY: process.stdout.isTTY === true, env: process.env });
+  const paint = (style: Parameters<typeof styleText>[0], text: string) =>
+    colour ? styleText(style, text, { validateStream: false }) : text;
+  const columns = process.stdout.columns ?? 0;
+  const rule = paint('gray', '─'.repeat(columns > 1 ? Math.min(72, columns - 1) : 72));
+  const command = (text: string) => `    ${paint(['bold', 'cyan'], text)}`;
+
+  // 2. The block
+  return [
+    '',
+    rule,
+    paint('bold', `Playground ${name} is ready`),
+    '',
+    '  Try bfloo there:',
+    '',
+    command(`cd ${quoted(folder)}`),
+    command(`${quoted(binary)} check`),
+    '',
+    `  bfloo was built just now; after changing its code, run ${paint('bold', 'bun run build')}.`,
+    `  When you're done, from bfloo's repository: ${paint('bold', 'bun run playground --clean')}`,
+    rule
+  ].join('\n');
 }
 
 // Removes every playground: each container, where Docker runs, then each folder the script marked,
@@ -190,7 +276,7 @@ function clean(): void {
     console.log(`Deleted ${folder}.`);
   }
   for (const folder of removal.left) {
-    console.error(`Left ${folder}: the playground script didn't make it.`);
+    console.log(`Left ${folder}: the playground script didn't make it.`);
   }
   for (const { folder, reason } of removal.failed) {
     console.error(`Couldn't delete ${folder}: ${reason}`);

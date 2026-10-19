@@ -54,11 +54,11 @@ The title is a conventional commit of at most 75 characters (see Commit messages
 it's what lands on `main` and, later, the changelog line. You can fix a title at any time before
 the merge: the PR policy check runs again on every edit.
 
-**Trying bfloo by hand.** `bun run build`, then `bun run playground`: it starts a PostgreSQL 16 of
-its own in Docker, makes a project for it in `~/bfloo-playground/<n>`, says how to run the built
-`bfloo` there, and exits, the database left running. `bun run playground --clean` removes every
-playground's database and deletes the folders it made, and only those. It is for development
-only, and never part of `bfloo`.
+**Trying bfloo by hand.** `bun run playground` builds `bfloo`, starts a PostgreSQL 16 of its own
+in Docker, makes a project for it in `~/bfloo-playground/<n>`, says how to run `bfloo` there, and
+exits, the database left running. After changing bfloo's code, `bun run build` again.
+`bun run playground --clean` removes every playground's database and deletes the folders it
+made, and only those. It is for development only, and never part of `bfloo`.
 
 ## What the checks on a pull request do
 

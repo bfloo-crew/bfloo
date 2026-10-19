@@ -37,7 +37,7 @@ shared tooling: `packages/eslint-config`, `packages/typescript-config`, `package
   through: `bun run --filter @bfloo/cli test src/x.unit.spec.ts`.
   `bun run build` — the CLI's binary, at `packages/cli/dist/bfloo`.
 - `bun run playground` — a project in `~/bfloo-playground/<n>` with a PostgreSQL 16 container of
-  its own, to try the built binary by hand; development only, never in the binary
+  its own, bfloo built first, to try the binary by hand; development only, never in the binary
   (`packages/test-harness/src/playground.ts`). `bun run playground --clean` removes every
   playground's container and deletes the folders it marked as its own.
 - `bun run verify` — the checks of the code and the lockfile, one at a time: the Bun version

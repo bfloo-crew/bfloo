@@ -153,30 +153,54 @@ export function sweepLeftovers(host: string): void {
 }
 
 /**
- * Pulls the image unless Docker has it already: a step of its own, with a time limit of its own,
- * so a slow first download isn't mistaken for a server that won't start. Docker's progress goes to
- * the terminal. It waits without blocking, so a signal stops the run while it pulls.
+ * Says whether Docker has an image already, so pulling it is nothing to wait for.
  *
  * @param image - The image, pinned by digest.
+ * @returns `true` when Docker has it.
+ */
+export function hasImage(image: string): boolean {
+  return docker(['image', 'inspect', image], 20_000).success;
+}
+
+/**
+ * Pulls the image unless Docker has it already: a step of its own, with a time limit of its own,
+ * so a slow first download isn't mistaken for a server that won't start. It waits without
+ * blocking, so a signal stops the run while it pulls.
+ *
+ * Unless quiet, it says so first, and Docker's progress goes to the terminal; quiet, as the
+ * playground shows its own spinner, nothing is shown, and a failure carries what Docker said.
+ *
+ * @param image - The image, pinned by digest.
+ * @param quiet - Whether to show nothing; left out: `false`.
  * @throws {Error} When the pull fails or takes more than five minutes.
  */
-export async function pullImage(image: string): Promise<void> {
-  // Docker has it already: nothing to pull
-  if (docker(['image', 'inspect', image], 20_000).success) {
+export async function pullImage(image: string, quiet = false): Promise<void> {
+  // 1. Docker has it already: nothing to pull
+  if (hasImage(image)) {
     return;
   }
 
-  // The pull, said first as it can take a while, Docker's progress shown, five minutes at most
-  console.error(`Pulling ${image}, once on this machine (about 115 MB as of 2026-10-18).`);
+  // 2. The pull, five minutes at most: said first and shown, as it can take a while, unless quiet
+  if (!quiet) {
+    console.error(`Pulling ${image}, once on this machine (about 115 MB as of 2026-10-18).`);
+  }
   const pull = Bun.spawn(['docker', 'pull', image], {
     stdin: 'ignore',
-    stdout: 'inherit',
-    stderr: 'inherit',
+    stdout: quiet ? 'ignore' : 'inherit',
+    stderr: quiet ? 'pipe' : 'inherit',
     timeout: 300_000
   });
-  if ((await pull.exited) !== 0) {
+
+  // 3. What Docker says, read as it runs when kept, so a full pipe never stalls it; a failure said
+  // with it
+  const [code, said] = await Promise.all([
+    pull.exited,
+    pull.stderr instanceof ReadableStream ? pull.stderr.text() : Promise.resolve('')
+  ]);
+  if (code !== 0) {
     throw new Error(
-      `docker pull ${image} failed, or took more than five minutes: check the network, then try again.`
+      `docker pull ${image} failed, or took more than five minutes: check the network, then ` +
+        `try again.${said.trim() === '' ? '' : ` Docker said: ${said.trim()}`}`
     );
   }
 }

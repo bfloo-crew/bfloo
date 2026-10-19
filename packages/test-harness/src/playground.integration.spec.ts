@@ -65,12 +65,13 @@ describe('the playground script, without Docker', () => {
     expect({ ...(await playground(['--clean'], home)), there: readdirSync(root) }).toEqual({
       exitCode: 1,
       signal: null,
-      stdout: `Deleted ${join(root, '1')}.\n`,
-      stderr: [
-        "Docker isn't installed: the playgrounds' PostgreSQL containers are left until a clean-up with Docker.",
+      stdout: [
+        `Deleted ${join(root, '1')}.`,
         `Left ${join(root, 'mine')}: the playground script didn't make it.`,
         ''
       ].join('\n'),
+      stderr:
+        "Docker isn't installed: the playgrounds' PostgreSQL containers are left until a clean-up with Docker.\n",
       there: ['mine']
     });
   });
