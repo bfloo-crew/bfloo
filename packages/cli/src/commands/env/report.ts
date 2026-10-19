@@ -1,5 +1,6 @@
 // What `bfloo env` shows, pure: each environment's variables and where each comes from, never a
-// value, then what a person should know about the `.env` files. The unit specs check it whole
+// value, then what a person should know about the `.env` files; or the same facts as `--json`
+// data. The unit specs check both whole
 
 import type { Line, Text } from '../../output/index.ts';
 import type { EnvFile, FileLine, Place, Resolution, Variable } from '../../variables/index.ts';
@@ -74,6 +75,176 @@ export function renderEnv(
 
   // 4. The notes after the report, a blank line between, when there are any
   return notes.size === 0 ? report : [...report, [], ...[...notes].map((note) => [note])];
+}
+
+/** The shell, as a place in `bfloo env --json`. */
+export interface JsonShell {
+  /** Always `shell`: the process's environment. */
+  from: 'shell';
+}
+
+/** A `.env` file, as a place in `bfloo env --json`. */
+export interface JsonFile {
+  /** Always `file`. */
+  from: 'file';
+  /** The file, as the config lists it. */
+  file: string;
+  /** The line, from 1; left out where the file's reader couldn't tell it. */
+  line?: number;
+}
+
+/** Where a set variable's value comes from, in `bfloo env --json`. */
+export type JsonSource =
+  | (JsonShell & {
+      /** The file whose other value the shell's hides, when one does. */
+      hides?: Omit<JsonFile, 'from'>;
+    })
+  | (JsonFile & {
+      /** Whether an unquoted `#` cut the value short there. */
+      cut: boolean;
+    });
+
+/** One variable in `bfloo env --json`, by its `status`; never its value. */
+export type JsonVariable =
+  | {
+      /** The variable's name. */
+      name: string;
+      /** It has a value. */
+      status: 'set';
+      /** Where the value comes from. */
+      source: JsonSource;
+    }
+  | {
+      /** The variable's name. */
+      name: string;
+      /** It is set, but only to nothing, which counts as not set. */
+      status: 'empty';
+      /** The first place that sets it so. */
+      where: JsonShell | JsonFile;
+    }
+  | {
+      /** The variable's name. */
+      name: string;
+      /** No place it is read from has a value for it. */
+      status: 'not_set';
+      /** Every place it was looked for, the shell first, then each file in order, without lines. */
+      looked_in: (JsonShell | Omit<JsonFile, 'line'>)[];
+    };
+
+/** One `.env` file in `bfloo env --json`, as found on disk. */
+export interface JsonEnvFile {
+  /** The file, as the config lists it. */
+  path: string;
+  /** Read; not there (`missing`), as in CI; or there but `unreadable`. */
+  status: 'read' | 'missing' | 'unreadable';
+  /** Why it can't be read, such as `permission denied`; only for `unreadable`. */
+  reason?: string;
+}
+
+/** The document `bfloo env --json` gives when the report can be made. */
+export interface EnvJson {
+  /** Each environment shown, in order. */
+  environments: {
+    /** The environment's name. */
+    name: string;
+    /** Its `.env` files, in the order they are looked in. */
+    files: string[];
+    /** Each variable its connections read, once, in the order the config writes them. */
+    variables: JsonVariable[];
+  }[];
+  /** Each file the shown environments read, once, in the order first listed. */
+  files: JsonEnvFile[];
+}
+
+/**
+ * The same facts as {@link renderEnv}, as the data of `bfloo env --json` ({@link EnvJson}): each
+ * environment with its files and variables, then each file as found on disk. No value is ever in
+ * it.
+ *
+ * | `status`  | The variable                    | Beside it                                       |
+ * | --------- | ------------------------------- | ----------------------------------------------- |
+ * | `set`     | Has a value                     | `source`: the shell, or a file and its line     |
+ * | `empty`   | Is set, but only to nothing     | `where`: the first place that sets it so        |
+ * | `not_set` | Has no value anywhere it's read | `looked_in`: the shell, then each file in order |
+ *
+ * `empty` counts as not set: with `--env`, either fails the run. Each file is `read`, `missing`,
+ * or `unreadable` with its `reason`.
+ *
+ * @param environments - Each environment shown, in order.
+ * @param files - The `.env` files the shown environments read, as found on disk, by their paths
+ * as listed.
+ * @returns The document's data.
+ */
+export function envJson(
+  environments: readonly EnvironmentReport[],
+  files: ReadonlyMap<string, EnvFile>
+): EnvJson {
+  // Each environment, its files and each variable's status and place, built field by field so no
+  // value can slip in; then each file the shown environments read, once, as found on disk
+  const used = [...new Set(environments.flatMap(({ files: order }) => order))];
+  return {
+    environments: environments.map(({ name, variables, files: order }) => ({
+      name,
+      files: [...order],
+      variables: variables.map((variable) => variableJson(variable, order))
+    })),
+    files: used.map((path) => fileJson(path, files.get(path)))
+  };
+}
+
+// One variable as `--json` gives it: its status and where it comes from, never its value
+function variableJson(variable: Variable, files: readonly string[]): JsonVariable {
+  // 1. Set: where its value comes from, a file it hides beside a shell's value
+  if (variable.found !== undefined) {
+    const { source } = variable.found;
+    return {
+      name: variable.name,
+      status: 'set',
+      source:
+        source.from === 'shell'
+          ? {
+              from: 'shell',
+              ...(source.hides === undefined ? {} : { hides: fileLine(source.hides) })
+            }
+          : { from: 'file', ...fileLine(source), cut: source.cut }
+    };
+  }
+
+  // 2. Set, but only to nothing: the first place that sets it so
+  if (variable.empty !== undefined) {
+    const { empty } = variable;
+    return {
+      name: variable.name,
+      status: 'empty',
+      where: empty.from === 'shell' ? { from: 'shell' } : { from: 'file', ...fileLine(empty) }
+    };
+  }
+
+  // 3. Set nowhere: every place looked in, the shell first
+  return {
+    name: variable.name,
+    status: 'not_set',
+    looked_in: [
+      { from: 'shell' },
+      ...files.map((file): Omit<JsonFile, 'line'> => ({ from: 'file', file }))
+    ]
+  };
+}
+
+// One `.env` file as found on disk, with why when it can't be read
+function fileJson(path: string, read: EnvFile | undefined): JsonEnvFile {
+  // Unreadable: with the reason, in a few words
+  if (read?.found === 'unreadable') {
+    return { path, status: 'unreadable', reason: read.reason };
+  }
+
+  // Otherwise missing, or read
+  return { path, status: read?.found === 'missing' ? 'missing' : 'read' };
+}
+
+// A file and its line, where known, as the JSON places a variable in a file
+function fileLine({ file, line }: FileLine): Omit<JsonFile, 'from'> {
+  return line === undefined ? { file } : { file, line };
 }
 
 // Where one variable comes from, in words: a file and its line, the shell, or where it was looked

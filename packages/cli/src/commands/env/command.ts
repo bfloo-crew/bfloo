@@ -2,23 +2,27 @@
 // value. The reading is done here, around the pure report (`renderEnv`)
 
 import { listed, nearest } from '../../lib/utils/index.ts';
-import type { Outcome } from '../../output/index.ts';
+import { json, type Outcome, problemsJson } from '../../output/index.ts';
 import {
   type Command,
   type Context,
+  type Format,
+  formatOf,
+  JSON_OPTION,
   type OptionValues,
   withoutConfig
 } from '../../program/index.ts';
 import { loadConfig } from '../../project/index.ts';
 import { envFilesOf, readEnvFiles, resolveEnvironment } from '../../variables/index.ts';
-import { renderEnv } from './report.ts';
+import { envJson, renderEnv } from './report.ts';
 
 // `ENV`'s run: where each variable comes from, as a report, and the code the run ends with
 async function run(values: OptionValues, { cwd, shell }: Context): Promise<Outcome> {
-  // 1. The project's config, or the outcome saying why there is none
+  // 1. The project's config, or the outcome saying why there is none, in the form asked for
+  const format = formatOf(values);
   const loaded = loadConfig(cwd);
   if (loaded.found !== 'config') {
-    return withoutConfig(loaded, cwd);
+    return withoutConfig(loaded, cwd, format);
   }
   const { config, root } = loaded;
 
@@ -26,7 +30,7 @@ async function run(values: OptionValues, { cwd, shell }: Context): Promise<Outco
   const names = Object.keys(config.environments);
   const asked = typeof values.env === 'string' ? values.env : undefined;
   if (asked !== undefined && !names.includes(asked)) {
-    return unknownEnvironment(asked, names);
+    return unknownEnvironment(asked, names, format);
   }
   const shown = asked === undefined ? names : [asked];
 
@@ -35,15 +39,18 @@ async function run(values: OptionValues, { cwd, shell }: Context): Promise<Outco
   // here
   const files = readEnvFiles(root, [...new Set(shown.flatMap((name) => envFilesOf(config, name)))]);
 
-  // 4. Where each shown environment's variables come from, as the report
+  // 4. Where each shown environment's variables come from, as the report or its JSON
   const environments = shown.map((name) => ({
     name,
     ...resolveEnvironment(config, name, shell, files)
   }));
-  const report = renderEnv(environments, files);
+  const report =
+    format === 'json' ? json(envJson(environments, files)) : renderEnv(environments, files);
 
   // 5. The exit code: asked about one environment, a variable not set fails the run, so a CI step
-  // can rely on it; across them all it is a report, as production's are rarely on a laptop
+  // can rely on it; across them all it is a report, as production's are rarely on a laptop. A
+  // variable set only to nothing counts as not set. The JSON says which in each variable's
+  // status, so only the text adds a line
   const unset = environments.flatMap(({ variables }) =>
     variables.filter(({ found }) => found === undefined)
   ).length;
@@ -51,23 +58,32 @@ async function run(values: OptionValues, { cwd, shell }: Context): Promise<Outco
     return { exitCode: 0, stdout: report, stderr: [] };
   }
   const variables = unset === 1 ? "1 variable isn't" : `${unset} variables aren't`;
-  return { exitCode: 1, stdout: report, stderr: [[`${variables} set in ${asked}.`]] };
+  return {
+    exitCode: 1,
+    stdout: report,
+    stderr: format === 'json' ? [] : [[`${variables} set in ${asked}.`]]
+  };
 }
 
-// The wrong call of an environment the config doesn't have, with the one it likely meant
-function unknownEnvironment(asked: string, names: readonly string[]): Outcome {
+// The wrong call of an environment the config doesn't have, with the one it likely meant: on
+// stderr as text, or on stdout as a `--json` document's problem
+function unknownEnvironment(asked: string, names: readonly string[], format: Format): Outcome {
+  // What to say, with the environment it likely meant, or else every one the config has
   const meant = nearest(asked, names);
-  return {
-    exitCode: 2,
-    stdout: [],
-    stderr: [
-      [
-        meant === undefined
-          ? `Unknown environment '${asked}': the environments are ${listed(names)}.`
-          : `Unknown environment '${asked}': did you mean '${meant}'?`
-      ]
-    ]
-  };
+  const message =
+    meant === undefined
+      ? `Unknown environment '${asked}': the environments are ${listed(names)}.`
+      : `Unknown environment '${asked}': did you mean '${meant}'?`;
+
+  // Said in the form asked for
+  if (format === 'json') {
+    return {
+      exitCode: 2,
+      stdout: problemsJson([{ kind: 'unknown_environment', message }]),
+      stderr: []
+    };
+  }
+  return { exitCode: 2, stdout: [], stderr: [[message]] };
 }
 
 /**
@@ -75,8 +91,11 @@ function unknownEnvironment(asked: string, names: readonly string[]): Outcome {
  * `--env` names, and never a value.
  *
  * Exit code 0 when the report is shown; 1 when `--env` names an environment with a variable not
- * set (said on stderr too), or when no project is here, or its config can't be read or has
- * problems; 2 when `--env` names an environment the config doesn't have.
+ * set, or set only to nothing (said on stderr too), or when no project is here, or its config
+ * can't be read or has problems; 2 when `--env` names an environment the config doesn't have.
+ *
+ * `--json` gives the same report as one line of JSON on stdout ({@link envJson}), and each problem
+ * in it as a `--json` problem, with the same exit codes.
  */
 export const ENV: Command = {
   summary: "Show where the config's variables come from, never their values",
@@ -85,7 +104,8 @@ export const ENV: Command = {
       type: 'string',
       value: 'name',
       description: 'Only this environment; a variable not set fails the run'
-    }
+    },
+    json: JSON_OPTION
   },
   run
 };

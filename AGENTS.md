@@ -1,10 +1,10 @@
 # Working in this repository
 
-A Bun workspace for the `bfloo` CLI. As of 2026-10-18 it holds `packages/cli`, compiled into one
+A Bun workspace for the `bfloo` CLI. As of 2026-10-19 it holds `packages/cli`, compiled into one
 `bfloo` binary. It answers `--help` and `--version`, checks the project's `bfloo/config.yaml` when
 run bare (`packages/cli/src/project` finds it, `src/config` reads it), and has one command,
-`bfloo env`, which shows where each variable the config reads comes from
-(`packages/cli/src/commands/env`, reading `src/variables`). The rest is
+`bfloo env`, which shows where each variable the config reads comes from, as text or, with
+`--json`, as JSON (`packages/cli/src/commands/env`, reading `src/variables`). The rest is
 shared tooling: `packages/eslint-config`, `packages/typescript-config`, `packages/test-harness`
 (what every package's tests run with) and `packages/verify`, which runs every check and holds the
 specs of the scripts in `.husky/checks`.

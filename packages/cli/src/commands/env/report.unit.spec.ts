@@ -1,11 +1,11 @@
-// `renderEnv`'s report, read whole as a person sees it: where each variable comes from, the notes
-// on the files, and never a value
+// `renderEnv`'s report, read whole as a person sees it, and `envJson`'s data, read whole as a script
+// does: where each variable comes from, what is known of the files, and never a value
 
 import { describe, expect, test } from 'bun:test';
 
 import { render } from '../../output/terminal.ts';
 import type { EnvFile } from '../../variables/env-files.ts';
-import { type EnvironmentReport, renderEnv } from './report.ts';
+import { type EnvironmentReport, envJson, renderEnv } from './report.ts';
 
 // A `.env` file that was read and sets nothing
 const READ: EnvFile = { found: 'file', values: new Map() };
@@ -195,5 +195,120 @@ describe('renderEnv', () => {
         ''
       ].join('\n')
     );
+  });
+});
+
+describe('envJson', () => {
+  test('gives each variable its status and place, and never its value', () => {
+    const data = envJson(
+      [
+        {
+          name: 'local',
+          files: ['.env'],
+          variables: [
+            {
+              name: 'DATABASE_URL',
+              found: {
+                value: 'the-value',
+                source: { from: 'file', file: '.env', line: 3, cut: false }
+              }
+            },
+            {
+              name: 'DB_HOST',
+              found: {
+                value: 'the-value',
+                source: { from: 'shell', hides: { file: '.env', line: 2 } }
+              }
+            },
+            { name: 'DB_USER', found: { value: 'the-value', source: { from: 'shell' } } },
+            {
+              name: 'DB_PASSWORD',
+              found: undefined,
+              empty: { from: 'file', file: '.env', line: 5 }
+            },
+            { name: 'DB_PORT', found: undefined, empty: { from: 'shell' } },
+            { name: 'API_KEY', found: undefined }
+          ]
+        }
+      ],
+      new Map([['.env', READ]])
+    );
+
+    expect(data).toEqual({
+      environments: [
+        {
+          name: 'local',
+          files: ['.env'],
+          variables: [
+            {
+              name: 'DATABASE_URL',
+              status: 'set',
+              source: { from: 'file', file: '.env', line: 3, cut: false }
+            },
+            {
+              name: 'DB_HOST',
+              status: 'set',
+              source: { from: 'shell', hides: { file: '.env', line: 2 } }
+            },
+            { name: 'DB_USER', status: 'set', source: { from: 'shell' } },
+            {
+              name: 'DB_PASSWORD',
+              status: 'empty',
+              where: { from: 'file', file: '.env', line: 5 }
+            },
+            { name: 'DB_PORT', status: 'empty', where: { from: 'shell' } },
+            {
+              name: 'API_KEY',
+              status: 'not_set',
+              looked_in: [{ from: 'shell' }, { from: 'file', file: '.env' }]
+            }
+          ]
+        }
+      ],
+      files: [{ path: '.env', status: 'read' }]
+    });
+    expect(JSON.stringify(data)).not.toContain('the-value');
+  });
+
+  test("leaves a line out where it isn't known, and marks a value a # cut short", () => {
+    const data = envJson(
+      [
+        {
+          name: 'local',
+          files: ['.env'],
+          variables: [
+            {
+              name: 'DB_NAME',
+              found: { value: 'app', source: { from: 'file', file: '.env', cut: true } }
+            }
+          ]
+        }
+      ],
+      new Map([['.env', READ]])
+    );
+
+    expect(data.environments[0]?.variables).toEqual([
+      { name: 'DB_NAME', status: 'set', source: { from: 'file', file: '.env', cut: true } }
+    ]);
+  });
+
+  test('lists each file the environments read once, read, missing or unreadable with why', () => {
+    const data = envJson(
+      [
+        { name: 'local', files: ['.env', '.env.local'], variables: [] },
+        { name: 'staging', files: ['.env', '.env.d'], variables: [] }
+      ],
+      new Map<string, EnvFile>([
+        ['.env', READ],
+        ['.env.local', { found: 'missing' }],
+        ['.env.d', { found: 'unreadable', reason: 'it is a folder' }]
+      ])
+    );
+
+    expect(data.files).toEqual([
+      { path: '.env', status: 'read' },
+      { path: '.env.local', status: 'missing' },
+      { path: '.env.d', status: 'unreadable', reason: 'it is a folder' }
+    ]);
   });
 });

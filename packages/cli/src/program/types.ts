@@ -37,6 +37,9 @@ export interface Context {
   shell: Readonly<Record<string, string | undefined>>;
 }
 
+/** The form a command gives its result in: `text` for a person, `json` with `--json`. */
+export type Format = 'text' | 'json';
+
 /** A command, as `bfloo <name>`. */
 export interface Command {
   /** What it does, in one line of `bfloo --help` and at the top of its own help. */

@@ -29,7 +29,7 @@ src/
 ├── main.ts          the process boundary: argv, the shell, streams and the exit code
 ├── program/         the shell: what a command is, how a call is parsed and answered
 ├── commands/        the registry, and one folder per command (command.ts, report.ts)
-├── output/          what a run hands back, and how text reaches a terminal
+├── output/          what a run hands back, and how text or JSON reaches a terminal
 ├── config/          bfloo/config.yaml's format: YAML, then the schema, then the rules
 │   └── schema/      the schema, file by file as the config nests
 ├── project/         the project on disk: its config found upward and loaded
@@ -103,6 +103,16 @@ where a library's callback or a deep search must carry it out, and is caught and
 value at its area's edge (`ConfigSearchError`, in `loadConfig`). A bug throws.
 
 **Messages.** A message sits beside its rule; there is no `messages.ts`.
+
+**Output.** A command's result is a value (`Outcome`), rendered as text for a person, or, given
+`--json`, as one compact line of JSON on stdout for scripts and agents (`json`). The JSON holds
+every outcome, a problem included (`{ "problems": [{ "kind", "message", … }] }`, `JsonProblem`,
+every one of them, where the text stops at `SHOWN_PROBLEMS`), with the same exit codes; stderr is
+left for a crash or a deprecation warning, and a call too malformed to parse stays text. Keys are
+snake_case, as the config's are. A field retires as a config key does: deprecated in one major,
+with that warning, removed in the next; there is no version marker. A command builds its JSON
+field by field from its result, into named types (`EnvJson`), so no value it must keep back can
+slip in. A command that gives JSON lists `JSON_OPTION` and reads it with `formatOf`.
 
 ## Adding
 

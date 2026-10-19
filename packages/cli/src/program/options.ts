@@ -1,7 +1,7 @@
-// The options `bfloo` itself takes, and the one every command takes: read by `run` to parse a call
-// and by `help` to list them, from this one table
+// The options `bfloo` itself takes, the one every command takes, and `--json` for those that give
+// JSON: read by `run` to parse a call and by `help` to list them, from these definitions
 
-import type { Command, CommandOption, CommandOptions } from './types.ts';
+import type { Command, CommandOption, CommandOptions, Format, OptionValues } from './types.ts';
 
 /** The help switch, `-h` or `--help`: shows the help of `bfloo`, or of the command before it. */
 export const HELP_OPTION: CommandOption = {
@@ -9,6 +9,26 @@ export const HELP_OPTION: CommandOption = {
   short: 'h',
   description: 'Show this help'
 };
+
+/**
+ * The JSON switch, `--json`, for a command that can give its result as JSON: one line on stdout
+ * for scripts and agents (docs/architecture.md, "Output"). A command lists it among its own
+ * options, and reads it with {@link formatOf}.
+ */
+export const JSON_OPTION: CommandOption = {
+  type: 'boolean',
+  description: 'Print it as JSON, for scripts and agents'
+};
+
+/**
+ * The form a command was asked to give its result in, from its options.
+ *
+ * @param values - The command's options, as given.
+ * @returns `json` when `--json` was given, `text` otherwise.
+ */
+export function formatOf(values: OptionValues): Format {
+  return values.json === true ? 'json' : 'text';
+}
 
 /**
  * The options of `bfloo` itself, given with no command.
