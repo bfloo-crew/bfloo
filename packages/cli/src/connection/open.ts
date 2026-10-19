@@ -1,0 +1,76 @@
+// A connection opened to one database, as its settings say: the certificate authority's file read
+// first, then `pg` connected with the client options `clientConfig` builds, every failure said in
+// a person's words by `explain`
+
+import { readFileSync } from 'node:fs';
+import { Client } from 'pg';
+
+import { errorCode, reason } from '../lib/utils/error-code.ts';
+import { clientConfig } from './client-config.ts';
+import { explain } from './explain.ts';
+import type { Settings } from './settings.ts';
+
+// The certificate authority the settings name, as PEM text, or why it can't be read or holds no
+// certificate, said in the words of the way the connection is written; none named, none read
+function authorityOf(settings: Settings): { ca?: string } | { problem: string } {
+  // 1. None named: the authorities Bun trusts
+  const { caFile } = settings.tls;
+  if (caFile === undefined) {
+    return {};
+  }
+
+  // 2. The file, read whole, or why it can't be
+  const named = settings.url === undefined ? 'tls.ca_file' : `${settings.url}'s sslrootcert`;
+  let ca: string;
+  try {
+    ca = readFileSync(caFile, 'utf8');
+  } catch (error) {
+    const code = errorCode(error);
+    return {
+      problem:
+        code === 'ENOENT'
+          ? `${named} names ${caFile}, which doesn't exist.`
+          : `${named} names ${caFile}, which can't be read: ${reason(code ?? String(error))}.`
+    };
+  }
+
+  // 3. A certificate in it, under any of the headers Node reads: an empty file would leave pg the
+  // authorities Bun trusts, in place of the one named
+  return /-----BEGIN (TRUSTED |X509 )?CERTIFICATE-----/.test(ca)
+    ? { ca }
+    : { problem: `${named} names ${caFile}, which holds no certificate.` };
+}
+
+/**
+ * Opens a connection to one database, as its settings say: its certificate authority's file read
+ * first, when they name one, and refused when it is missing, can't be read or holds no
+ * certificate; then `pg` connected with `clientConfig`'s options (ten seconds to
+ * connect, named `bfloo`, no `~/.pgpass`, TLS as the settings decide). Its `error` events are
+ * heard, so a server that ends the session can't end bfloo's process; what it does then fails.
+ *
+ * @param settings - How the database is reached (`connectionSettings`).
+ * @returns The connection, open, for the caller to end; or why it couldn't be opened, in a
+ * person's words (`explain`), with nothing left open.
+ */
+export async function openConnection(
+  settings: Settings
+): Promise<{ client: Client } | { problem: string }> {
+  // 1. The authority to check the server against
+  const authority = authorityOf(settings);
+  if ('problem' in authority) {
+    return authority;
+  }
+
+  // 2. The client, its `error` events heard
+  const client = new Client(clientConfig(settings, authority.ca));
+  client.on('error', () => {});
+
+  // 3. Connected, or ended and the failure said in words
+  try {
+    await client.connect();
+    return { client };
+  } catch (error) {
+    await client.end().catch(() => {});
+    return { problem: explain(error, settings) };
+  }
+}

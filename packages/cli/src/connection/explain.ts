@@ -4,7 +4,7 @@
 
 import { errorCode } from '../lib/utils/error-code.ts';
 import { NO_PASSWORD } from './constants.ts';
-import type { Settings } from './settings.ts';
+import { placeOf, type Settings } from './settings.ts';
 import { unverified } from './tls.ts';
 
 // What each failure is, by its code: a system's (ECONNREFUSED), TLS's (CERT_HAS_EXPIRED),
@@ -28,6 +28,12 @@ const BY_CODE = new Map<string, (settings: Settings, place: string) => string>([
     (_, place) => `${place} has too many connections open: try again, or raise its max_connections.`
   ],
   ['57P03', (_, place) => `${place} is starting up or shutting down: try again in a moment.`],
+  ['57014', (_, place) => `${place} didn't answer in time.`],
+  [
+    '57P01',
+    (_, place) =>
+      `${place} ended the session: an administrator or a shutdown stopped it. Try again.`
+  ],
   [
     NO_PASSWORD,
     ({ url }) =>
@@ -72,6 +78,8 @@ const BY_CODE = new Map<string, (settings: Settings, place: string) => string>([
  * | Failure                                                     | Says                         |
  * | ----------------------------------------------------------- | ---------------------------- |
  * | Refused, unknown host, unreachable, closed, timed out       | Which, and where             |
+ * | A statement past the server's time limit (`57014`)          | That it didn't answer        |
+ * | A session the server ended (`57P01`), or closed partway     | Which, and to try again      |
  * | Wrong password or role (`28P01`), no database (`3D000`)     | Which, naming which          |
  * | Too many connections (`53300`), starting up (`57P03`)       | Which, and to try again      |
  * | A password asked for and none given                         | Where to give it             |
@@ -85,23 +93,42 @@ const BY_CODE = new Map<string, (settings: Settings, place: string) => string>([
  * the error's own message, as written and as an address encodes it; bfloo's own words never hold
  * it.
  *
- * @param error - What connecting threw.
+ * Where the server is, it is `host:port`, an IPv6 address in brackets (`placeOf`). Once connected
+ * (`reading`), a connection closed under it is said to have closed partway, and anything else
+ * is what the server answered, not a connection that couldn't be made.
+ *
+ * @param error - What connecting, or a statement once connected, threw.
  * @param settings - How the database was reached.
+ * @param during - `connecting`, unless given: or `reading`, once the connection is open.
  * @returns The message, one or more sentences.
  */
-export function explain(error: unknown, settings: Settings): string {
+export function explain(
+  error: unknown,
+  settings: Settings,
+  during: 'connecting' | 'reading' = 'connecting'
+): string {
   // 1. Where the server is, and what the error says and its code
-  const place = `${settings.host}:${settings.port}`;
+  const place = placeOf(settings);
   const message = error instanceof Error ? error.message : String(error);
   const code = errorCode(error);
 
-  // 2. A failure known by its code
+  // 2. Once connected, a connection closed under it: pg says so with a system's code, or in words
+  if (
+    during === 'reading' &&
+    (code === 'ECONNRESET' ||
+      code === 'EPIPE' ||
+      /connection terminated|not queryable/i.test(message))
+  ) {
+    return `${place} closed the connection partway: try again.`;
+  }
+
+  // 3. A failure known by its code
   const known = code === undefined ? undefined : BY_CODE.get(code);
   if (known !== undefined) {
     return known(settings, place);
   }
 
-  // 3. A server with no TLS, asked for it: turn TLS on there, or off for the connection, in the
+  // 4. A server with no TLS, asked for it: turn TLS on there, or off for the connection, in the
   // words of the way the connection is written; pg says so in words only, with no code. TLS off to
   // another machine needs the connection's permission too (`unverified`), so it is said with it
   const { url, tls, host } = settings;
@@ -114,7 +141,7 @@ export function explain(error: unknown, settings: Settings): string {
     return `${place} doesn't encrypt connections, and ${asked}: turn TLS on at the server, or, if the network between is yours, ${lower}${allowed}.`;
   }
 
-  // 4. A server that takes only encrypted connections, reached without: its code, 28000, is that of
+  // 5. A server that takes only encrypted connections, reached without: its code, 28000, is that of
   // every refusal its access rules make, so the words tell this one apart
   if (code === '28000' && /no encryption/i.test(message)) {
     const raise =
@@ -122,13 +149,17 @@ export function explain(error: unknown, settings: Settings): string {
     return `${place} only takes encrypted connections: ${raise}.`;
   }
 
-  // 5. A time limit reached: pg's own limits say so in words, with no code
+  // 6. A time limit reached: pg's own limits say so in words, with no code
   if (/timeout/i.test(message)) {
     return `${place} didn't answer in time.`;
   }
 
-  // 6. Anything else, in the library's words, the password taken out
-  return `Couldn't connect to ${place}: ${hide(message, settings)}`;
+  // 7. Anything else, in the library's words, the password taken out: a connection that couldn't
+  // be made, or, once connected, what the server answered
+  const said = hide(message, settings);
+  return during === 'connecting'
+    ? `Couldn't connect to ${place}: ${said}`
+    : `${place} answered with an error: ${said}`;
 }
 
 // A library's message with the password taken out, as written and as an address encodes it

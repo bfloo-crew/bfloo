@@ -1,0 +1,371 @@
+// `renderCheck`'s report, read whole as a person sees it, and `checkJson`'s data, read whole as a
+// script does: each database reachable, failed or not set up, the TLS in words, and the outcome
+
+import { describe, expect, test } from 'bun:test';
+
+import type { ServerFacts } from '../../connection/session.ts';
+import { render } from '../../output/terminal.ts';
+import {
+  type Checked,
+  type CheckedEnvironment,
+  checkJson,
+  outcomeOf,
+  type Reached,
+  renderCheck
+} from './report.ts';
+
+// A database reached at localhost without TLS, as bfloo chooses for this machine
+const LOCAL: Reached = {
+  host: 'localhost',
+  port: 5432,
+  database: 'app',
+  user: 'app',
+  tls: { mode: 'disable', chosen: true },
+  unverified: false,
+  channelBinding: 'prefer'
+};
+
+// What a PostgreSQL 16.4 server says of an unencrypted session as the role app
+const SERVER: ServerFacts = {
+  versionNumber: 160_004,
+  version: '16.4',
+  role: 'app',
+  database: 'app',
+  superuser: false,
+  tls: null
+};
+
+// A reachable database, reached and answered as given over the local defaults
+function reachable(
+  reached: Partial<Reached> = {},
+  server: Partial<ServerFacts> = {},
+  database = 'main'
+): Checked {
+  return {
+    database,
+    status: 'reachable',
+    reached: { ...LOCAL, ...reached },
+    server: { ...SERVER, ...server }
+  };
+}
+
+// The report as a person reads it, in plain text
+function shown(environments: CheckedEnvironment[], strict = false): string {
+  return render(renderCheck(environments, strict), false);
+}
+
+describe('renderCheck', () => {
+  test('shows each environment, its databases in line, and every outcome, then counts them', () => {
+    expect(
+      shown([
+        {
+          name: 'local',
+          connections: [
+            reachable(),
+            {
+              database: 'analytics',
+              status: 'failed',
+              kind: 'connection',
+              message: 'localhost:5433 refused the connection: is PostgreSQL running there?'
+            }
+          ]
+        },
+        {
+          name: 'production',
+          connections: [
+            { database: 'main', status: 'not_set_up', variables: ['PRODUCTION_DATABASE_URL'] }
+          ]
+        }
+      ])
+    ).toBe(
+      [
+        'local',
+        '  main       ✓ PostgreSQL 16.4 · localhost:5432/app, role app · no TLS (this machine)',
+        '  analytics  ✗ localhost:5433 refused the connection: is PostgreSQL running there?',
+        'production',
+        "  main       – not set up here: PRODUCTION_DATABASE_URL isn't set (bfloo env --env production shows where it's looked for)",
+        '',
+        "1 of 2 connections failed; 1 connection isn't set up here.",
+        ''
+      ].join('\n')
+    );
+  });
+
+  test.each([
+    {
+      tls: 'verified in full',
+      reached: { tls: { mode: 'verify-full', chosen: true } },
+      words: 'TLS 1.3, server verified'
+    },
+    {
+      tls: 'with its signer verified',
+      reached: { tls: { mode: 'verify-ca', chosen: false } },
+      words: 'TLS 1.3, signer verified, name not checked'
+    },
+    {
+      tls: 'unverified on this machine',
+      reached: { tls: { mode: 'require', chosen: false } },
+      words: 'TLS 1.3, server not verified (this machine)'
+    },
+    {
+      tls: 'unverified, as the connection allows',
+      reached: { tls: { mode: 'require', chosen: false }, unverified: true },
+      words: '⚠ TLS 1.3, server not verified (allowed in the config)'
+    }
+  ] as const)('says TLS $tls in words', ({ reached, words }) => {
+    expect(shown([{ name: 'local', connections: [reachable(reached, { tls: 'TLSv1.3' })] }])).toBe(
+      `local\n  main  ✓ PostgreSQL 16.4 · localhost:5432/app, role app · ${words}\n\n1 connection is reachable.\n`
+    );
+  });
+
+  // Behind a pooler, the server's own session may be plain while bfloo's is encrypted: the mode,
+  // which pg holds the connection to, says it is encrypted
+  test('says TLS whose version the server reports none of as encrypted, by its mode', () => {
+    expect(
+      shown([
+        {
+          name: 'production',
+          connections: [
+            reachable({ host: 'db.example.com', tls: { mode: 'verify-full', chosen: true } })
+          ]
+        }
+      ])
+    ).toBe(
+      'production\n  main  ✓ PostgreSQL 16.4 · db.example.com:5432/app, role app · TLS (version not reported), server verified\n\n1 connection is reachable.\n'
+    );
+  });
+
+  test('says no TLS, as the connection allows, with a warning', () => {
+    expect(
+      shown([
+        {
+          name: 'staging',
+          connections: [
+            reachable({ host: 'db', tls: { mode: 'disable', chosen: false }, unverified: true })
+          ]
+        }
+      ])
+    ).toBe(
+      'staging\n  main  ✓ PostgreSQL 16.4 · db:5432/app, role app · ⚠ no TLS (allowed in the config)\n\n1 connection is reachable.\n'
+    );
+  });
+
+  test('says a superuser role so, and writes an IPv6 host in brackets', () => {
+    expect(
+      shown([
+        {
+          name: 'local',
+          connections: [reachable({ host: '::1' }, { role: 'postgres', superuser: true })]
+        }
+      ])
+    ).toBe(
+      'local\n  main  ✓ PostgreSQL 16.4 · [::1]:5432/app, role postgres, superuser · no TLS (this machine)\n\n1 connection is reachable.\n'
+    );
+  });
+
+  test("notes below its line an address asking for channel binding, which pg can't insist on", () => {
+    expect(
+      shown([{ name: 'local', connections: [reachable({ channelBinding: 'require' })] }])
+    ).toBe(
+      [
+        'local',
+        '  main  ✓ PostgreSQL 16.4 · localhost:5432/app, role app · no TLS (this machine)',
+        '          channel binding: required, but pg binds only when the server offers it',
+        '',
+        '1 connection is reachable.',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('writes the text that puts a failure right below it, indented', () => {
+    expect(
+      shown([
+        {
+          name: 'production',
+          connections: [
+            {
+              database: 'main',
+              status: 'failed',
+              kind: 'weak_tls',
+              message: 'DATABASE_URL asks for sslmode=require: … configuration file with:',
+              fix: ['allow_unverified_tls: true']
+            }
+          ]
+        }
+      ])
+    ).toBe(
+      [
+        'production',
+        '  main  ✗ DATABASE_URL asks for sslmode=require: … configuration file with:',
+        '            allow_unverified_tls: true',
+        '',
+        '1 of 1 connection failed.',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('marks a database not set up as failed when --env named its environment', () => {
+    expect(
+      shown(
+        [
+          {
+            name: 'production',
+            connections: [
+              { database: 'main', status: 'not_set_up', variables: ['HOST', 'USER', 'PASSWORD'] }
+            ]
+          }
+        ],
+        true
+      )
+    ).toBe(
+      [
+        'production',
+        "  main  ✗ HOST, USER and PASSWORD aren't set (bfloo env --env production shows where they're looked for)",
+        '',
+        '1 of 1 connection failed.',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test.each([
+    {
+      outcome: 'every one reachable',
+      connections: [reachable(), reachable({}, {}, 'analytics'), reachable({}, {}, 'reports')],
+      said: 'All 3 connections are reachable.'
+    },
+    {
+      outcome: 'every one checked reachable, and some not set up',
+      connections: [
+        reachable(),
+        reachable({}, {}, 'analytics'),
+        { database: 'reports', status: 'not_set_up', variables: ['A'] },
+        { database: 'audit', status: 'not_set_up', variables: ['B'] }
+      ],
+      said: "All 2 connections are reachable; 2 connections aren't set up here."
+    },
+    {
+      outcome: 'nothing checked',
+      connections: [{ database: 'main', status: 'not_set_up', variables: ['A'] }],
+      said: 'Nothing could be checked here: no environment is set up.'
+    }
+  ] satisfies { outcome: string; connections: Checked[]; said: string }[])(
+    'ends with the outcome: $outcome',
+    ({ connections, said }) => {
+      expect(
+        shown([{ name: 'local', connections }])
+          .trimEnd()
+          .split('\n')
+          .at(-1)
+      ).toBe(said);
+    }
+  );
+});
+
+describe('outcomeOf', () => {
+  test.each([
+    { strict: false, counted: { checked: 1, failed: 0, notSetUp: 1 } },
+    { strict: true, counted: { checked: 2, failed: 1, notSetUp: 0 } }
+  ])(
+    'counts a database not set up as a failure only when strict is $strict',
+    ({ strict, counted }) => {
+      const environments: CheckedEnvironment[] = [
+        {
+          name: 'local',
+          connections: [reachable(), { database: 'b', status: 'not_set_up', variables: ['B'] }]
+        }
+      ];
+
+      expect(outcomeOf(environments, strict)).toEqual(counted);
+    }
+  );
+});
+
+describe('checkJson', () => {
+  test('gives each database by its status, what the config reached apart from what the server said', () => {
+    expect(
+      checkJson([
+        {
+          name: 'local',
+          connections: [
+            reachable(
+              { tls: { mode: 'verify-full', chosen: true } },
+              { tls: 'TLSv1.3', role: 'app', superuser: true }
+            ),
+            // What the config reached and what the server answered set apart, every flag the other
+            // way from the row above
+            reachable(
+              {
+                host: 'db.example.com',
+                database: 'configured_db',
+                user: 'configured_role',
+                tls: { mode: 'require', chosen: false },
+                unverified: true
+              },
+              { role: 'answered_role', database: 'answered_db', version: '16.10' },
+              'staging'
+            ),
+            {
+              database: 'analytics',
+              status: 'failed',
+              kind: 'weak_tls',
+              message: 'Refused.',
+              fix: ['allow_unverified_tls: true']
+            },
+            { database: 'reports', status: 'failed', kind: 'connection', message: 'Refused.' },
+            { database: 'audit', status: 'not_set_up', variables: ['AUDIT_URL'] }
+          ]
+        }
+      ])
+    ).toEqual({
+      environments: [
+        {
+          name: 'local',
+          connections: [
+            {
+              database: 'main',
+              status: 'reachable',
+              target: { host: 'localhost', port: 5432, database: 'app', role: 'app' },
+              server: { version: '16.4', superuser: true },
+              tls: {
+                mode: 'verify-full',
+                default: true,
+                version: 'TLSv1.3',
+                allowed_unverified: false
+              }
+            },
+            {
+              database: 'staging',
+              status: 'reachable',
+              target: {
+                host: 'db.example.com',
+                port: 5432,
+                database: 'configured_db',
+                role: 'configured_role'
+              },
+              server: { version: '16.10', superuser: false },
+              tls: { mode: 'require', default: false, version: null, allowed_unverified: true }
+            },
+            {
+              database: 'analytics',
+              status: 'failed',
+              problem: {
+                kind: 'weak_tls',
+                message: 'Refused.',
+                fix: ['allow_unverified_tls: true']
+              }
+            },
+            {
+              database: 'reports',
+              status: 'failed',
+              problem: { kind: 'connection', message: 'Refused.' }
+            },
+            { database: 'audit', status: 'not_set_up', variables: ['AUDIT_URL'] }
+          ]
+        }
+      ]
+    });
+  });
+});

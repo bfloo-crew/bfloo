@@ -1,9 +1,10 @@
 // `connectionSettings`: a URL and parts made into the same settings, their TLS decided, and every
-// problem naming its variable, never a value
+// problem naming its variable, never a value; `unsetVariables`, what keeps a connection from being
+// set up; and `placeOf`, where a server is in a message
 
 import { describe, expect, test } from 'bun:test';
 
-import { connectionSettings, type Settings } from './settings.ts';
+import { connectionSettings, placeOf, type Settings, unsetVariables } from './settings.ts';
 
 // The project's folder, which a relative file is found from
 const ROOT = '/work/app';
@@ -334,7 +335,7 @@ describe('connectionSettings', () => {
       ({ connection, address, problem }) => {
         const result = connectionSettings(connection, values({ DATABASE_URL: address }), ROOT);
 
-        expect(result).toEqual({ problem, fix: ['allow_unverified_tls: true'] });
+        expect(result).toEqual({ problem, fix: ['allow_unverified_tls: true'], unverified: true });
       }
     );
 
@@ -355,7 +356,8 @@ describe('connectionSettings', () => {
           'tls.mode is require: the connection is encrypted, but nothing checks it reaches your ' +
           'server. Set tls.mode to verify-full, or allow it for this connection in the ' +
           'configuration file with:',
-        fix: ['allow_unverified_tls: true']
+        fix: ['allow_unverified_tls: true'],
+        unverified: true
       });
     });
 
@@ -417,5 +419,37 @@ describe('connectionSettings', () => {
         })
       );
     });
+  });
+});
+
+describe('unsetVariables', () => {
+  test('lists each variable with no value once, in the order first written', () => {
+    const connection = {
+      host: { env: 'DB_HOST' },
+      name: { env: 'DB_HOST' },
+      user: { env: 'DB_USER' },
+      password: { env: 'DB_PASSWORD' }
+    };
+
+    expect(unsetVariables(connection, values({ DB_USER: 'app' }))).toEqual([
+      'DB_HOST',
+      'DB_PASSWORD'
+    ]);
+  });
+
+  test('lists none when every variable has a value', () => {
+    expect(
+      unsetVariables({ url: { env: 'DATABASE_URL' } }, values({ DATABASE_URL: 'postgres://x/y' }))
+    ).toEqual([]);
+  });
+});
+
+describe('placeOf', () => {
+  test.each([
+    { host: 'db.example.com', place: 'db.example.com:5432' },
+    { host: '127.0.0.1', place: '127.0.0.1:5432' },
+    { host: '::1', place: '[::1]:5432' }
+  ])('writes $host as $place', ({ host, place }) => {
+    expect(placeOf({ host, port: 5432 })).toBe(place);
   });
 });

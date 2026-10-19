@@ -20,7 +20,7 @@ export default [
     // Each area and the areas it may import: bfloo's first, then lib/'s, which import only lib/
     areas: {
       'main.ts': ['program', 'commands', 'output', 'lib/utils'],
-      commands: ['program', 'project', 'variables', 'output', 'lib/utils'],
+      commands: ['program', 'project', 'variables', 'connection', 'output', 'lib/utils'],
       program: ['project', 'output', 'lib/utils'],
       connection: ['config', 'project', 'lib/postgres.ts', 'lib/utils'],
       variables: ['config', 'project', 'lib/utils'],
@@ -36,7 +36,7 @@ export default [
     separate: ['commands'],
     // Every module a runtime import may name, with the areas that may; one not listed is refused
     modules: {
-      'node:fs': ['project', 'variables'],
+      'node:fs': ['project', 'variables', 'connection'],
       'node:path': ['program', 'project'],
       'node:tls': ['connection'],
       'node:util': ['program', 'output', 'variables'],

@@ -13,13 +13,14 @@ import type { Text } from './types.ts';
  * | `unreadable`          | The config, or a folder on the way to it, can't be read |
  * | `config`              | The config breaks a rule                                |
  * | `unknown_environment` | `--env` names an environment the config doesn't have    |
+ * | `unknown_database`    | `--db` names a database no environment covered lists    |
  *
  * A `config` problem carries its place and, when it has one, its fix; the others, the message
  * alone.
  */
 export interface JsonProblem {
   /** What kind of problem it is. */
-  kind: 'no_project' | 'unreadable' | 'config' | 'unknown_environment';
+  kind: 'no_project' | 'unreadable' | 'config' | 'unknown_environment' | 'unknown_database';
   /** What is wrong and what to do about it, as the text output says it. */
   message: string;
   /** The file it is in, relative to the folder bfloo runs in. */

@@ -43,6 +43,33 @@ export interface Settings {
 }
 
 /**
+ * Writes where a server is, as a message names it: `host:port`, an IPv6 address in brackets
+ * (`[::1]:5432`), so its port can't be read as part of it.
+ *
+ * @param server - The server's host and port.
+ * @returns The place.
+ */
+export function placeOf({ host, port }: { host: string; port: number }): string {
+  return `${host.includes(':') ? `[${host}]` : host}:${port}`;
+}
+
+/**
+ * Lists the variables a connection reads that have no value among those given: what keeps it from
+ * being set up on this machine.
+ *
+ * @param connection - The connection, as the config gives it.
+ * @param values - The value of each variable that has one, by name (`resolveEnvironment`).
+ * @returns Each such variable, once, in the order the config first writes them; none when every
+ * one has a value.
+ */
+export function unsetVariables(
+  connection: z.infer<typeof Config_ConnectionSchema>,
+  values: ReadonlyMap<string, string>
+): string[] {
+  return [...new Set(variablesIn(connection))].filter((name) => !values.has(name));
+}
+
+/**
  * Makes the settings one database is reached with, from its connection in the config and the
  * values of the variables it reads.
  *
@@ -55,7 +82,8 @@ export interface Settings {
  *   encryption. A relative certificate authority's file is found from the project's folder.
  * - **Unverified TLS** (`require` or `disable`) to a host other than this machine is refused
  *   (`unverified`), unless the connection says `allow_unverified_tls: true`: nothing would check
- *   it reaches the server it names. Its refusal carries that key as its `fix`.
+ *   it reaches the server it names. Its refusal says so (`unverified: true`), and carries that
+ *   key as its `fix`.
  *
  * **Problems**, each naming the variable it came from, never a value: a variable not set; an
  * address `parseUrl` refuses; a weak, unknown or contradicting TLS mode; unverified TLS not
@@ -65,16 +93,16 @@ export interface Settings {
  * @param values - The value of each variable it reads, by name, none empty (`resolveEnvironment`).
  * @param root - The project's folder, which a relative certificate authority's file is found from.
  * @returns The settings, or what is wrong with them, with the text that puts it right when there is
- * some.
+ * some, and `unverified: true` when it is unverified TLS not allowed.
  */
 export function connectionSettings(
   connection: z.infer<typeof Config_ConnectionSchema>,
   values: ReadonlyMap<string, string>,
   root: string
-): { settings: Settings } | { problem: string; fix?: readonly string[] } {
+): { settings: Settings } | { problem: string; fix?: readonly string[]; unverified?: true } {
   // 1. Every variable it reads, set. They are resolved before it is made; one still missing is
   // said all the same, as this function can be given any values
-  const missing = variablesIn(connection).find((name) => !values.has(name));
+  const [missing] = unsetVariables(connection, values);
   if (missing !== undefined) {
     return { problem: `${missing} isn't set.` };
   }
@@ -132,7 +160,7 @@ export function connectionSettings(
 function refusingUnverified(
   made: { settings: Settings } | { problem: string },
   allowed: boolean
-): { settings: Settings } | { problem: string; fix?: readonly string[] } {
+): { settings: Settings } | { problem: string; fix?: readonly string[]; unverified?: true } {
   // 1. A problem already, a connection that allows it, or TLS that checks the server: as made
   if ('problem' in made || allowed || !unverified(made.settings.tls, made.settings.host)) {
     return made;
@@ -148,10 +176,11 @@ function refusingUnverified(
       : "the connection isn't encrypted, and nothing checks it reaches your server";
   const instead = url === undefined ? 'Set tls.mode to verify-full' : 'Use sslmode=verify-full';
 
-  // 3. The refusal, the key that allows it written out as the fix
+  // 3. The refusal, said to be this one, the key that allows it written out as the fix
   return {
     problem: `${asked}: ${open}. ${instead}, or allow it for this connection in the configuration file with:`,
-    fix: ['allow_unverified_tls: true']
+    fix: ['allow_unverified_tls: true'],
+    unverified: true
   };
 }
 

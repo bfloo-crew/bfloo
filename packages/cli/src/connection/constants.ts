@@ -1,6 +1,6 @@
 // The settings of a connection to a database: how long it may take, the name it gives itself, the
-// code bfloo's own refusal carries, and the hosts whose TLS doesn't matter, as nothing between can
-// listen in
+// code bfloo's own refusal carries, the hosts whose TLS doesn't matter, as nothing between can
+// listen in, and the PostgreSQL bfloo works with
 
 /** How long connecting may take, and each query, in milliseconds (10 000: ten seconds). */
 export const TIME_LIMIT = 10_000;
@@ -18,3 +18,10 @@ export const NO_PASSWORD = 'BFLOO_NO_PASSWORD';
  * and its traffic never leaves it.
  */
 export const LOCAL_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '::1']);
+
+/**
+ * The PostgreSQL major version bfloo works with: a server running another is refused, as what
+ * bfloo reads from it can't be trusted there. Bfloo's choice, not PostgreSQL's (16 alone, as of
+ * 2026-10-19).
+ */
+export const SUPPORTED_MAJOR = 16;

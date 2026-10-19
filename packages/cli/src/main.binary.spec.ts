@@ -5,14 +5,22 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { bflooBinary, runBfloo, runProcess, tempFolder } from '@bfloo/test-harness';
+import {
+  bflooBinary,
+  describePostgres,
+  freshDatabase,
+  runBfloo,
+  runProcess,
+  tempFolder
+} from '@bfloo/test-harness';
 
 // What `bfloo --help` prints
 const HELP = [
   'Usage: bfloo <command> [options]',
   '',
   'Commands:',
-  "  env  Show where the config's variables come from, never their values",
+  "  env    Show where the config's variables come from, never their values",
+  '  check  Check that each database the config lists can be reached, safely',
   '',
   'Options:',
   '  -h, --help     Show this help',
@@ -208,6 +216,85 @@ describe('a .env in the folder', () => {
       stderr: ''
     });
   });
+});
+
+// libpq's variables, as a developer's shell may hold them, each a way pg would reach elsewhere or
+// as someone else if it read them: PGOPTIONS's role shows in what the server says of the session
+const PG_VARIABLES = {
+  PGHOST: 'nowhere.invalid',
+  PGPORT: '1',
+  PGUSER: 'nobody',
+  PGPASSWORD: 'wrong',
+  PGDATABASE: 'nowhere',
+  PGSSLMODE: 'verify-full',
+  PGSSLNEGOTIATION: 'direct',
+  PGOPTIONS: '-c role=pg_read_all_data'
+};
+
+// main.ts takes PG* out of bfloo's environment, which no unit spec reaches
+describePostgres("libpq's PG* variables in the shell", () => {
+  // The positive control: plain pg, given no options, takes PGOPTIONS's role
+  test('change the role plain pg connects as', async () => {
+    const { connection } = await freshDatabase();
+    const code = [
+      "const { Client } = await import('pg');",
+      'const client = new Client(JSON.parse(process.env.SERVER));',
+      'await client.connect();',
+      "console.log((await client.query('SELECT current_user AS role')).rows[0].role);",
+      'await client.end();'
+    ].join('\n');
+
+    const run = await runProcess([process.execPath, '--no-env-file', '-e', code], {
+      cwd: import.meta.dirname,
+      env: {
+        SERVER: JSON.stringify({ ...connection, tls: undefined }),
+        PGOPTIONS: PG_VARIABLES.PGOPTIONS
+      },
+      timeout: 10_000
+    });
+
+    expect(run.stdout).toBe('pg_read_all_data\n');
+  });
+
+  test("don't reach bfloo check, which connects as the config says", async () => {
+    const { connection } = await freshDatabase();
+    const { user, password, host, port, database } = connection;
+
+    const run = await runBfloo(['check'], {
+      cwd: envProject('[]'),
+      env: {
+        ...PG_VARIABLES,
+        DATABASE_URL: `postgres://${user}:${encodeURIComponent(password)}@${host}:${port}/${database}`
+      },
+      timeout: 15_000
+    });
+
+    expect({ exitCode: run.exitCode, line: run.stdout.split('\n')[1] }).toEqual({
+      exitCode: 0,
+      line: expect.stringMatching(/, role postgres, superuser · no TLS \(this machine\)$/)
+    });
+  }, 20_000);
+
+  // PGPASSWORD holds the right password here: a connection that took it would get in
+  test("leave an address without a password without one, PGPASSWORD's right one unused", async () => {
+    const { connection } = await freshDatabase();
+    const { user, password, host, port, database } = connection;
+
+    const run = await runBfloo(['check'], {
+      cwd: envProject('[]'),
+      env: {
+        ...PG_VARIABLES,
+        PGPASSWORD: password,
+        DATABASE_URL: `postgres://${user}@${host}:${port}/${database}`
+      },
+      timeout: 15_000
+    });
+
+    expect({ exitCode: run.exitCode, line: run.stdout.split('\n')[1] }).toEqual({
+      exitCode: 1,
+      line: '  main  ✗ The server asks for a password, and DATABASE_URL gives none.'
+    });
+  }, 20_000);
 });
 
 describe('a bunfig.toml in the folder', () => {

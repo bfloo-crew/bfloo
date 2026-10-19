@@ -1,14 +1,14 @@
 // `bfloo env`: where each variable the config reads comes from, per environment, and never a
 // value. The reading is done here, around the pure report (`renderEnv`)
 
-import { listed } from '../../lib/utils/english.ts';
-import { nearest } from '../../lib/utils/nearest.ts';
-import { json, problemsJson } from '../../output/json.ts';
+import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { formatOf, JSON_OPTION } from '../../program/options.ts';
-import type { Command, Context, Format, OptionValues } from '../../program/types.ts';
+import type { Command, Context, OptionValues } from '../../program/types.ts';
+import { unknownTarget } from '../../program/unknown-target.ts';
 import { withoutConfig } from '../../program/without-config.ts';
 import { loadConfig } from '../../project/load.ts';
+import { targetsOf } from '../../project/targets.ts';
 import { readEnvFiles } from '../../variables/env-files.ts';
 import { envFilesOf, resolveEnvironment } from '../../variables/resolve.ts';
 import { envJson, renderEnv } from './report.ts';
@@ -24,12 +24,12 @@ async function run(values: OptionValues, { cwd, shell }: Context): Promise<Outco
   const { config, root } = loaded;
 
   // 2. The environments to show: every one, or the one `--env` names, if the config has it
-  const names = Object.keys(config.environments);
   const asked = typeof values.env === 'string' ? values.env : undefined;
-  if (asked !== undefined && !names.includes(asked)) {
-    return unknownEnvironment(asked, names, format);
+  const chosen = targetsOf(config, asked === undefined ? {} : { environment: asked });
+  if ('problem' in chosen) {
+    return unknownTarget(chosen, format);
   }
-  const shown = asked === undefined ? names : [asked];
+  const shown = chosen.targets.map(({ environment }) => environment);
 
   // 3. The `.env` files the shown environments read, each read once. A file only another
   // environment lists is never opened: it holds nothing this run shows, and may not be readable
@@ -60,27 +60,6 @@ async function run(values: OptionValues, { cwd, shell }: Context): Promise<Outco
     stdout: report,
     stderr: format === 'json' ? [] : [[`${variables} set in ${asked}.`]]
   };
-}
-
-// The wrong call of an environment the config doesn't have, with the one it likely meant: on
-// stderr as text, or on stdout as a `--json` document's problem
-function unknownEnvironment(asked: string, names: readonly string[], format: Format): Outcome {
-  // What to say, with the environment it likely meant, or else every one the config has
-  const meant = nearest(asked, names);
-  const message =
-    meant === undefined
-      ? `Unknown environment '${asked}': the environments are ${listed(names)}.`
-      : `Unknown environment '${asked}': did you mean '${meant}'?`;
-
-  // Said in the form asked for
-  if (format === 'json') {
-    return {
-      exitCode: 2,
-      stdout: problemsJson([{ kind: 'unknown_environment', message }]),
-      stderr: []
-    };
-  }
-  return { exitCode: 2, stdout: [], stderr: [[message]] };
 }
 
 /**

@@ -238,7 +238,11 @@ export async function startPostgres(
               tls: {
                 authority: certificates.authority,
                 otherAuthority: certificates.otherAuthority,
-                names: [...SERVER_NAMES]
+                names: [...SERVER_NAMES],
+                expired: {
+                  certificate: certificates.expiredCertificate,
+                  key: certificates.expiredKey
+                }
               }
             })
       };

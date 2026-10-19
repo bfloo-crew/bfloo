@@ -100,7 +100,14 @@ function isServerTls(value: unknown): value is ServerTls {
     typeof value.otherAuthority === 'string' &&
     'names' in value &&
     Array.isArray(value.names) &&
-    value.names.every((name) => typeof name === 'string')
+    value.names.every((name) => typeof name === 'string') &&
+    'expired' in value &&
+    typeof value.expired === 'object' &&
+    value.expired !== null &&
+    'certificate' in value.expired &&
+    typeof value.expired.certificate === 'string' &&
+    'key' in value.expired &&
+    typeof value.expired.key === 'string'
   );
 }
 
@@ -182,7 +189,8 @@ export function describePostgres(
  * `describePostgres(…, { tls: true })`.
  *
  * @param connection - How the test reaches its database, from {@link freshDatabase}.
- * @returns The server's certificate authority, another authority, and the names it is for.
+ * @returns The server's certificate authority, another authority, the names it is for, and the
+ * expired certificate with its own key (`ExpiredCertificate`), for a stand-in to show.
  * @throws {Error} When the server has no TLS, as in a suite that doesn't ask for it.
  */
 export function serverTls(connection: DatabaseConnection): ServerTls {

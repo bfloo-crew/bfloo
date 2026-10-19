@@ -70,6 +70,8 @@ describe('explain', () => {
       code: '57P03',
       said: 'db.example.com:5432 is starting up or shutting down: try again in a moment.'
     },
+    // The server's own time limit on a statement, `statement_timeout`
+    { code: '57014', said: "db.example.com:5432 didn't answer in time." },
     {
       code: 'CERT_HAS_EXPIRED',
       said: "The server's certificate has expired: the server needs a new one."
@@ -249,5 +251,39 @@ describe('explain', () => {
     expect(explain('a string thrown', PARTS)).toBe(
       "Couldn't connect to db.example.com:5432: a string thrown"
     );
+  });
+
+  test('writes an IPv6 host in brackets, so its port reads apart', () => {
+    expect(explain(failure('ECONNREFUSED'), { ...PARTS, host: '::1' })).toBe(
+      '[::1]:5432 refused the connection: is PostgreSQL running there?'
+    );
+  });
+
+  describe('once connected', () => {
+    test.each([
+      { closed: 'with ECONNRESET', error: failure('ECONNRESET') },
+      { closed: 'with EPIPE', error: failure('EPIPE') },
+      { closed: 'as pg says in words', error: new Error('Connection terminated unexpectedly') },
+      {
+        closed: 'as pg says of a client already broken',
+        error: new Error('Client has encountered a connection error and is not queryable')
+      }
+    ])('says a connection closed $closed closed partway', ({ error }) => {
+      expect(explain(error, PARTS, 'reading')).toBe(
+        'db.example.com:5432 closed the connection partway: try again.'
+      );
+    });
+
+    test('says a session the server ended, and to try again', () => {
+      expect(explain(failure('57P01'), PARTS, 'reading')).toBe(
+        'db.example.com:5432 ended the session: an administrator or a shutdown stopped it. Try again.'
+      );
+    });
+
+    test("says anything else is what the server answered, not a connection that couldn't be made", () => {
+      expect(
+        explain(failure('XX000', 'relation pg_stat_ssl does not exist'), PARTS, 'reading')
+      ).toBe('db.example.com:5432 answered with an error: relation pg_stat_ssl does not exist');
+    });
   });
 });

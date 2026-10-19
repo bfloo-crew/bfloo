@@ -5,8 +5,8 @@ the map: what each kind is for, what deserves a test, where its files live, when
 guide says how to write one.
 
 The commands these guides take their examples from are `bfloo init`, `bfloo env` and `bfloo check`;
-as of 2026-10-18 `bfloo env` is built, `init` and `check` come next, and a bare `bfloo` checks the
-project's `bfloo/config.yaml`.
+as of 2026-10-19 `bfloo env` and `bfloo check` are built, `init` comes next, and a bare `bfloo`
+checks the project's `bfloo/config.yaml`.
 
 ## The kinds of test
 
@@ -97,7 +97,8 @@ holds exactly what it held before.
 When choosing what to test next, start where a mistake does the most harm:
 
 1. what can't be undone in a user's database: first, that the command that connects to one only
-   reads it (`bfloo check`, being built as of 2026-10-17); then every change Bfloo makes to one;
+   reads it (`bfloo check`, whose session is read-only, `readOnly`); then every change Bfloo makes
+   to one;
 2. what gives a secret away: a password printed, logged, or written to a file someone commits;
 3. the wrong target: a command reaching a database the user didn't name;
 4. the rest.

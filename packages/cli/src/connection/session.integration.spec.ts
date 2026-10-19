@@ -1,0 +1,336 @@
+// `readServer` and `readOnly` against the run's PostgreSQL 16 and the stand-in: what a server says
+// of itself with and without TLS, as a superuser or not, a session that can write nothing, and
+// each failure in words: a certificate authority's file, a closed port, a session ended halfway
+
+import { describe, expect, onTestFinished, test } from 'bun:test';
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+import { Client } from 'pg';
+
+import {
+  type DatabaseConnection,
+  describePostgres,
+  freshDatabase,
+  serverTls,
+  standInServer,
+  tempFolder
+} from '@bfloo/test-harness';
+
+import { explain } from './explain.ts';
+import { openConnection } from './open.ts';
+import { readOnly, readServer } from './session.ts';
+import type { Settings } from './settings.ts';
+import type { TlsSettings } from './tls.ts';
+
+// The settings of a test's database, as the superuser, with the TLS given: none unless asked
+function settingsOf(
+  connection: DatabaseConnection,
+  tls: TlsSettings = { mode: 'disable', chosen: false },
+  login: { user?: string; password?: string } = {}
+): Settings {
+  return {
+    host: connection.host,
+    port: connection.port,
+    database: connection.database,
+    user: login.user ?? connection.user,
+    password: login.password ?? connection.password,
+    tls,
+    channelBinding: 'prefer',
+    ignored: []
+  };
+}
+
+// The server's authority written to a file of the test's own, as a project's `ca_file` would be
+function authorityFile(connection: DatabaseConnection): string {
+  const file = join(tempFolder(), 'ca.pem');
+  writeFileSync(file, serverTls(connection).authority);
+  return file;
+}
+
+// A login role of the test's own, not a superuser, under a name it gives the prefix of; dropped
+// when the test ends, after the test's database, from the server's own database
+async function loginRole(connection: DatabaseConnection, sql: Client, prefix = 'app_') {
+  // The role, with a password made for it, and the right to reach the test's database
+  const user = `${prefix}${randomUUID().replaceAll('-', '')}`;
+  const password = randomUUID();
+  await sql.query(`CREATE ROLE "${user}" LOGIN PASSWORD '${password}'`);
+
+  // Dropped once its database is gone, as roles outlive a database
+  onTestFinished(async () => {
+    const client = new Client({ ...connection, database: 'postgres' });
+    client.on('error', () => {});
+    try {
+      await client.connect();
+      await client.query(`DROP ROLE "${user}"`);
+    } finally {
+      await client.end();
+    }
+  });
+  return { user, password };
+}
+
+// Runs work with a connection opened to the test's database, ended before this returns, as the
+// database's drop refuses while a session is on it
+async function withConnection<Result>(
+  connection: DatabaseConnection,
+  work: (client: Client) => Promise<Result>
+): Promise<Result> {
+  // Opened as the code under test opens it, or the test failed with why
+  const opened = await openConnection(settingsOf(connection));
+  if ('problem' in opened) {
+    throw new Error(opened.problem);
+  }
+  try {
+    return await work(opened.client);
+  } finally {
+    await opened.client.end();
+  }
+}
+
+describePostgres("the run's server", () => {
+  describe('readOnly', () => {
+    // A transaction left open after a failure would refuse the next statement (25P02)
+    test('refuses a write in its transaction, and rolls it back, the connection still usable', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE TABLE kept (n int)');
+
+      const tried = await withConnection(connection, async (client) => ({
+        refused: await readOnly(client, (session) =>
+          session.query('INSERT INTO kept VALUES (1)')
+        ).then(
+          () => undefined,
+          (error: unknown) => error
+        ),
+        after: (await client.query<{ n: number }>('SELECT 1 AS n')).rows
+      }));
+
+      expect({
+        ...tried,
+        rows: (await sql.query('SELECT count(*)::int AS n FROM kept')).rows
+      }).toEqual({
+        refused: expect.objectContaining({ code: '25006' }),
+        after: [{ n: 1 }],
+        rows: [{ n: 0 }]
+      });
+    });
+
+    // The harness's own connection ends the session halfway, as an administrator would; the server
+    // says so with 57P01, or pg finds the connection gone, as the timing falls
+    test('gives what a session ended halfway threw, which explain says in words', async () => {
+      const { connection, sql } = await freshDatabase();
+
+      const thrown = await withConnection(connection, (client) =>
+        readOnly(client, async (session) => {
+          const { rows } = await session.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+          await sql.query('SELECT pg_terminate_backend($1)', [rows[0]?.pid]);
+          return session.query('SELECT 1');
+        }).then(
+          () => undefined,
+          (error: unknown) => error
+        )
+      );
+
+      expect(explain(thrown, settingsOf(connection), 'reading')).toMatch(
+        /^127\.0\.0\.1:\d+ (ended the session: an administrator or a shutdown stopped it\. Try again\.|closed the connection partway: try again\.)$/
+      );
+    });
+
+    test('gives what its work gave, and leaves the connection open', async () => {
+      const { connection } = await freshDatabase();
+
+      const read = await withConnection(connection, async (client) => ({
+        only: await readOnly(client, async (session) => {
+          const { rows } = await session.query<{ only: string }>(
+            "SELECT current_setting('transaction_read_only') AS only"
+          );
+          return rows[0]?.only;
+        }),
+        after: (await client.query<{ n: number }>('SELECT 1 AS n')).rows
+      }));
+
+      expect(read).toEqual({ only: 'on', after: [{ n: 1 }] });
+    });
+  });
+
+  describe('readServer', () => {
+    test('reads the version, the role, the database and no TLS from a server reached without it', async () => {
+      const { connection } = await freshDatabase();
+
+      expect(await readServer(settingsOf(connection))).toEqual({
+        server: {
+          versionNumber: expect.any(Number),
+          version: expect.stringMatching(/^16\.\d+$/),
+          role: 'postgres',
+          database: connection.database,
+          superuser: true,
+          tls: null
+        }
+      });
+    });
+
+    test('reads the version number of PostgreSQL 16', async () => {
+      const { connection } = await freshDatabase();
+      const read = await readServer(settingsOf(connection));
+
+      expect('server' in read && Math.floor(read.server.versionNumber / 10_000)).toBe(16);
+    });
+
+    test('reads the TLS in use over a connection the server is verified for', async () => {
+      const { connection } = await freshDatabase();
+      const tls: TlsSettings = {
+        mode: 'verify-full',
+        chosen: false,
+        caFile: authorityFile(connection)
+      };
+
+      expect(await readServer(settingsOf(connection, tls))).toMatchObject({
+        server: { tls: expect.stringMatching(/^TLSv1\.[23]$/) }
+      });
+    });
+
+    test('reads that a role of its own is no superuser', async () => {
+      const { connection, sql } = await freshDatabase();
+      const role = await loginRole(connection, sql);
+
+      expect(await readServer(settingsOf(connection, undefined, role))).toMatchObject({
+        server: { role: role.user, superuser: false }
+      });
+    });
+
+    test.each([
+      {
+        failure: 'a wrong password',
+        settings: (connection: DatabaseConnection) =>
+          settingsOf(connection, undefined, { password: 'wrong' }),
+        said: () => "The server refused the password for 'postgres', or has no role by that name."
+      },
+      {
+        failure: 'a database the server lacks',
+        settings: (connection: DatabaseConnection) => ({
+          ...settingsOf(connection),
+          database: 'nowhere'
+        }),
+        said: (connection: DatabaseConnection) =>
+          `${connection.host}:${connection.port} has no database 'nowhere'.`
+      }
+    ])('says $failure in words', async ({ settings, said }) => {
+      const { connection } = await freshDatabase();
+
+      expect(await readServer(settings(connection))).toEqual({ problem: said(connection) });
+    });
+  });
+});
+
+describePostgres(
+  'readServer, over TLS',
+  () => {
+    test('says a server signed by another authority is untrusted', async () => {
+      const { connection } = await freshDatabase();
+      const file = join(tempFolder(), 'other.pem');
+      writeFileSync(file, serverTls(connection).otherAuthority);
+
+      expect(
+        await readServer(
+          settingsOf(connection, { mode: 'verify-full', chosen: false, caFile: file })
+        )
+      ).toEqual({
+        problem:
+          "The server's certificate isn't signed by an authority trusted here: set tls.ca_file to the certificate of the authority that signed it."
+      });
+    });
+
+    test('says a server that takes only encrypted connections, reached without, wants TLS', async () => {
+      const { connection, sql } = await freshDatabase();
+      const role = await loginRole(connection, sql, 'tls_only_');
+
+      expect(await readServer(settingsOf(connection, undefined, role))).toEqual({
+        problem: `${connection.host}:${connection.port} only takes encrypted connections: set tls.mode to 'verify-full'.`
+      });
+    });
+
+    test('says a server whose certificate has expired needs a new one', async () => {
+      const { connection } = await freshDatabase();
+      const server = await standInServer(serverTls(connection).expired);
+      const tls: TlsSettings = {
+        mode: 'verify-full',
+        chosen: false,
+        caFile: authorityFile(connection)
+      };
+
+      expect(await readServer({ ...settingsOf(connection, tls), ...server })).toEqual({
+        problem: "The server's certificate has expired: the server needs a new one."
+      });
+    });
+
+    test.each([
+      { case: "doesn't exist", file: () => join(tempFolder(), 'none.pem'), said: "doesn't exist" },
+      { case: 'is a folder', file: () => tempFolder(), said: "can't be read: it is a folder" },
+      {
+        // pg would fall back on the authorities Bun trusts, in place of the one named
+        case: 'is empty',
+        file: () => {
+          const empty = join(tempFolder(), 'empty.pem');
+          writeFileSync(empty, '');
+          return empty;
+        },
+        said: 'holds no certificate'
+      }
+    ])(
+      'says a certificate authority file that $case, without connecting',
+      async ({ file, said }) => {
+        const { connection } = await freshDatabase();
+        const caFile = file();
+
+        expect(
+          await readServer(settingsOf(connection, { mode: 'verify-full', chosen: false, caFile }))
+        ).toEqual({ problem: `tls.ca_file names ${caFile}, which ${said}.` });
+      }
+    );
+  },
+  { tls: true }
+);
+
+// A port the system gave a listener, closed before it is given back, so nothing listens there
+async function closedPort(): Promise<number> {
+  const listener = createServer();
+  await new Promise<void>((done) => listener.listen(0, '127.0.0.1', done));
+  const address = listener.address();
+  await new Promise<void>((done) => listener.close(() => done()));
+  if (typeof address !== 'object' || address === null) {
+    throw new Error('The listener had no TCP address.');
+  }
+  return address.port;
+}
+
+// What needs no server of the run's: a stand-in, or a port nothing listens on
+describe("readServer, without the run's server", () => {
+  // The settings of a server at 127.0.0.1 and the port given, with the TLS mode given
+  const at = (port: number, tls: TlsSettings): Settings => ({
+    host: '127.0.0.1',
+    port,
+    database: 'app',
+    user: 'app',
+    password: 'secret',
+    tls,
+    channelBinding: 'prefer',
+    ignored: []
+  });
+
+  test('says a server without TLS, asked for it, to turn it on', async () => {
+    const server = await standInServer();
+
+    expect(await readServer(at(server.port, { mode: 'verify-full', chosen: true }))).toEqual({
+      problem: `127.0.0.1:${server.port} doesn't encrypt connections, and bfloo asks for TLS by default: turn TLS on at the server, or, if the network between is yours, set tls.mode to 'disable'.`
+    });
+  });
+
+  test('says a port nothing listens on refused the connection', async () => {
+    const port = await closedPort();
+
+    expect(await readServer(at(port, { mode: 'disable', chosen: true }))).toEqual({
+      problem: `127.0.0.1:${port} refused the connection: is PostgreSQL running there?`
+    });
+  });
+});

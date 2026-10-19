@@ -51,8 +51,10 @@ bun run --filter @bfloo/cli test src/connection/session.integration.spec.ts
 
 **PostgreSQL.** A spec that needs the server wraps its tests in `describePostgres(…)` from
 `@bfloo/test-harness`, instead of `describe`: one per spec file, around everything that needs the
-server, with `describe` blocks inside for the situations. Lint knows a suite by `describe` alone,
-so the titles and the tests are checked there.
+server, with `describe` blocks inside for the situations; a second, `{ tls: true }`, when some of
+its tests need TLS, so a run without openssl skips only those. Tests that need no server stay in
+a plain `describe`, so they run without Docker too. Lint knows a suite by `describe` alone, so the
+titles and the tests are checked there.
 
 - the test script of a package whose specs use `describePostgres` starts **one PostgreSQL 16
   container** for that package's run, before the first spec file, and removes it after the last,
@@ -147,6 +149,8 @@ and each is real and cheap:
 - **Silent:** a server that accepts the connection and never answers, a few lines of
   `Bun.listen`, proves the time limit fires and is reported. A time limit that would make a test
   wait is a parameter where the code takes one, so the test sets it to a fraction of a second.
+  Not yet for `bfloo check` (as of 2026-10-19): its limits are `TIME_LIMIT`, ten seconds, a
+  constant, which becomes a parameter with the spec that needs it.
 - **Dropped:** the harness's own connection ends the check's session halfway
   (`pg_terminate_backend`).
 - **A stand-in only where the real server can't make the case.** A stand-in plays a server over
@@ -159,23 +163,27 @@ and each is real and cheap:
 - **Certificates are made per run**, by this machine's `openssl` (macOS's LibreSSL; on Linux,
   the `openssl` package; on Windows, Git for Windows' copy once its `usr\bin` is on the PATH), as
   the PostgreSQL image has none: a certificate authority, a server certificate it signs for
-  `localhost` and `127.0.0.1`, and another authority, which signs nothing. The test script hands
-  the server its certificate and key as text when it starts the container, and no key is left on
-  disk. A private key is never committed: the credential check refuses one.
+  `localhost` and `127.0.0.1`, another authority, which signs nothing, and the expired certificate
+  below. The test script hands the server its certificate and key as text when it starts the
+  container, and no key is left on disk. A private key is never committed: the credential check
+  refuses one.
 - **A suite that needs TLS says so:** `describePostgres('…', () => { … }, { tls: true })`. In its
-  tests, `serverTls(connection)` gives the authority, the other authority and the names, as PEM
-  text and strings; a test writes an authority where the code under test reads it, such as the
-  project's `certs/ca.pem` in its temporary folder.
+  tests, `serverTls(connection)` gives the authority, the other authority, the names and the
+  expired certificate, as PEM text and strings; a test writes an authority where the code under
+  test reads it, such as the project's `certs/ca.pem` in its temporary folder.
 - **The server takes plain connections too**, as the harness connects without TLS, except for a
   role whose name starts with `tls_only_`, which it refuses without TLS: a test creates one to
   meet a server that only takes encrypted connections.
 - **Another host name needs no other certificate:** a test reaches `127.0.0.1` and has the
   certificate checked for a name it isn't for, such as `tls.server_name: db.other`.
-- **Not made yet (as of 2026-10-18):** an expired certificate and a server without TLS. The
-  server has one certificate and TLS on for every connection, so each needs a second server or a
-  stand-in, decided with the specs of `bfloo check`. Expired, once made, is made in the
-  certificate, with its dates, not by moving a clock: TLS judges the certificate against the
-  machine's real time, which a fake clock in the test process can't reach.
+- **A server without TLS, or with an expired certificate**, is a stand-in, as the real server
+  has one certificate and TLS on for every connection: `standInServer()` refuses TLS, and
+  `standInServer(serverTls(connection).expired)` shows a certificate the run's authority signed
+  for the same names, valid only on 1 January 2020. It plays only a connection's first step, and
+  its spec holds that first answer to the real server's. Expired is made in the certificate, with
+  its dates, not by moving a clock: TLS judges the certificate against the machine's real time,
+  which a fake clock in the test process can't reach. The expired certificate's key is the one
+  private key a spec sees; the server's never leaves the container.
 - **Every TLS spec sets the mode it tests.** The container is on `127.0.0.1`, which the defaults
   treat as local; the default itself, which hosts get verified TLS, is a decision tested in a unit
   test.

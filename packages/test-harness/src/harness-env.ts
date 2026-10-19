@@ -10,11 +10,19 @@ export const BINARY_VARIABLE = 'BFLOO_TEST_BINARY';
 /**
  * The variable holding the PostgreSQL server the test script started for this run, as JSON:
  * `{ "host": "127.0.0.1", "port": 55830, "user": "postgres", "password": "…" }`, and `"tls"` with
- * `"authority"`, `"otherAuthority"` and `"names"` when it has TLS.
+ * `"authority"`, `"otherAuthority"`, `"names"` and `"expired"` when it has TLS.
  */
 export const POSTGRES_VARIABLE = 'BFLOO_TEST_POSTGRES';
 
-/** What a spec checks a server's TLS against. */
+/** A certificate that expired on 2 January 2020, and its own key, for a stand-in server to show. */
+export interface ExpiredCertificate {
+  /** The certificate, signed by the run's authority for the server's names, as PEM text. */
+  certificate: string;
+  /** Its private key, as PEM text: made for it alone, never the server's. */
+  key: string;
+}
+
+/** What a spec checks a server's TLS against, and what a stand-in shows. */
 export interface ServerTls {
   /** The certificate authority that signed the server's certificate, as PEM text. */
   authority: string;
@@ -22,6 +30,8 @@ export interface ServerTls {
   otherAuthority: string;
   /** The names the server's certificate is for: the test script's `SERVER_NAMES`. */
   names: string[];
+  /** A certificate the authority signed for the same names, long expired. */
+  expired: ExpiredCertificate;
 }
 
 /**

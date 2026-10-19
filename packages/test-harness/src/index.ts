@@ -2,7 +2,7 @@
 
 export { eventually, type EventuallyOptions } from './eventually.ts';
 export { createRepo, git, gitEnvironment } from './git.ts';
-export { NOTES_VARIABLE, type ServerTls } from './harness-env.ts';
+export { type ExpiredCertificate, NOTES_VARIABLE, type ServerTls } from './harness-env.ts';
 export {
   describePostgres,
   freshDatabase,
@@ -12,4 +12,5 @@ export {
   type TestDatabase
 } from './postgres.ts';
 export { bflooBinary, runBfloo, runProcess, type ProcessRun, type RunOptions } from './process.ts';
+export { standInServer } from './stand-in.ts';
 export { tempFolder } from './temp-folder.ts';

@@ -31,9 +31,9 @@ src/
 ├── output/          what a run hands back, and how text or JSON reaches a terminal
 ├── config/          bfloo/config.yaml's format: YAML, then the schema, then the rules
 │   └── schema/      the schema, file by file as the config nests
-├── project/         the project on disk: its config found upward and loaded
+├── project/         the project on disk: its config found upward and loaded, targets chosen
 ├── variables/       where each { env: NAME } comes from: the shell, then .env files
-├── connection/      one database: url, settings, TLS, pg's options, failures in words
+├── connection/      one database: url, settings, TLS, a read-only session, failures in words
 ├── lib/
 │   ├── postgres.ts  what PostgreSQL and libpq define: TLS modes, channel binding, the port
 │   ├── problems.ts  the one shape every reader reports a problem in
@@ -49,7 +49,8 @@ this list: a change that adds, moves or removes a file updates it.
 
 - **`program`**: `types.ts` (what a command is), `options.ts` (the options `bfloo` itself takes,
   and those commands share), `run.ts` (a call parsed and answered, through `help.ts` and
-  `version.ts`), `without-config.ts` (what any command says without a sound config), `crash.ts`
+  `version.ts`), `without-config.ts` (what any command says without a sound config),
+  `unknown-target.ts` (what any command says of an `--env` or `--db` the config lacks), `crash.ts`
   (what a run that throws ends with).
 - **`commands`**: `registry.ts` (`COMMANDS`, in the order `bfloo --help` lists them), then a folder
   per command: `command.ts` (its run) and `report.ts` (what it shows, pure).
@@ -61,13 +62,16 @@ this list: a change that adds, moves or removes a file updates it.
   schema can't see), `read.ts` (YAML, then the schema, then the rules).
 - **`project`**: `constants.ts` (where the config sits), `find.ts` (the config found upward from
   the folder bfloo runs in, and what a path in it means), `load.ts` (the config read through
-  `config`).
+  `config`), `targets.ts` (the environments and databases a command covers, as `--env` and `--db`
+  choose).
 - **`variables`**: `env-files.ts` (the `.env` files a config lists, read with the line of each
   value), `resolve.ts` (where each variable's value comes from, the shell first).
 - **`connection`**: `url.ts` (an address taken apart), `tls.ts` (every decision about encryption),
   `settings.ts` (a config's connection made into settings), `client-config.ts` (the settings as
-  `pg`'s options), `explain.ts` (a failure in a person's words), `constants.ts` (the time limit,
-  the name, the local hosts).
+  `pg`'s options), `open.ts` (the certificate authority's file read, the connection opened),
+  `session.ts` (what the server says of itself, read in a transaction that changes nothing, and
+  whether bfloo works with its version), `explain.ts` (a failure in a person's words),
+  `constants.ts` (the time limit, the name, the local hosts, the PostgreSQL bfloo works with).
 - **`lib/yaml`**: `constants.ts` (the depth limit), `refusals.ts` (what is never read), `keys.ts`
   (where each key is written), `read.ts` (the reading).
 - **`lib/utils`**, one topic a file: `constants.ts` (their settings), `english.ts` (text written as
@@ -79,18 +83,18 @@ this list: a change that adds, moves or removes a file updates it.
 The table is in `packages/cli/eslint.config.js`, and `bfloo/area-imports` holds it. `import type`
 keeps to the areas, but is free of the modules column.
 
-| Area                                              | May import                                            | Runtime modules          |
-| ------------------------------------------------- | ----------------------------------------------------- | ------------------------ |
-| `lib/utils`, `lib/problems.ts`, `lib/postgres.ts` | nothing                                               |                          |
-| `lib/yaml`                                        | lib/problems.ts, lib/utils                            | `yaml`                   |
-| `output`                                          | lib/problems.ts                                       | `node:util`              |
-| `config`                                          | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils | `zod`                    |
-| `project`                                         | config, lib/problems.ts, lib/utils                    | `node:fs`, `node:path`   |
-| `variables`                                       | config, project, lib/utils                            | `node:fs`, `node:util`   |
-| `connection`                                      | config, project, lib/postgres.ts, lib/utils           | `node:tls`, `pg`         |
-| `program`                                         | project, output, lib/utils                            | `node:util`, `node:path` |
-| `commands`                                        | program, project, variables, output, lib/utils        |                          |
-| `main.ts`                                         | program, commands, output, lib/utils                  | the `process` global     |
+| Area                                              | May import                                                 | Runtime modules             |
+| ------------------------------------------------- | ---------------------------------------------------------- | --------------------------- |
+| `lib/utils`, `lib/problems.ts`, `lib/postgres.ts` | nothing                                                    |                             |
+| `lib/yaml`                                        | lib/problems.ts, lib/utils                                 | `yaml`                      |
+| `output`                                          | lib/problems.ts                                            | `node:util`                 |
+| `config`                                          | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils      | `zod`                       |
+| `project`                                         | config, lib/problems.ts, lib/utils                         | `node:fs`, `node:path`      |
+| `variables`                                       | config, project, lib/utils                                 | `node:fs`, `node:util`      |
+| `connection`                                      | config, project, lib/postgres.ts, lib/utils                | `node:fs`, `node:tls`, `pg` |
+| `program`                                         | project, output, lib/utils                                 | `node:util`, `node:path`    |
+| `commands`                                        | program, project, variables, connection, output, lib/utils |                             |
+| `main.ts`                                         | program, commands, output, lib/utils                       | the `process` global        |
 
 - Command folders never import each other: what two share moves up into an area.
 - `program` never imports `commands`: `main.ts` hands it `COMMANDS`.
@@ -107,6 +111,8 @@ keeps to the areas, but is free of the modules column.
 | libpq's schemes, TLS modes, the default port     | `lib/postgres.ts`                                           |
 | Where TLS is decided                             | `connection/tls.ts`                                         |
 | A connection's time limit, its name, local hosts | `connection/constants.ts`                                   |
+| The PostgreSQL version bfloo works with          | `connection/constants.ts`, checked by `versionProblem`      |
+| What `--env` and `--db` cover                    | `project/targets.ts`                                        |
 | Where the config is found, read, and checked     | `project/find.ts`, `project/load.ts`, then `config/read.ts` |
 | A config message                                 | beside its rule: `config/schema/`, or `config/rules.ts`     |
 | How many problems are shown                      | `output/constants.ts`                                       |
@@ -137,12 +143,14 @@ value at its area's edge (`ConfigSearchError`, in `loadConfig`). A bug throws.
 **Output.** A command's result is a value (`Outcome`), rendered as text for a person, or, given
 `--json`, as one compact line of JSON on stdout for scripts and agents (`json`). The JSON holds
 every outcome, a problem included (`{ "problems": [{ "kind", "message", … }] }`, `JsonProblem`,
-every one of them, where the text stops at `SHOWN_PROBLEMS`), with the same exit codes; stderr is
-left for a crash or a deprecation warning, and a call too malformed to parse stays text. Keys are
-snake_case, as the config's are. A field retires as a config key does: deprecated in one major,
-with that warning, removed in the next; there is no version marker. A command builds its JSON
-field by field from its result, into named types (`EnvJson`), so no value it must keep back can
-slip in. A command that gives JSON lists `JSON_OPTION` and reads it with `formatOf`.
+every one of them, where the text stops at `SHOWN_PROBLEMS`), with the same exit codes; a failure
+that is part of a report, such as one database `bfloo check` couldn't reach, is a `problem` inside
+it instead (`CheckJson`). stderr is left for a crash or a deprecation warning, and a call too
+malformed to parse stays text. Keys are snake_case, as the config's are. A field retires as a
+config key does: deprecated in one major, with that warning, removed in the next; there is no
+version marker. A command builds its JSON field by field from its result, into named types
+(`EnvJson`, `CheckJson`), so no value it must keep back can slip in. A command that gives JSON
+lists `JSON_OPTION` and reads it with `formatOf`.
 
 ## Adding
 
@@ -158,10 +166,6 @@ slip in. A command that gives JSON lists `JSON_OPTION` and reads it with `format
 
 Named here only; none exists before its first file (as of 2026-10-19).
 
-- **`bfloo check`**: `commands/check/`; `connection/open.ts` (which reads the CA file,
-  so `node:fs` joins `connection`'s row) and `session.ts` (`BEGIN READ ONLY` with
-  `SET LOCAL statement_timeout`); `project/targets.ts`, the `--env`/`--db` choice moved up from
-  `env`; `lib/postgres/` once server versions join it.
 - **`bfloo init`**: `commands/init/`, `config/write.ts`, `lib/yaml/write.ts`, and `lib/git.ts`, the
   only home of `node:child_process`.
 - **`bfloo dev`**: the areas `watch/`, `canvas/` and `live/`.

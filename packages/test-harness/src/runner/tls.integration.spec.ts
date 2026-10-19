@@ -142,6 +142,32 @@ describePostgres(
         }).toEqual({ otherIsAuthority: true, issued: false, signed: false });
       });
 
+      test('makes a certificate for the same names, signed by the authority, valid only on 1 January 2020', () => {
+        const made = makeCertificates(tempFolder());
+        const authority = new X509Certificate(made.authority);
+        const expired = new X509Certificate(made.expiredCertificate);
+
+        expect({
+          names: expired.subjectAltName,
+          isAuthority: expired.ca,
+          issued: expired.checkIssued(authority),
+          signed: expired.verify(authority.publicKey),
+          keyFits: expired.checkPrivateKey(createPrivateKey(made.expiredKey)),
+          ownKey: made.expiredKey !== made.serverKey,
+          from: new Date(expired.validFrom).toISOString(),
+          until: new Date(expired.validTo).toISOString()
+        }).toEqual({
+          names: 'DNS:localhost, IP Address:127.0.0.1',
+          isAuthority: false,
+          issued: true,
+          signed: true,
+          keyFits: true,
+          ownKey: true,
+          from: '2020-01-01T00:00:00.000Z',
+          until: '2020-01-02T00:00:00.000Z'
+        });
+      });
+
       // LibreSSL, macOS's /usr/bin/openssl, fails every command on a broken config, where
       // OpenSSL 3 passes it over (as of 2026-10-18): one a developer set must never reach it
       test("makes the certificates whatever config a developer's OPENSSL_CONF names", async () => {
@@ -217,21 +243,28 @@ describePostgres(
     });
 
     describe('serverTls', () => {
-      test('gives the authorities and the names the certificate is for, and never its key', async () => {
+      // The expired certificate's key is the one a spec may see, as a stand-in shows it: every key
+      // found is that one, so the server's own never reaches a spec
+      test("gives the authorities, the names and the expired certificate, and never the server's key", async () => {
         const { connection } = await freshDatabase();
+        const { expired } = serverTls(connection);
+        // Every private key in a text, JSON's escaped line breaks read as line breaks
+        const keysIn = (text: string) =>
+          text
+            .replaceAll('\\n', '\n')
+            .match(/-----BEGIN [A-Z ]*PRIVATE KEY-----[^-]+-----END [A-Z ]*PRIVATE KEY-----/g) ??
+          [];
 
         expect({
           fields: Object.keys(serverTls(connection)).sort(),
           names: serverTls(connection).names,
-          keyInConnection: JSON.stringify(connection).includes('PRIVATE KEY'),
-          keyInEnvironment: Object.values(process.env).some((value) =>
-            value?.includes('PRIVATE KEY')
-          )
+          keysInConnection: keysIn(JSON.stringify(connection)),
+          keysInEnvironment: Object.values(process.env).flatMap((value) => keysIn(value ?? ''))
         }).toEqual({
-          fields: ['authority', 'names', 'otherAuthority'],
+          fields: ['authority', 'expired', 'names', 'otherAuthority'],
           names: ['localhost', '127.0.0.1'],
-          keyInConnection: false,
-          keyInEnvironment: false
+          keysInConnection: [expired.key.trim()],
+          keysInEnvironment: [expired.key.trim()]
         });
       });
 
