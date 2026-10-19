@@ -159,6 +159,26 @@ describe('connectionSettings', () => {
       });
     });
 
+    test('takes a port written in the file as it is', () => {
+      const result = connectionSettings(
+        { host: 'db.example.com', port: 6543, name: 'app', user: 'app' },
+        values({}),
+        ROOT
+      );
+
+      expect(result).toEqual({
+        settings: {
+          host: 'db.example.com',
+          port: 6543,
+          database: 'app',
+          user: 'app',
+          tls: { mode: 'verify-full', chosen: true },
+          channelBinding: 'prefer',
+          ignored: []
+        }
+      });
+    });
+
     test.each([
       {
         case: 'localhost with no mode',

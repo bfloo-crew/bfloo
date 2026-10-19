@@ -19,6 +19,17 @@ const PARTS: Settings = {
   ignored: []
 };
 
+// The same connection, with no password
+const WITHOUT_PASSWORD: Settings = {
+  host: 'db.example.com',
+  port: 5432,
+  database: 'app',
+  user: 'app',
+  tls: { mode: 'verify-full', chosen: true },
+  channelBinding: 'prefer',
+  ignored: []
+};
+
 // The same connection, from the address DATABASE_URL holds
 const FROM_URL: Settings = { ...PARTS, url: 'DATABASE_URL' };
 
@@ -200,6 +211,16 @@ describe('explain', () => {
     }
   ])('takes the password out of a message, $form', ({ message, said }) => {
     expect(explain(failure('XX000', message), PARTS)).toBe(said);
+  });
+
+  // An empty password would match between every two letters, so it hides nothing either
+  test.each([
+    { connection: 'without a password', settings: WITHOUT_PASSWORD },
+    { connection: 'with an empty password', settings: { ...PARTS, password: '' } }
+  ])('passes on a message as it is for a connection $connection', ({ settings }) => {
+    expect(explain(failure('XX000', 'login failed for app'), settings)).toBe(
+      "Couldn't connect to db.example.com:5432: login failed for app"
+    );
   });
 
   test("leaves a known failure's own message unsaid, and with it any password", () => {
