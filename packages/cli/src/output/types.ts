@@ -10,11 +10,11 @@
  * | `0`  | It did what was asked                                                   |
  * | `1`  | It ran, and what it checked failed, or it couldn't look where it had to |
  * | `2`  | The call was wrong: an unknown command or option, or a value left out   |
+ * | `3`  | `bfloo` crashed: a bug in it, said on stderr with its stack             |
  *
- * A script tells a wrong call from a failed check by the code alone. A crash, a bug in `bfloo`,
- * also ends with `1`, with Bun's report of it on stderr (as of 2026-10-18).
+ * A script tells a wrong call, a failed check and a bug apart by the code alone.
  */
-export type ExitCode = 0 | 1 | 2;
+export type ExitCode = 0 | 1 | 2 | 3;
 
 /**
  * How a span of text is shown when its stream is in colour; without colour it is plain text.

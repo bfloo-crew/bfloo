@@ -4,7 +4,7 @@
 import { COMMANDS } from './commands/index.ts';
 import { errorCode } from './lib/utils/index.ts';
 import { render, wantsColour } from './output/index.ts';
-import { run } from './program/index.ts';
+import { crashed, run } from './program/index.ts';
 
 // 1. The shell's variables, kept for the config's `{ env: NAME }`; then libpq's `PG*` variables
 // are taken out of bfloo's own environment, as `pg` reads PGOPTIONS, PGPASSWORD and the rest for
@@ -14,8 +14,11 @@ for (const name of Object.keys(process.env).filter((key) => key.startsWith('PG')
   delete process.env[name];
 }
 
-// 2. The run, given only what it needs of the process
-const outcome = await run(process.argv.slice(2), COMMANDS, { cwd: process.cwd(), shell });
+// 2. The run, given only what it needs of the process. What it throws is a bug, which ends the
+// run with exit code 3 and says so plainly, instead of Bun's own report and exit code 1
+const outcome = await run(process.argv.slice(2), COMMANDS, { cwd: process.cwd(), shell }).catch(
+  crashed
+);
 
 // 3. A reader that stops early, as `bfloo --help | head -1` does, closes the pipe. What is left
 // unwritten is unwanted, and the run still ends with its own code: unheard, the closed pipe would
