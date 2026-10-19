@@ -2,6 +2,8 @@
 // up here, with what the server said or why not, then the outcome in one line; or the same facts
 // as `--json` data. The unit specs check both whole
 
+import { displayWidth, MARKS, markSlot, padTo, SLOT_WIDTH } from '@bfloo/terminal';
+
 import type { ServerFacts } from '../../connection/session.ts';
 import { placeOf, type Settings } from '../../connection/settings.ts';
 import type { TlsSettings } from '../../connection/tls.ts';
@@ -91,8 +93,63 @@ export interface CheckedEnvironment {
   connections: Checked[];
 }
 
-// The marks a database's line starts with, by its status
-const MARKS = { reachable: '✓', failed: '✗', not_set_up: '–' } as const;
+/**
+ * How one database's line of the report reads: how it ended, as a spinner's task ends with it,
+ * and its words, the first line beside its mark, any others below.
+ */
+export interface CheckedLine {
+  /**
+   * `succeed` when reachable; `fail` when it failed, or isn't set up here when `--env` named its
+   * environment; `skip` when it isn't set up here otherwise.
+   */
+  ending: 'succeed' | 'fail' | 'skip';
+  /** Its words: the first beside the mark, any others below it. */
+  words: string[];
+}
+
+/**
+ * Gives the width every database's name is padded to: the longest among those shown, as the
+ * report and the spinner both lay them out.
+ *
+ * @param databases - The names of the databases shown.
+ * @returns The width, in a terminal's columns (`displayWidth`); 0 for none.
+ */
+export function widthOf(databases: readonly string[]): number {
+  return Math.max(0, ...databases.map(displayWidth));
+}
+
+/**
+ * Gives the text before a database's mark: its name, indented and padded so every mark starts in
+ * line, as the report and the spinner both lay it out.
+ *
+ * @param database - The database's name.
+ * @param width - The longest name among those shown.
+ * @returns The label.
+ */
+export function labelOf(database: string, width: number): string {
+  return `  ${padTo(database, width)}  `;
+}
+
+/**
+ * Says how one database's line of the report reads ({@link CheckedLine}), the line the spinner's
+ * task for it settles into too. Asked about one environment (`strict`), a database not set up
+ * fails.
+ *
+ * @param checked - The database, as found.
+ * @param environment - Its environment's name, for where `bfloo env` shows its variables.
+ * @param strict - Whether `--env` named the environment.
+ * @returns How it ended, and its words.
+ */
+export function lineOf(checked: Checked, environment: string, strict: boolean): CheckedLine {
+  // How it ended, a database not set up failing when its environment was asked for
+  const ending =
+    checked.status === 'reachable'
+      ? 'succeed'
+      : checked.status === 'failed' || strict
+        ? 'fail'
+        : 'skip';
+  return { ending, words: wordsOf(checked, environment, strict) };
+}
 
 /**
  * What a run of `bfloo check` comes to, counted as {@link renderCheck}'s last line says it.
@@ -121,14 +178,16 @@ export function outcomeOf(
  * Renders what `bfloo check` found, never a password or a variable's value:
  *
  * - each environment's name, in bold, then each database, its name padded so the marks start in
- *   line, then its mark and what it came to:
+ *   line ({@link labelOf}), then its mark, in the spinner's slot and colour (`markSlot`,
+ *   `MARKS`), and what it came to ({@link lineOf}), laid out as the spinner's settled task,
+ *   which this report takes the place of:
  *   - `✓` reachable: the server's version, where it is and the role, a superuser said so, then its
  *     TLS in words, by its mode (the server may report no TLS of its own behind a pooler), `⚠`
  *     before TLS the connection allows to leave the server unchecked; a note below when the
  *     address asks for channel binding, which pg can't insist on;
  *   - `✗` failed: why, and the text that puts it right below, when there is some;
- *   - `–` not set up here: the variables with no value, and where `bfloo env` shows they're looked
- *     for; `✗` when `--env` named the environment, as it fails then;
+ *   - `–` not set up here, in grey: the variables with no value, and where `bfloo env` shows
+ *     they're looked for; `✗` when `--env` named the environment, as it fails then;
  * - then, after a blank line, the outcome: every one reachable, how many failed of how many
  *   checked, how many aren't set up here, or that nothing could be checked.
  *
@@ -137,22 +196,27 @@ export function outcomeOf(
  * @returns The lines to print.
  */
 export function renderCheck(environments: readonly CheckedEnvironment[], strict: boolean): Text {
-  // 1. The longest database's name, which every name is padded to, and where the words after the
-  // mark start, for the lines that carry on below one
-  const width = Math.max(
-    0,
-    ...environments.flatMap(({ connections }) => connections.map(({ database }) => database.length))
+  // 1. The width every name is padded to, and where the words after the mark start, for the
+  // lines that carry on below one
+  const width = widthOf(
+    environments.flatMap(({ connections }) => connections.map(({ database }) => database))
   );
-  const below = ' '.repeat(2 + width + 2 + 2);
+  const below = ' '.repeat(labelOf('', width).length + SLOT_WIDTH + 1);
 
-  // 2. Each environment's name in bold, then each database's line, and the lines below it
+  // 2. Each environment's name in bold, then each database's line, its mark in the spinner's
+  // slot and colour (`MARKS`, `markSlot`), a skipped one's words grey, and the lines below it
   const report = environments.flatMap(({ name, connections }): Line[] => [
     [{ text: name, style: 'bold' }],
-    ...connections.flatMap((checked) => {
-      const [first, ...more] = wordsOf(checked, name, strict);
-      const mark = checked.status === 'not_set_up' && strict ? MARKS.failed : MARKS[checked.status];
+    ...connections.flatMap((checked): Line[] => {
+      const { ending, words } = lineOf(checked, name, strict);
+      const [first = '', ...more] = words;
       return [
-        [`  ${checked.database.padEnd(width)}  ${mark} ${first ?? ''}`],
+        [
+          labelOf(checked.database, width),
+          { text: markSlot(ending), style: MARKS[ending].colour },
+          ' ',
+          ending === 'skip' ? { text: first, style: 'gray' } : first
+        ],
         ...more.map((line) => [`${below}${line}`])
       ];
     })

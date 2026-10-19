@@ -7,6 +7,9 @@
     "check": "tsc --noEmit",
     "test": "bfloo-test"
   },
+  "dependencies": {
+    "@bfloo/terminal": "workspace:*"
+  },
   "devDependencies": {
     "@bfloo/test-harness": "workspace:*",
     "@bfloo/typescript-config": "workspace:*",

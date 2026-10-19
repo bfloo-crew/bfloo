@@ -17,6 +17,7 @@ import {
 
 import { render } from '../../output/terminal.ts';
 import { run } from '../../program/run.ts';
+import { recordedProgress } from '../../test/progress.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
 // A config of two environments: local reaches main by DATABASE_URL and analytics by
@@ -82,7 +83,7 @@ describe('bfloo check, without a server', () => {
       exitCode: 1,
       stdout: [
         'production',
-        "  main  ✗ PRODUCTION_DATABASE_URL isn't set (bfloo env --env production shows where it's looked for)",
+        "  main  ✗   PRODUCTION_DATABASE_URL isn't set (bfloo env --env production shows where it's looked for)",
         '',
         '1 of 1 connection failed.',
         ''
@@ -110,8 +111,8 @@ describe('bfloo check, without a server', () => {
       exitCode: 1,
       stdout: [
         'local',
-        `  main  ✗ ${WEAK_SAID}`,
-        '            allow_unverified_tls: true',
+        `  main  ✗   ${WEAK_SAID}`,
+        '              allow_unverified_tls: true',
         '',
         '1 of 1 connection failed.',
         ''
@@ -129,7 +130,7 @@ describe('bfloo check, without a server', () => {
 
     expect({ exitCode: outcome.exitCode, line: outcome.stdout.split('\n')[1] }).toEqual({
       exitCode: 1,
-      line: `  main  ✗ DATABASE_URL's sslrootcert names ${join(root, 'certs', 'none.pem')}, which doesn't exist.`
+      line: `  main  ✗   DATABASE_URL's sslrootcert names ${join(root, 'certs', 'none.pem')}, which doesn't exist.`
     });
   });
 
@@ -219,6 +220,70 @@ describe('bfloo check, without a server', () => {
   });
 });
 
+describe('bfloo check, its progress', () => {
+  test('shows each environment and a task per database, laid out as the report, each ended as the report says, then finishes it', async () => {
+    const shown = recordedProgress();
+
+    await run(['check'], COMMANDS, {
+      cwd: project(),
+      shell: { DATABASE_URL: WEAK },
+      progress: shown.start
+    });
+
+    expect(shown.events).toEqual([
+      'start transient',
+      'line local (bold)',
+      'task   main       Connecting…',
+      'task   analytics  Connecting…',
+      'line production (bold)',
+      'task   main       Connecting…',
+      `fail   main       ${WEAK_SAID}`,
+      "skip   analytics  not set up here: ANALYTICS_URL isn't set (bfloo env --env local shows where it's looked for)",
+      "skip   main       not set up here: PRODUCTION_DATABASE_URL isn't set (bfloo env --env production shows where it's looked for)",
+      'finish'
+    ]);
+  });
+
+  // The report's lines below read as the tasks ended: each label, the task's mark in its slot,
+  // then its words; with --env, a database not set up fails rather than skips
+  test('ends each task as the report then shows it, a database not set up failing with --env', async () => {
+    const shown = recordedProgress();
+
+    const outcome = await run(['check', '--env', 'local'], COMMANDS, {
+      cwd: project(),
+      shell: { DATABASE_URL: WEAK },
+      progress: shown.start
+    });
+
+    expect({
+      ended: shown.events.filter((event) => /^(fail|skip|succeed) /.test(event)),
+      report: render(outcome.stdout, false).split('\n').slice(1, 4)
+    }).toEqual({
+      ended: [
+        `fail   main       ${WEAK_SAID}`,
+        "fail   analytics  ANALYTICS_URL isn't set (bfloo env --env local shows where it's looked for)"
+      ],
+      report: [
+        `  main       ✗   ${WEAK_SAID}`,
+        '                   allow_unverified_tls: true',
+        "  analytics  ✗   ANALYTICS_URL isn't set (bfloo env --env local shows where it's looked for)"
+      ]
+    });
+  });
+
+  test('starts none with --json, whose line is for a program', async () => {
+    const shown = recordedProgress();
+
+    await run(['check', '--json'], COMMANDS, {
+      cwd: project(),
+      shell: {},
+      progress: shown.start
+    });
+
+    expect(shown.events).toEqual([]);
+  });
+});
+
 describePostgres('bfloo check', () => {
   test('reaches a database without TLS on this machine, and lists the rest not set up, with exit code 0', async () => {
     const { connection } = await freshDatabase();
@@ -231,10 +296,10 @@ describePostgres('bfloo check', () => {
         new RegExp(
           [
             '^local',
-            `  main       ✓ ${VERSION} · ${placeIn(connection)}, role postgres, superuser · no TLS \\(this machine\\)`,
-            String.raw`  analytics  – not set up here: ANALYTICS_URL isn't set \(bfloo env --env local shows where it's looked for\)`,
+            `  main       ✓   ${VERSION} · ${placeIn(connection)}, role postgres, superuser · no TLS \\(this machine\\)`,
+            String.raw`  analytics  –   not set up here: ANALYTICS_URL isn't set \(bfloo env --env local shows where it's looked for\)`,
             'production',
-            String.raw`  main       – not set up here: PRODUCTION_DATABASE_URL isn't set \(bfloo env --env production shows where it's looked for\)`,
+            String.raw`  main       –   not set up here: PRODUCTION_DATABASE_URL isn't set \(bfloo env --env production shows where it's looked for\)`,
             '',
             String.raw`1 connection is reachable; 2 connections aren't set up here\.`,
             '$'
@@ -274,7 +339,7 @@ describePostgres('bfloo check', () => {
 
     expect({ exitCode: outcome.exitCode, line: outcome.stdout.split('\n')[1] }).toEqual({
       exitCode: 0,
-      line: expect.stringMatching(new RegExp(`^  main  ✓ ${VERSION} · ${placeIn(connection)},`))
+      line: expect.stringMatching(new RegExp(`^  main  ✓   ${VERSION} · ${placeIn(connection)},`))
     });
   });
 
@@ -293,7 +358,7 @@ describePostgres('bfloo check', () => {
       exitCode: 1,
       stdout: [
         'local',
-        "  main  ✗ The server refused the password for 'postgres', or has no role by that name.",
+        "  main  ✗   The server refused the password for 'postgres', or has no role by that name.",
         '',
         '1 of 1 connection failed.',
         ''

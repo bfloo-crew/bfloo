@@ -19,8 +19,11 @@ import {
   type Checked,
   type CheckedEnvironment,
   checkJson,
+  labelOf,
+  lineOf,
   outcomeOf,
-  renderCheck
+  renderCheck,
+  widthOf
 } from './report.ts';
 
 // One database checked: its variables, its settings, then the server, which must run the
@@ -82,7 +85,7 @@ async function checkOne(
 
 // `CHECK`'s run: each database covered checked at once, as a report, and the code the run ends
 // with
-async function run(values: OptionValues, { cwd, shell }: Context): Promise<Outcome> {
+async function run(values: OptionValues, { cwd, shell, progress }: Context): Promise<Outcome> {
   // 1. The project's config, or the outcome saying why there is none, in the form asked for
   const format = formatOf(values);
   const loaded = loadConfig(cwd);
@@ -107,10 +110,23 @@ async function run(values: OptionValues, { cwd, shell }: Context): Promise<Outco
     ...new Set(chosen.targets.flatMap(({ environment: name }) => envFilesOf(config, name)))
   ]);
 
-  // 4. Every database covered, checked at once, and reported in the config's order
+  // 4. For a person, the spinner, transient, as the report takes its place once every task has
+  // settled; none for `--json`, whose line is for a program
+  const strict = environment !== undefined;
+  const shown = format === 'text' ? progress?.({ transient: true }) : undefined;
+
+  // 5. Each environment's name, then a task for each database, laid out as the report is
+  const width = widthOf(chosen.targets.flatMap(({ databases }) => databases));
+  const watched = chosen.targets.map(({ environment: name, databases }) => {
+    shown?.line(name, 'bold');
+    return databases.map((db) => shown?.task('Connecting…', labelOf(db, width)));
+  });
+
+  // 6. Every database covered, checked at once, each task settling on its own result, and
+  // reported in the config's order
   const environments: CheckedEnvironment[] = await Promise.all(
-    chosen.targets.map(async ({ environment: name, databases }) => {
-      // 4a. The environment's variables that have a value here, by name
+    chosen.targets.map(async ({ environment: name, databases }, at) => {
+      // 6a. The environment's variables that have a value here, by name
       const resolved = resolveEnvironment(config, name, shell, files);
       const found = new Map(
         resolved.variables.flatMap(({ name: variable, found: value }) =>
@@ -118,23 +134,31 @@ async function run(values: OptionValues, { cwd, shell }: Context): Promise<Outco
         )
       );
 
-      // 4b. Each database covered in it, checked with those values
+      // 6b. Each database covered in it, checked with those values, its task ended as the report
+      // will show it. Every name `targetsOf` gives is one of the environment's connections: one
+      // that isn't is a bug
       const connections = config.environments[name]?.connections ?? {};
       return {
         name,
         connections: await Promise.all(
-          databases.flatMap((db) => {
+          databases.map(async (db, index) => {
             const connection = connections[db];
-            return connection === undefined ? [] : [checkOne(db, connection, found, root)];
+            if (connection === undefined) {
+              throw new Error(`${name} has no connection '${db}', which targetsOf gave.`);
+            }
+            const checked = await checkOne(db, connection, found, root);
+            const { ending, words } = lineOf(checked, name, strict);
+            watched[at]?.[index]?.[ending](words[0] ?? '');
+            return checked;
           })
         )
       };
     })
   );
+  await shown?.finish();
 
-  // 5. The report or its JSON, and the exit code: a failure fails the run, and so does a database
+  // 7. The report or its JSON, and the exit code: a failure fails the run, and so does a database
   // not set up when `--env` named its environment, or nothing checked at all
-  const strict = environment !== undefined;
   const { checked, failed } = outcomeOf(environments, strict);
   return {
     exitCode: failed > 0 || checked === 0 ? 1 : 0,

@@ -7,6 +7,8 @@
 
 import { appendFileSync } from 'node:fs';
 
+import { wantsColour } from '@bfloo/terminal';
+
 import { CHECKS, count, type Outcome, stopRunning } from './checklist.ts';
 
 // Whether this runs in CI, where `CI` is set to anything but nothing, `0` or `false`
@@ -16,7 +18,7 @@ const ci = !['', '0', 'false', undefined].includes(process.env.CI);
 const verbose = ci || process.argv.includes('-v') || process.argv.includes('--verbose');
 
 // Colour only on a terminal that wants it, so a log file or the CI summary stays plain
-const coloured = process.stdout.isTTY === true && !process.env.NO_COLOR;
+const coloured = wantsColour({ isTTY: process.stdout.isTTY === true, env: process.env });
 
 // Text in an ANSI colour or weight, by its code, when the terminal is in colour
 const paint = (code: string, text: string) => (coloured ? `\x1b[${code}m${text}\x1b[0m` : text);

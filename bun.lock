@@ -17,6 +17,7 @@
       "name": "@bfloo/cli",
       "version": "0.0.0",
       "dependencies": {
+        "@bfloo/terminal": "workspace:*",
         "pg": "catalog:",
         "yaml": "catalog:",
         "zod": "catalog:",
@@ -52,6 +53,16 @@
         "typescript": "catalog:",
       },
     },
+    "packages/terminal": {
+      "name": "@bfloo/terminal",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@bfloo/test-harness": "workspace:*",
+        "@bfloo/typescript-config": "workspace:*",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "packages/test-harness": {
       "name": "@bfloo/test-harness",
       "version": "0.0.0",
@@ -76,6 +87,9 @@
     "packages/verify": {
       "name": "@bfloo/verify",
       "version": "0.0.0",
+      "dependencies": {
+        "@bfloo/terminal": "workspace:*",
+      },
       "devDependencies": {
         "@bfloo/test-harness": "workspace:*",
         "@bfloo/typescript-config": "workspace:*",
@@ -109,6 +123,8 @@
     "@bfloo/cli": ["@bfloo/cli@workspace:packages/cli"],
 
     "@bfloo/eslint-config": ["@bfloo/eslint-config@workspace:packages/eslint-config"],
+
+    "@bfloo/terminal": ["@bfloo/terminal@workspace:packages/terminal"],
 
     "@bfloo/test-harness": ["@bfloo/test-harness@workspace:packages/test-harness"],
 

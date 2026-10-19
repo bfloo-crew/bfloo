@@ -25,7 +25,7 @@ same thing everywhere, and lint holds most of what this page says (as of 2026-10
 
 ```
 src/
-├── main.ts          the process boundary: argv, the shell, streams and the exit code
+├── main.ts          the process boundary: argv, the shell, streams, signals, the exit code
 ├── program/         the shell: what a command is, how a call is parsed and answered
 ├── commands/        the registry, and one folder per command (command.ts, report.ts)
 ├── output/          what a run hands back, and how text or JSON reaches a terminal
@@ -56,7 +56,7 @@ this list: a change that adds, moves or removes a file updates it.
   per command: `command.ts` (its run) and `report.ts` (what it shows, pure).
 - **`output`**: `types.ts` (the text and the outcome), `constants.ts` (how much is shown),
   `problem-list.ts` (a file's problems laid out), `json.ts` (the `--json` line), `terminal.ts`
-  (colour decided, text rendered safely).
+  (text rendered safely for a stream; whether it is in colour is `@bfloo/terminal`'s).
 - **`config`**, pure, text in and a config or every problem out: `schema/` (the shape, mirroring
   the file's nesting: `fixes`, `mappings`, `values`, `connection`, `file`), `rules.ts` (what the
   schema can't see), `read.ts` (YAML, then the schema, then the rules).
@@ -83,19 +83,24 @@ this list: a change that adds, moves or removes a file updates it.
 The table is in `packages/cli/eslint.config.js`, and `bfloo/area-imports` holds it. `import type`
 keeps to the areas, but is free of the modules column.
 
-| Area                                              | May import                                                 | Runtime modules             |
-| ------------------------------------------------- | ---------------------------------------------------------- | --------------------------- |
-| `lib/utils`, `lib/problems.ts`, `lib/postgres.ts` | nothing                                                    |                             |
-| `lib/yaml`                                        | lib/problems.ts, lib/utils                                 | `yaml`                      |
-| `output`                                          | lib/problems.ts                                            | `node:util`                 |
-| `config`                                          | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils      | `zod`                       |
-| `project`                                         | config, lib/problems.ts, lib/utils                         | `node:fs`, `node:path`      |
-| `variables`                                       | config, project, lib/utils                                 | `node:fs`, `node:util`      |
-| `connection`                                      | config, project, lib/postgres.ts, lib/utils                | `node:fs`, `node:tls`, `pg` |
-| `program`                                         | project, output, lib/utils                                 | `node:util`, `node:path`    |
-| `commands`                                        | program, project, variables, connection, output, lib/utils |                             |
-| `main.ts`                                         | program, commands, output, lib/utils                       | the `process` global        |
+| Area                                              | May import                                                 | Runtime modules                         |
+| ------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------- |
+| `lib/utils`, `lib/problems.ts`, `lib/postgres.ts` | nothing                                                    |                                         |
+| `lib/yaml`                                        | lib/problems.ts, lib/utils                                 | `yaml`                                  |
+| `output`                                          | lib/problems.ts                                            | `node:util`, `@bfloo/terminal`          |
+| `config`                                          | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils      | `zod`                                   |
+| `project`                                         | config, lib/problems.ts, lib/utils                         | `node:fs`, `node:path`                  |
+| `variables`                                       | config, project, lib/utils                                 | `node:fs`, `node:util`                  |
+| `connection`                                      | config, project, lib/postgres.ts, lib/utils                | `node:fs`, `node:tls`, `pg`             |
+| `program`                                         | project, output, lib/utils                                 | `node:util`, `node:path`                |
+| `commands`                                        | program, project, variables, connection, output, lib/utils | `@bfloo/terminal`                       |
+| `main.ts`                                         | program, commands, output, lib/utils                       | the `process` global, `@bfloo/terminal` |
 
+- `@bfloo/terminal` is the workspace's own package for what a stream can show (colour, motion),
+  text made safe for a terminal, and the spinner. A command never writes to a stream: it shows
+  progress through the `progress` its `Context` gives it, which `main.ts` starts on stderr and
+  stops when the run is cut short: a signal (Ctrl+C, SIGTERM, SIGHUP), a crash, or the process
+  ending any other way; a command run with `--json` starts none.
 - Command folders never import each other: what two share moves up into an area.
 - `program` never imports `commands`: `main.ts` hands it `COMMANDS`.
 - Only `main.ts` reads `process` or `Bun`; every other area is given what it needs.
@@ -119,6 +124,7 @@ keeps to the areas, but is free of the modules column.
 | What an exit code means                          | `output/types.ts`                                           |
 | What a command is                                | `program/types.ts`                                          |
 | An error's code, in words                        | `lib/utils/error-code.ts`                                   |
+| The spinner, colour and safe text                | `@bfloo/terminal` (`packages/terminal`)                     |
 
 **Values.** Every named setting of an area (a limit, a default, a name, a code, a list of hosts
 it treats one way) lives in its `constants.ts`, from the first one. Three kinds of value stay where
@@ -155,7 +161,9 @@ lists `JSON_OPTION` and reads it with `formatOf`.
 ## Adding
 
 - **A command**: a folder in `commands/` with `command.ts` (its `Command` and its run) and
-  `report.ts` (what it shows, pure), and a row in `COMMANDS`.
+  `report.ts` (what it shows, pure), and a row in `COMMANDS`. A slow step shows a spinner in a
+  line or two: `const shown = context.progress?.()`, then `const task = shown?.task('Pulling…')`,
+  `task?.succeed('Pulled in 14 s')`, and `await shown?.finish()` before the command returns.
 - **A config rule**: a function in `config/rules.ts`, run by `readConfig`. A fourth rule turns the
   file into a `rules/` folder: a `registry.ts` and one file per rule.
 - **An area**: a decision, made in the table of `packages/cli/eslint.config.js` and on this page
@@ -172,7 +180,19 @@ Named here only; none exists before its first file (as of 2026-10-19).
 
 ## Code copied across packages
 
-A decision, not an oversight: each package stays free of the others' code until a second shipped
-package needs a piece. Copied as of 2026-10-19: `isRecord`/`isMapping` (verify's `lockfile.ts`, the CLI's
-`config/rules.ts`), CI detection (the harness, verify's `main.ts`), the `PG*` scrub (the CLI's
-`main.ts`, the harness's `run.ts`), reading an error's code, and the colour check.
+A decision, not an oversight: each package stays free of the others' code until a piece earns a
+package of its own, as `@bfloo/terminal` did once the spinner was needed by the CLI and the
+tooling alike, the colour check moving there with it (2026-10-19). Copied as of 2026-10-19:
+`isRecord`/`isMapping` (verify's `lockfile.ts`, the CLI's `config/rules.ts`), CI detection (the
+harness, verify's `main.ts`), the `PG*` scrub (the CLI's `main.ts`, the harness's `run.ts`), and
+reading an error's code.
+
+## @bfloo/terminal
+
+`packages/terminal`, bundled into the binary and shared with the tooling. Its files, in the order
+the work flows through them: `constants.ts` (the spinner's look, its marks and its pace),
+`types.ts` (how a task ends), `capabilities.ts` (whether a stream shows colour, and motion),
+`printable.ts` (text made safe for a terminal), `width.ts` (text's width in a terminal's
+columns, and padding by it), `tide.ts` (the wave, pure), `slot.ts` (a mark padded to the
+spinner's slot), `progress.ts` (the spinner drawn on a stream), `progress-on.ts`
+(a spinner on a stream as it is, in one line). It imports nothing of the workspace.

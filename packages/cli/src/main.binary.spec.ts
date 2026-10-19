@@ -1,7 +1,7 @@
 // The compiled `bfloo`, run as a person runs it: its output and exit codes, a pipe closed early,
 // `bfloo env`, and a folder's `.env` and `bunfig.toml` kept out, each beside plain Bun's behaviour
 
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, onTestFinished, test } from 'bun:test';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -292,9 +292,50 @@ describePostgres("libpq's PG* variables in the shell", () => {
 
     expect({ exitCode: run.exitCode, line: run.stdout.split('\n')[1] }).toEqual({
       exitCode: 1,
-      line: '  main  ✗ The server asks for a password, and DATABASE_URL gives none.'
+      line: '  main  ✗   The server asks for a password, and DATABASE_URL gives none.'
     });
   }, 20_000);
+});
+
+// A server on 127.0.0.1 that takes connections and never answers, closed when the test ends, and
+// a promise of the first connection, the cue that bfloo is waiting on it
+async function silentServer() {
+  const connected = Promise.withResolvers<void>();
+  const server = Bun.listen({
+    hostname: '127.0.0.1',
+    port: 0,
+    socket: { open: () => connected.resolve(), data: () => {} }
+  });
+  onTestFinished(() => server.stop(true));
+  return { port: server.port, connected: connected.promise };
+}
+
+// main.ts stops the progress on a signal, then ends the run with the code a shell gives it. Off a
+// terminal, `check`'s transient progress writes nothing, so what the stop shows (the stopped
+// lines, the cursor given back) is the terminal package's specs', not these
+// (packages/terminal/src/progress.unit.spec.ts); these hold the codes, and that the run ends
+describe('a signal while bfloo check waits on a server', () => {
+  test.each([
+    { signal: 'SIGINT', code: 130 },
+    { signal: 'SIGTERM', code: 143 },
+    { signal: 'SIGHUP', code: 129 }
+  ] as const)('ends the run with exit code $code for $signal', async ({ signal, code }) => {
+    const server = await silentServer();
+    const child = Bun.spawn([bflooBinary(), 'check'], {
+      cwd: envProject('[]'),
+      env: {
+        PATH: process.env.PATH ?? '',
+        DATABASE_URL: `postgres://app@127.0.0.1:${server.port}/app`
+      },
+      stdout: 'ignore',
+      stderr: 'ignore'
+    });
+
+    await server.connected;
+    child.kill(signal);
+
+    expect({ code: await child.exited, signal: child.signalCode }).toEqual({ code, signal: null });
+  });
 });
 
 describe('a bunfig.toml in the folder', () => {

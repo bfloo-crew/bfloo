@@ -1,6 +1,8 @@
 // What a command of `bfloo` is: its options, what a run is given, and what it does. The parsing in
 // `run` and the help in `help` read commands in this one shape, so they can't disagree about one
 
+import type { Progress, ProgressOptions } from '@bfloo/terminal';
+
 import type { Outcome } from '../output/types.ts';
 
 /** An option, written `--name`, and `-x` too when it has a {@link CommandOption.short} letter. */
@@ -35,6 +37,13 @@ export interface Context {
   cwd: string;
   /** The process's environment: the shell's variables, CI's secrets. */
   shell: Readonly<Record<string, string | undefined>>;
+  /**
+   * Starts a progress on stderr, the spinner of `@bfloo/terminal`, for a person to watch a slow
+   * step; a command run with `--json` never starts one. main.ts stops it when the run is cut
+   * short: a signal (Ctrl+C, SIGTERM, SIGHUP), a crash, or the process ending any other way. Left
+   * out, as a spec leaves it: nothing is shown.
+   */
+  progress?: (options?: ProgressOptions) => Progress;
 }
 
 /** The form a command gives its result in: `text` for a person, `json` with `--json`. */

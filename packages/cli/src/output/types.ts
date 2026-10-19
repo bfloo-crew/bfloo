@@ -19,11 +19,14 @@ export type ExitCode = 0 | 1 | 2 | 3;
 /**
  * How a span of text is shown when its stream is in colour; without colour it is plain text.
  *
- * | Option | Used for                                                               |
- * | ------ | ---------------------------------------------------------------------- |
- * | `bold` | The help's headings, a problem's place, `bfloo env`'s environment names |
+ * | Option  | Used for                                                                  |
+ * | ------- | ------------------------------------------------------------------------- |
+ * | `bold`  | The help's headings, a problem's place, the environment names of a report |
+ * | `green` | A mark of success (✓), as the spinner of `@bfloo/terminal` ends with it   |
+ * | `red`   | A mark of failure (✗)                                                     |
+ * | `gray`  | A mark of nothing done (–), and its text                                  |
  */
-export type Style = 'bold';
+export type Style = 'bold' | 'green' | 'red' | 'gray';
 
 /** A piece of a line: plain text, or text with a {@link Style}. */
 export type Span = string | StyledSpan;

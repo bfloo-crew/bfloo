@@ -9,6 +9,7 @@
     "test": "bfloo-test"
   },
   "dependencies": {
+    "@bfloo/terminal": "workspace:*",
     "pg": "catalog:",
     "yaml": "catalog:",
     "zod": "catalog:"

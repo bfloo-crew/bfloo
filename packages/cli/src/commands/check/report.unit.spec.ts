@@ -80,10 +80,10 @@ describe('renderCheck', () => {
     ).toBe(
       [
         'local',
-        '  main       ✓ PostgreSQL 16.4 · localhost:5432/app, role app · no TLS (this machine)',
-        '  analytics  ✗ localhost:5433 refused the connection: is PostgreSQL running there?',
+        '  main       ✓   PostgreSQL 16.4 · localhost:5432/app, role app · no TLS (this machine)',
+        '  analytics  ✗   localhost:5433 refused the connection: is PostgreSQL running there?',
         'production',
-        "  main       – not set up here: PRODUCTION_DATABASE_URL isn't set (bfloo env --env production shows where it's looked for)",
+        "  main       –   not set up here: PRODUCTION_DATABASE_URL isn't set (bfloo env --env production shows where it's looked for)",
         '',
         "1 of 2 connections failed; 1 connection isn't set up here.",
         ''
@@ -114,7 +114,7 @@ describe('renderCheck', () => {
     }
   ] as const)('says TLS $tls in words', ({ reached, words }) => {
     expect(shown([{ name: 'local', connections: [reachable(reached, { tls: 'TLSv1.3' })] }])).toBe(
-      `local\n  main  ✓ PostgreSQL 16.4 · localhost:5432/app, role app · ${words}\n\n1 connection is reachable.\n`
+      `local\n  main  ✓   PostgreSQL 16.4 · localhost:5432/app, role app · ${words}\n\n1 connection is reachable.\n`
     );
   });
 
@@ -131,7 +131,7 @@ describe('renderCheck', () => {
         }
       ])
     ).toBe(
-      'production\n  main  ✓ PostgreSQL 16.4 · db.example.com:5432/app, role app · TLS (version not reported), server verified\n\n1 connection is reachable.\n'
+      'production\n  main  ✓   PostgreSQL 16.4 · db.example.com:5432/app, role app · TLS (version not reported), server verified\n\n1 connection is reachable.\n'
     );
   });
 
@@ -146,7 +146,7 @@ describe('renderCheck', () => {
         }
       ])
     ).toBe(
-      'staging\n  main  ✓ PostgreSQL 16.4 · db:5432/app, role app · ⚠ no TLS (allowed in the config)\n\n1 connection is reachable.\n'
+      'staging\n  main  ✓   PostgreSQL 16.4 · db:5432/app, role app · ⚠ no TLS (allowed in the config)\n\n1 connection is reachable.\n'
     );
   });
 
@@ -159,7 +159,7 @@ describe('renderCheck', () => {
         }
       ])
     ).toBe(
-      'local\n  main  ✓ PostgreSQL 16.4 · [::1]:5432/app, role postgres, superuser · no TLS (this machine)\n\n1 connection is reachable.\n'
+      'local\n  main  ✓   PostgreSQL 16.4 · [::1]:5432/app, role postgres, superuser · no TLS (this machine)\n\n1 connection is reachable.\n'
     );
   });
 
@@ -169,8 +169,8 @@ describe('renderCheck', () => {
     ).toBe(
       [
         'local',
-        '  main  ✓ PostgreSQL 16.4 · localhost:5432/app, role app · no TLS (this machine)',
-        '          channel binding: required, but pg binds only when the server offers it',
+        '  main  ✓   PostgreSQL 16.4 · localhost:5432/app, role app · no TLS (this machine)',
+        '            channel binding: required, but pg binds only when the server offers it',
         '',
         '1 connection is reachable.',
         ''
@@ -197,8 +197,8 @@ describe('renderCheck', () => {
     ).toBe(
       [
         'production',
-        '  main  ✗ DATABASE_URL asks for sslmode=require: … configuration file with:',
-        '            allow_unverified_tls: true',
+        '  main  ✗   DATABASE_URL asks for sslmode=require: … configuration file with:',
+        '              allow_unverified_tls: true',
         '',
         '1 of 1 connection failed.',
         ''
@@ -222,7 +222,7 @@ describe('renderCheck', () => {
     ).toBe(
       [
         'production',
-        "  main  ✗ HOST, USER and PASSWORD aren't set (bfloo env --env production shows where they're looked for)",
+        "  main  ✗   HOST, USER and PASSWORD aren't set (bfloo env --env production shows where they're looked for)",
         '',
         '1 of 1 connection failed.',
         ''
@@ -262,6 +262,34 @@ describe('renderCheck', () => {
       ).toBe(said);
     }
   );
+});
+
+describe('renderCheck, in colour', () => {
+  test("paints each mark in the spinner's colour, a skipped line's words grey, each name bold", () => {
+    const lines = render(
+      renderCheck(
+        [
+          {
+            name: 'local',
+            connections: [
+              reachable(),
+              { database: 'stats', status: 'failed', kind: 'connection', message: 'Refused.' },
+              { database: 'audit', status: 'not_set_up', variables: ['AUDIT_URL'] }
+            ]
+          }
+        ],
+        false
+      ),
+      true
+    ).split('\n');
+
+    expect(lines.slice(0, 4)).toEqual([
+      '\x1b[1mlocal\x1b[22m',
+      '  main   \x1b[32m✓  \x1b[39m PostgreSQL 16.4 · localhost:5432/app, role app · no TLS (this machine)',
+      '  stats  \x1b[31m✗  \x1b[39m Refused.',
+      "  audit  \x1b[90m–  \x1b[39m \x1b[90mnot set up here: AUDIT_URL isn't set (bfloo env --env local shows where it's looked for)\x1b[39m"
+    ]);
+  });
 });
 
 describe('outcomeOf', () => {

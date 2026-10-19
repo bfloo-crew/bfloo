@@ -36,6 +36,8 @@ export default [
     separate: ['commands'],
     // Every module a runtime import may name, with the areas that may; one not listed is refused
     modules: {
+      // The workspace's own: what a stream shows, safe text and the spinner
+      '@bfloo/terminal': ['main.ts', 'output', 'commands'],
       'node:fs': ['project', 'variables', 'connection'],
       'node:path': ['program', 'project'],
       'node:tls': ['connection'],
