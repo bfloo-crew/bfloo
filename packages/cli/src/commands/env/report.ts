@@ -21,7 +21,8 @@ export interface EnvironmentReport extends Resolution {
  *   an unquoted `#` cut short, each once.
  *
  * @param environments - Each environment shown, in order.
- * @param files - Every `.env` file the config lists, read, by its path as listed.
+ * @param files - The `.env` files the shown environments read, as found on disk, by their paths
+ * as listed.
  * @returns The lines to print.
  */
 export function renderEnv(

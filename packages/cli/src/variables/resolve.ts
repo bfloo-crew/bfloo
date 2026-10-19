@@ -110,7 +110,8 @@ export function envFilesOf(config: z.infer<typeof Config_Schema>, environment: s
  * @param config - The project's config.
  * @param environment - The environment's name: one of `config.environments`.
  * @param shell - The process's environment.
- * @param files - Every `.env` file the config lists, read, by its path as listed.
+ * @param files - The `.env` files read, by their paths as listed: at least those
+ * {@link envFilesOf} names; a file left out sets no variable.
  * @returns Its variables, and the files looked in.
  */
 export function resolveEnvironment(

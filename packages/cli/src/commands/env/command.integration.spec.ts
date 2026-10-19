@@ -1,7 +1,8 @@
 // `bfloo env` in a project on disk: its config and `.env` files read, the report, and the exit
 // code with and without `--env`
 
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
+import * as fs from 'node:fs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -103,6 +104,21 @@ describe('bfloo env', () => {
       stdout: 'production\n  PRODUCTION_DATABASE_URL  .env.production, line 1\n',
       stderr: ''
     });
+  });
+
+  test('reads only the files of the environment --env names', async () => {
+    const root = project(
+      CONFIG.replace('  production:\n', '  production:\n    env_files: [.env.production]\n')
+    );
+    writeFileSync(join(root, '.env.production'), 'PRODUCTION_DATABASE_URL=postgres://db/app\n');
+    const reads = spyOn(fs, 'readFileSync');
+
+    expect(await env(['--env', 'local'], root)).toEqual({
+      exitCode: 0,
+      stdout: 'local\n  DATABASE_URL  .env, line 1\n',
+      stderr: ''
+    });
+    expect(reads.mock.calls.map(([path]) => path)).not.toContain(join(root, '.env.production'));
   });
 
   test('ends with each file it could not read and each value a # cut short', async () => {

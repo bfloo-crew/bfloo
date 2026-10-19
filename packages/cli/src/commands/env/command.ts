@@ -30,8 +30,10 @@ async function run(values: OptionValues, { cwd, shell }: Context): Promise<Outco
   }
   const shown = asked === undefined ? names : [asked];
 
-  // 3. Every `.env` file the config lists, each read once
-  const files = readEnvFiles(root, [...new Set(names.flatMap((name) => envFilesOf(config, name)))]);
+  // 3. The `.env` files the shown environments read, each read once. A file only another
+  // environment lists is never opened: it holds nothing this run shows, and may not be readable
+  // here
+  const files = readEnvFiles(root, [...new Set(shown.flatMap((name) => envFilesOf(config, name)))]);
 
   // 4. Where each shown environment's variables come from, as the report
   const environments = shown.map((name) => ({
