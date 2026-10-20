@@ -402,7 +402,7 @@ computed from a random value is best a function of its own, given a known input 
 published answer where one exists.
 
 **The environment.** The shell's variables, the working folder, whether stdout is a terminal and
-whether colour is wanted are read once, where the program starts, and passed down as plain values:
+how many colours it shows are read once, where the program starts, and passed down as plain values:
 an `env` object, a `cwd` string, a terminal's facts. A unit test builds those values. It never
 writes `process.env` or calls `process.chdir`: lint refuses both in a spec.
 
@@ -412,8 +412,8 @@ A command's result is what it prints and the code it exits with. Both come back 
 the code that decides them, and only a program's entry point writes them out: the CLI's `main.ts`,
 or a script run on its own, such as `packages/verify`'s `main.ts` and `release-age-check.ts`.
 
-- **Text is rendered, then printed.** A function returns the report as a string (colour and width
-  passed in as facts); the entry point writes it. A unit test compares the string. In Bun,
+- **Text is rendered, then printed.** A function returns the report as a string (how many colours, and
+  the width, passed in as facts); the entry point writes it. A unit test compares the string. In Bun,
   `console.log` doesn't go through `process.stdout.write`, so a spy on the stream can't capture it:
   one more reason the text is a value.
 - **The exit code is returned, never set.** `process.exit(0)` in code under test ends the whole

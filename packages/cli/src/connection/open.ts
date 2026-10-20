@@ -6,13 +6,14 @@ import { readFileSync } from 'node:fs';
 import { Client } from 'pg';
 
 import { errorCode, reason } from '../lib/utils/error-code.ts';
+import { asKey, asPath, asVariable, say, type Words } from '../lib/utils/words.ts';
 import { clientConfig } from './client-config.ts';
 import { explain } from './explain.ts';
 import type { Settings } from './settings.ts';
 
 // The certificate authority the settings name, as PEM text, or why it can't be read or holds no
 // certificate, said in the words of the way the connection is written; none named, none read
-function authorityOf(settings: Settings): { ca?: string } | { problem: string } {
+function authorityOf(settings: Settings): { ca?: string } | { problem: Words } {
   // 1. None named: the authorities Bun trusts
   const { caFile } = settings.tls;
   if (caFile === undefined) {
@@ -20,7 +21,10 @@ function authorityOf(settings: Settings): { ca?: string } | { problem: string } 
   }
 
   // 2. The file, read whole, or why it can't be
-  const named = settings.url === undefined ? 'tls.ca_file' : `${settings.url}'s sslrootcert`;
+  const named =
+    settings.url === undefined
+      ? say`${asKey('tls.ca_file')} names ${asPath(caFile)}`
+      : say`${asVariable(settings.url)}'s sslrootcert names ${asPath(caFile)}`;
   let ca: string;
   try {
     ca = readFileSync(caFile, 'utf8');
@@ -29,8 +33,8 @@ function authorityOf(settings: Settings): { ca?: string } | { problem: string } 
     return {
       problem:
         code === 'ENOENT'
-          ? `${named} names ${caFile}, which doesn't exist.`
-          : `${named} names ${caFile}, which can't be read: ${reason(code ?? String(error))}.`
+          ? say`${named}, which doesn't exist.`
+          : say`${named}, which can't be read: ${reason(code ?? String(error))}.`
     };
   }
 
@@ -38,7 +42,7 @@ function authorityOf(settings: Settings): { ca?: string } | { problem: string } 
   // authorities Bun trusts, in place of the one named
   return /-----BEGIN (TRUSTED |X509 )?CERTIFICATE-----/.test(ca)
     ? { ca }
-    : { problem: `${named} names ${caFile}, which holds no certificate.` };
+    : { problem: say`${named}, which holds no certificate.` };
 }
 
 /**
@@ -54,7 +58,7 @@ function authorityOf(settings: Settings): { ca?: string } | { problem: string } 
  */
 export async function openConnection(
   settings: Settings
-): Promise<{ client: Client } | { problem: string }> {
+): Promise<{ client: Client } | { problem: Words }> {
   // 1. The authority to check the server against
   const authority = authorityOf(settings);
   if ('problem' in authority) {

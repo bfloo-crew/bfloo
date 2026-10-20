@@ -2,11 +2,10 @@
 // what was wrong while the line won't do. Every kind of question is shown the same way
 // (`Question`); where the lines come from and go to is given, so a spec types them itself
 
-import { styleText } from 'node:util';
-
 import { MARKS, QUESTION_MARKS } from './constants.ts';
+import { paint, paintLine } from './paint.ts';
 import { printableLine } from './printable.ts';
-import type { Answer, Question } from './types.ts';
+import type { Answer, Colours, Look, LookLine, Question } from './types.ts';
 
 /** A line typed in answer, as a {@link LineInput} hands it over. */
 export interface TypedLine {
@@ -31,12 +30,12 @@ export interface LineInput {
   close: () => void;
 }
 
-/** Where a prompter shows its questions, and whether in colour (`wantsColour`). */
+/** Where a prompter shows its questions, and in how many colours (`coloursOf`). */
 export interface PromptOutput {
   /** Writes text to the stream, as it is. */
   write: (text: string) => void;
-  /** Whether the stream is in colour. */
-  colour: boolean;
+  /** How many colours the stream shows: `0` for none. */
+  colours: Colours;
 }
 
 /**
@@ -77,7 +76,7 @@ const CLOSED = 'No answer came: the questions were stopped.';
  *
  * A question shows as `? Database name (main)`, the answer typed after it; one with rows shows
  * them below it, and the answer is typed on a line of its own, after `›`; one with lines above
- * shows those first, once. A line that won't do
+ * shows those first, once, rows and lines above each span in its look. A line that won't do
  * shows `✗` and what was wrong, then the question's line, or the `›`, again. A line typed before
  * its question was shown has the question's line ended first, or, for a question that takes only
  * a fresh answer, is set aside. Text is shown as `printableLine`
@@ -92,29 +91,32 @@ export function createPrompter(input: LineInput, output: PromptOutput): Prompter
   let waiting = false;
   let closed = false;
 
-  // 2. Text in a colour where the stream is in colour
-  const paint = (colour: Parameters<typeof styleText>[0], text: string) =>
-    output.colour ? styleText(colour, text, { validateStream: false }) : text;
+  // 2. Text in a look, in the stream's colours; a line of spans, each made safe and in its look
+  const painted = (look: Look, text: string) => paint(text, look, output.colours);
+  const lineOf = (line: LookLine) => paintLine(line, output.colours, printableLine);
 
-  // 3. A question's own line: its mark, its text and its hint, the answer typed after it
+  // 3. A question's own line: its mark, its text and its hint, the answer typed after it. The
+  // hint is grey, its parentheses too, but text in a look of its own keeps it
   const questionLine = (question: Question<unknown>) => {
     const { ask, hint } = QUESTION_MARKS;
     const after =
       question.hint === undefined
         ? ''
-        : ` ${paint(hint.colour, `(${printableLine(question.hint)})`)}`;
-    return `${paint(ask.colour, ask.mark)} ${printableLine(question.text)}${after}`;
+        : typeof question.hint === 'string'
+          ? ` ${painted(hint.colour, `(${printableLine(question.hint)})`)}`
+          : ` ${painted(hint.colour, '(')}${lineOf([question.hint])}${painted(hint.colour, ')')}`;
+    return `${painted(ask.colour, ask.mark)} ${printableLine(question.text)}${after}`;
   };
 
   // 4. The line an answer is typed on, after a question's rows
-  const replyLine = () => paint(QUESTION_MARKS.reply.colour, QUESTION_MARKS.reply.mark);
+  const replyLine = () => painted(QUESTION_MARKS.reply.colour, QUESTION_MARKS.reply.mark);
 
   // 5. A question shown the first time: the lines above it, its line, then, if it has rows, each
   // indented and the reply line below them
   const shown = (question: Question<unknown>) => {
-    const above = (question.above ?? []).map((line) => `${printableLine(line)}\n`).join('');
+    const above = (question.above ?? []).map((line) => `${lineOf(line)}\n`).join('');
     const rows = question.rows ?? [];
-    const listed = rows.map((row) => `  ${printableLine(row)}\n`).join('');
+    const listed = rows.map((row) => `  ${lineOf(row)}\n`).join('');
     return rows.length === 0
       ? `${above}${questionLine(question)} `
       : `${above}${questionLine(question)}\n${listed}${replyLine()} `;
@@ -122,7 +124,7 @@ export function createPrompter(input: LineInput, output: PromptOutput): Prompter
 
   // 6. A question shown again after a line that won't do: what was wrong, then where to type
   const shownAgain = (question: Question<unknown>, problem: string) => {
-    const wrong = `${paint(MARKS.fail.colour, MARKS.fail.mark)} ${printableLine(problem)}\n`;
+    const wrong = `${painted(MARKS.fail.colour, MARKS.fail.mark)} ${printableLine(problem)}\n`;
     const again = (question.rows ?? []).length === 0 ? questionLine(question) : replyLine();
     return `${wrong}${again} `;
   };

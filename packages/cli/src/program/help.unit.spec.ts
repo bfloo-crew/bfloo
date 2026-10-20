@@ -2,6 +2,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { asPath, say } from '../lib/utils/words.ts';
 import { render } from '../output/terminal.ts';
 import { commandHelp, help } from './help.ts';
 import type { Command } from './types.ts';
@@ -24,6 +25,15 @@ const CHECK: Command = {
 // A command with no options of its own
 const INIT: Command = { summary: 'Start a project in this folder', options: {}, run: done };
 
+// A command whose option's description names a path, in words
+const SETUP: Command = {
+  summary: 'Start a project in this folder',
+  options: {
+    'no-gitignore': { type: 'boolean', description: say`Leave ${asPath('.gitignore')} alone` }
+  },
+  run: done
+};
+
 describe('help', () => {
   test('lists each command with its summary, in order', () => {
     const text = render(
@@ -33,7 +43,7 @@ describe('help', () => {
           ['check', CHECK]
         ])
       ),
-      false
+      0
     );
 
     expect(text).toBe(
@@ -54,30 +64,30 @@ describe('help', () => {
     );
   });
 
-  test('shows its headings in bold', () => {
-    const text = render(help(new Map([['init', INIT]])), true);
-
-    expect(text).toBe(
+  test('styles its headings as such, and each command as a command, its placeholders plain', () => {
+    expect(help(new Map([['init', INIT]]))).toEqual([
       [
-        '\x1b[1mUsage:\x1b[22m bfloo <command> [options]',
-        '',
-        '\x1b[1mCommands:\x1b[22m',
-        '  init  Start a project in this folder',
-        '',
-        '\x1b[1mOptions:\x1b[22m',
-        '  -h, --help     Show this help',
-        "      --version  Show bfloo's version",
-        '',
-        "Run 'bfloo <command> --help' for a command's options.",
-        ''
-      ].join('\n')
-    );
+        { text: 'Usage:', style: 'heading' },
+        ' ',
+        { text: 'bfloo', style: 'command' },
+        ' <command> [options]'
+      ],
+      [],
+      [{ text: 'Commands:', style: 'heading' }],
+      ['  ', { text: 'init', style: 'command' }, '  Start a project in this folder'],
+      [],
+      [{ text: 'Options:', style: 'heading' }],
+      ['  -h, --help     Show this help'],
+      ["      --version  Show bfloo's version"],
+      [],
+      ["Run '", { text: 'bfloo', style: 'command' }, " <command> --help' for a command's options."]
+    ]);
   });
 });
 
 describe('commandHelp', () => {
   test('lists how to call the command, its summary and every option, --help last', () => {
-    const text = render(commandHelp('check', CHECK), false);
+    const text = render(commandHelp('check', CHECK), 0);
 
     expect(text).toBe(
       [
@@ -96,7 +106,7 @@ describe('commandHelp', () => {
   });
 
   test('lists --help alone for a command with no options of its own', () => {
-    const text = render(commandHelp('init', INIT), false);
+    const text = render(commandHelp('init', INIT), 0);
 
     expect(text).toBe(
       [
@@ -109,5 +119,19 @@ describe('commandHelp', () => {
         ''
       ].join('\n')
     );
+  });
+
+  test('styles the command alone in the call, and keeps the marks of a description in words', () => {
+    const lines = commandHelp('init', SETUP);
+
+    expect([lines[0], lines[5]]).toEqual([
+      [
+        { text: 'Usage:', style: 'heading' },
+        ' ',
+        { text: 'bfloo init', style: 'command' },
+        ' [options]'
+      ],
+      ['      --no-gitignore  Leave ', { text: '.gitignore', style: 'path' }, ' alone']
+    ]);
   });
 });

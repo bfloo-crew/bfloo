@@ -56,8 +56,8 @@ async function check(args: string[], cwd: string, shell: Record<string, string> 
   const outcome = await run(['check', ...args], COMMANDS, { cwd, shell });
   return {
     exitCode: outcome.exitCode,
-    stdout: render(outcome.stdout, false),
-    stderr: render(outcome.stderr, false)
+    stdout: render(outcome.stdout, 0),
+    stderr: render(outcome.stderr, 0)
   };
 }
 
@@ -257,7 +257,7 @@ describe('bfloo check, its progress', () => {
 
     expect({
       ended: shown.events.filter((event) => /^(fail|skip|succeed) /.test(event)),
-      report: render(outcome.stdout, false).split('\n').slice(1, 4)
+      report: render(outcome.stdout, 0).split('\n').slice(1, 4)
     }).toEqual({
       ended: [
         `fail   main       ${WEAK_SAID}`,

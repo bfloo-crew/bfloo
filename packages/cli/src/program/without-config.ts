@@ -4,6 +4,7 @@
 
 import { relative } from 'node:path';
 
+import { asCommand, asPath, plain, say } from '../lib/utils/words.ts';
 import { type JsonProblem, problemsJson } from '../output/json.ts';
 import { renderProblems } from '../output/problem-list.ts';
 import type { Outcome } from '../output/types.ts';
@@ -12,11 +13,11 @@ import type { LoadedConfig } from '../project/load.ts';
 import type { Format } from './types.ts';
 
 /** The message for a folder that belongs to no project. */
-export const NO_PROJECT = `No Bfloo project here: no ${CONFIG_FILE} in this folder or any folder above it.`;
+export const NO_PROJECT = say`No Bfloo project here: no ${asPath(CONFIG_FILE)} in this folder or any folder above it.`;
 
 // What a command that needs a project says after NO_PROJECT, as text: how to start one. A bare
 // `bfloo` lists `init` in the help it shows next, and the JSON is for a program
-const START_ONE = "Start one with 'bfloo init'.";
+const START_ONE = say`Start one with '${asCommand('bfloo init')}'.`;
 
 /**
  * Says why a command can't have its project's config, with exit code 1: on stderr as text, or on
@@ -46,9 +47,9 @@ export function withoutConfig(
   // As text, each case in its own words
   switch (loaded.found) {
     case 'none':
-      return { exitCode: 1, stdout: [], stderr: [[NO_PROJECT], [START_ONE]] };
+      return { exitCode: 1, stdout: [], stderr: [NO_PROJECT, START_ONE] };
     case 'unreadable':
-      return { exitCode: 1, stdout: [], stderr: [[loaded.message]] };
+      return { exitCode: 1, stdout: [], stderr: [loaded.message] };
     case 'problems':
       return {
         exitCode: 1,
@@ -66,9 +67,9 @@ function jsonProblems(
 ): JsonProblem[] {
   switch (loaded.found) {
     case 'none':
-      return [{ kind: 'no_project', message: NO_PROJECT }];
+      return [{ kind: 'no_project', message: plain(NO_PROJECT) }];
     case 'unreadable':
-      return [{ kind: 'unreadable', message: loaded.message }];
+      return [{ kind: 'unreadable', message: plain(loaded.message) }];
     case 'problems': {
       const file = relative(cwd, loaded.file);
       return loaded.problems.map(({ line, column, path, message, fix }) => ({
@@ -77,7 +78,7 @@ function jsonProblems(
         line,
         column,
         ...(path ? { path } : {}),
-        message,
+        message: plain(message),
         ...(fix === undefined ? {} : { fix })
       }));
     }

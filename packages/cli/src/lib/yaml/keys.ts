@@ -42,7 +42,7 @@ export function scanKeys(
         problems.push({
           ...place(start(pair.key)),
           ...(parent.length > 0 ? { path: keyPath(parent) } : {}),
-          message: 'A key must be plain text, not a list or a mapping.'
+          message: ['A key must be plain text, not a list or a mapping.']
         });
       }
     }

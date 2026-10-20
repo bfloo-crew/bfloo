@@ -4,12 +4,12 @@
 // file gives it and stops when the run is cut short
 
 import {
+  coloursOf,
   type Progress,
   progressOn,
   type ProgressOptions,
   promptOn,
   type Question,
-  wantsColour,
   wantsQuestions
 } from '@bfloo/terminal';
 
@@ -132,12 +132,13 @@ const outcome = await run(process.argv.slice(2), COMMANDS, {
 });
 prompter?.close();
 
-// 6. What came back, written to each stream, in colour only where that stream wants it
+// 6. What came back, written to each stream, in as many colours as that stream shows: none where
+// it wants none
 for (const [stream, text] of [
   [process.stdout, outcome.stdout],
   [process.stderr, outcome.stderr]
 ] as const) {
-  stream.write(render(text, wantsColour({ isTTY: stream.isTTY === true, env: process.env })));
+  stream.write(render(text, coloursOf({ isTTY: stream.isTTY === true, env: process.env })));
 }
 
 // 7. The exit code, set, never passed to process.exit: in Bun, an exit right after a large write

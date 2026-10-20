@@ -42,8 +42,8 @@ async function env(args: string[], cwd: string, shell: Record<string, string> = 
   const outcome = await run(['env', ...args], COMMANDS, { cwd, shell });
   return {
     exitCode: outcome.exitCode,
-    stdout: render(outcome.stdout, false),
-    stderr: render(outcome.stderr, false)
+    stdout: render(outcome.stdout, 0),
+    stderr: render(outcome.stderr, 0)
   };
 }
 

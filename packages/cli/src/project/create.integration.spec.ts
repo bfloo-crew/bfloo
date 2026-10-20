@@ -17,6 +17,7 @@ import { join } from 'node:path';
 
 import { createRepo, tempFolder } from '@bfloo/test-harness';
 
+import { asPath, say } from '../lib/utils/words.ts';
 import { startPlace, writeNewConfig } from './create.ts';
 
 // A project at `folder`: its bfloo/config.yaml, holding `text`
@@ -31,6 +32,10 @@ const realFolder = () => realpathSync(tempFolder());
 
 // The text a first config is written with
 const TEXT = 'databases:\n  main: { file: main.yaml }\n';
+
+// What writeNewConfig says when something other than a config is at the config's path, its path
+// marked
+const NOT_A_CONFIG = say`Can't write ${asPath('bfloo/config.yaml')}: something other than a config is at that path.`;
 
 // The disk's own way of writing and linking, as writeNewConfig uses it unless given another
 const DISK = {
@@ -157,7 +162,7 @@ describe('writeNewConfig', () => {
       case: 'a folder at the config path',
       arrange: (folder: string) =>
         mkdirSync(join(folder, 'bfloo', 'config.yaml'), { recursive: true }),
-      message: "Can't write bfloo/config.yaml: something other than a config is at that path."
+      message: NOT_A_CONFIG
     },
     {
       case: 'a symbolic link to nothing at the config path',
@@ -165,7 +170,7 @@ describe('writeNewConfig', () => {
         mkdirSync(join(folder, 'bfloo'));
         symlinkSync(join(folder, 'nowhere'), join(folder, 'bfloo', 'config.yaml'));
       },
-      message: "Can't write bfloo/config.yaml: something other than a config is at that path."
+      message: NOT_A_CONFIG
     }
   ])('refuses $case, leaving it as it was', ({ arrange, message }) => {
     const folder = realFolder();
@@ -186,7 +191,7 @@ describe('writeNewConfig', () => {
 
     expect(written).toEqual({
       found: 'failed',
-      message: "Can't write bfloo/config.yaml: bfloo here isn't a folder."
+      message: say`Can't write ${asPath('bfloo/config.yaml')}: ${asPath('bfloo')} here isn't a folder.`
     });
     expect({
       files: readdirSync(folder),
@@ -204,7 +209,7 @@ describe('writeNewConfig', () => {
 
     expect(written).toEqual({
       found: 'failed',
-      message: "Can't write bfloo/config.yaml: nothing is at that path."
+      message: say`Can't write ${asPath('bfloo/config.yaml')}: nothing is at that path.`
     });
     expect(existsSync(folder)).toBe(false);
   });
@@ -226,7 +231,7 @@ describe('writeNewConfig', () => {
 
     expect(written).toEqual({
       found: 'failed',
-      message: "Can't write bfloo/config.yaml: the disk is full."
+      message: say`Can't write ${asPath('bfloo/config.yaml')}: the disk is full.`
     });
     expect(readdirSync(folder)).toEqual([]);
   });

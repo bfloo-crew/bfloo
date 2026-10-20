@@ -4,6 +4,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { readConfig } from '../config/read.ts';
+import { asKey, say } from '../lib/utils/words.ts';
 import { targetsOf } from './targets.ts';
 
 // A config of two environments: local reaches main and analytics, production main alone
@@ -72,7 +73,7 @@ describe('targetsOf', () => {
       options: { environment: 'prodution' },
       refused: {
         kind: 'unknown_environment',
-        problem: "Unknown environment 'prodution': did you mean 'production'?"
+        problem: say`Unknown environment '${asKey('prodution')}': did you mean '${asKey('production')}'?`
       }
     },
     {
@@ -80,7 +81,7 @@ describe('targetsOf', () => {
       options: { environment: 'staging' },
       refused: {
         kind: 'unknown_environment',
-        problem: "Unknown environment 'staging': the environments are 'local' and 'production'."
+        problem: say`Unknown environment '${asKey('staging')}': the environments are '${asKey('local')}' and '${asKey('production')}'.`
       }
     },
     {
@@ -88,7 +89,7 @@ describe('targetsOf', () => {
       options: { database: 'analitics' },
       refused: {
         kind: 'unknown_database',
-        problem: "Unknown database 'analitics': did you mean 'analytics'?"
+        problem: say`Unknown database '${asKey('analitics')}': did you mean '${asKey('analytics')}'?`
       }
     },
     {
@@ -97,10 +98,10 @@ describe('targetsOf', () => {
       options: { environment: 'production', database: 'analytics' },
       refused: {
         kind: 'unknown_database',
-        problem: "Unknown database 'analytics' in production: the databases are 'main'."
+        problem: say`Unknown database '${asKey('analytics')}' in ${asKey('production')}: the databases are '${asKey('main')}'.`
       }
     }
-  ])('refuses $name', ({ options, refused }) => {
+  ])('refuses $name, each name a key', ({ options, refused }) => {
     expect(targetsOf(CONFIG, options)).toEqual(refused);
   });
 });

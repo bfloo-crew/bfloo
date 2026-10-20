@@ -3,6 +3,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { asKey, plain, say } from '../lib/utils/words.ts';
 import { readConfig } from './read.ts';
 
 // Lines 1-2: one database, `main`
@@ -47,8 +48,22 @@ const ADDRESS =
 // The key path of `local`'s connection to `main`
 const MAIN = 'environments.local.connections.main';
 
+// What `readConfig` gives, each problem's message as its text: what a message says is what these
+// specs read, and the keys it marks have a test of their own
+function readPlain(text: string) {
+  const result = readConfig(text);
+  return 'problems' in result
+    ? {
+        problems: result.problems.map((problem) => ({
+          ...problem,
+          message: plain(problem.message)
+        }))
+      }
+    : result;
+}
+
 // The messages of a result's problems that are zod's own, which all start like these
-function zodWords(result: ReturnType<typeof readConfig>): string[] {
+function zodWords(result: ReturnType<typeof readPlain>): string[] {
   const messages = 'problems' in result ? result.problems.map(({ message }) => message) : [];
   return messages.filter((message) => /^(Invalid|Too |Expected|Unrecognized)/.test(message));
 }
@@ -75,7 +90,7 @@ describe('readConfig', () => {
       ''
     ].join('\n');
 
-    expect(readConfig(text)).toEqual({
+    expect(readPlain(text)).toEqual({
       config: {
         env_files: ['.env'],
         databases: { main: { file: 'main.yaml' } },
@@ -99,8 +114,36 @@ describe('readConfig', () => {
     });
   });
 
+  test("marks the keys a schema's message names", () => {
+    expect(readConfig(`${DATABASES}${ENVIRONMENTS}env_file: [.env]\n`)).toEqual({
+      problems: [
+        {
+          line: 7,
+          column: 1,
+          path: 'env_file',
+          message: say`Unknown key '${asKey('env_file')}': did you mean '${asKey('env_files')}'?`
+        }
+      ]
+    });
+  });
+
+  test('marks the keys a message of the rules beside the schema names', () => {
+    const text = `${DATABASES}environments:\n  local:\n    connections:\n      mian: { url: { env: DATABASE_URL } }\n`;
+
+    expect(readConfig(text)).toEqual({
+      problems: [
+        {
+          line: 6,
+          column: 7,
+          path: 'environments.local.connections.mian',
+          message: say`'${asKey('mian')}' isn't one of the databases: did you mean '${asKey('main')}'?`
+        }
+      ]
+    });
+  });
+
   test('gives the YAML problems alone, as the schema has nothing to check', () => {
-    expect(readConfig('databases: &all {}\n')).toEqual({
+    expect(readPlain('databases: &all {}\n')).toEqual({
       problems: [
         {
           line: 1,
@@ -116,7 +159,7 @@ describe('readConfig', () => {
       { file: 'an empty file', text: '' },
       { file: 'a list', text: '- main\n' }
     ])('refuses $file, showing what it holds', ({ text }) => {
-      expect(readConfig(text)).toEqual({
+      expect(readPlain(text)).toEqual({
         problems: [
           {
             line: 1,
@@ -129,7 +172,7 @@ describe('readConfig', () => {
     });
 
     test('names an unknown key with the one it most likely meant', () => {
-      expect(readConfig(`${DATABASES}${ENVIRONMENTS}env_file: [.env]\n`)).toEqual({
+      expect(readPlain(`${DATABASES}${ENVIRONMENTS}env_file: [.env]\n`)).toEqual({
         problems: [
           {
             line: 7,
@@ -144,7 +187,7 @@ describe('readConfig', () => {
     test('gives a required key written with a typo as one problem, not also as missing', () => {
       const text = `${DATABASES}${ENVIRONMENTS.replace('environments', 'enviroments')}`;
 
-      expect(readConfig(text)).toEqual({
+      expect(readPlain(text)).toEqual({
         problems: [
           {
             line: 3,
@@ -159,7 +202,7 @@ describe('readConfig', () => {
     test('still says a required key is missing when no unknown key is like it', () => {
       const text = `${DATABASES}${ENVIRONMENTS.replace('environments', 'places')}`;
 
-      expect(readConfig(text)).toEqual({
+      expect(readPlain(text)).toEqual({
         problems: [
           {
             line: 1,
@@ -180,7 +223,7 @@ describe('readConfig', () => {
     });
 
     test('names an unknown key like no known one with the keys there are', () => {
-      expect(readConfig(`${DATABASES}${ENVIRONMENTS}colour: red\n`)).toEqual({
+      expect(readPlain(`${DATABASES}${ENVIRONMENTS}colour: red\n`)).toEqual({
         problems: [
           {
             line: 7,
@@ -194,7 +237,7 @@ describe('readConfig', () => {
     });
 
     test('names every unknown key of a block in one problem, at the first', () => {
-      expect(readConfig(`${DATABASES}${ENVIRONMENTS}colour: red\nsize: 2\n`)).toEqual({
+      expect(readPlain(`${DATABASES}${ENVIRONMENTS}colour: red\nsize: 2\n`)).toEqual({
         problems: [
           {
             line: 7,
@@ -209,7 +252,7 @@ describe('readConfig', () => {
     });
 
     test('refuses env_files that is not a list', () => {
-      expect(readConfig(`env_files: .env\n${DATABASES}${ENVIRONMENTS}`)).toEqual({
+      expect(readPlain(`env_files: .env\n${DATABASES}${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
             line: 1,
@@ -223,7 +266,7 @@ describe('readConfig', () => {
     });
 
     test('refuses an empty name in env_files', () => {
-      expect(readConfig(`env_files: [""]\n${DATABASES}${ENVIRONMENTS}`)).toEqual({
+      expect(readPlain(`env_files: [""]\n${DATABASES}${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
             line: 1,
@@ -238,7 +281,7 @@ describe('readConfig', () => {
 
   describe('databases', () => {
     test('refuses a config without them, at the top of the file', () => {
-      expect(readConfig(ENVIRONMENTS)).toEqual({
+      expect(readPlain(ENVIRONMENTS)).toEqual({
         problems: [
           {
             line: 1,
@@ -252,7 +295,7 @@ describe('readConfig', () => {
     });
 
     test('refuses databases written as a list', () => {
-      expect(readConfig(`databases: [main]\n${ENVIRONMENTS}`)).toEqual({
+      expect(readPlain(`databases: [main]\n${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
             line: 1,
@@ -266,7 +309,7 @@ describe('readConfig', () => {
     });
 
     test('refuses a config with none', () => {
-      expect(readConfig(`databases: {}\n${ENVIRONMENTS}`)).toEqual({
+      expect(readPlain(`databases: {}\n${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
             line: 1,
@@ -281,7 +324,7 @@ describe('readConfig', () => {
 
     test('refuses a name that is not lowercase letters, digits, - and _', () => {
       expect(
-        readConfig(`${DATABASES}  Analytics: { file: analytics.yaml }\n${ENVIRONMENTS}`)
+        readPlain(`${DATABASES}  Analytics: { file: analytics.yaml }\n${ENVIRONMENTS}`)
       ).toEqual({
         problems: [
           {
@@ -295,7 +338,7 @@ describe('readConfig', () => {
     });
 
     test('refuses a database without its file, at the database', () => {
-      expect(readConfig(`databases:\n  main: {}\n${ENVIRONMENTS}`)).toEqual({
+      expect(readPlain(`databases:\n  main: {}\n${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
             line: 2,
@@ -309,7 +352,7 @@ describe('readConfig', () => {
     });
 
     test('refuses a file that is not text, at the value', () => {
-      expect(readConfig(`databases:\n  main: { file: 3 }\n${ENVIRONMENTS}`)).toEqual({
+      expect(readPlain(`databases:\n  main: { file: 3 }\n${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
             line: 2,
@@ -322,7 +365,7 @@ describe('readConfig', () => {
     });
 
     test('refuses a database written as text', () => {
-      expect(readConfig(`databases:\n  main: main.yaml\n${ENVIRONMENTS}`)).toEqual({
+      expect(readPlain(`databases:\n  main: main.yaml\n${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
             line: 2,
@@ -338,7 +381,7 @@ describe('readConfig', () => {
 
   describe('environments', () => {
     test('refuses a config without them, at the top of the file', () => {
-      expect(readConfig(DATABASES)).toEqual({
+      expect(readPlain(DATABASES)).toEqual({
         problems: [
           {
             line: 1,
@@ -352,7 +395,7 @@ describe('readConfig', () => {
     });
 
     test('refuses a config with none', () => {
-      expect(readConfig(`${DATABASES}environments: {}\n`)).toEqual({
+      expect(readPlain(`${DATABASES}environments: {}\n`)).toEqual({
         problems: [
           {
             line: 3,
@@ -366,7 +409,7 @@ describe('readConfig', () => {
     });
 
     test('refuses an environment written as text', () => {
-      expect(readConfig(`${DATABASES}environments:\n  local: yes\n`)).toEqual({
+      expect(readPlain(`${DATABASES}environments:\n  local: yes\n`)).toEqual({
         problems: [
           {
             line: 4,
@@ -380,7 +423,7 @@ describe('readConfig', () => {
     });
 
     test('refuses an environment without connections, at the environment', () => {
-      expect(readConfig(`${DATABASES}environments:\n  local: {}\n`)).toEqual({
+      expect(readPlain(`${DATABASES}environments:\n  local: {}\n`)).toEqual({
         problems: [
           {
             line: 4,
@@ -394,7 +437,7 @@ describe('readConfig', () => {
     });
 
     test('refuses an environment with no connection', () => {
-      expect(readConfig(`${DATABASES}environments:\n  local:\n    connections: {}\n`)).toEqual({
+      expect(readPlain(`${DATABASES}environments:\n  local:\n    connections: {}\n`)).toEqual({
         problems: [
           {
             line: 5,
@@ -410,7 +453,7 @@ describe('readConfig', () => {
     test('refuses a connection to a database not listed, with the one it most likely meant', () => {
       const text = `${DATABASES}environments:\n  local:\n    connections:\n      mian: { url: { env: DATABASE_URL } }\n`;
 
-      expect(readConfig(text)).toEqual({
+      expect(readPlain(text)).toEqual({
         problems: [
           {
             line: 6,
@@ -425,7 +468,7 @@ describe('readConfig', () => {
     test('refuses a connection to a database not listed, though the connection is wrong too', () => {
       const text = `${DATABASES}environments:\n  local:\n    connections:\n      mian: localhost\n`;
 
-      expect(readConfig(text)).toEqual({
+      expect(readPlain(text)).toEqual({
         problems: [
           {
             line: 6,
@@ -448,7 +491,7 @@ describe('readConfig', () => {
     test('refuses a connection to a database not listed, naming those that are', () => {
       const text = `${DATABASES}environments:\n  local:\n    connections:\n      cache: { url: { env: CACHE_URL } }\n`;
 
-      expect(readConfig(text)).toEqual({
+      expect(readPlain(text)).toEqual({
         problems: [
           {
             line: 6,
@@ -465,7 +508,7 @@ describe('readConfig', () => {
     test('refuses one written as text', () => {
       const text = `${DATABASES}environments:\n  local:\n    connections:\n      main: localhost\n`;
 
-      expect(readConfig(text)).toEqual({
+      expect(readPlain(text)).toEqual({
         problems: [
           {
             line: 6,
@@ -480,7 +523,7 @@ describe('readConfig', () => {
     });
 
     test('refuses a url beside a part, at the part', () => {
-      expect(readConfig(connection('url: { env: DATABASE_URL }', 'host: db'))).toEqual({
+      expect(readPlain(connection('url: { env: DATABASE_URL }', 'host: db'))).toEqual({
         problems: [
           {
             line: 8,
@@ -493,7 +536,7 @@ describe('readConfig', () => {
     });
 
     test('refuses parts without each one it needs, at the connection', () => {
-      expect(readConfig(connection('port: 5432'))).toEqual({
+      expect(readPlain(connection('port: 5432'))).toEqual({
         problems: [
           {
             line: 6,
@@ -518,7 +561,7 @@ describe('readConfig', () => {
     });
 
     test('gives a needed part written with a typo as one problem, not also as missing', () => {
-      expect(readConfig(connection('host: db', 'name: app', 'usr: app'))).toEqual({
+      expect(readPlain(connection('host: db', 'name: app', 'usr: app'))).toEqual({
         problems: [
           {
             line: 9,
@@ -531,24 +574,24 @@ describe('readConfig', () => {
     });
 
     test('refuses a url beside every part it is written with', () => {
-      expect(
-        readConfig(connection('url: { env: DATABASE_URL }', 'host: db', 'port: 5432'))
-      ).toEqual({
-        problems: [
-          {
-            line: 8,
-            column: 9,
-            path: `${MAIN}.host`,
-            message:
-              "A connection is written as a 'url' or as its parts, not both: remove 'host' and " +
-              "'port'."
-          }
-        ]
-      });
+      expect(readPlain(connection('url: { env: DATABASE_URL }', 'host: db', 'port: 5432'))).toEqual(
+        {
+          problems: [
+            {
+              line: 8,
+              column: 9,
+              path: `${MAIN}.host`,
+              message:
+                "A connection is written as a 'url' or as its parts, not both: remove 'host' and " +
+                "'port'."
+            }
+          ]
+        }
+      );
     });
 
     test('refuses a url beside a part, though the part is wrong too', () => {
-      expect(readConfig(connection('url: { env: DATABASE_URL }', 'host: 5'))).toEqual({
+      expect(readPlain(connection('url: { env: DATABASE_URL }', 'host: 5'))).toEqual({
         problems: [
           {
             line: 8,
@@ -565,7 +608,7 @@ describe('readConfig', () => {
       { port: '65535', accepted: 65535 },
       { port: '{ env: DB_PORT }', accepted: { env: 'DB_PORT' } }
     ])('takes the port $port', ({ port, accepted }) => {
-      const result = readConfig(connection(...PARTS, `port: ${port}`));
+      const result = readPlain(connection(...PARTS, `port: ${port}`));
 
       expect(result).toEqual({
         config: {
@@ -586,14 +629,14 @@ describe('readConfig', () => {
       { port: '5432.5' },
       { port: 'true' }
     ])('refuses the port $port', ({ port }) => {
-      expect(readConfig(connection(...PARTS, `port: ${port}`))).toEqual({
+      expect(readPlain(connection(...PARTS, `port: ${port}`))).toEqual({
         problems: [{ line: 10, column: 15, path: `${MAIN}.port`, message: PORT }]
       });
     });
 
     // A value written as a variable is held to the variable's rules, at the name
     test('refuses a port read from a variable whose name starts with a digit', () => {
-      expect(readConfig(connection(...PARTS, 'port: { env: 1PORT }'))).toEqual({
+      expect(readPlain(connection(...PARTS, 'port: { env: 1PORT }'))).toEqual({
         problems: [
           {
             line: 10,
@@ -608,7 +651,7 @@ describe('readConfig', () => {
     test.each([{ host: '5' }, { host: '""' }, { host: '[db]' }])(
       'refuses the host $host',
       ({ host }) => {
-        expect(readConfig(connection(`host: ${host}`, 'name: app', 'user: app'))).toEqual({
+        expect(readPlain(connection(`host: ${host}`, 'name: app', 'user: app'))).toEqual({
           problems: [
             {
               line: 7,
@@ -622,7 +665,7 @@ describe('readConfig', () => {
     );
 
     test('refuses a url written in the file, at the value', () => {
-      expect(readConfig(connection('url: localhost'))).toEqual({
+      expect(readPlain(connection('url: localhost'))).toEqual({
         problems: [
           {
             line: 7,
@@ -638,7 +681,7 @@ describe('readConfig', () => {
     });
 
     test('refuses a url with a password in it once', () => {
-      expect(readConfig(connection('url: postgres://app:secret@db/app'))).toEqual({
+      expect(readPlain(connection('url: postgres://app:secret@db/app'))).toEqual({
         problems: [
           {
             line: 7,
@@ -654,7 +697,7 @@ describe('readConfig', () => {
     });
 
     test('refuses a password written in the file', () => {
-      expect(readConfig(connection(...PARTS, 'password: secret'))).toEqual({
+      expect(readPlain(connection(...PARTS, 'password: secret'))).toEqual({
         problems: [
           {
             line: 10,
@@ -668,7 +711,7 @@ describe('readConfig', () => {
     });
 
     test('refuses a password that is neither text nor a variable', () => {
-      expect(readConfig(connection(...PARTS, 'password: 5'))).toEqual({
+      expect(readPlain(connection(...PARTS, 'password: 5'))).toEqual({
         problems: [
           {
             line: 10,
@@ -682,7 +725,7 @@ describe('readConfig', () => {
     });
 
     test('refuses a variable whose name starts with a digit', () => {
-      expect(readConfig(connection('url: { env: 1X }'))).toEqual({
+      expect(readPlain(connection('url: { env: 1X }'))).toEqual({
         problems: [
           {
             line: 7,
@@ -695,7 +738,7 @@ describe('readConfig', () => {
     });
 
     test('refuses a variable without a name, at the key it is for', () => {
-      expect(readConfig(connection('url: {}'))).toEqual({
+      expect(readPlain(connection('url: {}'))).toEqual({
         problems: [
           {
             line: 7,
@@ -708,7 +751,7 @@ describe('readConfig', () => {
     });
 
     test('refuses an unknown key beside a variable', () => {
-      expect(readConfig(connection('url: { env: X, default: y }'))).toEqual({
+      expect(readPlain(connection('url: { env: X, default: y }'))).toEqual({
         problems: [
           {
             line: 7,
@@ -728,7 +771,7 @@ describe('readConfig', () => {
       { mode: 'verify-ca' },
       { mode: 'verify-full' }
     ])("takes the mode '$mode'", ({ mode }) => {
-      const result = readConfig(connection(...PARTS, `tls: { mode: ${mode} }`));
+      const result = readPlain(connection(...PARTS, `tls: { mode: ${mode} }`));
 
       expect(result).toEqual({
         config: {
@@ -745,7 +788,7 @@ describe('readConfig', () => {
     test.each([{ mode: 'allow' }, { mode: 'prefer' }])(
       "refuses '$mode', which may connect without encryption",
       ({ mode }) => {
-        expect(readConfig(connection(...PARTS, `tls: { mode: ${mode} }`))).toEqual({
+        expect(readPlain(connection(...PARTS, `tls: { mode: ${mode} }`))).toEqual({
           problems: [
             {
               line: 10,
@@ -761,13 +804,13 @@ describe('readConfig', () => {
     );
 
     test('refuses a mode libpq has no word for', () => {
-      expect(readConfig(connection(...PARTS, 'tls: { mode: yes }'))).toEqual({
+      expect(readPlain(connection(...PARTS, 'tls: { mode: yes }'))).toEqual({
         problems: [{ line: 10, column: 22, path: `${MAIN}.tls.mode`, message: MODES }]
       });
     });
 
     test('refuses tls without a mode, at tls', () => {
-      expect(readConfig(connection(...PARTS, 'tls: { ca_file: ca.pem }'))).toEqual({
+      expect(readPlain(connection(...PARTS, 'tls: { ca_file: ca.pem }'))).toEqual({
         problems: [
           {
             line: 10,
@@ -781,7 +824,7 @@ describe('readConfig', () => {
     });
 
     test('refuses tls written as text', () => {
-      expect(readConfig(connection(...PARTS, 'tls: on'))).toEqual({
+      expect(readPlain(connection(...PARTS, 'tls: on'))).toEqual({
         problems: [
           {
             line: 10,
@@ -795,18 +838,18 @@ describe('readConfig', () => {
     });
 
     test('refuses tls beside a url', () => {
-      expect(
-        readConfig(connection('url: { env: DATABASE_URL }', 'tls: { mode: require }'))
-      ).toEqual({
-        problems: [
-          {
-            line: 8,
-            column: 9,
-            path: `${MAIN}.tls`,
-            message: "A connection is written as a 'url' or as its parts, not both: remove 'tls'."
-          }
-        ]
-      });
+      expect(readPlain(connection('url: { env: DATABASE_URL }', 'tls: { mode: require }'))).toEqual(
+        {
+          problems: [
+            {
+              line: 8,
+              column: 9,
+              path: `${MAIN}.tls`,
+              message: "A connection is written as a 'url' or as its parts, not both: remove 'tls'."
+            }
+          ]
+        }
+      );
     });
 
     test.each([
@@ -814,11 +857,11 @@ describe('readConfig', () => {
       { shape: 'parts', lines: [...PARTS, 'tls: { mode: require }', 'allow_unverified_tls: true'] },
       { shape: 'parts, written false', lines: [...PARTS, 'allow_unverified_tls: false'] }
     ])('takes allow_unverified_tls beside $shape', ({ lines }) => {
-      expect('config' in readConfig(connection(...lines))).toBe(true);
+      expect('config' in readPlain(connection(...lines))).toBe(true);
     });
 
     test('refuses an allow_unverified_tls that is not true or false', () => {
-      expect(readConfig(connection(...PARTS, 'allow_unverified_tls: yes'))).toEqual({
+      expect(readPlain(connection(...PARTS, 'allow_unverified_tls: yes'))).toEqual({
         problems: [
           {
             line: 10,
@@ -839,7 +882,7 @@ describe('readConfig', () => {
       // Assembled at run time, so the repository passes its own credential check
       { form: "a variable's setting", host: ['DB', 'PASSWORD=secret'].join('_') }
     ])('refuses $form written in a part, at the value', ({ host }) => {
-      expect(readConfig(connection(`host: ${host}`, 'name: app', 'user: app'))).toEqual({
+      expect(readPlain(connection(`host: ${host}`, 'name: app', 'user: app'))).toEqual({
         problems: [{ line: 7, column: 15, path: `${MAIN}.host`, message: ADDRESS }]
       });
     });
@@ -860,11 +903,11 @@ describe('readConfig', () => {
         path: `${MAIN}.tls.server_name`
       }
     ])('refuses one written as $place', ({ text, line, column, path }) => {
-      expect(readConfig(text)).toEqual({ problems: [{ line, column, path, message: ADDRESS }] });
+      expect(readPlain(text)).toEqual({ problems: [{ line, column, path, message: ADDRESS }] });
     });
 
     test('takes an address without a password as it is', () => {
-      const result = readConfig(connection('host: postgres://db/app', 'name: app', 'user: app'));
+      const result = readPlain(connection('host: postgres://db/app', 'name: app', 'user: app'));
 
       expect(result).toEqual({
         config: {
@@ -882,7 +925,7 @@ describe('readConfig', () => {
   test('refuses a key named __proto__, which zod would pass over', () => {
     const text = `${DATABASES}  __proto__: { file: other.yaml }\n${ENVIRONMENTS}`;
 
-    expect(readConfig(text)).toEqual({
+    expect(readPlain(text)).toEqual({
       problems: [
         {
           line: 3,
@@ -895,7 +938,7 @@ describe('readConfig', () => {
   });
 
   test('points a key written with no value at the key', () => {
-    expect(readConfig(`databases:\n${ENVIRONMENTS}`)).toEqual({
+    expect(readPlain(`databases:\n${ENVIRONMENTS}`)).toEqual({
       problems: [
         {
           line: 1,
@@ -909,7 +952,7 @@ describe('readConfig', () => {
   });
 
   test('suggests no key that is already written', () => {
-    expect(readConfig(connection(...PARTS, 'hots: db'))).toEqual({
+    expect(readPlain(connection(...PARTS, 'hots: db'))).toEqual({
       problems: [
         {
           line: 10,
@@ -958,7 +1001,7 @@ describe('readConfig', () => {
         'environments: { local: { connections: { main: { host: a, name: a, user: a, tls: { mode: require, ca_file: 1 } } } } }'
     }
   ])('says what is wrong in its own words for $value', ({ value }) => {
-    expect(zodWords(readConfig(`${value}\n`))).toEqual([]);
+    expect(zodWords(readPlain(`${value}\n`))).toEqual([]);
   });
 
   test('gives every problem at once, in the order of the text', () => {
@@ -974,7 +1017,7 @@ describe('readConfig', () => {
       ''
     ].join('\n');
 
-    expect(readConfig(text)).toEqual({
+    expect(readPlain(text)).toEqual({
       problems: [
         {
           line: 1,

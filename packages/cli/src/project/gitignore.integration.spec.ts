@@ -8,6 +8,7 @@ import { join } from 'node:path';
 
 import { createRepo, git, gitEnvironment, tempFolder } from '@bfloo/test-harness';
 
+import { asPath, say } from '../lib/utils/words.ts';
 import { ignoreFiles, ignoreStatus } from './gitignore.ts';
 
 // A repository whose files hold these texts, by their paths from its root
@@ -154,7 +155,9 @@ describe('ignoreFiles', () => {
 
     const edit = ignoreFiles(repo, ['.env']);
 
-    expect(edit).toEqual({ problem: ".gitignore is a symbolic link, which git doesn't read." });
+    expect(edit).toEqual({
+      problem: say`${asPath('.gitignore')} is a symbolic link, which git doesn't read.`
+    });
     expect(readFileSync(join(repo, 'elsewhere.txt'), 'utf8')).toBe('mine\n');
   });
 
@@ -162,7 +165,9 @@ describe('ignoreFiles', () => {
     const repo = createRepo();
     mkdirSync(join(repo, '.gitignore'));
 
-    expect(ignoreFiles(repo, ['.env'])).toEqual({ problem: ".gitignore here isn't a file." });
+    expect(ignoreFiles(repo, ['.env'])).toEqual({
+      problem: say`${asPath('.gitignore')} here isn't a file.`
+    });
   });
 
   test("gives a project in a repository's subfolder its own .gitignore", () => {

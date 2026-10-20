@@ -2,13 +2,12 @@
 // which finishes its pass and gives way to its mark when the task ends, or, where the stream
 // can't show motion, each line written once
 
-import { styleText } from 'node:util';
-
 import { FRAME_MS, MARKS, SLOT_WIDTH } from './constants.ts';
+import { paint } from './paint.ts';
 import { printableLine } from './printable.ts';
 import { markSlot } from './slot.ts';
 import { betweenPasses, snakeAt } from './snake.ts';
-import type { Ending } from './types.ts';
+import type { Colours, Ending, Look } from './types.ts';
 
 /**
  * Where a progress is drawn, and what that stream can show; `progressOn` builds one for a stream.
@@ -18,8 +17,8 @@ export interface ProgressOutput {
   write: (text: string) => void;
   /** Whether the stream can show motion (`wantsMotion`): lines redrawn in place, snakes moving. */
   motion: boolean;
-  /** Whether the stream is in colour (`wantsColour`). */
-  colour: boolean;
+  /** How many colours the stream shows (`coloursOf`): `0` for none. */
+  colours: Colours;
   /**
    * The terminal's width now, in columns, read each frame, so no moving line wraps (a stopped
    * line's `(stopped)` aside, the last thing drawn); left out, or giving none or 0, as some
@@ -237,11 +236,10 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
   let waiters: (() => void)[] = [];
   const silent = () => !moving && options.transient === true;
 
-  // 2. Text in a colour where the stream is in colour; a mark padded to the slot by its measured
-  // width, so even a mark a terminal draws wide can't push the text
-  const paint = (colour: Parameters<typeof styleText>[0], text: string) =>
-    output.colour ? styleText(colour, text, { validateStream: false }) : text;
-  const slot = (key: keyof typeof MARKS) => paint(MARKS[key].colour, markSlot(key));
+  // 2. Text in a look, in the stream's colours (`paint`); a mark padded to the slot by its
+  // measured width, so even a mark a terminal draws wide can't push the text
+  const painted = (look: Look, text: string) => paint(text, look, output.colours);
+  const slot = (key: keyof typeof MARKS) => painted(MARKS[key].colour, markSlot(key));
 
   // 3. The room a moving line leaves its text once its first columns are used; a still line, or
   // a terminal that gives no width, has no limit
@@ -256,7 +254,7 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
     // 4a. A plain line, bold where asked
     if (row.kind === 'line') {
       const text = cut(printableLine(row.text), roomAfter(0));
-      return row.bold ? paint('bold', text) : text;
+      return row.bold ? painted('bold', text) : text;
     }
 
     // 4b. A task: its label, cut so its slot fits, a space kept after a cut one, and the room
@@ -272,18 +270,18 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
         printableLine(row.text.replace(/…$/, '')),
         roomAfter(before + STOPPED_SUFFIX.length)
       );
-      return `${label}${slot('stopped')} ${paint('gray', `${text}${STOPPED_SUFFIX}`)}`;
+      return `${label}${slot('stopped')} ${painted('gray', `${text}${STOPPED_SUFFIX}`)}`;
     }
 
     // 4d. Ended and settled: its mark and its words, a skipped task's grey
     if (row.done && row.ending !== undefined) {
       const text = cut(printableLine(row.final ?? ''), roomAfter(before));
-      return `${label}${slot(row.ending)} ${row.ending === 'skip' ? paint('gray', text) : text}`;
+      return `${label}${slot(row.ending)} ${row.ending === 'skip' ? painted('gray', text) : text}`;
     }
 
     // 4e. Running, or finishing its pass: its snake, and its running text
     const text = cut(printableLine(row.text), roomAfter(before));
-    return `${label}${paint('cyan', snakeAt(row.at))} ${text}`;
+    return `${label}${painted('cyan', snakeAt(row.at))} ${text}`;
   };
 
   // 5. Every row redrawn over the ones on the screen, the cursor hidden first

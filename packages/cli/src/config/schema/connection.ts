@@ -4,17 +4,22 @@
 import { z } from 'zod';
 
 import { TLS_MODES, WEAK_TLS_MODES } from '../../lib/postgres.ts';
-import { listed } from '../../lib/utils/english.ts';
-import { withFix } from './fixes.ts';
+import { asKey, listedKeys, say } from '../../lib/utils/words.ts';
 import { strict } from './mappings.ts';
+import { said } from './said.ts';
 import { Config_VariableSchema, secret, text } from './values.ts';
 
+// A connection's key for its whole address, as messages name it
+const URL = asKey('url');
+
 // The rule a port keeps to: TCP's ports, or one read from a variable
-const PORT_RULE = "'port' is a number from 1 to 65535, or read from a variable as { env: NAME }.";
+const PORT_RULE = said(
+  say`'${asKey('port')}' is a number from 1 to 65535, or read from a variable as { env: NAME }.`
+);
 
 // The rule of a connection's two shapes, with the text that writes the first
-const CONNECTION_RULE = withFix(
-  "A connection is a 'url' read from a variable, or its parts: 'host', 'name', 'user'.",
+const CONNECTION_RULE = said(
+  say`A connection is a '${URL}' read from a variable, or its parts: '${asKey('host')}', '${asKey('name')}', '${asKey('user')}'.`,
   ['url: { env: DATABASE_URL }']
 );
 
@@ -24,7 +29,7 @@ const PARTS = ['host', 'port', 'name', 'user', 'password', 'tls'];
 // The permission a connection gives to reach another machine's server without checking it, in
 // either shape (`connectionSettings`): `true`; `false`, as when left out, for one written out
 const AllowUnverifiedTls = z
-  .boolean({ error: "'allow_unverified_tls' is true or false." })
+  .boolean({ error: said(say`'${asKey('allow_unverified_tls')}' is true or false.`) })
   .optional();
 
 /**
@@ -44,9 +49,10 @@ export const Config_TlsSchema = strict(
       error: (issue) => {
         // 1. Left out: the modes, with the one to write
         if (issue.input === undefined) {
-          return withFix("TLS names its 'mode': disable, require, verify-ca or verify-full.", [
-            'mode: verify-full'
-          ]);
+          return said(
+            say`TLS names its '${asKey('mode')}': disable, require, verify-ca or verify-full.`,
+            ['mode: verify-full']
+          );
         }
 
         // 2. One of libpq's weak modes: why it is refused, and what to write instead
@@ -58,13 +64,17 @@ export const Config_TlsSchema = strict(
         }
 
         // 3. Anything else: the modes
-        return "'mode' is disable, require, verify-ca or verify-full.";
+        return said(say`'${asKey('mode')}' is disable, require, verify-ca or verify-full.`);
       }
     }),
     ca_file: text('ca_file').optional(),
     server_name: text('server_name').optional()
   },
-  { wrong: withFix("'tls' is written as { mode: verify-full }.", ['tls: { mode: verify-full }']) }
+  {
+    wrong: said(say`'${asKey('tls')}' is written as { mode: verify-full }.`, [
+      'tls: { mode: verify-full }'
+    ])
+  }
 );
 
 // A connection by its whole address, read from a variable. A part beside it is refused as a part,
@@ -83,15 +93,22 @@ const UrlConnection = strict(
     wrong: CONNECTION_RULE,
     unknown: (keys) =>
       keys.every((key) => PARTS.includes(key))
-        ? `A connection is written as a 'url' or as its parts, not both: remove ${listed(keys)}.`
+        ? said(
+            say`A connection is written as a '${URL}' or as its parts, not both: remove ${listedKeys(keys)}.`
+          )
         : undefined
   }
 );
 
+// What a connection by its parts says of a needed part left out
+function needs(part: string): string {
+  return said(say`A connection without a '${URL}' needs '${asKey(part)}'.`);
+}
+
 // A connection by its parts: each needed one missing is a problem of its own
 const PartsConnection = strict(
   {
-    host: text('host', "A connection without a 'url' needs 'host'."),
+    host: text('host', needs('host')),
     port: z
       .union(
         [
@@ -101,8 +118,8 @@ const PartsConnection = strict(
         { error: PORT_RULE }
       )
       .optional(),
-    name: text('name', "A connection without a 'url' needs 'name'."),
-    user: text('user', "A connection without a 'url' needs 'user'."),
+    name: text('name', needs('name')),
+    user: text('user', needs('user')),
     password: secret(
       'password',
       "A password can't be written in this file: read it from a variable.",

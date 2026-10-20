@@ -1,5 +1,31 @@
-// The terminal's named settings: what the spinner is drawn with, the marks it ends with, how wide
-// it is and how fast it moves; and what a question is shown with
+// The terminal's named settings: the looks text is shown in; what the spinner is drawn with, the
+// marks it ends with, how wide it is and how fast it moves; and what a question is shown with
+
+/**
+ * The looks text is shown in, and how each is written: on a stream of 16 colours, as `node:util`'s
+ * `styleText` names a colour or a style; on one of 256, `purple` as its shade of them instead, as
+ * the 16's magenta is pink in many terminals' themes, while the 256's shades are the same in
+ * every theme.
+ *
+ * | Look     | 16 colours | 256 colours        |
+ * | -------- | ---------- | ------------------ |
+ * | `bold`   | `bold`     | `bold`             |
+ * | `cyan`   | `cyan`     | `cyan`             |
+ * | `purple` | `magenta`  | 135, `#af5fff`     |
+ * | `green`  | `green`    | `green`            |
+ * | `yellow` | `yellow`   | `yellow`           |
+ * | `red`    | `red`      | `red`              |
+ * | `gray`   | `gray`     | `gray`             |
+ */
+export const LOOKS = {
+  bold: { basic: 'bold' },
+  cyan: { basic: 'cyan' },
+  purple: { basic: 'magenta', shade: 135 },
+  green: { basic: 'green' },
+  yellow: { basic: 'yellow' },
+  red: { basic: 'red' },
+  gray: { basic: 'gray' }
+} as const;
 
 /**
  * How many columns the spinner takes, and every mark that ends one: a line's text starts at the
@@ -11,8 +37,8 @@ export const SLOT_WIDTH = 1;
 export const SNAKE_LENGTH = 4;
 
 /**
- * The mark each ending shows in the slot, and its colour, as `node:util`'s `styleText` names
- * colours. A report that lists what a spinner showed uses these too, so the two read the same.
+ * The mark each ending shows in the slot, and its colour, one of the {@link LOOKS}. A report that
+ * lists what a spinner showed uses these too, so the two read the same.
  *
  * | Key       | Mark | Colour   | When                                     |
  * | --------- | ---- | -------- | ---------------------------------------- |
@@ -34,7 +60,7 @@ export const MARKS = {
 export const FRAME_MS = 80;
 
 /**
- * What a question is shown with, and their colours as `styleText` names them: the mark before
+ * What a question is shown with, and their colours, of the {@link LOOKS}: the mark before
  * it, in the snake's colour; the line an answer is typed on, after a choice's rows; and a
  * hint, such as the answer Enter gives.
  *

@@ -5,7 +5,7 @@
 import { createInterface, type Interface } from 'node:readline';
 import type { Readable } from 'node:stream';
 
-import { wantsColour } from './capabilities.ts';
+import { coloursOf } from './capabilities.ts';
 import { TYPED_AHEAD_MS } from './constants.ts';
 import { createPrompter, type LineInput, type Prompter, type TypedLine } from './prompt.ts';
 
@@ -18,8 +18,8 @@ export interface PromptStream {
 }
 
 /**
- * Makes a prompter reading lines from one stream and showing questions on another, in colour as
- * `wantsColour` decides. Whether to ask at all is `wantsQuestions`' to say.
+ * Makes a prompter reading lines from one stream and showing questions on another, in as many
+ * colours as `coloursOf` says it shows. Whether to ask at all is `wantsQuestions`' to say.
  *
  * **The input:**
  * - Read from the first question on, so a run that asks nothing leaves it alone.
@@ -49,7 +49,7 @@ export function promptOn(
     write: (text) => {
       output.write(text);
     },
-    colour: wantsColour({ isTTY: output.isTTY === true, env })
+    colours: coloursOf({ isTTY: output.isTTY === true, env })
   });
 }
 

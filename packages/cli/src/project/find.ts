@@ -6,14 +6,18 @@ import { statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { errorCode, reason } from '../lib/utils/error-code.ts';
+import { asPath, plain, say, type Words } from '../lib/utils/words.ts';
 import { CONFIG_FILE } from './constants.ts';
 
 /**
  * The search for a project's config stopped at a folder whose config it couldn't check, such as
- * one bfloo isn't allowed into: saying there is no config would be a guess. Its message says
- * where, and why, for a person to read.
+ * one bfloo isn't allowed into: saying there is no config would be a guess. Its words say where,
+ * and why, for a person to read; its message, the same as plain text.
  */
 export class ConfigSearchError extends Error {
+  /** Where the search stopped, and why, its paths marked. */
+  readonly words: Words;
+
   /**
    * Says where the search stopped, and why.
    *
@@ -21,7 +25,9 @@ export class ConfigSearchError extends Error {
    * @param code - The system's code for why, such as `EACCES`.
    */
   constructor(folder: string, code: string) {
-    super(`Can't look for ${CONFIG_FILE} in '${folder}': ${reason(code)}.`);
+    const words = say`Can't look for ${asPath(CONFIG_FILE)} in '${asPath(folder)}': ${reason(code)}.`;
+    super(plain(words));
+    this.words = words;
   }
 }
 

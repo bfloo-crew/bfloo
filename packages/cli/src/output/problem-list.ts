@@ -2,14 +2,15 @@
 // message and the text that puts it right
 
 import type { Problem } from '../lib/problems.ts';
+import { asKey, asPath, say } from '../lib/utils/words.ts';
 import { SHOWN_PROBLEMS } from './constants.ts';
 import type { Line, Text } from './types.ts';
 
 /**
  * Renders the problems of one file, in the order given, a blank line between each:
  *
- * - the place, `file:line:column`, in bold, then its key path when it has one;
- * - the message, indented two spaces;
+ * - the place, `file:line:column`, as a path, then its key path, as a key, when it has one;
+ * - the message, its keys marked, indented two spaces;
  * - the fix, indented four.
  *
  * Past the first {@link SHOWN_PROBLEMS}, the rest are counted on a last line:
@@ -25,8 +26,8 @@ export function renderProblems(file: string, problems: readonly Problem[]): Text
     .slice(0, SHOWN_PROBLEMS)
     .flatMap<Line>(({ line, column, path, message, fix = [] }, index) => [
       ...(index === 0 ? [] : [[]]),
-      [{ text: `${file}:${line}:${column}`, style: 'bold' }, ...(path ? [`  ${path}`] : [])],
-      [`  ${message}`],
+      [asPath(`${file}:${line}:${column}`), ...(path ? ['  ', asKey(path)] : [])],
+      say`  ${message}`,
       ...fix.map((text) => [`    ${text}`])
     ]);
 

@@ -4,8 +4,9 @@
 
 import { z } from 'zod';
 
-import { listed } from '../../lib/utils/english.ts';
 import { nearest } from '../../lib/utils/nearest.ts';
+import { asKey, listedKeys, say } from '../../lib/utils/words.ts';
+import { said } from './said.ts';
 
 // The rule a name a person picks keeps to
 const NAME_RULE = "A name is lowercase letters, digits, '-' and '_', starting with a letter.";
@@ -83,12 +84,12 @@ function unknownKeys(
   if (keys.length === 1 && key !== undefined) {
     const meant = nearest(key, open);
     return meant === undefined
-      ? `Unknown key '${key}': the keys here are ${listed(known)}.`
-      : `Unknown key '${key}': did you mean '${meant}'?`;
+      ? said(say`Unknown key '${asKey(key)}': the keys here are ${listedKeys(known)}.`)
+      : said(say`Unknown key '${asKey(key)}': did you mean '${asKey(meant)}'?`);
   }
 
   // Several: each named, and every key the mapping knows
-  return `Unknown keys ${listed(keys)}: the keys here are ${listed(known)}.`;
+  return said(say`Unknown keys ${listedKeys(keys)}: the keys here are ${listedKeys(known)}.`);
 }
 
 /**

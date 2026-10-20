@@ -3,6 +3,7 @@
 
 import type { Answer, Progress, ProgressOptions, Question } from '@bfloo/terminal';
 
+import type { Words } from '../lib/utils/words.ts';
 import type { Outcome } from '../output/types.ts';
 
 /** An option, written `--name`, and `-x` too when it has a {@link CommandOption.short} letter. */
@@ -15,8 +16,11 @@ export interface CommandOption {
    * What a `string` option's value is, shown in the help as `--env <name>`. Left out: `<value>`.
    */
   value?: string;
-  /** What the option does, in one line of the help. */
-  description: string;
+  /**
+   * What the option does, in one line of the help: text, or words where it names a path, a
+   * variable, a command or a key (`say`).
+   */
+  description: string | Words;
 }
 
 /** Options by long name, in the order the help lists them. */

@@ -4,8 +4,8 @@
 import type { z } from 'zod';
 
 import type { Config_Schema } from '../config/schema/file.ts';
-import { listed } from '../lib/utils/english.ts';
 import { nearest } from '../lib/utils/nearest.ts';
+import { asKey, listedKeys, say, type Words } from '../lib/utils/words.ts';
 
 /** One environment a command covers: its name, and its databases, in the config's order. */
 export interface Target {
@@ -19,8 +19,8 @@ export interface Target {
 export interface UnknownTarget {
   /** Which option named it: `unknown_environment` or `unknown_database`, as `--json` says it. */
   kind: 'unknown_environment' | 'unknown_database';
-  /** What to say, with the name it likely meant, or else every name there is. */
-  problem: string;
+  /** What to say, with the name it likely meant, or else every name there is, each a key. */
+  problem: Words;
 }
 
 /**
@@ -52,7 +52,7 @@ export function targetsOf(
     return {
       kind: 'unknown_environment',
       problem: unknownName(
-        `environment '${environment}'`,
+        say`environment '${asKey(environment)}'`,
         environment,
         environments,
         'environments'
@@ -79,17 +79,17 @@ export function targetsOf(
     return { targets };
   }
   const names = [...new Set(listing.flatMap(({ databases }) => databases))];
-  const where = environment === undefined ? '' : ` in ${environment}`;
+  const where = environment === undefined ? '' : say` in ${asKey(environment)}`;
   return {
     kind: 'unknown_database',
-    problem: unknownName(`database '${database}'${where}`, database, names, 'databases')
+    problem: unknownName(say`database '${asKey(database)}'${where}`, database, names, 'databases')
   };
 }
 
 // A name the config doesn't have, said with the one it likely meant, or else every name there is
-function unknownName(what: string, name: string, known: readonly string[], plural: string): string {
+function unknownName(what: Words, name: string, known: readonly string[], plural: string): Words {
   const meant = nearest(name, known);
   return meant === undefined
-    ? `Unknown ${what}: the ${plural} are ${listed(known)}.`
-    : `Unknown ${what}: did you mean '${meant}'?`;
+    ? say`Unknown ${what}: the ${plural} are ${listedKeys(known)}.`
+    : say`Unknown ${what}: did you mean '${asKey(meant)}'?`;
 }

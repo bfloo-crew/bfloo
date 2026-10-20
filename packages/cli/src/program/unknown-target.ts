@@ -1,6 +1,7 @@
 // What a command says when `--env` or `--db` names something the config doesn't have: a wrong
 // call, as text or as JSON. One place, so every command that takes them says it the same way
 
+import { plain } from '../lib/utils/words.ts';
 import { problemsJson } from '../output/json.ts';
 import type { Outcome } from '../output/types.ts';
 import type { UnknownTarget } from '../project/targets.ts';
@@ -20,9 +21,9 @@ export function unknownTarget(unknown: UnknownTarget, format: Format): Outcome {
   if (format === 'json') {
     return {
       exitCode: 2,
-      stdout: problemsJson([{ kind: unknown.kind, message: unknown.problem }]),
+      stdout: problemsJson([{ kind: unknown.kind, message: plain(unknown.problem) }]),
       stderr: []
     };
   }
-  return { exitCode: 2, stdout: [], stderr: [[unknown.problem]] };
+  return { exitCode: 2, stdout: [], stderr: [unknown.problem] };
 }

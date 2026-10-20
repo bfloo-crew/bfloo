@@ -4,6 +4,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { asKey, asVariable, say } from '../lib/utils/words.ts';
 import { connectionSettings, placeOf, type Settings, unsetVariables } from './settings.ts';
 
 // The project's folder, which a relative file is found from
@@ -11,6 +12,9 @@ const ROOT = '/work/app';
 
 // A connection written as a `url`, read from DATABASE_URL
 const URL_CONNECTION = { url: { env: 'DATABASE_URL' } };
+
+// The variable the address is read from, as a problem marks it
+const URL_VARIABLE = asVariable('DATABASE_URL');
 
 // The values of `DATABASE_URL`, `DB_PORT` and the rest, none empty
 function values(entries: Record<string, string>): ReadonlyMap<string, string> {
@@ -62,9 +66,7 @@ describe('connectionSettings', () => {
 
     test('passes on the TLS problem of the address', () => {
       expect(fromUrl('postgres://app@db/app?sslmode=prefer')).toEqual({
-        problem:
-          'DATABASE_URL asks for sslmode=prefer, which may connect without encryption and never ' +
-          'checks the server: use sslmode=verify-full.'
+        problem: say`${URL_VARIABLE} asks for sslmode=prefer, which may connect without encryption and never checks the server: use sslmode=verify-full.`
       });
     });
 
@@ -91,8 +93,7 @@ describe('connectionSettings', () => {
           }
         },
         bad: {
-          problem:
-            "DATABASE_URL isn't a PostgreSQL address: it starts with neither postgres:// nor postgresql://."
+          problem: say`${URL_VARIABLE} isn't a PostgreSQL address: it starts with neither postgres:// nor postgresql://.`
         }
       });
     });
@@ -263,7 +264,7 @@ describe('connectionSettings', () => {
         );
 
         expect(result).toEqual({
-          problem: 'DB_PORT holds no port: a port is a number from 1 to 65535.'
+          problem: say`${asVariable('DB_PORT')} holds no port: a port is a number from 1 to 65535.`
         });
       }
     );
@@ -276,7 +277,7 @@ describe('connectionSettings', () => {
       );
 
       expect(result).toEqual({
-        problem: "The host '/run/postgresql' is a Unix socket: bfloo connects over TCP."
+        problem: ["The host '/run/postgresql' is a Unix socket: bfloo connects over TCP."]
       });
     });
   });
@@ -288,7 +289,7 @@ describe('connectionSettings', () => {
       ROOT
     );
 
-    expect(result).toEqual({ problem: "DB_USER isn't set." });
+    expect(result).toEqual({ problem: say`${asVariable('DB_USER')} isn't set.` });
   });
 
   // Nothing would check such a connection reaches the server it names; the config can allow it
@@ -298,37 +299,25 @@ describe('connectionSettings', () => {
         case: 'parts with require',
         connection: { host: 'db.example.com', name: 'app', user: 'app', tls: { mode: 'require' } },
         address: '',
-        problem:
-          'tls.mode is require: the connection is encrypted, but nothing checks it reaches your ' +
-          'server. Set tls.mode to verify-full, or allow it for this connection in the ' +
-          'configuration file with:'
+        problem: say`${asKey('tls.mode')} is require: the connection is encrypted, but nothing checks it reaches your server. Set ${asKey('tls.mode')} to verify-full, or allow it for this connection in the configuration file with:`
       },
       {
         case: 'parts with disable, to a docker-compose name',
         connection: { host: 'db', name: 'app', user: 'app', tls: { mode: 'disable' } },
         address: '',
-        problem:
-          "tls.mode is disable: the connection isn't encrypted, and nothing checks it reaches " +
-          'your server. Set tls.mode to verify-full, or allow it for this connection in the ' +
-          'configuration file with:'
+        problem: say`${asKey('tls.mode')} is disable: the connection isn't encrypted, and nothing checks it reaches your server. Set ${asKey('tls.mode')} to verify-full, or allow it for this connection in the configuration file with:`
       },
       {
         case: 'an address with sslmode=require',
         connection: URL_CONNECTION,
         address: 'postgres://app@db.example.com/app?sslmode=require',
-        problem:
-          'DATABASE_URL asks for sslmode=require: the connection is encrypted, but nothing checks ' +
-          'it reaches your server. Use sslmode=verify-full, or allow it for this connection in the ' +
-          'configuration file with:'
+        problem: say`${URL_VARIABLE} asks for sslmode=require: the connection is encrypted, but nothing checks it reaches your server. Use sslmode=verify-full, or allow it for this connection in the configuration file with:`
       },
       {
         case: 'an address with sslmode=disable',
         connection: URL_CONNECTION,
         address: 'postgres://app@db.example.com/app?sslmode=disable',
-        problem:
-          "DATABASE_URL asks for sslmode=disable: the connection isn't encrypted, and nothing " +
-          'checks it reaches your server. Use sslmode=verify-full, or allow it for this ' +
-          'connection in the configuration file with:'
+        problem: say`${URL_VARIABLE} asks for sslmode=disable: the connection isn't encrypted, and nothing checks it reaches your server. Use sslmode=verify-full, or allow it for this connection in the configuration file with:`
       }
     ] as const)(
       'refuses $case, with the key that allows it',
@@ -352,10 +341,7 @@ describe('connectionSettings', () => {
       );
 
       expect(result).toEqual({
-        problem:
-          'tls.mode is require: the connection is encrypted, but nothing checks it reaches your ' +
-          'server. Set tls.mode to verify-full, or allow it for this connection in the ' +
-          'configuration file with:',
+        problem: say`${asKey('tls.mode')} is require: the connection is encrypted, but nothing checks it reaches your server. Set ${asKey('tls.mode')} to verify-full, or allow it for this connection in the configuration file with:`,
         fix: ['allow_unverified_tls: true'],
         unverified: true
       });

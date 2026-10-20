@@ -2,12 +2,21 @@
 // up here, with what the server said or why not, then the outcome in one line; or the same facts
 // as `--json` data. The unit specs check both whole
 
-import { displayWidth, MARKS, markSlot, padTo, SLOT_WIDTH } from '@bfloo/terminal';
+import { displayWidth, markSlot, padTo, SLOT_WIDTH } from '@bfloo/terminal';
 
 import type { ServerFacts } from '../../connection/session.ts';
 import { placeOf, type Settings } from '../../connection/settings.ts';
 import type { TlsSettings } from '../../connection/tls.ts';
-import type { Line, Text } from '../../output/types.ts';
+import {
+  asCommand,
+  asVariable,
+  joinedWords,
+  plain,
+  say,
+  type Word,
+  type Words
+} from '../../lib/utils/words.ts';
+import type { Line, Span, Text } from '../../output/types.ts';
 
 /** How a database was reached, as `bfloo check` shows it: never the password. */
 export interface Reached {
@@ -72,7 +81,7 @@ export type Checked =
       /** What refused it. */
       kind: FailureKind;
       /** Why, in a person's words. */
-      message: string;
+      message: Words;
       /** The text that puts it right, a line each, when there is some. */
       fix?: readonly string[];
     }
@@ -103,8 +112,8 @@ export interface CheckedLine {
    * environment; `skip` when it isn't set up here otherwise.
    */
   ending: 'succeed' | 'fail' | 'skip';
-  /** Its words: the first beside the mark, any others below it. */
-  words: string[];
+  /** Its words, a line each: the first beside the mark, any others below it. */
+  words: Words[];
 }
 
 /**
@@ -177,17 +186,19 @@ export function outcomeOf(
 /**
  * Renders what `bfloo check` found, never a password or a variable's value:
  *
- * - each environment's name, in bold, then each database, its name padded so the marks start in
- *   line ({@link labelOf}), then its mark, in the spinner's slot and colour (`markSlot`,
+ * - each environment's name, as a heading, then each database, its name padded so the marks start
+ *   in line ({@link labelOf}), then its mark, in the spinner's slot and colour (`markSlot`,
  *   `MARKS`), and what it came to ({@link lineOf}), laid out as the spinner's settled task,
- *   which this report takes the place of:
+ *   which this report takes the place of, its variables and commands styled where the spinner's
+ *   words are plain:
  *   - `✓` reachable: the server's version, where it is and the role, a superuser said so, then its
  *     TLS in words, by its mode (the server may report no TLS of its own behind a pooler), `⚠`
  *     before TLS the connection allows to leave the server unchecked; a note below when the
  *     address asks for channel binding, which pg can't insist on;
  *   - `✗` failed: why, and the text that puts it right below, when there is some;
- *   - `–` not set up here, in grey: the variables with no value, and where `bfloo env` shows
- *     they're looked for; `✗` when `--env` named the environment, as it fails then;
+ *   - `–` not set up here, its words grey but for the variables and the command: the variables
+ *     with no value, and where `bfloo env` shows they're looked for; `✗` when `--env` named the
+ *     environment, as it fails then;
  * - then, after a blank line, the outcome: every one reachable, how many failed of how many
  *   checked, how many aren't set up here, or that nothing could be checked.
  *
@@ -203,21 +214,21 @@ export function renderCheck(environments: readonly CheckedEnvironment[], strict:
   );
   const below = ' '.repeat(labelOf('', width).length + SLOT_WIDTH + 1);
 
-  // 2. Each environment's name in bold, then each database's line, its mark in the spinner's
-  // slot and colour (`MARKS`, `markSlot`), a skipped one's words grey, and the lines below it
+  // 2. Each environment's name as a heading, then each database's line, its mark in the spinner's
+  // slot (`markSlot`), a skipped one's plain words grey, and the lines below it
   const report = environments.flatMap(({ name, connections }): Line[] => [
-    [{ text: name, style: 'bold' }],
+    [{ text: name, style: 'heading' }],
     ...connections.flatMap((checked): Line[] => {
       const { ending, words } = lineOf(checked, name, strict);
-      const [first = '', ...more] = words;
+      const [first = [], ...more] = words;
       return [
         [
           labelOf(checked.database, width),
-          { text: markSlot(ending), style: MARKS[ending].colour },
+          { text: markSlot(ending), style: ending },
           ' ',
-          ending === 'skip' ? { text: first, style: 'gray' } : first
+          ...(ending === 'skip' ? first.map(skipped) : first)
         ],
-        ...more.map((line) => [`${below}${line}`])
+        ...more.map((line) => [below, ...line])
       ];
     })
   ]);
@@ -226,8 +237,13 @@ export function renderCheck(environments: readonly CheckedEnvironment[], strict:
   return [...report, [], [summary(outcomeOf(environments, strict))]];
 }
 
-// What one database came to, in words: its first line, then any that go below it
-function wordsOf(checked: Checked, environment: string, strict: boolean): string[] {
+// A word of a skipped database's line: plain text grey, a variable or a command as it is
+function skipped(word: Word): Span {
+  return typeof word === 'string' ? { text: word, style: 'skipped' } : word;
+}
+
+// What one database came to, in words, a line each: its first line, then any that go below it
+function wordsOf(checked: Checked, environment: string, strict: boolean): Words[] {
   // 1. Reachable: the server, where it is, the role, and the TLS, a note on channel binding below
   if (checked.status === 'reachable') {
     const { reached, server } = checked;
@@ -235,29 +251,25 @@ function wordsOf(checked: Checked, environment: string, strict: boolean): string
     const place = `${placeOf(reached)}/${server.database}`;
     const binding =
       reached.channelBinding === 'require'
-        ? ['channel binding: required, but pg binds only when the server offers it']
+        ? [['channel binding: required, but pg binds only when the server offers it']]
         : [];
     return [
-      `PostgreSQL ${server.version} · ${place}, ${role} · ${tlsWords(reached, server.tls)}`,
+      [`PostgreSQL ${server.version} · ${place}, ${role} · ${tlsWords(reached, server.tls)}`],
       ...binding
     ];
   }
 
   // 2. Failed: why, then the text that puts it right, indented once more
   if (checked.status === 'failed') {
-    return [checked.message, ...(checked.fix ?? []).map((line) => `  ${line}`)];
+    return [checked.message, ...(checked.fix ?? []).map((line) => [`  ${line}`])];
   }
 
   // 3. Not set up: the variables with no value, and where `bfloo env` shows they're looked for
   const { variables } = checked;
-  const last = variables.at(-1) ?? '';
-  const unset =
-    variables.length === 1
-      ? `${last} isn't set`
-      : `${variables.slice(0, -1).join(', ')} and ${last} aren't set`;
+  const unset = say`${joinedWords(variables.map(asVariable))} ${variables.length === 1 ? "isn't" : "aren't"} set`;
   const they = variables.length === 1 ? "it's" : "they're";
-  const where = `(bfloo env --env ${environment} shows where ${they} looked for)`;
-  return [strict ? `${unset} ${where}` : `not set up here: ${unset} ${where}`];
+  const where = say`(${asCommand(`bfloo env --env ${environment}`)} shows where ${they} looked for)`;
+  return [strict ? say`${unset} ${where}` : say`not set up here: ${unset} ${where}`];
 }
 
 // A connection's TLS in words, by its mode, as pg refuses a connection whose TLS was asked for and
@@ -453,7 +465,7 @@ function connectionJson(checked: Checked): JsonConnection {
     return {
       database,
       status: 'failed',
-      problem: { kind, message, ...(fix === undefined ? {} : { fix: [...fix] }) }
+      problem: { kind, message: plain(message), ...(fix === undefined ? {} : { fix: [...fix] }) }
     };
   }
 

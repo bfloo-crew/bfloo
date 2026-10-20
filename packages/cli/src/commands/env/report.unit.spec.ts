@@ -3,6 +3,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { asPath, asVariable, say } from '../../lib/utils/words.ts';
 import { render } from '../../output/terminal.ts';
 import type { EnvFile } from '../../variables/env-files.ts';
 import { type EnvironmentReport, envJson, renderEnv } from './report.ts';
@@ -12,7 +13,7 @@ const READ: EnvFile = { found: 'file', values: new Map() };
 
 // The report of `environments`, as a person reads it, every file listed read
 function report(environments: EnvironmentReport[], files = new Map<string, EnvFile>()): string {
-  return render(renderEnv(environments, files), false);
+  return render(renderEnv(environments, files), 0);
 }
 
 describe('renderEnv', () => {
@@ -121,10 +122,82 @@ describe('renderEnv', () => {
     expect(text).toBe('local\n  DB_USER  .env\n');
   });
 
-  test('shows each environment name in bold, and one that reads no variables', () => {
-    const text = render(renderEnv([{ name: 'local', files: [], variables: [] }], new Map()), true);
+  test('shows each environment name as a heading, and one that reads no variables', () => {
+    const lines = renderEnv([{ name: 'local', files: [], variables: [] }], new Map());
 
-    expect(text).toBe('\x1b[1mlocal\x1b[22m\n  reads no variables\n');
+    expect(lines).toEqual([[{ text: 'local', style: 'heading' }], ['  reads no variables']]);
+    expect(render(lines, 16)).toBe('\x1b[1mlocal\x1b[22m\n  reads no variables\n');
+  });
+
+  test("marks each variable's name and each file, in its rows and in its notes", () => {
+    const lines = renderEnv(
+      [
+        {
+          name: 'production',
+          files: ['.env.production', '.env'],
+          variables: [
+            {
+              name: 'DB_PASSWORD',
+              found: {
+                value: 'the-value',
+                source: { from: 'shell', hides: { file: '.env', line: 4 } }
+              }
+            },
+            { name: 'DB_USER', found: undefined },
+            {
+              name: 'DB_NAME',
+              found: { value: 'app', source: { from: 'file', file: '.env', line: 2, cut: true } }
+            }
+          ]
+        }
+      ],
+      new Map<string, EnvFile>([
+        ['.env.production', { found: 'missing' }],
+        ['.env', READ]
+      ])
+    );
+
+    expect(lines).toEqual([
+      [{ text: 'production', style: 'heading' }],
+      [
+        '  ',
+        asVariable('DB_PASSWORD'),
+        '  ',
+        ...say`the shell (${asPath('.env')}, line 4, has another value, not used)`
+      ],
+      [
+        '  ',
+        asVariable('DB_USER'),
+        '      ',
+        ...say`not set: looked in the shell, ${asPath('.env.production')} and ${asPath('.env')}`
+      ],
+      ['  ', asVariable('DB_NAME'), '      ', ...say`${asPath('.env')}, line 2`],
+      [],
+      say`${asPath('.env.production')} is listed but doesn't exist.`,
+      say`${asVariable('DB_NAME')} in ${asPath('.env')}, line 2: the value stops at '#', and the rest is read as a comment. Quote the value to keep it.`
+    ]);
+  });
+
+  test('paints a variable purple and a file cyan, where the stream shows 256 colours', () => {
+    const lines = renderEnv(
+      [
+        {
+          name: 'local',
+          files: ['.env'],
+          variables: [
+            {
+              name: 'DB_USER',
+              found: { value: 'app', source: { from: 'file', file: '.env', line: 1, cut: false } }
+            }
+          ]
+        }
+      ],
+      new Map()
+    );
+
+    expect(render(lines, 256).split('\n')[1]).toBe(
+      '  \x1b[38;5;135mDB_USER\x1b[39m  \x1b[36m.env\x1b[39m, line 1'
+    );
   });
 
   test('ends with each file listed but missing or unreadable, and each value a # cut short', () => {

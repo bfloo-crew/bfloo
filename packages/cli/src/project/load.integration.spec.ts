@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import { tempFolder } from '@bfloo/test-harness';
 
+import { asKey, asPath, say } from '../lib/utils/words.ts';
 import { SOUND } from '../test/config.fixtures.ts';
 import { loadConfig } from './load.ts';
 
@@ -45,8 +46,7 @@ describe('loadConfig', () => {
           line: 7,
           column: 1,
           path: 'colour',
-          message:
-            "Unknown key 'colour': the keys here are 'env_files', 'databases' and 'environments'."
+          message: say`Unknown key '${asKey('colour')}': the keys here are '${asKey('env_files')}', '${asKey('databases')}' and '${asKey('environments')}'.`
         }
       ]
     });
@@ -63,7 +63,7 @@ describe('loadConfig', () => {
 
     expect(loadConfig(folder)).toEqual({
       found: 'unreadable',
-      message: `Can't look for bfloo/config.yaml in '${folder}': a symbolic link points back at itself.`
+      message: say`Can't look for ${asPath('bfloo/config.yaml')} in '${asPath(folder)}': a symbolic link points back at itself.`
     });
   });
 
@@ -76,7 +76,7 @@ describe('loadConfig', () => {
 
     expect(loadConfig(folder)).toEqual({
       found: 'unreadable',
-      message: `Can't read '${file}': permission denied.`
+      message: say`Can't read '${asPath(file)}': permission denied.`
     });
   });
 });

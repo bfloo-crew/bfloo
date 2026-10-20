@@ -22,6 +22,21 @@ describe('textQuestion', () => {
     ]);
   });
 
+  test('shows its default in the look given, for the hint to keep', () => {
+    expect(
+      textQuestion({ text: 'Which variable?', default: 'HOME', defaultLook: 'purple' }).hint
+    ).toEqual({
+      text: 'HOME',
+      look: 'purple'
+    });
+  });
+
+  test('gives the question the lines above it, for the prompter to show first', () => {
+    const above = [['Set ', { text: 'DATABASE_URL', look: 'purple' as const }, ' first.']];
+
+    expect(textQuestion({ text: 'Which variable?', above }).above).toEqual(above);
+  });
+
   test.each([
     { line: 'shop', answer: 'shop' },
     { line: '  shop \t', answer: 'shop' },

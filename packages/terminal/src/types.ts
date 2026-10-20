@@ -1,6 +1,30 @@
-// The types the terminal's files share: how a spinner's task ends, and what a question is
+// The types the terminal's files share: how many colours a stream shows and the looks text takes
+// in them, how a spinner's task ends, and what a question is
 
-import type { MARKS } from './constants.ts';
+import type { LOOKS, MARKS } from './constants.ts';
+
+/**
+ * How many colours a stream shows (`coloursOf`): `0`, none, its text plain; `16`, the basic
+ * colours every terminal has; `256`, the shades most terminals have too.
+ */
+export type Colours = 0 | 16 | 256;
+
+/** A look text is shown in on a stream in colour: one of the {@link LOOKS}. */
+export type Look = keyof typeof LOOKS;
+
+/** Text shown in a {@link Look} on a stream in colour, and plain on one without. */
+export interface LookedText {
+  /** The text, the same with colour or without. */
+  text: string;
+  /** How it is shown in colour. */
+  look: Look;
+}
+
+/** A piece of a line: plain text, or text in a look ({@link LookedText}). */
+export type LookSpan = string | LookedText;
+
+/** One line of spans, in order, without its line break. `[]` is a blank line. */
+export type LookLine = readonly LookSpan[];
 
 /** How a task ended: one of the {@link MARKS} but `stopped`, which no task is ended with. */
 export type Ending = Exclude<keyof typeof MARKS, 'stopped'>;
@@ -19,15 +43,18 @@ export type Ending = Exclude<keyof typeof MARKS, 'stopped'>;
 export interface Question<Value> {
   /** The question, one line, such as `Database name`. */
   text: string;
-  /** A hint after it, in grey parentheses, such as the answer Enter gives; left out: none. */
-  hint?: string;
+  /**
+   * A hint after it, in grey parentheses, such as the answer Enter gives: plain text in grey, or
+   * text in a look of its own, such as a variable's name in purple. Left out: none.
+   */
+  hint?: LookSpan;
   /** Lines shown below the question as given, such as a choice's numbered rows; left out: none. */
-  rows?: readonly string[];
+  rows?: readonly LookLine[];
   /**
    * Lines shown above the question, as given, the first time it is asked: what the question is
    * about, such as what would be written; left out: none.
    */
-  above?: readonly string[];
+  above?: readonly LookLine[];
   /**
    * Whether only a line typed once the question shows answers it: a line typed before, as an
    * early Enter or a paste, is set aside, for a question whose yes does something, such as

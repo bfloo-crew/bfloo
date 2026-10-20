@@ -32,7 +32,8 @@ const SECRET = 'hunter2-secret';
 // A PostgreSQL address with that password
 const ADDRESS = `postgres://app:${SECRET}@localhost:5432/shop`;
 
-// `bfloo init` with its arguments in a folder, as a person reads its outcome; git runs with none
+// `bfloo init` with its arguments in a folder, as a person reads its outcome (no colour: the marks
+// of paths, variables, commands and keys are the unit specs' to check); git runs with none
 // of the developer's settings, the variables given beside them
 async function init(
   args: readonly string[],
@@ -46,8 +47,8 @@ async function init(
   });
   return {
     exitCode: outcome.exitCode,
-    stdout: render(outcome.stdout, false),
-    stderr: render(outcome.stderr, false)
+    stdout: render(outcome.stdout, 0),
+    stderr: render(outcome.stderr, 0)
   };
 }
 

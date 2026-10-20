@@ -5,6 +5,7 @@
 import type { Client } from 'pg';
 
 import { errorCode } from '../lib/utils/error-code.ts';
+import { say, type Words } from '../lib/utils/words.ts';
 import { SUPPORTED_MAJOR, TIME_LIMIT } from './constants.ts';
 import { explain } from './explain.ts';
 import { openConnection } from './open.ts';
@@ -126,7 +127,7 @@ export async function readOnly<Result>(
  */
 export async function readServer(
   settings: Settings
-): Promise<{ server: ServerFacts } | { problem: string }> {
+): Promise<{ server: ServerFacts } | { problem: Words }> {
   // 1. The connection, or why it couldn't be opened
   const opened = await openConnection(settings);
   if ('problem' in opened) {
@@ -152,7 +153,7 @@ export async function readServer(
   // is a server that only looks like it
   if (row === undefined) {
     return {
-      problem: `${placeOf(settings)} gave no answer to what it is: is it a PostgreSQL server?`
+      problem: say`${placeOf(settings)} gave no answer to what it is: is it a PostgreSQL server?`
     };
   }
   return {

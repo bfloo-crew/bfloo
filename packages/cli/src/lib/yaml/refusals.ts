@@ -70,14 +70,14 @@ export function scanTokens(
         inner = depth + 1;
         if (inner > MAX_DEPTH) {
           const message = `Values nest more than ${MAX_DEPTH} levels deep here, far past what a file needs.`;
-          return { problems: [{ ...place(offset), message }], tooDeep: true };
+          return { problems: [{ ...place(offset), message: [message] }], tooDeep: true };
         }
       }
 
       // 4. A refused token, with what to say about it as written
       const refusal = REFUSED.get(token.type);
       if (refusal !== undefined && 'source' in token && typeof token.source === 'string') {
-        problems.push({ ...place(offset), message: refusal(token.source) });
+        problems.push({ ...place(offset), message: [refusal(token.source)] });
       }
     }
 

@@ -8,6 +8,7 @@ import { createPrompter, type LineInput, type TypedLine } from './prompt.ts';
 import { chooseQuestion } from './questions/choose.ts';
 import { confirmQuestion } from './questions/confirm.ts';
 import { textQuestion } from './questions/text.ts';
+import type { Colours } from './types.ts';
 
 // An input handing over the lines given, one each time a line is asked for, then ending; each
 // typed once its question was shown, unless given as typed ahead
@@ -36,10 +37,10 @@ function waiting() {
   return { input, close };
 }
 
-// A prompter on an input, everything it shows kept as written, in colour if asked
-function prompter(input: LineInput, colour = false) {
+// A prompter on an input, everything it shows kept as written, in as many colours as asked
+function prompter(input: LineInput, colours: Colours = 0) {
   let shown = '';
-  const made = createPrompter(input, { write: (text) => (shown += text), colour });
+  const made = createPrompter(input, { write: (text) => (shown += text), colours });
   return { prompter: made, shown: () => shown };
 }
 
@@ -60,9 +61,16 @@ const NAME = textQuestion({
 const ADDRESS = chooseQuestion({
   text: 'Which address?',
   choices: [
-    { label: 'DATABASE_URL, in .env', value: 'database' },
-    { label: 'POSTGRES_URL, in the shell', value: 'postgres' }
+    { label: ['DATABASE_URL, in .env'], value: 'database' },
+    { label: ['POSTGRES_URL, in the shell'], value: 'postgres' }
   ]
+});
+
+// A question whose line above and row carry a variable and a path, each in its look
+const LOOKED = chooseQuestion({
+  text: 'Which?',
+  above: [[{ text: 'DATABASE_URL', look: 'purple' }, ' is set twice']],
+  choices: [{ label: [{ text: '.env', look: 'cyan' }], value: 'env' }]
 });
 
 describe('createPrompter', () => {
@@ -99,7 +107,10 @@ describe('createPrompter', () => {
     const question = textQuestion({
       text: 'Database name',
       default: 'main',
-      above: ['bfloo init will write bfloo/config.yaml', '  from .env\u001b[2J'],
+      above: [
+        ['bfloo init will write bfloo/config.yaml'],
+        ['  from ', { text: '.env\u001b[2J', look: 'cyan' }]
+      ],
       check: notX
     });
     const { prompter: asking, shown } = prompter(typed('x', 'shop').input);
@@ -187,7 +198,7 @@ describe('createPrompter', () => {
   });
 
   test('colours the mark, the hint, the › and what was wrong where the stream is in colour', async () => {
-    const { prompter: asking, shown } = prompter(typed('9', '1').input, true);
+    const { prompter: asking, shown } = prompter(typed('9', '1').input, 16);
 
     await asking.ask(ADDRESS);
 
@@ -199,4 +210,37 @@ describe('createPrompter', () => {
       '\u001b[90m›\u001b[39m '
     ]);
   });
+
+  test('shows a hint in its own look between grey parentheses, made safe', async () => {
+    const { prompter: asking, shown } = prompter(typed('').input, 16);
+
+    await asking.ask(textQuestion({ text: 'Which?', default: 'A\u0007', defaultLook: 'purple' }));
+
+    expect(shown()).toBe(
+      '\u001b[36m?\u001b[39m Which? \u001b[90m(\u001b[39m\u001b[35mA\\u0007\u001b[39m\u001b[90m)\u001b[39m '
+    );
+  });
+
+  test.each([
+    { colours: 0, purple: 'DATABASE_URL', cyan: '.env' },
+    { colours: 16, purple: '\u001b[35mDATABASE_URL\u001b[39m', cyan: '\u001b[36m.env\u001b[39m' },
+    {
+      colours: 256,
+      purple: '\u001b[38;5;135mDATABASE_URL\u001b[39m',
+      cyan: '\u001b[36m.env\u001b[39m'
+    }
+  ] as const)(
+    'shows the spans of lines above and rows in their looks, in $colours colours',
+    async ({ colours, purple, cyan }) => {
+      const { prompter: asking, shown } = prompter(typed('1').input, colours);
+
+      await asking.ask(LOOKED);
+
+      expect(shown().split('\n').slice(0, 3)).toEqual([
+        `${purple} is set twice`,
+        expect.stringContaining('Which?'),
+        `  1  ${cyan}`
+      ]);
+    }
+  );
 });

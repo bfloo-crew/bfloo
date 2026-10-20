@@ -22,7 +22,7 @@ describe('crashed', () => {
 
     const outcome = crashed(error);
 
-    expect({ ...outcome, stderr: render(outcome.stderr, false) }).toEqual({
+    expect({ ...outcome, stderr: render(outcome.stderr, 0) }).toEqual({
       exitCode: 3,
       stdout: [],
       stderr: [
@@ -41,7 +41,7 @@ describe('crashed', () => {
       'Error: first line\nsecond line\n    at f (a.ts:1:1)'
     );
 
-    expect(render(crashed(error).stderr, false)).toBe(
+    expect(render(crashed(error).stderr, 0)).toBe(
       [
         'bfloo crashed: first line.',
         'second line',
@@ -53,7 +53,7 @@ describe('crashed', () => {
   });
 
   test('says what was thrown when it is no Error, with no stack', () => {
-    expect(render(crashed('a string thrown').stderr, false)).toBe(
+    expect(render(crashed('a string thrown').stderr, 0)).toBe(
       'bfloo crashed: a string thrown.\n' +
         'This is a bug in bfloo: please report it, with the command you ran.\n'
     );

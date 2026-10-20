@@ -6,6 +6,7 @@ import { checkServerIdentity } from 'node:tls';
 import type { ClientConfig } from 'pg';
 
 import { TLS_MODES, type TlsMode, WEAK_TLS_MODES } from '../lib/postgres.ts';
+import { asVariable, say, type Words } from '../lib/utils/words.ts';
 import { LOCAL_HOSTS } from './constants.ts';
 
 /** How a connection is encrypted. */
@@ -73,13 +74,12 @@ export function urlTls(
   variable: string,
   host: string,
   file: (path: string) => string
-): TlsSettings | { problem: string } {
+): TlsSettings | { problem: Words } {
   // 1. A weak mode, refused with why
+  const named = asVariable(variable);
   if (sslmode !== undefined && WEAK_TLS_MODES.has(sslmode)) {
     return {
-      problem:
-        `${variable} asks for sslmode=${sslmode}, which may connect without encryption and never ` +
-        'checks the server: use sslmode=verify-full.'
+      problem: say`${named} asks for sslmode=${sslmode}, which may connect without encryption and never checks the server: use sslmode=verify-full.`
     };
   }
 
@@ -87,9 +87,7 @@ export function urlTls(
   const written = TLS_MODES.find((known) => known === sslmode);
   if (sslmode !== undefined && written === undefined) {
     return {
-      problem:
-        `${variable} asks for sslmode=${sslmode}: it is disable, require, verify-ca or ` +
-        'verify-full.'
+      problem: say`${named} asks for sslmode=${sslmode}: it is disable, require, verify-ca or verify-full.`
     };
   }
 
@@ -98,7 +96,7 @@ export function urlTls(
   if (sslrootcert === 'system') {
     if (written !== undefined && written !== 'verify-full') {
       return {
-        problem: `${variable} gives sslrootcert=system, which needs sslmode=verify-full, or none.`
+        problem: say`${named} gives sslrootcert=system, which needs sslmode=verify-full, or none.`
       };
     }
     return { mode: 'verify-full', chosen: false };

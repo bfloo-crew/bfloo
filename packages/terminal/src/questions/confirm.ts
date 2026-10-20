@@ -1,7 +1,7 @@
 // A yes-or-no question, `Write it? (Y/n)`, with other answers beside yes and no where a caller
 // needs them, each typed as a word or its first letter, such as `e` for edit
 
-import type { Question } from '../types.ts';
+import type { LookLine, Question } from '../types.ts';
 
 /**
  * What a yes-or-no question asks, and what it takes.
@@ -20,7 +20,7 @@ export interface ConfirmOptions<Other extends string> {
    */
   others?: readonly Other[];
   /** Lines shown above the question the first time, such as what would be done; left out: none. */
-  above?: readonly string[];
+  above?: readonly LookLine[];
   /**
    * Whether only a line typed once the question shows answers it, as for a yes that writes
    * something (`Question.fresh`); left out: any line answers it.

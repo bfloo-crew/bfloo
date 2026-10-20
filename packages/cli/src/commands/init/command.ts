@@ -7,6 +7,7 @@ import { readConfig } from '../../config/read.ts';
 import { nameProblem } from '../../config/schema/mappings.ts';
 import { variablesIn } from '../../config/schema/values.ts';
 import { writeConfig } from '../../config/write.ts';
+import { asPath, plain, say, type Words } from '../../lib/utils/words.ts';
 import { json, type JsonProblem, problemsJson } from '../../output/json.ts';
 import type { ExitCode, Outcome } from '../../output/types.ts';
 import { formatOf, JSON_OPTION } from '../../program/options.ts';
@@ -45,11 +46,11 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
   ] as const) {
     const problem = name === undefined ? undefined : nameProblem(name);
     if (problem !== undefined) {
-      return wrongCall(`${flag} '${name ?? ''}' isn't a name bfloo takes. ${problem}`, format);
+      return wrongCall([`${flag} '${name ?? ''}' isn't a name bfloo takes. ${problem}`], format);
     }
   }
   if (dir === '') {
-    return wrongCall("--dir needs a folder's path.", format);
+    return wrongCall(["--dir needs a folder's path."], format);
   }
 
   // 2. Where the project starts: a folder in no project, by its real path; a wrong `--dir` is a
@@ -57,12 +58,12 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
   const place = startPlace(cwd, dir);
   switch (place.found) {
     case 'missing':
-      return wrongCall(`--dir ${dir ?? ''}: no folder is there.${tilde(dir)}`, format);
+      return wrongCall(say`--dir ${asPath(dir ?? '')}: no folder is there.${tilde(dir)}`, format);
     case 'not_folder':
-      return wrongCall(`--dir ${dir ?? ''}: that is a file, not a folder.`, format);
+      return wrongCall(say`--dir ${asPath(dir ?? '')}: that is a file, not a folder.`, format);
     case 'in_git_folder':
       return wrongCall(
-        "That folder is inside .git, git's own: start the project in the repository's folder.",
+        say`That folder is inside ${asPath('.git')}, git's own: start the project in the repository's folder.`,
         format
       );
     case 'exists': {
@@ -171,7 +172,7 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
   const read = readConfig(text);
   if ('problems' in read) {
     throw new Error(
-      `bfloo init built a config its own reader refuses: ${read.problems[0]?.message ?? ''}`
+      `bfloo init built a config its own reader refuses: ${plain(read.problems[0]?.message ?? [])}`
     );
   }
 
@@ -227,7 +228,7 @@ export const INIT: Command = {
     db: { type: 'string', value: 'name', description: "The database's name, main by default" },
     env: { type: 'string', value: 'name', description: "The environment's name, local by default" },
     yes: { type: 'boolean', short: 'y', description: 'Take the guesses without asking' },
-    'no-gitignore': { type: 'boolean', description: 'Leave .gitignore alone' },
+    'no-gitignore': { type: 'boolean', description: say`Leave ${asPath('.gitignore')} alone` },
     'dry-run': { type: 'boolean', description: 'Show what would be written, and write nothing' },
     json: JSON_OPTION
   },
@@ -268,7 +269,7 @@ function previewGit(
   const planned = statuses.map(({ file, status }): FileGit => {
     if (status.found !== 'repository') {
       const message = status.found === 'unreadable' ? status.message : status.found;
-      return { file, status: 'failed', message: `${message}.` };
+      return { file, status: 'failed', message: [`${message}.`] };
     }
     if (status.tracked) {
       return { file, status: 'tracked' };
@@ -324,7 +325,7 @@ function applyGit(root: string, git: GitPlan, env: Context['shell']): GitPlan {
       const now = ignoreStatus(root, each.file, env);
       return now.found === 'repository' && now.ignored === 'everywhere'
         ? { ...each, status: 'added' }
-        : { ...each, status: 'failed', message: "git still doesn't, after its line was added." };
+        : { ...each, status: 'failed', message: ["git still doesn't, after its line was added."] };
     })
   };
 }
@@ -367,16 +368,20 @@ function report(plan: Plan, ending: Ending, format: Format): Outcome {
 }
 
 // A wrong call, exit code 2: on stderr as text, or as a `--json` problem
-function wrongCall(message: string, format: Format): Outcome {
+function wrongCall(message: Words, format: Format): Outcome {
   return format === 'json'
-    ? { exitCode: 2, stdout: problemsJson([{ kind: 'invalid_option', message }]), stderr: [] }
-    : { exitCode: 2, stdout: [], stderr: [[message]] };
+    ? {
+        exitCode: 2,
+        stdout: problemsJson([{ kind: 'invalid_option', message: plain(message) }]),
+        stderr: []
+      }
+    : { exitCode: 2, stdout: [], stderr: [message] };
 }
 
 // A refusal, exit code 1: on stderr as text, or as a `--json` problem with the config it names
 function refused(
   kind: JsonProblem['kind'],
-  lines: readonly string[],
+  lines: readonly Words[],
   format: Format,
   file?: string
 ): Outcome {
@@ -384,11 +389,15 @@ function refused(
     ? {
         exitCode: 1,
         stdout: problemsJson([
-          { kind, message: lines.join(' '), ...(file === undefined ? {} : { file }) }
+          {
+            kind,
+            message: lines.map(plain).join(' '),
+            ...(file === undefined ? {} : { file })
+          }
         ]),
         stderr: []
       }
-    : { exitCode: 1, stdout: [], stderr: lines.map((line) => [line]) };
+    : { exitCode: 1, stdout: [], stderr: lines };
 }
 
 // The person said no, or no answer came, exit code 1 and nothing written; never with `--json`,

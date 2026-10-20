@@ -2,44 +2,47 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { chooseQuestion } from './choose.ts';
+import { type Choice, chooseQuestion } from './choose.ts';
 
-// Three addresses to pick from
-const CHOICES = [
-  { label: 'DATABASE_URL, in .env.local and .env', value: 'database' },
-  { label: 'POSTGRES_URL, in .env', value: 'postgres' },
-  { label: 'PGHOST and the rest, in the shell', value: 'pg' }
+// Three addresses to pick from, the first's variable in its look
+const CHOICES: Choice<string>[] = [
+  {
+    label: [{ text: 'DATABASE_URL', look: 'purple' }, ', in .env.local and .env'],
+    value: 'database'
+  },
+  { label: ['POSTGRES_URL, in .env'], value: 'postgres' },
+  { label: ['PGHOST and the rest, in the shell'], value: 'pg' }
 ];
 
 describe('chooseQuestion', () => {
-  test('shows each choice on a numbered row, the default as the hint', () => {
+  test('shows each choice on a numbered row, its label in its looks, the default as the hint', () => {
     const question = chooseQuestion({ text: 'Which address?', choices: CHOICES, default: 1 });
 
     expect({ hint: question.hint, rows: question.rows }).toEqual({
       hint: '2',
       rows: [
-        '1  DATABASE_URL, in .env.local and .env',
-        '2  POSTGRES_URL, in .env',
-        '3  PGHOST and the rest, in the shell'
+        ['1  ', { text: 'DATABASE_URL', look: 'purple' }, ', in .env.local and .env'],
+        ['2  ', 'POSTGRES_URL, in .env'],
+        ['3  ', 'PGHOST and the rest, in the shell']
       ]
     });
   });
 
   test('gives the question the lines above it, for the prompter to show first', () => {
     expect(
-      chooseQuestion({ text: 'Which address?', choices: CHOICES, above: ['Found three.'] }).above
-    ).toEqual(['Found three.']);
+      chooseQuestion({ text: 'Which address?', choices: CHOICES, above: [['Found three.']] }).above
+    ).toEqual([['Found three.']]);
   });
 
   test('lines the labels up past nine choices', () => {
     const choices = Array.from({ length: 10 }, (_, index) => ({
-      label: `c${index}`,
+      label: [`c${index}`],
       value: index
     }));
 
     expect(chooseQuestion({ text: 'Which?', choices }).rows?.slice(8)).toEqual([
-      ' 9  c8',
-      '10  c9'
+      [' 9  ', 'c8'],
+      ['10  ', 'c9']
     ]);
   });
 

@@ -5,6 +5,7 @@
 import { readServer, versionProblem } from '../../connection/session.ts';
 import { connectionSettings, unsetVariables } from '../../connection/settings.ts';
 import { unverified } from '../../connection/tls.ts';
+import { plain } from '../../lib/utils/words.ts';
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { formatOf, JSON_OPTION } from '../../program/options.ts';
@@ -63,7 +64,7 @@ async function checkOne(
   // 4. A server running another PostgreSQL is refused
   const unsupported = versionProblem(server, settings);
   if (unsupported !== undefined) {
-    return { database, status: 'failed', kind: 'unsupported_version', message: unsupported };
+    return { database, status: 'failed', kind: 'unsupported_version', message: [unsupported] };
   }
 
   // 5. Reachable, and how, never the password
@@ -148,7 +149,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
             }
             const checked = await checkOne(db, connection, found, root);
             const { ending, words } = lineOf(checked, name, strict);
-            watched[at]?.[index]?.[ending](words[0] ?? '');
+            watched[at]?.[index]?.[ending](plain(words[0] ?? []));
             return checked;
           })
         )

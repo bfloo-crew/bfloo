@@ -3,6 +3,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { asKey, asVariable, say } from '../lib/utils/words.ts';
 import { NO_PASSWORD } from './constants.ts';
 import { explain } from './explain.ts';
 import type { Settings } from './settings.ts';
@@ -32,6 +33,9 @@ const WITHOUT_PASSWORD: Settings = {
 
 // The same connection, from the address DATABASE_URL holds
 const FROM_URL: Settings = { ...PARTS, url: 'DATABASE_URL' };
+
+// The variable an address is read from, as a message marks it
+const URL_VARIABLE = asVariable('DATABASE_URL');
 
 // An error as Node, TLS or pg throws it: a message, and a code
 function failure(code: string, message = 'what the library said'): Error {
@@ -86,7 +90,7 @@ describe('explain', () => {
       said: "db.example.com:5432 doesn't speak TLS as PostgreSQL does: is it a PostgreSQL server?"
     }
   ])('says what $code means', ({ code, said }) => {
-    expect(explain(failure(code), PARTS)).toBe(said);
+    expect(explain(failure(code), PARTS)).toEqual([said]);
   });
 
   // Node gives a host with several addresses, as localhost often is, every refusal at once
@@ -95,9 +99,9 @@ describe('explain', () => {
       code: 'ECONNREFUSED'
     });
 
-    expect(explain(error, PARTS)).toBe(
+    expect(explain(error, PARTS)).toEqual([
       'db.example.com:5432 refused the connection: is PostgreSQL running there?'
-    );
+    ]);
   });
 
   // What to change is said in the words the connection is written in
@@ -112,12 +116,8 @@ describe('explain', () => {
         parts: explain(failure(code), PARTS),
         url: explain(failure(code), FROM_URL)
       }).toEqual({
-        parts:
-          "The server's certificate isn't signed by an authority trusted here: set tls.ca_file " +
-          'to the certificate of the authority that signed it.',
-        url:
-          "The server's certificate isn't signed by an authority trusted here: add sslrootcert= " +
-          'with the certificate of the authority that signed it to DATABASE_URL.'
+        parts: say`The server's certificate isn't signed by an authority trusted here: set ${asKey('tls.ca_file')} to the certificate of the authority that signed it.`,
+        url: say`The server's certificate isn't signed by an authority trusted here: add sslrootcert= with the certificate of the authority that signed it to ${URL_VARIABLE}.`
       });
     });
 
@@ -125,18 +125,16 @@ describe('explain', () => {
       const error = failure('ERR_TLS_CERT_ALTNAME_INVALID');
 
       expect({ parts: explain(error, PARTS), url: explain(error, FROM_URL) }).toEqual({
-        parts:
-          "The server's certificate isn't for 'db.example.com': set tls.server_name to the name " +
-          'it is for.',
-        url: "The server's certificate isn't for 'db.example.com': connect by the name it is for, in DATABASE_URL."
+        parts: say`The server's certificate isn't for 'db.example.com': set ${asKey('tls.server_name')} to the name it is for.`,
+        url: say`The server's certificate isn't for 'db.example.com': connect by the name it is for, in ${URL_VARIABLE}.`
       });
     });
 
     test('names the server name the certificate was checked for, where one is given', () => {
       const settings = { ...PARTS, tls: { ...PARTS.tls, serverName: 'db.internal' } };
 
-      expect(explain(failure('ERR_TLS_CERT_ALTNAME_INVALID'), settings)).toBe(
-        "The server's certificate isn't for 'db.internal': set tls.server_name to the name it is for."
+      expect(explain(failure('ERR_TLS_CERT_ALTNAME_INVALID'), settings)).toEqual(
+        say`The server's certificate isn't for 'db.internal': set ${asKey('tls.server_name')} to the name it is for.`
       );
     });
 
@@ -144,19 +142,18 @@ describe('explain', () => {
       const error = failure(NO_PASSWORD);
 
       expect({ parts: explain(error, PARTS), url: explain(error, FROM_URL) }).toEqual({
-        parts:
-          'The server asks for a password, and the connection gives none: add password: { env: … }.',
-        url: 'The server asks for a password, and DATABASE_URL gives none.'
+        parts: [
+          'The server asks for a password, and the connection gives none: add password: { env: … }.'
+        ],
+        url: say`The server asks for a password, and ${URL_VARIABLE} gives none.`
       });
     });
 
     test("says a server that doesn't encrypt can't be reached with the TLS bfloo chose", () => {
       const error = new Error('The server does not support SSL connections');
 
-      expect(explain(error, PARTS)).toBe(
-        "db.example.com:5432 doesn't encrypt connections, and bfloo asks for TLS by default: turn " +
-          "TLS on at the server, or, if the network between is yours, set tls.mode to 'disable' " +
-          'and allow it with allow_unverified_tls: true.'
+      expect(explain(error, PARTS)).toEqual(
+        say`db.example.com:5432 doesn't encrypt connections, and bfloo asks for TLS by default: turn TLS on at the server, or, if the network between is yours, set ${asKey('tls.mode')} to 'disable' and allow it with ${asKey('allow_unverified_tls')}: true.`
       );
     });
 
@@ -168,9 +165,8 @@ describe('explain', () => {
         tls: { mode: 'require', chosen: false }
       } satisfies Settings;
 
-      expect(explain(error, settings)).toBe(
-        "localhost:5432 doesn't encrypt connections, and the connection asks for TLS: turn TLS " +
-          "on at the server, or, if the network between is yours, set tls.mode to 'disable'."
+      expect(explain(error, settings)).toEqual(
+        say`localhost:5432 doesn't encrypt connections, and the connection asks for TLS: turn TLS on at the server, or, if the network between is yours, set ${asKey('tls.mode')} to 'disable'.`
       );
     });
 
@@ -178,10 +174,8 @@ describe('explain', () => {
       const error = new Error('The server does not support SSL connections');
       const settings = { ...FROM_URL, tls: { mode: 'require', chosen: false } } satisfies Settings;
 
-      expect(explain(error, settings)).toBe(
-        "db.example.com:5432 doesn't encrypt connections, and the connection asks for TLS: turn " +
-          'TLS on at the server, or, if the network between is yours, add sslmode=disable to ' +
-          'DATABASE_URL and allow it with allow_unverified_tls: true.'
+      expect(explain(error, settings)).toEqual(
+        say`db.example.com:5432 doesn't encrypt connections, and the connection asks for TLS: turn TLS on at the server, or, if the network between is yours, add sslmode=disable to ${URL_VARIABLE} and allow it with ${asKey('allow_unverified_tls')}: true.`
       );
     });
 
@@ -192,9 +186,8 @@ describe('explain', () => {
       );
 
       expect({ parts: explain(error, PARTS), url: explain(error, FROM_URL) }).toEqual({
-        parts:
-          "db.example.com:5432 only takes encrypted connections: set tls.mode to 'verify-full'.",
-        url: 'db.example.com:5432 only takes encrypted connections: add sslmode=verify-full to DATABASE_URL.'
+        parts: say`db.example.com:5432 only takes encrypted connections: set ${asKey('tls.mode')} to 'verify-full'.`,
+        url: say`db.example.com:5432 only takes encrypted connections: add sslmode=verify-full to ${URL_VARIABLE}.`
       });
     });
   });
@@ -203,14 +196,16 @@ describe('explain', () => {
   test.each([{ message: 'timeout expired' }, { message: 'Query read timeout' }])(
     "says a server that gave '$message' didn't answer in time",
     ({ message }) => {
-      expect(explain(new Error(message), PARTS)).toBe("db.example.com:5432 didn't answer in time.");
+      expect(explain(new Error(message), PARTS)).toEqual([
+        "db.example.com:5432 didn't answer in time."
+      ]);
     }
   );
 
   test("passes on anything else in the error's own words", () => {
-    expect(explain(failure('XX000', 'something unforeseen'), PARTS)).toBe(
+    expect(explain(failure('XX000', 'something unforeseen'), PARTS)).toEqual([
       "Couldn't connect to db.example.com:5432: something unforeseen"
-    );
+    ]);
   });
 
   // Whatever a server or a library writes, the password never reaches a person: it stands as
@@ -228,7 +223,7 @@ describe('explain', () => {
       said: "Couldn't connect to db.example.com:5432: bad address postgres://app:***@db"
     }
   ])('takes the password out of a message, $form', ({ message, said }) => {
-    expect(explain(failure('XX000', message), PARTS)).toBe(said);
+    expect(explain(failure('XX000', message), PARTS)).toEqual([said]);
   });
 
   // An empty password would match between every two letters, so it hides nothing either
@@ -236,27 +231,27 @@ describe('explain', () => {
     { connection: 'without a password', settings: WITHOUT_PASSWORD },
     { connection: 'with an empty password', settings: { ...PARTS, password: '' } }
   ])('passes on a message as it is for a connection $connection', ({ settings }) => {
-    expect(explain(failure('XX000', 'login failed for app'), settings)).toBe(
+    expect(explain(failure('XX000', 'login failed for app'), settings)).toEqual([
       "Couldn't connect to db.example.com:5432: login failed for app"
-    );
+    ]);
   });
 
   test("leaves a known failure's own message unsaid, and with it any password", () => {
-    expect(explain(failure('28P01', 'password p@ss word refused'), PARTS)).toBe(
+    expect(explain(failure('28P01', 'password p@ss word refused'), PARTS)).toEqual([
       "The server refused the password for 'app', or has no role by that name."
-    );
+    ]);
   });
 
   test("passes on what isn't an Error, as text", () => {
-    expect(explain('a string thrown', PARTS)).toBe(
+    expect(explain('a string thrown', PARTS)).toEqual([
       "Couldn't connect to db.example.com:5432: a string thrown"
-    );
+    ]);
   });
 
   test('writes an IPv6 host in brackets, so its port reads apart', () => {
-    expect(explain(failure('ECONNREFUSED'), { ...PARTS, host: '::1' })).toBe(
+    expect(explain(failure('ECONNREFUSED'), { ...PARTS, host: '::1' })).toEqual([
       '[::1]:5432 refused the connection: is PostgreSQL running there?'
-    );
+    ]);
   });
 
   describe('once connected', () => {
@@ -269,21 +264,23 @@ describe('explain', () => {
         error: new Error('Client has encountered a connection error and is not queryable')
       }
     ])('says a connection closed $closed closed partway', ({ error }) => {
-      expect(explain(error, PARTS, 'reading')).toBe(
+      expect(explain(error, PARTS, 'reading')).toEqual([
         'db.example.com:5432 closed the connection partway: try again.'
-      );
+      ]);
     });
 
     test('says a session the server ended, and to try again', () => {
-      expect(explain(failure('57P01'), PARTS, 'reading')).toBe(
+      expect(explain(failure('57P01'), PARTS, 'reading')).toEqual([
         'db.example.com:5432 ended the session: an administrator or a shutdown stopped it. Try again.'
-      );
+      ]);
     });
 
     test("says anything else is what the server answered, not a connection that couldn't be made", () => {
       expect(
         explain(failure('XX000', 'relation pg_stat_ssl does not exist'), PARTS, 'reading')
-      ).toBe('db.example.com:5432 answered with an error: relation pg_stat_ssl does not exist');
+      ).toEqual([
+        'db.example.com:5432 answered with an error: relation pg_stat_ssl does not exist'
+      ]);
     });
   });
 });

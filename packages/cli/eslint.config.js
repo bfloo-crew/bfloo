@@ -26,25 +26,25 @@ export default [
       variables: ['config', 'project', 'lib/postgres.ts', 'lib/utils'],
       project: ['config', 'lib/problems.ts', 'lib/git.ts', 'lib/utils'],
       config: ['lib/yaml', 'lib/problems.ts', 'lib/postgres.ts', 'lib/utils'],
-      output: ['lib/problems.ts'],
+      output: ['lib/problems.ts', 'lib/utils'],
       'lib/yaml': ['lib/problems.ts', 'lib/utils'],
       'lib/git.ts': ['lib/utils'],
       'lib/postgres.ts': [],
-      'lib/problems.ts': [],
+      'lib/problems.ts': ['lib/utils'],
       'lib/utils': []
     },
     // Each command's folder is its own: commands share code through an area, never each other
     separate: ['commands'],
     // Every module a runtime import may name, with the areas that may; one not listed is refused
     modules: {
-      // The workspace's own: what a stream shows, safe text and the spinner
+      // The workspace's own: what a stream shows, its looks, safe text, the spinner and questions
       '@bfloo/terminal': ['main.ts', 'output', 'commands'],
       // git, run as the person has it installed: only lib/git.ts starts a program
       'node:child_process': ['lib/git.ts'],
       'node:fs': ['project', 'variables', 'connection'],
       'node:path': ['program', 'project', 'lib/git.ts'],
       'node:tls': ['connection'],
-      'node:util': ['program', 'output', 'variables'],
+      'node:util': ['program', 'variables'],
       pg: ['connection'],
       yaml: ['lib/yaml'],
       zod: ['config']

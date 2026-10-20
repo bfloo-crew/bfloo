@@ -43,7 +43,7 @@ export function scriptedAsk(...lines: string[]): ScriptedAsk {
     write: (text) => {
       shown += text;
     },
-    colour: false
+    colours: 0
   });
 
   // 3. Each question kept as it is asked

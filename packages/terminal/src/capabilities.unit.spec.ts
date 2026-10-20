@@ -1,10 +1,10 @@
 // What a stream can show: colour, only on a terminal the person hasn't turned it off for, and
-// motion, on any terminal that moves its cursor; and questions, only with a person at a terminal
-// on both ends, outside CI
+// 256 colours where the terminal says it shows them; motion, on any terminal that moves its
+// cursor; and questions, only with a person at a terminal on both ends, outside CI
 
 import { describe, expect, test } from 'bun:test';
 
-import { wantsColour, wantsMotion, wantsQuestions } from './capabilities.ts';
+import { coloursOf, wantsColour, wantsMotion, wantsQuestions } from './capabilities.ts';
 
 describe('wantsColour', () => {
   test('colours a terminal', () => {
@@ -31,6 +31,44 @@ describe('wantsColour', () => {
     { stream: 'a terminal', isTTY: true, coloured: true }
   ])('changes nothing for $stream when FORCE_COLOR is set', ({ isTTY, coloured }) => {
     expect(wantsColour({ isTTY, env: { FORCE_COLOR: '1' } })).toBe(coloured);
+  });
+});
+
+// Which terminals get 256 hangs on the runtime's `getColorDepth` too (as of 2026-10-20, Bun 1.4.3)
+describe('coloursOf', () => {
+  test.each([
+    { terminal: 'TERM=xterm-256color', env: { TERM: 'xterm-256color' } },
+    { terminal: 'TERM=screen-256color, as over ssh from tmux', env: { TERM: 'screen-256color' } },
+    { terminal: 'TERM=tmux-256color', env: { TERM: 'tmux-256color' } },
+    { terminal: 'COLORTERM=truecolor', env: { COLORTERM: 'truecolor' } },
+    { terminal: 'TERM_PROGRAM=Apple_Terminal', env: { TERM_PROGRAM: 'Apple_Terminal' } },
+    { terminal: 'NO_COLOR empty', env: { TERM: 'xterm-256color', NO_COLOR: '' } }
+  ])('gives 256 for a terminal that shows them: $terminal', ({ env }) => {
+    expect(coloursOf({ isTTY: true, env })).toBe(256);
+  });
+
+  test.each([
+    { terminal: 'TERM=xterm', env: { TERM: 'xterm' } },
+    { terminal: 'TERM=linux', env: { TERM: 'linux' } },
+    { terminal: 'no TERM', env: {} }
+  ])('gives 16 for a terminal that may show no more: $terminal', ({ env }) => {
+    expect(coloursOf({ isTTY: true, env })).toBe(16);
+  });
+
+  test.each([
+    { level: '0', env: { TERM: 'xterm-256color', FORCE_COLOR: '0' }, colours: 256 },
+    { level: '1', env: { TERM: 'xterm-256color', FORCE_COLOR: '1' }, colours: 256 },
+    { level: '3', env: { TERM: 'xterm', FORCE_COLOR: '3' }, colours: 16 }
+  ])('changes nothing for FORCE_COLOR=$level', ({ env, colours }) => {
+    expect(coloursOf({ isTTY: true, env })).toBe(colours);
+  });
+
+  test.each([
+    { stream: 'a pipe', isTTY: false, env: { TERM: 'xterm-256color' } },
+    { stream: 'a terminal with NO_COLOR set', isTTY: true, env: { NO_COLOR: '1' } },
+    { stream: 'a terminal with TERM=dumb', isTTY: true, env: { TERM: 'dumb' } }
+  ])('gives none for $stream', ({ isTTY, env }) => {
+    expect(coloursOf({ isTTY, env })).toBe(0);
   });
 });
 

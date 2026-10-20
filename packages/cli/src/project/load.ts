@@ -8,6 +8,7 @@ import { readConfig } from '../config/read.ts';
 import type { Config_Schema } from '../config/schema/file.ts';
 import type { Problem } from '../lib/problems.ts';
 import { errorCode, reason } from '../lib/utils/error-code.ts';
+import { asPath, say, type Words } from '../lib/utils/words.ts';
 import { ConfigSearchError, findConfig, projectFolder } from './find.ts';
 
 /**
@@ -32,7 +33,7 @@ export type LoadedConfig =
       /** The config, or a folder on the way to it, can't be read. */
       found: 'unreadable';
       /** Where, and why, for a person to read. */
-      message: string;
+      message: Words;
     }
   | {
       /** The config breaks a rule. */
@@ -70,7 +71,7 @@ export function loadConfig(cwd: string): LoadedConfig {
     file = findConfig(cwd);
   } catch (error) {
     if (error instanceof ConfigSearchError) {
-      return { found: 'unreadable', message: error.message };
+      return { found: 'unreadable', message: error.words };
     }
     throw error;
   }
@@ -86,7 +87,7 @@ export function loadConfig(cwd: string): LoadedConfig {
     // An error with no system code is a bug, not the disk's state
     const code = errorCode(error);
     if (code !== undefined) {
-      return { found: 'unreadable', message: `Can't read '${file}': ${reason(code)}.` };
+      return { found: 'unreadable', message: say`Can't read '${asPath(file)}': ${reason(code)}.` };
     }
     throw error;
   }

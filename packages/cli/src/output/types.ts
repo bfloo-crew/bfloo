@@ -1,6 +1,10 @@
-// What a run of `bfloo` hands back: the text for each stream, with the styles it may be shown in,
-// and the code to exit with. All of it stays a value until main.ts prints it, so a unit test reads
-// it as it is (docs/testing/unit.md, "Output and exit codes")
+// What a run of `bfloo` hands back: the text for each stream, each styled span marked by what it
+// is, and the code to exit with. All of it stays a value until main.ts prints it, so a unit test
+// reads it as it is (docs/testing/unit.md, "Output and exit codes")
+
+import type { Ending } from '@bfloo/terminal';
+
+import type { Meaning } from '../lib/utils/words.ts';
 
 /**
  * The code `bfloo` exits with.
@@ -17,26 +21,35 @@
 export type ExitCode = 0 | 1 | 2 | 3;
 
 /**
- * How a span of text is shown when its stream is in colour; without colour it is plain text.
+ * What a styled span of text is, which decides its look when its stream is in colour (`LOOK_OF`,
+ * in `output/terminal.ts`); without colour it is plain text.
  *
- * | Option   | Used for                                                                  |
- * | -------- | ------------------------------------------------------------------------- |
- * | `bold`   | The help's headings, a problem's place, the environment names of a report |
- * | `green`  | A mark of success (✓), as the spinner of `@bfloo/terminal` ends with it   |
- * | `yellow` | A mark of something to know (⚠)                                           |
- * | `red`    | A mark of failure (✗)                                                     |
- * | `gray`   | A mark of nothing done (–), and its text                                  |
+ * | Style      | Marks                                                                    |
+ * | ---------- | ------------------------------------------------------------------------ |
+ * | `path`     | A file or a folder, and a problem's `file:line:column` (`Meaning`)       |
+ * | `variable` | An environment variable's name (`Meaning`)                               |
+ * | `command`  | A command to run (`Meaning`)                                             |
+ * | `key`      | A key in a file, or a problem's key path (`Meaning`)                     |
+ * | `heading`  | The help's headings, the environment names of a report                   |
+ * | `succeed`  | A mark of success (✓), as the spinner of `@bfloo/terminal` ends with it  |
+ * | `warn`     | A mark of something to know (⚠)                                          |
+ * | `fail`     | A mark of failure (✗)                                                    |
+ * | `skip`     | A mark of nothing done (–)                                               |
+ * | `skipped`  | The words after a mark of nothing done                                   |
  */
-export type Style = 'bold' | 'green' | 'yellow' | 'red' | 'gray';
+export type Style = Meaning | 'heading' | Ending | 'skipped';
 
-/** A piece of a line: plain text, or text with a {@link Style}. */
+/**
+ * A piece of a line: plain text, or text with a {@link Style}. Words (`Words`) are spans, so a
+ * sentence is a line as it is.
+ */
 export type Span = string | StyledSpan;
 
-/** Text shown in a {@link Style} when its stream is in colour. */
+/** Text shown in the look of its {@link Style} when its stream is in colour. */
 export interface StyledSpan {
   /** The text, the same with colour or without. */
   text: string;
-  /** How it is shown in colour. */
+  /** What it is. */
   style: Style;
 }
 

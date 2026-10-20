@@ -1,7 +1,7 @@
 // A progress on a stream as it is, in one line: what the stream can show read from the stream
 // itself and the process's environment
 
-import { wantsColour, wantsMotion } from './capabilities.ts';
+import { coloursOf, wantsMotion } from './capabilities.ts';
 import { createProgress, type Progress, type ProgressOptions } from './progress.ts';
 
 /** A stream a progress is drawn on, as `process.stderr` is one. */
@@ -17,11 +17,12 @@ export interface ProgressStream {
 }
 
 /**
- * Starts a progress on a stream, as it can show it: motion and colour decided from the stream and
- * the environment (`wantsMotion`, `wantsColour`), its width and height read each frame.
+ * Starts a progress on a stream, as it can show it: motion and how many colours decided from the
+ * stream and the environment (`wantsMotion`, `coloursOf`), its width and height read each frame.
  *
  * @param stream - The stream, such as `process.stderr`.
- * @param env - The process's environment, for `NO_COLOR` and `TERM`.
+ * @param env - The process's environment, for `NO_COLOR`, `TERM` and the terminal's other
+ * variables.
  * @param options - Whether its lines go once it finishes, and how it keeps time.
  * @returns The progress, empty.
  */
@@ -38,7 +39,7 @@ export function progressOn(
         stream.write(text);
       },
       motion: wantsMotion(facts),
-      colour: wantsColour(facts),
+      colours: coloursOf(facts),
       columns: () => stream.columns,
       rows: () => stream.rows
     },

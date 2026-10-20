@@ -32,11 +32,11 @@ describe('confirmQuestion', () => {
 
   test('gives the question the lines above it, and whether it takes only a fresh answer', () => {
     expect(
-      confirmQuestion({ text: 'Write it?', default: true, above: ['The plan.'], fresh: true })
+      confirmQuestion({ text: 'Write it?', default: true, above: [['The plan.']], fresh: true })
     ).toEqual({
       text: 'Write it?',
       hint: 'Y/n',
-      above: ['The plan.'],
+      above: [['The plan.']],
       fresh: true,
       read: expect.any(Function)
     });

@@ -1,7 +1,7 @@
 // A question answered by picking one of a few choices, each shown on a numbered row, its number
 // typed, Enter alone taking the default
 
-import type { Question } from '../types.ts';
+import type { LookLine, Question } from '../types.ts';
 
 /**
  * One choice, as shown on its row and as given back.
@@ -9,8 +9,8 @@ import type { Question } from '../types.ts';
  * @typeParam Value - What picking it answers.
  */
 export interface Choice<Value> {
-  /** What its row shows after its number, one line. */
-  label: string;
+  /** What its row shows after its number, one line, each span in its look. */
+  label: LookLine;
   /** What picking it answers. */
   value: Value;
 }
@@ -28,7 +28,7 @@ export interface ChooseOptions<Value> {
   /** The choice Enter alone picks, by its place in `choices` from 0; left out: the first. */
   default?: number;
   /** Lines shown above the question the first time, such as why it is asked; left out: none. */
-  above?: readonly string[];
+  above?: readonly LookLine[];
 }
 
 /**
@@ -55,7 +55,10 @@ export function chooseQuestion<Value>(options: ChooseOptions<Value>): Question<V
 
   // 2. The rows, each number padded to the widest, so the labels line up
   const width = String(choices.length).length;
-  const rows = choices.map(({ label }, index) => `${String(index + 1).padStart(width)}  ${label}`);
+  const rows = choices.map(({ label }, index): LookLine => [
+    `${String(index + 1).padStart(width)}  `,
+    ...label
+  ]);
 
   return {
     text: options.text,

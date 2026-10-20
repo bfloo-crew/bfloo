@@ -8,6 +8,7 @@ import {
   DEFAULT_PORT,
   URL_SCHEMES
 } from '../lib/postgres.ts';
+import { asVariable, say, type Words } from '../lib/utils/words.ts';
 
 /** The parts of a PostgreSQL address. */
 export interface UrlParts {
@@ -66,56 +67,57 @@ const UNSUPPORTED = new Set([
  * @param variable - The variable's name, which every problem names instead of the address.
  * @returns The address's parts, or what is wrong with it.
  */
-export function parseUrl(text: string, variable: string): { url: UrlParts } | { problem: string } {
+export function parseUrl(text: string, variable: string): { url: UrlParts } | { problem: Words } {
   // 1. An address at all, and a PostgreSQL one
+  const named = asVariable(variable);
   let url: URL;
   try {
     url = new URL(text);
   } catch {
-    return { problem: `${variable} isn't an address bfloo can read.` };
+    return { problem: say`${named} isn't an address bfloo can read.` };
   }
   if (!URL_SCHEMES.has(url.protocol)) {
     return {
-      problem: `${variable} isn't a PostgreSQL address: it starts with neither postgres:// nor postgresql://.`
+      problem: say`${named} isn't a PostgreSQL address: it starts with neither postgres:// nor postgresql://.`
     };
   }
 
   // 2. Its parts, percent-decoded
   const decoded = decode(url);
   if (decoded === undefined) {
-    return { problem: `${variable} has a part that isn't percent-encoded right.` };
+    return { problem: say`${named} has a part that isn't percent-encoded right.` };
   }
 
   // 3. One server, reached over TCP: no Unix socket, no list of hosts
   if (decoded.host === '' || decoded.host.startsWith('/') || url.searchParams.has('host')) {
     return {
-      problem: `${variable} reaches its server through a Unix socket: bfloo connects over TCP.`
+      problem: say`${named} reaches its server through a Unix socket: bfloo connects over TCP.`
     };
   }
   if (decoded.host.includes(',')) {
-    return { problem: `${variable} names several hosts: bfloo connects to one.` };
+    return { problem: say`${named} names several hosts: bfloo connects to one.` };
   }
 
   // 4. A role to connect as, and a port that is one
   if (decoded.user === '') {
-    return { problem: `${variable} names no user to connect as.` };
+    return { problem: say`${named} names no user to connect as.` };
   }
   if (url.port === '0') {
-    return { problem: `${variable} names port 0: a port is a number from 1 to 65535.` };
+    return { problem: say`${named} names port 0: a port is a number from 1 to 65535.` };
   }
 
   // 5. Each parameter bfloo reads, given once
   const names = [...url.searchParams.keys()];
   const twice = names.find((name, index) => READ.has(name) && names.indexOf(name) !== index);
   if (twice !== undefined) {
-    return { problem: `${variable} gives ${twice} twice: give it once.` };
+    return { problem: say`${named} gives ${twice} twice: give it once.` };
   }
 
   // 6. None that would have the connection secured another way than bfloo can
   const unsupported = names.find((name) => UNSUPPORTED.has(name));
   if (unsupported !== undefined) {
     return {
-      problem: `${variable} asks for ${unsupported}, which bfloo doesn't support yet: remove it.`
+      problem: say`${named} asks for ${unsupported}, which bfloo doesn't support yet: remove it.`
     };
   }
 
@@ -124,7 +126,7 @@ export function parseUrl(text: string, variable: string): { url: UrlParts } | { 
   const channelBinding = CHANNEL_BINDINGS.find((known) => known === binding);
   if (binding !== null && channelBinding === undefined) {
     return {
-      problem: `${variable} asks for channel_binding=${binding}: it is disable, prefer or require.`
+      problem: say`${named} asks for channel_binding=${binding}: it is disable, prefer or require.`
     };
   }
 

@@ -3,6 +3,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { asKey } from '../utils/words.ts';
 import { readYaml } from './read.ts';
 
 // Where readYaml places a path in a text read without a problem; undefined for one with problems
@@ -149,7 +150,7 @@ describe('readYaml', () => {
           line: 3,
           column: 3,
           path: 'databases.main',
-          message: "'main' is written twice in the same block: keep one."
+          message: ["'", asKey('main'), "' is written twice in the same block: keep one."]
         }
       ]
     });
@@ -164,7 +165,7 @@ describe('readYaml', () => {
           line: 3,
           column: 5,
           path: 'env_files[0].a',
-          message: "'a' is written twice in the same block: keep one."
+          message: ["'", asKey('a'), "' is written twice in the same block: keep one."]
         }
       ]
     });
@@ -176,7 +177,7 @@ describe('readYaml', () => {
         {
           line: 2,
           column: 1,
-          message: "The file holds more than one YAML document, split by '---': it must hold one."
+          message: ["The file holds more than one YAML document, split by '---': it must hold one."]
         }
       ]
     });
@@ -190,9 +191,9 @@ describe('readYaml', () => {
         {
           line: 1,
           column: 6,
-          message: "'&strict' marks a value for reuse, which this file doesn't allow: remove it."
+          message: ["'&strict' marks a value for reuse, which this file doesn't allow: remove it."]
         },
-        { line: 2, column: 8, message: `'*strict' ${ALIAS}` }
+        { line: 2, column: 8, message: [`'*strict' ${ALIAS}`] }
       ]
     });
   });
@@ -228,7 +229,7 @@ describe('readYaml', () => {
         {
           line: 1,
           column,
-          message: `'${tag}' sets a value's type, which this file doesn't allow: remove it.`
+          message: [`'${tag}' sets a value's type, which this file doesn't allow: remove it.`]
         }
       ]
     });
@@ -244,7 +245,7 @@ describe('readYaml', () => {
         {
           line: 1,
           column: 67,
-          message: 'Values nest more than 64 levels deep here, far past what a file needs.'
+          message: ['Values nest more than 64 levels deep here, far past what a file needs.']
         }
       ]
     });
@@ -263,7 +264,7 @@ describe('readYaml', () => {
         {
           line: 1,
           column: 1,
-          message: "'%YAML 1.1' is a YAML directive, which this file doesn't use: remove it."
+          message: ["'%YAML 1.1' is a YAML directive, which this file doesn't use: remove it."]
         }
       ]
     });
@@ -276,7 +277,7 @@ describe('readYaml', () => {
           line: 2,
           column: 5,
           path: 'databases',
-          message: 'A key must be plain text, not a list or a mapping.'
+          message: ['A key must be plain text, not a list or a mapping.']
         }
       ]
     });
@@ -298,7 +299,7 @@ describe('readYaml', () => {
       message: 'Flow sequence in block collection must be sufficiently indented and end with a ].'
     }
   ])('refuses $problem, in the words of the yaml package', ({ text, line, column, message }) => {
-    expect(readYaml(text)).toEqual({ problems: [{ line, column, message }] });
+    expect(readYaml(text)).toEqual({ problems: [{ line, column, message: [message] }] });
   });
 
   test('lists every problem, in the order of the text', () => {

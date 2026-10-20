@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 
 import { withFullStop } from '../lib/utils/english.ts';
 import { errorCode } from '../lib/utils/error-code.ts';
+import { asCommand, say, type Words } from '../lib/utils/words.ts';
 import type { Outcome } from '../output/types.ts';
 import { loadConfig } from '../project/load.ts';
 import { commandHelp, help } from './help.ts';
@@ -61,7 +62,10 @@ export async function run(
   if (name.startsWith('-')) {
     const parsed = parse(args, GLOBAL_OPTIONS);
     if ('problem' in parsed) {
-      return wrongCall(parsed.problem, "Run 'bfloo --help' to see how to call it.");
+      return wrongCall(
+        parsed.problem,
+        say`Run '${asCommand('bfloo --help')}' to see how to call it.`
+      );
     }
     const { values } = parsed;
     if (values.version === true && values.help !== true) {
@@ -73,13 +77,19 @@ export async function run(
   // 3. The command named
   const command = commands.get(name);
   if (command === undefined) {
-    return wrongCall([`Unknown command '${name}'.`], "Run 'bfloo --help' to see the commands.");
+    return wrongCall(
+      [`Unknown command '${name}'.`],
+      say`Run '${asCommand('bfloo --help')}' to see the commands.`
+    );
   }
 
   // 4. Its options: its help when asked for, its run otherwise
   const parsed = parse(rest, commandOptions(command));
   if ('problem' in parsed) {
-    return wrongCall(parsed.problem, `Run 'bfloo ${name} --help' to see its options.`);
+    return wrongCall(
+      parsed.problem,
+      say`Run '${asCommand(`bfloo ${name} --help`)}' to see its options.`
+    );
   }
   if (parsed.values.help === true) {
     return { exitCode: 0, stdout: commandHelp(name, command), stderr: [] };
@@ -109,7 +119,7 @@ function bare(commands: ReadonlyMap<string, Command>, { cwd }: Context): Outcome
 
   // 2. Outside any: saying so, then the help, as a first run is often here
   if (loaded.found === 'none') {
-    return { exitCode: 0, stdout: [[NO_PROJECT], [], ...help(commands)], stderr: [] };
+    return { exitCode: 0, stdout: [NO_PROJECT, [], ...help(commands)], stderr: [] };
   }
 
   // 3. A config that can't be read, or has problems: what every command says of it
@@ -117,8 +127,8 @@ function bare(commands: ReadonlyMap<string, Command>, { cwd }: Context): Outcome
 }
 
 // A wrong call's outcome: what was wrong, a line each, then where to look, with exit code 2
-function wrongCall(problem: readonly string[], hint: string): Outcome {
-  return { exitCode: 2, stdout: [], stderr: [...problem.map((line) => [line]), [hint]] };
+function wrongCall(problem: readonly string[], hint: Words): Outcome {
+  return { exitCode: 2, stdout: [], stderr: [...problem.map((line) => [line]), hint] };
 }
 
 // A wrong call comes back as the lines saying what was wrong, not as an error: it is the person's

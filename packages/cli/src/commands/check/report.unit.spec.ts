@@ -4,6 +4,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { ServerFacts } from '../../connection/session.ts';
+import { asCommand, asVariable, say } from '../../lib/utils/words.ts';
 import { render } from '../../output/terminal.ts';
 import {
   type Checked,
@@ -51,7 +52,7 @@ function reachable(
 
 // The report as a person reads it, in plain text
 function shown(environments: CheckedEnvironment[], strict = false): string {
-  return render(renderCheck(environments, strict), false);
+  return render(renderCheck(environments, strict), 0);
 }
 
 describe('renderCheck', () => {
@@ -66,7 +67,7 @@ describe('renderCheck', () => {
               database: 'analytics',
               status: 'failed',
               kind: 'connection',
-              message: 'localhost:5433 refused the connection: is PostgreSQL running there?'
+              message: ['localhost:5433 refused the connection: is PostgreSQL running there?']
             }
           ]
         },
@@ -188,7 +189,7 @@ describe('renderCheck', () => {
               database: 'main',
               status: 'failed',
               kind: 'weak_tls',
-              message: 'DATABASE_URL asks for sslmode=require: … configuration file with:',
+              message: say`${asVariable('DATABASE_URL')} asks for sslmode=require: … configuration file with:`,
               fix: ['allow_unverified_tls: true']
             }
           ]
@@ -264,8 +265,105 @@ describe('renderCheck', () => {
   );
 });
 
+describe('renderCheck, by meaning', () => {
+  test("marks each ending by itself, a skipped line's plain words skipped, its variables and command as they are", () => {
+    expect(
+      renderCheck(
+        [
+          {
+            name: 'local',
+            connections: [
+              reachable(),
+              {
+                database: 'stats',
+                status: 'failed',
+                kind: 'connection',
+                message: say`${asVariable('STATS_URL')} refused.`
+              },
+              { database: 'audit', status: 'not_set_up', variables: ['AUDIT_URL'] }
+            ]
+          }
+        ],
+        false
+      )
+    ).toEqual([
+      [{ text: 'local', style: 'heading' }],
+      [
+        '  main   ',
+        { text: '✓', style: 'succeed' },
+        ' ',
+        'PostgreSQL 16.4 · localhost:5432/app, role app · no TLS (this machine)'
+      ],
+      ['  stats  ', { text: '✗', style: 'fail' }, ' ', asVariable('STATS_URL'), ' refused.'],
+      [
+        '  audit  ',
+        { text: '–', style: 'skip' },
+        ' ',
+        { text: 'not set up here: ', style: 'skipped' },
+        asVariable('AUDIT_URL'),
+        { text: " isn't set (", style: 'skipped' },
+        asCommand('bfloo env --env local'),
+        { text: " shows where it's looked for)", style: 'skipped' }
+      ],
+      [],
+      ["1 of 2 connections failed; 1 connection isn't set up here."]
+    ]);
+  });
+
+  test('marks the variables and the command of a database not set up, and leaves them unskipped when --env fails it', () => {
+    expect(
+      renderCheck(
+        [
+          {
+            name: 'production',
+            connections: [
+              { database: 'main', status: 'not_set_up', variables: ['HOST', 'USER', 'PASSWORD'] }
+            ]
+          }
+        ],
+        true
+      ).at(1)
+    ).toEqual([
+      '  main  ',
+      { text: '✗', style: 'fail' },
+      ' ',
+      ...say`${asVariable('HOST')}, ${asVariable('USER')} and ${asVariable('PASSWORD')} aren't set (${asCommand('bfloo env --env production')} shows where they're looked for)`
+    ]);
+  });
+
+  test('puts the text that fixes a failure on lines below its words, the words as given', () => {
+    const lines = renderCheck(
+      [
+        {
+          name: 'production',
+          connections: [
+            {
+              database: 'main',
+              status: 'failed',
+              kind: 'weak_tls',
+              message: say`${asVariable('DATABASE_URL')} asks for sslmode=require.`,
+              fix: ['allow_unverified_tls: true']
+            }
+          ]
+        }
+      ],
+      false
+    );
+
+    expect(lines.slice(1, 3)).toEqual([
+      [
+        '  main  ',
+        { text: '✗', style: 'fail' },
+        ' ',
+        ...say`${asVariable('DATABASE_URL')} asks for sslmode=require.`
+      ],
+      ['          ', '  allow_unverified_tls: true']
+    ]);
+  });
+});
+
 describe('renderCheck, in colour', () => {
-  test("paints each mark in the spinner's colour, a skipped line's words grey, each name bold", () => {
+  test("paints each mark in the spinner's colour, a skipped line's words grey, each name bold, a variable purple", () => {
     const lines = render(
       renderCheck(
         [
@@ -273,21 +371,21 @@ describe('renderCheck, in colour', () => {
             name: 'local',
             connections: [
               reachable(),
-              { database: 'stats', status: 'failed', kind: 'connection', message: 'Refused.' },
+              { database: 'stats', status: 'failed', kind: 'connection', message: ['Refused.'] },
               { database: 'audit', status: 'not_set_up', variables: ['AUDIT_URL'] }
             ]
           }
         ],
         false
       ),
-      true
+      256
     ).split('\n');
 
     expect(lines.slice(0, 4)).toEqual([
       '\x1b[1mlocal\x1b[22m',
       '  main   \x1b[32m✓\x1b[39m PostgreSQL 16.4 · localhost:5432/app, role app · no TLS (this machine)',
       '  stats  \x1b[31m✗\x1b[39m Refused.',
-      "  audit  \x1b[90m–\x1b[39m \x1b[90mnot set up here: AUDIT_URL isn't set (bfloo env --env local shows where it's looked for)\x1b[39m"
+      "  audit  \x1b[90m–\x1b[39m \x1b[90mnot set up here: \x1b[39m\x1b[38;5;135mAUDIT_URL\x1b[39m\x1b[90m isn't set (\x1b[39m\x1b[1mbfloo env --env local\x1b[22m\x1b[90m shows where it's looked for)\x1b[39m"
     ]);
   });
 });
@@ -339,10 +437,10 @@ describe('checkJson', () => {
               database: 'analytics',
               status: 'failed',
               kind: 'weak_tls',
-              message: 'Refused.',
+              message: say`Refused by ${asVariable('DATABASE_URL')}.`,
               fix: ['allow_unverified_tls: true']
             },
-            { database: 'reports', status: 'failed', kind: 'connection', message: 'Refused.' },
+            { database: 'reports', status: 'failed', kind: 'connection', message: ['Refused.'] },
             { database: 'audit', status: 'not_set_up', variables: ['AUDIT_URL'] }
           ]
         }
@@ -381,7 +479,7 @@ describe('checkJson', () => {
               status: 'failed',
               problem: {
                 kind: 'weak_tls',
-                message: 'Refused.',
+                message: 'Refused by DATABASE_URL.',
                 fix: ['allow_unverified_tls: true']
               }
             },

@@ -4,6 +4,7 @@
 import type { z } from 'zod';
 
 import type { Config_ConnectionSchema } from '../../config/schema/connection.ts';
+import type { Words } from '../../lib/utils/words.ts';
 import type { NoRepository } from '../../project/gitignore.ts';
 import type { FallbackFile, PassedOver, UnreadableFile } from '../../variables/guess.ts';
 
@@ -41,7 +42,7 @@ export interface FileGit {
   /** What git says, and init does, of it. */
   status: 'ignored' | 'tracked' | 'add' | 'added' | 'left' | 'failed';
   /** Why it failed, when it did. */
-  message?: string;
+  message?: Words;
 }
 
 /**

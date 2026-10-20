@@ -3,13 +3,15 @@
 // the config's keys). The password is never in a message, whatever a library wrote
 
 import { errorCode } from '../lib/utils/error-code.ts';
+import { asKey, asVariable, say, type Words } from '../lib/utils/words.ts';
 import { NO_PASSWORD } from './constants.ts';
 import { placeOf, type Settings } from './settings.ts';
 import { unverified } from './tls.ts';
 
 // What each failure is, by its code: a system's (ECONNREFUSED), TLS's (CERT_HAS_EXPIRED),
-// PostgreSQL's (28P01) or bfloo's own. The place is the server's `host:port`
-const BY_CODE = new Map<string, (settings: Settings, place: string) => string>([
+// PostgreSQL's (28P01) or bfloo's own, as text, or as words where it names the variable. The place
+// is the server's `host:port`
+const BY_CODE = new Map<string, (settings: Settings, place: string) => string | Words>([
   ['ECONNREFUSED', (_, place) => `${place} refused the connection: is PostgreSQL running there?`],
   ['ENOTFOUND', ({ host }) => `The host '${host}' can't be found.`],
   ['EAI_AGAIN', ({ host }) => `The host '${host}' can't be found right now: is the network up?`],
@@ -37,28 +39,30 @@ const BY_CODE = new Map<string, (settings: Settings, place: string) => string>([
   [
     NO_PASSWORD,
     ({ url }) =>
-      `The server asks for a password, and ${url === undefined ? 'the connection gives none: add password: { env: … }' : `${url} gives none`}.`
+      say`The server asks for a password, and ${url === undefined ? 'the connection gives none: add password: { env: … }' : say`${asVariable(url)} gives none`}.`
   ],
   ...[
     'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
     'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
     'SELF_SIGNED_CERT_IN_CHAIN',
     'DEPTH_ZERO_SELF_SIGNED_CERT'
-  ].map((code): [string, (settings: Settings) => string] => [
+  ].map((code): [string, (settings: Settings) => Words] => [
     code,
     ({ url }) =>
-      "The server's certificate isn't signed by an authority trusted here: " +
-      (url === undefined
-        ? 'set tls.ca_file to the certificate of the authority that signed it.'
-        : `add sslrootcert= with the certificate of the authority that signed it to ${url}.`)
+      say`The server's certificate isn't signed by an authority trusted here: ${
+        url === undefined
+          ? say`set ${asKey('tls.ca_file')} to the certificate of the authority that signed it.`
+          : say`add sslrootcert= with the certificate of the authority that signed it to ${asVariable(url)}.`
+      }`
   ]),
   [
     'ERR_TLS_CERT_ALTNAME_INVALID',
     ({ host, tls, url }) =>
-      `The server's certificate isn't for '${tls.serverName ?? host}': ` +
-      (url === undefined
-        ? 'set tls.server_name to the name it is for.'
-        : `connect by the name it is for, in ${url}.`)
+      say`The server's certificate isn't for '${tls.serverName ?? host}': ${
+        url === undefined
+          ? say`set ${asKey('tls.server_name')} to the name it is for.`
+          : say`connect by the name it is for, in ${asVariable(url)}.`
+      }`
   ],
   ['CERT_HAS_EXPIRED', () => "The server's certificate has expired: the server needs a new one."],
   [
@@ -100,13 +104,13 @@ const BY_CODE = new Map<string, (settings: Settings, place: string) => string>([
  * @param error - What connecting, or a statement once connected, threw.
  * @param settings - How the database was reached.
  * @param during - `connecting`, unless given: or `reading`, once the connection is open.
- * @returns The message, one or more sentences.
+ * @returns The message, one or more sentences, the variable that holds an address marked.
  */
 export function explain(
   error: unknown,
   settings: Settings,
   during: 'connecting' | 'reading' = 'connecting'
-): string {
+): Words {
   // 1. Where the server is, and what the error says and its code
   const place = placeOf(settings);
   const message = error instanceof Error ? error.message : String(error);
@@ -119,13 +123,14 @@ export function explain(
       code === 'EPIPE' ||
       /connection terminated|not queryable/i.test(message))
   ) {
-    return `${place} closed the connection partway: try again.`;
+    return say`${place} closed the connection partway: try again.`;
   }
 
   // 3. A failure known by its code
   const known = code === undefined ? undefined : BY_CODE.get(code);
   if (known !== undefined) {
-    return known(settings, place);
+    // Its text, or its words, given as words either way
+    return say`${known(settings, place)}`;
   }
 
   // 4. A server with no TLS, asked for it: turn TLS on there, or off for the connection, in the
@@ -134,32 +139,37 @@ export function explain(
   const { url, tls, host } = settings;
   if (/does not support SSL/i.test(message)) {
     const asked = tls.chosen ? 'bfloo asks for TLS by default' : 'the connection asks for TLS';
-    const lower = url === undefined ? "set tls.mode to 'disable'" : `add sslmode=disable to ${url}`;
+    const lower =
+      url === undefined
+        ? say`set ${asKey('tls.mode')} to 'disable'`
+        : say`add sslmode=disable to ${asVariable(url)}`;
     const allowed = unverified({ mode: 'disable', chosen: false }, host)
-      ? ' and allow it with allow_unverified_tls: true'
+      ? say` and allow it with ${asKey('allow_unverified_tls')}: true`
       : '';
-    return `${place} doesn't encrypt connections, and ${asked}: turn TLS on at the server, or, if the network between is yours, ${lower}${allowed}.`;
+    return say`${place} doesn't encrypt connections, and ${asked}: turn TLS on at the server, or, if the network between is yours, ${lower}${allowed}.`;
   }
 
   // 5. A server that takes only encrypted connections, reached without: its code, 28000, is that of
   // every refusal its access rules make, so the words tell this one apart
   if (code === '28000' && /no encryption/i.test(message)) {
     const raise =
-      url === undefined ? "set tls.mode to 'verify-full'" : `add sslmode=verify-full to ${url}`;
-    return `${place} only takes encrypted connections: ${raise}.`;
+      url === undefined
+        ? say`set ${asKey('tls.mode')} to 'verify-full'`
+        : say`add sslmode=verify-full to ${asVariable(url)}`;
+    return say`${place} only takes encrypted connections: ${raise}.`;
   }
 
   // 6. A time limit reached: pg's own limits say so in words, with no code
   if (/timeout/i.test(message)) {
-    return `${place} didn't answer in time.`;
+    return say`${place} didn't answer in time.`;
   }
 
   // 7. Anything else, in the library's words, the password taken out: a connection that couldn't
   // be made, or, once connected, what the server answered
   const said = hide(message, settings);
   return during === 'connecting'
-    ? `Couldn't connect to ${place}: ${said}`
-    : `${place} answered with an error: ${said}`;
+    ? say`Couldn't connect to ${place}: ${said}`
+    : say`${place} answered with an error: ${said}`;
 }
 
 // A library's message with the password taken out, as written and as an address encodes it

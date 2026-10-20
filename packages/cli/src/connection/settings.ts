@@ -7,6 +7,7 @@ import type { z } from 'zod';
 import type { Config_ConnectionSchema } from '../config/schema/connection.ts';
 import { variablesIn } from '../config/schema/values.ts';
 import { type ChannelBinding, DEFAULT_PORT } from '../lib/postgres.ts';
+import { asKey, asVariable, say, type Words } from '../lib/utils/words.ts';
 import { projectPath } from '../project/find.ts';
 import { defaultMode, type TlsSettings, unverified, urlTls } from './tls.ts';
 import { parseUrl } from './url.ts';
@@ -99,12 +100,12 @@ export function connectionSettings(
   connection: z.infer<typeof Config_ConnectionSchema>,
   values: ReadonlyMap<string, string>,
   root: string
-): { settings: Settings } | { problem: string; fix?: readonly string[]; unverified?: true } {
+): { settings: Settings } | { problem: Words; fix?: readonly string[]; unverified?: true } {
   // 1. Every variable it reads, set. They are resolved before it is made; one still missing is
   // said all the same, as this function can be given any values
   const [missing] = unsetVariables(connection, values);
   if (missing !== undefined) {
-    return { problem: `${missing} isn't set.` };
+    return { problem: say`${asVariable(missing)} isn't set.` };
   }
 
   // 2. A value as the config writes it or as its variable holds it, and a file the config names
@@ -122,7 +123,7 @@ export function connectionSettings(
   // 4. Parts: a host reached over TCP, and the port as written, as read, or the default
   const host = read(connection.host);
   if (host.startsWith('/')) {
-    return { problem: `The host '${host}' is a Unix socket: bfloo connects over TCP.` };
+    return { problem: say`The host '${host}' is a Unix socket: bfloo connects over TCP.` };
   }
   const port = connection.port === undefined ? DEFAULT_PORT : portOf(connection.port, read);
   if (typeof port !== 'number') {
@@ -158,9 +159,9 @@ export function connectionSettings(
 // (`unverified`) and the connection doesn't allow it, said in the words of the way it is written,
 // with the key that allows it as the fix
 function refusingUnverified(
-  made: { settings: Settings } | { problem: string },
+  made: { settings: Settings } | { problem: Words },
   allowed: boolean
-): { settings: Settings } | { problem: string; fix?: readonly string[]; unverified?: true } {
+): { settings: Settings } | { problem: Words; fix?: readonly string[]; unverified?: true } {
   // 1. A problem already, a connection that allows it, or TLS that checks the server: as made
   if ('problem' in made || allowed || !unverified(made.settings.tls, made.settings.host)) {
     return made;
@@ -169,16 +170,19 @@ function refusingUnverified(
   // 2. What the connection asks for, and what that leaves open, in its own words
   const { url, tls } = made.settings;
   const asked =
-    url === undefined ? `tls.mode is ${tls.mode}` : `${url} asks for sslmode=${tls.mode}`;
+    url === undefined
+      ? say`${asKey('tls.mode')} is ${tls.mode}`
+      : say`${asVariable(url)} asks for sslmode=${tls.mode}`;
   const open =
     tls.mode === 'require'
       ? 'the connection is encrypted, but nothing checks it reaches your server'
       : "the connection isn't encrypted, and nothing checks it reaches your server";
-  const instead = url === undefined ? 'Set tls.mode to verify-full' : 'Use sslmode=verify-full';
+  const instead =
+    url === undefined ? say`Set ${asKey('tls.mode')} to verify-full` : 'Use sslmode=verify-full';
 
   // 3. The refusal, said to be this one, the key that allows it written out as the fix
   return {
-    problem: `${asked}: ${open}. ${instead}, or allow it for this connection in the configuration file with:`,
+    problem: say`${asked}: ${open}. ${instead}, or allow it for this connection in the configuration file with:`,
     fix: ['allow_unverified_tls: true'],
     unverified: true
   };
@@ -190,7 +194,7 @@ function fromUrl(
   text: string,
   variable: string,
   file: (path: string) => string
-): { settings: Settings } | { problem: string } {
+): { settings: Settings } | { problem: Words } {
   // 1. The address, taken apart
   const parsed = parseUrl(text, variable);
   if ('problem' in parsed) {
@@ -225,7 +229,7 @@ function fromUrl(
 function portOf(
   written: number | { env: string },
   read: (value: { env: string }) => string
-): number | { problem: string } {
+): number | { problem: Words } {
   // Written in the file: the schema has held it to TCP's ports
   if (typeof written === 'number') {
     return written;
@@ -235,5 +239,7 @@ function portOf(
   const port = Number(read(written));
   return Number.isInteger(port) && port >= 1 && port <= 65535
     ? port
-    : { problem: `${written.env} holds no port: a port is a number from 1 to 65535.` };
+    : {
+        problem: say`${asVariable(written.env)} holds no port: a port is a number from 1 to 65535.`
+      };
 }

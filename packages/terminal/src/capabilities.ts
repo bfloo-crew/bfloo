@@ -1,11 +1,23 @@
-// What a stream can show: colour, and motion, a line redrawn in place as a spinner is; and whether
-// a person is there to be asked a question
+// What a stream can show: colour, and how many colours, and motion, a line redrawn in place as a
+// spinner is; and whether a person is there to be asked a question
+
+import { WriteStream } from 'node:tty';
+
+import type { Colours } from './types.ts';
+
+// The variables that turn colour on or off, or force a depth, which `getColorDepth` would read:
+// whether colour is on is wantsColour's alone, so they are left out when the terminal's own
+// variables tell how many colours it shows
+const COLOUR_SWITCHES = new Set(['NO_COLOR', 'FORCE_COLOR', 'NODE_DISABLE_COLORS']);
 
 /** The facts about one output stream that decide what it can show. */
 export interface StreamFacts {
   /** Whether the stream is a terminal. A pipe or a file is not. */
   isTTY: boolean;
-  /** The process's environment, for `NO_COLOR` and `TERM`. */
+  /**
+   * The process's environment: `NO_COLOR` and `TERM`, and the terminal's other variables
+   * (`COLORTERM`, `TERM_PROGRAM`, `TMUX`) for how many colours it shows.
+   */
   env: Readonly<Record<string, string | undefined>>;
 }
 
@@ -29,6 +41,39 @@ export function wantsColour({ isTTY, env }: StreamFacts): boolean {
 
   // Then only a terminal that can show it
   return isTTY && env.TERM !== 'dumb';
+}
+
+/**
+ * How many colours a stream shows ({@link Colours}): none where {@link wantsColour} says no; else
+ * 256 where the terminal shows them, and 16 otherwise, every terminal's colours. `FORCE_COLOR`
+ * changes nothing here either.
+ *
+ * A terminal shows 256 when its `TERM` ends in `-256color` (`screen-256color`, `tmux-256color`,
+ * over ssh too), or when the runtime's `getColorDepth` reads 8 bits or more from its variables
+ * (`TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM`, `TMUX`). `getColorDepth`, Node's
+ * and Bun's alike, reads only an `xterm-256color` `TERM` as 256 colours, the reason for the first
+ * test (as of 2026-10-20, Bun 1.4.3).
+ *
+ * @param facts - The stream's facts.
+ * @returns `0`, `16` or `256`.
+ */
+export function coloursOf(facts: StreamFacts): Colours {
+  // 1. None where the stream isn't in colour
+  if (!wantsColour(facts)) {
+    return 0;
+  }
+
+  // 2. A `TERM` that says 256 colours outright
+  if (facts.env.TERM?.endsWith('-256color') === true) {
+    return 256;
+  }
+
+  // 3. Then the runtime's reading of the terminal's variables, without the switches: 8 bits or
+  // more of depth is 256 colours
+  const terminal = Object.fromEntries(
+    Object.entries(facts.env).filter(([name]) => !COLOUR_SWITCHES.has(name))
+  );
+  return WriteStream.prototype.getColorDepth(terminal) >= 8 ? 256 : 16;
 }
 
 /**

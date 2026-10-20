@@ -19,8 +19,8 @@ async function bfloo(args: readonly string[], commands: ReadonlyMap<string, Comm
   const outcome = await run(args, commands, CONTEXT);
   return {
     exitCode: outcome.exitCode,
-    stdout: render(outcome.stdout, false),
-    stderr: render(outcome.stderr, false)
+    stdout: render(outcome.stdout, 0),
+    stderr: render(outcome.stderr, 0)
   };
 }
 
@@ -163,7 +163,7 @@ describe('run', () => {
     ])('gives it questions to ask $call: $given', async ({ args, given }) => {
       const outcome = await run(args, new Map([['ask', ASKING]]), { ...CONTEXT, ask: NEVER_ASKED });
 
-      expect(render(outcome.stdout, false)).toBe(`${given}\n`);
+      expect(render(outcome.stdout, 0)).toBe(`${given}\n`);
     });
 
     test('gives it the folder bfloo runs in', async () => {
@@ -275,7 +275,7 @@ describe('run', () => {
         ["Option '--env' argument is ambiguous."],
         ["Did you forget to specify the option argument for '--env'?"],
         ["To specify an option argument starting with a dash use '--env=-XYZ'."],
-        ["Run 'bfloo check --help' to see its options."]
+        ["Run '", { text: 'bfloo check --help', style: 'command' }, "' to see its options."]
       ]);
     });
 

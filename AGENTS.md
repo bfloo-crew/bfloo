@@ -11,12 +11,14 @@ shows where each variable the config reads comes from (`packages/cli/src/command
 it can be reached, safely, on PostgreSQL 16 (`packages/cli/src/commands/check`, through
 `src/connection`), a spinner on stderr while it connects. `packages/terminal`
 (`@bfloo/terminal`), bundled into the binary and shared with the tooling, holds what a stream can
-show (colour, motion), text made safe for a terminal, that spinner, and the questions a command
-asks a person at a terminal. The rest is
-shared tooling: `packages/eslint-config`, `packages/typescript-config`, `packages/test-harness`
-(what every package's tests run with, and the playground script, `bun run playground`) and
-`packages/verify`, which runs every check and holds the specs of the scripts in `.husky/checks`.
-`CONTRIBUTING.md` covers setup, the checks and the sign-off.
+show (colour, how many colours, motion), the looks text is painted in, text made safe for a
+terminal, that spinner, and the questions a command asks a person at a terminal. Every command's
+text marks what a word is: paths cyan, variables purple, commands and config keys bold
+(`output/terminal.ts`). The rest is shared tooling: `packages/eslint-config`,
+`packages/typescript-config`, `packages/test-harness` (what every package's tests run with, and
+the playground script, `bun run playground`) and `packages/verify`, which runs every check and
+holds the specs of the scripts in `.husky/checks`. `CONTRIBUTING.md` covers setup, the checks and
+the sign-off.
 
 ## Commands
 

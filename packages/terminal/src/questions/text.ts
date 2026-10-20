@@ -1,7 +1,7 @@
 // A question answered with text, such as a name: Enter alone gives its default, and the caller's
 // check can refuse what was typed, saying why
 
-import type { Question } from '../types.ts';
+import type { Look, LookLine, LookSpan, Question } from '../types.ts';
 
 /** What a text question asks, and what it takes. */
 export interface TextOptions {
@@ -9,8 +9,10 @@ export interface TextOptions {
   text: string;
   /** What Enter alone answers, shown as the hint; left out: an answer must be typed. */
   default?: string;
+  /** The look the default is shown in, such as a variable's purple; left out: the hint's grey. */
+  defaultLook?: Look;
   /** Lines shown above the question the first time, such as why it is asked; left out: none. */
-  above?: readonly string[];
+  above?: readonly LookLine[];
   /**
    * Checks an answer, the default included, as a name's rule does.
    *
@@ -44,7 +46,9 @@ const UNSHOWN = /[\p{Cc}\p{Cf}]/u;
 export function textQuestion(options: TextOptions): Question<string> {
   return {
     text: options.text,
-    ...(options.default === undefined ? {} : { hint: options.default }),
+    ...(options.default === undefined
+      ? {}
+      : { hint: hintOf(options.default, options.defaultLook) }),
     ...(options.above === undefined ? {} : { above: options.above }),
     read: (line) => {
       // 1. The answer typed, or the default for an empty line; none at all is asked again
@@ -64,4 +68,9 @@ export function textQuestion(options: TextOptions): Question<string> {
       return problem === undefined ? { answer } : { problem };
     }
   };
+}
+
+// The hint a default is shown as: in its own look when it has one, else plain, for the hint's grey
+function hintOf(text: string, look: Look | undefined): LookSpan {
+  return look === undefined ? text : { text, look };
 }

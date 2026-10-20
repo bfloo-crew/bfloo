@@ -42,8 +42,8 @@ async function bare(cwd: string) {
   const outcome = await run([], COMMANDS, { cwd, shell: {} });
   return {
     exitCode: outcome.exitCode,
-    stdout: render(outcome.stdout, false),
-    stderr: render(outcome.stderr, false)
+    stdout: render(outcome.stdout, 0),
+    stderr: render(outcome.stderr, 0)
   };
 }
 

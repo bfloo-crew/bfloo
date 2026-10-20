@@ -7,6 +7,7 @@ import { join } from 'node:path';
 
 import { gitPath } from '../lib/git.ts';
 import { errorCode, reason } from '../lib/utils/error-code.ts';
+import { asPath, say, type Words } from '../lib/utils/words.ts';
 
 /**
  * What git says when it can't speak of a file in a repository, by `found`: no git, the project
@@ -97,7 +98,7 @@ export type IgnoreEdit =
     }
   | {
       /** Why the lines couldn't be added, for a person to read. */
-      problem: string;
+      problem: Words;
     };
 
 /**
@@ -120,10 +121,10 @@ export function ignoreFiles(root: string, files: readonly string[]): IgnoreEdit 
   try {
     const kind = lstatSync(path, { throwIfNoEntry: false });
     if (kind?.isSymbolicLink() === true) {
-      return { problem: ".gitignore is a symbolic link, which git doesn't read." };
+      return { problem: say`${asPath('.gitignore')} is a symbolic link, which git doesn't read.` };
     }
     if (kind !== undefined && !kind.isFile()) {
-      return { problem: ".gitignore here isn't a file." };
+      return { problem: say`${asPath('.gitignore')} here isn't a file.` };
     }
     text = kind === undefined ? undefined : readFileSync(path);
 
@@ -138,6 +139,6 @@ export function ignoreFiles(root: string, files: readonly string[]): IgnoreEdit 
     if (code === undefined) {
       throw error;
     }
-    return { problem: `Can't add to .gitignore: ${reason(code)}.` };
+    return { problem: say`Can't add to ${asPath('.gitignore')}: ${reason(code)}.` };
   }
 }

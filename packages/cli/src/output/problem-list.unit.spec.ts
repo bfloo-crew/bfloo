@@ -4,6 +4,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { Problem } from '../lib/problems.ts';
+import { asKey, say } from '../lib/utils/words.ts';
 import { renderProblems } from './problem-list.ts';
 import { render } from './terminal.ts';
 
@@ -12,25 +13,33 @@ const PASSWORD: Problem = {
   line: 12,
   column: 9,
   path: 'environments.production.connections.main.password',
-  message: "A password can't be written in this file: read it from a variable.",
+  message: ["A password can't be written in this file: read it from a variable."],
   fix: ['password: { env: DB_PASSWORD }']
 };
 
 // A problem in the text itself, with neither
-const BRACKET: Problem = { line: 3, column: 1, message: 'A list is never closed.' };
+const BRACKET: Problem = { line: 3, column: 1, message: ['A list is never closed.'] };
+
+// A problem whose message names a key
+const UNKNOWN: Problem = {
+  line: 7,
+  column: 1,
+  path: 'colour',
+  message: say`Unknown key '${asKey('colour')}'.`
+};
 
 // Problems on lines 1 to `count`, each saying only that it is wrong
 function wrongLines(count: number): Problem[] {
   return Array.from({ length: count }, (_, index) => ({
     line: index + 1,
     column: 1,
-    message: 'Wrong.'
+    message: ['Wrong.']
   }));
 }
 
 describe('renderProblems', () => {
   test('writes each problem at its place, its message under it, its fix under that', () => {
-    const text = render(renderProblems('bfloo/config.yaml', [BRACKET, PASSWORD]), false);
+    const text = render(renderProblems('bfloo/config.yaml', [BRACKET, PASSWORD]), 0);
 
     expect(text).toBe(
       [
@@ -45,26 +54,34 @@ describe('renderProblems', () => {
     );
   });
 
-  test('shows the place in bold', () => {
-    const text = render(renderProblems('bfloo/config.yaml', [BRACKET]), true);
+  test('marks the place as a path, an editor can jump to it', () => {
+    expect(renderProblems('bfloo/config.yaml', [BRACKET])).toEqual([
+      [{ text: 'bfloo/config.yaml:3:1', style: 'path' }],
+      ['  A list is never closed.']
+    ]);
+  });
 
-    expect(text).toBe('\x1b[1mbfloo/config.yaml:3:1\x1b[22m\n  A list is never closed.\n');
+  test('marks the key path, and each key the message names, as keys', () => {
+    expect(renderProblems('bfloo/config.yaml', [UNKNOWN])).toEqual([
+      [{ text: 'bfloo/config.yaml:7:1', style: 'path' }, '  ', { text: 'colour', style: 'key' }],
+      ["  Unknown key '", { text: 'colour', style: 'key' }, "'."]
+    ]);
   });
 
   test('shows twenty problems, and counts the rest', () => {
-    const lines = render(renderProblems('x', wrongLines(22)), false).split('\n');
+    const lines = render(renderProblems('x', wrongLines(22)), 0).split('\n');
 
     expect(lines.slice(-6)).toEqual(['', 'x:20:1', '  Wrong.', '', 'And 2 more problems.', '']);
   });
 
   test('counts one problem past twenty as one', () => {
-    const lines = render(renderProblems('x', wrongLines(21)), false).split('\n');
+    const lines = render(renderProblems('x', wrongLines(21)), 0).split('\n');
 
     expect(lines.slice(-3)).toEqual(['', 'And 1 more problem.', '']);
   });
 
   test('shows twenty problems with no count', () => {
-    const lines = render(renderProblems('x', wrongLines(20)), false).split('\n');
+    const lines = render(renderProblems('x', wrongLines(20)), 0).split('\n');
 
     expect(lines.slice(-3)).toEqual(['x:20:1', '  Wrong.', '']);
   });

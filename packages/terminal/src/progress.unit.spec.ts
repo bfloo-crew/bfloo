@@ -6,12 +6,13 @@ import { describe, expect, test } from 'bun:test';
 
 import { createProgress, type ProgressOptions } from './progress.ts';
 import { clock, screen } from './test/screen.ts';
+import type { Colours } from './types.ts';
 
 // A progress on a screen and a clock of the spec's own, the stream's facts as given: motion, and
 // no colour, unless said otherwise
 function onScreen(
   options: ProgressOptions = {},
-  stream: { motion?: boolean; colour?: boolean; columns?: number; rows?: number } = {}
+  stream: { motion?: boolean; colours?: Colours; columns?: number; rows?: number } = {}
 ) {
   const shown = screen();
   const time = clock();
@@ -23,7 +24,7 @@ function onScreen(
         shown.write(text);
       },
       motion: stream.motion ?? true,
-      colour: stream.colour ?? false,
+      colours: stream.colours ?? 0,
       columns: () => stream.columns,
       rows: () => stream.rows
     },
@@ -32,11 +33,11 @@ function onScreen(
   return { progress, shown, time, raw: () => raw };
 }
 
-// Everything written to a stream that can't show motion, as it is
-function written(options: ProgressOptions = {}, colour = false) {
+// Everything written to a stream that can't show motion, as it is, in as many colours as given
+function written(options: ProgressOptions = {}, colours: Colours = 0) {
   let text = '';
   const progress = createProgress(
-    { write: (more) => (text += more), motion: false, colour, columns: () => 10 },
+    { write: (more) => (text += more), motion: false, colours, columns: () => 10 },
     options
   );
   return { progress, text: () => text };
@@ -458,7 +459,7 @@ describe('createProgress, where the stream shows no motion', () => {
 
 describe('createProgress, in colour', () => {
   test('paints each mark in its colour, a skipped text grey, a heading bold', () => {
-    const { progress, text } = written({}, true);
+    const { progress, text } = written({}, 16);
 
     progress.line('local', 'bold');
     progress.task('One…').succeed('One.');
@@ -481,7 +482,7 @@ describe('createProgress, in colour', () => {
   });
 
   test('paints the snake cyan, and a stopped task grey, on a terminal', () => {
-    const { progress, raw } = onScreen({}, { colour: true });
+    const { progress, raw } = onScreen({}, { colours: 256 });
     progress.task('One…');
 
     progress.stop();

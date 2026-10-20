@@ -5,6 +5,7 @@ import { LineCounter, parseDocument, Parser, type YAMLError } from 'yaml';
 
 import { keyPath, type Position, type Problem } from '../problems.ts';
 import { withFullStop } from '../utils/english.ts';
+import { asKey, say } from '../utils/words.ts';
 import { offsetsOf, scanKeys, type WrittenKey } from './keys.ts';
 import { scanTokens } from './refusals.ts';
 
@@ -123,7 +124,7 @@ function fromYaml(
     return {
       ...place(offset),
       path: keyPath(repeated.path),
-      message: `'${repeated.key}' is written twice in the same block: keep one.`
+      message: say`'${asKey(repeated.key)}' is written twice in the same block: keep one.`
     };
   }
 
@@ -131,10 +132,10 @@ function fromYaml(
   if (code === 'MULTIPLE_DOCS') {
     return {
       ...place(offset),
-      message: "The file holds more than one YAML document, split by '---': it must hold one."
+      message: ["The file holds more than one YAML document, split by '---': it must hold one."]
     };
   }
 
   // 3. Any other, in the package's own words, ended as a sentence
-  return { ...place(offset), message: withFullStop(message) };
+  return { ...place(offset), message: [withFullStop(message)] };
 }

@@ -3,8 +3,8 @@
 // report even where the schema found other problems, and every problem shows at once
 
 import { keyPath, type Problem } from '../lib/problems.ts';
-import { listed } from '../lib/utils/english.ts';
 import { nearest } from '../lib/utils/nearest.ts';
+import { asKey, listedKeys, say } from '../lib/utils/words.ts';
 import type { YamlFile } from '../lib/yaml/read.ts';
 
 /**
@@ -44,8 +44,8 @@ export function unlistedDatabases({ value, at }: YamlFile): Problem[] {
           path: keyPath(path),
           message:
             meant === undefined
-              ? `'${name}' isn't one of the databases, which are ${listed(databases)}.`
-              : `'${name}' isn't one of the databases: did you mean '${meant}'?`
+              ? say`'${asKey(name)}' isn't one of the databases, which are ${listedKeys(databases)}.`
+              : say`'${asKey(name)}' isn't one of the databases: did you mean '${asKey(meant)}'?`
         };
       });
   });
@@ -66,9 +66,10 @@ export function addressesWithPasswords({ value, at }: YamlFile): Problem[] {
     .map(({ path }) => ({
       ...at(path).value,
       path: keyPath(path),
-      message:
+      message: [
         "An address with a password in it can't be written in this file: read it from a " +
-        'variable, { env: NAME }.'
+          'variable, { env: NAME }.'
+      ]
     }));
 }
 
@@ -86,7 +87,7 @@ export function reservedKeys({ value, at }: YamlFile): Problem[] {
     .map(({ path }) => ({
       ...at(path).key,
       path: keyPath(path),
-      message: "'__proto__' can't be a key in this file: rename it."
+      message: say`'${asKey('__proto__')}' can't be a key in this file: rename it.`
     }));
 }
 

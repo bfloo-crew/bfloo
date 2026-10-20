@@ -13,7 +13,7 @@ describe('json', () => {
   test('writes a value on one line, read back whole', () => {
     const value = { name: 'local', files: ['.env'], nested: { line: 3, cut: false } };
 
-    const written = render(json(value), false);
+    const written = render(json(value), 0);
 
     expect({ written, read: JSON.parse(written) }).toEqual({
       written: '{"name":"local","files":[".env"],"nested":{"line":3,"cut":false}}\n',
@@ -53,7 +53,7 @@ describe('json', () => {
       written: '{"k\\u009b":1}\n'
     }
   ])('writes $character as its escape, read back as it was', ({ value, written }) => {
-    const line = render(json(value), true);
+    const line = render(json(value), 256);
 
     expect({ line, read: JSON.parse(line) }).toEqual({ line: written, read: value });
   });

@@ -7,6 +7,8 @@ import { type Answer, chooseQuestion, confirmQuestion, textQuestion } from '@bfl
 
 import { nameProblem } from '../../config/schema/mappings.ts';
 import { variableProblem } from '../../config/schema/values.ts';
+import { asPath, say } from '../../lib/utils/words.ts';
+import { lookOf, looks } from '../../output/terminal.ts';
 import type { Context } from '../../program/types.ts';
 import { foundWords, planLines, planNotes } from './report.ts';
 import type { Found, Plan } from './types.ts';
@@ -59,7 +61,7 @@ export function askWhichGuess(guesses: readonly Found[], ask: Ask): Promise<Answ
   return ask(
     chooseQuestion({
       text: 'Several addresses found: which should bfloo read?',
-      choices: guesses.map((found, index) => ({ label: foundWords(found), value: index }))
+      choices: guesses.map((found, index) => ({ label: looks(foundWords(found)), value: index }))
     })
   );
 }
@@ -79,11 +81,12 @@ export function askVariable(plan: Plan, ask: Ask, withNotes = true): Promise<Ans
     textQuestion({
       text: 'Which variable will hold the address?',
       default: plan.found.variables[0] ?? '',
+      defaultLook: lookOf('variable'),
       check: variableProblem,
       above: [
         ...(withNotes ? planNotes(plan) : []),
-        `bfloo will read it from ${plan.found.files[0] ?? ''}.`
-      ]
+        say`bfloo will read it from ${asPath(plan.found.files[0] ?? '')}.`
+      ].map(looks)
     })
   );
 }
@@ -117,7 +120,7 @@ export async function confirmPlan(
         text: 'Write it?',
         default: true,
         others: editable ? ['edit'] : [],
-        above: planLines(current, !notesShown),
+        above: planLines(current, !notesShown).map(looks),
         fresh: true
       })
     );

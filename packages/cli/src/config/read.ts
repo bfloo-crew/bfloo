@@ -10,7 +10,7 @@ import { readYaml, type YamlFile } from '../lib/yaml/read.ts';
 import { addressesWithPasswords, reservedKeys, unlistedDatabases } from './rules.ts';
 import { issueOf } from './schema/connection.ts';
 import { Config_Schema } from './schema/file.ts';
-import { fixFor } from './schema/fixes.ts';
+import { fixFor, wordsFor } from './schema/said.ts';
 
 // The issues that are about a key: the problem points at the key, not at its value
 const ABOUT_THE_KEY = new Set(['unrecognized_keys', 'invalid_key', 'custom']);
@@ -99,8 +99,8 @@ function mistyped(issue: z.core.$ZodIssue, issues: readonly z.core.$ZodIssue[]):
   });
 }
 
-// One of the schema's issues as a problem: placed at its key or its value, with the fix its
-// message has
+// One of the schema's issues as a problem: placed at its key or its value, with the words and the
+// fix its message has
 function fromIssue(issue: z.core.$ZodIssue, { at }: YamlFile): Problem {
   // 1. The path it is about; for unknown keys, the first of them, where it points
   const { code, keys } = issueOf(issue);
@@ -116,7 +116,7 @@ function fromIssue(issue: z.core.$ZodIssue, { at }: YamlFile): Problem {
   return {
     ...(ABOUT_THE_KEY.has(code) || missing ? place.key : place.value),
     ...(path.length > 0 ? { path: keyPath(path) } : {}),
-    message: issue.message,
+    message: wordsFor(issue.message),
     ...(fix === undefined ? {} : { fix })
   };
 }

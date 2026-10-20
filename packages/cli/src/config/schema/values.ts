@@ -3,8 +3,9 @@
 
 import { z } from 'zod';
 
-import { withFix } from './fixes.ts';
+import { asKey, say } from '../../lib/utils/words.ts';
 import { strict } from './mappings.ts';
+import { said } from './said.ts';
 
 // The rule a variable's name keeps to
 const VARIABLE_RULE = "A variable's name is letters, digits and '_', not starting with a digit.";
@@ -16,7 +17,9 @@ const VARIABLE_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const VariableName = z
   .string({
     error: (issue) =>
-      issue.input === undefined ? "A variable is named under 'env'." : VARIABLE_RULE
+      issue.input === undefined
+        ? said(say`A variable is named under '${asKey('env')}'.`)
+        : VARIABLE_RULE
   })
   .regex(VARIABLE_PATTERN, { error: VARIABLE_RULE });
 
@@ -57,7 +60,7 @@ export const Config_VariableSchema = strict(
 export function text(key: string, missing?: string) {
   // Text that isn't empty, or a variable: one message for whatever else is written, and the
   // caller's `missing` for a value left out that must be written
-  const message = `'${key}' is text, or read from a variable as { env: NAME }.`;
+  const message = said(say`'${asKey(key)}' is text, or read from a variable as { env: NAME }.`);
   return z.union([z.string().min(1, { error: message }), Config_VariableSchema], {
     error: (issue) => (issue.input === undefined && missing !== undefined ? missing : message)
   });
@@ -75,8 +78,8 @@ export function text(key: string, missing?: string) {
 export function secret(key: string, inFile: string, variable: string) {
   // Both messages share the fix: the text that reads the secret from a variable
   const fix = [`${key}: { env: ${variable} }`];
-  const written = withFix(inFile, fix);
-  const wrong = withFix(`'${key}' is read from a variable.`, fix);
+  const written = said(inFile, fix);
+  const wrong = said(say`'${asKey(key)}' is read from a variable.`, fix);
 
   // Only a variable is taken: text is told it can't be in this file, anything else that it is read
   return strict(

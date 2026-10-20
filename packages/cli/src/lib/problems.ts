@@ -2,6 +2,8 @@
 // reader reports in this one shape, so every message reads the same and an editor can jump to each
 // from its `file:line:column`
 
+import type { Words } from './utils/words.ts';
+
 /** A place in a file's text: its line and column, each counted from 1. */
 export interface Position {
   /** The line, from 1. */
@@ -20,8 +22,11 @@ export interface Problem extends Position {
    * out: the problem is in the text itself, such as a bracket never closed.
    */
   path?: string;
-  /** What is wrong and what to do about it, in a sentence or more, on one line. */
-  message: string;
+  /**
+   * What is wrong and what to do about it, in a sentence or more, on one line: its keys marked
+   * (`asKey`), so a terminal shows them as keys and `plain` reads it as text.
+   */
+  message: Words;
   /**
    * Text to write in the file to put it right, a line each, such as `port: 8080`. Never an
    * instruction: that goes in the message.
