@@ -113,7 +113,10 @@ function containers(...filters: string[]): string[] {
  */
 export function dockerProblem(): string | undefined {
   try {
-    return docker(['info', '--format', '{{.ServerVersion}}'], 20_000).success
+    // Running only when the server answers with its version: some clients exit 0 with no
+    // version when they can't reach it, saying why on stderr alone (GitHub's runner, 2026-10-20)
+    const info = docker(['info', '--format', '{{.ServerVersion}}'], 20_000);
+    return info.success && info.stdout.toString().trim() !== ''
       ? undefined
       : "Docker isn't running";
   } catch {

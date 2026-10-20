@@ -118,6 +118,13 @@ function createContainer(image: string, run: string): string {
   return created.stdout.toString().trim();
 }
 
+// A PATH whose docker answers every call with nothing, and exit code 0, then Bun's own folder
+function silentDocker(): { PATH: string } {
+  const bin = tempFolder();
+  writeFileSync(join(bin, 'docker'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  return { PATH: `${bin}:${dirname(process.execPath)}` };
+}
+
 // The run named on the `docker run` call a docker stand-in logged
 function loggedRun(log: string): string {
   const run = /--label bfloo-test\.run=(\S+)/.exec(readFileSync(log, 'utf8'))?.[1];
@@ -141,11 +148,17 @@ function containersOf(run: string): string {
 
 describe('the test script, in a package whose specs use PostgreSQL, without Docker', () => {
   test.each([
-    { reason: "Docker isn't running", env: NO_DOCKER },
+    { case: "Docker isn't running", reason: "Docker isn't running", env: () => NO_DOCKER },
+    // A docker whose info exits 0 with no server version, as GitHub's runner does unreachable
+    { case: 'docker info gives no version', reason: "Docker isn't running", env: silentDocker },
     // Only Bun's own folder on the PATH: no docker command at all
-    { reason: "Docker isn't installed", env: { PATH: dirname(process.execPath) } }
+    {
+      case: "Docker isn't installed",
+      reason: "Docker isn't installed",
+      env: () => ({ PATH: dirname(process.execPath) })
+    }
   ])(
-    'skips the PostgreSQL suites when $reason, lists them, and runs the rest',
+    'skips the PostgreSQL suites when $case, lists them, and runs the rest',
     async ({ reason, env }) => {
       const folder = project({
         'src/a.integration.spec.ts': postgresSpec(),
@@ -153,7 +166,7 @@ describe('the test script, in a package whose specs use PostgreSQL, without Dock
       });
       const notes = join(tempFolder(), 'notes.txt');
 
-      const run = await testScript(folder, [], { ...env, BFLOO_TEST_NOTES: notes });
+      const run = await testScript(folder, [], { ...env(), BFLOO_TEST_NOTES: notes });
 
       expect(run.exitCode).toBe(0);
       expect(run.stdout).toContain(
