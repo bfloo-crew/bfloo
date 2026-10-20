@@ -86,7 +86,7 @@ describe('readConfig', () => {
       '        name: app',
       '        user: { env: DB_USER }',
       '        password: { env: DB_PASSWORD }',
-      '        tls: { mode: verify-ca, ca_file: certs/ca.pem, server_name: db.internal }',
+      '        tls: { mode: verify-full, ca_file: certs/ca.pem, server_name: db.internal }',
       ''
     ].join('\n');
 
@@ -105,7 +105,7 @@ describe('readConfig', () => {
                 name: 'app',
                 user: { env: 'DB_USER' },
                 password: { env: 'DB_PASSWORD' },
-                tls: { mode: 'verify-ca', ca_file: 'certs/ca.pem', server_name: 'db.internal' }
+                tls: { mode: 'verify-full', ca_file: 'certs/ca.pem', server_name: 'db.internal' }
               }
             }
           }
@@ -822,6 +822,27 @@ describe('readConfig', () => {
       }
     );
 
+    test.each([
+      { mode: 'disable', column: 31 },
+      { mode: 'require', column: 31 },
+      { mode: 'verify-ca', column: 33 }
+    ])(
+      "refuses a server_name beside '$mode', which never checks the name, at the server_name",
+      ({ mode, column }) => {
+        expect(readPlain(connection(...PARTS, `tls: { mode: ${mode}, server_name: db }`))).toEqual({
+          problems: [
+            {
+              line: 10,
+              column,
+              path: `${MAIN}.tls.server_name`,
+              message: "'server_name' is checked only by verify-full: write it as 'mode'.",
+              fix: ['mode: verify-full']
+            }
+          ]
+        });
+      }
+    );
+
     test('refuses a mode libpq has no word for', () => {
       expect(readPlain(connection(...PARTS, 'tls: { mode: yes }'))).toEqual({
         problems: [{ line: 10, column: 22, path: `${MAIN}.tls.mode`, message: MODES }]
@@ -916,9 +937,9 @@ describe('readConfig', () => {
       },
       {
         place: 'a TLS setting',
-        text: connection(...PARTS, 'tls: { mode: require, server_name: app:secret@db }'),
+        text: connection(...PARTS, 'tls: { mode: verify-full, server_name: app:secret@db }'),
         line: 10,
-        column: 44,
+        column: 48,
         path: `${MAIN}.tls.server_name`
       }
     ])('refuses one written as $place', ({ text, line, column, path }) => {

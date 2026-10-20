@@ -22,6 +22,12 @@ const CA_FILE_UNUSED = said(
   ['mode: verify-full']
 );
 
+// What a certificate's name given for a mode that doesn't check it is told, with the mode to write
+const SERVER_NAME_UNUSED = said(
+  say`'${asKey('server_name')}' is checked only by verify-full: write it as '${asKey('mode')}'.`,
+  ['mode: verify-full']
+);
+
 // The rule a port keeps to: TCP's ports, or one read from a variable
 const PORT_RULE = said(
   say`'${asKey('port')}' is a number from 1 to 65535, or read from a variable as { env: NAME }.`
@@ -53,7 +59,8 @@ const AllowUnverifiedTls = z
  *
  * libpq's `allow` and `prefer` are refused: they may connect without encryption. A `ca_file` is
  * refused beside `disable` or `require`, which check no certificate: it would go unused, where a
- * URL's `sslrootcert` makes `require` check the signer, as libpq does.
+ * URL's `sslrootcert` makes `require` check the signer, as libpq does. A `server_name` is refused
+ * beside any mode but `verify-full`, the only one that checks the certificate's name.
  */
 export const Config_TlsSchema = strict(
   {
@@ -88,10 +95,15 @@ export const Config_TlsSchema = strict(
     ])
   }
 ).superRefine((tls, context) => {
-  // An authority named for a mode that checks none would be read and never used, the server
+  // 1. An authority named for a mode that checks none would be read and never used, the server
   // left as unchecked as without it: the mode that checks it is written instead
   if (tls.ca_file !== undefined && !CHECKING_MODES.has(tls.mode)) {
     context.addIssue({ code: 'custom', path: ['ca_file'], message: CA_FILE_UNUSED });
+  }
+
+  // 2. A name for the certificate, which only verify-full checks: unused beside any other mode
+  if (tls.server_name !== undefined && tls.mode !== 'verify-full') {
+    context.addIssue({ code: 'custom', path: ['server_name'], message: SERVER_NAME_UNUSED });
   }
 });
 
