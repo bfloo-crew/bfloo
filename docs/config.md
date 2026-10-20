@@ -281,6 +281,8 @@ In the parts shape, `tls` holds the mode and what checks it:
 | `ca_file`     | Optional: the CA's certificate, relative to the project's folder         |
 | `server_name` | Optional: the name the certificate must be for, when it isn't the host's |
 
+- `ca_file` is the path of the certificate's file, which bfloo reads when it connects: a
+  certificate is always read from its file, never from a variable's value.
 - `ca_file` replaces the CAs bfloo trusts out of the box (the public ones): only it is trusted.
   It is checked by `verify-ca` and `verify-full` alone, so beside `disable` or `require` it is
   refused. A file that is missing, can't be read or holds no certificate fails in `bfloo check`.
@@ -386,9 +388,6 @@ DB_HOST=db.internal
 export DB_USER=app
 DB_NAME="app"
 DB_NOTE='single quotes keep \n as it is'
-DB_CERT="-----BEGIN CERTIFICATE-----
-...
------END CERTIFICATE-----"
 ```
 
 - `NAME=value`, with spaces around `=` and the value trimmed; `export` before it, and
