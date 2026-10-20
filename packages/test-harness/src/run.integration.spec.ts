@@ -266,7 +266,7 @@ describePostgres('the test script, in a package whose specs use PostgreSQL, with
       const [left, running] = [`${hostname()}/${ended}`, `${hostname()}/${process.pid}`];
       const ids = [left, running].map((run) => createContainer(image, run));
       onTestFinished(() => {
-        Bun.spawnSync(['docker', 'rm', '--force', ...ids]);
+        Bun.spawnSync(['docker', 'rm', '--force', '--volumes', ...ids]);
       });
       const folder = project({ 'src/a.integration.spec.ts': postgresSpec() });
 

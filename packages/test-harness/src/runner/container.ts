@@ -135,8 +135,9 @@ function isRunning(pid: number): boolean {
 
 /**
  * Removes the containers that runs of the test script on this machine left behind when they
- * crashed or were killed (see `leftovers`). A removal that fails is left to the next run: another
- * run sweeping at the same time may be removing the same container, which Docker refuses twice.
+ * crashed or were killed (see `leftovers`), with their data volumes. A removal that fails is left
+ * to the next run: another run sweeping at the same time may be removing the same container,
+ * which Docker refuses twice.
  *
  * @param host - This machine's name.
  * @throws {Error} When Docker can't list the containers.
@@ -148,7 +149,7 @@ export function sweepLeftovers(host: string): void {
   // 2. Those whose run on this machine has ended, removed
   const ids = leftovers(labelled, host, isRunning);
   if (ids.length > 0) {
-    docker(['rm', '--force', ...ids], 60_000);
+    removeContainers(ids);
   }
 }
 
@@ -364,8 +365,8 @@ export async function waitUntilReady(
 }
 
 /**
- * Stops and removes every container labelled with a run or a playground, at once, waiting for
- * Docker: fit for a handler of the process's end. A test run's container that stays is left to a
+ * Stops and removes every container labelled with a run or a playground, at once, with its data
+ * volume, waiting for Docker: fit for a handler of the process's end. A test run's container that stays is left to a
  * later run's sweep; a playground's, to the next `bun run playground --clean`.
  *
  * @param run - The run's or the playground's name, as its containers' label holds it.
@@ -375,5 +376,12 @@ export async function waitUntilReady(
 export function removeRunContainers(run: string, label = RUN_LABEL): boolean {
   // Every container carrying the label, removed together, and Docker's word on it
   const ids = containers(`label=${label}=${run}`);
-  return ids.length === 0 || docker(['rm', '--force', ...ids], 60_000).success;
+  return ids.length === 0 || removeContainers(ids);
+}
+
+// Stops and removes containers, each with its anonymous volumes, and whether Docker removed them
+// all: the PostgreSQL image keeps its data in one, which a removal without `--volumes` leaves
+// behind for good, a few dozen MB a run. A volume with a name is never removed
+function removeContainers(ids: readonly string[]): boolean {
+  return docker(['rm', '--force', '--volumes', ...ids], 60_000).success;
 }

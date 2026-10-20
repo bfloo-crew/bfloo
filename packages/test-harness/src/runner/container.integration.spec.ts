@@ -1,7 +1,7 @@
 // A container labelled apart from the test runs', as a playground's is: started with its own label,
-// listed by it, passed over by a test run's sweep, and removed by it. The label is the spec's own,
-// so the developer's real playgrounds are never touched. Then whether Docker has an image, and a
-// quiet pull's failure, said with Docker's words
+// listed by it, passed over by a test run's sweep, and removed by it, its data volume with it. The
+// label is the spec's own, so the developer's real playgrounds are never touched. Then whether
+// Docker has an image, and a quiet pull's failure, said with Docker's words
 
 import { expect, onTestFinished, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
@@ -50,6 +50,40 @@ describePostgres('a container labelled apart from the test runs', () => {
       removed: true,
       afterRemoval: false
     });
+  });
+});
+
+// The names of a container's volumes, as Docker inspects them
+function volumesOf(id: string): string[] {
+  const inspected = Bun.spawnSync([
+    'docker',
+    'inspect',
+    '--format',
+    '{{range .Mounts}}{{.Name}} {{end}}',
+    id
+  ]);
+  return inspected.stdout.toString().trim().split(' ').filter(Boolean);
+}
+
+// Those of the volumes given that Docker still holds
+function stillHeld(volumes: readonly string[]): string[] {
+  const held = Bun.spawnSync(['docker', 'volume', 'ls', '--quiet']).stdout.toString().split('\n');
+  return volumes.filter((volume) => held.includes(volume));
+}
+
+describePostgres('a removed container', () => {
+  test('takes its data volume with it', async () => {
+    const name = randomUUID();
+    onTestFinished(() => {
+      removeRunContainers(name, LABEL);
+    });
+    await startPostgres(IMAGE, name, undefined, LABEL);
+    const [started] = labelledContainers(LABEL).filter(({ value }) => value === name);
+    const volumes = volumesOf(started?.id ?? '');
+
+    removeRunContainers(name, LABEL);
+
+    expect({ had: volumes.length, left: stillHeld(volumes) }).toEqual({ had: 1, left: [] });
   });
 });
 
