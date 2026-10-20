@@ -40,6 +40,8 @@ export type EnvFile =
       found: 'unreadable';
       /** Why, in a few words, such as `permission denied`. */
       reason: string;
+      /** The system's code for why, such as `EACCES`, or `EISDIR` for a folder. */
+      code: string;
     };
 
 // A line that sets a variable: its name, and what follows the `=`, or the `: ` Bun's parseEnv also
@@ -133,6 +135,8 @@ function readEnvFile(path: string): EnvFile {
     }
 
     // Nothing at the path is how CI runs; anything else is said in a few words
-    return code === 'ENOENT' ? { found: 'missing' } : { found: 'unreadable', reason: reason(code) };
+    return code === 'ENOENT'
+      ? { found: 'missing' }
+      : { found: 'unreadable', reason: reason(code), code };
   }
 }

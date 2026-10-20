@@ -53,7 +53,7 @@ describe('readEnvFiles', () => {
     mkdirSync(join(root, '.env'));
 
     expect(readEnvFiles(root, ['.env'])).toEqual(
-      new Map([['.env', { found: 'unreadable', reason: 'it is a folder' }]])
+      new Map([['.env', { found: 'unreadable', reason: 'it is a folder', code: 'EISDIR' }]])
     );
   });
 });

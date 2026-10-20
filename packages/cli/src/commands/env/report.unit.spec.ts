@@ -143,7 +143,7 @@ describe('renderEnv', () => {
       ],
       new Map<string, EnvFile>([
         ['.env.production', { found: 'missing' }],
-        ['.env.local', { found: 'unreadable', reason: 'permission denied' }],
+        ['.env.local', { found: 'unreadable', reason: 'permission denied', code: 'EACCES' }],
         ['.env', READ]
       ])
     );
@@ -301,7 +301,7 @@ describe('envJson', () => {
       new Map<string, EnvFile>([
         ['.env', READ],
         ['.env.local', { found: 'missing' }],
-        ['.env.d', { found: 'unreadable', reason: 'it is a folder' }]
+        ['.env.d', { found: 'unreadable', reason: 'it is a folder', code: 'EISDIR' }]
       ])
     );
 

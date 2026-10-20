@@ -155,7 +155,10 @@ describe('resolveEnvironment', () => {
 
   test.each([
     { place: 'missing', read: { found: 'missing' } as const },
-    { place: 'unreadable', read: { found: 'unreadable', reason: 'permission denied' } as const }
+    {
+      place: 'unreadable',
+      read: { found: 'unreadable', reason: 'permission denied', code: 'EACCES' } as const
+    }
   ])('looks past a file that is $place', ({ read }) => {
     const files = new Map<string, EnvFile>([
       ['.env.production', read],
