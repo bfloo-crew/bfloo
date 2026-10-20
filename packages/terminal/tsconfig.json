@@ -1,0 +1,8 @@
+{
+  "extends": "@bfloo/typescript-config/tsconfig.node.json",
+  "compilerOptions": {
+    // The package runs on Bun, measuring text with Bun's own width, and its specs import bun:test
+    "types": ["bun"]
+  },
+  "include": ["src/**/*"]
+}

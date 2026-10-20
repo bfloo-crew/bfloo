@@ -5,9 +5,13 @@
   "type": "module",
   "scripts": {
     "check": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bfloo-test"
+  },
+  "dependencies": {
+    "@bfloo/terminal": "workspace:*"
   },
   "devDependencies": {
+    "@bfloo/test-harness": "workspace:*",
     "@bfloo/typescript-config": "workspace:*",
     "@types/bun": "catalog:",
     "typescript": "catalog:"

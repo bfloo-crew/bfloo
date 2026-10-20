@@ -1,17 +1,16 @@
-// Packages
-import type { Linter } from 'eslint';
-import jsdoc from 'eslint-plugin-jsdoc';
-
-// Project
-// Explicit extension: this is resolved by Node, which does not guess extensions the way a
-// bundler does.
-import { SPEC_FILES } from './test-only.ts';
-
 // The doc-comment guide (docs/doc-comments.md), as far as lint can hold it: what needs a doc, and
 // how its tags are written. Review checks the rest: that a doc is true, that its tables list every
 // field and option, an object constant's keys, a factory's properties, `export { … }` lists, and
 // the `@typeParam` of a generic arrow function or method (require-template sees only declarations)
 
+import type { Linter } from 'eslint';
+import jsdoc from 'eslint-plugin-jsdoc';
+
+// Explicit extension: this is resolved by Node, which does not guess extensions the way a
+// bundler does.
+import { SPEC_FILES } from './test-only.ts';
+
+// The level every rule of the guide reports at
 const LEVEL = 'error';
 
 // A member of a type: a field, a method, or a call or construct signature
@@ -26,6 +25,8 @@ const NOT_A_SHAPE = `:not(:matches(TSFunctionType, TSConstructorType, TSMethodSi
 // each overload needs its own, since one without shows the first one's text on hover
 const NOT_IMPLEMENTATION =
   ':not(ExportNamedDeclaration[declaration.type="TSDeclareFunction"] + ExportNamedDeclaration[declaration.type="FunctionDeclaration"])';
+
+// The same for an overloaded method of a class
 const NOT_METHOD_IMPLEMENTATION =
   ':not(MethodDefinition[value.type="TSEmptyBodyFunctionExpression"] + MethodDefinition[value.type="FunctionExpression"])';
 
@@ -33,6 +34,8 @@ const NOT_METHOD_IMPLEMENTATION =
 // class inherits that doc on hover, so it gets none of its own
 const CLASS_BODY =
   'ExportNamedDeclaration > ClassDeclaration:not([implements.length>0]) > ClassBody';
+
+// A member of that surface: neither private, protected nor `#`-named, and no override
 const PUBLIC =
   '[accessibility!=/^(private|protected)$/]:not([key.type="PrivateIdentifier"]):not([override=true])';
 

@@ -1,0 +1,169 @@
+// What a server says of itself, read in a transaction that can change nothing: its version, the
+// role and database the connection has, whether the role is a superuser, and the TLS in use; and
+// whether bfloo works with that version
+
+import type { Client } from 'pg';
+
+import { errorCode } from '../lib/utils/error-code.ts';
+import { say, type Words } from '../lib/utils/words.ts';
+import { SUPPORTED_MAJOR, TIME_LIMIT } from './constants.ts';
+import { explain } from './explain.ts';
+import { openConnection } from './open.ts';
+import { placeOf, type Settings } from './settings.ts';
+
+/** What a server says of itself and of the connection, as {@link readServer} reads it. */
+export interface ServerFacts {
+  /** Its version as a number, such as `160004` for 16.4: `server_version_num`. */
+  versionNumber: number;
+  /** Its version as it names it, the first word of `server_version`, such as `16.4`. */
+  version: string;
+  /** The role the connection is logged in as: `current_user`. */
+  role: string;
+  /** The database the connection is on: `current_database()`. */
+  database: string;
+  /** Whether the role is a superuser, as the server reports it: `is_superuser`. */
+  superuser: boolean;
+  /**
+   * The TLS version the server reports for its side of the session, as PostgreSQL names it
+   * (`TLSv1.3`); `null` when it reports none. Behind a pooler, the pooler's own session to the
+   * server may be plain while bfloo's to the pooler is encrypted, so this alone never says a
+   * connection is unencrypted: its TLS mode does.
+   */
+  tls: string | null;
+}
+
+// The row the server answers with, each field as PostgreSQL types it
+interface FactsRow {
+  version_number: number;
+  version: string;
+  role: string;
+  database: string;
+  superuser: string;
+  ssl: boolean | null;
+  tls: string | null;
+}
+
+// What every role may read of the server and of its own session, as one row whatever
+// pg_stat_ssl holds: it shows a session's own row to anyone, and its fields are null without one
+const FACTS = `SELECT current_setting('server_version_num')::int AS version_number,
+       current_setting('server_version') AS version,
+       current_user AS role,
+       current_database() AS database,
+       current_setting('is_superuser') AS superuser,
+       (SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()) AS ssl,
+       (SELECT version FROM pg_stat_ssl WHERE pid = pg_backend_pid()) AS tls`;
+
+// Whether pg gave up waiting on the server, its own time limit reached: it says so in words, with
+// no code, and the connection is then left waiting on an answer that may never come
+function timedOut(error: unknown): boolean {
+  return errorCode(error) === undefined && error instanceof Error && /timeout/i.test(error.message);
+}
+
+/**
+ * Says why bfloo won't work with a server, when it runs another PostgreSQL than
+ * {@link SUPPORTED_MAJOR}: what bfloo reads from it can't be trusted there.
+ *
+ * @param server - What the server said of itself ({@link readServer}).
+ * @param settings - How it was reached, for its `host:port` in the message.
+ * @returns The message, such as `db.example.com:5432 runs PostgreSQL 17.2: Bfloo supports
+ * PostgreSQL 16.`; `undefined` for a server bfloo works with.
+ */
+export function versionProblem(server: ServerFacts, settings: Settings): string | undefined {
+  return Math.floor(server.versionNumber / 10_000) === SUPPORTED_MAJOR
+    ? undefined
+    : `${placeOf(settings)} runs PostgreSQL ${server.version}: Bfloo supports PostgreSQL ${SUPPORTED_MAJOR}.`;
+}
+
+/**
+ * Runs work in a transaction that can change nothing, then rolls it back: `BEGIN READ ONLY`, with
+ * `SET LOCAL statement_timeout`, so each statement in it is also held to {@link TIME_LIMIT} by the
+ * server itself. A write in the work is refused by the server (`25006`).
+ *
+ * When a statement fails, the transaction is rolled back before the failure is thrown, the
+ * connection left usable; except after pg's own time limit, when a `ROLLBACK` would wait as long
+ * again on a server that isn't answering: the transaction is then left for the connection's end
+ * to close, which the caller does.
+ *
+ * @typeParam Result - What the work gives.
+ * @param client - An open connection, which stays open.
+ * @param work - What to do in the transaction, with the same connection.
+ * @returns What the work gave.
+ * @throws {unknown} What `pg` throws when a statement fails, the work's own included.
+ */
+export async function readOnly<Result>(
+  client: Client,
+  work: (client: Client) => Promise<Result>
+): Promise<Result> {
+  // 1. The transaction, and the server's own time limit on each statement in it
+  await client.query('BEGIN READ ONLY');
+  let result: Result;
+  try {
+    await client.query(`SET LOCAL statement_timeout = ${TIME_LIMIT}`);
+
+    // 2. The work; a failure rolled back before it is thrown, unless pg stopped waiting
+    result = await work(client);
+  } catch (error) {
+    if (!timedOut(error)) {
+      await client.query('ROLLBACK').catch(() => {});
+    }
+    throw error;
+  }
+
+  // 3. The transaction rolled back, the work done
+  await client.query('ROLLBACK');
+  return result;
+}
+
+/**
+ * Reads what a server says of itself and of the connection ({@link ServerFacts}): the connection
+ * opened (`openConnection`), one read-only transaction run ({@link readOnly}), and the connection
+ * ended, whatever happened.
+ *
+ * A server that answers the question with an error, or with no row, as no PostgreSQL does, is
+ * said so in words, apart from a connection that couldn't be made.
+ *
+ * @param settings - How the database is reached (`connectionSettings`).
+ * @returns What the server said; or why it couldn't be asked, in a person's words (`explain`).
+ */
+export async function readServer(
+  settings: Settings
+): Promise<{ server: ServerFacts } | { problem: Words }> {
+  // 1. The connection, or why it couldn't be opened
+  const opened = await openConnection(settings);
+  if ('problem' in opened) {
+    return opened;
+  }
+  const { client } = opened;
+
+  // 2. The facts, read in a transaction that changes nothing, a failure said in words, and the
+  // connection ended either way
+  let row: FactsRow | undefined;
+  try {
+    row = await readOnly(client, async (session) => {
+      const { rows } = await session.query<FactsRow>(FACTS);
+      return rows[0];
+    });
+  } catch (error) {
+    return { problem: explain(error, settings, 'reading') };
+  } finally {
+    await client.end().catch(() => {});
+  }
+
+  // 3. The facts as bfloo names them; the question always gets one row from PostgreSQL, so none
+  // is a server that only looks like it
+  if (row === undefined) {
+    return {
+      problem: say`${placeOf(settings)} gave no answer to what it is: is it a PostgreSQL server?`
+    };
+  }
+  return {
+    server: {
+      versionNumber: row.version_number,
+      version: row.version.split(' ')[0] ?? row.version,
+      role: row.role,
+      database: row.database,
+      superuser: row.superuser === 'on',
+      tls: row.ssl === true ? row.tls : null
+    }
+  };
+}

@@ -1,0 +1,423 @@
+// The compiled `bfloo`, run as a person runs it: its output and exit codes, a pipe closed early,
+// `bfloo env`, `bfloo init` from a pipe, and a folder's `.env` and `bunfig.toml` kept out, each
+// beside plain Bun's behaviour
+
+import { describe, expect, onTestFinished, test } from 'bun:test';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import {
+  bflooBinary,
+  createRepo,
+  describePostgres,
+  freshDatabase,
+  gitEnvironment,
+  runBfloo,
+  runProcess,
+  tempFolder
+} from '@bfloo/test-harness';
+
+// What `bfloo --help` prints
+const HELP = [
+  'Usage: bfloo <command> [options]',
+  '',
+  'Commands:',
+  '  init   Start a project: its config, from the database address it already sets',
+  "  env    Show where the config's variables come from, never their values",
+  '  check  Check that each database the config lists can be reached, safely',
+  '',
+  'Options:',
+  '  -h, --help     Show this help',
+  "      --version  Show bfloo's version",
+  '',
+  "Run 'bfloo <command> --help' for a command's options.",
+  ''
+].join('\n');
+
+// A project reaching its database by DATABASE_URL, which the config reads from the files listed in
+// `envFiles`, and a `.env` in its folder setting it
+function envProject(envFiles: string): string {
+  const folder = tempFolder();
+  mkdirSync(join(folder, 'bfloo'));
+  writeFileSync(
+    join(folder, 'bfloo', 'config.yaml'),
+    `env_files: ${envFiles}\ndatabases:\n  main: { file: main.yaml }\n` +
+      'environments:\n  local:\n    connections:\n      main: { url: { env: DATABASE_URL } }\n'
+  );
+  writeFileSync(join(folder, '.env'), 'DATABASE_URL=postgres://app:secret@db/app\n');
+  return folder;
+}
+
+// A folder set up the way a project could be: its bunfig.toml preloads a script that leaves a file
+// named `ran`, so a run that reads the folder's bunfig.toml shows it
+function trap(): string {
+  const folder = tempFolder();
+  writeFileSync(join(folder, 'bunfig.toml'), 'preload = ["./preload.ts"]\n');
+  writeFileSync(join(folder, 'preload.ts'), "await Bun.write('ran', '');\n");
+  return folder;
+}
+
+describe('the compiled bfloo', () => {
+  test('prints its version on stdout', async () => {
+    const run = await runBfloo(['--version'], { cwd: tempFolder() });
+
+    expect(run).toEqual({ exitCode: 0, signal: null, stdout: '0.0.0-dev\n', stderr: '' });
+  });
+
+  // stdout is a pipe here, so the help's headings come without colour
+  test('prints its help when run with nothing inside a sound project', async () => {
+    const folder = tempFolder();
+    mkdirSync(join(folder, 'bfloo'));
+    writeFileSync(
+      join(folder, 'bfloo', 'config.yaml'),
+      'databases:\n  main: { file: main.yaml }\n' +
+        'environments:\n  local:\n    connections:\n      main: { url: { env: DATABASE_URL } }\n'
+    );
+
+    const run = await runBfloo([], { cwd: folder });
+
+    expect(run).toEqual({ exitCode: 0, signal: null, stdout: HELP, stderr: '' });
+  });
+
+  test("shows its config's problems when run with nothing inside a project", async () => {
+    const folder = tempFolder();
+    mkdirSync(join(folder, 'bfloo'));
+    writeFileSync(
+      join(folder, 'bfloo', 'config.yaml'),
+      [
+        'databases:',
+        '  main: { file: main.yaml }',
+        'environments:',
+        '  local:',
+        '    conections:',
+        '      main: { url: { env: DATABASE_URL } }',
+        ''
+      ].join('\n')
+    );
+    mkdirSync(join(folder, 'src'));
+
+    const run = await runBfloo([], { cwd: join(folder, 'src') });
+
+    expect(run).toEqual({
+      exitCode: 1,
+      signal: null,
+      stdout: '',
+      stderr: [
+        '../bfloo/config.yaml:5:5  environments.local.conections',
+        "  Unknown key 'conections': did you mean 'connections'?",
+        ''
+      ].join('\n')
+    });
+  });
+
+  test('says no project is here when run with nothing outside one', async () => {
+    const run = await runBfloo([], { cwd: tempFolder() });
+
+    expect(run).toEqual({
+      exitCode: 0,
+      signal: null,
+      stdout:
+        'No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.\n\n' +
+        HELP,
+      stderr: ''
+    });
+  });
+
+  test('refuses an unknown command on stderr, with exit code 2', async () => {
+    const run = await runBfloo(['chekc'], { cwd: tempFolder() });
+
+    expect(run).toEqual({
+      exitCode: 2,
+      signal: null,
+      stdout: '',
+      stderr: "Unknown command 'chekc'.\nRun 'bfloo --help' to see the commands.\n"
+    });
+  });
+});
+
+// Runs the command after it with stdout a pipe whose reader is gone, as when
+// `bfloo --help | head -1` has read its line: the reader end is closed before the command starts,
+// so its first write fails
+const CLOSED_PIPE = 'mkfifo pipe && exec 3<>pipe 4>pipe 3<&- && rm pipe && exec "$@" >&4';
+
+describe('a pipe its reader closed', () => {
+  // The positive control: a Bun program that doesn't handle it ends with a stack trace and code 1
+  test('ends plain bun with exit code 1', async () => {
+    const folder = tempFolder();
+
+    const run = await runProcess(
+      ['bash', '-c', CLOSED_PIPE, 'bash', process.execPath, '-e', 'process.stdout.write("x")'],
+      { cwd: folder }
+    );
+
+    expect(run).toEqual({
+      exitCode: 1,
+      signal: null,
+      stdout: '',
+      stderr: expect.stringContaining('EPIPE: broken pipe')
+    });
+  });
+
+  test('leaves bfloo to end with its own exit code, saying nothing', async () => {
+    const folder = tempFolder();
+
+    const run = await runProcess(['bash', '-c', CLOSED_PIPE, 'bash', bflooBinary(), '--help'], {
+      cwd: folder
+    });
+
+    expect(run).toEqual({ exitCode: 0, signal: null, stdout: '', stderr: '' });
+  });
+});
+
+describe('bfloo env', () => {
+  test('says where each variable comes from, from a listed .env, and prints no value', async () => {
+    const run = await runBfloo(['env'], { cwd: envProject('[.env]') });
+
+    expect(run).toEqual({
+      exitCode: 0,
+      signal: null,
+      stdout: 'local\n  DATABASE_URL  .env, line 1\n',
+      stderr: ''
+    });
+  });
+
+  test("takes a variable from the shell before a listed .env, and names the .env's value", async () => {
+    const run = await runBfloo(['env'], {
+      cwd: envProject('[.env]'),
+      env: { DATABASE_URL: 'postgres://shell/app' }
+    });
+
+    expect(run).toEqual({
+      exitCode: 0,
+      signal: null,
+      stdout: 'local\n  DATABASE_URL  the shell (.env, line 1, has another value, not used)\n',
+      stderr: ''
+    });
+  });
+});
+
+// A repository whose `.env.local` sets the database's address, with a password in it
+function initRepo(): string {
+  const repo = createRepo();
+  writeFileSync(join(repo, '.env.local'), 'DATABASE_URL=postgres://app:hunter2@localhost/app\n');
+  return repo;
+}
+
+// stdin is a pipe here, so no question is asked: the guess is taken, and said
+describe('bfloo init', () => {
+  test('writes the config from a piped run, its summary on stdout, no value in it', async () => {
+    const repo = initRepo();
+
+    const run = await runBfloo(['init'], { cwd: repo, env: gitEnvironment() });
+
+    expect(run).toEqual({
+      exitCode: 0,
+      signal: null,
+      stdout: [
+        '✓ Wrote bfloo/config.yaml',
+        '  engine       PostgreSQL 16',
+        '  database     main',
+        '  environment  local reads DATABASE_URL from .env.local',
+        '✓ Made .gitignore with .env.local',
+        '',
+        'Next:',
+        '  bfloo env      where each variable comes from',
+        '  bfloo check    connect, read-only, and check it',
+        ''
+      ].join('\n'),
+      stderr: ''
+    });
+    expect(existsSync(join(repo, 'bfloo', 'config.yaml'))).toBe(true);
+  });
+
+  test('gives one line of JSON with --json', async () => {
+    const run = await runBfloo(['init', '--json'], { cwd: initRepo(), env: gitEnvironment() });
+
+    expect({ ...run, stdout: JSON.parse(run.stdout) }).toMatchObject({
+      exitCode: 0,
+      signal: null,
+      stdout: { written: true, config: 'bfloo/config.yaml' },
+      stderr: ''
+    });
+  });
+
+  test('refuses a second run on stderr, with exit code 1', async () => {
+    const repo = initRepo();
+    await runBfloo(['init'], { cwd: repo, env: gitEnvironment() });
+
+    const run = await runBfloo(['init'], { cwd: repo, env: gitEnvironment() });
+
+    expect(run).toEqual({
+      exitCode: 1,
+      signal: null,
+      stdout: '',
+      stderr: expect.stringMatching(/^bfloo\/config\.yaml is here already\.\n/)
+    });
+  });
+});
+
+// A binary built with Bun's defaults reads `.env` and `bunfig.toml` from the folder it runs in:
+// the .env's values would reach bfloo's environment, and a preload in a project's bunfig.toml
+// would run inside bfloo. scripts/build.ts turns both off; these hold each half
+describe('a .env in the folder', () => {
+  // The positive control: without the build's switch, Bun reads the folder's .env by itself
+  test('reaches the environment of plain bun', async () => {
+    const run = await runProcess(
+      [process.execPath, '-e', 'console.log(process.env.DATABASE_URL ?? "unset")'],
+      { cwd: envProject('[]') }
+    );
+
+    expect(run.stdout).toBe('postgres://app:secret@db/app\n');
+  });
+
+  test("doesn't reach bfloo when the config doesn't list it", async () => {
+    const run = await runBfloo(['env'], { cwd: envProject('[]') });
+
+    expect(run).toEqual({
+      exitCode: 0,
+      signal: null,
+      stdout: 'local\n  DATABASE_URL  not set: looked in the shell\n',
+      stderr: ''
+    });
+  });
+});
+
+// libpq's variables, as a developer's shell may hold them, each a way pg would reach elsewhere or
+// as someone else if it read them: PGOPTIONS's role shows in what the server says of the session
+const PG_VARIABLES = {
+  PGHOST: 'nowhere.invalid',
+  PGPORT: '1',
+  PGUSER: 'nobody',
+  PGPASSWORD: 'wrong',
+  PGDATABASE: 'nowhere',
+  PGSSLMODE: 'verify-full',
+  PGSSLNEGOTIATION: 'direct',
+  PGOPTIONS: '-c role=pg_read_all_data'
+};
+
+// main.ts takes PG* out of bfloo's environment, which no unit spec reaches
+describePostgres("libpq's PG* variables in the shell", () => {
+  // The positive control: plain pg, given no options, takes PGOPTIONS's role
+  test('change the role plain pg connects as', async () => {
+    const { connection } = await freshDatabase();
+    const code = [
+      "const { Client } = await import('pg');",
+      'const client = new Client(JSON.parse(process.env.SERVER));',
+      'await client.connect();',
+      "console.log((await client.query('SELECT current_user AS role')).rows[0].role);",
+      'await client.end();'
+    ].join('\n');
+
+    const run = await runProcess([process.execPath, '--no-env-file', '-e', code], {
+      cwd: import.meta.dirname,
+      env: {
+        SERVER: JSON.stringify({ ...connection, tls: undefined }),
+        PGOPTIONS: PG_VARIABLES.PGOPTIONS
+      },
+      timeout: 10_000
+    });
+
+    expect(run.stdout).toBe('pg_read_all_data\n');
+  });
+
+  test("don't reach bfloo check, which connects as the config says", async () => {
+    const { connection } = await freshDatabase();
+    const { user, password, host, port, database } = connection;
+
+    const run = await runBfloo(['check'], {
+      cwd: envProject('[]'),
+      env: {
+        ...PG_VARIABLES,
+        DATABASE_URL: `postgres://${user}:${encodeURIComponent(password)}@${host}:${port}/${database}`
+      },
+      timeout: 15_000
+    });
+
+    expect({ exitCode: run.exitCode, line: run.stdout.split('\n')[1] }).toEqual({
+      exitCode: 0,
+      line: expect.stringMatching(/, role postgres, superuser · no TLS \(this machine\)$/)
+    });
+  }, 20_000);
+
+  // PGPASSWORD holds the right password here: a connection that took it would get in
+  test("leave an address without a password without one, PGPASSWORD's right one unused", async () => {
+    const { connection } = await freshDatabase();
+    const { user, password, host, port, database } = connection;
+
+    const run = await runBfloo(['check'], {
+      cwd: envProject('[]'),
+      env: {
+        ...PG_VARIABLES,
+        PGPASSWORD: password,
+        DATABASE_URL: `postgres://${user}@${host}:${port}/${database}`
+      },
+      timeout: 15_000
+    });
+
+    expect({ exitCode: run.exitCode, line: run.stdout.split('\n')[1] }).toEqual({
+      exitCode: 1,
+      line: '  main  ✗ The server asks for a password, and DATABASE_URL gives none.'
+    });
+  }, 20_000);
+});
+
+// A server on 127.0.0.1 that takes connections and never answers, closed when the test ends, and
+// a promise of the first connection, the cue that bfloo is waiting on it
+async function silentServer() {
+  const connected = Promise.withResolvers<void>();
+  const server = Bun.listen({
+    hostname: '127.0.0.1',
+    port: 0,
+    socket: { open: () => connected.resolve(), data: () => {} }
+  });
+  onTestFinished(() => server.stop(true));
+  return { port: server.port, connected: connected.promise };
+}
+
+// main.ts stops the progress on a signal, then ends the run with the code a shell gives it. Off a
+// terminal, `check`'s transient progress writes nothing, so what the stop shows (the stopped
+// lines, the cursor given back) is the terminal package's specs', not these
+// (packages/terminal/src/progress.unit.spec.ts); these hold the codes, and that the run ends
+describe('a signal while bfloo check waits on a server', () => {
+  test.each([
+    { signal: 'SIGINT', code: 130 },
+    { signal: 'SIGTERM', code: 143 },
+    { signal: 'SIGHUP', code: 129 }
+  ] as const)('ends the run with exit code $code for $signal', async ({ signal, code }) => {
+    const server = await silentServer();
+    const child = Bun.spawn([bflooBinary(), 'check'], {
+      cwd: envProject('[]'),
+      env: {
+        PATH: process.env.PATH ?? '',
+        DATABASE_URL: `postgres://app@127.0.0.1:${server.port}/app`
+      },
+      stdout: 'ignore',
+      stderr: 'ignore'
+    });
+
+    await server.connected;
+    child.kill(signal);
+
+    expect({ code: await child.exited, signal: child.signalCode }).toEqual({ code, signal: null });
+  });
+});
+
+describe('a bunfig.toml in the folder', () => {
+  // The positive control: without the build's switch, Bun runs the preload, so the trap works
+  test('runs its preload in plain bun', async () => {
+    const folder = trap();
+
+    await runProcess([process.execPath, '-e', '0'], { cwd: folder });
+
+    expect(existsSync(join(folder, 'ran'))).toBe(true);
+  });
+
+  test('runs no preload in the compiled bfloo', async () => {
+    const folder = trap();
+
+    const run = await runBfloo(['--version'], { cwd: folder });
+
+    expect(run).toEqual({ exitCode: 0, signal: null, stdout: '0.0.0-dev\n', stderr: '' });
+    expect(existsSync(join(folder, 'ran'))).toBe(false);
+  });
+});

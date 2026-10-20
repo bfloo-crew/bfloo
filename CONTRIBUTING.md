@@ -22,6 +22,14 @@ comment that you're on it, and open a draft pull request early.
 - **Node**, at the version in `.nvmrc`, for ESLint, Prettier and the type checker, which run on
   Node.
 - **Git.** `bun install` sets up the repository's git hooks.
+- **Docker**, running, for the specs that need PostgreSQL: the tests start a PostgreSQL 16
+  container for the run, pulling its image (about 115 MB as of 2026-10-18) the first time, and
+  remove it after. Without Docker those specs are skipped, and `bun run verify` says how many; CI
+  runs them all. The playground, below, needs it too.
+- **openssl**, for the TLS specs: the tests make the server's certificates with it. macOS has
+  one; on Linux, install the `openssl` package where it's missing; on Windows, put Git for
+  Windows' `usr\bin` on the PATH. Without it those specs are skipped, and `bun run verify` says
+  how many; CI runs them all.
 
 ## Making a change
 
@@ -33,9 +41,9 @@ open an issue first, so the approach is agreed before you spend time on the code
 2. `bun install`, then make the change. Scripts run as `bun run <name>`: a bare `bun build` or
    `bun test` starts Bun's own bundler or test runner instead of the script.
 3. `bun run verify` runs the checks of the code and the lockfile: your Bun version, the lockfile,
-   formatting, types, lint and the tests, which build the CLI and run the binary. It prints a line
-   per check and the output of any that failed; `bun run verify -v` shows everything. The pre-push
-   hook runs it too.
+   formatting, types, lint and the tests, which build the CLI and run the binary, and run against
+   PostgreSQL when Docker is running. It prints a line per check and the output of any that
+   failed; `bun run verify -v` shows everything. The pre-push hook runs it too.
 4. Open the pull request against `main`, as a draft while it's still in progress. The template
    asks for what changed, why, what to look at, and how you checked it; delete its comments.
 5. A maintainer reviews it. Each conversation is resolved before a merge, and the pull request is
@@ -45,6 +53,12 @@ open an issue first, so the approach is agreed before you spend time on the code
 The title is a conventional commit of at most 75 characters (see Commit messages below), because
 it's what lands on `main` and, later, the changelog line. You can fix a title at any time before
 the merge: the PR policy check runs again on every edit.
+
+**Trying bfloo by hand.** `bun run playground` builds `bfloo`, starts a PostgreSQL 16 of its own
+in Docker, makes a project for it in `~/bfloo-playground/<n>`, says how to run `bfloo` there, and
+exits, the database left running. After changing bfloo's code, `bun run build` again.
+`bun run playground --clean` removes every playground's database and deletes the folders it
+made, and only those. It is for development only, and never part of `bfloo`.
 
 ## What the checks on a pull request do
 

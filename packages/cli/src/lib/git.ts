@@ -1,0 +1,181 @@
+// What git says of a file: whether its folder is in a repository, whether the file is tracked, and
+// which rule ignores it, if any. git is run as a program, as the person has it installed; this is
+// the one home of `node:child_process`
+
+import { spawnSync } from 'node:child_process';
+import { basename, isAbsolute } from 'node:path';
+
+import { errorCode } from './utils/error-code.ts';
+
+// What git says when its search up from the folder finds no repository at all
+const OUTSIDE = 'not a git repository (or any of the parent directories)';
+
+// The variables that point git at a repository other than the folder's own: set by git for a hook
+// it runs, they would make it answer of that repository
+const ELSEWHERE = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']);
+
+/** The rule that ignores a file, as `git check-ignore` names it. */
+export interface IgnoreRule {
+  /** The file the rule is written in, relative to the repository's root, or absolute. */
+  source: string;
+  /** The rule's line in that file, from 1. */
+  line: number;
+  /** The rule as written, such as `.env*`. */
+  pattern: string;
+  /**
+   * Whether the rule is shared with everyone who clones the repository: written in a
+   * `.gitignore` inside it, told by the file's name, so one not yet committed counts too. Not
+   * shared: `.git/info/exclude`, or the person's own excludes file.
+   */
+  shared: boolean;
+}
+
+/**
+ * What git says of a file in a folder, by `found`.
+ *
+ * | `found`      | When                                             |
+ * | ------------ | ------------------------------------------------ |
+ * | `no_git`     | No `git` on the `PATH`                           |
+ * | `outside`    | The folder isn't in a repository's working tree  |
+ * | `unreadable` | git couldn't answer, with what it said           |
+ * | `path`       | The folder is in a repository: the file's status |
+ */
+export type GitPath =
+  | {
+      /** git isn't installed: no `git` on the `PATH`. */
+      found: 'no_git';
+    }
+  | {
+      /** The folder isn't inside a repository's working tree. */
+      found: 'outside';
+    }
+  | {
+      /**
+       * git couldn't answer: a repository owned by someone else, a `.git` file that points
+       * nowhere, a bare repository, a folder inside `.git`. A `.git` folder too broken for git to
+       * see as a repository is passed over by git's search, as if it weren't there.
+       */
+      found: 'unreadable';
+      /** What git said, its first line. */
+      message: string;
+    }
+  | {
+      /** The folder is inside a repository. */
+      found: 'path';
+      /** The repository's root, absolute. */
+      root: string;
+      /**
+       * Whether git tracks the file: committed, or added. Matched by the path's exact case, even
+       * where the filesystem ignores case.
+       */
+      tracked: boolean;
+      /** The rule that ignores the file; left out when none does, or a `!` rule takes it back. */
+      ignoredBy?: IgnoreRule;
+    };
+
+/**
+ * Asks git about a file: whether its folder is in a repository, whether the file is tracked, and
+ * the rule that ignores it, if any.
+ *
+ * The rules are matched whether or not the file is tracked, as `.gitignore` will apply to it once
+ * it is untracked. A rule starting with `!` that matches last means the file isn't ignored. git
+ * runs in English (`LC_ALL=C`), so what it says reads the same everywhere, and without the
+ * variables that send it to another repository (`GIT_DIR` and its kin, set inside a git hook), so
+ * it answers of the folder asked about. Whether the file is
+ * tracked takes its path literally, a `*` in it being a `*`; `git check-ignore` has no such mode,
+ * so a path holding `*`, `?` or `[` may match its rules as a pattern would.
+ *
+ * @param folder - The folder to ask from, which exists.
+ * @param path - The file, relative to `folder` and inside its repository: a file's name, or a
+ * path to one. A path that leaves the repository is `unreadable`.
+ * @param env - The environment git runs with: the person's own, so their settings apply.
+ * @returns What git says ({@link GitPath}).
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function gitPath(
+  folder: string,
+  path: string,
+  env: Readonly<Record<string, string | undefined>>
+): GitPath {
+  // git, run in the folder with the caller's environment
+  const run = (args: readonly string[], input?: string) => runGit(folder, args, env, input);
+
+  // 1. The repository's root: git missing, the folder outside any, and a failure each said. Only
+  // git's search finding nothing is outside: a `.git` that points nowhere also says "not a git
+  // repository", but with its own words after it, and is a failure
+  const top = run(['rev-parse', '--show-toplevel']);
+  if (top === undefined) {
+    return { found: 'no_git' };
+  }
+  if (top.status !== 0) {
+    return top.stderr.includes(OUTSIDE)
+      ? { found: 'outside' }
+      : { found: 'unreadable', message: firstLine(top.stderr) };
+  }
+
+  // 2. Whether the file is tracked: listed by git, its path taken literally, never as a pattern
+  const listed = run(['--literal-pathspecs', 'ls-files', '-z', '--', path]);
+  if (listed === undefined || listed.status !== 0) {
+    return { found: 'unreadable', message: firstLine(listed?.stderr ?? '') };
+  }
+
+  // 3. The rule that matches it last, if any: 0 when one does, 1 when none does
+  const checked = run(['check-ignore', '--verbose', '--no-index', '-z', '--stdin'], `${path}\0`);
+  if (checked === undefined || (checked.status !== 0 && checked.status !== 1)) {
+    return { found: 'unreadable', message: firstLine(checked?.stderr ?? '') };
+  }
+  const rule = checked.status === 0 ? ruleOf(checked.stdout) : undefined;
+
+  // 4. The answer: a `!` rule matching last un-ignores the file. The root loses only the line
+  // break git ends it with, as a folder's name may end with a space
+  const root = top.stdout.replace(/\n$/, '');
+  const found = { found: 'path', root, tracked: listed.stdout !== '' } as const;
+  return rule === undefined || rule.pattern.startsWith('!') ? found : { ...found, ignoredBy: rule };
+}
+
+// Runs git in a folder, in English; `undefined` when git isn't installed
+function runGit(
+  folder: string,
+  args: readonly string[],
+  env: Readonly<Record<string, string | undefined>>,
+  input?: string
+): { status: number | null; stdout: string; stderr: string } | undefined {
+  // 1. git, run as the person has it, with their environment less what would send it to another
+  // repository, and no limit on what it prints, as a folder's listing can run long
+  const own = Object.entries(env).filter(([name]) => !ELSEWHERE.has(name));
+  const run = spawnSync('git', args, {
+    cwd: folder,
+    env: { ...Object.fromEntries(own), LC_ALL: 'C' },
+    encoding: 'utf8',
+    input,
+    maxBuffer: Infinity
+  });
+
+  // 2. No git to run is an answer; anything else that stops it starting is a bug
+  if (run.error !== undefined) {
+    if (errorCode(run.error) === 'ENOENT') {
+      return undefined;
+    }
+    throw run.error;
+  }
+  return { status: run.status, stdout: run.stdout, stderr: run.stderr };
+}
+
+// The rule `check-ignore --verbose -z` printed: its source, line and pattern, then the path, each
+// ended by a NUL
+function ruleOf(output: string): IgnoreRule | undefined {
+  // 1. The first three fields, the path not needed; none when the output holds fewer
+  const [source, line, pattern] = output.split('\0');
+  if (source === undefined || line === undefined || pattern === undefined || source === '') {
+    return undefined;
+  }
+
+  // 2. Shared when written in a `.gitignore` inside the repository, which git names from its root
+  const shared = !isAbsolute(source) && basename(source) === '.gitignore';
+  return { source, line: Number(line), pattern, shared };
+}
+
+// The first line of what git said, without its `fatal: ` or `error: ` prefix
+function firstLine(text: string): string {
+  return (text.split('\n')[0] ?? '').replace(/^(fatal|error): /, '').trim();
+}

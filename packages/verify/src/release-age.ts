@@ -4,7 +4,6 @@
 // pulls in could otherwise be minutes old (as of 2026-10-16). CI runs it through
 // release-age-check.ts, since it needs the registry
 
-// Project
 import { lockedPackages } from './lockfile.ts';
 
 /**

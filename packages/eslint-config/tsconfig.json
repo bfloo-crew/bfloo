@@ -4,7 +4,10 @@
     // Node runs this package's TypeScript as it is, stripping the types, and stripping can't remove
     // an enum, a namespace with code or a parameter property: tsc would pass one that Node then
     // refuses to load
-    "erasableSyntaxOnly": true
+    "erasableSyntaxOnly": true,
+    // Its specs run on Bun and import bun:test. Its own code runs on Node, and tsconfig.config.json
+    // checks it with Node's types alone
+    "types": ["node", "bun"]
   },
   "include": ["src/**/*"]
 }

@@ -1,7 +1,10 @@
 # Checks a pull request on every push, and on demand from the Actions tab. `Checks` is a required
 # check on main, and a required check must report on each new commit, or the pull request waits
-# for it forever. A run takes under a minute (35 s for the first, 2026-10-16), which GitHub bills
-# as one minute, inside the plan's included minutes; public repositories run free.
+# for it forever. The first run took 35 s (2026-10-16), billed as one minute; from 2026-10-18 the
+# tests also pull a PostgreSQL image of about 115 MB into the runner's Docker and start it, so a
+# run takes longer, still inside the plan's included minutes (public repositories run free). The
+# PostgreSQL specs need that Docker, and their TLS specs the runner's own openssl: without either,
+# the run fails rather than skip them.
 #
 # One job on purpose: GitHub bills every job for at least a minute.
 name: CI

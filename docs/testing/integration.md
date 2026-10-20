@@ -1,0 +1,314 @@
+# Integration tests
+
+An integration test answers one question: **does our code agree with the real thing?** That means
+real files in a real folder, a real git and a real PostgreSQL 16. It runs our code against
+throwaway copies of each on this machine, so a run pays seconds to start them, once, and the
+PostgreSQL specs need Docker. In return it proves what no unit test can: that the file system, git,
+the driver, TLS and the server do what our code expects of them.
+
+How a test is shaped (names, exact assertions, no logic) is the same as in [unit.md](unit.md). This
+page is what changes when a real thing is in the loop. The other kinds of test, the question each
+answers, and which promises deserve a test are in [the overview](README.md).
+
+## Two levels
+
+This page is the guide for two kinds of test, which share the real things and the harness, and
+answer different questions ([the overview](README.md#the-kinds-of-test)):
+
+- **Integration tests** call one package's code directly against the real thing: the config
+  finder in a real folder, the `.env` reader on real files, a check against a real server, a
+  `packages/verify` check in a real git repository.
+- **Binary tests** run the compiled `bfloo` as a process and drive it the way a person does:
+  arguments, a folder and an environment in; an exit code, stdout and stderr out
+  ([Binary tests](#binary-tests)).
+
+## What an integration test covers
+
+- **Files and folders:** the config found from a folder below the project, and not from beside
+  it; a file missing, unreadable, empty, or not YAML at all; a problem's line and column right in a
+  file with Windows line endings or a byte-order mark; only the `.env` files the config lists read,
+  and a listed one that is missing named in the message.
+- **PostgreSQL, for real:** each error the code maps (a wrong password, `28P01`; a database that
+  doesn't exist, `3D000`) is what the server really reports; the session a check opens refuses a
+  write; a check leaves no session behind.
+- **TLS:** a certificate from the right authority is verified; one from another authority, or for
+  another host name, is refused; a server that won't speak TLS is refused when TLS is required; an
+  expired certificate is refused.
+- **Outages:** a port nothing listens on, a server that accepts and never answers, a connection
+  dropped halfway: each said plainly, within its time limit ([Outages](#outages)).
+- **git:** the checks in `.husky/checks`, run in throwaway repositories, as `packages/verify`'s
+  specs do.
+
+## Where tests live and run
+
+An integration test sits beside the code it covers, under `src/`, as `x.integration.spec.ts`. One
+spec file runs on its own through its package's test script, which sets up what it needs
+([the overview](README.md#commands)):
+
+```sh
+bun run --filter @bfloo/cli test src/connection/session.integration.spec.ts
+```
+
+**PostgreSQL.** A spec that needs the server wraps its tests in `describePostgres(…)` from
+`@bfloo/test-harness`, instead of `describe`: one per spec file, around everything that needs the
+server, with `describe` blocks inside for the situations; a second, `{ tls: true }`, when some of
+its tests need TLS, so a run without openssl skips only those. Tests that need no server stay in
+a plain `describe`, so they run without Docker too. Lint knows a suite by `describe` alone, so the
+titles and the tests are checked there.
+
+- the test script of a package whose specs use `describePostgres` starts **one PostgreSQL 16
+  container** for that package's run, before the first spec file, and removes it after the last,
+  also when the run fails or is interrupted; a package with no such spec starts nothing;
+- the image is `postgres:16-alpine`, pinned by digest in
+  `packages/test-harness/postgres.Dockerfile`, which Dependabot keeps current; the container
+  listens on a port Docker picks on `127.0.0.1`, never 5432, so a development database there is
+  never touched;
+- a spec reaches it only through the harness ([Every test starts from empty](#every-test-starts-from-empty)),
+  never through `.env` or a fixed port;
+- **locally, without Docker**, the specs inside `describePostgres` are skipped and everything else
+  runs: `bun run test` lists the skipped ones by name, and `verify`'s Tests line says how many and
+  why, even when everything else passes; **without openssl**, so are the suites declared with
+  `describePostgres(…, { tls: true })` ([TLS](#tls)), and the other PostgreSQL suites still run,
+  against a server without TLS;
+- **in CI**, Docker and openssl are required: without either, the run fails before the first
+  spec, it doesn't skip;
+- **a bare `bun test`**, which bypasses the test script, makes `describePostgres` fail with a
+  message naming the script to run, so a run that never started PostgreSQL can't pass as one that
+  skipped it.
+
+The container is labelled with the run that owns it, and the test script removes a labelled
+container only when the run that started it is gone: a crashed run's leftover goes, another run's
+live server stays. The image is pulled in a step of its own, with its own time limit, so a slow
+first download isn't mistaken for a server that won't start. A playground's container
+(`bun run playground`, CONTRIBUTING.md) carries a label of its own, so the sweep never touches it.
+The scripts' machinery is the harness's `src/runner/`, which of the harness's code only the two
+scripts and runner's own specs import. In the order a test run goes through it: `plan.ts` (what
+the run decides from facts), `tls.ts` (the certificates made for the run) and `container.ts` (the
+PostgreSQL container it starts). Beside them, `playground.ts` holds the playground script's
+folders.
+
+**Files and git** need no Docker: their specs always run.
+
+## Every test starts from empty
+
+Each test gets a fresh copy of every real thing it uses, made **before** it runs. Before, not after:
+a test that crashes skips its own clean-up, and the next one must not inherit it. Every test can
+then assume an empty folder and an empty database, so its values are plain literals, with no
+counters or random suffixes to keep them apart.
+
+- **A folder of its own:** `tempFolder()` makes an empty folder for the test and removes it when
+  the test ends, passed or failed. The test writes its files there as literal text. A path is
+  compared after `realpathSync`: on macOS the temporary folder lives under a link
+  (`/var` is `/private/var`).
+- **A database of its own:** `freshDatabase()` creates an empty database on the run's server for
+  the test, and drops it when the test ends. It returns `connection`, what the code under test is
+  given to reach it, and `sql`, the harness's own open connection to it. A test that needs a role
+  or another object that belongs to the whole server, not one database, creates it under a name
+  of its own and drops it the same way.
+- **A repository of its own:** `createRepo()` makes an empty git repository with a fixed
+  identity, and nothing from the developer's git configuration reaches it.
+- **Arrange the database with SQL** in the test, through the connection the harness gives it, with
+  a comment saying what state each statement makes. The CLI reads databases; it has no API of its
+  own to write one.
+- **Every connection is closed by whoever opened it.** The harness closes `sql`, the connection it
+  gives the test; the code under test closes its own, and a test that opens one closes it before
+  it ends. A connection still open to the test's database when the test ends fails the test, so a
+  session the code leaves behind is caught.
+- **No shared data.** Nothing seeds the server for every test; each makes what it needs.
+- **Shared helpers** follow [unit.md](unit.md#readable-on-its-own): one a spec uses stays in it, and
+  a shared one goes in a `<name>.fixtures.ts`, beside the specs of one folder or in the package's
+  `src/test/` for specs across folders.
+
+## Asserting
+
+The rules of [unit.md](unit.md#writing-a-test) hold. On top of them:
+
+- **The result is the behaviour.** A check's report, a list of problems, a resolved value: compared
+  whole.
+- **What the test chose is a literal; what the real thing made is matched by type.** A port the
+  harness picked is read from the harness. A timestamp the server made is `expect.any(Date)`. A
+  temporary path is read back from the folder the test was given.
+- **Read the effect back:** after a check, the server has no session left from it
+  (`pg_stat_activity`, read through the harness's own connection); after `bfloo init`, the file it
+  wrote reads back with the real reader. The read-back is part of the assertion: the act is still
+  the one call.
+- **Read a refusal back too:** the file a refused command would have changed is as it was, and
+  nothing else moved ([a refusal leaves nothing behind](README.md#a-refusal-leaves-nothing-behind)).
+- **PostgreSQL's errors are matched by their code,** never their wording, which changes between
+  versions: `rejects.toMatchObject({ code: '28P01' })`. What our code makes of the error (the
+  message a person reads) is compared whole.
+- **A refusal is proved by its own code.** A read-only session is shown to refuse a write with
+  `25006` (a write in a read-only transaction), as a role that owns the table, so nothing but the
+  session could stop the write. Match the code: a bare "it threw" would also pass on a missing
+  grant (`42501`) or a typo in the table's name.
+
+## Outages
+
+The CLI's work includes telling a person why it can't connect, so each way of failing gets a test,
+and each is real and cheap:
+
+- **Refused:** a port nothing listens on. The test opens a listener on port 0, reads the port the
+  system gave it, closes it, and connects there.
+- **Silent:** a server that accepts the connection and never answers, a few lines of
+  `Bun.listen`, proves the time limit fires and is reported. A time limit that would make a test
+  wait is a parameter where the code takes one, so the test sets it to a fraction of a second.
+  Not yet for `bfloo check` (as of 2026-10-19): its limits are `TIME_LIMIT`, ten seconds, a
+  constant, which becomes a parameter with the spec that needs it.
+- **Dropped:** the harness's own connection ends the check's session halfway
+  (`pg_terminate_backend`).
+- **A stand-in only where the real server can't make the case.** A stand-in plays a server over
+  the network; a [fake](unit.md#what-a-unit-is) is a double inside one process. Each stand-in is
+  checked once against the real server in a spec of its own, so it can't drift into answering in a
+  way PostgreSQL never does.
+
+## TLS
+
+- **Certificates are made per run**, by this machine's `openssl` (macOS's LibreSSL; on Linux,
+  the `openssl` package; on Windows, Git for Windows' copy once its `usr\bin` is on the PATH), as
+  the PostgreSQL image has none: a certificate authority, a server certificate it signs for
+  `localhost` and `127.0.0.1`, another authority, which signs nothing, and the expired certificate
+  below. The test script hands the server its certificate and key as text when it starts the
+  container, and no key is left on disk. A private key is never committed: the credential check
+  refuses one.
+- **A suite that needs TLS says so:** `describePostgres('…', () => { … }, { tls: true })`. In its
+  tests, `serverTls(connection)` gives the authority, the other authority, the names and the
+  expired certificate, as PEM text and strings; a test writes an authority where the code under
+  test reads it, such as the project's `certs/ca.pem` in its temporary folder.
+- **The server takes plain connections too**, as the harness connects without TLS, except for a
+  role whose name starts with `tls_only_`, which it refuses without TLS: a test creates one to
+  meet a server that only takes encrypted connections.
+- **Another host name needs no other certificate:** a test reaches `127.0.0.1` and has the
+  certificate checked for a name it isn't for, such as `tls.server_name: db.other`.
+- **A server without TLS, or with an expired certificate**, is a stand-in, as the real server
+  has one certificate and TLS on for every connection: `standInServer()` refuses TLS, and
+  `standInServer(serverTls(connection).expired)` shows a certificate the run's authority signed
+  for the same names, valid only on 1 January 2020. It plays only a connection's first step, and
+  its spec holds that first answer to the real server's. Expired is made in the certificate, with
+  its dates, not by moving a clock: TLS judges the certificate against the machine's real time,
+  which a fake clock in the test process can't reach. The expired certificate's key is the one
+  private key a spec sees; the server's never leaves the container.
+- **Every TLS spec sets the mode it tests.** The container is on `127.0.0.1`, which the defaults
+  treat as local; the default itself, which hosts get verified TLS, is a decision tested in a unit
+  test.
+
+## Time
+
+- **PostgreSQL and TLS use the real clock.** Put the instant in the data: a certificate's dates, a
+  row's timestamp.
+- **Never sleep.** Bun has no `expect.poll`: wait for a state with the harness's `eventually(…)`,
+  which re-runs an assertion until it passes or its time limit ends, and then fails with the last
+  failure. A session's end is waited for that way, as the test script waits for the container to
+  answer a query before the first spec.
+- **Fake only `Date`**, where the code compares dates it reads itself: `setSystemTime(…)` from
+  `bun:test`, restored after each test by the harness ([unit.md](unit.md#nothing-carries-over)).
+  Faking every timer would stop the driver's own.
+
+## Binary tests
+
+The CLI tested whole, as it ships.
+
+- **The binary, built once per run.** In a package with binary specs, the test script builds
+  `bfloo` with `packages/cli/scripts/build.ts` before the first spec file, exactly as a release is
+  built, and gives the specs its path. A bare `bun test` has no binary, and the helpers fail with a message
+  naming the script to run.
+- **Run as a person runs it.** `runBfloo(args, { cwd, env, stdin, timeout })` from the harness runs
+  the binary and returns `{ exitCode, signal, stdout, stderr }`:
+  - **`cwd`** is a folder the test was given ([Every test starts from empty](#every-test-starts-from-empty));
+  - **`env`** is exactly what the test passes, plus `PATH`: nothing from the developer's shell or
+    `.env` reaches the binary, and `NODE_ENV=test` doesn't either;
+  - **`stdin`** is text fed to the binary, as a pipe would; left out, it gets none;
+  - **`timeout`** is how long it may run, a few seconds unless the test says otherwise; a binary
+    still running then is killed, and the test fails saying so;
+  - **`signal`** in the result is the signal that ended it, or `null` when it exited by itself;
+  - stdout is not a terminal, so the output has no colour, as when piped.
+- **A run `runBfloo` can't set up**, such as a pipe whose reader is gone before `bfloo` writes,
+  starts the binary from a shell given to `runProcess`, with its path from `bflooBinary()`.
+- **Assert the whole run**, the code and both streams in one value,
+  `toEqual({ exitCode, signal, stdout, stderr })`: a failure then prints all of it at once, and a
+  message on the wrong stream fails.
+- **Arrange as the user would have.** Files are written into the folder as literal text, and a
+  database comes from `freshDatabase()`. A test of `bfloo check` never runs `bfloo init` first:
+  `init` has tests of its own.
+- **What only the binary can show** is what a binary test is for: the arguments reaching the right
+  command, the text on the right stream, the exit code, and what the compiled build does
+  differently from the source. A `bfloo` built with Bun's defaults would read a `.env` file and a
+  `bunfig.toml` from the folder it runs in; the build turns both off, and a binary test proves each
+  stays off by running in a folder that holds one.
+- **One behaviour, one place.** A binary test checks that a rule is wired in and shown, not every
+  case of the rule: those are unit tests.
+- **Show the check can fail.** A test that proves something didn't happen needs a second test
+  showing it would have happened without the fix. Below, plain `bun`, built with no such fix, runs
+  the folder's preload: that test is the positive control, and only with it does the binary's test
+  mean anything.
+
+```ts
+import { describe, expect, test } from 'bun:test';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { runBfloo, tempFolder } from '@bfloo/test-harness';
+
+// A folder whose bunfig.toml runs a preload that leaves a file named `ran`
+function trap(): string {
+  const folder = tempFolder();
+  writeFileSync(join(folder, 'bunfig.toml'), 'preload = ["./preload.ts"]\n');
+  writeFileSync(join(folder, 'preload.ts'), "await Bun.write('ran', '');\n");
+
+  return folder;
+}
+
+describe('a bunfig.toml in the folder', () => {
+  // The positive control: Bun's own default is to run the preload
+  test('runs its preload in plain bun', () => {
+    const folder = trap();
+
+    Bun.spawnSync([process.execPath, '-e', '0'], { cwd: folder });
+
+    expect(existsSync(join(folder, 'ran'))).toBe(true);
+  });
+
+  test('runs no preload in the compiled bfloo', async () => {
+    const folder = trap();
+
+    const run = await runBfloo(['--version'], { cwd: folder, env: {} });
+
+    expect(run).toEqual({
+      exitCode: 0,
+      signal: null,
+      stdout: expect.stringMatching(/^\d+\.\d+\.\d+/),
+      stderr: ''
+    });
+    expect(existsSync(join(folder, 'ran'))).toBe(false);
+  });
+});
+```
+
+## Speed and flakiness
+
+- **Starting the real things is the cost:** pulling the image on a machine that doesn't have it,
+  starting the container, building the binary. Each happens once per package's run: about 115 MB
+  to pull the first time, and a second or two to start (as of 2026-10-18). A test itself takes
+  milliseconds; a database of its own adds about 30 (made, connected to and dropped).
+- **Files run one at a time**, each in a fresh process state, sharing the package's one server and
+  one binary.
+- **Docker picks every port**, and the harness delivers it: no fixed ports or container names.
+- **A flaky integration test is a bug**, as in [unit.md](unit.md#speed-order-and-flakiness): fixed
+  the day it is found, never retried.
+
+## Before you push
+
+Lint checks the mechanical items, as for unit tests ([unit.md](unit.md#before-you-push)); the
+rest is yours to check, and review's.
+
+- The file is `x.integration.spec.ts` or `x.binary.spec.ts`, beside the code it covers.
+- A spec that needs PostgreSQL uses `describePostgres`; nothing reaches a server, a port or a
+  binary except through the harness.
+- Each test makes its own folder, database and repository before it runs, and closes every
+  connection it opens.
+- Files are written as literal text; the database is arranged with SQL, with a comment saying what
+  state it makes.
+- Results compared whole, generated values matched by type, PostgreSQL's errors by their code, and
+  effects and refusals read back.
+- A binary test: run through `runBfloo`, with an exact environment, the whole run compared.
+- No sleep, fixed port, `.env` or internet; only `Date` faked, and restored.
+- Seen failing once.

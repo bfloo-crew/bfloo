@@ -1,0 +1,115 @@
+// Words for a person: parts marked as paths, variables, commands and keys; `say` building a
+// sentence from a template, `sentence` from a list, `joinedWords` listing items, `listedKeys`
+// listing keys, and `plain` reading it back as text
+
+import { describe, expect, test } from 'bun:test';
+
+import {
+  asCommand,
+  asKey,
+  asPath,
+  asVariable,
+  joinedWords,
+  listedKeys,
+  plain,
+  say,
+  sentence
+} from './words.ts';
+
+// A variable, marked
+const VARIABLE = asVariable('DATABASE_URL');
+
+// A file, marked
+const FILE = asPath('.env.local');
+
+// A command, marked
+const COMMAND = asCommand('git status');
+
+// A key, marked
+const KEY = asKey('servers.main.port');
+
+describe('marks', () => {
+  test('mark text as a path, a variable, a command or a key', () => {
+    expect([FILE, VARIABLE, COMMAND, KEY]).toEqual([
+      { text: '.env.local', style: 'path' },
+      { text: 'DATABASE_URL', style: 'variable' },
+      { text: 'git status', style: 'command' },
+      { text: 'servers.main.port', style: 'key' }
+    ]);
+  });
+});
+
+describe('say', () => {
+  test('splices each value in where it stands, the text around it plain', () => {
+    expect(say`Set ${VARIABLE} in ${FILE}, then run ${COMMAND}.`).toEqual([
+      'Set ',
+      VARIABLE,
+      ' in ',
+      FILE,
+      ', then run ',
+      COMMAND,
+      '.'
+    ]);
+  });
+
+  test('joins plain text to the text beside it, and leaves empty text out', () => {
+    expect(say`${''}a ${'b'} c${''}`).toEqual(['a b c']);
+  });
+
+  test('splices words in whole, joining their plain text to the text around', () => {
+    expect(say`Read ${say`${VARIABLE} from`} ${FILE}`).toEqual(['Read ', VARIABLE, ' from ', FILE]);
+  });
+
+  test('gives no parts for an empty sentence', () => {
+    expect(say``).toEqual([]);
+  });
+});
+
+describe('sentence', () => {
+  test('lays words and lists of them end to end, as say does', () => {
+    expect(sentence([FILE, ', then ', [asPath('.env')], ''])).toEqual([
+      FILE,
+      ', then ',
+      asPath('.env')
+    ]);
+  });
+});
+
+describe('joinedWords', () => {
+  test.each([
+    { case: 'no items', items: [], joined: [] },
+    { case: 'one item', items: [VARIABLE], joined: [VARIABLE] },
+    { case: 'two items', items: [VARIABLE, FILE], joined: [VARIABLE, ' and ', FILE] },
+    {
+      case: 'three items',
+      items: [VARIABLE, FILE, COMMAND],
+      joined: [VARIABLE, ', ', FILE, ' and ', COMMAND]
+    }
+  ])('lists $case as a sentence does', ({ items, joined }) => {
+    expect(joinedWords(items)).toEqual(joined);
+  });
+
+  test('joins the last by the word given, plain items among them', () => {
+    expect(joinedWords([FILE, 'your shell'], 'or')).toEqual([FILE, ' or your shell']);
+  });
+});
+
+describe('listedKeys', () => {
+  test.each([
+    { keys: [], listed: [] },
+    { keys: ['host'], listed: ["'", asKey('host'), "'"] },
+    { keys: ['host', 'user'], listed: ["'", asKey('host'), "' and '", asKey('user'), "'"] },
+    {
+      keys: ['a', 'b', 'c'],
+      listed: ["'", asKey('a'), "', '", asKey('b'), "' and '", asKey('c'), "'"]
+    }
+  ])('lists $keys, each quoted and marked as a key', ({ keys, listed }) => {
+    expect(listedKeys(keys)).toEqual(listed);
+  });
+});
+
+describe('plain', () => {
+  test('reads a sentence back as text, its marks dropped', () => {
+    expect(plain(say`Set ${VARIABLE} in ${FILE}.`)).toBe('Set DATABASE_URL in .env.local.');
+  });
+});

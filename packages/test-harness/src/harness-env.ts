@@ -1,0 +1,106 @@
+// Test only: what the test script (run.ts) tells the spec files it runs, and what verify tells the
+// test script, through their environment, and the check the helpers make before they rely on it
+
+/** The variable the test script sets to `1` for every spec file it runs. */
+export const HARNESS_VARIABLE = 'BFLOO_TEST_HARNESS';
+
+/** The variable holding the path of the binary the test script built for this run. */
+export const BINARY_VARIABLE = 'BFLOO_TEST_BINARY';
+
+/**
+ * The variable holding the PostgreSQL server the test script started for this run, as JSON:
+ * `{ "host": "127.0.0.1", "port": 55830, "user": "postgres", "password": "…" }`, and `"tls"` with
+ * `"authority"`, `"otherAuthority"`, `"names"` and `"expired"` when it has TLS.
+ */
+export const POSTGRES_VARIABLE = 'BFLOO_TEST_POSTGRES';
+
+/** A certificate that expired on 2 January 2020, and its own key, for a stand-in server to show. */
+export interface ExpiredCertificate {
+  /** The certificate, signed by the run's authority for the server's names, as PEM text. */
+  certificate: string;
+  /** Its private key, as PEM text: made for it alone, never the server's. */
+  key: string;
+}
+
+/** What a spec checks a server's TLS against, and what a stand-in shows. */
+export interface ServerTls {
+  /** The certificate authority that signed the server's certificate, as PEM text. */
+  authority: string;
+  /** An authority that signed nothing, as PEM text: checked against it, the server is untrusted. */
+  otherAuthority: string;
+  /** The names the server's certificate is for: the test script's `SERVER_NAMES`. */
+  names: string[];
+  /** A certificate the authority signed for the same names, long expired. */
+  expired: ExpiredCertificate;
+}
+
+/**
+ * A PostgreSQL server the test script started, or the playground script: where it listens, and
+ * the superuser's login. What {@link POSTGRES_VARIABLE} holds for a run.
+ */
+export interface PostgresServer {
+  /** Always `127.0.0.1`. */
+  host: string;
+  /** The port Docker picked, never 5432. */
+  port: number;
+  /** The superuser, `postgres`. */
+  user: string;
+  /** The superuser's password, made for the run or the playground. */
+  password: string;
+  /** Its TLS, when it has it: left out when the run had no openssl to make the certificates. */
+  tls?: ServerTls;
+}
+
+/**
+ * The variable holding why the test script started no PostgreSQL, such as `Docker isn't running`:
+ * `describePostgres` then skips its suites.
+ */
+export const POSTGRES_SKIPPED_VARIABLE = 'BFLOO_TEST_POSTGRES_SKIPPED';
+
+/**
+ * The variable holding why the test script started PostgreSQL without TLS, such as
+ * `openssl isn't installed`: `describePostgres` then skips the suites that ask for TLS.
+ */
+export const TLS_SKIPPED_VARIABLE = 'BFLOO_TEST_TLS_SKIPPED';
+
+/**
+ * The variable holding the file where `describePostgres` adds each suite it skips, one
+ * `<spec file> > <suite>` per line, for the test script to list after the run.
+ */
+export const SKIP_LOG_VARIABLE = 'BFLOO_TEST_SKIP_LOG';
+
+/**
+ * The variable holding the file where the test script adds a line about the run that `verify`
+ * shows on its Tests line, such as the PostgreSQL suites it skipped. `verify` sets it.
+ */
+export const NOTES_VARIABLE = 'BFLOO_TEST_NOTES';
+
+/** The command that runs a package's tests through the test script. */
+export const TEST_COMMAND = 'bun run test';
+
+/**
+ * Says what keeps a helper from working when the spec file runs outside the test script.
+ *
+ * @param helper - The helper's name, for the message.
+ * @returns How to run the tests instead, or `undefined` when the test script runs them.
+ */
+export function harnessProblem(helper: string): string | undefined {
+  return process.env[HARNESS_VARIABLE] === '1'
+    ? undefined
+    : `${helper}() needs the test script's setup: run the tests with \`${TEST_COMMAND}\`, not a bare \`bun test\`.`;
+}
+
+/**
+ * Throws unless the spec file runs under the test script, so a run that skipped its setup fails
+ * with a message saying how to run it, instead of a confusing error somewhere else.
+ *
+ * @param helper - The helper's name, for the message.
+ * @throws {Error} When the run bypassed the test script, as a bare `bun test` does.
+ */
+export function requireHarness(helper: string): void {
+  // Run under the test script, or the error saying how to run the tests
+  const problem = harnessProblem(helper);
+  if (problem !== undefined) {
+    throw new Error(problem);
+  }
+}

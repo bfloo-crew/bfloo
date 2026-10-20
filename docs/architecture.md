@@ -1,0 +1,259 @@
+# How the CLI's code is laid out
+
+`packages/cli/src` is one **area** per concern. Each area takes the shape its work has: a
+pipeline whose files are its stages, a registry, or a few files by role. The names below mean the
+same thing everywhere, and lint holds most of what this page says (as of 2026-10-19).
+
+## Words
+
+- **Area**: a folder or a file directly in `src/`, or directly in `src/lib/`, with one focus.
+  `lib/` itself is no area, and neither is `test/`, which holds fixtures only.
+- **Import**: names the file that declares what it needs
+  (`import { readConfig } from '../config/read.ts'`), inside an area or across. There are no
+  barrels: an `index.ts` is only a package's entry, directly in its `src/`, of named re-exports
+  (the harness's `src/index.ts`); the CLI's entry is `main.ts`.
+- **Registry**: a `registry.ts` that imports and declares one table, as `commands/registry.ts`
+  declares `COMMANDS`.
+- **Role files**: `registry.ts`, `types.ts` (the types an area shares that no single function
+  makes), `constants.ts` (an area's named settings), and `index.ts` as a package's entry. Each
+  exists only when it holds something, and lint keeps each to its role (`bfloo/role-files`).
+- **`lib/`**: what knows nothing of bfloo. A part belongs there only if it holds no bfloo concept
+  or word, imports only `lib/`, has one focus, and could be published as it is. `lib/utils/` holds
+  small helpers, each pure, one topic a file, and used by two areas or more.
+
+## The tree
+
+```
+src/
+├── main.ts          the process boundary: argv, the shell, streams, signals, the exit code
+├── program/         the shell: what a command is, how a call is parsed and answered
+├── commands/        the registry, and one folder per command (command.ts, report.ts)
+├── output/          what a run hands back, and how text or JSON reaches a terminal
+├── config/          bfloo/config.yaml's format: YAML, then the schema, then the rules; a config
+│   │                written out, and a project's first one built
+│   └── schema/      the schema, file by file as the config nests
+├── project/         the project on disk: its config found upward and loaded, targets chosen; a
+│                    new one started, its first config written, its .gitignore given lines
+├── variables/       where each { env: NAME } comes from: the shell, then .env files; and a first
+│                    config's connection guessed from them
+├── connection/      one database: url, settings, TLS, a read-only session, failures in words
+├── lib/
+│   ├── git.ts       what git says of a file: in a repository, tracked, ignored and by which rule
+│   ├── postgres.ts  what PostgreSQL and libpq define: TLS modes, channel binding, the port
+│   ├── problems.ts  the one shape every reader reports a problem in
+│   ├── yaml/        YAML 1.2 with places, refusing what isn't plain; and written, with comments
+│   └── utils/       english, words, nearest, error codes
+└── test/            Test only: fixtures shared across folders
+```
+
+## Each area's files
+
+In the order the work flows through them; what each may import is the table below. Lint can't see
+this list: a change that adds, moves or removes a file updates it.
+
+- **`program`**: `types.ts` (what a command is), `options.ts` (the options `bfloo` itself takes,
+  and those commands share), `run.ts` (a call parsed and answered, through `help.ts` and
+  `version.ts`), `without-config.ts` (what any command says without a sound config),
+  `unknown-target.ts` (what any command says of an `--env` or `--db` the config lacks), `crash.ts`
+  (what a run that throws ends with).
+- **`commands`**: `registry.ts` (`COMMANDS`, in the order `bfloo --help` lists them), then a folder
+  per command: `command.ts` (its run) and `report.ts` (what it shows, pure). A command that asks
+  holds its questions too, as `init` does: `constants.ts` (its defaults), `types.ts` (the plan its
+  files share), `questions.ts` (the questions, given `ask`), then `report.ts` and `command.ts`.
+- **`output`**: `types.ts` (the text, each styled span marked by what it is, and the outcome),
+  `constants.ts` (how much is shown), `layout.ts` (where a line's continuation lines start, and a
+  line never wrapped: `hung`, `columnLine`, `verbatim`), `problem-list.ts` (a file's problems laid
+  out), `json.ts` (the `--json` line), `terminal.ts` (the look of each style, one table, and text
+  rendered safely for a stream, each line wrapped to its width; how many colours it shows, how
+  wide a line may be, the wrapping and the painting are `@bfloo/terminal`'s).
+- **`config`**, pure, text in and a config or every problem out, and a config out as text:
+  `constants.ts` (where every option is told), `schema/` (the shape, mirroring the file's nesting:
+  `said`, `mappings`, `values`, `connection`, `file`), `rules.ts` (what the schema can't see),
+  `read.ts` (YAML, then the schema, then the rules), `first.ts` (a project's first config, built
+  from its names and connection), `write.ts` (a config as the file's text, with its comments).
+- **`project`**: `constants.ts` (where the config sits), `find.ts` (the config found upward from
+  the folder bfloo runs in, what a path in it means, and a path as a person is shown it),
+  `load.ts` (the config read through `config`), `targets.ts` (the environments and databases a
+  command covers, as `--env` and `--db` choose), `create.ts` (a new project on disk: where it may
+  start, its first config written whole or not at all, and the `.env` files of the folders above
+  it), `gitignore.ts` (what git says of a project's file, and the `.gitignore` given lines,
+  through `lib/git.ts`).
+- **`variables`**: `constants.ts` (the `.env` files a guess looks in, and the names it looks
+  for), `env-files.ts` (the `.env` files a config lists, read with the line of each value),
+  `resolve.ts` (where each variable's value comes from, the shell first), `guess.ts` (a first
+  config's connection guessed from the variables a project already sets, by name only).
+- **`connection`**: `url.ts` (an address taken apart), `tls.ts` (every decision about encryption),
+  `settings.ts` (a config's connection made into settings), `client-config.ts` (the settings as
+  `pg`'s options), `open.ts` (the certificate authority's file read, the connection opened),
+  `session.ts` (what the server says of itself, read in a transaction that changes nothing, and
+  whether bfloo works with its version), `explain.ts` (a failure in a person's words),
+  `constants.ts` (the time limit, the name, the local hosts, the PostgreSQL bfloo works with).
+- **`lib/yaml`**: `constants.ts` (the depth limit), `refusals.ts` (what is never read), `keys.ts`
+  (where each key is written), `read.ts` (the reading), `write.ts` (a value as text, with
+  comments).
+- **`lib/utils`**, one topic a file: `constants.ts` (their settings), `english.ts` (text written as
+  a sentence is), `words.ts` (a sentence whose paths, variables, commands and keys are marked, so a
+  terminal shows each its own way; which messages are built with its `say` is under "Messages"),
+  `nearest.ts` (what a mistyped word meant), `error-code.ts` (an error's code, and a file's in
+  words).
+
+## What each area may import
+
+The table is in `packages/cli/eslint.config.js`, and `bfloo/area-imports` holds it. `import type`
+keeps to the areas, but is free of the modules column.
+
+| Area                           | May import                                                         | Runtime modules                         |
+| ------------------------------ | ------------------------------------------------------------------ | --------------------------------------- |
+| `lib/utils`, `lib/postgres.ts` | nothing                                                            |                                         |
+| `lib/problems.ts`              | lib/utils                                                          |                                         |
+| `lib/yaml`                     | lib/problems.ts, lib/utils                                         | `yaml`                                  |
+| `lib/git.ts`                   | lib/utils                                                          | `node:child_process`, `node:path`       |
+| `output`                       | lib/problems.ts, lib/utils                                         | `@bfloo/terminal`                       |
+| `config`                       | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils              | `zod`                                   |
+| `project`                      | config, lib/problems.ts, lib/git.ts, lib/utils                     | `node:fs`, `node:path`                  |
+| `variables`                    | config, project, lib/postgres.ts, lib/utils                        | `node:fs`, `node:util`                  |
+| `connection`                   | config, project, lib/postgres.ts, lib/utils                        | `node:fs`, `node:tls`, `pg`             |
+| `program`                      | project, output, lib/utils                                         | `node:util`, `node:path`                |
+| `commands`                     | program, project, variables, connection, config, output, lib/utils | `@bfloo/terminal`                       |
+| `main.ts`                      | program, commands, output, lib/utils                               | the `process` global, `@bfloo/terminal` |
+
+- `@bfloo/terminal` is the workspace's own package for what a stream can show (colour, motion,
+  width), text made safe for a terminal and wrapped to its width, the spinner, and questions. A
+  line says how it wraps through `output/layout.ts`, so `program` needs none of it. A command
+  never writes to a stream or reads one: it shows progress through the `progress` its `Context`
+  gives it, which `main.ts` starts on stderr and stops when the run is cut short: a signal
+  (Ctrl+C, SIGTERM, SIGHUP), a crash, or the process ending any other way; and it asks through
+  the `ask` its `Context` gives it, only where a person can answer (stdin and stderr terminals,
+  outside CI), `main.ts` reading stdin and letting it go as the run ends. A command run with
+  `--json` starts no progress and asks nothing.
+- Command folders never import each other: what two share moves up into an area.
+- `program` never imports `commands`: `main.ts` hands it `COMMANDS`.
+- Only `main.ts` reads `process` or `Bun`; every other area is given what it needs.
+- Only `lib/git.ts` starts another program (`node:child_process`): git, with the environment its
+  caller gives it.
+- Below `program`, an area returns values and messages, never styled `Text`: a message is text,
+  or words with its paths, variables, commands and keys marked (`Words`); `output`, `program` and
+  the commands lay out what is printed.
+- Specs and fixtures sit outside the table, and import what they test from the file that declares
+  it.
+
+## Where things live
+
+| Looking for                                      | Home                                                             |
+| ------------------------------------------------ | ---------------------------------------------------------------- |
+| libpq's schemes, TLS modes, the default port     | `lib/postgres.ts`                                                |
+| Where TLS is decided                             | `connection/tls.ts`                                              |
+| A connection's time limit, its name, local hosts | `connection/constants.ts`                                        |
+| The PostgreSQL version bfloo works with          | `connection/constants.ts`, checked by `versionProblem`           |
+| What `--env` and `--db` cover                    | `project/targets.ts`                                             |
+| Where the config is found, read, and checked     | `project/find.ts`, `project/load.ts`, then `config/read.ts`      |
+| A config message                                 | beside its rule: `config/schema/`, or `config/rules.ts`          |
+| How many problems are shown                      | `output/constants.ts`                                            |
+| What an exit code means                          | `output/types.ts`                                                |
+| What a command is                                | `program/types.ts`                                               |
+| An error's code, in words                        | `lib/utils/error-code.ts`                                        |
+| The spinner, colour and safe text                | `@bfloo/terminal` (`packages/terminal`)                          |
+| Where a line's continuation lines start          | `output/layout.ts`, wrapped by `@bfloo/terminal` (`wrap.ts`)     |
+| The look of a path, a variable, a command, a key | `output/terminal.ts` (`LOOK_OF`), marked by `lib/utils/words.ts` |
+| A question, and whether one can be asked         | `@bfloo/terminal`: `questions/`, `wantsQuestions`                |
+
+**Values.** Every named setting of an area (a limit, a default, a name, a code, a list of hosts
+it treats one way) lives in its `constants.ts`, from the first one. Three kinds of value stay where
+they are used instead: a lookup table that is part of how one function works (the YAML refusals,
+the failure words by code, the parameters an address may hold), a fact of a format (the byte-order
+mark, TCP's 65535), and a message, which sits beside its rule. What PostgreSQL and libpq define is
+in `lib/postgres.ts`. `program/version.ts` holds the version alone, as the seam a release build
+stamps.
+
+**Types.** A type sits beside the function that makes it, and other files import it from there
+(`Settings`, `LoadedConfig`). An area's `types.ts` holds the types it shares that no single
+function makes (`Command`, `Outcome`). zod types are written `z.infer<typeof X_Schema>` where used,
+never aliased. A union another file names gets a name (`LoadedConfig`).
+
+**Results.** A person's mistake or the world's state comes back as a value, its failure side always
+`{ problem }` or `{ problems }`, and a `found:` union for three outcomes or more. It is thrown only
+where a library's callback or a deep search must carry it out, and is caught and turned into a
+value at its area's edge (`ConfigSearchError`, in `loadConfig`). A bug throws.
+
+**Messages.** A message sits beside its rule; there is no `messages.ts`. One that names a path, a
+variable, a command or a key a person reads is `Words`, built with `say` (`lib/utils/words.ts`),
+so the terminal shows each its own way: what connection, project, program and the commands say,
+and every problem a file has (`Problem`), its place a path and its key path a key. zod carries a
+message as text alone, so a schema rule registers its words where it stands (`said`, in
+`config/schema/said.ts`) and `readConfig` finds them again by the text. Where text must be plain,
+it is read with `plain`: `--json`, an `Error`'s message, the spinner's words, and what
+`@bfloo/terminal` takes as text (a question's answer problem); a question's default takes a look
+of its own (`lookOf`).
+
+**Output.** A command's result is a value (`Outcome`), rendered as text for a person, or, given
+`--json`, as one compact line of JSON on stdout for scripts and agents (`json`). The JSON holds
+every outcome, a problem included (`{ "problems": [{ "kind", "message", … }] }`, `JsonProblem`,
+every one of them, where the text stops at `SHOWN_PROBLEMS`), with the same exit codes; a failure
+that is part of a report, such as one database `bfloo check` couldn't reach, is a `problem` inside
+it instead (`CheckJson`). stderr is left for a crash or a deprecation warning, and a call too
+malformed to parse stays text. Keys are snake_case, as the config's are. A field retires as a
+config key does: deprecated in one major, with that warning, removed in the next; there is no
+version marker. A command builds its JSON field by field from its result, into named types
+(`EnvJson`, `CheckJson`, `InitJson`), so no value it must keep back can slip in. A command that gives JSON
+lists `JSON_OPTION` and reads it with `formatOf`.
+
+**Wrapping.** On a terminal, every line a person reads is wrapped to its width, at most
+`MAX_WIDTH` (100) columns (`widthOf`); piped or redirected, no line is, so a script or `grep`
+reads each whole. A line breaks only at spaces, and a word is never cut. Its continuation lines
+start under its text: after its leading spaces, or at its `HANG`, which a line puts after a
+mark (`✓`), after a label padded into a column (`main  ✗`, `environment`) or after a number
+(`1.`), built with `hung` and `columnLine` (`output/layout.ts`). Text to copy (a fix, the
+`--dry-run` config, an example line, the `--json` line, a crash's stack) is `verbatim`, never
+wrapped. The spinner's moving lines are cut to the width instead, as they must stay one line
+(`ProgressOutput.columns`).
+
+## Adding
+
+- **A command**: a folder in `commands/` with `command.ts` (its `Command` and its run) and
+  `report.ts` (what it shows, pure), and a row in `COMMANDS`. A slow step shows a spinner in a
+  line or two: `const shown = context.progress?.()`, then `const task = shown?.task('Pulling…')`,
+  `task?.succeed('Pulled in 14 s')`, and `await shown?.finish()` before the command returns. A
+  question is one line too: `await context.ask?.(textQuestion({ text: 'Name', default: 'main' }))`,
+  `undefined` where no one can answer, so the command takes its option or its guess instead.
+- **A config rule**: a function in `config/rules.ts`, run by `readConfig`. A fourth rule turns the
+  file into a `rules/` folder: a `registry.ts` and one file per rule.
+- **An area**: a decision, made in the table of `packages/cli/eslint.config.js` and on this page
+  together. Code moves up into an area only when a second area needs it, and no folder exists
+  before its first file.
+
+## Reserved homes
+
+Named here only; none exists before its first file (as of 2026-10-20).
+
+- **`bfloo dev`**: the areas `watch/`, `canvas/` and `live/`.
+
+## Code copied across packages
+
+A decision, not an oversight: each package stays free of the others' code until a piece earns a
+package of its own, as `@bfloo/terminal` did once the spinner was needed by the CLI and the
+tooling alike, the colour check moving there with it (2026-10-19). Copied as of 2026-10-20:
+`isRecord`/`isMapping` (verify's `lockfile.ts`, the CLI's `config/rules.ts`), CI detection (the
+harness, verify's `main.ts`, the terminal's `wantsQuestions`), the `PG*` scrub (the CLI's
+`main.ts`, the harness's `run.ts`), and reading an error's code.
+
+## @bfloo/terminal
+
+`packages/terminal`, bundled into the binary and shared with the tooling. Its files, in the order
+the work flows through them: `constants.ts` (the looks text is shown in, the marks a line is
+laid out by and how wide it may be, the spinner's look, its marks and its pace, and a question's
+marks), `types.ts` (how many colours, a look, a layout mark, how a task ends, what a question
+is), `capabilities.ts` (whether a stream shows colour, and how many, and motion, how wide a line
+may be, and whether a person can be asked), `printable.ts` (text made safe for a terminal),
+`width.ts` (text's width in a terminal's columns, and padding by it), `wrap.ts` (a line wrapped
+to a width at its hang, pure layout), `paint.ts` (text and lines in their looks, as a stream's
+colours show them: the one painter, the spinner's, and a line made safe, wrapped and painted,
+a question's and the CLI's output alike), `snake.ts` (the snake's frames, pure), `slot.ts` (a
+mark padded to the spinner's slot), `progress.ts` (the spinner drawn on a stream),
+`progress-on.ts` (a spinner on a stream as it is, in one line); then the questions: `questions/` (one file per kind: `text.ts`, `confirm.ts`,
+`choose.ts`, each making a `Question`, pure), `prompt.ts` (the prompter, which asks any kind and
+asks again while the answer won't do), `prompt-on.ts` (a prompter reading a stream such as stdin,
+in one line). A new kind of question is a file in `questions/`, nothing in the prompter. Its code
+imports nothing of the workspace; its specs run with the test harness, which uses it in turn for
+the playground's spinner. The two
+packages know of each other that way only: the harness's tests never need the terminal's
+source, and the terminal's source never needs the harness (as of 2026-10-19).

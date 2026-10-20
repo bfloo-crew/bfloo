@@ -1,0 +1,147 @@
+# Working in this repository
+
+A Bun workspace for the `bfloo` CLI. As of 2026-10-20 it holds `packages/cli`, compiled into one
+`bfloo` binary. It answers `--help` and `--version`, checks the project's `bfloo/config.yaml` when
+run bare (`packages/cli/src/project` finds it, `src/config` reads it), and has three commands, each
+as text or, with `--json`, as JSON: `bfloo init`, which writes a project's first config from the
+database address it already sets, never a value, and keeps its `.env` files out of git
+(`packages/cli/src/commands/init`), asking on a terminal what it can't guess; `bfloo env`, which
+shows where each variable the config reads comes from (`packages/cli/src/commands/env`, reading
+`src/variables`); and `bfloo check`, which connects to each database read-only and says whether
+it can be reached, safely, on PostgreSQL 16 (`packages/cli/src/commands/check`, through
+`src/connection`), a spinner on stderr while it connects. `packages/terminal`
+(`@bfloo/terminal`), bundled into the binary and shared with the tooling, holds what a stream can
+show (colour, how many colours, motion, width), the looks text is painted in, text made safe for
+a terminal and wrapped to its width, that spinner, and the questions a command asks a person at a
+terminal. Every command's text marks what a word is: paths cyan, variables purple, commands and
+config keys bold (`output/terminal.ts`). The rest is shared tooling: `packages/eslint-config`,
+`packages/typescript-config`, `packages/test-harness` (what every package's tests run with, and
+the playground script, `bun run playground`) and `packages/verify`, which runs every check and
+holds the specs of the scripts in `.husky/checks`. `CONTRIBUTING.md` covers setup, the checks and
+the sign-off.
+
+## Commands
+
+- Scripts run as `bun run <name>`: `build`, `test` and `install` are Bun's own commands too, so a
+  bare `bun build` starts Bun's bundler, not this repository's script.
+- `bun install` — installs the dependencies under `bunfig.toml`'s rules. `bun ci` installs exactly
+  what `bun.lock` says and fails when a `package.json` asks for something the lockfile lacks; it
+  misses a dependency the lockfile already holds for another package, which `verify`'s lockfile
+  check catches.
+- `bun run check` — types, in each package with a `check` script. `bun run lint` — ESLint over
+  every JS and TS file in the repository.
+- `bun run format` writes Prettier's formatting; `bun run format:check` only checks it.
+- `bun run test` — the tests, in each package with a `test` script, which is `bfloo-test`, the test
+  harness's script (which the harness runs from its source, as it can't depend on itself), never a
+  bare `bun test`: it keeps `.env` files and libpq's `PG*` variables out, runs each spec file in a
+  fresh process state with the harness's setup, builds the binary first where binary specs need
+  it, and starts one PostgreSQL 16 container where specs call `describePostgres`, with TLS from
+  certificates the host's `openssl` makes for the run. Without Docker, those suites are skipped locally and listed after
+  the run, and so, without openssl, are the ones declared with `{ tls: true }`; in CI, the run
+  fails. The image is pinned in `packages/test-harness/postgres.Dockerfile`. Arguments pass
+  through: `bun run --filter @bfloo/cli test src/x.unit.spec.ts`.
+  `bun run build` — the CLI's binary, at `packages/cli/dist/bfloo`.
+- `bun run playground` — a project in `~/bfloo-playground/<n>` with a PostgreSQL 16 container of
+  its own, bfloo built first, to try the binary by hand; development only, never in the binary
+  (`packages/test-harness/src/playground.ts`). `bun run playground --clean` removes every
+  playground's container and deletes the folders it marked as its own.
+- `bun run verify` — the checks of the code and the lockfile, one at a time: the Bun version
+  against `packageManager`, the lockfile (`bun.lock` only, every package from the npm registry, in
+  step with each package.json), formatting, types, lint and the tests. A line per check and the
+  output of the failed ones; `-v` for everything. The pre-push hook runs it. CI runs it with the
+  checks that need the registry or the pull request's commits: `bun audit`, the age of every
+  package version the pull request adds, and the credential and sign-off checks
+  (`.github/workflows/ci.yml`).
+- One package: `bun run --filter <name> <script>`.
+
+## Conventions
+
+- Comments: one for every step, so the code reads as a walk-through.
+  - Files. Every file opens with a `//` overview of what it is for, then a blank line (after a
+    shebang, if any). Each area's files, in the order the work flows through them, are listed in
+    `docs/architecture.md`. A `*.fixtures.ts` or `src/test/` file's overview is its
+    `// Test only:` line.
+  - Declarations. Every top-level declaration has a comment directly above it: a doc comment when
+    exported (`docs/doc-comments.md`), a `//` line saying what it is for when not. A data table (a
+    `Map`, rows, a schema's fields, a private type's fields) takes one comment above it, none per
+    row.
+  - Steps. Inside a body, each step (the few lines that achieve one thing) has a `//` above it
+    saying what it achieves, in the function's own terms, and why when that isn't obvious. Three
+    or more steps are numbered (`// 1. The project's config`). About eight lines of code at most
+    go without a comment.
+  - Never: a comment that restates the line below it or carries a callee's contract (name the
+    callee: its doc says it), import-group labels, section banners (a file that needs one holds
+    two things, and is split), or commented-out code.
+  - Specs carry the file's overview and a comment on each helper and shared value; titles and
+    blank lines carry the steps.
+  - Names. A comment names symbols and areas, which move less than files. A `// Test only:` line
+    may name the specs that use it, and any comment a path outside the package's `src/` or its
+    entry point.
+  - Dates. A comment that will go stale carries its date: "(as of 2026-10-16)". A comment a change
+    makes false is fixed in the same change.
+  - Lint holds the overviews and the declaration comments (`bfloo/file-overview`,
+    `bfloo/commented-declarations`); review holds the steps.
+- Doc comments: how they are written here is in `docs/doc-comments.md`. Lint refuses an exported
+  declaration without one (configs and specs aside), a parameter left out where others are
+  documented, a tag other than `@typeParam`, `@param`, `@returns`, `@throws` and `@see` or one out
+  of that order, and a doc on an enum member. Review checks that a doc is true, that its tables list
+  every field and option, and what lint can't see, such as an object constant's keys and a
+  factory's members.
+- Tests: how they are written here, and what deserves one, is in `docs/testing/`.
+- The user docs: `docs/config.md` tells every option of `bfloo/config.yaml`, and every CLI
+  message about the file links to it. A change to the config's schema, its rules, how a connection
+  is made from it, or how variables and `.env` files are read updates the page in the same commit.
+- Names under a package's `src/` are kebab-case, folders and files alike (`client-config.ts`),
+  each named for its one topic or operation: never `helpers`, `misc`, `common`, `shared` or
+  `core`. `lib` is only `src/lib`, the code that knows nothing of the product, and `utils` only
+  `src/lib/utils`. Lint holds both (`bfloo/file-names`).
+- Structure: `packages/cli/src` is one area per concern, a folder or a file: bfloo's at the top,
+  those that know nothing of bfloo in `src/lib/`. What each area may import, and which modules, is
+  the table in `packages/cli/eslint.config.js`, which lint holds. An import names the file that
+  declares what it needs: there are no barrels, and an `index.ts` is only a package's entry,
+  directly in its `src/`. A table of every command, or every rule, is a `registry.ts`. An area's
+  named settings live in its `constants.ts`, its shared types in its `types.ts`.
+  `docs/architecture.md` says where new code goes and lists each area's files; a new area is a
+  decision made in both.
+- Results: a person's mistake or the world's state comes back as a value, its failure side always
+  `{ problem }` or `{ problems }` (`{ settings } | { problem }`), and a `found:`-tagged union for
+  three outcomes or more (`LoadedConfig`). It is thrown only where a library's callback or a deep
+  search must carry it out, and is caught and turned into a value at its area's edge
+  (`ConfigSearchError`, in `loadConfig`), its class beside its thrower. A bug throws.
+- Deferred work is `TODO(scope): …` with a scope.
+- No type assertions, no non-null `!` and no `any`: narrow `unknown` at runtime instead. Lint
+  refuses `as` and `<T>` casts (`as const` and `satisfies` stay), `!`, `any` and
+  `@ts-expect-error`.
+- Imports come in three groups, a blank line between each: what we don't own (the runtime's own,
+  `node:*`, `bun` and `bun:*`, and npm's packages), the workspace's `@bfloo/*`, then relative
+  paths, each sorted by where it imports from. Lint holds the order, and `eslint --fix` (the commit
+  hook runs it) puts it right; no comment labels the groups. A side-effect import
+  (`import './setup.ts'`) stays where it is, and the imports on each side of it are sorted apart.
+- Test-only code lives in `src/test/`, a `*.fixtures.ts` file or `@bfloo/test-harness`, and opens
+  with a `// Test only:` line saying what uses it; the harness's playground script and its
+  machinery, used by no test, open with `// Development only:` instead. No other code under
+  `src/` imports test-only files, `bun:test` or the harness, statically or with `import()`; specs
+  and other test-only files may. A spec leaves no `.only` behind. `@bfloo/eslint-config` enforces both.
+- The CLI is built by `packages/cli/scripts/build.ts`, never a bare `bun build --compile`. It
+  passes `--no-compile-autoload-dotenv` and `--no-compile-autoload-bunfig`: a binary built with
+  Bun's defaults reads `.env` and `bunfig.toml` from the folder it runs in, so a project's
+  bunfig.toml `preload` would run inside `bfloo` and its `.env` would reach `bfloo`'s environment.
+  The CLI's binary test holds both halves. The script also removes the full copy of the binary
+  each compile leaves behind (oven-sh/bun#14020, open as of 2026-10-16).
+- A dependency is added only once its version is seven days old: `bunfig.toml` holds the wait, and
+  `trustedDependencies` stays empty, so no dependency runs an install script.
+- TypeScript stays below 6.1: typescript-eslint supports versions below it (as of 2026-10-16), and
+  Dependabot is told to propose no 6.1 or 7.
+- Commits and PR titles are conventional commits of at most 75 characters, `type(scope): subject`,
+  using the types in `.husky/commit-msg`. A breaking change adds `!`: `feat(cli)!: …`. Every commit
+  made with `git commit` carries a `Signed-off-by` line (`git commit -s`, `CONTRIBUTING.md`).
+
+## Branches
+
+A branch is named `<type>/<topic>`, lowercase, after the commit type its PR title will have
+(`chore/foundations`, `fix/hook-paths`). It branches from `main` and comes back through a
+squash-merged PR: the title becomes the commit on `main` and the description its body, so the
+description is written for `git log` and keeps none of the template's comments. `main` takes no
+direct push; a PR needs the `Checks` and `PR policy` checks green and its conversations resolved,
+and no approval (one maintainer, as of 2026-10-16). `.github/workflows/pr-policy.yml` holds the
+title, branch and description rules, with the commit types read from `.husky/commit-msg`.

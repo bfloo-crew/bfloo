@@ -1,0 +1,537 @@
+// `bfloo init` in folders on disk and real git repositories: the config written and read back,
+// the .gitignore given its lines, every refusal leaving the folder as it was and said in the form
+// asked for, a race lost to another init, the questions answered by a scripted `ask`, the guess's
+// hard cases, and no value in any output
+
+import { describe, expect, test } from 'bun:test';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
+import { join } from 'node:path';
+
+import { createRepo, git, gitEnvironment, tempFolder } from '@bfloo/test-harness';
+
+import { CONFIG_DOCS } from '../../config/constants.ts';
+import { render } from '../../output/terminal.ts';
+import type { ExitCode } from '../../output/types.ts';
+import { run } from '../../program/run.ts';
+import type { Context } from '../../program/types.ts';
+import { loadConfig } from '../../project/load.ts';
+import { scriptedAsk } from '../../test/ask.fixtures.ts';
+import { COMMANDS } from '../registry.ts';
+
+// A password in a `.env`, which no output or file may ever hold
+const SECRET = 'hunter2-secret';
+
+// A PostgreSQL address with that password
+const ADDRESS = `postgres://app:${SECRET}@localhost:5432/shop`;
+
+// `bfloo init` with its arguments in a folder, as a person reads its outcome (no colour: the marks
+// of paths, variables, commands and keys are the unit specs' to check); git runs with none
+// of the developer's settings, the variables given beside them
+async function init(
+  args: readonly string[],
+  cwd: string,
+  context: { shell?: Record<string, string>; ask?: NonNullable<Context['ask']> } = {}
+) {
+  const outcome = await run(['init', ...args], COMMANDS, {
+    cwd,
+    shell: { ...gitEnvironment(), ...context.shell },
+    ...(context.ask === undefined ? {} : { ask: context.ask })
+  });
+  return {
+    exitCode: outcome.exitCode,
+    stdout: render(outcome.stdout, 0),
+    stderr: render(outcome.stderr, 0)
+  };
+}
+
+// A repository whose files hold these texts, by their paths from its root
+function repoWith(files: Readonly<Record<string, string>>): string {
+  const repo = createRepo();
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(repo, path, '..'), { recursive: true });
+    writeFileSync(join(repo, path), text);
+  }
+  return repo;
+}
+
+// Every file under a folder and its text, `.git` aside, to show a refusal changed nothing
+function tree(folder: string, under = ''): Record<string, string> {
+  return Object.fromEntries(
+    readdirSync(join(folder, under))
+      .filter((name) => name !== '.git')
+      .flatMap((name) => {
+        const path = join(under, name);
+        return statSync(join(folder, path)).isDirectory()
+          ? Object.entries(tree(folder, path))
+          : [[path, readFileSync(join(folder, path), 'utf8')]];
+      })
+  );
+}
+
+// The config a project's folder holds, as `loadConfig` reads it back
+function configIn(folder: string): unknown {
+  const loaded = loadConfig(folder);
+  return loaded.found === 'config' ? loaded.config : loaded;
+}
+
+// The config init writes for one connection, read from the files given
+function configReading(connection: object, files: string[]) {
+  return {
+    databases: { main: { file: 'main.yaml' } },
+    environments: {
+      local: {
+        connections: { main: connection },
+        ...(files.length === 0 ? {} : { env_files: files })
+      }
+    }
+  };
+}
+
+// Each refusal as `--json` says it: the folder it starts from, the arguments, the exit code and
+// the problem
+const JSON_REFUSALS: {
+  case: string;
+  files: Record<string, string>;
+  args: string[];
+  exitCode: ExitCode;
+  problem: object;
+}[] = [
+  {
+    case: 'a project here',
+    files: { 'bfloo/config.yaml': 'databases: {}\n' },
+    args: [],
+    exitCode: 1,
+    problem: {
+      kind: 'project_exists',
+      message: `bfloo/config.yaml is here already. bfloo env shows what it reads and bfloo check tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`,
+      file: 'bfloo/config.yaml'
+    }
+  },
+  {
+    case: 'a project above',
+    files: { 'bfloo/config.yaml': 'databases: {}\n', 'apps/api/package.json': '{}\n' },
+    args: ['--dir', 'apps/api'],
+    exitCode: 1,
+    problem: {
+      kind: 'inside_project',
+      message:
+        'This folder already belongs to the bfloo project here (bfloo/config.yaml). bfloo works from here: run bfloo check. A second project here would hide that one. To add a database or an environment, edit bfloo/config.yaml.',
+      file: 'bfloo/config.yaml'
+    }
+  },
+  {
+    case: 'a bfloo that is a file',
+    files: { bfloo: 'a file\n' },
+    args: [],
+    exitCode: 1,
+    problem: {
+      kind: 'write_failed',
+      message: "Can't write bfloo/config.yaml: bfloo here isn't a folder."
+    }
+  },
+  {
+    case: 'a name that breaks the rule',
+    files: {},
+    args: ['--env', 'Prod'],
+    exitCode: 2,
+    problem: {
+      kind: 'invalid_option',
+      message:
+        "--env 'Prod' isn't a name bfloo takes. A name is lowercase letters, digits, '-' and '_', starting with a letter."
+    }
+  }
+];
+
+describe('bfloo init', () => {
+  test('writes the config from the address it finds, keeps the file out of git, and says so', async () => {
+    const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
+
+    const ran = await init([], repo);
+
+    expect(ran).toEqual({
+      exitCode: 0,
+      stdout: [
+        '✓ Wrote bfloo/config.yaml',
+        '  engine       PostgreSQL 16',
+        '  database     main',
+        '  environment  local reads DATABASE_URL from .env.local',
+        '✓ Made .gitignore with .env.local',
+        '',
+        'Next:',
+        '  bfloo env      where each variable comes from',
+        '  bfloo check    connect, read-only, and check it',
+        ''
+      ].join('\n'),
+      stderr: ''
+    });
+    expect(configIn(repo)).toEqual(configReading({ url: { env: 'DATABASE_URL' } }, ['.env.local']));
+    expect(readFileSync(join(repo, '.gitignore'), 'utf8')).toBe('.env.local\n');
+  });
+
+  test('never holds a value in its output, its JSON or the config', async () => {
+    const repo = repoWith({
+      '.env.local': `DATABASE_URL=${ADDRESS}\nPOSTGRES_URL=mysql://a:${SECRET}@b/c\n`
+    });
+
+    const runs = [
+      await init(['--dry-run'], repo),
+      await init(['--json', '--dry-run'], repo),
+      await init([], repo)
+    ];
+
+    expect(JSON.stringify(runs).includes(SECRET)).toBe(false);
+    expect(readFileSync(join(repo, 'bfloo', 'config.yaml'), 'utf8').includes(SECRET)).toBe(false);
+  });
+
+  test('refuses a second run, leaving the folder as it was', async () => {
+    const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
+    await init([], repo);
+    const before = tree(repo);
+
+    const ran = await init([], repo);
+
+    expect(ran).toEqual({
+      exitCode: 1,
+      stdout: '',
+      stderr: [
+        'bfloo/config.yaml is here already.',
+        `bfloo env shows what it reads and bfloo check tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`,
+        ''
+      ].join('\n')
+    });
+    expect(tree(repo)).toEqual(before);
+  });
+
+  test('refuses a folder inside a project, naming it, writing nothing', async () => {
+    const repo = repoWith({
+      'bfloo/config.yaml': 'databases: {}\n',
+      'apps/api/.env': `DATABASE_URL=${ADDRESS}\n`
+    });
+    const before = tree(repo);
+
+    const ran = await init(['--dir', 'apps/api'], repo);
+
+    expect(ran).toEqual({
+      exitCode: 1,
+      stdout: '',
+      stderr: [
+        'This folder already belongs to the bfloo project here (bfloo/config.yaml).',
+        'bfloo works from here: run bfloo check. A second project here would hide that one.',
+        'To add a database or an environment, edit bfloo/config.yaml.',
+        ''
+      ].join('\n')
+    });
+    expect(tree(repo)).toEqual(before);
+  });
+
+  test.each(JSON_REFUSALS)(
+    'says $case as a --json problem, writing nothing',
+    async ({ files, args, exitCode, problem }) => {
+      const repo = repoWith(files);
+      const before = tree(repo);
+
+      const ran = await init(['--json', ...args], repo);
+
+      expect({ ...ran, stdout: JSON.parse(ran.stdout) }).toEqual({
+        exitCode,
+        stdout: { problems: [problem] },
+        stderr: ''
+      });
+      expect(tree(repo)).toEqual(before);
+    }
+  );
+
+  test.each([
+    {
+      case: 'a name that breaks the rule',
+      args: ['--db', 'My Shop'],
+      said: "--db 'My Shop' isn't a name bfloo takes. A name is lowercase letters, digits, '-' and '_', starting with a letter.\n"
+    },
+    {
+      case: 'a --dir with nothing there',
+      args: ['--dir', '~/shop'],
+      said: "--dir ~/shop: no folder is there. The shell didn't expand '~' here: write the folder's path in full.\n"
+    },
+    { case: 'an empty --dir', args: ['--dir', ''], said: "--dir needs a folder's path.\n" },
+    {
+      case: 'a --dir inside .git',
+      args: ['--dir', '.git/hooks'],
+      said: "That folder is inside .git, git's own: start the project in the repository's folder.\n"
+    }
+  ])('refuses $case as a wrong call on stderr, writing nothing', async ({ args, said }) => {
+    const repo = repoWith({ '.env': `DATABASE_URL=${ADDRESS}\n` });
+    const before = tree(repo);
+
+    const ran = await init(args, repo);
+
+    expect(ran).toEqual({ exitCode: 2, stdout: '', stderr: said });
+    expect(tree(repo)).toEqual(before);
+  });
+
+  test('writes nothing with --dry-run, git asked but nothing changed', async () => {
+    const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
+    const before = tree(repo);
+
+    const ran = await init(['--dry-run'], repo);
+
+    expect(ran.exitCode).toBe(0);
+    expect(ran.stdout).toContain('– Would add .env.local to .gitignore\n');
+    expect(ran.stdout).toEndWith('Nothing written (--dry-run).\n');
+    expect(tree(repo)).toEqual(before);
+  });
+
+  test('gives the facts as JSON with --json', async () => {
+    const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
+
+    const ran = await init(['--json'], repo);
+
+    expect({ exitCode: ran.exitCode, json: JSON.parse(ran.stdout) }).toEqual({
+      exitCode: 0,
+      json: {
+        project: repo,
+        config: 'bfloo/config.yaml',
+        written: true,
+        engine: { name: 'postgresql', version: '16' },
+        database: 'main',
+        environment: 'local',
+        connection: {
+          found: 'files',
+          variables: ['DATABASE_URL'],
+          files: ['.env.local'],
+          also_set: [],
+          alternatives: [],
+          passed_over: [],
+          unreadable: [],
+          elsewhere: []
+        },
+        git: {
+          status: 'repository',
+          files: [{ file: '.env.local', status: 'added' }],
+          config_ignored_by: null
+        },
+        next: ['bfloo env', 'bfloo check']
+      }
+    });
+  });
+
+  test('takes the likeliest of several addresses without asking, and names the others', async () => {
+    const repo = repoWith({
+      '.env.local': 'DATABASE_URL=postgres://app@localhost/shop\n',
+      '.env': 'POSTGRES_URL=postgres://app@db.example.com/shop\n'
+    });
+
+    const ran = await init([], repo);
+
+    expect(ran.stdout).toContain(
+      '  environment  local reads DATABASE_URL from .env.local\n– Also found POSTGRES_URL in .env, not used: edit the connection in bfloo/config.yaml to use it\n'
+    );
+  });
+
+  test('asks which address, then writes the one chosen once confirmed', async () => {
+    const repo = repoWith({
+      '.env.local': 'DATABASE_URL=postgres://app@localhost/shop\n',
+      '.env': 'POSTGRES_URL=postgres://app@db.example.com/shop\n'
+    });
+    const scripted = scriptedAsk('2', 'y');
+
+    const ran = await init([], repo, { ask: scripted.ask });
+
+    expect(ran).toEqual({
+      exitCode: 0,
+      stdout: [
+        '✓ Wrote bfloo/config.yaml',
+        '✓ Made .gitignore with .env',
+        '',
+        'Next:',
+        '  bfloo env      where each variable comes from',
+        '  bfloo check    connect, read-only, and check it',
+        ''
+      ].join('\n'),
+      stderr: ''
+    });
+    expect(configIn(repo)).toEqual(configReading({ url: { env: 'POSTGRES_URL' } }, ['.env']));
+  });
+
+  test('asks the variable when none is found, and writes the one given', async () => {
+    const repo = repoWith({ '.env': 'NODE_ENV=development\n' });
+
+    const ran = await init([], repo, { ask: scriptedAsk('SHOP_DATABASE_URL', 'y').ask });
+
+    expect(ran.exitCode).toBe(0);
+    expect(configIn(repo)).toEqual(configReading({ url: { env: 'SHOP_DATABASE_URL' } }, ['.env']));
+  });
+
+  test.each([
+    { case: '--yes', args: ['--yes'] },
+    { case: '--json', args: ['--json'] }
+  ])('asks nothing with $case, though a person could answer', async ({ args }) => {
+    const repo = repoWith({
+      '.env.local': 'DATABASE_URL=postgres://app@localhost/shop\n',
+      '.env': 'POSTGRES_URL=postgres://app@db.example.com/shop\n'
+    });
+    const scripted = scriptedAsk();
+
+    const ran = await init(args, repo, { ask: scripted.ask });
+
+    expect({ exitCode: ran.exitCode, asked: scripted.questions() }).toEqual({
+      exitCode: 0,
+      asked: []
+    });
+  });
+
+  test('asks no "Write it?" in a dry run, only which address', async () => {
+    const repo = repoWith({
+      '.env.local': 'DATABASE_URL=postgres://app@localhost/shop\n',
+      '.env': 'POSTGRES_URL=postgres://app@db.example.com/shop\n'
+    });
+    const scripted = scriptedAsk('1');
+
+    await init(['--dry-run'], repo, { ask: scripted.ask });
+
+    expect(scripted.questions().map(({ text }) => text)).toEqual([
+      'Several addresses found: which should bfloo read?'
+    ]);
+  });
+
+  test.each([
+    { case: 'the person says no', lines: ['n'], said: 'Nothing written.\n' },
+    { case: 'the input ends', lines: [], said: 'Nothing written: no answer came.\n' }
+  ])('writes nothing when $case', async ({ lines, said }) => {
+    const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
+    const before = tree(repo);
+
+    const ran = await init([], repo, { ask: scriptedAsk(...lines).ask });
+
+    expect(ran).toEqual({ exitCode: 1, stdout: '', stderr: said });
+    expect(tree(repo)).toEqual(before);
+  });
+
+  test('loses a race to another init with exit code 1, the other config whole', async () => {
+    const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
+    const scripted = scriptedAsk('y');
+    const ask: NonNullable<Context['ask']> = (question) => {
+      mkdirSync(join(repo, 'bfloo'));
+      writeFileSync(join(repo, 'bfloo', 'config.yaml'), 'the other init\n');
+      return scripted.ask(question);
+    };
+
+    const ran = await init([], repo, { ask });
+
+    expect(ran.exitCode).toBe(1);
+    expect(ran.stderr).toStartWith('bfloo/config.yaml is here already.\n');
+    expect(readFileSync(join(repo, 'bfloo', 'config.yaml'), 'utf8')).toBe('the other init\n');
+    expect(existsSync(join(repo, '.gitignore'))).toBe(false);
+  });
+
+  test('leaves the .gitignore alone for a committed .env, saying what to do', async () => {
+    const repo = repoWith({ '.env': `DATABASE_URL=${ADDRESS}\n` });
+    git(repo, 'add', '.env');
+
+    const ran = await init([], repo);
+
+    expect(ran.stdout).toContain(
+      "⚠ .env is committed to git: if it holds a password, move DATABASE_URL to .env.local, list .env.local in env_files, keep it out of git, and rotate the password, as git's history keeps it\n"
+    );
+    expect(existsSync(join(repo, '.gitignore'))).toBe(false);
+  });
+
+  test('lists .env.local, kept out of git, when nothing is found and .env is committed', async () => {
+    const repo = repoWith({ '.env': 'NEXT_PUBLIC_API=https://api.example.com\n' });
+    git(repo, 'add', '.env');
+
+    const ran = await init([], repo);
+
+    expect(ran.stdout).toContain('– .env is committed to git, so the address goes in .env.local\n');
+    expect(configIn(repo)).toEqual(configReading({ url: { env: 'DATABASE_URL' } }, ['.env.local']));
+    expect(readFileSync(join(repo, '.gitignore'), 'utf8')).toBe('.env.local\n');
+  });
+
+  test('leaves the .gitignore alone with --no-gitignore, saying what to add', async () => {
+    const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
+
+    const ran = await init(['--no-gitignore'], repo);
+
+    expect(ran.stdout).toContain(
+      '⚠ Left .gitignore alone (--no-gitignore): add .env.local to it\n'
+    );
+    expect(existsSync(join(repo, '.gitignore'))).toBe(false);
+  });
+
+  test('ends with exit code 1 when the .gitignore can take no line, the config kept', async () => {
+    const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n`, 'mine.txt': 'dist\n' });
+    symlinkSync(join(repo, 'mine.txt'), join(repo, '.gitignore'));
+
+    const ran = await init([], repo);
+
+    expect(ran.exitCode).toBe(1);
+    expect(ran.stdout).toContain(
+      "✗ Couldn't keep .env.local out of git: .gitignore is a symbolic link, which git doesn't read. Add it to .gitignore yourself before you commit.\n"
+    );
+    expect(existsSync(join(repo, 'bfloo', 'config.yaml'))).toBe(true);
+  });
+
+  test.each([
+    { case: 'ends with exit code 1', args: [], exitCode: 1 },
+    { case: 'ends with exit code 0 with --no-gitignore', args: ['--no-gitignore'], exitCode: 0 }
+  ])("$case when git can't answer, the config kept", async ({ args, exitCode }) => {
+    const folder = tempFolder();
+    writeFileSync(join(folder, '.git'), 'gitdir: /nowhere/at/all\n');
+    writeFileSync(join(folder, '.env.local'), `DATABASE_URL=${ADDRESS}\n`);
+
+    const ran = await init(args, folder);
+
+    expect(ran.exitCode).toBe(exitCode);
+    expect(existsSync(join(folder, 'bfloo', 'config.yaml'))).toBe(true);
+  });
+
+  test('says where to set the address when none is found, and lists that file', async () => {
+    const repo = repoWith({ '.env': 'NODE_ENV=development\n' });
+
+    const ran = await init([], repo);
+
+    expect(ran.stdout).toContain(
+      'Next:\n  1. Add DATABASE_URL to .env:\n       DATABASE_URL=postgres://user:password@localhost:5432/database\n'
+    );
+    expect(configIn(repo)).toEqual(configReading({ url: { env: 'DATABASE_URL' } }, ['.env']));
+  });
+
+  test.each([
+    { case: 'an unquoted # cut its password', value: 'postgres://app:pa#ss@localhost/shop' },
+    { case: 'a % that is no escape is in its role', value: 'postgres://us%er:pw@localhost/shop' }
+  ])("guesses a PostgreSQL address bfloo can't read whole, as $case", async ({ value }) => {
+    const repo = repoWith({ '.env.local': `DATABASE_URL=${value}\n` });
+
+    const ran = await init([], repo);
+
+    expect(ran.exitCode).toBe(0);
+    expect(configIn(repo)).toEqual(configReading({ url: { env: 'DATABASE_URL' } }, ['.env.local']));
+  });
+
+  test("points at a monorepo's root .env when the project's folder sets no address", async () => {
+    const repo = repoWith({ '.env': `DATABASE_URL=${ADDRESS}\n`, 'apps/api/package.json': '{}\n' });
+
+    const ran = await init(['--dir', 'apps/api'], repo);
+
+    expect(ran.stdout).toContain(
+      '– ../../.env sets DATABASE_URL: list it in env_files if bfloo should read it\n'
+    );
+  });
+
+  test('warns when git keeps the config itself out, as a rule matching it does', async () => {
+    const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n`, '.gitignore': '*.yaml\n' });
+
+    const ran = await init([], repo);
+
+    expect(ran.stdout).toContain(
+      "⚠ git keeps bfloo/config.yaml out, by *.yaml (.gitignore): it won't be committed\n"
+    );
+  });
+});

@@ -3,18 +3,18 @@
 A doc comment is the `/** … */` block an editor renders when someone hovers a name. For most
 declarations it is the only documentation a caller ever reads. This page is how to write one here:
 what belongs in it, how each kind of declaration is shaped, and what to leave out. It covers `.ts`
-files, the only kind of source here as of 2026-10-16.
+files, the only kind of source the doc comments cover (as of 2026-10-19).
 
 ## Doc comments and the other comments
 
-| Comment                | Says                                                          | Read by                          |
-| ---------------------- | ------------------------------------------------------------- | -------------------------------- |
-| `/** … */` doc comment | The contract: what it is, what to rely on, what can go wrong  | Someone using the code, on hover |
-| `//` comment           | The reason: why it is done this way, what a reader could miss | Someone changing the code        |
-| `TODO(scope): …`       | Work deferred, with the area it belongs to                    | Whoever picks the work up        |
+| Comment                | Says                                                                        | Read by                              |
+| ---------------------- | --------------------------------------------------------------------------- | ------------------------------------ |
+| `/** … */` doc comment | The contract: what it is, what to rely on, what can go wrong                | Someone using the code, on hover     |
+| `//` comment           | The walk-through: what each step achieves and why, what a reader could miss | Someone reading or changing the code |
+| `TODO(scope): …`       | Work deferred, with the area it belongs to                                  | Whoever picks the work up            |
 
 The conventions for `//` comments, `TODO(scope)` and dated comments are in
-[CLAUDE.md](../CLAUDE.md). A doc comment never carries a reason that belongs beside the code, and a
+[AGENTS.md](../AGENTS.md). A doc comment never carries a reason that belongs beside the code, and a
 `//` comment never carries a contract a caller needs.
 
 ## What a doc comment is for
@@ -24,8 +24,8 @@ someone who has not opened the file and does not want to.
 
 - **The doc comment is the contract.** What the thing is, what a caller can rely on, what they
   must provide, what comes back, and what goes wrong.
-- **A `//` comment is the reason.** How it works inside, and why it is done that way, next to the
-  code it explains.
+- **A `//` comment is the walk-through.** What each step achieves, and why it is done that way,
+  next to the code it explains.
 - **The type is not repeated.** The editor already shows it. A doc comment says what the type
   can't: units, ranges, what `null` or an empty value means, what is returned and what is thrown.
 
@@ -33,7 +33,7 @@ someone who has not opened the file and does not want to.
 
 Every exported declaration: a function, class, method, type, interface, zod schema, prop, enum or
 constant, including one that only other files in its folder or package import. A declaration that
-isn't exported needs only a `//` comment where something isn't obvious.
+isn't exported gets a `//` line saying what it is for (AGENTS.md).
 
 An overview of a file is a `//` comment too. A `/** */` at the top of a file belongs to the
 statement below it: above an import it shows nowhere, above a declaration with its own doc it is
@@ -48,8 +48,8 @@ Documented too, though not exported:
 
 Nothing is written for:
 
-- **A barrel, a re-export, or a `default` that aliases a named export.** The declaration it points
-  to has the doc.
+- **A package's entry, a re-export, or a `default` that aliases a named export.** The declaration
+  it points to has the doc.
 - **A tool config's default export** (`eslint.config.js` and the like). Only the tool reads it, and
   the file's name says what it serves; anything in it that isn't obvious is explained with `//`.
 
@@ -118,13 +118,17 @@ test holds it.
 ## By kind
 
 The examples below use a made-up library catalogue (books, loans and members), so they decide
-nothing about this repository's code: the comment is the shape to follow. Likewise, the rules for
-zod schemas and for a `Result` apply once the code uses them; neither is chosen as of 2026-10-16.
+nothing about this repository's code: the comment is the shape to follow. The rules for zod schemas
+apply to its schemas (`Config_Schema`). The `Result` in the examples is a library's shape: this
+repository returns a failure as named fields (`{ settings } | { problem }`, AGENTS.md), listed
+under a run-in label, as `connectionSettings` lists its **Problems**.
 
 ### Functions and methods
 
-The summary says what it does. The body says what a caller can rely on. **Failures** go in a
-table when the function returns a `Result` (the `Err` side), and in `@throws` when it throws.
+The summary says what it does. The body says what a caller can rely on. A failure returned as a
+value (named fields here, a `Result`'s `Err` side in the examples) is listed under a run-in label,
+**Failures** or **Problems**, as a table when each needs its own words and as a list when a line
+each says it; what is thrown goes in `@throws`.
 
 ```ts
 // lend.ts
@@ -156,7 +160,7 @@ export async function lendBook(
 ): Promise<Result<Loan, LendBook_ErrorTag>>;
 ```
 
-A function that both returns `Result` and throws says which is which. A side effect is named in
+A function that both returns a failure and throws says which is which. A side effect is named in
 the body, in bold when a caller could miss it:
 
 ```ts
@@ -671,7 +675,8 @@ export const Search_ResultSchema = z.discriminatedUnion('status', [...]);
 - [ ] A function documents every parameter or none (none only when each is plain from its name and
       type), and a generic one each type parameter; the tags are only the five, in order, with no
       type in any.
-- [ ] A `Result`'s `Err` side is a **Failures** table, and what is thrown is in `@throws`.
+- [ ] A failure returned as a value is listed under a run-in label, and what is thrown is in
+      `@throws`.
 - [ ] A zod prop lists every rule in the order it runs; an object schema lists every field, linked
       or written out; a discriminated union lists every member; an enum lists every option, in its
       own doc and not on its members.
