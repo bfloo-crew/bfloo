@@ -11,7 +11,8 @@ export type Ending = Exclude<keyof typeof MARKS, 'stopped'>;
  * same way and knows none by name, so a new kind is a function that makes one of these.
  *
  * Shown as `? Database name (main)`, the answer typed after it; with rows, the rows below the
- * question, each indented by the prompter, and the answer typed on a line of its own, after `›`.
+ * question, each indented by the prompter, and the answer typed on a line of its own, after `›`;
+ * with lines above, those first, as they are.
  *
  * @typeParam Value - What an answer is.
  */
@@ -22,6 +23,17 @@ export interface Question<Value> {
   hint?: string;
   /** Lines shown below the question as given, such as a choice's numbered rows; left out: none. */
   rows?: readonly string[];
+  /**
+   * Lines shown above the question, as given, the first time it is asked: what the question is
+   * about, such as what would be written; left out: none.
+   */
+  above?: readonly string[];
+  /**
+   * Whether only a line typed once the question shows answers it: a line typed before, as an
+   * early Enter or a paste, is set aside, for a question whose yes does something, such as
+   * writing files the person must have seen first. Left out: any line answers it.
+   */
+  fresh?: boolean;
   /**
    * Reads a line typed in answer.
    *

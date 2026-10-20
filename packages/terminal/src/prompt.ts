@@ -76,9 +76,11 @@ const CLOSED = 'No answer came: the questions were stopped.';
  * output; `promptOn` makes one for a terminal, in one line.
  *
  * A question shows as `? Database name (main)`, the answer typed after it; one with rows shows
- * them below it, and the answer is typed on a line of its own, after `›`. A line that won't do
+ * them below it, and the answer is typed on a line of its own, after `›`; one with lines above
+ * shows those first, once. A line that won't do
  * shows `✗` and what was wrong, then the question's line, or the `›`, again. A line typed before
- * its question was shown has the question's line ended first. Text is shown as `printableLine`
+ * its question was shown has the question's line ended first, or, for a question that takes only
+ * a fresh answer, is set aside. Text is shown as `printableLine`
  * makes it, so a file's name can't rewrite the screen.
  *
  * @param input - Where the lines come from.
@@ -107,14 +109,15 @@ export function createPrompter(input: LineInput, output: PromptOutput): Prompter
   // 4. The line an answer is typed on, after a question's rows
   const replyLine = () => paint(QUESTION_MARKS.reply.colour, QUESTION_MARKS.reply.mark);
 
-  // 5. A question shown the first time: its line, then, if it has rows, each indented and the
-  // reply line below them
+  // 5. A question shown the first time: the lines above it, its line, then, if it has rows, each
+  // indented and the reply line below them
   const shown = (question: Question<unknown>) => {
+    const above = (question.above ?? []).map((line) => `${printableLine(line)}\n`).join('');
     const rows = question.rows ?? [];
     const listed = rows.map((row) => `  ${printableLine(row)}\n`).join('');
     return rows.length === 0
-      ? `${questionLine(question)} `
-      : `${questionLine(question)}\n${listed}${replyLine()} `;
+      ? `${above}${questionLine(question)} `
+      : `${above}${questionLine(question)}\n${listed}${replyLine()} `;
   };
 
   // 6. A question shown again after a line that won't do: what was wrong, then where to type
@@ -149,7 +152,12 @@ export function createPrompter(input: LineInput, output: PromptOutput): Prompter
             return { problem: ENDED };
           }
 
-          // 8b. A line typed ahead: the question's line ended, as no Enter after it did
+          // 8b. A line typed ahead: set aside for a question that takes only a fresh answer, the
+          // question's line left for the next; otherwise the question's line ended, as no Enter
+          // after it did
+          if (line.early && question.fresh === true) {
+            continue;
+          }
           if (line.early) {
             output.write('\n');
           }

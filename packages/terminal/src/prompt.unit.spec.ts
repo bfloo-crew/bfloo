@@ -6,6 +6,7 @@ import { describe, expect, mock, test } from 'bun:test';
 
 import { createPrompter, type LineInput, type TypedLine } from './prompt.ts';
 import { chooseQuestion } from './questions/choose.ts';
+import { confirmQuestion } from './questions/confirm.ts';
 import { textQuestion } from './questions/text.ts';
 
 // An input handing over the lines given, one each time a line is asked for, then ending; each
@@ -41,6 +42,9 @@ function prompter(input: LineInput, colour = false) {
   const made = createPrompter(input, { write: (text) => (shown += text), colour });
   return { prompter: made, shown: () => shown };
 }
+
+// A check refusing the answer `x`, so a question is asked again
+const notX = (answer: string) => (answer === 'x' ? 'Not x.' : undefined);
 
 // What a question gets once the prompter is closed
 const CLOSED = { problem: 'No answer came: the questions were stopped.' };
@@ -91,11 +95,40 @@ describe('createPrompter', () => {
     ]);
   });
 
+  test('shows the lines above a question once, safely, and not again when it asks again', async () => {
+    const question = textQuestion({
+      text: 'Database name',
+      default: 'main',
+      above: ['bfloo init will write bfloo/config.yaml', '  from .env\u001b[2J'],
+      check: notX
+    });
+    const { prompter: asking, shown } = prompter(typed('x', 'shop').input);
+
+    await asking.ask(question);
+
+    expect(shown().split('\n')).toEqual([
+      'bfloo init will write bfloo/config.yaml',
+      '  from .env\\u001b[2J',
+      '? Database name (main) ✗ Not x.',
+      '? Database name (main) '
+    ]);
+  });
+
   test("ends the question's line for a line typed before it was shown", async () => {
     const { prompter: asking, shown } = prompter(typed({ text: 'shop', early: true }).input);
 
     expect(await asking.ask(NAME)).toEqual({ answer: 'shop' });
     expect(shown()).toBe('? Database name (main) \n');
+  });
+
+  test('sets aside lines typed before a question that takes only a fresh answer', async () => {
+    const question = confirmQuestion({ text: 'Write it?', default: true, fresh: true });
+    const { prompter: asking, shown } = prompter(
+      typed({ text: '', early: true }, { text: 'y', early: true }, 'n').input
+    );
+
+    expect(await asking.ask(question)).toEqual({ answer: false });
+    expect(shown()).toBe('? Write it? (Y/n) ');
   });
 
   test('gives a problem when the input ends before an answer, and ends the line', async () => {

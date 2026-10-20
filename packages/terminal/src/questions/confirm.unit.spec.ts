@@ -30,6 +30,18 @@ describe('confirmQuestion', () => {
     expect(WRITE.read(line)).toEqual({ answer });
   });
 
+  test('gives the question the lines above it, and whether it takes only a fresh answer', () => {
+    expect(
+      confirmQuestion({ text: 'Write it?', default: true, above: ['The plan.'], fresh: true })
+    ).toEqual({
+      text: 'Write it?',
+      hint: 'Y/n',
+      above: ['The plan.'],
+      fresh: true,
+      read: expect.any(Function)
+    });
+  });
+
   test('takes no for Enter alone when no is the default', () => {
     expect(confirmQuestion({ text: 'Overwrite?', default: false }).read('')).toEqual({
       answer: false

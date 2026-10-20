@@ -19,6 +19,13 @@ export interface ConfirmOptions<Other extends string> {
    * with `y` or `n`, or with another's letter. Left out: yes and no only.
    */
   others?: readonly Other[];
+  /** Lines shown above the question the first time, such as what would be done; left out: none. */
+  above?: readonly string[];
+  /**
+   * Whether only a line typed once the question shows answers it, as for a yes that writes
+   * something (`Question.fresh`); left out: any line answers it.
+   */
+  fresh?: boolean;
 }
 
 /**
@@ -52,6 +59,8 @@ export function confirmQuestion<Other extends string = never>(
   return {
     text: options.text,
     hint: [yesNo, ...extra].join(', '),
+    ...(options.above === undefined ? {} : { above: options.above }),
+    ...(options.fresh === undefined ? {} : { fresh: options.fresh }),
     read: (line) => {
       // 3. Enter alone, yes, no, then an other answer, by its word or its letter
       const typed = line.trim().toLowerCase();

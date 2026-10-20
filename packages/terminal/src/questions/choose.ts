@@ -27,6 +27,8 @@ export interface ChooseOptions<Value> {
   choices: readonly Choice<Value>[];
   /** The choice Enter alone picks, by its place in `choices` from 0; left out: the first. */
   default?: number;
+  /** Lines shown above the question the first time, such as why it is asked; left out: none. */
+  above?: readonly string[];
 }
 
 /**
@@ -59,6 +61,7 @@ export function chooseQuestion<Value>(options: ChooseOptions<Value>): Question<V
     text: options.text,
     hint: String(picked + 1),
     rows,
+    ...(options.above === undefined ? {} : { above: options.above }),
     read: (line) => {
       // 3. Enter alone, the default; a number shown, its choice; anything else asked again
       const typed = line.trim();

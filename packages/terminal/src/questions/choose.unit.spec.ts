@@ -25,6 +25,12 @@ describe('chooseQuestion', () => {
     });
   });
 
+  test('gives the question the lines above it, for the prompter to show first', () => {
+    expect(
+      chooseQuestion({ text: 'Which address?', choices: CHOICES, above: ['Found three.'] }).above
+    ).toEqual(['Found three.']);
+  });
+
   test('lines the labels up past nine choices', () => {
     const choices = Array.from({ length: 10 }, (_, index) => ({
       label: `c${index}`,

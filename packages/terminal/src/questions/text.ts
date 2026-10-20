@@ -9,6 +9,8 @@ export interface TextOptions {
   text: string;
   /** What Enter alone answers, shown as the hint; left out: an answer must be typed. */
   default?: string;
+  /** Lines shown above the question the first time, such as why it is asked; left out: none. */
+  above?: readonly string[];
   /**
    * Checks an answer, the default included, as a name's rule does.
    *
@@ -43,6 +45,7 @@ export function textQuestion(options: TextOptions): Question<string> {
   return {
     text: options.text,
     ...(options.default === undefined ? {} : { hint: options.default }),
+    ...(options.above === undefined ? {} : { above: options.above }),
     read: (line) => {
       // 1. The answer typed, or the default for an empty line; none at all is asked again
       const typed = line.trim();
