@@ -20,11 +20,11 @@ export default [
     // Each area and the areas it may import: bfloo's first, then lib/'s, which import only lib/
     areas: {
       'main.ts': ['program', 'commands', 'output', 'lib/utils'],
-      commands: ['program', 'project', 'variables', 'connection', 'output', 'lib/utils'],
+      commands: ['program', 'project', 'variables', 'connection', 'config', 'output', 'lib/utils'],
       program: ['project', 'output', 'lib/utils'],
       connection: ['config', 'project', 'lib/postgres.ts', 'lib/utils'],
       variables: ['config', 'project', 'lib/postgres.ts', 'lib/utils'],
-      project: ['config', 'lib/problems.ts', 'lib/utils'],
+      project: ['config', 'lib/problems.ts', 'lib/git.ts', 'lib/utils'],
       config: ['lib/yaml', 'lib/problems.ts', 'lib/postgres.ts', 'lib/utils'],
       output: ['lib/problems.ts'],
       'lib/yaml': ['lib/problems.ts', 'lib/utils'],

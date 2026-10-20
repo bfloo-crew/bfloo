@@ -7,8 +7,7 @@ import { CONFIG_DOCS } from './constants.ts';
 import { readConfig } from './read.ts';
 import { writeConfig } from './write.ts';
 
-// A project's first config, as `bfloo init` (not built as of 2026-10-20) is to write it when it
-// finds DATABASE_URL in .env.local
+// A project's first config, as `bfloo init` writes it when it finds DATABASE_URL in .env.local
 const FOUND_URL = {
   databases: { main: { file: 'main.yaml' } },
   environments: {

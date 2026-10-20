@@ -11,9 +11,12 @@ import { CONFIG_FILE } from '../project/constants.ts';
 import type { LoadedConfig } from '../project/load.ts';
 import type { Format } from './types.ts';
 
-// TODO(cli): add "Start one with 'bfloo init'" once init joins the table
 /** The message for a folder that belongs to no project. */
 export const NO_PROJECT = `No Bfloo project here: no ${CONFIG_FILE} in this folder or any folder above it.`;
+
+// What a command that needs a project says after NO_PROJECT, as text: how to start one. A bare
+// `bfloo` lists `init` in the help it shows next, and the JSON is for a program
+const START_ONE = "Start one with 'bfloo init'.";
 
 /**
  * Says why a command can't have its project's config, with exit code 1: on stderr as text, or on
@@ -21,7 +24,7 @@ export const NO_PROJECT = `No Bfloo project here: no ${CONFIG_FILE} in this fold
  *
  * | `found`      | Says                                                         | JSON `kind`  |
  * | ------------ | ------------------------------------------------------------ | ------------ |
- * | `none`       | {@link NO_PROJECT}                                           | `no_project` |
+ * | `none`       | {@link NO_PROJECT}, then how to start one (text only)        | `no_project` |
  * | `unreadable` | Where, and why                                               | `unreadable` |
  * | `problems`   | Every problem, its file relative to the folder bfloo runs in | `config`     |
  *
@@ -43,7 +46,7 @@ export function withoutConfig(
   // As text, each case in its own words
   switch (loaded.found) {
     case 'none':
-      return { exitCode: 1, stdout: [], stderr: [[NO_PROJECT]] };
+      return { exitCode: 1, stdout: [], stderr: [[NO_PROJECT], [START_ONE]] };
     case 'unreadable':
       return { exitCode: 1, stdout: [], stderr: [[loaded.message]] };
     case 'problems':

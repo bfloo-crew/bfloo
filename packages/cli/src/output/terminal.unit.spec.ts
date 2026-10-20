@@ -33,6 +33,7 @@ describe('render', () => {
 
   test.each([
     { style: 'green', painted: '\x1b[32m✓\x1b[39m' },
+    { style: 'yellow', painted: '\x1b[33m✓\x1b[39m' },
     { style: 'red', painted: '\x1b[31m✓\x1b[39m' },
     { style: 'gray', painted: '\x1b[90m✓\x1b[39m' }
   ] as const)('paints a $style span in its colour', ({ style, painted }) => {

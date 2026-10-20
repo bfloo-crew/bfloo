@@ -1,9 +1,9 @@
 // Finding a project's config from the folder bfloo runs in, as git finds `.git`: so any command
-// works from anywhere inside the project. And what a path the config writes means: one from the
-// project's folder
+// works from anywhere inside the project. And what a path means: one the config writes, from the
+// project's folder; one a person is shown, from the folder bfloo runs in
 
 import { statSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { errorCode, reason } from '../lib/utils/error-code.ts';
 import { CONFIG_FILE } from './constants.ts';
@@ -45,6 +45,30 @@ export function projectFolder(config: string): string {
  */
 export function projectPath(root: string, path: string): string {
   return isAbsolute(path) ? path : join(root, path);
+}
+
+/**
+ * Gives where a project's config sits, in its folder: `<root>/bfloo/config.yaml`.
+ *
+ * @param root - The project's folder.
+ * @returns The config's path.
+ */
+export function configOf(root: string): string {
+  return join(root, CONFIG_FILE);
+}
+
+/**
+ * Gives a path as a person is shown it: from the folder bfloo runs in, with `/` between its parts
+ * on every system, as `apps/api/bfloo/config.yaml` or `../bfloo/config.yaml`; whole when no
+ * relative path reaches it, as on another drive.
+ *
+ * @param cwd - The folder bfloo runs in.
+ * @param path - The path, absolute.
+ * @returns The path to show.
+ */
+export function shownPath(cwd: string, path: string): string {
+  const from = relative(cwd, path);
+  return from === '' ? '.' : isAbsolute(from) ? path : from.split(sep).join('/');
 }
 
 /**

@@ -164,7 +164,9 @@ describe('bfloo env', () => {
     expect(await env([], tempFolder())).toEqual({
       exitCode: 1,
       stdout: '',
-      stderr: 'No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.\n'
+      stderr:
+        'No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.\n' +
+        "Start one with 'bfloo init'.\n"
     });
   });
 

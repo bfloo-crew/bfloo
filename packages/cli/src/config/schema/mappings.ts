@@ -1,5 +1,6 @@
 // The config's mappings in zod, in our words: a mapping of known keys, which names an unknown key
-// with the one it likely meant, and a mapping of names a person picks
+// with the one it likely meant, and a mapping of names a person picks, whose rule is checked here
+// for a name given anywhere else too
 
 import { z } from 'zod';
 
@@ -8,6 +9,21 @@ import { nearest } from '../../lib/utils/nearest.ts';
 
 // The rule a name a person picks keeps to
 const NAME_RULE = "A name is lowercase letters, digits, '-' and '_', starting with a letter.";
+
+// The rule's pattern, one for the schema and for a name given anywhere else
+const NAME_PATTERN = /^[a-z][a-z0-9_-]*$/;
+
+/**
+ * Checks a name a person picks for a database or an environment, by the rule the config's
+ * mappings of names hold (`named`): lowercase letters, digits, `-` and `_`, starting with a
+ * letter. For a name given outside the file, such as `bfloo init --db`.
+ *
+ * @param name - The name, as given.
+ * @returns The rule, when the name breaks it; `undefined` when it keeps to it.
+ */
+export function nameProblem(name: string): string | undefined {
+  return NAME_PATTERN.test(name) ? undefined : NAME_RULE;
+}
 
 /**
  * The messages a mapping's own issues get: `missing`, when it is left out where it must be written;
@@ -89,7 +105,7 @@ export function named<Value extends z.ZodType>(
 ) {
   // Names that keep to the naming rule, and at least one, as an empty mapping names nothing
   return z
-    .record(z.string().regex(/^[a-z][a-z0-9_-]*$/), value, {
+    .record(z.string().regex(NAME_PATTERN), value, {
       error: (issue) => {
         // A name that breaks the naming rule
         if (issue.code === 'invalid_key') {

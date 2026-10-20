@@ -9,13 +9,28 @@ import { strict } from './mappings.ts';
 // The rule a variable's name keeps to
 const VARIABLE_RULE = "A variable's name is letters, digits and '_', not starting with a digit.";
 
+// The rule's pattern, one for the schema and for a name given anywhere else
+const VARIABLE_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 // The name of a variable to read a value from
 const VariableName = z
   .string({
     error: (issue) =>
       issue.input === undefined ? "A variable is named under 'env'." : VARIABLE_RULE
   })
-  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, { error: VARIABLE_RULE });
+  .regex(VARIABLE_PATTERN, { error: VARIABLE_RULE });
+
+/**
+ * Checks the name of a variable to read a value from, by the rule `{ env: NAME }` holds: letters,
+ * digits and `_`, not starting with a digit. For a name given outside the file, such as one typed
+ * in answer to `bfloo init`.
+ *
+ * @param name - The name, as given.
+ * @returns The rule, when the name breaks it; `undefined` when it keeps to it.
+ */
+export function variableProblem(name: string): string | undefined {
+  return VARIABLE_PATTERN.test(name) ? undefined : VARIABLE_RULE;
+}
 
 /**
  * A value read from a variable: `{ env: NAME }`, the name letters, digits and `_`, not starting

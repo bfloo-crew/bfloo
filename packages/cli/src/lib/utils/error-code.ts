@@ -17,23 +17,33 @@ export function errorCode(error: unknown): string | undefined {
     : undefined;
 }
 
-// The system's codes for a file that can't be looked at or read, in a person's words
+// The system's codes for a file that can't be looked at, read or written, in a person's words
 const REASONS = new Map([
   ['EACCES', 'permission denied'],
   ['EPERM', 'permission denied'],
   ['ELOOP', 'a symbolic link points back at itself'],
-  ['EISDIR', 'it is a folder']
+  ['EISDIR', 'it is a folder'],
+  ['ENOTDIR', 'part of the path is a file, not a folder'],
+  ['ENOSPC', 'the disk is full'],
+  ['EROFS', 'the disk is read-only'],
+  ['EEXIST', 'something is there already'],
+  ['ENOENT', 'nothing is at that path']
 ]);
 
 /**
- * Says in a few words why the system refused to look at or read a file.
+ * Says in a few words why the system refused to look at, read or write a file.
  *
- * | Code     | Reason                                  |
- * | -------- | --------------------------------------- |
- * | `EACCES` | `permission denied`                     |
- * | `EPERM`  | `permission denied`                     |
- * | `ELOOP`  | `a symbolic link points back at itself` |
- * | `EISDIR` | `it is a folder`                        |
+ * | Code      | Reason                                      |
+ * | --------- | ------------------------------------------- |
+ * | `EACCES`  | `permission denied`                         |
+ * | `EPERM`   | `permission denied`                         |
+ * | `ELOOP`   | `a symbolic link points back at itself`     |
+ * | `EISDIR`  | `it is a folder`                            |
+ * | `ENOTDIR` | `part of the path is a file, not a folder`  |
+ * | `ENOSPC`  | `the disk is full`                          |
+ * | `EROFS`   | `the disk is read-only`                     |
+ * | `EEXIST`  | `something is there already`                |
+ * | `ENOENT`  | `nothing is at that path`                   |
  *
  * @param code - The system's error code, such as `EACCES`.
  * @returns The reason in words, or the code itself for one without words here.

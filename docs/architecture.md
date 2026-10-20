@@ -29,9 +29,11 @@ src/
 ├── program/         the shell: what a command is, how a call is parsed and answered
 ├── commands/        the registry, and one folder per command (command.ts, report.ts)
 ├── output/          what a run hands back, and how text or JSON reaches a terminal
-├── config/          bfloo/config.yaml's format: YAML, then the schema, then the rules; a config written out
+├── config/          bfloo/config.yaml's format: YAML, then the schema, then the rules; a config
+│   │                written out, and a project's first one built
 │   └── schema/      the schema, file by file as the config nests
-├── project/         the project on disk: its config found upward and loaded, targets chosen
+├── project/         the project on disk: its config found upward and loaded, targets chosen; a
+│                    new one started, its first config written, its .gitignore given lines
 ├── variables/       where each { env: NAME } comes from: the shell, then .env files; and a first
 │                    config's connection guessed from them
 ├── connection/      one database: url, settings, TLS, a read-only session, failures in words
@@ -55,19 +57,24 @@ this list: a change that adds, moves or removes a file updates it.
   `unknown-target.ts` (what any command says of an `--env` or `--db` the config lacks), `crash.ts`
   (what a run that throws ends with).
 - **`commands`**: `registry.ts` (`COMMANDS`, in the order `bfloo --help` lists them), then a folder
-  per command: `command.ts` (its run) and `report.ts` (what it shows, pure).
+  per command: `command.ts` (its run) and `report.ts` (what it shows, pure). A command that asks
+  holds its questions too, as `init` does: `constants.ts` (its defaults), `types.ts` (the plan its
+  files share), `questions.ts` (the questions, given `ask`), then `report.ts` and `command.ts`.
 - **`output`**: `types.ts` (the text and the outcome), `constants.ts` (how much is shown),
   `problem-list.ts` (a file's problems laid out), `json.ts` (the `--json` line), `terminal.ts`
   (text rendered safely for a stream; whether it is in colour is `@bfloo/terminal`'s).
 - **`config`**, pure, text in and a config or every problem out, and a config out as text:
   `constants.ts` (where every option is told), `schema/` (the shape, mirroring the file's nesting:
   `fixes`, `mappings`, `values`, `connection`, `file`), `rules.ts` (what the schema can't see),
-  `read.ts` (YAML, then the schema, then the rules), `write.ts` (a config as the file's text, with
-  its comments).
+  `read.ts` (YAML, then the schema, then the rules), `first.ts` (a project's first config, built
+  from its names and connection), `write.ts` (a config as the file's text, with its comments).
 - **`project`**: `constants.ts` (where the config sits), `find.ts` (the config found upward from
-  the folder bfloo runs in, and what a path in it means), `load.ts` (the config read through
-  `config`), `targets.ts` (the environments and databases a command covers, as `--env` and `--db`
-  choose).
+  the folder bfloo runs in, what a path in it means, and a path as a person is shown it),
+  `load.ts` (the config read through `config`), `targets.ts` (the environments and databases a
+  command covers, as `--env` and `--db` choose), `create.ts` (a new project on disk: where it may
+  start, its first config written whole or not at all, and the `.env` files of the folders above
+  it), `gitignore.ts` (what git says of a project's file, and the `.gitignore` given lines,
+  through `lib/git.ts`).
 - **`variables`**: `constants.ts` (the `.env` files a guess looks in, and the names it looks
   for), `env-files.ts` (the `.env` files a config lists, read with the line of each value),
   `resolve.ts` (where each variable's value comes from, the shell first), `guess.ts` (a first
@@ -90,19 +97,19 @@ this list: a change that adds, moves or removes a file updates it.
 The table is in `packages/cli/eslint.config.js`, and `bfloo/area-imports` holds it. `import type`
 keeps to the areas, but is free of the modules column.
 
-| Area                                              | May import                                                 | Runtime modules                         |
-| ------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------- |
-| `lib/utils`, `lib/problems.ts`, `lib/postgres.ts` | nothing                                                    |                                         |
-| `lib/yaml`                                        | lib/problems.ts, lib/utils                                 | `yaml`                                  |
-| `lib/git.ts`                                      | lib/utils                                                  | `node:child_process`, `node:path`       |
-| `output`                                          | lib/problems.ts                                            | `node:util`, `@bfloo/terminal`          |
-| `config`                                          | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils      | `zod`                                   |
-| `project`                                         | config, lib/problems.ts, lib/utils                         | `node:fs`, `node:path`                  |
-| `variables`                                       | config, project, lib/postgres.ts, lib/utils                | `node:fs`, `node:util`                  |
-| `connection`                                      | config, project, lib/postgres.ts, lib/utils                | `node:fs`, `node:tls`, `pg`             |
-| `program`                                         | project, output, lib/utils                                 | `node:util`, `node:path`                |
-| `commands`                                        | program, project, variables, connection, output, lib/utils | `@bfloo/terminal`                       |
-| `main.ts`                                         | program, commands, output, lib/utils                       | the `process` global, `@bfloo/terminal` |
+| Area                                              | May import                                                         | Runtime modules                         |
+| ------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------- |
+| `lib/utils`, `lib/problems.ts`, `lib/postgres.ts` | nothing                                                            |                                         |
+| `lib/yaml`                                        | lib/problems.ts, lib/utils                                         | `yaml`                                  |
+| `lib/git.ts`                                      | lib/utils                                                          | `node:child_process`, `node:path`       |
+| `output`                                          | lib/problems.ts                                                    | `node:util`, `@bfloo/terminal`          |
+| `config`                                          | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils              | `zod`                                   |
+| `project`                                         | config, lib/problems.ts, lib/git.ts, lib/utils                     | `node:fs`, `node:path`                  |
+| `variables`                                       | config, project, lib/postgres.ts, lib/utils                        | `node:fs`, `node:util`                  |
+| `connection`                                      | config, project, lib/postgres.ts, lib/utils                        | `node:fs`, `node:tls`, `pg`             |
+| `program`                                         | project, output, lib/utils                                         | `node:util`, `node:path`                |
+| `commands`                                        | program, project, variables, connection, config, output, lib/utils | `@bfloo/terminal`                       |
+| `main.ts`                                         | program, commands, output, lib/utils                               | the `process` global, `@bfloo/terminal` |
 
 - `@bfloo/terminal` is the workspace's own package for what a stream can show (colour, motion),
   text made safe for a terminal, the spinner, and questions. A command never writes to a stream
@@ -169,7 +176,7 @@ it instead (`CheckJson`). stderr is left for a crash or a deprecation warning, a
 malformed to parse stays text. Keys are snake_case, as the config's are. A field retires as a
 config key does: deprecated in one major, with that warning, removed in the next; there is no
 version marker. A command builds its JSON field by field from its result, into named types
-(`EnvJson`, `CheckJson`), so no value it must keep back can slip in. A command that gives JSON
+(`EnvJson`, `CheckJson`, `InitJson`), so no value it must keep back can slip in. A command that gives JSON
 lists `JSON_OPTION` and reads it with `formatOf`.
 
 ## Adding
@@ -190,7 +197,6 @@ lists `JSON_OPTION` and reads it with `formatOf`.
 
 Named here only; none exists before its first file (as of 2026-10-20).
 
-- **`bfloo init`**: `commands/init/`.
 - **`bfloo dev`**: the areas `watch/`, `canvas/` and `live/`.
 
 ## Code copied across packages

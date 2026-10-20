@@ -35,7 +35,7 @@ export interface IgnoreRule {
  *
  * | `found`      | When                                             |
  * | ------------ | ------------------------------------------------ |
- * | `no-git`     | No `git` on the `PATH`                           |
+ * | `no_git`     | No `git` on the `PATH`                           |
  * | `outside`    | The folder isn't in a repository's working tree  |
  * | `unreadable` | git couldn't answer, with what it said           |
  * | `path`       | The folder is in a repository: the file's status |
@@ -43,7 +43,7 @@ export interface IgnoreRule {
 export type GitPath =
   | {
       /** git isn't installed: no `git` on the `PATH`. */
-      found: 'no-git';
+      found: 'no_git';
     }
   | {
       /** The folder isn't inside a repository's working tree. */
@@ -105,7 +105,7 @@ export function gitPath(
   // repository", but with its own words after it, and is a failure
   const top = run(['rev-parse', '--show-toplevel']);
   if (top === undefined) {
-    return { found: 'no-git' };
+    return { found: 'no_git' };
   }
   if (top.status !== 0) {
     return top.stderr.includes(OUTSIDE)

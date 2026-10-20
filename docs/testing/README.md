@@ -4,9 +4,8 @@ Each kind of test here answers one question, and none of them can answer another
 the map: what each kind is for, what deserves a test, where its files live, when it runs, and which
 guide says how to write one.
 
-The commands these guides take their examples from are `bfloo init`, `bfloo env` and `bfloo check`;
-as of 2026-10-19 `bfloo env` and `bfloo check` are built, `init` comes next, and a bare `bfloo`
-checks the project's `bfloo/config.yaml`.
+The commands these guides take their examples from are `bfloo init`, `bfloo env` and `bfloo check`,
+all three built as of 2026-10-20; a bare `bfloo` checks the project's `bfloo/config.yaml`.
 
 ## The kinds of test
 
@@ -31,8 +30,8 @@ checks the project's `bfloo/config.yaml`.
     rule (`no-secrets.integration.spec.ts`).
 
   Others join when what they guard exists: the editors' JSON Schema against the config's zod
-  schema, the config reference against the schema, the file `bfloo init` writes against the
-  reader.
+  schema, and the config reference against the schema. The file `bfloo init` writes is held to
+  the reader by unit specs instead, as every config it can build is read back (as of 2026-10-20).
 
 - **End-to-end tests**, a browser driving a user interface, don't exist: this repository has no
   interface to drive yet (as of 2026-10-17), and whether it will need them is decided when it has

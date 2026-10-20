@@ -5,12 +5,12 @@
 /**
  * The code `bfloo` exits with.
  *
- * | Code | Meaning                                                                 |
- * | ---- | ----------------------------------------------------------------------- |
- * | `0`  | It did what was asked                                                   |
- * | `1`  | It ran, and what it checked failed, or it couldn't look where it had to |
- * | `2`  | The call was wrong: an unknown command or option, or a value left out   |
- * | `3`  | `bfloo` crashed: a bug in it, said on stderr with its stack             |
+ * | Code | Meaning                                                                     |
+ * | ---- | --------------------------------------------------------------------------- |
+ * | `0`  | It did what was asked                                                       |
+ * | `1`  | It fell short: a check failed, a read or write failed, or a person said no  |
+ * | `2`  | The call was wrong: an unknown command or option, a value left out or bad   |
+ * | `3`  | `bfloo` crashed: a bug in it, said on stderr with its stack                 |
  *
  * A script tells a wrong call, a failed check and a bug apart by the code alone.
  */
@@ -19,14 +19,15 @@ export type ExitCode = 0 | 1 | 2 | 3;
 /**
  * How a span of text is shown when its stream is in colour; without colour it is plain text.
  *
- * | Option  | Used for                                                                  |
- * | ------- | ------------------------------------------------------------------------- |
- * | `bold`  | The help's headings, a problem's place, the environment names of a report |
- * | `green` | A mark of success (✓), as the spinner of `@bfloo/terminal` ends with it   |
- * | `red`   | A mark of failure (✗)                                                     |
- * | `gray`  | A mark of nothing done (–), and its text                                  |
+ * | Option   | Used for                                                                  |
+ * | -------- | ------------------------------------------------------------------------- |
+ * | `bold`   | The help's headings, a problem's place, the environment names of a report |
+ * | `green`  | A mark of success (✓), as the spinner of `@bfloo/terminal` ends with it   |
+ * | `yellow` | A mark of something to know (⚠)                                           |
+ * | `red`    | A mark of failure (✗)                                                     |
+ * | `gray`   | A mark of nothing done (–), and its text                                  |
  */
-export type Style = 'bold' | 'green' | 'red' | 'gray';
+export type Style = 'bold' | 'green' | 'yellow' | 'red' | 'gray';
 
 /** A piece of a line: plain text, or text with a {@link Style}. */
 export type Span = string | StyledSpan;

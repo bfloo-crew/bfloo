@@ -7,20 +7,33 @@ import type { Text } from './types.ts';
 /**
  * One problem in a `--json` document, by its `kind`, which a script can branch on.
  *
- * | `kind`                | When                                                    |
- * | --------------------- | ------------------------------------------------------- |
- * | `no_project`          | No `bfloo/config.yaml` in the folder or any above it    |
- * | `unreadable`          | The config, or a folder on the way to it, can't be read |
- * | `config`              | The config breaks a rule                                |
- * | `unknown_environment` | `--env` names an environment the config doesn't have    |
- * | `unknown_database`    | `--db` names a database no environment covered lists    |
+ * | `kind`                | When                                                      |
+ * | --------------------- | --------------------------------------------------------- |
+ * | `no_project`          | No `bfloo/config.yaml` in the folder or any above it      |
+ * | `unreadable`          | The config, or a folder on the way to it, can't be read   |
+ * | `config`              | The config breaks a rule                                  |
+ * | `unknown_environment` | `--env` names an environment the config doesn't have      |
+ * | `unknown_database`    | `--db` names a database no environment covered lists      |
+ * | `invalid_option`      | An option's value breaks its rule, as a name or a folder  |
+ * | `project_exists`      | `bfloo init` where a project is already                   |
+ * | `inside_project`      | `bfloo init` in a folder of another project, above        |
+ * | `write_failed`        | `bfloo init` couldn't write the config                    |
  *
- * A `config` problem carries its place and, when it has one, its fix; the others, the message
- * alone.
+ * A `config` problem carries its place and, when it has one, its fix; `project_exists` and
+ * `inside_project` the config's `file`; the others, the message alone.
  */
 export interface JsonProblem {
   /** What kind of problem it is. */
-  kind: 'no_project' | 'unreadable' | 'config' | 'unknown_environment' | 'unknown_database';
+  kind:
+    | 'no_project'
+    | 'unreadable'
+    | 'config'
+    | 'unknown_environment'
+    | 'unknown_database'
+    | 'invalid_option'
+    | 'project_exists'
+    | 'inside_project'
+    | 'write_failed';
   /** What is wrong and what to do about it, as the text output says it. */
   message: string;
   /** The file it is in, relative to the folder bfloo runs in. */

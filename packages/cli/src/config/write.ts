@@ -1,6 +1,6 @@
-// The text of bfloo/config.yaml for a config, for a project's first config (`bfloo init`, not built
-// as of 2026-10-20): only what the config holds, each part with a short comment saying what it is
-// for, under a header saying where every option is told
+// The text of bfloo/config.yaml for a config, as `bfloo init` writes a project's first: only what
+// the config holds, each part with a short comment saying what it is for, under a header saying
+// where every option is told
 
 import type { z } from 'zod';
 

@@ -1,5 +1,6 @@
 // The compiled `bfloo`, run as a person runs it: its output and exit codes, a pipe closed early,
-// `bfloo env`, and a folder's `.env` and `bunfig.toml` kept out, each beside plain Bun's behaviour
+// `bfloo env`, `bfloo init` from a pipe, and a folder's `.env` and `bunfig.toml` kept out, each
+// beside plain Bun's behaviour
 
 import { describe, expect, onTestFinished, test } from 'bun:test';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -7,8 +8,10 @@ import { join } from 'node:path';
 
 import {
   bflooBinary,
+  createRepo,
   describePostgres,
   freshDatabase,
+  gitEnvironment,
   runBfloo,
   runProcess,
   tempFolder
@@ -19,6 +22,7 @@ const HELP = [
   'Usage: bfloo <command> [options]',
   '',
   'Commands:',
+  '  init   Start a project: its config, from the database address it already sets',
   "  env    Show where the config's variables come from, never their values",
   '  check  Check that each database the config lists can be reached, safely',
   '',
@@ -188,6 +192,66 @@ describe('bfloo env', () => {
       signal: null,
       stdout: 'local\n  DATABASE_URL  the shell (.env, line 1, has another value, not used)\n',
       stderr: ''
+    });
+  });
+});
+
+// A repository whose `.env.local` sets the database's address, with a password in it
+function initRepo(): string {
+  const repo = createRepo();
+  writeFileSync(join(repo, '.env.local'), 'DATABASE_URL=postgres://app:hunter2@localhost/app\n');
+  return repo;
+}
+
+// stdin is a pipe here, so no question is asked: the guess is taken, and said
+describe('bfloo init', () => {
+  test('writes the config from a piped run, its summary on stdout, no value in it', async () => {
+    const repo = initRepo();
+
+    const run = await runBfloo(['init'], { cwd: repo, env: gitEnvironment() });
+
+    expect(run).toEqual({
+      exitCode: 0,
+      signal: null,
+      stdout: [
+        '✓ Wrote bfloo/config.yaml',
+        '  engine       PostgreSQL 16',
+        '  database     main',
+        '  environment  local reads DATABASE_URL from .env.local',
+        '✓ Made .gitignore with .env.local',
+        '',
+        'Next:',
+        '  bfloo env      where each variable comes from',
+        '  bfloo check    connect, read-only, and check it',
+        ''
+      ].join('\n'),
+      stderr: ''
+    });
+    expect(existsSync(join(repo, 'bfloo', 'config.yaml'))).toBe(true);
+  });
+
+  test('gives one line of JSON with --json', async () => {
+    const run = await runBfloo(['init', '--json'], { cwd: initRepo(), env: gitEnvironment() });
+
+    expect({ ...run, stdout: JSON.parse(run.stdout) }).toMatchObject({
+      exitCode: 0,
+      signal: null,
+      stdout: { written: true, config: 'bfloo/config.yaml' },
+      stderr: ''
+    });
+  });
+
+  test('refuses a second run on stderr, with exit code 1', async () => {
+    const repo = initRepo();
+    await runBfloo(['init'], { cwd: repo, env: gitEnvironment() });
+
+    const run = await runBfloo(['init'], { cwd: repo, env: gitEnvironment() });
+
+    expect(run).toEqual({
+      exitCode: 1,
+      signal: null,
+      stdout: '',
+      stderr: expect.stringMatching(/^bfloo\/config\.yaml is here already\.\n/)
     });
   });
 });

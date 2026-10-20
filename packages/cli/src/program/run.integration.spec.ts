@@ -17,6 +17,7 @@ const HELP = [
   'Usage: bfloo <command> [options]',
   '',
   'Commands:',
+  '  init   Start a project: its config, from the database address it already sets',
   "  env    Show where the config's variables come from, never their values",
   '  check  Check that each database the config lists can be reached, safely',
   '',

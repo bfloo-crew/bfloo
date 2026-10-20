@@ -88,7 +88,7 @@ describe('gitPath', () => {
 
   test('says git is missing when no git is on the PATH', () => {
     // An empty folder as the whole PATH: no git to find
-    expect(gitPath(tempFolder(), '.env', { PATH: tempFolder() })).toEqual({ found: 'no-git' });
+    expect(gitPath(tempFolder(), '.env', { PATH: tempFolder() })).toEqual({ found: 'no_git' });
   });
 
   test("says what git said when it can't answer, as inside .git", () => {
