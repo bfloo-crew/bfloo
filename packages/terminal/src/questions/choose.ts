@@ -1,6 +1,7 @@
 // A question answered by picking one of a few choices, each shown on a numbered row, its number
 // typed, Enter alone taking the default
 
+import { HANG } from '../constants.ts';
 import type { LookLine, Question } from '../types.ts';
 
 /**
@@ -53,10 +54,12 @@ export function chooseQuestion<Value>(options: ChooseOptions<Value>): Question<V
     );
   }
 
-  // 2. The rows, each number padded to the widest, so the labels line up
+  // 2. The rows, each number padded to the widest, so the labels line up, a label's continuation
+  // lines under it
   const width = String(choices.length).length;
   const rows = choices.map(({ label }, index): LookLine => [
     `${String(index + 1).padStart(width)}  `,
+    HANG,
     ...label
   ]);
 

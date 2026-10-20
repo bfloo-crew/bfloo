@@ -1,5 +1,8 @@
-// The terminal's named settings: the looks text is shown in; what the spinner is drawn with, the
-// marks it ends with, how wide it is and how fast it moves; and what a question is shown with
+// The terminal's named settings: the looks text is shown in; the marks a line is laid out by, and
+// how wide it may be; what the spinner is drawn with, the marks it ends with, how wide it is and
+// how fast it moves; and what a question is shown with
+
+import type { LayoutMark } from './types.ts';
 
 /**
  * The looks text is shown in, and how each is written: on a stream of 16 colours, as `node:util`'s
@@ -26,6 +29,24 @@ export const LOOKS = {
   red: { basic: 'red' },
   gray: { basic: 'gray' }
 } as const;
+
+/**
+ * Where a line's continuation lines start when it is wrapped: the column this mark sits at, such
+ * as right after a mark or a padded label (`LayoutMark`). Only a line's first one counts.
+ */
+export const HANG: LayoutMark = Object.freeze({ layout: 'hang' });
+
+/** A line never wrapped, such as text to copy, wherever it sits in the line (`LayoutMark`). */
+export const VERBATIM: LayoutMark = Object.freeze({ layout: 'verbatim' });
+
+/**
+ * The widest a line is wrapped to on a terminal, in columns, however wide the terminal is: longer
+ * lines are hard to read (`widthOf`).
+ */
+export const MAX_WIDTH = 100;
+
+/** The width a terminal that gives none, or 0, is taken to have, in columns (`widthOf`). */
+export const FALLBACK_WIDTH = 80;
 
 /**
  * How many columns the spinner takes, and every mark that ends one: a line's text starts at the

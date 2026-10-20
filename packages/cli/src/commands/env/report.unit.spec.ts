@@ -3,6 +3,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { HANG } from '@bfloo/terminal';
+
 import { asPath, asVariable, say } from '../../lib/utils/words.ts';
 import { render } from '../../output/terminal.ts';
 import type { EnvFile } from '../../variables/env-files.ts';
@@ -163,15 +165,17 @@ describe('renderEnv', () => {
         '  ',
         asVariable('DB_PASSWORD'),
         '  ',
+        HANG,
         ...say`the shell (${asPath('.env')}, line 4, has another value, not used)`
       ],
       [
         '  ',
         asVariable('DB_USER'),
         '      ',
+        HANG,
         ...say`not set: looked in the shell, ${asPath('.env.production')} and ${asPath('.env')}`
       ],
-      ['  ', asVariable('DB_NAME'), '      ', ...say`${asPath('.env')}, line 2`],
+      ['  ', asVariable('DB_NAME'), '      ', HANG, ...say`${asPath('.env')}, line 2`],
       [],
       say`${asPath('.env.production')} is listed but doesn't exist.`,
       say`${asVariable('DB_NAME')} in ${asPath('.env')}, line 2: the value stops at '#', and the rest is read as a comment. Quote the value to keep it.`

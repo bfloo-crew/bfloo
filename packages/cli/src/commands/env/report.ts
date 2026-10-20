@@ -3,6 +3,7 @@
 // data. The unit specs check both whole
 
 import { asPath, asVariable, joinedWords, plain, say, type Words } from '../../lib/utils/words.ts';
+import { columnLine } from '../../output/layout.ts';
 import type { Line, Text } from '../../output/types.ts';
 import type { EnvFile } from '../../variables/env-files.ts';
 import type { FileLine, Place, Resolution, Variable } from '../../variables/resolve.ts';
@@ -38,17 +39,15 @@ export function renderEnv(
     ...environments.flatMap(({ variables }) => variables.map(({ name }) => name.length))
   );
 
-  // 2. Each environment's name as a heading, then each variable it reads and where it comes from
+  // 2. Each environment's name as a heading, then each variable it reads and where it comes from,
+  // carrying on under its start
   const report = environments.flatMap(({ name, variables, files: order }): Line[] => [
     [{ text: name, style: 'heading' }],
     ...(variables.length === 0
       ? [['  reads no variables']]
-      : variables.map((variable) => [
-          '  ',
-          asVariable(variable.name),
-          ' '.repeat(width - variable.name.length + 2),
-          ...whereFrom(variable, order)
-        ]))
+      : variables.map((variable) =>
+          columnLine(['  ', asVariable(variable.name)], width + 4, whereFrom(variable, order))
+        ))
   ]);
 
   // 3. The notes, in order

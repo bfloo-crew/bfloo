@@ -37,10 +37,15 @@ function waiting() {
   return { input, close };
 }
 
-// A prompter on an input, everything it shows kept as written, in as many colours as asked
-function prompter(input: LineInput, colours: Colours = 0) {
+// A prompter on an input, everything it shows kept as written, in as many colours as asked, its
+// width read as given, or never wrapped
+function prompter(input: LineInput, colours: Colours = 0, columns?: () => number | undefined) {
   let shown = '';
-  const made = createPrompter(input, { write: (text) => (shown += text), colours });
+  const made = createPrompter(input, {
+    write: (text) => (shown += text),
+    colours,
+    ...(columns === undefined ? {} : { columns })
+  });
   return { prompter: made, shown: () => shown };
 }
 
@@ -208,6 +213,51 @@ describe('createPrompter', () => {
       '  2  POSTGRES_URL, in the shell',
       '\u001b[90m›\u001b[39m \u001b[31m✗\u001b[39m Type a number from 1 to 2, or press Enter for 1.',
       '\u001b[90m›\u001b[39m '
+    ]);
+  });
+
+  test('wraps to the fallback width where the terminal gives none', async () => {
+    const { prompter: asking, shown } = prompter(typed('shop').input, 0, () => undefined);
+
+    await asking.ask(textQuestion({ text: `${'word '.repeat(17)}end` }));
+
+    expect(shown().split('\n')).toEqual([`? ${'word '.repeat(14)}word`, '  word word end ']);
+  });
+
+  test('never wraps where the output gives no width', async () => {
+    const { prompter: asking, shown } = prompter(typed('shop').input);
+
+    await asking.ask(textQuestion({ text: `${'word '.repeat(30)}end` }));
+
+    expect(shown()).toBe(`? ${'word '.repeat(30)}end `);
+  });
+
+  test("wraps every line to the terminal's width, each under its text", async () => {
+    const { prompter: asking, shown } = prompter(typed('9', '1').input, 0, () => 24);
+    const question = chooseQuestion({
+      text: 'Which of the addresses found?',
+      above: [['Two addresses were found in the files here.']],
+      choices: [
+        { label: ['DATABASE_URL, in .env and .env.local'], value: 'database' },
+        { label: ['POSTGRES_URL'], value: 'postgres' }
+      ]
+    });
+
+    await asking.ask(question);
+
+    expect(shown().split('\n')).toEqual([
+      'Two addresses were found',
+      'in the files here.',
+      '? Which of the addresses',
+      '  found? (1)',
+      '  1  DATABASE_URL, in',
+      '     .env and .env.local',
+      '  2  POSTGRES_URL',
+      // The terminal ends the typed line itself, so `✗` starts a line of its own on the screen
+      '› ✗ Type a number from 1',
+      '  to 2, or press Enter',
+      '  for 1.',
+      '› '
     ]);
   });
 

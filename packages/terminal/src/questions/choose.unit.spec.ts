@@ -2,6 +2,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { HANG } from '../constants.ts';
 import { type Choice, chooseQuestion } from './choose.ts';
 
 // Three addresses to pick from, the first's variable in its look
@@ -15,15 +16,15 @@ const CHOICES: Choice<string>[] = [
 ];
 
 describe('chooseQuestion', () => {
-  test('shows each choice on a numbered row, its label in its looks, the default as the hint', () => {
+  test('shows each choice on a numbered row, its label in its looks and hung under itself, the default as the hint', () => {
     const question = chooseQuestion({ text: 'Which address?', choices: CHOICES, default: 1 });
 
     expect({ hint: question.hint, rows: question.rows }).toEqual({
       hint: '2',
       rows: [
-        ['1  ', { text: 'DATABASE_URL', look: 'purple' }, ', in .env.local and .env'],
-        ['2  ', 'POSTGRES_URL, in .env'],
-        ['3  ', 'PGHOST and the rest, in the shell']
+        ['1  ', HANG, { text: 'DATABASE_URL', look: 'purple' }, ', in .env.local and .env'],
+        ['2  ', HANG, 'POSTGRES_URL, in .env'],
+        ['3  ', HANG, 'PGHOST and the rest, in the shell']
       ]
     });
   });
@@ -41,8 +42,8 @@ describe('chooseQuestion', () => {
     }));
 
     expect(chooseQuestion({ text: 'Which?', choices }).rows?.slice(8)).toEqual([
-      [' 9  ', 'c8'],
-      ['10  ', 'c9']
+      [' 9  ', HANG, 'c8'],
+      ['10  ', HANG, 'c9']
     ]);
   });
 

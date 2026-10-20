@@ -2,6 +2,7 @@
 // for every outcome, its problems included, with keys in snake_case (docs/architecture.md,
 // "Output")
 
+import { verbatim } from './layout.ts';
 import type { Text } from './types.ts';
 
 /**
@@ -56,19 +57,20 @@ const SEPARATORS = new RegExp(`[${String.fromCharCode(0x2028, 0x2029)}]`, 'g');
  * Writes a value as the one line of JSON a stream gets, through the same rendering as any text:
  * a control character `JSON.stringify` leaves as it is (a C1 control, a bidirectional one) is
  * written as its `\u` escape, which JSON reads back as the same character. The line and
- * paragraph separators are escaped here, so no reader splits the line in two.
+ * paragraph separators are escaped here, so no reader splits the line in two, and the line is
+ * never wrapped, on a terminal either (`verbatim`).
  *
  * @param value - The document: plain data, as `JSON.stringify` takes it.
  * @returns The line.
  */
 export function json(value: unknown): Text {
   return [
-    [
+    verbatim([
       JSON.stringify(value).replace(
         SEPARATORS,
         (separator) => `\\u${separator.charCodeAt(0).toString(16)}`
       )
-    ]
+    ])
   ];
 }
 

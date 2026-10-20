@@ -61,9 +61,11 @@ this list: a change that adds, moves or removes a file updates it.
   holds its questions too, as `init` does: `constants.ts` (its defaults), `types.ts` (the plan its
   files share), `questions.ts` (the questions, given `ask`), then `report.ts` and `command.ts`.
 - **`output`**: `types.ts` (the text, each styled span marked by what it is, and the outcome),
-  `constants.ts` (how much is shown), `problem-list.ts` (a file's problems laid out), `json.ts`
-  (the `--json` line), `terminal.ts` (the look of each style, one table, and text rendered safely
-  for a stream; how many colours it shows, and the painting, are `@bfloo/terminal`'s).
+  `constants.ts` (how much is shown), `layout.ts` (where a line's continuation lines start, and a
+  line never wrapped: `hung`, `columnLine`, `verbatim`), `problem-list.ts` (a file's problems laid
+  out), `json.ts` (the `--json` line), `terminal.ts` (the look of each style, one table, and text
+  rendered safely for a stream, each line wrapped to its width; how many colours it shows, how
+  wide a line may be, the wrapping and the painting are `@bfloo/terminal`'s).
 - **`config`**, pure, text in and a config or every problem out, and a config out as text:
   `constants.ts` (where every option is told), `schema/` (the shape, mirroring the file's nesting:
   `said`, `mappings`, `values`, `connection`, `file`), `rules.ts` (what the schema can't see),
@@ -115,14 +117,15 @@ keeps to the areas, but is free of the modules column.
 | `commands`                     | program, project, variables, connection, config, output, lib/utils | `@bfloo/terminal`                       |
 | `main.ts`                      | program, commands, output, lib/utils                               | the `process` global, `@bfloo/terminal` |
 
-- `@bfloo/terminal` is the workspace's own package for what a stream can show (colour, motion),
-  text made safe for a terminal, the spinner, and questions. A command never writes to a stream
-  or reads one: it shows progress through the `progress` its `Context` gives it, which `main.ts`
-  starts on stderr and stops when the run is cut short: a signal (Ctrl+C, SIGTERM, SIGHUP), a
-  crash, or the process ending any other way; and it asks through the `ask` its `Context` gives
-  it, only where a person can answer (stdin and stderr terminals, outside CI), `main.ts` reading
-  stdin and letting it go as the run ends. A command run with `--json` starts no progress and
-  asks nothing.
+- `@bfloo/terminal` is the workspace's own package for what a stream can show (colour, motion,
+  width), text made safe for a terminal and wrapped to its width, the spinner, and questions. A
+  line says how it wraps through `output/layout.ts`, so `program` needs none of it. A command
+  never writes to a stream or reads one: it shows progress through the `progress` its `Context`
+  gives it, which `main.ts` starts on stderr and stops when the run is cut short: a signal
+  (Ctrl+C, SIGTERM, SIGHUP), a crash, or the process ending any other way; and it asks through
+  the `ask` its `Context` gives it, only where a person can answer (stdin and stderr terminals,
+  outside CI), `main.ts` reading stdin and letting it go as the run ends. A command run with
+  `--json` starts no progress and asks nothing.
 - Command folders never import each other: what two share moves up into an area.
 - `program` never imports `commands`: `main.ts` hands it `COMMANDS`.
 - Only `main.ts` reads `process` or `Bun`; every other area is given what it needs.
@@ -150,6 +153,7 @@ keeps to the areas, but is free of the modules column.
 | What a command is                                | `program/types.ts`                                               |
 | An error's code, in words                        | `lib/utils/error-code.ts`                                        |
 | The spinner, colour and safe text                | `@bfloo/terminal` (`packages/terminal`)                          |
+| Where a line's continuation lines start          | `output/layout.ts`, wrapped by `@bfloo/terminal` (`wrap.ts`)     |
 | The look of a path, a variable, a command, a key | `output/terminal.ts` (`LOOK_OF`), marked by `lib/utils/words.ts` |
 | A question, and whether one can be asked         | `@bfloo/terminal`: `questions/`, `wantsQuestions`                |
 
@@ -193,6 +197,16 @@ version marker. A command builds its JSON field by field from its result, into n
 (`EnvJson`, `CheckJson`, `InitJson`), so no value it must keep back can slip in. A command that gives JSON
 lists `JSON_OPTION` and reads it with `formatOf`.
 
+**Wrapping.** On a terminal, every line a person reads is wrapped to its width, at most
+`MAX_WIDTH` (100) columns (`widthOf`); piped or redirected, no line is, so a script or `grep`
+reads each whole. A line breaks only at spaces, and a word is never cut. Its continuation lines
+start under its text: after its leading spaces, or at its `HANG`, which a line puts after a
+mark (`✓`), after a label padded into a column (`main  ✗`, `environment`) or after a number
+(`1.`), built with `hung` and `columnLine` (`output/layout.ts`). Text to copy (a fix, the
+`--dry-run` config, an example line, the `--json` line, a crash's stack) is `verbatim`, never
+wrapped. The spinner's moving lines are cut to the width instead, as they must stay one line
+(`ProgressOutput.columns`).
+
 ## Adding
 
 - **A command**: a folder in `commands/` with `command.ts` (its `Command` and its run) and
@@ -225,15 +239,17 @@ harness, verify's `main.ts`, the terminal's `wantsQuestions`), the `PG*` scrub (
 ## @bfloo/terminal
 
 `packages/terminal`, bundled into the binary and shared with the tooling. Its files, in the order
-the work flows through them: `constants.ts` (the looks text is shown in, the spinner's look, its
-marks and its pace, and a question's marks), `types.ts` (how many colours, a look, how a task
-ends, what a question is), `capabilities.ts` (whether a stream shows colour, and how many, and
-motion, and whether a person can be asked), `printable.ts` (text made safe for a terminal),
-`paint.ts` (text and lines in their looks, as a stream's colours show them: the one painter, the
-spinner's, a question's and the CLI's output alike), `width.ts` (text's width in a terminal's
-columns, and padding by it), `snake.ts` (the snake's frames, pure), `slot.ts` (a mark padded to the spinner's slot),
-`progress.ts` (the spinner drawn on a stream), `progress-on.ts` (a spinner on a stream as it is,
-in one line); then the questions: `questions/` (one file per kind: `text.ts`, `confirm.ts`,
+the work flows through them: `constants.ts` (the looks text is shown in, the marks a line is
+laid out by and how wide it may be, the spinner's look, its marks and its pace, and a question's
+marks), `types.ts` (how many colours, a look, a layout mark, how a task ends, what a question
+is), `capabilities.ts` (whether a stream shows colour, and how many, and motion, how wide a line
+may be, and whether a person can be asked), `printable.ts` (text made safe for a terminal),
+`width.ts` (text's width in a terminal's columns, and padding by it), `wrap.ts` (a line wrapped
+to a width at its hang, pure layout), `paint.ts` (text and lines in their looks, as a stream's
+colours show them: the one painter, the spinner's, and a line made safe, wrapped and painted,
+a question's and the CLI's output alike), `snake.ts` (the snake's frames, pure), `slot.ts` (a
+mark padded to the spinner's slot), `progress.ts` (the spinner drawn on a stream),
+`progress-on.ts` (a spinner on a stream as it is, in one line); then the questions: `questions/` (one file per kind: `text.ts`, `confirm.ts`,
 `choose.ts`, each making a `Question`, pure), `prompt.ts` (the prompter, which asks any kind and
 asks again while the answer won't do), `prompt-on.ts` (a prompter reading a stream such as stdin,
 in one line). A new kind of question is a file in `questions/`, nothing in the prompter. Its code

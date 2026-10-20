@@ -1,11 +1,15 @@
-// `paint` and `paintLine`: text in its look as a stream of so many colours shows it, purple the
-// 256 colours' shade where there are 256 and magenta where there are 16, and a line's text made
-// safe before it is painted
+// `paint`, `paintLine` and `paintWrapped`: text in its look as a stream of so many colours shows
+// it, purple the 256 colours' shade where there are 256 and magenta where there are 16, a line's
+// text made safe before it is painted, and before it is measured where it is wrapped
 
 import { describe, expect, test } from 'bun:test';
 
-import { paint, paintLine } from './paint.ts';
+import { HANG, VERBATIM } from './constants.ts';
+import { paint, paintLine, paintWrapped } from './paint.ts';
 import { printableLine } from './printable.ts';
+
+// A mark in its look, as a report's line starts with one
+const FAIL = { text: '✗', look: 'red' } as const;
 
 describe('paint', () => {
   test.each([
@@ -56,5 +60,31 @@ describe('paintLine', () => {
 
   test('writes nothing for a blank line', () => {
     expect(paintLine([], 256)).toBe('');
+  });
+
+  test('writes nothing for a layout mark', () => {
+    expect(paintLine(['a', HANG, 'b', VERBATIM], 16)).toBe('ab');
+  });
+});
+
+describe('paintWrapped', () => {
+  test('makes each span safe before measuring it, then paints each line', () => {
+    expect(paintWrapped([FAIL, ' ', HANG, 'bell \u0007 here'], 16, 10)).toEqual([
+      '\u001b[31m✗\u001b[39m bell',
+      '  \\u0007',
+      '  here'
+    ]);
+  });
+
+  test('measures a tab as the space it is drawn as, where the width has a limit', () => {
+    expect(paintWrapped(['a\tb c'], 0, 4)).toEqual(['a b', 'c']);
+  });
+
+  test('writes a line whole and plain where the stream has no limit and no colour', () => {
+    expect(paintWrapped([FAIL, ' ', HANG, 'a\tb'], 0, Infinity)).toEqual(['✗ a\tb']);
+  });
+
+  test('makes text safe the way given', () => {
+    expect(paintWrapped(['a\tb'], 0, Infinity, printableLine)).toEqual(['a b']);
   });
 });

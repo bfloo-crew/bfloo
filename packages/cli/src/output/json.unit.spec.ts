@@ -10,6 +10,17 @@ import { render } from './terminal.ts';
 const char = (code: number) => String.fromCodePoint(code);
 
 describe('json', () => {
+  test('writes its line whole on a narrow terminal too, its spaces kept', () => {
+    const value = { message: 'two  spaces, then more words than fit' };
+
+    const written = render(json(value), 0, 20);
+
+    expect({ written, read: JSON.parse(written) }).toEqual({
+      written: '{"message":"two  spaces, then more words than fit"}\n',
+      read: value
+    });
+  });
+
   test('writes a value on one line, read back whole', () => {
     const value = { name: 'local', files: ['.env'], nested: { line: 3, cut: false } };
 

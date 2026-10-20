@@ -2,10 +2,11 @@
 // what was wrong while the line won't do. Every kind of question is shown the same way
 // (`Question`); where the lines come from and go to is given, so a spec types them itself
 
-import { MARKS, QUESTION_MARKS } from './constants.ts';
-import { paint, paintLine } from './paint.ts';
+import { widthOf } from './capabilities.ts';
+import { HANG, MARKS, QUESTION_MARKS } from './constants.ts';
+import { paintWrapped } from './paint.ts';
 import { printableLine } from './printable.ts';
-import type { Answer, Colours, Look, LookLine, Question } from './types.ts';
+import type { Answer, Colours, LookLine, Question } from './types.ts';
 
 /** A line typed in answer, as a {@link LineInput} hands it over. */
 export interface TypedLine {
@@ -36,6 +37,12 @@ export interface PromptOutput {
   write: (text: string) => void;
   /** How many colours the stream shows: `0` for none. */
   colours: Colours;
+  /**
+   * The terminal's width now, in columns, read as each line is shown, which is wrapped to it
+   * (`widthOf`); giving none or 0, as some terminals do: the fallback width. Left out: lines are
+   * never wrapped.
+   */
+  columns?: () => number | undefined;
 }
 
 /**
@@ -80,7 +87,10 @@ const CLOSED = 'No answer came: the questions were stopped.';
  * shows `✗` and what was wrong, then the question's line, or the `›`, again. A line typed before
  * its question was shown has the question's line ended first, or, for a question that takes only
  * a fresh answer, is set aside. Text is shown as `printableLine`
- * makes it, so a file's name can't rewrite the screen.
+ * makes it, so a file's name can't rewrite the screen. Where the output gives the terminal's width
+ * (`PromptOutput.columns`), every line is wrapped to it as it is when shown (`widthOf`: at most
+ * `MAX_WIDTH`, `FALLBACK_WIDTH` for none): the question's under its text, a row under its label,
+ * what was wrong under its words, a line above at its `HANG`.
  *
  * @param input - Where the lines come from.
  * @param output - Where the questions are shown.
@@ -91,42 +101,55 @@ export function createPrompter(input: LineInput, output: PromptOutput): Prompter
   let waiting = false;
   let closed = false;
 
-  // 2. Text in a look, in the stream's colours; a line of spans, each made safe and in its look
-  const painted = (look: Look, text: string) => paint(text, look, output.colours);
-  const lineOf = (line: LookLine) => paintLine(line, output.colours, printableLine);
+  // 2. A line of spans, each made safe and in its look, wrapped to the terminal's width as it is
+  // now, a line each with its break; none for an output that gives no width. Questions are asked
+  // only on a terminal (`wantsQuestions`), so the width is a terminal's
+  const linesOf = (line: LookLine) => {
+    const width =
+      output.columns === undefined ? Infinity : widthOf({ isTTY: true, columns: output.columns() });
+    return paintWrapped(line, output.colours, width, printableLine).join('\n');
+  };
 
-  // 3. A question's own line: its mark, its text and its hint, the answer typed after it. The
-  // hint is grey, its parentheses too, but text in a look of its own keeps it
-  const questionLine = (question: Question<unknown>) => {
+  // 3. A question's own line: its mark, its text and its hint, its continuation lines under its
+  // text. The hint is grey, its parentheses too, but text in a look of its own keeps it
+  const questionLine = (question: Question<unknown>): LookLine => {
     const { ask, hint } = QUESTION_MARKS;
-    const after =
+    const after: LookLine =
       question.hint === undefined
-        ? ''
+        ? []
         : typeof question.hint === 'string'
-          ? ` ${painted(hint.colour, `(${printableLine(question.hint)})`)}`
-          : ` ${painted(hint.colour, '(')}${lineOf([question.hint])}${painted(hint.colour, ')')}`;
-    return `${painted(ask.colour, ask.mark)} ${printableLine(question.text)}${after}`;
+          ? [' ', { text: `(${question.hint})`, look: hint.colour }]
+          : [
+              ' ',
+              { text: '(', look: hint.colour },
+              question.hint,
+              { text: ')', look: hint.colour }
+            ];
+    return [{ text: ask.mark, look: ask.colour }, ' ', HANG, question.text, ...after];
   };
 
   // 4. The line an answer is typed on, after a question's rows
-  const replyLine = () => painted(QUESTION_MARKS.reply.colour, QUESTION_MARKS.reply.mark);
+  const replyLine: LookLine = [
+    { text: QUESTION_MARKS.reply.mark, look: QUESTION_MARKS.reply.colour }
+  ];
 
   // 5. A question shown the first time: the lines above it, its line, then, if it has rows, each
-  // indented and the reply line below them
+  // indented and the reply line below them; the answer typed after a space
   const shown = (question: Question<unknown>) => {
-    const above = (question.above ?? []).map((line) => `${lineOf(line)}\n`).join('');
+    const above = (question.above ?? []).map((line) => `${linesOf(line)}\n`).join('');
     const rows = question.rows ?? [];
-    const listed = rows.map((row) => `  ${lineOf(row)}\n`).join('');
+    const listed = rows.map((row) => `${linesOf(['  ', ...row])}\n`).join('');
     return rows.length === 0
-      ? `${above}${questionLine(question)} `
-      : `${above}${questionLine(question)}\n${listed}${replyLine()} `;
+      ? `${above}${linesOf([...questionLine(question), ' '])}`
+      : `${above}${linesOf(questionLine(question))}\n${listed}${linesOf([...replyLine, ' '])}`;
   };
 
-  // 6. A question shown again after a line that won't do: what was wrong, then where to type
+  // 6. A question shown again after a line that won't do: what was wrong, its continuation lines
+  // under its words, then where to type
   const shownAgain = (question: Question<unknown>, problem: string) => {
-    const wrong = `${painted(MARKS.fail.colour, MARKS.fail.mark)} ${printableLine(problem)}\n`;
-    const again = (question.rows ?? []).length === 0 ? questionLine(question) : replyLine();
-    return `${wrong}${again} `;
+    const wrong = linesOf([{ text: MARKS.fail.mark, look: MARKS.fail.colour }, ' ', HANG, problem]);
+    const again = (question.rows ?? []).length === 0 ? questionLine(question) : replyLine;
+    return `${wrong}\n${linesOf([...again, ' '])}`;
   };
 
   return {

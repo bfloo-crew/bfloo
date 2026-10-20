@@ -2,6 +2,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { HANG } from '@bfloo/terminal';
+
 import { asPath, say } from '../lib/utils/words.ts';
 import { render } from '../output/terminal.ts';
 import { commandHelp, help } from './help.ts';
@@ -74,11 +76,11 @@ describe('help', () => {
       ],
       [],
       [{ text: 'Commands:', style: 'heading' }],
-      ['  ', { text: 'init', style: 'command' }, '  Start a project in this folder'],
+      ['  ', { text: 'init', style: 'command' }, '  ', HANG, 'Start a project in this folder'],
       [],
       [{ text: 'Options:', style: 'heading' }],
-      ['  -h, --help     Show this help'],
-      ["      --version  Show bfloo's version"],
+      ['  -h, --help     ', HANG, 'Show this help'],
+      ['      --version  ', HANG, "Show bfloo's version"],
       [],
       ["Run '", { text: 'bfloo', style: 'command' }, " <command> --help' for a command's options."]
     ]);
@@ -131,7 +133,7 @@ describe('commandHelp', () => {
         { text: 'bfloo init', style: 'command' },
         ' [options]'
       ],
-      ['      --no-gitignore  Leave ', { text: '.gitignore', style: 'path' }, ' alone']
+      ['      --no-gitignore  ', HANG, 'Leave ', { text: '.gitignore', style: 'path' }, ' alone']
     ]);
   });
 });

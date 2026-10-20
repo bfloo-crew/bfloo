@@ -5,7 +5,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { type Ending, markSlot } from '@bfloo/terminal';
+import { type Ending, HANG, markSlot, VERBATIM } from '@bfloo/terminal';
 
 import { CONFIG_DOCS } from '../../config/constants.ts';
 import { asCommand, asKey, asPath, asVariable, say } from '../../lib/utils/words.ts';
@@ -42,12 +42,13 @@ const mark = (key: Ending): StyledSpan => ({ text: markSlot(key), style: key });
 
 // The common plan's rows as the summary styles them, DATABASE_URL and .env.local marked
 const STYLED_ROWS: Line[] = [
-  ['  ', 'engine', '       ', 'PostgreSQL 16'],
-  ['  ', 'database', '     ', 'main'],
+  ['  ', 'engine', '       ', HANG, 'PostgreSQL 16'],
+  ['  ', 'database', '     ', HANG, 'main'],
   [
     '  ',
     'environment',
     '  ',
+    HANG,
     ...say`local reads ${asVariable('DATABASE_URL')} from ${asPath('.env.local')}`
   ]
 ];
@@ -56,8 +57,8 @@ const STYLED_ROWS: Line[] = [
 const STYLED_NEXT: Line[] = [
   [],
   ['Next:'],
-  ['  ', asCommand('bfloo env'), '      where each variable comes from'],
-  ['  ', asCommand('bfloo check'), '    connect, read-only, and check it']
+  ['  ', asCommand('bfloo env'), '      ', HANG, 'where each variable comes from'],
+  ['  ', asCommand('bfloo check'), '    ', HANG, 'connect, read-only, and check it']
 ];
 
 // A repository's git plan for the files given, each with its status
@@ -211,21 +212,23 @@ describe('planLines', () => {
 
     expect(planLines(plan)).toEqual([
       say`bfloo init will write ${asPath('bfloo/config.yaml')}`,
-      ['  ', 'engine', '       ', 'PostgreSQL 16'],
-      ['  ', 'database', '     ', 'main'],
+      ['  ', 'engine', '       ', HANG, 'PostgreSQL 16'],
+      ['  ', 'database', '     ', HANG, 'main'],
       [
         '  ',
         'environment',
         '  ',
+        HANG,
         ...say`local reads ${asVariable('DATABASE_URL')} from ${asPath('.env.local')}, then ${asPath('.env')}`
       ],
       [
         '  ',
         asPath('.gitignore'),
         '   ',
+        HANG,
         ...say`gets ${asPath('.env.local')} and ${asPath('.env')}`
       ],
-      [mark('skip'), ' ', ...say`Same address also in ${asVariable('POSTGRES_URL')}`]
+      [mark('skip'), ' ', HANG, ...say`Same address also in ${asVariable('POSTGRES_URL')}`]
     ]);
   });
 
@@ -245,9 +248,14 @@ describe('renderInit', () => {
     const plan = planWith({ git: repository([{ file: '.env.local', status: 'added' }]) });
 
     expect(renderInit(plan, WRITTEN)).toEqual([
-      [mark('succeed'), ' Wrote ', asPath('bfloo/config.yaml')],
+      [mark('succeed'), ' ', HANG, 'Wrote ', asPath('bfloo/config.yaml')],
       ...STYLED_ROWS,
-      [mark('succeed'), ' ', ...say`Added ${asPath('.env.local')} to ${asPath('.gitignore')}`],
+      [
+        mark('succeed'),
+        ' ',
+        HANG,
+        ...say`Added ${asPath('.env.local')} to ${asPath('.gitignore')}`
+      ],
       ...STYLED_NEXT
     ]);
   });
@@ -277,13 +285,18 @@ describe('renderInit', () => {
 
   test('shows a dry run: what would be written and added, the text, and that nothing was', () => {
     expect(renderInit(planWith(), DRY_RUN)).toEqual([
-      [mark('skip'), ' Would write ', asPath('bfloo/config.yaml')],
+      [mark('skip'), ' ', HANG, 'Would write ', asPath('bfloo/config.yaml')],
       ...STYLED_ROWS,
-      [mark('skip'), ' ', ...say`Would add ${asPath('.env.local')} to ${asPath('.gitignore')}`],
+      [
+        mark('skip'),
+        ' ',
+        HANG,
+        ...say`Would add ${asPath('.env.local')} to ${asPath('.gitignore')}`
+      ],
       [],
-      ['  databases: {}'],
+      ['  databases: {}', VERBATIM],
       [],
-      ['  environments: {}'],
+      ['  environments: {}', VERBATIM],
       [],
       ['Nothing written (--dry-run).']
     ]);
@@ -291,26 +304,31 @@ describe('renderInit', () => {
 
   test('says where it looked when nothing was found, and the line to add first', () => {
     expect(renderInit({ ...planWithNothingFound(), git: KEPT_OUT }, WRITTEN)).toEqual([
-      [mark('succeed'), ' Wrote ', asPath('bfloo/config.yaml')],
-      ['  ', 'engine', '       ', 'PostgreSQL 16'],
-      ['  ', 'database', '     ', 'main'],
+      [mark('succeed'), ' ', HANG, 'Wrote ', asPath('bfloo/config.yaml')],
+      ['  ', 'engine', '       ', HANG, 'PostgreSQL 16'],
+      ['  ', 'database', '     ', HANG, 'main'],
       [
         '  ',
         'environment',
         '  ',
+        HANG,
         ...say`local reads ${asVariable('DATABASE_URL')} from ${asPath('.env.local')} (not set yet)`
       ],
       [
         mark('skip'),
         ' ',
+        HANG,
         ...say`No PostgreSQL address in ${asPath('.env.local')}, ${asPath('.env.development')}, ${asPath('.env')} or your shell`
       ],
-      [mark('succeed'), ' ', ...say`${asPath('.env.local')} is kept out of git`],
+      [mark('succeed'), ' ', HANG, ...say`${asPath('.env.local')} is kept out of git`],
       [],
       ['Next:'],
-      say`  1. Add ${asVariable('DATABASE_URL')} to ${asPath('.env.local')}:`,
-      say`       ${asVariable('DATABASE_URL')}=postgres://user:password@localhost:5432/database`,
-      ['  2. ', asCommand('bfloo check'), '    connect, read-only, and check it']
+      ['  1. ', HANG, ...say`Add ${asVariable('DATABASE_URL')} to ${asPath('.env.local')}:`],
+      [
+        ...say`       ${asVariable('DATABASE_URL')}=postgres://user:password@localhost:5432/database`,
+        VERBATIM
+      ],
+      ['  2. ', asCommand('bfloo check'), '    ', HANG, 'connect, read-only, and check it']
     ]);
   });
 
@@ -346,11 +364,12 @@ describe('renderInit', () => {
     });
 
     expect(renderInit(plan, WRITTEN)).toEqual([
-      [mark('succeed'), ' Wrote ', asPath('apps/api/bfloo/config.yaml')],
+      [mark('succeed'), ' ', HANG, 'Wrote ', asPath('apps/api/bfloo/config.yaml')],
       ...STYLED_ROWS,
       [
         mark('skip'),
         ' ',
+        HANG,
         ...say`Not in a git repository: ${asPath('apps/api/.gitignore')} left alone`
       ],
       [],
@@ -370,21 +389,25 @@ describe('renderInit', () => {
       [
         mark('warn'),
         ' ',
+        HANG,
         ...say`${asPath('.env.development')} can't be read: permission denied, so it wasn't looked in`
       ],
       [
         mark('skip'),
         ' ',
+        HANG,
         ...say`${asVariable('POSTGRES_URL')} in ${asPath('.env')} isn't a PostgreSQL address, so it wasn't used`
       ],
       [
         mark('warn'),
         ' ',
+        HANG,
         ...say`${asVariable('DATABASE_URL')} in your shell isn't a PostgreSQL address, and hides the one in ${asPath('.env.local')} while it is set`
       ],
       [
         mark('skip'),
         ' ',
+        HANG,
         ...say`Also found ${asVariable('PGHOST')} and ${asVariable('PGUSER')} in your shell, not used: edit the connection in ${asPath('bfloo/config.yaml')} to use it`
       ]
     ]);
@@ -407,11 +430,13 @@ describe('renderInit', () => {
       [
         mark('fail'),
         ' ',
+        HANG,
         ...say`Couldn't keep ${asPath('.env.local')} out of git: Can't add to ${asPath('.gitignore')}: permission denied. Add it to ${asPath('.gitignore')} yourself before you commit.`
       ],
       [
         mark('warn'),
         ' ',
+        HANG,
         ...say`${asPath('.env')} is committed to git: if it holds a password, move ${asVariable('DATABASE_URL')} to ${asPath('.env.local')}, list ${asPath('.env.local')} in ${asKey('env_files')}, keep it out of git, and rotate the password, as git's history keeps it`
       ]
     ]);
@@ -637,8 +662,7 @@ describe('the refusals', () => {
   test('say a config is here, how to see and test it, and how to add to it', () => {
     expect(existsWords('bfloo/config.yaml')).toEqual([
       say`${asPath('bfloo/config.yaml')} is here already.`,
-      say`${asCommand('bfloo env')} shows what it reads and ${asCommand('bfloo check')} tests it; to add a database or an environment,`,
-      [`edit it: ${CONFIG_DOCS}`]
+      say`${asCommand('bfloo env')} shows what it reads and ${asCommand('bfloo check')} tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`
     ]);
   });
 

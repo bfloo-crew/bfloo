@@ -203,8 +203,7 @@ describe('bfloo init', () => {
       stdout: '',
       stderr: [
         'bfloo/config.yaml is here already.',
-        'bfloo env shows what it reads and bfloo check tests it; to add a database or an environment,',
-        `edit it: ${CONFIG_DOCS}`,
+        `bfloo env shows what it reads and bfloo check tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`,
         ''
       ].join('\n')
     });

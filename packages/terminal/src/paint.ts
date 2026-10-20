@@ -1,11 +1,13 @@
 // Text in a look, as a stream shows it in its colours: the one painter of the looks, for the
-// spinner's lines and a question's here, and a command's output in the CLI
+// spinner's lines; and a line made safe, wrapped to the stream's width and painted, for a
+// question's lines and a command's output in the CLI
 
 import { styleText } from 'node:util';
 
 import { LOOKS } from './constants.ts';
-import { printable } from './printable.ts';
+import { printable, printableLine } from './printable.ts';
 import type { Colours, Look, LookLine } from './types.ts';
+import { wrapLine } from './wrap.ts';
 
 /**
  * Paints text in a look, as a stream of so many colours shows it ({@link LOOKS}): plain with none,
@@ -38,7 +40,8 @@ export function paint(text: string, look: Look, colours: Colours): string {
 
 /**
  * Paints a line of spans ({@link LookLine}), each span's text made safe first, so text a person or
- * a file wrote can't recolour or rewrite the terminal.
+ * a file wrote can't recolour or rewrite the terminal. Layout marks write nothing: a line is
+ * wrapped by them first, where it is (`paintWrapped`).
  *
  * @param line - The line.
  * @param colours - How many colours the stream shows (`coloursOf`).
@@ -53,7 +56,42 @@ export function paintLine(
 ): string {
   return line
     .map((span) =>
-      typeof span === 'string' ? safe(span) : paint(safe(span.text), span.look, colours)
+      typeof span === 'string'
+        ? safe(span)
+        : 'text' in span
+          ? paint(safe(span.text), span.look, colours)
+          : ''
     )
     .join('');
+}
+
+/**
+ * Lays out a line for a stream: each span's text made safe, the line wrapped to the width
+ * (`wrapLine`: at spaces, its continuation lines at its `HANG`, a `VERBATIM` line whole), and each
+ * line painted in the stream's colours ({@link paintLine}).
+ *
+ * @param line - The line.
+ * @param colours - How many colours the stream shows (`coloursOf`).
+ * @param width - The columns a line may take (`widthOf`); `Infinity`: no limit.
+ * @param safe - How each span's text is made safe; left out: `printableLine`, a tab a space, where
+ * the line is measured, and `printable` where it isn't.
+ * @returns Each line as written, without line breaks.
+ */
+export function paintWrapped(
+  line: LookLine,
+  colours: Colours,
+  width: number,
+  safe: (text: string) => string = Number.isFinite(width) ? printableLine : printable
+): string[] {
+  // 1. Safe first, so what is measured is what is drawn
+  const made = line.map((span) =>
+    typeof span === 'string'
+      ? safe(span)
+      : 'text' in span
+        ? { ...span, text: safe(span.text) }
+        : span
+  );
+
+  // 2. Wrapped, then each line painted as it is, its text already safe
+  return wrapLine(made, width).map((wrapped) => paintLine(wrapped, colours, (text) => text));
 }

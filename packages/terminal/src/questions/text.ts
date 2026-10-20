@@ -1,7 +1,7 @@
 // A question answered with text, such as a name: Enter alone gives its default, and the caller's
 // check can refuse what was typed, saying why
 
-import type { Look, LookLine, LookSpan, Question } from '../types.ts';
+import type { Look, LookedText, LookLine, Question } from '../types.ts';
 
 /** What a text question asks, and what it takes. */
 export interface TextOptions {
@@ -71,6 +71,6 @@ export function textQuestion(options: TextOptions): Question<string> {
 }
 
 // The hint a default is shown as: in its own look when it has one, else plain, for the hint's grey
-function hintOf(text: string, look: Look | undefined): LookSpan {
+function hintOf(text: string, look: Look | undefined): string | LookedText {
   return look === undefined ? text : { text, look };
 }

@@ -52,6 +52,14 @@ describe('crashed', () => {
     );
   });
 
+  test('keeps each stack line whole on a narrow terminal, for the report', () => {
+    const error = thrown('boom', 'Error: boom\n    at renderEnv (packages/cli/src/report.ts:40:7)');
+
+    expect(render(crashed(error).stderr, 0, 30).split('\n').at(-2)).toBe(
+      '    at renderEnv (packages/cli/src/report.ts:40:7)'
+    );
+  });
+
   test('says what was thrown when it is no Error, with no stack', () => {
     expect(render(crashed('a string thrown').stderr, 0)).toBe(
       'bfloo crashed: a string thrown.\n' +

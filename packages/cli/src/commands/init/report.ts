@@ -18,6 +18,7 @@ import {
   type Word,
   type Words
 } from '../../lib/utils/words.ts';
+import { columnLine, hung, verbatim } from '../../output/layout.ts';
 import type { Line, Text } from '../../output/types.ts';
 import { ENV_FILE, GUESSED_ENV_FILES, LOCAL_ENV_FILE } from '../../variables/constants.ts';
 import { NEXT_COMMANDS, PLACEHOLDER_ADDRESS } from './constants.ts';
@@ -118,8 +119,8 @@ export function planNotes(plan: Plan): Line[] {
 export function renderInit(plan: Plan, ending: Ending): Text {
   // 1. What was written, and how, unless the person saw it already
   const first: Line = ending.written
-    ? [mark('succeed'), ' Wrote ', asPath(plan.config)]
-    : [mark('skip'), ' Would write ', asPath(plan.config)];
+    ? hung([mark('succeed'), ' '], ['Wrote ', asPath(plan.config)])
+    : hung([mark('skip'), ' '], ['Would write ', asPath(plan.config)]);
   const shown = ending.confirmed
     ? []
     : [...rows(plan).map(rowLine), ...notesBefore(plan).map(noteLine)];
@@ -127,7 +128,8 @@ export function renderInit(plan: Plan, ending: Ending): Text {
   // 2. What git said, and init did
   const git = gitNotes(plan).map(noteLine);
 
-  // 3. With `--dry-run`, the file's text and that nothing was written; otherwise what's next
+  // 3. With `--dry-run`, the file's text, never wrapped, as it would be written, and that nothing
+  // was written; otherwise what's next
   const after: Line[] = ending.written
     ? nextLines(plan)
     : [
@@ -135,7 +137,7 @@ export function renderInit(plan: Plan, ending: Ending): Text {
         ...ending.text
           .replace(/\n$/, '')
           .split('\n')
-          .map((line): Line => (line === '' ? [] : [`  ${line}`])),
+          .map((line): Line => (line === '' ? [] : verbatim([`  ${line}`]))),
         [],
         ['Nothing written (--dry-run).']
       ];
@@ -317,8 +319,7 @@ export function initJson(plan: Plan, ending: Ending): InitJson {
 export function existsWords(config: string): Words[] {
   return [
     say`${asPath(config)} is here already.`,
-    say`${asCommand('bfloo env')} shows what it reads and ${asCommand('bfloo check')} tests it; to add a database or an environment,`,
-    [`edit it: ${CONFIG_DOCS}`]
+    say`${asCommand('bfloo env')} shows what it reads and ${asCommand('bfloo check')} tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`
   ];
 }
 
@@ -342,16 +343,12 @@ export function insideWords(folder: string, config: string): Words[] {
 // A mark in the spinner's slot, styled as that mark, as the summary's lines start with
 const mark = (key: Mark) => ({ text: markSlot(key), style: key });
 
-// A note as a line of the summary: its mark, then its words
-const noteLine = ({ mark: key, words }: Note): Line => [mark(key), ' ', ...words];
+// A note as a line of the summary: its mark, then its words, carrying on under them
+const noteLine = ({ mark: key, words }: Note): Line => hung([mark(key), ' '], words);
 
-// A row as a line of the plan: indented, its label padded so the values start in line
-const rowLine = ([label, value]: Row): Line => [
-  '  ',
-  label,
-  ' '.repeat(LABEL_WIDTH - plain([label]).length),
-  ...value
-];
+// A row as a line of the plan: indented, its label padded so the values start in line, a value
+// carrying on under its start
+const rowLine = ([label, value]: Row): Line => columnLine(['  ', label], 2 + LABEL_WIDTH, value);
 
 // A list of variables as a sentence lists them: `A`, `A and B`, `A, B and C`
 const variablesWords = (variables: readonly string[]) => joinedWords(variables.map(asVariable));
@@ -566,13 +563,12 @@ function trackedNote(plan: Plan, file: string): Note {
 // What to run next, from the project's folder: the commands; with no address found, the line to
 // add first and then the check; with a file that couldn't be read, that file first
 function nextLines(plan: Plan): Line[] {
-  // 1. Where: the project's folder, when bfloo ran elsewhere; the commands lined up
+  // 1. Where: the project's folder, when bfloo ran elsewhere; the commands lined up, what each
+  // does carrying on under its start
   const heading = plan.where === '.' ? ['Next:'] : say`Next, in ${asPath(plan.where)}:`;
   const width = Math.max(...NEXT_COMMANDS.map(({ command }) => command.length)) + 4;
-  const command = ({ command: name, does }: (typeof NEXT_COMMANDS)[number]) => [
-    asCommand(name),
-    `${' '.repeat(width - name.length)}${does}`
-  ];
+  const command = ({ command: name, does }: (typeof NEXT_COMMANDS)[number]) =>
+    columnLine([asCommand(name)], width, [does]);
 
   // 2. An address found: the commands
   if (plan.source !== 'none') {
@@ -585,19 +581,22 @@ function nextLines(plan: Plan): Line[] {
     return [
       [],
       heading,
-      say`  1. Make ${filesWords(unreadable.map(({ file }) => file))} readable: bfloo couldn't look in it`,
+      hung(
+        ['  1. '],
+        say`Make ${filesWords(unreadable.map(({ file }) => file))} readable: bfloo couldn't look in it`
+      ),
       ...NEXT_COMMANDS.map((each, at): Line => [`  ${at + 2}. `, ...command(each)])
     ];
   }
 
-  // 4. None: the line to add, then the check
+  // 4. None: the line to add, never wrapped, as it is copied, then the check
   const variable = asVariable(plan.found.variables[0] ?? '');
   const check = NEXT_COMMANDS.find(({ command: name }) => name === 'bfloo check');
   return [
     [],
     heading,
-    say`  1. Add ${variable} to ${asPath(plan.found.files[0] ?? '')}:`,
-    say`       ${variable}=${PLACEHOLDER_ADDRESS}`,
+    hung(['  1. '], say`Add ${variable} to ${asPath(plan.found.files[0] ?? '')}:`),
+    verbatim(say`       ${variable}=${PLACEHOLDER_ADDRESS}`),
     ...(check === undefined ? [] : [['  2. ', ...command(check)]])
   ];
 }

@@ -15,11 +15,14 @@ export interface PromptStream {
   write: (text: string) => unknown;
   /** Whether it is a terminal; left out or false: a pipe or a file. */
   isTTY?: boolean;
+  /** Its width, in columns, as a terminal gives it; left out or 0 when it gives none. */
+  columns?: number;
 }
 
 /**
  * Makes a prompter reading lines from one stream and showing questions on another, in as many
- * colours as `coloursOf` says it shows. Whether to ask at all is `wantsQuestions`' to say.
+ * colours as `coloursOf` says it shows, each line wrapped to its width as it is when shown
+ * (`widthOf`). Whether to ask at all is `wantsQuestions`' to say.
  *
  * **The input:**
  * - Read from the first question on, so a run that asks nothing leaves it alone.
@@ -49,7 +52,8 @@ export function promptOn(
     write: (text) => {
       output.write(text);
     },
-    colours: coloursOf({ isTTY: output.isTTY === true, env })
+    colours: coloursOf({ isTTY: output.isTTY === true, env }),
+    columns: () => output.columns
   });
 }
 

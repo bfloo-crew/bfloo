@@ -3,6 +3,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { HANG, VERBATIM } from '@bfloo/terminal';
+
 import type { ServerFacts } from '../../connection/session.ts';
 import { asCommand, asVariable, say } from '../../lib/utils/words.ts';
 import { render } from '../../output/terminal.ts';
@@ -292,13 +294,15 @@ describe('renderCheck, by meaning', () => {
         '  main   ',
         { text: '✓', style: 'succeed' },
         ' ',
+        HANG,
         'PostgreSQL 16.4 · localhost:5432/app, role app · no TLS (this machine)'
       ],
-      ['  stats  ', { text: '✗', style: 'fail' }, ' ', asVariable('STATS_URL'), ' refused.'],
+      ['  stats  ', { text: '✗', style: 'fail' }, ' ', HANG, asVariable('STATS_URL'), ' refused.'],
       [
         '  audit  ',
         { text: '–', style: 'skip' },
         ' ',
+        HANG,
         { text: 'not set up here: ', style: 'skipped' },
         asVariable('AUDIT_URL'),
         { text: " isn't set (", style: 'skipped' },
@@ -327,11 +331,12 @@ describe('renderCheck, by meaning', () => {
       '  main  ',
       { text: '✗', style: 'fail' },
       ' ',
+      HANG,
       ...say`${asVariable('HOST')}, ${asVariable('USER')} and ${asVariable('PASSWORD')} aren't set (${asCommand('bfloo env --env production')} shows where they're looked for)`
     ]);
   });
 
-  test('puts the text that fixes a failure on lines below its words, the words as given', () => {
+  test('puts the text that fixes a failure on lines below its words, never wrapped', () => {
     const lines = renderCheck(
       [
         {
@@ -355,9 +360,10 @@ describe('renderCheck, by meaning', () => {
         '  main  ',
         { text: '✗', style: 'fail' },
         ' ',
+        HANG,
         ...say`${asVariable('DATABASE_URL')} asks for sslmode=require.`
       ],
-      ['          ', '  allow_unverified_tls: true']
+      ['            allow_unverified_tls: true', VERBATIM]
     ]);
   });
 });

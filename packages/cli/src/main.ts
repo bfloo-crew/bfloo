@@ -10,7 +10,8 @@ import {
   type ProgressOptions,
   promptOn,
   type Question,
-  wantsQuestions
+  wantsQuestions,
+  widthOf
 } from '@bfloo/terminal';
 
 import { COMMANDS } from './commands/registry.ts';
@@ -132,13 +133,15 @@ const outcome = await run(process.argv.slice(2), COMMANDS, {
 });
 prompter?.close();
 
-// 6. What came back, written to each stream, in as many colours as that stream shows: none where
-// it wants none
+// 6. What came back, written to each stream, in as many colours as that stream shows (none where
+// it wants none), each line wrapped to its width (none for a pipe or a file)
 for (const [stream, text] of [
   [process.stdout, outcome.stdout],
   [process.stderr, outcome.stderr]
 ] as const) {
-  stream.write(render(text, coloursOf({ isTTY: stream.isTTY === true, env: process.env })));
+  const isTTY = stream.isTTY === true;
+  const width = widthOf({ isTTY, columns: stream.columns });
+  stream.write(render(text, coloursOf({ isTTY, env: process.env }), width));
 }
 
 // 7. The exit code, set, never passed to process.exit: in Bun, an exit right after a large write

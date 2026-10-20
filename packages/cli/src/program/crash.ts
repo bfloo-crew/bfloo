@@ -2,6 +2,7 @@
 // code 3, so a script tells it apart from a check that failed
 
 import { withFullStop } from '../lib/utils/english.ts';
+import { verbatim } from '../output/layout.ts';
 import type { Outcome } from '../output/types.ts';
 
 /**
@@ -25,15 +26,16 @@ export function crashed(error: unknown): Outcome {
   const stack =
     error instanceof Error ? (error.stack ?? '').split('\n').slice(message.split('\n').length) : [];
 
-  // 2. Said plainly first, then the rest of the message and the stack, a line each
+  // 2. Said plainly first, then the rest of the message and the stack, a line each, never
+  // wrapped, as they are pasted into the report
   return {
     exitCode: 3,
     stdout: [],
     stderr: [
       [`bfloo crashed: ${withFullStop(first)}`],
-      ...more.map((line) => [line]),
+      ...more.map((line) => verbatim([line])),
       ['This is a bug in bfloo: please report it, with the command you ran.'],
-      ...stack.filter((line) => line.trim() !== '').map((line) => [line])
+      ...stack.filter((line) => line.trim() !== '').map((line) => verbatim([line]))
     ]
   };
 }

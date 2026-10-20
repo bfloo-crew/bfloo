@@ -2,7 +2,7 @@
 // is, and the code to exit with. All of it stays a value until main.ts prints it, so a unit test
 // reads it as it is (docs/testing/unit.md, "Output and exit codes")
 
-import type { Ending } from '@bfloo/terminal';
+import type { Ending, LayoutMark } from '@bfloo/terminal';
 
 import type { Meaning } from '../lib/utils/words.ts';
 
@@ -40,10 +40,11 @@ export type ExitCode = 0 | 1 | 2 | 3;
 export type Style = Meaning | 'heading' | Ending | 'skipped';
 
 /**
- * A piece of a line: plain text, or text with a {@link Style}. Words (`Words`) are spans, so a
- * sentence is a line as it is.
+ * A piece of a line: plain text, text with a {@link Style}, or a mark of how the line is wrapped
+ * on a terminal (`LayoutMark`: `HANG`, where its continuation lines start; `VERBATIM`, never
+ * wrapped, for text to copy). Words (`Words`) are spans, so a sentence is a line as it is.
  */
-export type Span = string | StyledSpan;
+export type Span = string | StyledSpan | LayoutMark;
 
 /** Text shown in the look of its {@link Style} when its stream is in colour. */
 export interface StyledSpan {
@@ -53,7 +54,11 @@ export interface StyledSpan {
   style: Style;
 }
 
-/** One line of output, its spans in order, without the line break. `[]` is a blank line. */
+/**
+ * One line of output, its spans in order, without the line break. `[]` is a blank line. On a
+ * terminal it is wrapped to its width (`render`): its continuation lines start under its text,
+ * after its leading spaces, or at its `HANG`.
+ */
 export type Line = readonly Span[];
 
 /** Text for one stream, a line at a time. Empty: nothing is written to the stream. */

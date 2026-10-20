@@ -2,6 +2,7 @@
 // options as they are declared, so no command or option can be added without its help
 
 import { asCommand, plain, say, type Word, type Words } from '../lib/utils/words.ts';
+import { hung } from '../output/layout.ts';
 import type { Line, Text } from '../output/types.ts';
 import { commandOptions, GLOBAL_OPTIONS } from './options.ts';
 import type { Command, CommandOptions } from './types.ts';
@@ -58,11 +59,12 @@ function section(title: string, rows: readonly Row[]): Text {
   return [[{ text: `${title}:`, style: 'heading' }], ...columns(rows)];
 }
 
-// Rows as two columns, the left padded to the widest, so the right ones start in line
+// Rows as two columns, the left padded to the widest, so the right ones start in line, and carry
+// on under their start when wrapped
 function columns(rows: readonly Row[]): Text {
   const width = Math.max(...rows.map(([left]) => plain([left]).length));
-  return rows.map(
-    ([left, right]) => say`  ${left}${' '.repeat(width - plain([left]).length)}  ${right}`
+  return rows.map(([left, right]) =>
+    hung(say`  ${left}${' '.repeat(width - plain([left]).length)}  `, say`${right}`)
   );
 }
 

@@ -21,10 +21,10 @@ import {
   type CheckedEnvironment,
   checkJson,
   labelOf,
+  labelWidthOf,
   lineOf,
   outcomeOf,
-  renderCheck,
-  widthOf
+  renderCheck
 } from './report.ts';
 
 // One database checked: its variables, its settings, then the server, which must run the
@@ -117,7 +117,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const shown = format === 'text' ? progress?.({ transient: true }) : undefined;
 
   // 5. Each environment's name, then a task for each database, laid out as the report is
-  const width = widthOf(chosen.targets.flatMap(({ databases }) => databases));
+  const width = labelWidthOf(chosen.targets.flatMap(({ databases }) => databases));
   const watched = chosen.targets.map(({ environment: name, databases }) => {
     shown?.line(name, 'bold');
     return databases.map((db) => shown?.task('Connecting…', labelOf(db, width)));

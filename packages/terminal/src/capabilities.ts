@@ -1,8 +1,9 @@
 // What a stream can show: colour, and how many colours, and motion, a line redrawn in place as a
-// spinner is; and whether a person is there to be asked a question
+// spinner is; how wide a line may be; and whether a person is there to be asked a question
 
 import { WriteStream } from 'node:tty';
 
+import { FALLBACK_WIDTH, MAX_WIDTH } from './constants.ts';
 import type { Colours } from './types.ts';
 
 // The variables that turn colour on or off, or force a depth, which `getColorDepth` would read:
@@ -86,6 +87,33 @@ export function coloursOf(facts: StreamFacts): Colours {
  */
 export function wantsMotion({ isTTY, env }: StreamFacts): boolean {
   return isTTY && env.TERM !== 'dumb';
+}
+
+/** The facts about one output stream that decide how wide its lines may be. */
+export interface WidthFacts {
+  /** Whether the stream is a terminal. A pipe or a file is not. */
+  isTTY: boolean;
+  /** The terminal's width, in columns, as it gives it; left out, or 0, when it gives none. */
+  columns?: number | undefined;
+}
+
+/**
+ * How wide a line written to a stream may be, in columns, before it is wrapped (`wrapLine`): a
+ * terminal's width, at most {@link MAX_WIDTH}, or {@link FALLBACK_WIDTH} for one that gives none;
+ * no limit for a pipe or a file, so a script or `grep` reads each line whole.
+ *
+ * @param facts - The stream's facts.
+ * @returns The width, in columns; `Infinity` for no limit.
+ */
+export function widthOf({ isTTY, columns }: WidthFacts): number {
+  // A pipe or a file: no limit
+  if (!isTTY) {
+    return Infinity;
+  }
+
+  // A terminal: its width, or the fallback, capped
+  const given = columns !== undefined && columns > 0 ? columns : FALLBACK_WIDTH;
+  return Math.min(given, MAX_WIDTH);
 }
 
 /** The facts that decide whether a person can be asked a question. */

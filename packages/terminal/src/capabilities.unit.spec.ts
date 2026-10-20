@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { coloursOf, wantsColour, wantsMotion, wantsQuestions } from './capabilities.ts';
+import { coloursOf, wantsColour, wantsMotion, wantsQuestions, widthOf } from './capabilities.ts';
 
 describe('wantsColour', () => {
   test('colours a terminal', () => {
@@ -85,6 +85,19 @@ describe('wantsMotion', () => {
     { stream: 'a terminal with TERM=dumb', isTTY: true, env: { TERM: 'dumb' } }
   ])('keeps $stream still', ({ isTTY, env }) => {
     expect(wantsMotion({ isTTY, env })).toBe(false);
+  });
+});
+
+describe('widthOf', () => {
+  test.each([
+    { stream: 'a terminal 80 wide', facts: { isTTY: true, columns: 80 }, width: 80 },
+    { stream: 'a terminal 40 wide', facts: { isTTY: true, columns: 40 }, width: 40 },
+    { stream: 'a terminal 200 wide', facts: { isTTY: true, columns: 200 }, width: 100 },
+    { stream: 'a terminal giving no width', facts: { isTTY: true }, width: 80 },
+    { stream: 'a terminal giving 0', facts: { isTTY: true, columns: 0 }, width: 80 },
+    { stream: 'a pipe or a file', facts: { isTTY: false, columns: 80 }, width: Infinity }
+  ])('gives $stream lines of $width columns at most', ({ facts, width }) => {
+    expect(widthOf(facts)).toBe(width);
   });
 });
 

@@ -16,6 +16,7 @@ import {
   type Word,
   type Words
 } from '../../lib/utils/words.ts';
+import { hung, verbatim } from '../../output/layout.ts';
 import type { Line, Span, Text } from '../../output/types.ts';
 
 /** How a database was reached, as `bfloo check` shows it: never the password. */
@@ -112,7 +113,10 @@ export interface CheckedLine {
    * environment; `skip` when it isn't set up here otherwise.
    */
   ending: 'succeed' | 'fail' | 'skip';
-  /** Its words, a line each: the first beside the mark, any others below it. */
+  /**
+   * Its words, a line each: the first beside the mark, any others below it. A failure's fix is
+   * not among them: the report shows it below, as text to copy.
+   */
   words: Words[];
 }
 
@@ -123,7 +127,7 @@ export interface CheckedLine {
  * @param databases - The names of the databases shown.
  * @returns The width, in a terminal's columns (`displayWidth`); 0 for none.
  */
-export function widthOf(databases: readonly string[]): number {
+export function labelWidthOf(databases: readonly string[]): number {
   return Math.max(0, ...databases.map(displayWidth));
 }
 
@@ -195,7 +199,7 @@ export function outcomeOf(
  *     TLS in words, by its mode (the server may report no TLS of its own behind a pooler), `⚠`
  *     before TLS the connection allows to leave the server unchecked; a note below when the
  *     address asks for channel binding, which pg can't insist on;
- *   - `✗` failed: why, and the text that puts it right below, when there is some;
+ *   - `✗` failed: why, and the text that puts it right below, when there is some, never wrapped;
  *   - `–` not set up here, its words grey but for the variables and the command: the variables
  *     with no value, and where `bfloo env` shows they're looked for; `✗` when `--env` named the
  *     environment, as it fails then;
@@ -209,26 +213,28 @@ export function outcomeOf(
 export function renderCheck(environments: readonly CheckedEnvironment[], strict: boolean): Text {
   // 1. The width every name is padded to, and where the words after the mark start, for the
   // lines that carry on below one
-  const width = widthOf(
+  const width = labelWidthOf(
     environments.flatMap(({ connections }) => connections.map(({ database }) => database))
   );
   const below = ' '.repeat(labelOf('', width).length + SLOT_WIDTH + 1);
 
   // 2. Each environment's name as a heading, then each database's line, its mark in the spinner's
-  // slot (`markSlot`), a skipped one's plain words grey, and the lines below it
+  // slot (`markSlot`), a skipped one's plain words grey, its words carrying on under their start;
+  // then the lines below it, and the text that puts a failure right, never wrapped, as it is
+  // copied
   const report = environments.flatMap(({ name, connections }): Line[] => [
     [{ text: name, style: 'heading' }],
     ...connections.flatMap((checked): Line[] => {
       const { ending, words } = lineOf(checked, name, strict);
       const [first = [], ...more] = words;
+      const fix = checked.status === 'failed' ? (checked.fix ?? []) : [];
       return [
-        [
-          labelOf(checked.database, width),
-          { text: markSlot(ending), style: ending },
-          ' ',
-          ...(ending === 'skip' ? first.map(skipped) : first)
-        ],
-        ...more.map((line) => [below, ...line])
+        hung(
+          [labelOf(checked.database, width), { text: markSlot(ending), style: ending }, ' '],
+          ending === 'skip' ? first.map(skipped) : first
+        ),
+        ...more.map((line) => [below, ...line]),
+        ...fix.map((line) => verbatim([`${below}  ${line}`]))
       ];
     })
   ]);
@@ -259,9 +265,9 @@ function wordsOf(checked: Checked, environment: string, strict: boolean): Words[
     ];
   }
 
-  // 2. Failed: why, then the text that puts it right, indented once more
+  // 2. Failed: why; the text that puts it right is the report's to show below it
   if (checked.status === 'failed') {
-    return [checked.message, ...(checked.fix ?? []).map((line) => [`  ${line}`])];
+    return [checked.message];
   }
 
   // 3. Not set up: the variables with no value, and where `bfloo env` shows they're looked for
