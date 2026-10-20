@@ -88,6 +88,9 @@ the sign-off.
   every field and option, and what lint can't see, such as an object constant's keys and a
   factory's members.
 - Tests: how they are written here, and what deserves one, is in `docs/testing/`.
+- The user docs: `docs/config.md` tells every option of `bfloo/config.yaml`, and every CLI
+  message about the file links to it. A change to the config's schema, its rules, how a connection
+  is made from it, or how variables and `.env` files are read updates the page in the same commit.
 - Names under a package's `src/` are kebab-case, folders and files alike (`client-config.ts`),
   each named for its one topic or operation: never `helpers`, `misc`, `common`, `shared` or
   `core`. `lib` is only `src/lib`, the code that knows nothing of the product, and `utils` only

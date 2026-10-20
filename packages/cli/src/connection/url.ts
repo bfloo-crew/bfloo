@@ -30,6 +30,8 @@ export interface UrlParts {
   sslrootcert?: string;
   /** The address's `channel_binding`: `disable`, `prefer` or `require`; left out for none. */
   channelBinding?: ChannelBinding;
+  // TODO(cli): have `bfloo check` name the parameters it ignores, such as `connect_timeout`,
+  // which docs/config.md says are ignored without a word (as of 2026-10-20)
   /** The names of the parameters bfloo doesn't use, such as `pgbouncer`, in order. */
   ignored: string[];
 }

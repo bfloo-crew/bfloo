@@ -9,9 +9,9 @@ export const ENV_FILE = '.env';
 
 /**
  * The `.env` files a connection is guessed from, relative to the project's folder: those most
- * projects keep their local database's address in. In the order frameworks let them override
- * each other (Next.js, Vite, dotenv-flow, as of 2026-10-20), the first winning: a config lists
- * them so, and bfloo reads the value the app does.
+ * projects keep their local database's address in. In the order Next.js and dotenv-flow let them
+ * override each other, the first winning (as of 2026-10-20; Vite puts `.env.development` before
+ * `.env.local`): a config lists them so, and bfloo reads the value such an app does.
  */
 export const GUESSED_ENV_FILES = [LOCAL_ENV_FILE, '.env.development', ENV_FILE];
 
