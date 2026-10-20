@@ -12,6 +12,16 @@ import { Config_VariableSchema, secret, text } from './values.ts';
 // A connection's key for its whole address, as messages name it
 const URL = asKey('url');
 
+// The TLS modes that check the server's certificate against an authority, the only ones a
+// `ca_file` serves
+const CHECKING_MODES: ReadonlySet<string> = new Set(['verify-ca', 'verify-full']);
+
+// What an authority named for a mode that checks none is told, with the mode to write
+const CA_FILE_UNUSED = said(
+  say`'${asKey('ca_file')}' is checked only by verify-ca and verify-full: write one of them as '${asKey('mode')}'.`,
+  ['mode: verify-full']
+);
+
 // The rule a port keeps to: TCP's ports, or one read from a variable
 const PORT_RULE = said(
   say`'${asKey('port')}' is a number from 1 to 65535, or read from a variable as { env: NAME }.`
@@ -41,7 +51,9 @@ const AllowUnverifiedTls = z
  * | `ca_file`     | Optional: the authority's certificate file, text or read from a variable |
  * | `server_name` | Optional: the name the certificate holds, text or read from a variable   |
  *
- * libpq's `allow` and `prefer` are refused: they may connect without encryption.
+ * libpq's `allow` and `prefer` are refused: they may connect without encryption. A `ca_file` is
+ * refused beside `disable` or `require`, which check no certificate: it would go unused, where a
+ * URL's `sslrootcert` makes `require` check the signer, as libpq does.
  */
 export const Config_TlsSchema = strict(
   {
@@ -75,7 +87,13 @@ export const Config_TlsSchema = strict(
       'tls: { mode: verify-full }'
     ])
   }
-);
+).superRefine((tls, context) => {
+  // An authority named for a mode that checks none would be read and never used, the server
+  // left as unchecked as without it: the mode that checks it is written instead
+  if (tls.ca_file !== undefined && !CHECKING_MODES.has(tls.mode)) {
+    context.addIssue({ code: 'custom', path: ['ca_file'], message: CA_FILE_UNUSED });
+  }
+});
 
 // A connection by its whole address, read from a variable. A part beside it is refused as a part,
 // not as an unknown key

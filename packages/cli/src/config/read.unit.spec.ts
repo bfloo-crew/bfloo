@@ -803,6 +803,25 @@ describe('readConfig', () => {
       }
     );
 
+    test.each([{ mode: 'disable' }, { mode: 'require' }])(
+      "refuses a ca_file beside '$mode', which checks no certificate, at the ca_file",
+      ({ mode }) => {
+        expect(readPlain(connection(...PARTS, `tls: { mode: ${mode}, ca_file: ca.pem }`))).toEqual({
+          problems: [
+            {
+              line: 10,
+              column: 31,
+              path: `${MAIN}.tls.ca_file`,
+              message:
+                "'ca_file' is checked only by verify-ca and verify-full: write one of them as " +
+                "'mode'.",
+              fix: ['mode: verify-full']
+            }
+          ]
+        });
+      }
+    );
+
     test('refuses a mode libpq has no word for', () => {
       expect(readPlain(connection(...PARTS, 'tls: { mode: yes }'))).toEqual({
         problems: [{ line: 10, column: 22, path: `${MAIN}.tls.mode`, message: MODES }]
