@@ -45,6 +45,11 @@ const ADDRESS =
   "An address with a password in it can't be written in this file: read it from a variable, " +
   '{ env: NAME }.';
 
+// What a value shaped as an address without its scheme, `user:password@host`, is told
+const BARE_ADDRESS =
+  "This reads as an address with a password (user:password@host), which can't be written in " +
+  'this file: read it from a variable, { env: NAME }, as a name that only looks like one is too.';
+
 // The key path of `local`'s connection to `main`
 const MAIN = 'environments.local.connections.main';
 
@@ -916,14 +921,20 @@ describe('readConfig', () => {
 
   describe('an address with a password', () => {
     test.each([
-      { form: 'a URL', host: 'postgres://app:secret@db/app' },
-      { form: 'a URL without its scheme', host: 'app:secret@db' },
-      { form: "libpq's keyword form", host: '"host=db password=secret"' },
+      { form: 'a URL', host: 'postgres://app:secret@db/app', message: ADDRESS },
+      { form: 'a URL without its scheme', host: 'app:secret@db', message: BARE_ADDRESS },
+      { form: "libpq's keyword form", host: '"host=db password=secret"', message: ADDRESS },
       // Assembled at run time, so the repository passes its own credential check
-      { form: "a variable's setting", host: ['DB', 'PASSWORD=secret'].join('_') }
-    ])('refuses $form written in a part, at the value', ({ host }) => {
+      { form: "a variable's setting", host: ['DB', 'PASSWORD=secret'].join('_'), message: ADDRESS }
+    ])('refuses $form written in a part, at the value', ({ host, message }) => {
       expect(readPlain(connection(`host: ${host}`, 'name: app', 'user: app'))).toEqual({
-        problems: [{ line: 7, column: 15, path: `${MAIN}.host`, message: ADDRESS }]
+        problems: [{ line: 7, column: 15, path: `${MAIN}.host`, message }]
+      });
+    });
+
+    test('refuses a name shaped as an address, saying a name is read from a variable too', () => {
+      expect(readPlain(connection('host: db', 'name: app', 'user: "ops:team@corp"'))).toEqual({
+        problems: [{ line: 9, column: 15, path: `${MAIN}.user`, message: BARE_ADDRESS }]
       });
     });
 
@@ -933,17 +944,19 @@ describe('readConfig', () => {
         text: `env_files: [postgres://app:secret@db/app]\n${DATABASES}${ENVIRONMENTS}`,
         line: 1,
         column: 13,
-        path: 'env_files[0]'
+        path: 'env_files[0]',
+        message: ADDRESS
       },
       {
         place: 'a TLS setting',
         text: connection(...PARTS, 'tls: { mode: verify-full, server_name: app:secret@db }'),
         line: 10,
         column: 48,
-        path: `${MAIN}.tls.server_name`
+        path: `${MAIN}.tls.server_name`,
+        message: BARE_ADDRESS
       }
-    ])('refuses one written as $place', ({ text, line, column, path }) => {
-      expect(readPlain(text)).toEqual({ problems: [{ line, column, path, message: ADDRESS }] });
+    ])('refuses one written as $place', ({ text, line, column, path, message }) => {
+      expect(readPlain(text)).toEqual({ problems: [{ line, column, path, message }] });
     });
 
     test('takes an address without a password as it is', () => {

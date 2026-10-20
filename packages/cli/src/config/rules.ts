@@ -7,6 +7,17 @@ import { nearest } from '../lib/utils/nearest.ts';
 import { asKey, listedKeys, say } from '../lib/utils/words.ts';
 import type { YamlFile } from '../lib/yaml/read.ts';
 
+// What a value holding a password is told, by how it holds it (`passwordIn`): an address or a
+// setting; or the shape of one, `user:password@host`, which a name may only look like
+const PASSWORD_MESSAGES = {
+  address:
+    "An address with a password in it can't be written in this file: read it from a variable, " +
+    '{ env: NAME }.',
+  bare:
+    "This reads as an address with a password (user:password@host), which can't be written in " +
+    'this file: read it from a variable, { env: NAME }, as a name that only looks like one is too.'
+} as const;
+
 /**
  * Finds each connection that names a database the config doesn't list under `databases`, with
  * the listed one it most likely meant. Each points at the connection's name.
@@ -57,20 +68,21 @@ export function unlistedDatabases({ value, at }: YamlFile): Problem[] {
  * password setting (`password=<value>`, `DB_PASSWORD=<value>`), pasted into `host`, a file's name
  * or anywhere else. The file is committed, so the password would be too. Each points at the value.
  *
+ * A value shaped `user:password@host` is refused even where it may be a name, such as a role
+ * `ops:team@corp`: the two can't be told apart, so its message says a name that only looks like
+ * one is read from a variable too.
+ *
  * @param file - The config, read as YAML.
  * @returns A problem for each such value, in the order of the file.
  */
 export function addressesWithPasswords({ value, at }: YamlFile): Problem[] {
-  return nodes(value)
-    .filter(({ node }) => typeof node === 'string' && holdsPassword(node))
-    .map(({ path }) => ({
-      ...at(path).value,
-      path: keyPath(path),
-      message: [
-        "An address with a password in it can't be written in this file: read it from a " +
-          'variable, { env: NAME }.'
-      ]
-    }));
+  return nodes(value).flatMap(({ path, node }) => {
+    // A text holding a password, said by how it holds it
+    const found = typeof node === 'string' ? passwordIn(node) : undefined;
+    return found === undefined
+      ? []
+      : [{ ...at(path).value, path: keyPath(path), message: [PASSWORD_MESSAGES[found]] }];
+  });
 }
 
 /**
@@ -91,19 +103,24 @@ export function reservedKeys({ value, at }: YamlFile): Problem[] {
     }));
 }
 
-// Whether a text carries a password: as a setting, in an address without a scheme, or in a URL
-function holdsPassword(text: string): boolean {
-  // 1. A setting, in libpq's keyword form or a variable's, and an address with no scheme
-  if (/password\s*=\s*\S/i.test(text) || /^[^\s:/@]+:[^\s/@]+@\S/.test(text)) {
-    return true;
+// How a text carries a password: `address`, as a setting or in a URL; `bare`, in an address
+// without a scheme, which a name may only look like; none
+function passwordIn(text: string): keyof typeof PASSWORD_MESSAGES | undefined {
+  // 1. A setting, in libpq's keyword form or a variable's
+  if (/password\s*=\s*\S/i.test(text)) {
+    return 'address';
   }
 
-  // 2. A URL with a password in it
+  // 2. An address with no scheme
+  if (/^[^\s:/@]+:[^\s/@]+@\S/.test(text)) {
+    return 'bare';
+  }
+
+  // 3. A URL with a password in it, or not an address at all
   try {
-    return new URL(text).password !== '';
+    return new URL(text).password === '' ? undefined : 'address';
   } catch {
-    // 3. Not an address at all
-    return false;
+    return undefined;
   }
 }
 
