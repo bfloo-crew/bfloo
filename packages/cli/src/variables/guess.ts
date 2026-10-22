@@ -73,7 +73,7 @@ type Connection = z.infer<typeof Config_ConnectionSchema>;
  *
  * **Counted:**
  * - A whole address only when it is PostgreSQL's, by its scheme, `postgres://` or
- *   `postgresql://`, even one bfloo can't read whole (`bfloo check` says why): a MySQL or SQLite
+ *   `postgresql://`, even one bfloo can't read whole (`bfloo ping` says why): a MySQL or SQLite
  *   `DATABASE_URL`, or an unexpanded `${OTHER}`, is passed over, and named in `passedOver`. The
  *   value is read only to tell; a guess never holds it.
  * - A set of parts only when its host, name and user are all set in one place: a file, or the
@@ -85,7 +85,7 @@ type Connection = z.infer<typeof Config_ConnectionSchema>;
  * of them. Set in the shell too, the guess is the files', as their names are already in it.
  *
  * **One guess, one address:** guesses whose values, as `bfloo` would read them (the shell's
- * first, then the first file's, read as `bfloo check` reads an address), reach the same host,
+ * first, then the first file's, read as `bfloo ping` reads an address), reach the same host,
  * port, database and role are one guess: the likeliest, with the others in its `alsoSet`. A value
  * that can't be read as an address, such as one with a `%` that isn't an escape, is never the
  * same as another.
@@ -219,7 +219,7 @@ function notPostgres(valueOf: (name: string) => string | undefined): string[] {
 
 // Whether a value is a PostgreSQL address, by its scheme, `postgres://` or `postgresql://`: as
 // `URL` reads it, or, for one `URL` can't read (an unquoted `#` that cut a password, a port that
-// isn't a number), as its text starts; it is still the guess, and `bfloo env` and `bfloo check`
+// isn't a number), as its text starts; it is still the guess, and `bfloo env` and `bfloo ping`
 // say what is wrong with it
 function isPostgres(value: string | undefined): boolean {
   // 1. Nothing to read

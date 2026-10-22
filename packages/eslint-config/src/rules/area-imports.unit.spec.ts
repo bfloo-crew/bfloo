@@ -197,9 +197,9 @@ describe('bfloo/area-imports', () => {
     {
       case: 'one command folder importing another',
       path: 'src/commands/env/command.ts',
-      code: "import '../check/command.ts';",
+      code: "import '../ping/command.ts';",
       message:
-        'commands/env and commands/check are separate: they share code through an area, never each other (docs/architecture.md).'
+        'commands/env and commands/ping are separate: they share code through an area, never each other (docs/architecture.md).'
     },
     {
       case: 'a module not in the table',

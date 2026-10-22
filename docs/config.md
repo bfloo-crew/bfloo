@@ -34,7 +34,7 @@ environments:
 - `{ env: DATABASE_URL }` means "read it from the variable `DATABASE_URL`": from your shell, or
   else from `.env`, the file listed under `env_files`.
 
-So `bfloo check` reaches `main`, in `local`, at the address `DATABASE_URL` holds.
+So `bfloo ping` reaches `main`, in `local`, at the address `DATABASE_URL` holds.
 
 ## Common setups
 
@@ -67,7 +67,7 @@ needed either: for a server on another machine, bfloo checks its certificate (`v
 told otherwise ([TLS](#tls)). Then, in CI:
 
 ```sh
-bfloo check --env production
+bfloo ping --env production
 ```
 
 ### PostgreSQL in Docker
@@ -125,7 +125,7 @@ environments:
 
 ## When bfloo refuses a connection
 
-`bfloo check` says what went wrong, and what to do, beside the connection. The ones about TLS:
+`bfloo ping` says what went wrong, and what to do, beside the connection. The ones about TLS:
 
 | bfloo's message says                        | What to do                                                      |
 | ------------------------------------------- | --------------------------------------------------------------- |
@@ -182,7 +182,7 @@ environments:
 | `connections` | How to reach each database, at least one, by the database's name    |
 
 Each name under `connections` is one of `databases`; a name that isn't is refused, with the one it
-most likely meant. An environment needn't reach every database: `bfloo check --env local` checks
+most likely meant. An environment needn't reach every database: `bfloo ping --env local` checks
 the ones it lists.
 
 ### A connection
@@ -224,7 +224,7 @@ bfloo reads three of the URL's parameters, each given once:
 would secure the connection in a way bfloo doesn't support yet. bfloo waits 10 seconds for a
 connection, whatever the URL says, and names itself `bfloo` to the server.
 `channel_binding=require` is a wish, not a guarantee: the driver binds the channel only when the
-server offers to, and `bfloo check` says so.
+server offers to, and `bfloo ping` says so.
 
 **Its parts:**
 
@@ -249,10 +249,10 @@ connections:
 | `tls`      | How the connection is encrypted ([TLS](#tls))               | No     |
 
 `port` is a number: `"5432"`, in quotes, is text, and refused. A `host` that starts with `/` (a
-Unix socket) is refused when `bfloo check` connects.
+Unix socket) is refused when `bfloo ping` connects.
 
 **Without a password,** bfloo connects with none: it never reads `~/.pgpass`. If the server asks
-for one, `bfloo check` says so: for a URL, it names the variable that holds it; for parts, it says
+for one, `bfloo ping` says so: for a URL, it names the variable that holds it; for parts, it says
 to add `password: { env: … }`.
 
 ### TLS
@@ -285,7 +285,7 @@ In the parts shape, `tls` holds the mode and what checks it:
   certificate is always read from its file, never from a variable's value.
 - `ca_file` replaces the CAs bfloo trusts out of the box (the public ones): only it is trusted.
   It is checked by `verify-ca` and `verify-full` alone, so beside `disable` or `require` it is
-  refused. A file that is missing, can't be read or holds no certificate fails in `bfloo check`.
+  refused. A file that is missing, can't be read or holds no certificate fails in `bfloo ping`.
 - `server_name` is checked by `verify-full` alone, and refused beside any other mode.
 - Both are text or a variable.
 
@@ -310,7 +310,7 @@ connections:
 ```
 
 `allow_unverified_tls` sits beside the connection's other keys, in either shape, never inside
-`tls`. `true` lets the connection go unchecked, and `bfloo check` marks it with `⚠`; `false`, or
+`tls`. `true` lets the connection go unchecked, and `bfloo ping` marks it with `⚠`; `false`, or
 leaving it out, refuses it. On this machine it is never needed.
 
 ### Variables
@@ -336,13 +336,13 @@ A file listed in both places is read once, in the environment's place.
 
 **An empty value counts as not set,** and the next place is looked in: `DB_HOST=` in the shell
 doesn't hide `DB_HOST=db` in `.env`. If no place sets a variable, its connection isn't set up in
-that environment: `bfloo check` says so, and fails with `--env`.
+that environment: `bfloo ping` says so, and fails with `--env`.
 
 **`env_files`** are relative to the project's folder, not to `bfloo/`; an absolute path is read as
 it is. A file listed but missing is not an error: its variables are just not there, as in CI, and
 `bfloo env` says it doesn't exist; for one that can't be read, such as a folder, it says why.
 
-`bfloo env` and `bfloo check` read only the `.env` files the config lists. `bfloo init`, before
+`bfloo env` and `bfloo ping` read only the `.env` files the config lists. `bfloo init`, before
 there is a config, looks for the project's address in the shell and in `.env.local`,
 `.env.development` and `.env` in the project's folder. Finding none in a git repository, it looks
 in those files in the folders above too, up to the repository's root, only to say which one to
@@ -373,11 +373,11 @@ Comments are welcome anywhere.
   many more), each at its `file:line:column`, the file's path from the folder you run in, with
   the text that puts it right where there is one.
 - `bfloo env` shows where each variable the file reads comes from.
-- `bfloo check` connects to each database, read-only, in a transaction it rolls back, and says
+- `bfloo ping` connects to each database, read-only, in a transaction it rolls back, and says
   whether it can be reached, safely: the server's version, the role, whether it is a superuser,
   and the connection's TLS. Each query has 10 seconds. A server other than PostgreSQL 16 fails.
 
-`bfloo env` and `bfloo check` take `--json`, for scripts and agents; with it, they list every
+`bfloo env` and `bfloo ping` take `--json`, for scripts and agents; with it, they list every
 problem of the file.
 
 ## What bfloo reads in a .env file

@@ -57,8 +57,8 @@ const STYLED_ROWS: Line[] = [
 const STYLED_NEXT: Line[] = [
   [],
   ['Next:'],
-  ['  ', asCommand('bfloo env'), '      ', HANG, 'where each variable comes from'],
-  ['  ', asCommand('bfloo check'), '    ', HANG, 'connect, read-only, and check it']
+  ['  ', asCommand('bfloo env'), '     ', HANG, 'where each variable comes from'],
+  ['  ', asCommand('bfloo ping'), '    ', HANG, 'connect, read-only, and check it']
 ];
 
 // A repository's git plan for the files given, each with its status
@@ -89,8 +89,8 @@ const ROWS = [
 const NEXT = [
   '',
   'Next:',
-  '  bfloo env      where each variable comes from',
-  '  bfloo check    connect, read-only, and check it',
+  '  bfloo env     where each variable comes from',
+  '  bfloo ping    connect, read-only, and check it',
   ''
 ];
 
@@ -328,7 +328,7 @@ describe('renderInit', () => {
         ...say`       ${asVariable('DATABASE_URL')}=postgres://user:password@localhost:5432/database`,
         VERBATIM
       ],
-      ['  2. ', asCommand('bfloo check'), '    ', HANG, 'connect, read-only, and check it']
+      ['  2. ', asCommand('bfloo ping'), '    ', HANG, 'connect, read-only, and check it']
     ]);
   });
 
@@ -350,8 +350,8 @@ describe('renderInit', () => {
       '',
       'Next:',
       "  1. Make .env readable: bfloo couldn't look in it",
-      '  2. bfloo env      where each variable comes from',
-      '  3. bfloo check    connect, read-only, and check it',
+      '  2. bfloo env     where each variable comes from',
+      '  3. bfloo ping    connect, read-only, and check it',
       ''
     ]);
   });
@@ -585,7 +585,7 @@ describe('initJson', () => {
         files: [{ file: '.env.local', status: 'added' }],
         config_ignored_by: null
       },
-      next: ['bfloo env', 'bfloo check']
+      next: ['bfloo env', 'bfloo ping']
     });
   });
 
@@ -650,10 +650,10 @@ describe('initJson', () => {
     expect(initJson(planWith({ git }), WRITTEN).git).toEqual(said);
   });
 
-  test('gives with no address found only the check to run, its variable and file to set first', () => {
+  test('gives with no address found only the ping to run, its variable and file to set first', () => {
     expect(initJson(planWithNothingFound(), WRITTEN)).toMatchObject({
       connection: { found: 'none', variables: ['DATABASE_URL'], files: ['.env.local'] },
-      next: ['bfloo check']
+      next: ['bfloo ping']
     });
   });
 });
@@ -662,14 +662,14 @@ describe('the refusals', () => {
   test('say a config is here, how to see and test it, and how to add to it', () => {
     expect(existsWords('bfloo/config.yaml')).toEqual([
       say`${asPath('bfloo/config.yaml')} is here already.`,
-      say`${asCommand('bfloo env')} shows what it reads and ${asCommand('bfloo check')} tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`
+      say`${asCommand('bfloo env')} shows what it reads and ${asCommand('bfloo ping')} tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`
     ]);
   });
 
   test('say the folder belongs to a project above, which bfloo already works in', () => {
     expect(insideWords('../..', '../../bfloo/config.yaml')).toEqual([
       say`This folder already belongs to the bfloo project in ${asPath('../..')} (${asPath('../../bfloo/config.yaml')}).`,
-      say`bfloo works from here: run ${asCommand('bfloo check')}. A second project here would hide that one.`,
+      say`bfloo works from here: run ${asCommand('bfloo ping')}. A second project here would hide that one.`,
       say`To add a database or an environment, edit ${asPath('../../bfloo/config.yaml')}.`
     ]);
   });

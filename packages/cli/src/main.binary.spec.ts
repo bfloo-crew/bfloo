@@ -22,9 +22,9 @@ const HELP = [
   'Usage: bfloo <command> [options]',
   '',
   'Commands:',
-  '  init   Start a project: its config, from the database address it already sets',
-  "  env    Show where the config's variables come from, never their values",
-  '  check  Check that each database the config lists can be reached, safely',
+  '  init  Start a project: its config, from the database address it already sets',
+  "  env   Show where the config's variables come from, never their values",
+  '  ping  Check that each database the config lists can be reached, safely',
   '',
   'Options:',
   '  -h, --help     Show this help',
@@ -221,8 +221,8 @@ describe('bfloo init', () => {
         '✓ Made .gitignore with .env.local',
         '',
         'Next:',
-        '  bfloo env      where each variable comes from',
-        '  bfloo check    connect, read-only, and check it',
+        '  bfloo env     where each variable comes from',
+        '  bfloo ping    connect, read-only, and check it',
         ''
       ].join('\n'),
       stderr: ''
@@ -320,11 +320,11 @@ describePostgres("libpq's PG* variables in the shell", () => {
     expect(run.stdout).toBe('pg_read_all_data\n');
   });
 
-  test("don't reach bfloo check, which connects as the config says", async () => {
+  test("don't reach bfloo ping, which connects as the config says", async () => {
     const { connection } = await freshDatabase();
     const { user, password, host, port, database } = connection;
 
-    const run = await runBfloo(['check'], {
+    const run = await runBfloo(['ping'], {
       cwd: envProject('[]'),
       env: {
         ...PG_VARIABLES,
@@ -344,7 +344,7 @@ describePostgres("libpq's PG* variables in the shell", () => {
     const { connection } = await freshDatabase();
     const { user, password, host, port, database } = connection;
 
-    const run = await runBfloo(['check'], {
+    const run = await runBfloo(['ping'], {
       cwd: envProject('[]'),
       env: {
         ...PG_VARIABLES,
@@ -375,17 +375,17 @@ async function silentServer() {
 }
 
 // main.ts stops the progress on a signal, then ends the run with the code a shell gives it. Off a
-// terminal, `check`'s transient progress writes nothing, so what the stop shows (the stopped
+// terminal, `ping`'s transient progress writes nothing, so what the stop shows (the stopped
 // lines, the cursor given back) is the terminal package's specs', not these
 // (packages/terminal/src/progress.unit.spec.ts); these hold the codes, and that the run ends
-describe('a signal while bfloo check waits on a server', () => {
+describe('a signal while bfloo ping waits on a server', () => {
   test.each([
     { signal: 'SIGINT', code: 130 },
     { signal: 'SIGTERM', code: 143 },
     { signal: 'SIGHUP', code: 129 }
   ] as const)('ends the run with exit code $code for $signal', async ({ signal, code }) => {
     const server = await silentServer();
-    const child = Bun.spawn([bflooBinary(), 'check'], {
+    const child = Bun.spawn([bflooBinary(), 'ping'], {
       cwd: envProject('[]'),
       env: {
         PATH: process.env.PATH ?? '',

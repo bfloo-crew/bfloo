@@ -98,7 +98,7 @@ export function envFilesOf(config: z.infer<typeof Config_Schema>, environment: s
  *
  * For each, the first place with a value wins:
  *
- * 1. the shell, the process's own environment: CI's secrets, `DB_HOST=<host> bfloo check`;
+ * 1. the shell, the process's own environment: CI's secrets, `DB_HOST=<host> bfloo ping`;
  * 2. the environment's own `env_files`, in order;
  * 3. the project's `env_files`, in order.
  *

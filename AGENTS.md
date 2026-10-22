@@ -1,14 +1,14 @@
 # Working in this repository
 
-A Bun workspace for the `bfloo` CLI. As of 2026-10-20 it holds `packages/cli`, compiled into one
+A Bun workspace for the `bfloo` CLI. As of 2026-10-22 it holds `packages/cli`, compiled into one
 `bfloo` binary. It answers `--help` and `--version`, checks the project's `bfloo/config.yaml` when
 run bare (`packages/cli/src/project` finds it, `src/config` reads it), and has three commands, each
 as text or, with `--json`, as JSON: `bfloo init`, which writes a project's first config from the
 database address it already sets, never a value, and keeps its `.env` files out of git
 (`packages/cli/src/commands/init`), asking on a terminal what it can't guess; `bfloo env`, which
 shows where each variable the config reads comes from (`packages/cli/src/commands/env`, reading
-`src/variables`); and `bfloo check`, which connects to each database read-only and says whether
-it can be reached, safely, on PostgreSQL 16 (`packages/cli/src/commands/check`, through
+`src/variables`); and `bfloo ping`, which connects to each database read-only and says whether
+it can be reached, safely, on PostgreSQL 16 (`packages/cli/src/commands/ping`, through
 `src/connection`), a spinner on stderr while it connects. `packages/terminal`
 (`@bfloo/terminal`), bundled into the binary and shared with the tooling, holds what a stream can
 show (colour, how many colours, motion, width), the looks text is painted in, text made safe for

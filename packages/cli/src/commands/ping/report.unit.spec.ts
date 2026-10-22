@@ -1,4 +1,4 @@
-// `renderCheck`'s report, read whole as a person sees it, and `checkJson`'s data, read whole as a
+// `renderPing`'s report, read whole as a person sees it, and `pingJson`'s data, read whole as a
 // script does: each database reachable, failed or not set up, the TLS in words, and the outcome
 
 import { describe, expect, test } from 'bun:test';
@@ -11,10 +11,10 @@ import { render } from '../../output/terminal.ts';
 import {
   type Checked,
   type CheckedEnvironment,
-  checkJson,
   outcomeOf,
+  pingJson,
   type Reached,
-  renderCheck
+  renderPing
 } from './report.ts';
 
 // A database reached at localhost without TLS, as bfloo chooses for this machine
@@ -54,10 +54,10 @@ function reachable(
 
 // The report as a person reads it, in plain text
 function shown(environments: CheckedEnvironment[], strict = false): string {
-  return render(renderCheck(environments, strict), 0);
+  return render(renderPing(environments, strict), 0);
 }
 
-describe('renderCheck', () => {
+describe('renderPing', () => {
   test('shows each environment, its databases in line, and every outcome, then counts them', () => {
     expect(
       shown([
@@ -267,10 +267,10 @@ describe('renderCheck', () => {
   );
 });
 
-describe('renderCheck, by meaning', () => {
+describe('renderPing, by meaning', () => {
   test("marks each ending by itself, a skipped line's plain words skipped, its variables and command as they are", () => {
     expect(
-      renderCheck(
+      renderPing(
         [
           {
             name: 'local',
@@ -316,7 +316,7 @@ describe('renderCheck, by meaning', () => {
 
   test('marks the variables and the command of a database not set up, and leaves them unskipped when --env fails it', () => {
     expect(
-      renderCheck(
+      renderPing(
         [
           {
             name: 'production',
@@ -337,7 +337,7 @@ describe('renderCheck, by meaning', () => {
   });
 
   test('puts the text that fixes a failure on lines below its words, never wrapped', () => {
-    const lines = renderCheck(
+    const lines = renderPing(
       [
         {
           name: 'production',
@@ -368,10 +368,10 @@ describe('renderCheck, by meaning', () => {
   });
 });
 
-describe('renderCheck, in colour', () => {
+describe('renderPing, in colour', () => {
   test("paints each mark in the spinner's colour, a skipped line's words grey, each name bold, a variable purple", () => {
     const lines = render(
-      renderCheck(
+      renderPing(
         [
           {
             name: 'local',
@@ -415,10 +415,10 @@ describe('outcomeOf', () => {
   );
 });
 
-describe('checkJson', () => {
+describe('pingJson', () => {
   test('gives each database by its status, what the config reached apart from what the server said', () => {
     expect(
-      checkJson([
+      pingJson([
         {
           name: 'local',
           connections: [

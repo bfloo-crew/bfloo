@@ -319,7 +319,7 @@ export function initJson(plan: Plan, ending: Ending): InitJson {
 export function existsWords(config: string): Words[] {
   return [
     say`${asPath(config)} is here already.`,
-    say`${asCommand('bfloo env')} shows what it reads and ${asCommand('bfloo check')} tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`
+    say`${asCommand('bfloo env')} shows what it reads and ${asCommand('bfloo ping')} tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`
   ];
 }
 
@@ -335,7 +335,7 @@ export function insideWords(folder: string, config: string): Words[] {
   const where = folder === '.' ? ['here'] : say`in ${asPath(folder)}`;
   return [
     say`This folder already belongs to the bfloo project ${where} (${asPath(config)}).`,
-    say`bfloo works from here: run ${asCommand('bfloo check')}. A second project here would hide that one.`,
+    say`bfloo works from here: run ${asCommand('bfloo ping')}. A second project here would hide that one.`,
     say`To add a database or an environment, edit ${asPath(config)}.`
   ];
 }
@@ -561,7 +561,7 @@ function trackedNote(plan: Plan, file: string): Note {
 }
 
 // What to run next, from the project's folder: the commands; with no address found, the line to
-// add first and then the check; with a file that couldn't be read, that file first
+// add first and then the ping; with a file that couldn't be read, that file first
 function nextLines(plan: Plan): Line[] {
   // 1. Where: the project's folder, when bfloo ran elsewhere; the commands lined up, what each
   // does carrying on under its start
@@ -589,14 +589,14 @@ function nextLines(plan: Plan): Line[] {
     ];
   }
 
-  // 4. None: the line to add, never wrapped, as it is copied, then the check
+  // 4. None: the line to add, never wrapped, as it is copied, then the ping
   const variable = asVariable(plan.found.variables[0] ?? '');
-  const check = NEXT_COMMANDS.find(({ command: name }) => name === 'bfloo check');
+  const ping = NEXT_COMMANDS.find(({ command: name }) => name === 'bfloo ping');
   return [
     [],
     heading,
     hung(['  1. '], say`Add ${variable} to ${asPath(plan.found.files[0] ?? '')}:`),
     verbatim(say`       ${variable}=${PLACEHOLDER_ADDRESS}`),
-    ...(check === undefined ? [] : [['  2. ', ...command(check)]])
+    ...(ping === undefined ? [] : [['  2. ', ...command(ping)]])
   ];
 }

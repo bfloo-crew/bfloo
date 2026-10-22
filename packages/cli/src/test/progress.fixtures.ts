@@ -1,5 +1,5 @@
 // Test only: a progress that records what a command shows on it, in order, for the specs of a
-// command that shows one (commands/check/command.integration.spec.ts)
+// command that shows one (commands/ping/command.integration.spec.ts)
 
 import type { Progress, ProgressOptions } from '@bfloo/terminal';
 

@@ -1,4 +1,4 @@
-// What `bfloo check` shows, pure: each environment's databases, each reachable, failed or not set
+// What `bfloo ping` shows, pure: each environment's databases, each reachable, failed or not set
 // up here, with what the server said or why not, then the outcome in one line; or the same facts
 // as `--json` data. The unit specs check both whole
 
@@ -19,7 +19,7 @@ import {
 import { hung, verbatim } from '../../output/layout.ts';
 import type { Line, Span, Text } from '../../output/types.ts';
 
-/** How a database was reached, as `bfloo check` shows it: never the password. */
+/** How a database was reached, as `bfloo ping` shows it: never the password. */
 export interface Reached {
   /** The server's host name or address. */
   host: string;
@@ -52,8 +52,8 @@ export interface Reached {
  */
 export type FailureKind = 'settings' | 'weak_tls' | 'connection' | 'unsupported_version';
 
-/** What a run of `bfloo check` comes to, as {@link outcomeOf} counts it. */
-export interface CheckOutcome {
+/** What a run of `bfloo ping` comes to, as {@link outcomeOf} counts it. */
+export interface PingOutcome {
   /** The databases checked: those reachable and those that failed. */
   checked: number;
   /** Those that failed, a database not set up among them when `--env` named its environment. */
@@ -62,7 +62,7 @@ export interface CheckOutcome {
   notSetUp: number;
 }
 
-/** One database as `bfloo check` found it, by its `status`. */
+/** One database as `bfloo ping` found it, by its `status`. */
 export type Checked =
   | {
       /** The database's name, as the environment's `connections` gives it. */
@@ -95,7 +95,7 @@ export type Checked =
       variables: string[];
     };
 
-/** One environment as `bfloo check` found it: its name, and each database covered in it. */
+/** One environment as `bfloo ping` found it: its name, and each database covered in it. */
 export interface CheckedEnvironment {
   /** The environment's name. */
   name: string;
@@ -165,7 +165,7 @@ export function lineOf(checked: Checked, environment: string, strict: boolean): 
 }
 
 /**
- * What a run of `bfloo check` comes to, counted as {@link renderCheck}'s last line says it.
+ * What a run of `bfloo ping` comes to, counted as {@link renderPing}'s last line says it.
  *
  * Asked about one environment (`strict`), a database not set up is a failure; across them all, it
  * is only not set up here.
@@ -173,12 +173,12 @@ export function lineOf(checked: Checked, environment: string, strict: boolean): 
  * @param environments - Each environment checked, in order.
  * @param strict - Whether `--env` named the environment, so a database not set up fails.
  * @returns The databases checked, those that failed, and those not set up here
- * ({@link CheckOutcome}).
+ * ({@link PingOutcome}).
  */
 export function outcomeOf(
   environments: readonly CheckedEnvironment[],
   strict: boolean
-): CheckOutcome {
+): PingOutcome {
   // Every database, then each counted by what it came to
   const all = environments.flatMap(({ connections }) => connections);
   const notSetUp = all.filter(({ status }) => status === 'not_set_up').length;
@@ -188,7 +188,7 @@ export function outcomeOf(
 }
 
 /**
- * Renders what `bfloo check` found, never a password or a variable's value:
+ * Renders what `bfloo ping` found, never a password or a variable's value:
  *
  * - each environment's name, as a heading, then each database, its name padded so the marks start
  *   in line ({@link labelOf}), then its mark, in the spinner's slot and colour (`markSlot`,
@@ -210,7 +210,7 @@ export function outcomeOf(
  * @param strict - Whether `--env` named the environment, so a database not set up fails.
  * @returns The lines to print.
  */
-export function renderCheck(environments: readonly CheckedEnvironment[], strict: boolean): Text {
+export function renderPing(environments: readonly CheckedEnvironment[], strict: boolean): Text {
   // 1. The width every name is padded to, and where the words after the mark start, for the
   // lines that carry on below one
   const width = labelWidthOf(
@@ -303,7 +303,7 @@ function tlsWords(reached: Reached, version: string | null): string {
 }
 
 // The outcome in one line: every one reachable, how many failed, how many aren't set up here
-function summary({ checked, failed, notSetUp }: CheckOutcome): string {
+function summary({ checked, failed, notSetUp }: PingOutcome): string {
   // 1. Nothing checked
   if (checked === 0) {
     return 'Nothing could be checked here: no environment is set up.';
@@ -324,7 +324,7 @@ function summary({ checked, failed, notSetUp }: CheckOutcome): string {
   return `${came}${unset}.`;
 }
 
-/** The TLS of a reachable database in `bfloo check --json`. */
+/** The TLS of a reachable database in `bfloo ping --json`. */
 export interface JsonTls {
   /** The mode, as written or as bfloo chose it. */
   mode: TlsSettings['mode'];
@@ -340,7 +340,7 @@ export interface JsonTls {
   allowed_unverified: boolean;
 }
 
-/** What the config reached, in `bfloo check --json`. */
+/** What the config reached, in `bfloo ping --json`. */
 export interface JsonTarget {
   /** The server's host name or address. */
   host: string;
@@ -352,7 +352,7 @@ export interface JsonTarget {
   role: string;
 }
 
-/** What the server answered, in `bfloo check --json`. */
+/** What the server answered, in `bfloo ping --json`. */
 export interface JsonServer {
   /** Its version as it names it, such as `16.4`. */
   version: string;
@@ -360,8 +360,8 @@ export interface JsonServer {
   superuser: boolean;
 }
 
-/** Why a database failed, in `bfloo check --json`. */
-export interface JsonCheckProblem {
+/** Why a database failed, in `bfloo ping --json`. */
+export interface JsonPingProblem {
   /** What refused it ({@link FailureKind}). */
   kind: FailureKind;
   /** Why, as the text output says it. */
@@ -370,7 +370,7 @@ export interface JsonCheckProblem {
   fix?: readonly string[];
 }
 
-/** One database in `bfloo check --json`, by its `status`; never a password or a value. */
+/** One database in `bfloo ping --json`, by its `status`; never a password or a value. */
 export type JsonConnection =
   | {
       /** The database's name, as the environment's `connections` gives it. */
@@ -390,7 +390,7 @@ export type JsonConnection =
       /** Not reached, or on a server bfloo doesn't work with. */
       status: 'failed';
       /** What refused it, why, and the text that puts it right when there is some. */
-      problem: JsonCheckProblem;
+      problem: JsonPingProblem;
     }
   | {
       /** The database's name. */
@@ -401,7 +401,7 @@ export type JsonConnection =
       variables: string[];
     };
 
-/** One environment in `bfloo check --json`. */
+/** One environment in `bfloo ping --json`. */
 export interface JsonCheckedEnvironment {
   /** The environment's name. */
   name: string;
@@ -409,14 +409,14 @@ export interface JsonCheckedEnvironment {
   connections: JsonConnection[];
 }
 
-/** The document `bfloo check --json` gives when the check could be made. */
-export interface CheckJson {
+/** The document `bfloo ping --json` gives when the check could be made. */
+export interface PingJson {
   /** Each environment checked, in order. */
   environments: JsonCheckedEnvironment[];
 }
 
 /**
- * The same facts as {@link renderCheck}, as the data of `bfloo check --json` ({@link CheckJson}):
+ * The same facts as {@link renderPing}, as the data of `bfloo ping --json` ({@link PingJson}):
  * each environment and each database in it, by its `status`. No password or value of a variable
  * is ever in it.
  *
@@ -431,7 +431,7 @@ export interface CheckJson {
  * @param environments - Each environment checked, in order.
  * @returns The document's data.
  */
-export function checkJson(environments: readonly CheckedEnvironment[]): CheckJson {
+export function pingJson(environments: readonly CheckedEnvironment[]): PingJson {
   // Each environment and each database in it, built field by field so no value can slip in
   return {
     environments: environments.map(({ name, connections }) => ({

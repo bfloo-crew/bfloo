@@ -16,7 +16,7 @@ This page is the guide for two kinds of test, which share the real things and th
 answer different questions ([the overview](README.md#the-kinds-of-test)):
 
 - **Integration tests** call one package's code directly against the real thing: the config
-  finder in a real folder, the `.env` reader on real files, a check against a real server, a
+  finder in a real folder, the `.env` reader on real files, a ping against a real server, a
   `packages/verify` check in a real git repository.
 - **Binary tests** run the compiled `bfloo` as a process and drive it the way a person does:
   arguments, a folder and an environment in; an exit code, stdout and stderr out
@@ -29,8 +29,8 @@ answer different questions ([the overview](README.md#the-kinds-of-test)):
   file with Windows line endings or a byte-order mark; only the `.env` files the config lists read,
   and a listed one that is missing named in the message.
 - **PostgreSQL, for real:** each error the code maps (a wrong password, `28P01`; a database that
-  doesn't exist, `3D000`) is what the server really reports; the session a check opens refuses a
-  write; a check leaves no session behind.
+  doesn't exist, `3D000`) is what the server really reports; the session a ping opens refuses a
+  write; a ping leaves no session behind.
 - **TLS:** a certificate from the right authority is verified; one from another authority, or for
   another host name, is refused; a server that won't speak TLS is refused when TLS is required; an
   expired certificate is refused.
@@ -128,7 +128,7 @@ The rules of [unit.md](unit.md#writing-a-test) hold. On top of them:
 - **What the test chose is a literal; what the real thing made is matched by type.** A port the
   harness picked is read from the harness. A timestamp the server made is `expect.any(Date)`. A
   temporary path is read back from the folder the test was given.
-- **Read the effect back:** after a check, the server has no session left from it
+- **Read the effect back:** after a ping, the server has no session left from it
   (`pg_stat_activity`, read through the harness's own connection); after `bfloo init`, the file it
   wrote reads back with the real reader. The read-back is part of the assertion: the act is still
   the one call.
@@ -152,9 +152,9 @@ and each is real and cheap:
 - **Silent:** a server that accepts the connection and never answers, a few lines of
   `Bun.listen`, proves the time limit fires and is reported. A time limit that would make a test
   wait is a parameter where the code takes one, so the test sets it to a fraction of a second.
-  Not yet for `bfloo check` (as of 2026-10-19): its limits are `TIME_LIMIT`, ten seconds, a
+  Not yet for `bfloo ping` (as of 2026-10-19): its limits are `TIME_LIMIT`, ten seconds, a
   constant, which becomes a parameter with the spec that needs it.
-- **Dropped:** the harness's own connection ends the check's session halfway
+- **Dropped:** the harness's own connection ends the ping's session halfway
   (`pg_terminate_backend`).
 - **A stand-in only where the real server can't make the case.** A stand-in plays a server over
   the network; a [fake](unit.md#what-a-unit-is) is a double inside one process. Each stand-in is
@@ -227,7 +227,7 @@ The CLI tested whole, as it ships.
   `toEqual({ exitCode, signal, stdout, stderr })`: a failure then prints all of it at once, and a
   message on the wrong stream fails.
 - **Arrange as the user would have.** Files are written into the folder as literal text, and a
-  database comes from `freshDatabase()`. A test of `bfloo check` never runs `bfloo init` first:
+  database comes from `freshDatabase()`. A test of `bfloo ping` never runs `bfloo init` first:
   `init` has tests of its own.
 - **What only the binary can show** is what a binary test is for: the arguments reaching the right
   command, the text on the right stream, the exit code, and what the compiled build does

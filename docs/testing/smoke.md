@@ -23,7 +23,7 @@ chips, Linux on x64 and arm64, and Windows. A smoke runs on each, after each rel
 - **installed the way a user installs it**, through each channel the release offers;
 - **the version it reports is the version released**, so an install that picked up an old file
   fails;
-- **one real path**: `bfloo check` against a PostgreSQL 16 started for the smoke, which takes the
+- **one real path**: `bfloo ping` against a PostgreSQL 16 started for the smoke, which takes the
   config, the variables, the driver and TLS working together in the shipped file.
 
 ## How a smoke is built
@@ -33,7 +33,7 @@ These rules hold for the CLI's smoke scripts when they are written:
 - **Run what ships.** The installed file, with the environment a user's shell would give it, and
   nothing of the machine's that a user wouldn't have.
 - **Prove the real path ran,** not just that something started: the version it reports, the server
-  version `bfloo check` read back.
+  version `bfloo ping` read back.
 - **Assert the specific failure,** where a failure is what the smoke expects. "Exited non-zero"
   passes for a missing file, a library the build left out and a crash alike.
 - **Every wait has a limit, and the limit ends with the wait.** A timer left pending keeps the

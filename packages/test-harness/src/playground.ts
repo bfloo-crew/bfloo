@@ -231,7 +231,7 @@ function readyBlock(name: string, folder: string): string {
     '  Try bfloo there:',
     '',
     command(`cd ${quoted(folder)}`),
-    command(`${quoted(binary)} check`),
+    command(`${quoted(binary)} ping`),
     '',
     `  bfloo was built just now; after changing its code, run ${paint('bold', 'bun run build')}.`,
     `  When you're done, from bfloo's repository: ${paint('bold', 'bun run playground --clean')}`,

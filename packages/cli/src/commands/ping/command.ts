@@ -1,6 +1,6 @@
-// `bfloo check`: whether each database the config lists can be reached, safely, as it says, and
+// `bfloo ping`: whether each database the config lists can be reached, safely, as it says, and
 // on a server bfloo works with. The reading and connecting are done here, around the pure report
-// (`renderCheck`)
+// (`renderPing`)
 
 import { readServer, versionProblem } from '../../connection/session.ts';
 import { connectionSettings, unsetVariables } from '../../connection/settings.ts';
@@ -19,12 +19,12 @@ import { envFilesOf, resolveEnvironment } from '../../variables/resolve.ts';
 import {
   type Checked,
   type CheckedEnvironment,
-  checkJson,
   labelOf,
   labelWidthOf,
   lineOf,
   outcomeOf,
-  renderCheck
+  pingJson,
+  renderPing
 } from './report.ts';
 
 // One database checked: its variables, its settings, then the server, which must run the
@@ -84,7 +84,7 @@ async function checkOne(
   };
 }
 
-// `CHECK`'s run: each database covered checked at once, as a report, and the code the run ends
+// `PING`'s run: each database covered checked at once, as a report, and the code the run ends
 // with
 async function run(values: OptionValues, { cwd, shell, progress }: Context): Promise<Outcome> {
   // 1. The project's config, or the outcome saying why there is none, in the form asked for
@@ -163,13 +163,13 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const { checked, failed } = outcomeOf(environments, strict);
   return {
     exitCode: failed > 0 || checked === 0 ? 1 : 0,
-    stdout: format === 'json' ? json(checkJson(environments)) : renderCheck(environments, strict),
+    stdout: format === 'json' ? json(pingJson(environments)) : renderPing(environments, strict),
     stderr: []
   };
 }
 
 /**
- * `bfloo check`: whether each database the config lists can be reached, safely, as it says. Each
+ * `bfloo ping`: whether each database the config lists can be reached, safely, as it says. Each
  * one covered (every one, or those `--env` and `--db` name) is checked at once: its variables, its
  * settings (TLS that leaves another machine's server unchecked refused unless the connection
  * allows it), the connection, and one transaction that changes nothing, which reads the server's
@@ -181,12 +181,12 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * is here, or its config can't be read or has problems; 2 when `--env` or `--db` names something
  * the config doesn't have.
  *
- * `--json` gives the same report as one line of JSON on stdout ({@link checkJson}), with the same
- * exit codes: a database that failed is its own `problem` in it (`JsonCheckProblem`); no project,
+ * `--json` gives the same report as one line of JSON on stdout ({@link pingJson}), with the same
+ * exit codes: a database that failed is its own `problem` in it (`JsonPingProblem`); no project,
  * a config that can't be read or has problems, or an `--env` or `--db` the config lacks, is a
  * `--json` problem (`JsonProblem`) instead.
  */
-export const CHECK: Command = {
+export const PING: Command = {
   summary: 'Check that each database the config lists can be reached, safely',
   options: {
     env: {
