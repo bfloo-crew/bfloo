@@ -111,7 +111,7 @@ const JSON_REFUSALS: {
     exitCode: 1,
     problem: {
       kind: 'project_exists',
-      message: `bfloo/config.yaml is here already. bfloo env shows what it reads and bfloo check tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`,
+      message: `bfloo/config.yaml is here already. bfloo env shows what it reads and bfloo ping tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`,
       file: 'bfloo/config.yaml'
     }
   },
@@ -123,7 +123,7 @@ const JSON_REFUSALS: {
     problem: {
       kind: 'inside_project',
       message:
-        'This folder already belongs to the bfloo project here (bfloo/config.yaml). bfloo works from here: run bfloo check. A second project here would hide that one. To add a database or an environment, edit bfloo/config.yaml.',
+        'This folder already belongs to the bfloo project here (bfloo/config.yaml). bfloo works from here: run bfloo ping. A second project here would hide that one. To add a database or an environment, edit bfloo/config.yaml.',
       file: 'bfloo/config.yaml'
     }
   },
@@ -166,8 +166,8 @@ describe('bfloo init', () => {
         '✓ Made .gitignore with .env.local',
         '',
         'Next:',
-        '  bfloo env      where each variable comes from',
-        '  bfloo check    connect, read-only, and check it',
+        '  bfloo env     where each variable comes from',
+        '  bfloo ping    connect, read-only, and check it',
         ''
       ].join('\n'),
       stderr: ''
@@ -203,7 +203,7 @@ describe('bfloo init', () => {
       stdout: '',
       stderr: [
         'bfloo/config.yaml is here already.',
-        `bfloo env shows what it reads and bfloo check tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`,
+        `bfloo env shows what it reads and bfloo ping tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`,
         ''
       ].join('\n')
     });
@@ -224,7 +224,7 @@ describe('bfloo init', () => {
       stdout: '',
       stderr: [
         'This folder already belongs to the bfloo project here (bfloo/config.yaml).',
-        'bfloo works from here: run bfloo check. A second project here would hide that one.',
+        'bfloo works from here: run bfloo ping. A second project here would hide that one.',
         'To add a database or an environment, edit bfloo/config.yaml.',
         ''
       ].join('\n')
@@ -317,7 +317,7 @@ describe('bfloo init', () => {
           files: [{ file: '.env.local', status: 'added' }],
           config_ignored_by: null
         },
-        next: ['bfloo env', 'bfloo check']
+        next: ['bfloo env', 'bfloo ping']
       }
     });
   });
@@ -351,8 +351,8 @@ describe('bfloo init', () => {
         '✓ Made .gitignore with .env',
         '',
         'Next:',
-        '  bfloo env      where each variable comes from',
-        '  bfloo check    connect, read-only, and check it',
+        '  bfloo env     where each variable comes from',
+        '  bfloo ping    connect, read-only, and check it',
         ''
       ].join('\n'),
       stderr: ''

@@ -189,12 +189,12 @@ of its own (`lookOf`).
 `--json`, as one compact line of JSON on stdout for scripts and agents (`json`). The JSON holds
 every outcome, a problem included (`{ "problems": [{ "kind", "message", … }] }`, `JsonProblem`,
 every one of them, where the text stops at `SHOWN_PROBLEMS`), with the same exit codes; a failure
-that is part of a report, such as one database `bfloo check` couldn't reach, is a `problem` inside
-it instead (`CheckJson`). stderr is left for a crash or a deprecation warning, and a call too
+that is part of a report, such as one database `bfloo ping` couldn't reach, is a `problem` inside
+it instead (`PingJson`). stderr is left for a crash or a deprecation warning, and a call too
 malformed to parse stays text. Keys are snake_case, as the config's are. A field retires as a
 config key does: deprecated in one major, with that warning, removed in the next; there is no
 version marker. A command builds its JSON field by field from its result, into named types
-(`EnvJson`, `CheckJson`, `InitJson`), so no value it must keep back can slip in. A command that gives JSON
+(`EnvJson`, `PingJson`, `InitJson`), so no value it must keep back can slip in. A command that gives JSON
 lists `JSON_OPTION` and reads it with `formatOf`.
 
 **Wrapping.** On a terminal, every line a person reads is wrapped to its width, at most

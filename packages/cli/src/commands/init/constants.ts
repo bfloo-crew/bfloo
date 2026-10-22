@@ -16,5 +16,5 @@ export const PLACEHOLDER_ADDRESS = 'postgres://user:password@localhost:5432/data
 /** The commands to run once the config is written, each with what it does, in order. */
 export const NEXT_COMMANDS = [
   { command: 'bfloo env', does: 'where each variable comes from' },
-  { command: 'bfloo check', does: 'connect, read-only, and check it' }
+  { command: 'bfloo ping', does: 'connect, read-only, and check it' }
 ] as const;

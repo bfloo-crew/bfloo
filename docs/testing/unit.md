@@ -331,7 +331,7 @@ describe('checkConnection', () => {
 });
 ```
 
-The example shows the shape, not the CLI's code: the real check's names and fields are its own.
+The example shows the shape, not the CLI's code: the real ping's names and fields are its own.
 
 ### Module mocks: don't
 

@@ -1,4 +1,4 @@
-// `bfloo check` in a project on disk: what it says without reaching a server (not set up, weak
+// `bfloo ping` in a project on disk: what it says without reaching a server (not set up, weak
 // TLS, a missing authority, `--env` and `--db` refused), then against the run's PostgreSQL 16 (a
 // database reached with and without TLS, from the shell or a `.env`), the report and its JSON,
 // and the exit code of each outcome
@@ -51,9 +51,9 @@ function addressOf(connection: DatabaseConnection, parameters = ''): string {
   return `postgres://${user}:${encodeURIComponent(password)}@${host}:${port}/${database}${parameters}`;
 }
 
-// `bfloo check` with its arguments and the shell given, as a person reads its outcome
-async function check(args: string[], cwd: string, shell: Record<string, string> = {}) {
-  const outcome = await run(['check', ...args], COMMANDS, { cwd, shell });
+// `bfloo ping` with its arguments and the shell given, as a person reads its outcome
+async function ping(args: string[], cwd: string, shell: Record<string, string> = {}) {
+  const outcome = await run(['ping', ...args], COMMANDS, { cwd, shell });
   return {
     exitCode: outcome.exitCode,
     stdout: render(outcome.stdout, 0),
@@ -77,9 +77,9 @@ const VERSION = String.raw`PostgreSQL 16\.\d+`;
 const placeIn = (connection: DatabaseConnection) =>
   `${connection.host}:${connection.port}/${connection.database}`.replaceAll('.', String.raw`\.`);
 
-describe('bfloo check, without a server', () => {
+describe('bfloo ping, without a server', () => {
   test('fails with exit code 1 when --env names an environment not set up here', async () => {
-    expect(await check(['--env', 'production'], project())).toEqual({
+    expect(await ping(['--env', 'production'], project())).toEqual({
       exitCode: 1,
       stdout: [
         'production',
@@ -93,7 +93,7 @@ describe('bfloo check, without a server', () => {
   });
 
   test('fails with exit code 1 when nothing could be checked', async () => {
-    const outcome = await check([], project());
+    const outcome = await ping([], project());
 
     expect({
       exitCode: outcome.exitCode,
@@ -106,7 +106,7 @@ describe('bfloo check, without a server', () => {
 
   test('refuses TLS that leaves another machine unchecked, with the key that allows it', async () => {
     expect(
-      await check(['--db', 'main', '--env', 'local'], project(), { DATABASE_URL: WEAK })
+      await ping(['--db', 'main', '--env', 'local'], project(), { DATABASE_URL: WEAK })
     ).toEqual({
       exitCode: 1,
       stdout: [
@@ -124,7 +124,7 @@ describe('bfloo check, without a server', () => {
   test("says an address's sslrootcert that doesn't exist, without connecting", async () => {
     const root = realpathSync(project());
 
-    const outcome = await check(['--db', 'main', '--env', 'local'], root, {
+    const outcome = await ping(['--db', 'main', '--env', 'local'], root, {
       DATABASE_URL: 'postgres://app@127.0.0.1:1/app?sslmode=verify-full&sslrootcert=certs/none.pem'
     });
 
@@ -135,7 +135,7 @@ describe('bfloo check, without a server', () => {
   });
 
   test('gives each database failed or not set up as one line of JSON with --json', async () => {
-    const outcome = await check(['--json'], project(), { DATABASE_URL: WEAK });
+    const outcome = await ping(['--json'], project(), { DATABASE_URL: WEAK });
 
     expect({
       ...outcome,
@@ -188,7 +188,7 @@ describe('bfloo check, without a server', () => {
     // Each row's arguments are copied out of the table, which Bun hands back read-only
     'refuses with exit code 2 a database $call names that the config lacks',
     async ({ args, said }) => {
-      expect(await check([...args], project())).toEqual({
+      expect(await ping([...args], project())).toEqual({
         exitCode: 2,
         stdout: '',
         stderr: `${said}\n`
@@ -197,7 +197,7 @@ describe('bfloo check, without a server', () => {
   );
 
   test('refuses an unknown database as a --json problem with --json', async () => {
-    const outcome = await check(['--json', '--db', 'mian'], project());
+    const outcome = await ping(['--json', '--db', 'mian'], project());
 
     expect({ ...outcome, stdout: JSON.parse(outcome.stdout) }).toEqual({
       exitCode: 2,
@@ -211,7 +211,7 @@ describe('bfloo check, without a server', () => {
   });
 
   test('says no project is here, with exit code 1', async () => {
-    const outcome = await check([], tempFolder());
+    const outcome = await ping([], tempFolder());
 
     expect({ exitCode: outcome.exitCode, stderr: outcome.stderr }).toEqual({
       exitCode: 1,
@@ -220,11 +220,11 @@ describe('bfloo check, without a server', () => {
   });
 });
 
-describe('bfloo check, its progress', () => {
+describe('bfloo ping, its progress', () => {
   test('shows each environment and a task per database, laid out as the report, each ended as the report says, then finishes it', async () => {
     const shown = recordedProgress();
 
-    await run(['check'], COMMANDS, {
+    await run(['ping'], COMMANDS, {
       cwd: project(),
       shell: { DATABASE_URL: WEAK },
       progress: shown.start
@@ -249,7 +249,7 @@ describe('bfloo check, its progress', () => {
   test('ends each task as the report then shows it, a database not set up failing with --env', async () => {
     const shown = recordedProgress();
 
-    const outcome = await run(['check', '--env', 'local'], COMMANDS, {
+    const outcome = await run(['ping', '--env', 'local'], COMMANDS, {
       cwd: project(),
       shell: { DATABASE_URL: WEAK },
       progress: shown.start
@@ -274,7 +274,7 @@ describe('bfloo check, its progress', () => {
   test('starts none with --json, whose line is for a program', async () => {
     const shown = recordedProgress();
 
-    await run(['check', '--json'], COMMANDS, {
+    await run(['ping', '--json'], COMMANDS, {
       cwd: project(),
       shell: {},
       progress: shown.start
@@ -284,11 +284,11 @@ describe('bfloo check, its progress', () => {
   });
 });
 
-describePostgres('bfloo check', () => {
+describePostgres('bfloo ping', () => {
   test('reaches a database without TLS on this machine, and lists the rest not set up, with exit code 0', async () => {
     const { connection } = await freshDatabase();
 
-    const outcome = await check([], project(), { DATABASE_URL: addressOf(connection) });
+    const outcome = await ping([], project(), { DATABASE_URL: addressOf(connection) });
 
     expect(outcome).toEqual({
       exitCode: 0,
@@ -314,7 +314,7 @@ describePostgres('bfloo check', () => {
     const { connection } = await freshDatabase();
     const address = addressOf(connection);
 
-    const outcome = await check(['--db', 'main'], project(), {
+    const outcome = await ping(['--db', 'main'], project(), {
       DATABASE_URL: address,
       PRODUCTION_DATABASE_URL: address
     });
@@ -335,7 +335,7 @@ describePostgres('bfloo check', () => {
     const root = project(`env_files: [.env]\n${CONFIG}`);
     writeFileSync(join(root, '.env'), `DATABASE_URL=${addressOf(connection)}\n`);
 
-    const outcome = await check(['--env', 'local', '--db', 'main'], root);
+    const outcome = await ping(['--env', 'local', '--db', 'main'], root);
 
     expect({ exitCode: outcome.exitCode, line: outcome.stdout.split('\n')[1] }).toEqual({
       exitCode: 0,
@@ -347,7 +347,7 @@ describePostgres('bfloo check', () => {
     const { connection } = await freshDatabase();
     const password = 'not-the-password-7f3a';
 
-    const outcome = await check(['--db', 'main', '--env', 'local'], project(), {
+    const outcome = await ping(['--db', 'main', '--env', 'local'], project(), {
       DATABASE_URL: addressOf({ ...connection, password })
     });
 
@@ -371,7 +371,7 @@ describePostgres('bfloo check', () => {
   test('gives the report as one line of JSON with --json, what the config reached apart from what the server said', async () => {
     const { connection } = await freshDatabase();
 
-    const outcome = await check(['--json', '--env', 'local', '--db', 'main'], project(), {
+    const outcome = await ping(['--json', '--env', 'local', '--db', 'main'], project(), {
       DATABASE_URL: addressOf(connection)
     });
 
@@ -409,7 +409,7 @@ describePostgres('bfloo check', () => {
 });
 
 describePostgres(
-  'bfloo check, over TLS',
+  'bfloo ping, over TLS',
   () => {
     test("reaches a database verified in full against the project's own authority", async () => {
       const { connection } = await freshDatabase();
@@ -417,7 +417,7 @@ describePostgres(
       mkdirSync(join(root, 'certs'));
       writeFileSync(join(root, 'certs', 'ca.pem'), serverTls(connection).authority);
 
-      const outcome = await check(['--env', 'local', '--db', 'main'], root, {
+      const outcome = await ping(['--env', 'local', '--db', 'main'], root, {
         DATABASE_URL: addressOf(connection, '?sslmode=verify-full&sslrootcert=certs/ca.pem')
       });
 
