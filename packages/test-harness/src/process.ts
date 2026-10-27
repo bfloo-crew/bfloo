@@ -7,8 +7,11 @@ import { BINARY_VARIABLE, requireHarness } from './harness-env.ts';
 export interface ProcessRun {
   /** The code it exited with, or `null` when a signal ended it. */
   exitCode: number | null;
-  /** The signal that ended it, such as `SIGTERM`, or `null` when it exited by itself. */
-  signal: NodeJS.Signals | null;
+  /**
+   * The signal that ended it, such as `SIGTERM`, or its number when it has no name (a Linux
+   * real-time signal); `null` when it exited by itself.
+   */
+  signal: NodeJS.Signals | number | null;
   /** Everything it wrote to standard output. */
   stdout: string;
   /** Everything it wrote to standard error. */
