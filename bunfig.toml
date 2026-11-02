@@ -12,5 +12,6 @@
 linker = "isolated"
 
 # A version must be seven days old before it is installed, the window in which a hijacked release is
-# usually caught and pulled. In seconds: Bun 1.4.3 reads no other unit (as of 2026-10-16).
+# usually caught and pulled. In seconds, though Bun 1.4.4 also reads "7d" (as of 2026-11-02): CI's
+# release-age check (packages/verify) reads the number as seconds.
 minimumReleaseAge = 604800
