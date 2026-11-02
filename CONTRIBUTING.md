@@ -16,8 +16,8 @@ comment that you're on it, and open a draft pull request early.
 
 ## What you need
 
-- **Bun**, at exactly the version `packageManager` names in `package.json` (1.4.3 as of
-  2026-10-16): [installation](https://bun.com/docs/installation). Bun installs the dependencies,
+- **Bun**, at exactly the version `packageManager` names in `package.json` (1.4.4 as of
+  2026-11-02): [installation](https://bun.com/docs/installation). Bun installs the dependencies,
   runs the scripts and the tests, and compiles the CLI.
 - **Node**, at the version in `.nvmrc`, for ESLint, Prettier and the type checker, which run on
   Node.
