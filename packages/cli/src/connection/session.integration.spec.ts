@@ -5,7 +5,6 @@
 import { describe, expect, onTestFinished, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { Client } from 'pg';
 
@@ -19,29 +18,12 @@ import {
 } from '@bfloo/test-harness';
 
 import { asKey, asPath, plain, say } from '../lib/utils/words.ts';
+import { closedPort, settingsOf } from '../test/postgres.fixtures.ts';
 import { explain } from './explain.ts';
 import { openConnection } from './open.ts';
 import { readOnly, readServer } from './session.ts';
 import type { Settings } from './settings.ts';
 import type { TlsSettings } from './tls.ts';
-
-// The settings of a test's database, as the superuser, with the TLS given: none unless asked
-function settingsOf(
-  connection: DatabaseConnection,
-  tls: TlsSettings = { mode: 'disable', chosen: false },
-  login: { user?: string; password?: string } = {}
-): Settings {
-  return {
-    host: connection.host,
-    port: connection.port,
-    database: connection.database,
-    user: login.user ?? connection.user,
-    password: login.password ?? connection.password,
-    tls,
-    channelBinding: 'prefer',
-    ignored: []
-  };
-}
 
 // The server's authority written to a file of the test's own, as a project's `ca_file` would be
 function authorityFile(connection: DatabaseConnection): string {
@@ -294,18 +276,6 @@ describePostgres(
   },
   { tls: true }
 );
-
-// A port the system gave a listener, closed before it is given back, so nothing listens there
-async function closedPort(): Promise<number> {
-  const listener = createServer();
-  await new Promise<void>((done) => listener.listen(0, '127.0.0.1', done));
-  const address = listener.address();
-  await new Promise<void>((done) => listener.close(() => done()));
-  if (typeof address !== 'object' || address === null) {
-    throw new Error('The listener had no TCP address.');
-  }
-  return address.port;
-}
 
 // What needs no server of the run's: a stand-in, or a port nothing listens on
 describe("readServer, without the run's server", () => {

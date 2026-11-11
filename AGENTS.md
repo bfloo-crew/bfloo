@@ -9,8 +9,9 @@ database address it already sets, never a value, and keeps its `.env` files out 
 shows where each variable the config reads comes from (`packages/cli/src/commands/env`, reading
 `src/variables`); and `bfloo ping`, which connects to each database read-only and says whether
 it can be reached, safely, on PostgreSQL 16 (`packages/cli/src/commands/ping`, through
-`src/connection`), a spinner on stderr while it connects. `packages/terminal`
-(`@bfloo/terminal`), bundled into the binary and shared with the tooling, holds what a stream can
+`src/connection`), a spinner on stderr while it connects. `packages/cli/src/snapshot` reads a
+database's tables and columns, with PostgreSQL's ids, for the gate; no command calls it yet (as of
+2026-11-12). `packages/terminal` (`@bfloo/terminal`), bundled into the binary and shared with the tooling, holds what a stream can
 show (colour, how many colours, motion, width), the looks text is painted in, text made safe for
 a terminal and wrapped to its width, that spinner, and the questions a command asks a person at a
 terminal. Every command's text marks what a word is: paths cyan, variables purple, commands and

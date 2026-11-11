@@ -37,6 +37,7 @@ src/
 ├── variables/       where each { env: NAME } comes from: the shell, then .env files; and a first
 │                    config's connection guessed from them
 ├── connection/      one database: url, settings, TLS, a read-only session, failures in words
+├── snapshot/        one database's structure, read from its catalogs with PostgreSQL's ids
 ├── lib/
 │   ├── git.ts       what git says of a file: in a repository, tracked, ignored and by which rule
 │   ├── postgres.ts  what PostgreSQL and libpq define: TLS modes, channel binding, the port
@@ -88,6 +89,12 @@ this list: a change that adds, moves or removes a file updates it.
   `session.ts` (what the server says of itself, read in a transaction that changes nothing, and
   whether bfloo works with its version), `explain.ts` (a failure in a person's words),
   `constants.ts` (the time limit, the name, the local hosts, the PostgreSQL bfloo works with).
+- **`snapshot`**: `types.ts` (the snapshot's shape: tables and columns as plain data, each with
+  the ids PostgreSQL gives it, which tell a rename from a drop), `catalog.ts` (the two set-based
+  queries over the catalogs, and the rows they answer with), `read.ts` (the snapshot read in a
+  session already open and read-only, and from settings on a connection opened and ended there).
+  It sits after `connection` in the flow: the gate will read a snapshot of the base and of the head
+  (as of 2026-11-12).
 - **`lib/yaml`**: `constants.ts` (the depth limit), `refusals.ts` (what is never read), `keys.ts`
   (where each key is written), `read.ts` (the reading), `write.ts` (a value as text, with
   comments).
@@ -113,6 +120,7 @@ keeps to the areas, but is free of the modules column.
 | `project`                      | config, lib/problems.ts, lib/git.ts, lib/utils                     | `node:fs`, `node:path`                  |
 | `variables`                    | config, project, lib/postgres.ts, lib/utils                        | `node:fs`, `node:util`                  |
 | `connection`                   | config, project, lib/postgres.ts, lib/utils                        | `node:fs`, `node:tls`, `pg`             |
+| `snapshot`                     | connection, lib/utils                                              |                                         |
 | `program`                      | project, output, lib/utils                                         | `node:util`, `node:path`                |
 | `commands`                     | program, project, variables, connection, config, output, lib/utils | `@bfloo/terminal`                       |
 | `main.ts`                      | program, commands, output, lib/utils                               | the `process` global, `@bfloo/terminal` |

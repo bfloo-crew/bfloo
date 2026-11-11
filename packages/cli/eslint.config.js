@@ -22,6 +22,7 @@ export default [
       'main.ts': ['program', 'commands', 'output', 'lib/utils'],
       commands: ['program', 'project', 'variables', 'connection', 'config', 'output', 'lib/utils'],
       program: ['project', 'output', 'lib/utils'],
+      snapshot: ['connection', 'lib/utils'],
       connection: ['config', 'project', 'lib/postgres.ts', 'lib/utils'],
       variables: ['config', 'project', 'lib/postgres.ts', 'lib/utils'],
       project: ['config', 'lib/problems.ts', 'lib/git.ts', 'lib/utils'],
