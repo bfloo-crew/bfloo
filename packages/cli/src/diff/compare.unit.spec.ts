@@ -1,0 +1,577 @@
+// `diffSnapshots` on hand-built snapshots: every kind of change, both ways of matching (by ids in
+// one database, by names across two), the order of the changes, and what is not a change
+
+import { describe, expect, test } from 'bun:test';
+
+import type { Snapshot, SnapshotColumn, SnapshotTable } from '../snapshot/types.ts';
+import { diffSnapshots } from './compare.ts';
+
+// A column with the fields a test doesn't care about at their plain values
+function column(attnum: number, name: string, rest: Partial<SnapshotColumn> = {}): SnapshotColumn {
+  return {
+    attnum,
+    name,
+    type: 'integer',
+    notNull: false,
+    default: null,
+    identity: null,
+    generated: null,
+    collation: null,
+    ...rest
+  };
+}
+
+// A table in `public` with the given columns, unless the test says otherwise
+function table(oid: number, name: string, columns: SnapshotColumn[], rest = {}): SnapshotTable {
+  return { oid, namespace: 'public', name, kind: 'table', columns, ...rest };
+}
+
+// A snapshot of tables, as given
+function snapshot(...tables: SnapshotTable[]): Snapshot {
+  return { tables };
+}
+
+// The names a change of the `public.users` table carries
+const users = { namespace: 'public', name: 'users' };
+
+describe('diffSnapshots', () => {
+  describe('in one database', () => {
+    const same = { sameDatabase: true };
+
+    test('gives no change for identical snapshots', () => {
+      const one = snapshot(table(1, 'users', [column(1, 'id'), column(2, 'email')]));
+
+      expect(diffSnapshots(one, one, same)).toEqual([]);
+    });
+
+    test('gives no change for two empty snapshots', () => {
+      expect(diffSnapshots(snapshot(), snapshot(), same)).toEqual([]);
+    });
+
+    test('adds a table without listing its columns', () => {
+      const after = snapshot(table(1, 'users', [column(1, 'id')], { kind: 'partitioned' }));
+
+      expect(diffSnapshots(snapshot(), after, same)).toEqual([
+        { type: 'table-added', table: users, tableKind: 'partitioned' }
+      ]);
+    });
+
+    test('removes a table without listing its columns', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id')]));
+
+      expect(diffSnapshots(before, snapshot(), same)).toEqual([
+        { type: 'table-removed', table: users, tableKind: 'table' }
+      ]);
+    });
+
+    test('tells a table renamed from one dropped and added by its oid', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id')]));
+      const after = snapshot(table(1, 'people', [column(1, 'id')]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        { type: 'table-renamed', before: users, after: { namespace: 'public', name: 'people' } }
+      ]);
+    });
+
+    test('tells a table dropped and created again from a rename by its oid', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id')]));
+      const after = snapshot(table(2, 'users', [column(1, 'id')]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        { type: 'table-removed', table: users, tableKind: 'table' },
+        { type: 'table-added', table: users, tableKind: 'table' }
+      ]);
+    });
+
+    test('tells a table moved to another schema', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id')]));
+      const after = snapshot(table(1, 'users', [column(1, 'id')], { namespace: 'audit' }));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        { type: 'table-moved', before: users, after: { namespace: 'audit', name: 'users' } }
+      ]);
+    });
+
+    test('gives a table moved and renamed at once as one change', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id')]));
+      const moved = table(1, 'people', [column(1, 'id')], { namespace: 'audit' });
+
+      expect(diffSnapshots(before, snapshot(moved), same)).toEqual([
+        { type: 'table-moved', before: users, after: { namespace: 'audit', name: 'people' } }
+      ]);
+    });
+
+    test('adds and removes columns, each with all its fields', () => {
+      const gone = column(2, 'old', { type: 'text', notNull: true });
+      const fresh = column(3, 'fresh', { default: '0' });
+      const before = snapshot(table(1, 'users', [column(1, 'id'), gone]));
+      const after = snapshot(table(1, 'users', [column(1, 'id'), fresh]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        { type: 'column-removed', table: users, column: gone },
+        { type: 'column-added', table: users, column: fresh }
+      ]);
+    });
+
+    test('tells a column renamed from one dropped and added by its attnum', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id'), column(2, 'mail')]));
+      const after = snapshot(table(1, 'users', [column(1, 'id'), column(2, 'email')]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        { type: 'column-renamed', table: users, attnum: 2, before: 'mail', after: 'email' }
+      ]);
+    });
+
+    test('gives a column dropped and added again under its name as a removal and an addition', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id'), column(2, 'email')]));
+      const after = snapshot(table(1, 'users', [column(1, 'id'), column(3, 'email')]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        { type: 'column-removed', table: users, column: column(2, 'email') },
+        { type: 'column-added', table: users, column: column(3, 'email') }
+      ]);
+    });
+
+    test('tells two columns swapped by name from their attnums', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'a'), column(2, 'b')]));
+      const after = snapshot(table(1, 'users', [column(1, 'b'), column(2, 'a')]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        { type: 'column-renamed', table: users, attnum: 1, before: 'a', after: 'b' },
+        { type: 'column-renamed', table: users, attnum: 2, before: 'b', after: 'a' }
+      ]);
+    });
+
+    test('gives one change for a column with several fields changed', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id', { default: '1' })]));
+      const after = snapshot(
+        table(1, 'users', [
+          column(1, 'id', {
+            type: 'bigint',
+            notNull: true,
+            default: null,
+            identity: 'always',
+            generated: '(1 + 1)',
+            collation: '"C"'
+          })
+        ])
+      );
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: {
+            type: { before: 'integer', after: 'bigint' },
+            notNull: { before: false, after: true },
+            default: { before: '1', after: null },
+            identity: { before: null, after: 'always' },
+            generated: { before: null, after: '(1 + 1)' },
+            collation: { before: null, after: '"C"' }
+          }
+        }
+      ]);
+    });
+
+    test('lists only the fields that changed', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id', { identity: 'always' })]));
+      const after = snapshot(table(1, 'users', [column(1, 'id', { identity: 'by default' })]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { identity: { before: 'always', after: 'by default' } }
+        }
+      ]);
+    });
+
+    test('tells a column whose default alone changed', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id', { default: '1' })]));
+      const after = snapshot(table(1, 'users', [column(1, 'id', { default: '2' })]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { default: { before: '1', after: '2' } }
+        }
+      ]);
+    });
+
+    test('tells a column whose generation expression alone changed', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id', { generated: '(1 + 1)' })]));
+      const after = snapshot(table(1, 'users', [column(1, 'id', { generated: '(2 + 2)' })]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { generated: { before: '(1 + 1)', after: '(2 + 2)' } }
+        }
+      ]);
+    });
+
+    test('tells a column whose collation alone changed', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id', { collation: '"C"' })]));
+      const after = snapshot(table(1, 'users', [column(1, 'id', { collation: '"POSIX"' })]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { collation: { before: '"C"', after: '"POSIX"' } }
+        }
+      ]);
+    });
+
+    test('tells a column whose nullability alone changed', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id', { notNull: true })]));
+      const after = snapshot(table(1, 'users', [column(1, 'id')]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { notNull: { before: true, after: false } }
+        }
+      ]);
+    });
+
+    test('gives a column renamed and changed at once as two changes, by its new name', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'mail')]));
+      const after = snapshot(table(1, 'users', [column(1, 'email', { notNull: true })]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        { type: 'column-renamed', table: users, attnum: 1, before: 'mail', after: 'email' },
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'email',
+          fields: { notNull: { before: false, after: true } }
+        }
+      ]);
+    });
+
+    test('names the columns of a renamed table by its new name', () => {
+      const people = { namespace: 'public', name: 'people' };
+      const before = snapshot(table(1, 'users', [column(1, 'mail')]));
+      const after = snapshot(table(1, 'people', [column(1, 'email')]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        { type: 'table-renamed', before: users, after: people },
+        { type: 'column-renamed', table: people, attnum: 1, before: 'mail', after: 'email' }
+      ]);
+    });
+
+    test('puts a table’s own change before its columns, and its columns in attnum order', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'a'), column(2, 'b'), column(3, 'c')]));
+      const after = snapshot(
+        table(1, 'people', [column(1, 'a2'), column(3, 'c', { type: 'text' }), column(4, 'd')])
+      );
+
+      const changes = diffSnapshots(before, after, same);
+
+      expect(changes).toEqual([
+        {
+          type: 'table-renamed',
+          before: users,
+          after: { namespace: 'public', name: 'people' }
+        },
+        {
+          type: 'column-renamed',
+          table: { namespace: 'public', name: 'people' },
+          attnum: 1,
+          before: 'a',
+          after: 'a2'
+        },
+        {
+          type: 'column-removed',
+          table: { namespace: 'public', name: 'people' },
+          column: column(2, 'b')
+        },
+        {
+          type: 'column-changed',
+          table: { namespace: 'public', name: 'people' },
+          column: 'c',
+          fields: { type: { before: 'integer', after: 'text' } }
+        },
+        {
+          type: 'column-added',
+          table: { namespace: 'public', name: 'people' },
+          column: column(4, 'd')
+        }
+      ]);
+    });
+
+    test('orders tables by schema and name, whatever order they are given in', () => {
+      const before = snapshot();
+      const after = snapshot(
+        table(1, 'users', [], { namespace: 'public' }),
+        table(2, 'zebra', [], { namespace: 'audit' }),
+        table(3, 'apple', [], { namespace: 'public' }),
+        table(4, 'Zed', [], { namespace: 'public' })
+      );
+
+      const changes = diffSnapshots(before, after, same);
+
+      expect(changes).toEqual([
+        {
+          type: 'table-added',
+          table: { namespace: 'audit', name: 'zebra' },
+          tableKind: 'table'
+        },
+        { type: 'table-added', table: { namespace: 'public', name: 'Zed' }, tableKind: 'table' },
+        { type: 'table-added', table: { namespace: 'public', name: 'apple' }, tableKind: 'table' },
+        { type: 'table-added', table: users, tableKind: 'table' }
+      ]);
+    });
+
+    test('orders names by their UTF-8 bytes, as the snapshot is read', () => {
+      const before = snapshot();
+      const after = snapshot(table(1, '\u{10000}', []), table(2, '｡', []));
+
+      const changes = diffSnapshots(before, after, same);
+
+      expect(changes).toEqual([
+        { type: 'table-added', table: { namespace: 'public', name: '｡' }, tableKind: 'table' },
+        {
+          type: 'table-added',
+          table: { namespace: 'public', name: '\u{10000}' },
+          tableKind: 'table'
+        }
+      ]);
+    });
+
+    test('orders a removed table by its earlier name among the kept ones', () => {
+      const before = snapshot(table(1, 'b', []), table(2, 'a', []), table(3, 'c', []));
+      const after = snapshot(table(1, 'b', []), table(3, 'd', []));
+
+      const changes = diffSnapshots(before, after, same);
+
+      expect(changes).toEqual([
+        { type: 'table-removed', table: { namespace: 'public', name: 'a' }, tableKind: 'table' },
+        {
+          type: 'table-renamed',
+          before: { namespace: 'public', name: 'c' },
+          after: { namespace: 'public', name: 'd' }
+        }
+      ]);
+    });
+
+    test('orders a kept table by its later name, not its earlier', () => {
+      const before = snapshot(table(1, 'a_old', []), table(2, 'm', []), table(3, 'q', []));
+      const after = snapshot(table(1, 'z_new', []), table(2, 'm', []));
+
+      const changes = diffSnapshots(before, after, same);
+
+      expect(changes).toEqual([
+        { type: 'table-removed', table: { namespace: 'public', name: 'q' }, tableKind: 'table' },
+        {
+          type: 'table-renamed',
+          before: { namespace: 'public', name: 'a_old' },
+          after: { namespace: 'public', name: 'z_new' }
+        }
+      ]);
+    });
+
+    test('orders a kept table by its later schema, not its earlier', () => {
+      const before = snapshot(
+        table(1, 'users', [], { namespace: 'z' }),
+        table(2, 'x', [], { namespace: 'm' })
+      );
+      const after = snapshot(
+        table(1, 'users', [], { namespace: 'a' }),
+        table(2, 'y', [], { namespace: 'm' })
+      );
+
+      const changes = diffSnapshots(before, after, same);
+
+      expect(changes).toEqual([
+        {
+          type: 'table-moved',
+          before: { namespace: 'z', name: 'users' },
+          after: { namespace: 'a', name: 'users' }
+        },
+        {
+          type: 'table-renamed',
+          before: { namespace: 'm', name: 'x' },
+          after: { namespace: 'm', name: 'y' }
+        }
+      ]);
+    });
+
+    test('removes a partitioned table with its kind', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id')], { kind: 'partitioned' }));
+
+      expect(diffSnapshots(before, snapshot(), same)).toEqual([
+        { type: 'table-removed', table: users, tableKind: 'partitioned' }
+      ]);
+    });
+
+    test('tells two tables that swapped names by their oids', () => {
+      const before = snapshot(table(1, 'a', []), table(2, 'b', []));
+      const after = snapshot(table(1, 'b', []), table(2, 'a', []));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'table-renamed',
+          before: { namespace: 'public', name: 'b' },
+          after: { namespace: 'public', name: 'a' }
+        },
+        {
+          type: 'table-renamed',
+          before: { namespace: 'public', name: 'a' },
+          after: { namespace: 'public', name: 'b' }
+        }
+      ]);
+    });
+
+    test('puts a removed table before a kept one that took its name', () => {
+      const before = snapshot(table(1, 'a', []), table(2, 'b', []));
+      const after = snapshot(table(2, 'a', []));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        { type: 'table-removed', table: { namespace: 'public', name: 'a' }, tableKind: 'table' },
+        {
+          type: 'table-renamed',
+          before: { namespace: 'public', name: 'b' },
+          after: { namespace: 'public', name: 'a' }
+        }
+      ]);
+    });
+
+    test('does not change the snapshots it is given', () => {
+      const before = snapshot(table(1, 'users', [column(2, 'b'), column(1, 'a')]));
+      const after = snapshot(table(1, 'users', [column(1, 'a')]));
+      const copy = structuredClone({ before, after });
+
+      diffSnapshots(before, after, same);
+
+      expect({ before, after }).toEqual(copy);
+    });
+  });
+
+  describe('across two databases', () => {
+    const apart = { sameDatabase: false };
+
+    test('matches tables by schema and name, whatever their oids', () => {
+      const before = snapshot(table(10, 'users', [column(1, 'id')]));
+      const after = snapshot(table(99, 'users', [column(1, 'id')]));
+
+      expect(diffSnapshots(before, after, apart)).toEqual([]);
+    });
+
+    test('gives a table under another name as a removal and an addition, never a rename', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id')]));
+      const after = snapshot(table(1, 'people', [column(1, 'id')]));
+
+      expect(diffSnapshots(before, after, apart)).toEqual([
+        { type: 'table-added', table: { namespace: 'public', name: 'people' }, tableKind: 'table' },
+        { type: 'table-removed', table: users, tableKind: 'table' }
+      ]);
+    });
+
+    test('gives a table in another schema as a removal and an addition, never a move', () => {
+      const before = snapshot(table(1, 'users', []));
+      const after = snapshot(table(1, 'users', [], { namespace: 'audit' }));
+
+      expect(diffSnapshots(before, after, apart)).toEqual([
+        {
+          type: 'table-added',
+          table: { namespace: 'audit', name: 'users' },
+          tableKind: 'table'
+        },
+        { type: 'table-removed', table: users, tableKind: 'table' }
+      ]);
+    });
+
+    test('puts a table’s kind change before its columns', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id')]));
+      const after = snapshot(
+        table(2, 'users', [column(1, 'id', { type: 'bigint' })], { kind: 'partitioned' })
+      );
+
+      expect(diffSnapshots(before, after, apart)).toEqual([
+        {
+          type: 'table-kind-changed',
+          table: users,
+          tableKind: { before: 'table', after: 'partitioned' }
+        },
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { type: { before: 'integer', after: 'bigint' } }
+        }
+      ]);
+    });
+
+    test('tells a table that is plain in one database and partitioned in the other', () => {
+      const before = snapshot(table(1, 'users', []));
+      const after = snapshot(table(2, 'users', [], { kind: 'partitioned' }));
+
+      expect(diffSnapshots(before, after, apart)).toEqual([
+        {
+          type: 'table-kind-changed',
+          table: users,
+          tableKind: { before: 'table', after: 'partitioned' }
+        }
+      ]);
+    });
+
+    test('matches columns by name, whatever their attnums', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id'), column(2, 'email')]));
+      const after = snapshot(table(1, 'users', [column(1, 'id'), column(7, 'email')]));
+
+      expect(diffSnapshots(before, after, apart)).toEqual([]);
+    });
+
+    test('gives a column under another name as an addition and a removal, never a rename', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'mail')]));
+      const after = snapshot(table(1, 'users', [column(1, 'email')]));
+
+      expect(diffSnapshots(before, after, apart)).toEqual([
+        { type: 'column-added', table: users, column: column(1, 'email') },
+        { type: 'column-removed', table: users, column: column(1, 'mail') }
+      ]);
+    });
+
+    test('puts a column removed before one added at the same attnum, by name', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'email')]));
+      const after = snapshot(table(1, 'users', [column(1, 'mail')]));
+
+      expect(diffSnapshots(before, after, apart)).toEqual([
+        { type: 'column-removed', table: users, column: column(1, 'email') },
+        { type: 'column-added', table: users, column: column(1, 'mail') }
+      ]);
+    });
+
+    test('tells a column of another type', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id')]));
+      const after = snapshot(table(1, 'users', [column(3, 'id', { type: 'bigint' })]));
+
+      expect(diffSnapshots(before, after, apart)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { type: { before: 'integer', after: 'bigint' } }
+        }
+      ]);
+    });
+
+    test('tells two columns swapped by name as unchanged', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'a'), column(2, 'b')]));
+      const after = snapshot(table(1, 'users', [column(1, 'b'), column(2, 'a')]));
+
+      expect(diffSnapshots(before, after, apart)).toEqual([]);
+    });
+  });
+});

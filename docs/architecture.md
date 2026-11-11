@@ -38,6 +38,7 @@ src/
 │                    config's connection guessed from them
 ├── connection/      one database: url, settings, TLS, a read-only session, failures in words
 ├── snapshot/        one database's structure, read from its catalogs with PostgreSQL's ids
+├── diff/            two snapshots compared: tables and columns added, removed, renamed, changed
 ├── lib/
 │   ├── git.ts       what git says of a file: in a repository, tracked, ignored and by which rule
 │   ├── postgres.ts  what PostgreSQL and libpq define: TLS modes, channel binding, the port
@@ -95,6 +96,13 @@ this list: a change that adds, moves or removes a file updates it.
   session already open and read-only, and from settings on a connection opened and ended there).
   It sits after `connection` in the flow: the gate will read a snapshot of the base and of the head
   (as of 2026-11-12).
+- **`diff`**: `types.ts` (the changes as plain data: a table added, removed, renamed, moved or
+  of another kind, a column added, removed, renamed or changed), `columns.ts` (one table's columns
+  compared, matched by attnum or by name), `compare.ts` (two snapshots compared: tables matched by
+  oid or by schema and name, the changes in a fixed order), `order.ts` (the byte order names are
+  sorted in). It sits after `snapshot` in the flow:
+  the gate reads a snapshot at the base and at the head, then compares them; with both read from
+  one database the ids tell a rename from a drop (as of 2026-11-12).
 - **`lib/yaml`**: `constants.ts` (the depth limit), `refusals.ts` (what is never read), `keys.ts`
   (where each key is written), `read.ts` (the reading), `write.ts` (a value as text, with
   comments).
@@ -121,6 +129,7 @@ keeps to the areas, but is free of the modules column.
 | `variables`                    | config, project, lib/postgres.ts, lib/utils                        | `node:fs`, `node:util`                  |
 | `connection`                   | config, project, lib/postgres.ts, lib/utils                        | `node:fs`, `node:tls`, `pg`             |
 | `snapshot`                     | connection, lib/utils                                              |                                         |
+| `diff`                         | snapshot                                                           |                                         |
 | `program`                      | project, output, lib/utils                                         | `node:util`, `node:path`                |
 | `commands`                     | program, project, variables, connection, config, output, lib/utils | `@bfloo/terminal`                       |
 | `main.ts`                      | program, commands, output, lib/utils                               | the `process` global, `@bfloo/terminal` |
