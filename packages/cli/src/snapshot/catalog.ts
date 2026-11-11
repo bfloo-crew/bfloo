@@ -19,10 +19,29 @@ export interface TableRow {
   name: string;
   /** `relkind`, one letter: `r` or `p`. */
   relkind: string;
+  /** The name of the extension that created the table; null for a table none created. */
+  extension: string | null;
 }
 
-/** Every covered table, in the order a snapshot lists them: byte order, as no locale decides it. */
-export const TABLES = `SELECT c.oid, n.nspname AS namespace, c.relname AS name, c.relkind
+/**
+ * Every covered table, in the order a snapshot lists them: byte order, as no locale decides it.
+ * Each carries the extension that created it, found in one pass by the dependency PostgreSQL
+ * records for it (`deptype` `e`), or else the nearest ancestor's through `pg_inherits`: a
+ * partition added to an extension's table after the extension was installed has no dependency of
+ * its own (as of 2026-11-12). The caller decides which are left out.
+ */
+export const TABLES = `SELECT c.oid, n.nspname AS namespace, c.relname AS name, c.relkind,
+  (WITH RECURSIVE line(oid, depth) AS (
+      SELECT c.oid, 0
+      UNION
+      SELECT i.inhparent, line.depth + 1 FROM pg_inherits i JOIN line ON i.inhrelid = line.oid
+    )
+    SELECT e.extname FROM line
+    JOIN pg_depend d ON d.classid = 'pg_class'::regclass AND d.objid = line.oid
+      AND d.refclassid = 'pg_extension'::regclass AND d.deptype = 'e'
+    JOIN pg_extension e ON e.oid = d.refobjid
+    ORDER BY line.depth
+    LIMIT 1) AS extension
 FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE ${COVERED}

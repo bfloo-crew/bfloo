@@ -92,9 +92,12 @@ this list: a change that adds, moves or removes a file updates it.
   `constants.ts` (the time limit, the name, the local hosts, the PostgreSQL bfloo works with).
 - **`snapshot`**: `types.ts` (the snapshot's shape: tables and columns as plain data, each with
   the ids PostgreSQL gives it, which tell a rename from a drop), `catalog.ts` (the two set-based
-  queries over the catalogs, and the rows they answer with), `read.ts` (the snapshot read in a
-  session already open and read-only, and from settings on a connection opened and ended there).
-  It sits after `connection` in the flow: the gate will read a snapshot of the base and of the head
+  queries over the catalogs, and the rows they answer with), `constants.ts` (bfloo's namespace and
+  the migration tools' bookkeeping tables), `left-out.ts` (which table is left out and why),
+  `read.ts` (the snapshot read in a session already open and read-only, and from settings on a
+  connection opened and ended there). The snapshot leaves out the built-in list every comparison
+  leaves out (bfloo's namespace, the tables extensions created, the migration tools' bookkeeping
+  tables) and records it in `leftOut` (as of 2026-11-12). It sits after `connection` in the flow: the gate will read a snapshot of the base and of the head
   (as of 2026-11-12).
 - **`diff`**: `types.ts` (the changes as plain data: a table added, removed, renamed, moved or
   of another kind, a column added, removed, renamed or changed), `columns.ts` (one table's columns
