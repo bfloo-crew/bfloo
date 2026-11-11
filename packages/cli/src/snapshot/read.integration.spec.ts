@@ -87,7 +87,7 @@ describePostgres("the run's server", () => {
     test('gives no tables for an empty database', async () => {
       const { connection } = await freshDatabase();
 
-      expect(await snapshotOf(connection)).toEqual({ tables: [] });
+      expect(await snapshotOf(connection)).toEqual({ tables: [], leftOut: [] });
     });
 
     test('orders tables by namespace and then name', async () => {
@@ -391,7 +391,7 @@ describePostgres("the run's server", () => {
       // A temporary table, which lives in a pg_temp_N schema of the harness's session
       await sql.query('CREATE TEMPORARY TABLE scratch (id int)');
 
-      expect(await snapshotOf(connection)).toEqual({ tables: [] });
+      expect(await snapshotOf(connection)).toEqual({ tables: [], leftOut: [] });
     });
 
     test('keeps the tables of a schema whose name only starts with pg', async () => {

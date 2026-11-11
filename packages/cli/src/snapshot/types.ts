@@ -1,6 +1,6 @@
 // The shape of a snapshot: a database's structure as PostgreSQL holds it, with the ids that tell a
-// rename from a drop. Plain data only (numbers, strings, booleans, null and arrays), as a snapshot
-// goes into a review record
+// rename from a drop, and the tables it leaves out. Plain data only (numbers, strings, booleans,
+// null and arrays), as a snapshot goes into a review record
 
 /** Whether a table is a plain one (`relkind` `r`) or a partitioned one (`p`). */
 export type TableKind = 'table' | 'partitioned';
@@ -51,8 +51,61 @@ export interface SnapshotTable {
   columns: SnapshotColumn[];
 }
 
-/** A database's tables and columns at one moment. */
+/**
+ * Why a table is left out of a snapshot: it is in bfloo's own namespace, an extension created it
+ * (named), or a migration tool keeps it as its bookkeeping (named).
+ */
+export type LeftOutWhy = LeftOutBfloo | LeftOutExtension | LeftOutBookkeeping;
+
+/** A table in bfloo's own namespace. */
+export interface LeftOutBfloo {
+  /** The reason: the table is in the `bfloo` namespace. */
+  why: 'bfloo';
+}
+
+/** A table an extension created. */
+export interface LeftOutExtension {
+  /** The reason: an extension created the table. */
+  why: 'extension';
+  /** The extension's name. */
+  extension: string;
+}
+
+/** A migration tool's bookkeeping table. */
+export interface LeftOutBookkeeping {
+  /** The reason: a migration tool keeps the table. */
+  why: 'bookkeeping';
+  /** The tool, as a person knows it (`Prisma`, `Rails`). */
+  tool: string;
+}
+
+/** Where a table left out sits. */
+export interface LeftOutPlace {
+  /** The name of the table's schema. */
+  namespace: string;
+  /** The table's name. */
+  name: string;
+}
+
+/** One table a snapshot leaves out, with why, so the gate can show what it did not compare. */
+export type SnapshotLeftOut = LeftOutPlace & LeftOutWhy;
+
+/** One migration tool's bookkeeping table, matched exactly by name, in any namespace. */
+export interface BookkeepingTable {
+  /** The tool that keeps the table, as a person knows it. */
+  tool: string;
+  /** The table's name. */
+  name: string;
+}
+
+/**
+ * A database's tables and columns at one moment, without what every comparison leaves out (as of
+ * 2026-11-12): bfloo's own namespace, the tables extensions created and the migration tools'
+ * bookkeeping tables (`BOOKKEEPING_TABLES`).
+ */
 export interface Snapshot {
   /** The tables, ordered by namespace and then name. */
   tables: SnapshotTable[];
+  /** The tables left out and why, ordered by namespace and then name; none is also in `tables`. */
+  leftOut: SnapshotLeftOut[];
 }

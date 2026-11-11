@@ -1,5 +1,6 @@
 // A database's snapshot read from its catalogs: in a session already open and read-only, as the
-// replay of migrations will (as of 2026-11-12), or from settings, on a connection opened and ended here
+// replay of migrations will (as of 2026-11-12), or from settings, on a connection opened and ended
+// here
 
 import type { Client } from 'pg';
 
@@ -9,7 +10,14 @@ import { readOnly } from '../connection/session.ts';
 import type { Settings } from '../connection/settings.ts';
 import { type Words } from '../lib/utils/words.ts';
 import { type ColumnRow, COLUMNS, type TableRow, TABLES } from './catalog.ts';
-import type { IdentityKind, Snapshot, SnapshotColumn, SnapshotTable } from './types.ts';
+import { leftOutWhy } from './left-out.ts';
+import type {
+  IdentityKind,
+  Snapshot,
+  SnapshotColumn,
+  SnapshotLeftOut,
+  SnapshotTable
+} from './types.ts';
 
 // The identity kind a column's row names; the query writes only these two words or null
 function identityOf(word: string | null): IdentityKind | null {
@@ -32,14 +40,15 @@ function columnOf(row: ColumnRow): SnapshotColumn {
 
 /**
  * Reads the snapshot of the database a session is on: plain and partitioned tables with their
- * live columns, outside PostgreSQL's own schemas. Two queries however many tables there are, the
- * columns put with their tables here by `oid`. It writes nothing, so it runs in a read-only
- * transaction. It pins `search_path` to `pg_catalog` for the transaction, so a type or a default
- * outside `pg_catalog` is written with its schema whatever the session had. It reads PostgreSQL
- * 16's catalogs and doesn't check the version: the caller does (`versionProblem`).
+ * live columns, outside PostgreSQL's own schemas, and without the built-in list every comparison
+ * leaves out (`leftOutWhy`), which it records in `leftOut` (as of 2026-11-12). Two queries however
+ * many tables there are, the columns put with their tables here by `oid`. It writes nothing, so it
+ * runs in a read-only transaction. It pins `search_path` to `pg_catalog` for the transaction, so a
+ * type or a default outside `pg_catalog` is written with its schema whatever the session had. It
+ * reads PostgreSQL 16's catalogs and doesn't check the version: the caller does (`versionProblem`).
  *
  * @param client - An open connection, which stays open.
- * @returns The snapshot, its tables ordered by namespace and name.
+ * @returns The snapshot, its tables and its left-out tables each ordered by namespace and name.
  * @throws {unknown} What `pg` throws when a query fails.
  */
 export async function readSnapshotIn(client: Client): Promise<Snapshot> {
@@ -60,19 +69,26 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
     byTable.set(oid, group);
   }
 
-  // 4. Each table with its columns, in the order the query gave
-  return {
-    tables: tables.rows.map((row): SnapshotTable => {
-      const oid = Number(row.oid);
-      return {
-        oid,
-        namespace: row.namespace,
-        name: row.name,
-        kind: row.relkind === 'p' ? 'partitioned' : 'table',
-        columns: byTable.get(oid) ?? []
-      };
-    })
-  };
+  // 4. Each table kept with its columns, and each one left out with why, in the order the query
+  // gave (namespace, then name, in byte order)
+  const kept: SnapshotTable[] = [];
+  const leftOut: SnapshotLeftOut[] = [];
+  for (const row of tables.rows) {
+    const why = leftOutWhy(row.namespace, row.name, row.extension);
+    if (why !== null) {
+      leftOut.push({ namespace: row.namespace, name: row.name, ...why });
+      continue;
+    }
+    const oid = Number(row.oid);
+    kept.push({
+      oid,
+      namespace: row.namespace,
+      name: row.name,
+      kind: row.relkind === 'p' ? 'partitioned' : 'table',
+      columns: byTable.get(oid) ?? []
+    });
+  }
+  return { tables: kept, leftOut };
 }
 
 /**
