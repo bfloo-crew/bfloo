@@ -26,9 +26,9 @@ function table(oid: number, name: string, columns: SnapshotColumn[], rest = {}):
   return { oid, namespace: 'public', name, kind: 'table', columns, ...rest };
 }
 
-// A snapshot of tables, as given
+// A snapshot of tables, as given, with nothing left out: the diff compares tables only
 function snapshot(...tables: SnapshotTable[]): Snapshot {
-  return { tables };
+  return { tables, leftOut: [] };
 }
 
 // The names a change of the `public.users` table carries
