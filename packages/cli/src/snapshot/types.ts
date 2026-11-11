@@ -8,7 +8,12 @@ export type TableKind = 'table' | 'partitioned';
 /** How a column is an identity column, from `attidentity`; `null` for a column that is not one. */
 export type IdentityKind = 'always' | 'by default';
 
-/** One column of a table, as PostgreSQL holds it. */
+/**
+ * One column of a table, as PostgreSQL holds it. The printed fields (`type`, `default`,
+ * `generated`, `collation`) are what a person is shown; the stored ones (`typeOid` and the fields
+ * after it) are what a comparison within one database uses, as the printed text follows the
+ * renaming of other objects.
+ */
 export interface SnapshotColumn {
   /**
    * The column's number in its table (`attnum`). It survives a rename; a column dropped and added
@@ -33,6 +38,34 @@ export interface SnapshotColumn {
   generated: string | null;
   /** The column's collation, only where it differs from its type's default; else `null`. */
   collation: string | null;
+  /**
+   * The type's `oid` (`atttypid`). It stays when another object is renamed, while the printed
+   * `type` follows the rename. Oids compare only within one database; they differ between two.
+   */
+  typeOid: number;
+  /**
+   * The type's modifier (`atttypmod`): the length of `varchar(20)`, the precision of
+   * `numeric(10,2)`; -1 for none. Compared with `typeOid`, within one database.
+   */
+  typeModifier: number;
+  /**
+   * The collation's `oid` (`attcollation`), 0 for a type that has none and the default
+   * collation's for one that has; the printed `collation` only names where it differs from the
+   * type's. Compares only within one database.
+   */
+  collationOid: number;
+  /**
+   * The default as PostgreSQL stores it (`pg_attrdef.adbin` as text, its `:location` fields
+   * removed): names are oids and attnums there, so it stays when a column or a sequence is
+   * renamed, while the printed `default` follows. `null` for none and for a generated column.
+   * Compares only within one database.
+   */
+  defaultStored: string | null;
+  /**
+   * The generated column's expression as PostgreSQL stores it, in the form of `defaultStored`;
+   * `null` for a column that is not generated. Compares only within one database.
+   */
+  generatedStored: string | null;
 }
 
 /** One table of a snapshot. */

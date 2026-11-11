@@ -12,31 +12,48 @@ interface Placed {
   change: Change;
 }
 
-// The fields of a column that differ between its two snapshots; empty when none does
-function fieldsChanged(before: SnapshotColumn, after: SnapshotColumn): ColumnFieldChanges {
+// The fields of a column that differ between its two snapshots; empty when none does. Within one
+// database a type and a collation differ by what PostgreSQL stores, and a default and a generation
+// expression by both what it stores and the printed text, as the printed text alone changes when
+// another object is renamed and the stored form alone when a type is cast again; across two, by
+// the printed text. The change carries the printed text either way, which is what a person is
+// shown
+function fieldsChanged(
+  before: SnapshotColumn,
+  after: SnapshotColumn,
+  sameDatabase: boolean
+): ColumnFieldChanges {
   const fields: ColumnFieldChanges = {};
 
   // The type and nullability change what the column can hold
-  if (before.type !== after.type) fields.type = { before: before.type, after: after.type };
+  const typeDiffers = sameDatabase
+    ? before.typeOid !== after.typeOid || before.typeModifier !== after.typeModifier
+    : before.type !== after.type;
+  if (typeDiffers) fields.type = { before: before.type, after: after.type };
   if (before.notNull !== after.notNull) {
     fields.notNull = { before: before.notNull, after: after.notNull };
   }
 
   // The default, the identity and the generation expression change how a missing value is filled
-  if (before.default !== after.default) {
-    fields.default = { before: before.default, after: after.default };
-  }
+  // (Within one database a change must also show in the printed text: ALTER COLUMN TYPE
+  // re-parses a default and may store it anew, e.g. with other collation ids, printing the same)
+  const defaultDiffers = sameDatabase
+    ? before.defaultStored !== after.defaultStored && before.default !== after.default
+    : before.default !== after.default;
+  if (defaultDiffers) fields.default = { before: before.default, after: after.default };
   if (before.identity !== after.identity) {
     fields.identity = { before: before.identity, after: after.identity };
   }
-  if (before.generated !== after.generated) {
-    fields.generated = { before: before.generated, after: after.generated };
-  }
+  const generatedDiffers = sameDatabase
+    ? before.generatedStored !== after.generatedStored && before.generated !== after.generated
+    : before.generated !== after.generated;
+  if (generatedDiffers) fields.generated = { before: before.generated, after: after.generated };
 
   // The collation changes how the column's text compares and sorts
-  if (before.collation !== after.collation) {
-    fields.collation = { before: before.collation, after: after.collation };
-  }
+  const collationDiffers = sameDatabase
+    ? before.collationOid !== after.collationOid
+    : before.collation !== after.collation;
+  if (collationDiffers) fields.collation = { before: before.collation, after: after.collation };
   return fields;
 }
 
@@ -47,8 +64,10 @@ function fieldsChanged(before: SnapshotColumn, after: SnapshotColumn): ColumnFie
  * @param before - The table's columns in the earlier snapshot.
  * @param after - The table's columns in the later snapshot.
  * @param sameDatabase - Whether both snapshots were read from one database: columns are then
- * matched by attnum, so a renamed column is told from one dropped and added again; otherwise by
- * name, and none is renamed.
+ * matched by attnum, so a renamed column is told from one dropped and added again, and its type,
+ * default, generation expression and collation compared as PostgreSQL stores them (a default and
+ * an expression also have to print differently); otherwise matched by name, none is renamed, and
+ * those four are compared as printed.
  * @returns The changes; none for identical columns.
  */
 export function diffColumns(
@@ -86,7 +105,7 @@ export function diffColumns(
       placed.push({ ...at, change });
     }
     // Same column, other fields: one change listing them
-    const fields = fieldsChanged(old, column);
+    const fields = fieldsChanged(old, column, sameDatabase);
     if (Object.keys(fields).length > 0) {
       placed.push({
         ...at,

@@ -34,7 +34,12 @@ function columnOf(row: ColumnRow): SnapshotColumn {
     default: row.default,
     identity: identityOf(row.identity),
     generated: row.generated,
-    collation: row.collation
+    collation: row.collation,
+    typeOid: Number(row.type_oid),
+    typeModifier: Number(row.type_modifier),
+    collationOid: Number(row.collation_oid),
+    defaultStored: row.default_stored,
+    generatedStored: row.generated_stored
   };
 }
 

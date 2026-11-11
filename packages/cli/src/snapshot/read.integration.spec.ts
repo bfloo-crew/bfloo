@@ -31,7 +31,21 @@ function problemOf(read: Awaited<ReturnType<typeof readSnapshot>>): string | und
   return 'problem' in read ? plain(read.problem) : undefined;
 }
 
-// A column with the fields a test doesn't care about at their plain values
+// The oids of the built-in types a test reads, with the oid of the collation a column of each has
+// by default: 100 for a type that has collations, 0 for one that has none. PostgreSQL 16 fixes
+// them, unlike the oids of a type a test creates
+const BUILTIN_TYPES = new Map([
+  ['integer', { typeOid: 23, collationOid: 0 }],
+  ['bigint', { typeOid: 20, collationOid: 0 }],
+  ['text', { typeOid: 25, collationOid: 100 }],
+  ['character varying(20)', { typeOid: 1043, collationOid: 100 }],
+  ['numeric(10,2)', { typeOid: 1700, collationOid: 0 }],
+  ['timestamp with time zone', { typeOid: 1184, collationOid: 0 }],
+  ['text[]', { typeOid: 1009, collationOid: 100 }]
+]);
+
+// A column with the fields a test doesn't care about at their plain values: no modifier, no
+// default and the oids of a built-in type, or any number for the type a test created
 function column(attnum: number, name: string, type: string, rest: Partial<SnapshotColumn> = {}) {
   return {
     attnum,
@@ -42,6 +56,10 @@ function column(attnum: number, name: string, type: string, rest: Partial<Snapsh
     identity: null,
     generated: null,
     collation: null,
+    typeModifier: -1,
+    defaultStored: null,
+    generatedStored: null,
+    ...(BUILTIN_TYPES.get(type) ?? { typeOid: expect.any(Number), collationOid: 0 }),
     ...rest
   } satisfies SnapshotColumn;
 }
@@ -59,6 +77,13 @@ function tableNamed(snapshot: Snapshot, name: string): SnapshotTable {
 function namesOf(snapshot: Snapshot): string[][] {
   return snapshot.tables.map((table) => [table.namespace, table.name]);
 }
+
+// The stored form of the default 5, as PostgreSQL 16 writes it without its location
+const CONST_5 =
+  '{CONST :consttype 23 :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true :constisnull false  :constvalue 4 [ 5 0 0 0 0 0 0 0 ]}';
+// The stored form of the expression `a * 2` over a table's first column, written the same way
+const A_TIMES_2 =
+  '{OPEXPR :opno 514 :opfuncid 141 :opresulttype 23 :opretset false :opcollid 0 :inputcollid 0 :args ({VAR :varno 1 :varattno 1 :vartype 23 :vartypmod -1 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 1 } {CONST :consttype 23 :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true :constisnull false  :constvalue 4 [ 2 0 0 0 0 0 0 0 ]}) }';
 
 // A login role of the test's own, not a superuser; dropped when the test ends, after the test's
 // database, from the server's own database
@@ -148,6 +173,8 @@ describePostgres("the run's server", () => {
         )`);
 
       const snapshot = await snapshotOf(connection);
+      // The oid PostgreSQL gave the enum, which the last column's type oid has to be
+      const mood = await sql.query(`SELECT 'public.mood'::regtype::oid AS o`);
 
       // The enum is written with its schema, as the read pins the search_path to pg_catalog
       expect(tableNamed(snapshot, 'kinds')).toEqual({
@@ -159,11 +186,11 @@ describePostgres("the run's server", () => {
           column(1, 'a', 'integer'),
           column(2, 'b', 'bigint'),
           column(3, 'c', 'text'),
-          column(4, 'd', 'character varying(20)'),
-          column(5, 'e', 'numeric(10,2)'),
+          column(4, 'd', 'character varying(20)', { typeModifier: 24 }),
+          column(5, 'e', 'numeric(10,2)', { typeModifier: 655366 }),
           column(6, 'f', 'timestamp with time zone'),
           column(7, 'g', 'text[]'),
-          column(8, 'h', 'public.mood')
+          column(8, 'h', 'public.mood', { typeOid: Number(mood.rows[0].o) })
         ]
       });
     });
@@ -220,12 +247,46 @@ describePostgres("the run's server", () => {
 
       expect(tableNamed(snapshot, 'fields').columns).toEqual([
         column(1, 'a', 'integer', { notNull: true }),
-        column(2, 'b', 'integer', { default: '5' }),
+        column(2, 'b', 'integer', { default: '5', defaultStored: CONST_5 }),
         column(3, 'c', 'integer', { notNull: true, identity: 'always' }),
         column(4, 'd', 'integer', { notNull: true, identity: 'by default' }),
-        column(5, 'e', 'integer', { generated: '(a * 2)' }),
-        column(6, 'f', 'text', { collation: '"C"' })
+        column(5, 'e', 'integer', { generated: '(a * 2)', generatedStored: A_TIMES_2 }),
+        column(6, 'f', 'text', { collation: '"C"', collationOid: 950 })
       ]);
+    });
+
+    test('reads the stored form of a default without its locations', async () => {
+      const { connection, sql } = await freshDatabase();
+      // The same default set at two places in the SQL, which differ only by ':location'
+      await sql.query(`CREATE TABLE t (a int DEFAULT 5);
+        ALTER TABLE t ADD COLUMN b int DEFAULT      5`);
+
+      const columns = tableNamed(await snapshotOf(connection), 't').columns;
+
+      expect(columns.map((c) => c.defaultStored)).toEqual([CONST_5, CONST_5]);
+    });
+
+    test('leaves every location out of a stored form, the negative ones and the many', async () => {
+      const { connection, sql } = await freshDatabase();
+      // Defaults whose trees carry ':location -1' (a cast PostgreSQL adds itself) and several
+      // positions in one tree (as of 2026-11-12, PostgreSQL 16)
+      await sql.query(`CREATE TABLE t (
+        b varchar(5) DEFAULT 'x', c numeric DEFAULT 1, d int DEFAULT (1 + 2 * 3)
+      )`);
+      const first = tableNamed(await snapshotOf(connection), 't').columns;
+
+      // The same defaults set again, spaced otherwise, so every position in them moves
+      await sql.query(`ALTER TABLE t ALTER COLUMN b SET DEFAULT   'x';
+        ALTER TABLE t ALTER COLUMN c SET DEFAULT      1;
+        ALTER TABLE t ALTER COLUMN d SET DEFAULT   (1+2*3)`);
+      const again = tableNamed(await snapshotOf(connection), 't').columns;
+
+      expect(first.map((c) => c.defaultStored)).toEqual([
+        expect.stringMatching(/^(?!.*:location)\{FUNCEXPR /s),
+        expect.stringMatching(/^(?!.*:location)\{FUNCEXPR /s),
+        expect.stringMatching(/^(?!.*:location)\{OPEXPR /s)
+      ]);
+      expect(again.map((c) => c.defaultStored)).toEqual(first.map((c) => c.defaultStored));
     });
 
     test('names a collation with its schema, so two of one name differ', async () => {
@@ -263,15 +324,31 @@ describePostgres("the run's server", () => {
 
       const withAppVisible = await snapshotOf(connection);
 
+      // The oids PostgreSQL gave the types the test created, to tie each column's to its own
+      const oids = await sql.query(`SELECT 'app.mood[]'::regtype::oid AS mood_array,
+        'app.dom'::regtype::oid AS dom`);
+      const moodArray = Number(oids.rows[0].mood_array);
+      const dom = Number(oids.rows[0].dom);
+
       expect({ same: withAppVisible, columns: tableNamed(byDefault, 't').columns }).toEqual({
         same: byDefault,
         columns: [
-          column(1, 'm', 'app.mood[]', { default: "'{a}'::app.mood[]" }),
+          column(1, 'm', 'app.mood[]', {
+            default: "'{a}'::app.mood[]",
+            typeOid: moodArray,
+            defaultStored: expect.stringMatching(
+              new RegExp(
+                `^(?!.*:location)\\{CONST :consttype ${moodArray} :consttypmod -1 .*\\}$`,
+                's'
+              )
+            )
+          }),
           column(2, 's', 'integer', {
             notNull: true,
-            default: "nextval('app.t_s_seq'::regclass)"
+            default: "nextval('app.t_s_seq'::regclass)",
+            defaultStored: expect.stringMatching(/^(?!.*:location)\{FUNCEXPR :funcid 480 .*\}$/s)
           }),
-          column(3, 'd', 'app.dom')
+          column(3, 'd', 'app.dom', { typeOid: dom })
         ]
       });
     });

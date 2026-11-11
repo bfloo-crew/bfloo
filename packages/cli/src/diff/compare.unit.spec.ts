@@ -6,8 +6,18 @@ import { describe, expect, test } from 'bun:test';
 import type { Snapshot, SnapshotColumn, SnapshotTable } from '../snapshot/types.ts';
 import { diffSnapshots } from './compare.ts';
 
-// A column with the fields a test doesn't care about at their plain values
+// The oids a test column's printed types stand for; any other type gets a fixed oid of its own
+const TYPE_OIDS = new Map([
+  ['integer', 23],
+  ['bigint', 20],
+  ['text', 25]
+]);
+
+// A column with the fields a test doesn't care about at their plain values. Its stored fields
+// follow its printed ones (one type, one oid; one default text, one stored form), unless the
+// test sets them
 function column(attnum: number, name: string, rest: Partial<SnapshotColumn> = {}): SnapshotColumn {
+  const printed = { type: 'integer', default: null, generated: null, collation: null, ...rest };
   return {
     attnum,
     name,
@@ -17,6 +27,11 @@ function column(attnum: number, name: string, rest: Partial<SnapshotColumn> = {}
     identity: null,
     generated: null,
     collation: null,
+    typeOid: TYPE_OIDS.get(printed.type) ?? 9999,
+    typeModifier: -1,
+    collationOid: printed.collation === null ? 0 : printed.collation === '"C"' ? 950 : 951,
+    defaultStored: printed.default,
+    generatedStored: printed.generated,
     ...rest
   };
 }
@@ -226,6 +241,138 @@ describe('diffSnapshots', () => {
           table: users,
           column: 'id',
           fields: { collation: { before: '"C"', after: '"POSIX"' } }
+        }
+      ]);
+    });
+
+    test('tells a type changed by its modifier, with the printed type before and after', () => {
+      const varchar20 = { type: 'character varying(20)', typeOid: 1043, typeModifier: 24 };
+      const before = snapshot(table(1, 'users', [column(1, 'id', varchar20)]));
+      const after = snapshot(
+        table(1, 'users', [
+          column(1, 'id', { ...varchar20, type: 'character varying(30)', typeModifier: 34 })
+        ])
+      );
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: {
+            type: { before: 'character varying(20)', after: 'character varying(30)' }
+          }
+        }
+      ]);
+    });
+
+    test('tells a type changed by its oid alone, with the printed type before and after', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id', { type: 'public.mood' })]));
+      const after = snapshot(
+        table(1, 'users', [column(1, 'id', { type: 'public.mood', typeOid: 4242 })])
+      );
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { type: { before: 'public.mood', after: 'public.mood' } }
+        }
+      ]);
+    });
+
+    test('gives no change for a type, default, expression and collation printed anew', () => {
+      // Each printed field follows another object's rename; what PostgreSQL stores is the same
+      const stored = {
+        typeOid: 4242,
+        collationOid: 950,
+        defaultStored: '{FUNCEXPR 1}',
+        generatedStored: '{OPEXPR 1}'
+      };
+      const was = column(1, 'id', {
+        ...stored,
+        type: 'public.mood',
+        default: "nextval('s1'::regclass)",
+        generated: '(a * 2)',
+        collation: '"C"'
+      });
+      const now = column(1, 'id', {
+        ...stored,
+        type: 'public.feeling',
+        default: "nextval('s2'::regclass)",
+        generated: '(b * 2)',
+        collation: 's.c'
+      });
+
+      expect(
+        diffSnapshots(snapshot(table(1, 'users', [was])), snapshot(table(1, 'users', [now])), same)
+      ).toEqual([]);
+    });
+
+    test('tells a default changed in its stored form and its printed one', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id', { default: '1' })]));
+      const after = snapshot(
+        table(1, 'users', [column(1, 'id', { default: '2', defaultStored: 'other' })])
+      );
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { default: { before: '1', after: '2' } }
+        }
+      ]);
+    });
+
+    test('tells a generation expression changed in its stored form and its printed one', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id', { generated: '(a * 2)' })]));
+      const after = snapshot(
+        table(1, 'users', [column(1, 'id', { generated: '(a * 3)', generatedStored: 'other' })])
+      );
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { generated: { before: '(a * 2)', after: '(a * 3)' } }
+        }
+      ]);
+    });
+
+    test('gives no change for a default and an expression stored anew but printed alike', () => {
+      // A type cast again re-parses a default, which may store it otherwise and print it alike
+      const before = snapshot(
+        table(1, 'users', [column(1, 'id', { default: '1', generated: '(a * 2)' })])
+      );
+      const after = snapshot(
+        table(1, 'users', [
+          column(1, 'id', {
+            default: '1',
+            defaultStored: 'other',
+            generated: '(a * 2)',
+            generatedStored: 'other'
+          })
+        ])
+      );
+
+      expect(diffSnapshots(before, after, same)).toEqual([]);
+    });
+
+    test('tells a collation changed by its oid, with the printed one before and after', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id', { collation: 's.c' })]));
+      const after = snapshot(
+        table(1, 'users', [column(1, 'id', { collation: 's.c', collationOid: 7 })])
+      );
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { collation: { before: 's.c', after: 's.c' } }
         }
       ]);
     });
@@ -563,6 +710,61 @@ describe('diffSnapshots', () => {
           table: users,
           column: 'id',
           fields: { type: { before: 'integer', after: 'bigint' } }
+        }
+      ]);
+    });
+
+    test('compares each stored field by its text, whatever the oids and stored forms', () => {
+      // Every stored field differs, as two databases' oids do, while the printed text is the same
+      const printed = {
+        type: 'public.mood',
+        default: "nextval('s'::regclass)",
+        generated: null,
+        collation: '"C"'
+      };
+      const before = snapshot(table(1, 'users', [column(1, 'id', printed)]));
+      const after = snapshot(
+        table(1, 'users', [
+          column(1, 'id', {
+            ...printed,
+            typeOid: 1,
+            typeModifier: 2,
+            collationOid: 3,
+            defaultStored: 'elsewhere',
+            generatedStored: 'elsewhere'
+          })
+        ])
+      );
+
+      expect(diffSnapshots(before, after, apart)).toEqual([]);
+    });
+
+    test('tells a changed default, expression and collation by their text', () => {
+      // The printed text differs while every stored field is the same
+      const before = snapshot(table(1, 'users', [column(1, 'id', { default: '1' })]));
+      const after = snapshot(
+        table(1, 'users', [
+          column(1, 'id', {
+            default: '2',
+            defaultStored: '1',
+            generated: '(a * 2)',
+            generatedStored: null,
+            collation: '"C"',
+            collationOid: 0
+          })
+        ])
+      );
+
+      expect(diffSnapshots(before, after, apart)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: {
+            default: { before: '1', after: '2' },
+            generated: { before: null, after: '(a * 2)' },
+            collation: { before: null, after: '"C"' }
+          }
         }
       ]);
     });

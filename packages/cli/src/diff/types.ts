@@ -115,7 +115,11 @@ export interface ColumnRenamed {
   after: string;
 }
 
-/** The fields of a column that differ, each with its value before and after. */
+/**
+ * The fields of a column that differ, each with its value before and after, as printed: within
+ * one database a field is listed only when what PostgreSQL stores for it differs, so a printed
+ * text that changed because another object was renamed is not a change.
+ */
 export interface ColumnFieldChanges {
   /** The type, as `format_type` writes it. */
   type?: Before<string>;

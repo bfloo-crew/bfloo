@@ -91,7 +91,9 @@ this list: a change that adds, moves or removes a file updates it.
   whether bfloo works with its version), `explain.ts` (a failure in a person's words),
   `constants.ts` (the time limit, the name, the local hosts, the PostgreSQL bfloo works with).
 - **`snapshot`**: `types.ts` (the snapshot's shape: tables and columns as plain data, each with
-  the ids PostgreSQL gives it, which tell a rename from a drop), `catalog.ts` (the two set-based
+  the ids PostgreSQL gives it, which tell a rename from a drop, and each column's type, collation,
+  default and expression also as PostgreSQL stores them, which a printed text does not keep when
+  another object is renamed), `catalog.ts` (the two set-based
   queries over the catalogs, and the rows they answer with), `constants.ts` (bfloo's namespace and
   the migration tools' bookkeeping tables), `left-out.ts` (which table is left out and why),
   `read.ts` (the snapshot read in a session already open and read-only, and from settings on a
@@ -101,7 +103,8 @@ this list: a change that adds, moves or removes a file updates it.
   (as of 2026-11-12).
 - **`diff`**: `types.ts` (the changes as plain data: a table added, removed, renamed, moved or
   of another kind, a column added, removed, renamed or changed), `columns.ts` (one table's columns
-  compared, matched by attnum or by name), `compare.ts` (two snapshots compared: tables matched by
+  compared, matched by attnum or by name, a type, default, expression or collation told changed by
+  its stored form in one database and by its printed text across two), `compare.ts` (two snapshots compared: tables matched by
   oid or by schema and name, the changes in a fixed order), `order.ts` (the byte order names are
   sorted in). It sits after `snapshot` in the flow:
   the gate reads a snapshot at the base and at the head, then compares them; with both read from
