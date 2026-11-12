@@ -692,16 +692,6 @@ describePostgres("the run's server", () => {
       expect(outcome.wrote).toBe(false);
     });
 
-    test('says the database variable is not set, with exit code 1', async () => {
-      const outcome = await refused(argsOf(), addingATable(), gitEnvironment());
-
-      expect(outcome.exitCode).toBe(1);
-      expect(outcome.stdout).toBe('');
-      expect(outcome.stderr).toStartWith("BFLOO_REPLAY_DATABASE_URL isn't set: ");
-      expect(outcome.stderr).toContain('service container');
-      expect(outcome.wrote).toBe(false);
-    });
-
     test("says an address that can't be used, without the address", async () => {
       const outcome = await refused(argsOf(), addingATable(), {
         ...gitEnvironment(),
@@ -889,39 +879,6 @@ describePostgres("the run's server", () => {
       expect(
         JSON.parse(outcome.stdout).problems.map((problem: { kind: string }) => problem.kind)
       ).toEqual(['invalid_option', 'invalid_option']);
-    });
-
-    test('says an unset database variable as a no_database problem', async () => {
-      const outcome = await review(argsOf('--json'), addingATable(), gitEnvironment());
-
-      expect(outcome.exitCode).toBe(1);
-      expect(outcome.stderr).toBe('');
-      expect(JSON.parse(outcome.stdout)).toEqual({
-        problems: [
-          {
-            kind: 'no_database',
-            message: expect.stringContaining("BFLOO_REPLAY_DATABASE_URL isn't set")
-          }
-        ]
-      });
-    });
-
-    test('says an empty database variable as a no_database problem', async () => {
-      const outcome = await review(argsOf('--json'), addingATable(), {
-        ...gitEnvironment(),
-        BFLOO_REPLAY_DATABASE_URL: ''
-      });
-
-      expect(outcome.exitCode).toBe(1);
-      expect(outcome.stderr).toBe('');
-      expect(JSON.parse(outcome.stdout)).toEqual({
-        problems: [
-          {
-            kind: 'no_database',
-            message: expect.stringContaining("BFLOO_REPLAY_DATABASE_URL isn't set")
-          }
-        ]
-      });
     });
 
     test('says a database that is not empty as a replay_failed problem', async () => {

@@ -1,5 +1,6 @@
 // The settings of the pipeline `bfloo review` and `bfloo gate` share: where the throwaway
-// database's address is read from, the defaults of the options left out, and the time limit's bounds
+// database's address is read from, the defaults of the options left out, the time limit's bounds,
+// and the throwaway PostgreSQL bfloo starts with Docker when no address is given
 
 /**
  * The variable that holds the throwaway database's address. It is a variable, never an option: an
@@ -22,3 +23,42 @@ export const MS_PER_MINUTE = 60_000;
  * as it started.
  */
 export const MAX_TIME_LIMIT_MINUTES = Math.floor((2 ** 31 - 1) / MS_PER_MINUTE);
+
+/**
+ * The image of the throwaway PostgreSQL bfloo starts with Docker when `--postgres-image` is left
+ * out (as of 2026-11-12). A team whose migrations need extensions names an image that has them.
+ */
+export const DEFAULT_POSTGRES_IMAGE = 'postgres:16';
+
+/**
+ * The label every container bfloo starts carries, its value the id of the bfloo process that
+ * started it: a later run removes the containers whose process is gone.
+ */
+export const THROWAWAY_LABEL = 'bfloo.throwaway';
+
+/** The port PostgreSQL listens on inside its container. */
+export const CONTAINER_PORT = 5432;
+
+/**
+ * The milliseconds `docker run` may take: pulling the image the first time can take minutes, and
+ * a slow network more.
+ */
+export const START_TIME_LIMIT = 5 * MS_PER_MINUTE;
+
+/** The milliseconds the quick docker commands (list, port, remove) may take each. */
+export const QUICK_TIME_LIMIT = 30_000;
+
+/** The milliseconds Docker may take to name the port it picked, which it can do a moment late. */
+export const PORT_TIME_LIMIT = 5000;
+
+/** The milliseconds between two asks of Docker for the port it picked. */
+export const PORT_RETRY = 20;
+
+/** The milliseconds the server may take to answer once its container runs. */
+export const READY_TIME_LIMIT = 60_000;
+
+/** The milliseconds between two tries to reach the server. */
+export const READY_RETRY = 100;
+
+/** The bytes of random in the generated password, written as twice as many hex digits. */
+export const PASSWORD_BYTES = 24;

@@ -50,6 +50,17 @@ answer different questions ([the overview](README.md#the-kinds-of-test)):
   their temporary folder, worktrees git still lists), and a refusal test shows nothing ran by that
   file not existing. Each problem the replay gives is compared whole.
 
+- **The throwaway database bfloo starts with Docker** (`lib/docker.ts` and `pipeline/throwaway.ts`,
+  as of 2026-11-12): the specs run in `describePostgres`, so they need Docker as every PostgreSQL
+  spec does, and start the harness's pinned image (`PINNED_IMAGE`, read from
+  `packages/test-harness/postgres.Dockerfile` by `src/test/docker.fixtures.ts`) so they pull none
+  of their own. Each test removes the container it started, and looks for what is left with
+  `throwawayContainers()` (those labelled `bfloo.throwaway`); a command's migrate command writes
+  down what a person could see while the database runs (the containers, `docker inspect`'s image
+  and command, the address the tool was given). The password is checked against what docker
+  shows of the container's command and against everything the command printed or wrote; Docker's
+  absence is a `PATH` with git alone.
+
 ## Where tests live and run
 
 An integration test sits beside the code it covers, under `src/`, as `x.integration.spec.ts`. One

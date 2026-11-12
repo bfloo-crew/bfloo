@@ -1,5 +1,5 @@
 // What `bfloo review` and `bfloo gate` find before they replay: the git repository the folder is in,
-// the throwaway database's settings from its variable, the commit each ref names and the point
+// the throwaway database's settings from its variable (when one is given), the commit each ref names and the point
 // where the head branched off the base. Each gives a value or a problem in a person's words
 
 import { connectionSettings, type Settings } from '../connection/settings.ts';
@@ -42,23 +42,22 @@ export function repositoryOf(
 
 /**
  * Reads the throwaway database's address from its variable and makes its settings as the config's
- * `url` connections are made: its TLS rules apply.
+ * `url` connections are made: its TLS rules apply. A variable that is not set, or is empty, is not
+ * a problem: bfloo then starts a database of its own with Docker (`startThrowaway`).
  *
  * @param shell - The process's environment.
  * @param cwd - The folder the run is in, that a certificate authority's file is found from.
- * @returns The address as text, which the team's tool is given, and the settings; or what is wrong
- * with the variable, never its value.
+ * @returns The address as text, which the team's tool is given, and the settings; `start` when no
+ * address is given; or what is wrong with the variable, never its value.
  */
 export function throwawayOf(
   shell: Readonly<Record<string, string | undefined>>,
   cwd: string
-): { url: string; settings: Settings } | { problem: Words } {
-  // 1. The address, which must be set
+): { url: string; settings: Settings } | { start: true } | { problem: Words } {
+  // 1. No address: the database is to be started
   const url = shell[DATABASE_VARIABLE];
   if (url === undefined || url === '') {
-    return {
-      problem: say`${asVariable(DATABASE_VARIABLE)} isn't set: it holds the address of an empty throwaway PostgreSQL database for the replay (in GitHub Actions, a PostgreSQL service container).`
-    };
+    return { start: true };
   }
 
   // 2. Its settings

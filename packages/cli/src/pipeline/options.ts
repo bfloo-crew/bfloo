@@ -1,10 +1,11 @@
 // The options `bfloo review` and `bfloo gate` share, declared once for their help and checked once,
-// pure: the head, the team's commands and the time limit
+// pure: the head, the team's commands, the time limit and the throwaway database's image
 
 import { asKey, say, type Words } from '../lib/utils/words.ts';
 import type { CommandOptions, OptionValues } from '../program/types.ts';
 import {
   DEFAULT_HEAD,
+  DEFAULT_POSTGRES_IMAGE,
   DEFAULT_TIME_LIMIT_MINUTES,
   MAX_TIME_LIMIT_MINUTES,
   MS_PER_MINUTE
@@ -37,6 +38,11 @@ export const PIPELINE_OPTIONS: CommandOptions = {
     type: 'string',
     value: 'minutes',
     description: `Minutes each command may run, 1 to ${MAX_TIME_LIMIT_MINUTES}; ${DEFAULT_TIME_LIMIT_MINUTES} when left out`
+  },
+  'postgres-image': {
+    type: 'string',
+    value: 'image',
+    description: `The Docker image of the throwaway PostgreSQL; ${DEFAULT_POSTGRES_IMAGE} when left out. Used when bfloo starts the database itself, that is, when BFLOO_REPLAY_DATABASE_URL is not set`
   }
 };
 
@@ -54,6 +60,8 @@ export interface PipelineOptions {
   urlVariable?: string;
   /** The milliseconds each command may run. */
   timeLimit: number;
+  /** The image of the throwaway PostgreSQL bfloo starts; the default when left out. */
+  postgresImage: string;
 }
 
 /**
@@ -126,6 +134,7 @@ export function pipelineOptionsOf(
       head: textOf(values, 'head') ?? DEFAULT_HEAD,
       migrate,
       timeLimit: minutes * MS_PER_MINUTE,
+      postgresImage: textOf(values, 'postgres-image') ?? DEFAULT_POSTGRES_IMAGE,
       ...(install === undefined ? {} : { install }),
       ...(urlVariable === undefined ? {} : { urlVariable })
     }

@@ -597,16 +597,6 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(1);
       expect(outcome.stderr).toContain("'nowhere' names no commit in this repository.");
     });
-
-    test('says the throwaway database is not set, ending with 1', async () => {
-      const { repo, shell } = await addingATable();
-      const { BFLOO_REPLAY_DATABASE_URL: _unset, ...without } = shell;
-
-      const outcome = await gate(argsOf(), repo, without);
-
-      expect(outcome.exitCode).toBe(1);
-      expect(outcome.stderr).toContain('BFLOO_REPLAY_DATABASE_URL isn');
-    });
   });
 
   describe('bfloo gate, on the target', () => {
@@ -843,7 +833,6 @@ describePostgres("the run's server", () => {
     });
 
     test.each([
-      { case: 'empty', value: '', said: 'BFLOO_REPLAY_DATABASE_URL isn' },
       { case: 'not an address', value: 'secret-pw not a url', said: 'BFLOO_REPLAY_DATABASE_URL' },
       {
         case: 'TLS that checks nothing on a remote server',

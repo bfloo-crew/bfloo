@@ -14,7 +14,7 @@ const CWD = '/work/repo';
 const NEEDED = { base: 'main', migrate: 'bun run migrate' };
 
 // The text of every problem of a call, or the options when it has none
-function checked(values: Record<string, string>): ReviewOptions | string[] {
+function checked(values: Record<string, string | boolean>): ReviewOptions | string[] {
   const options = optionsOf(values, CWD);
   return 'problems' in options ? options.problems.map(plain) : options;
 }
@@ -28,7 +28,8 @@ describe('optionsOf', () => {
       base: 'main',
       head: 'HEAD',
       migrate: 'bun run migrate',
-      timeLimit: 600_000
+      timeLimit: 600_000,
+      postgresImage: 'postgres:16'
     });
   });
 
@@ -40,6 +41,7 @@ describe('optionsOf', () => {
         install: 'npm ci',
         'url-variable': 'APP_DB',
         'time-limit': '3',
+        'postgres-image': 'postgis/postgis:16-3.4',
         comment: 'out/comment.md',
         record: 'out/record.json'
       })
@@ -50,6 +52,7 @@ describe('optionsOf', () => {
       install: 'npm ci',
       urlVariable: 'APP_DB',
       timeLimit: 180_000,
+      postgresImage: 'postgis/postgis:16-3.4',
       comment: 'out/comment.md',
       record: 'out/record.json'
     });
@@ -68,11 +71,18 @@ describe('optionsOf', () => {
       "--base is needed: the pull request's base, a branch or a commit.",
       '--migrate is needed: the command that runs your migrations.'
     ]);
-    expect(checked({ ...NEEDED, head: '', install: '' })).toEqual({
+    expect(checked({ ...NEEDED, head: '', install: '', 'postgres-image': '' })).toEqual({
       base: 'main',
       head: 'HEAD',
       migrate: 'bun run migrate',
-      timeLimit: 600_000
+      timeLimit: 600_000,
+      postgresImage: 'postgres:16'
+    });
+  });
+
+  test('reads --postgres-image given as a switch with no text as left out', () => {
+    expect(checked({ ...NEEDED, 'postgres-image': true })).toMatchObject({
+      postgresImage: 'postgres:16'
     });
   });
 

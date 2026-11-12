@@ -10,12 +10,16 @@ shows where each variable the config reads comes from (`packages/cli/src/command
 `src/variables`); and `bfloo ping`, which connects to each database read-only and says whether
 it can be reached, safely, on PostgreSQL 16 (`packages/cli/src/commands/ping`, through
 `src/connection`), a spinner on stderr while it connects; and `bfloo review`, which replays a pull
-request's migrations at its base and head on a throwaway database and writes what they did as a PR
-comment and a review record (`packages/cli/src/commands/review`, through `src/replay`, `src/diff`,
-`src/findings` and `src/review`), needing no config; and `bfloo gate`, which in a deploy pipeline
-reads the target database read-only, blocks when it differs from what the deployed commit makes
-or a danger finding isn't accepted (`packages/cli/src/commands/gate`, sharing
-`packages/cli/src/pipeline` with `review`). `packages/cli/src/snapshot` reads a
+request's migrations at its base and head on a throwaway database (the address in
+`BFLOO_REPLAY_DATABASE_URL`, or, when none is given, a PostgreSQL bfloo starts with Docker itself
+and removes after, from `--postgres-image`) and writes what they did as a PR comment and a review
+record (`packages/cli/src/commands/review`, through `src/replay`, `src/diff`, `src/findings` and
+`src/review`), needing no config; and `bfloo gate`, which in a deploy pipeline replays on the same
+kind of throwaway database (started with Docker when no address is given), reads the target
+database read-only, blocks when it differs from what the deployed commit makes or a danger
+finding isn't accepted (`packages/cli/src/commands/gate`, sharing `packages/cli/src/pipeline`
+with `review`, which starts the throwaway database in `pipeline/throwaway.ts` through
+`src/lib/docker.ts`). `packages/cli/src/snapshot` reads a
 database's tables and columns, with PostgreSQL's ids, for the gate, leaving out the built-in list
 every comparison leaves out (bfloo's namespace, extensions' tables, the migration tools'
 bookkeeping tables) and recording it. `packages/cli/src/diff` compares two snapshots, telling a

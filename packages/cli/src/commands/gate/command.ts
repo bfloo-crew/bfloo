@@ -69,9 +69,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   if ('problem' in throwaway) {
     return refusal('no_database', [throwaway.problem], format, 1);
   }
-  // The replay runs migrations, so the throwaway must not be the target; the address is not
-  // printed
-  if (sameDatabase(throwaway.settings, target.settings)) {
+  // The replay runs migrations, so a throwaway given must not be the target; the address is not
+  // printed. One bfloo starts is a container of its own, and never the target
+  if ('settings' in throwaway && sameDatabase(throwaway.settings, target.settings)) {
     return refusal(
       'no_database',
       [
@@ -102,18 +102,18 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
       base: commits.baseCommit,
       head: options.head,
       command: options.migrate,
-      settings: throwaway.settings,
-      url: throwaway.url,
       shell: replayShell,
       timeLimit: options.timeLimit,
       ...(options.install === undefined ? {} : { install: options.install }),
       ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
     },
+    throwaway,
+    options.postgresImage,
     format,
     progress
   );
   if ('problem' in replayed) {
-    return refusal('replay_failed', [replayed.problem], format, 1);
+    return refusal(replayed.kind, [replayed.problem], format, 1);
   }
 
   // 7. The target's structure, read without writing
@@ -172,7 +172,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * given) runs in a checkout of `--base`, the commit already deployed, and then of `--head`
  * (`HEAD` when left out) on one empty throwaway PostgreSQL database, whose address is in
  * `BFLOO_REPLAY_DATABASE_URL` (as for `bfloo review`, which replays from where the head branched
- * off its base instead). The target is the one database of the environment `--env` names in
+ * off its base instead). With no address, bfloo starts a throwaway PostgreSQL with Docker itself
+ * (from `--postgres-image`, `postgres:16` when left out) and removes it when the run ends,
+ * whatever way it ends. The target is the one database of the environment `--env` names in
  * `bfloo/config.yaml`, read as `bfloo ping` reads one, in a transaction that can change nothing;
  * an environment with several databases is refused, as the gate checks one per run. It keeps no
  * history and writes nothing to the target. The throwaway must be another database than the target:
@@ -196,7 +198,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  *
  * Exit code 0 when the gate passes; 1 when it blocks, and when it could not be made: no project or
  * a config with problems, the target not set up here, unusable or unreachable, no git repository,
- * the throwaway database's variable missing or unusable, a ref that names no commit, a database
+ * the throwaway database's variable unusable, or unset with Docker not installed or not running
+ * or an image that can't be started, a ref that names no commit, a database
  * that isn't empty, a command that failed or timed out, or a record that can't be written (after
  * the report is printed; with `--json`, the problem is printed instead of the record); 2 when
  * `--env`, `--base` or `--migrate` is left out, `--time-limit` is no whole number of minutes from 1

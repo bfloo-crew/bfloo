@@ -23,6 +23,7 @@ describe('optionsOf', () => {
       head: 'HEAD',
       migrate: 'bun run migrate',
       timeLimit: 600_000,
+      postgresImage: 'postgres:16',
       acceptDanger: false
     });
   });
@@ -35,6 +36,7 @@ describe('optionsOf', () => {
         install: 'npm ci',
         'url-variable': 'APP_DB',
         'time-limit': '3',
+        'postgres-image': 'postgis/postgis:16-3.4',
         'accept-danger': true,
         record: 'out/record.json'
       })
@@ -46,6 +48,7 @@ describe('optionsOf', () => {
       install: 'npm ci',
       urlVariable: 'APP_DB',
       timeLimit: 180_000,
+      postgresImage: 'postgis/postgis:16-3.4',
       acceptDanger: true,
       record: 'out/record.json'
     });
@@ -58,6 +61,15 @@ describe('optionsOf', () => {
       '--migrate is needed: the command that runs your migrations.',
       '--time-limit is a whole number of minutes from 1 to 35791.'
     ]);
+  });
+
+  test('reads an empty --postgres-image, or one given with no text, as left out', () => {
+    expect(checked({ ...NEEDED, 'postgres-image': '' })).toMatchObject({
+      postgresImage: 'postgres:16'
+    });
+    expect(checked({ ...NEEDED, 'postgres-image': true })).toMatchObject({
+      postgresImage: 'postgres:16'
+    });
   });
 
   test('reads an empty --env as left out', () => {

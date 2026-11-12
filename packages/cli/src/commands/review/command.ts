@@ -40,7 +40,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const { root } = repository;
 
   // 3. The throwaway database's address, from its variable, as the config's `url` connections are
-  // made: its TLS rules apply
+  // made: its TLS rules apply. With no address, bfloo starts a database itself in step 5
   const throwaway = throwawayOf(shell, cwd);
   if ('problem' in throwaway) {
     return refusal('no_database', [throwaway.problem], format, 1);
@@ -59,25 +59,26 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   }
   const { mergeBase } = branch;
 
-  // 5. The migrations replayed from the merge base, a spinner for a person while they run
+  // 5. The migrations replayed from the merge base on the database given or started, a spinner for
+  // a person while they run
   const replayed = await replayShown(
     {
       repo: root,
       base: mergeBase,
       head: options.head,
       command: options.migrate,
-      settings: throwaway.settings,
-      url: throwaway.url,
       shell,
       timeLimit: options.timeLimit,
       ...(options.install === undefined ? {} : { install: options.install }),
       ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
     },
+    throwaway,
+    options.postgresImage,
     format,
     progress
   );
   if ('problem' in replayed) {
-    return refusal('replay_failed', [replayed.problem], format, 1);
+    return refusal(replayed.kind, [replayed.problem], format, 1);
   }
 
   // 6. What the head's migrations did, judged, and the record made of it. The record's base keeps
@@ -135,7 +136,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * migrate command (`--migrate`, run by the shell, after `--install` if given) runs in a checkout
  * of the base and then of the head (`--head`, `HEAD` when left out) on one empty throwaway
  * PostgreSQL database, whose address is in the variable `BFLOO_REPLAY_DATABASE_URL` (never an
- * option, as an option shows in the list of processes). The base is the point where the head
+ * option, as an option shows in the list of processes). With no address, bfloo starts a throwaway
+ * PostgreSQL with Docker itself (from `--postgres-image`, `postgres:16` when left out), on a port
+ * of localhost alone with a password made for the run, and removes it when the run ends, whatever
+ * way it ends; it first removes the containers an interrupted run left. The base is the point where the head
  * branched off `--base` (`git merge-base`), not `--base`'s tip: a base that gained migrations
  * since is not judged against what the pull request never changed. The team's tool is given the
  * address in `--url-variable` (`DATABASE_URL` when left out). Each command may run
@@ -145,7 +149,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * files).
  *
  * Exit code 0 when the check passes; 1 when it fails (a danger finding), and when the review
- * could not be made: no git repository, the database's variable missing or unusable, a ref that
+ * could not be made: no git repository, the database's variable unusable, or unset with Docker
+ * not installed or not running or an image that can't be started, a ref that
  * names no commit or two with no commit in common, a database that isn't empty, or a command that
  * failed or timed out; and when a file can't be written, after the review is printed and the other
  * file written (with `--json`, the problem is printed instead of the record); 2 when `--base` or
