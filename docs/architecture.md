@@ -40,7 +40,7 @@ src/
 ├── snapshot/        one database's structure, read from its catalogs with PostgreSQL's ids
 ├── replay/          a team's migrate command run at a base and a head commit on one throwaway
 │                    database, a snapshot read after each
-├── diff/            two snapshots compared: tables and columns added, removed, renamed, changed
+├── diff/            two snapshots compared: enum types, tables, columns, constraints and indexes added, removed, renamed, changed
 ├── findings/        a diff's destructive and risky steps told: data lost, a deploy that can fail
 ├── review/          a run's record (changes, findings, outcome) and the pull request comment; the
 │                    gate's record (drift, what was accepted, blocked or passed)
@@ -139,17 +139,27 @@ this list: a change that adds, moves or removes a file updates it.
   `session.ts` (what the server says of itself, read in a transaction that changes nothing, and
   whether bfloo works with its version), `explain.ts` (a failure in a person's words),
   `constants.ts` (the time limit, the name, the local hosts, the PostgreSQL bfloo works with).
-- **`snapshot`**: `types.ts` (the snapshot's shape: tables and columns as plain data, each with
-  the ids PostgreSQL gives it, which tell a rename from a drop, and each column's type, collation,
-  default and expression also as PostgreSQL stores them, which a printed text does not keep when
-  another object is renamed), `catalog.ts` (the two set-based
-  queries over the catalogs, and the rows they answer with), `constants.ts` (bfloo's namespace and
+- **`snapshot`**: `types.ts` (the snapshot's shape: tables, columns, constraints, indexes and enum
+  types as plain data, each with the ids PostgreSQL gives it, which tell a rename from a drop, and
+  each column's type, collation, default and expression, each constraint's columns, reference and
+  check, and each index's columns, expressions and condition, also as PostgreSQL stores them, which
+  a printed text does not keep when another object is renamed),
+  `catalog.ts` (the five set-based queries over the catalogs, and the rows they answer with),
+  `constraints.ts` (a constraint row made into the snapshot's constraint), `indexes.ts` (an index
+  row made into the snapshot's index), `enums.ts` (the enum rows, one per label, made into the
+  snapshot's enum types), `constants.ts` (bfloo's namespace and
   the migration tools' bookkeeping tables), `left-out.ts` (which table is left out and why),
-  `read.ts` (the snapshot read in a session already open and read-only, and from settings on a
-  connection opened and ended there). The snapshot leaves out the built-in list every comparison
-  leaves out (bfloo's namespace, the tables extensions created, the migration tools' bookkeeping
-  tables) and records it in `leftOut` (as of 2026-11-12). It sits after `connection` in the flow: the gate will read a snapshot of the base and of the head
-  (as of 2026-11-12).
+  `read.ts` (the snapshot read in a session already open and read-only, which it checks with the
+  server first and refuses otherwise, and from settings on a connection opened and ended there).
+  The snapshot leaves out the built-in list every comparison
+  leaves out (bfloo's namespace, the tables and enum types extensions created, the migration
+  tools' bookkeeping tables) and records the tables in `leftOut` (as of 2026-11-12). An index that
+  a primary key, a unique or an exclusion constraint made is left out, as the constraint tells it
+  (the constraint keeps the oid of that index, so a diff within one database tells an index
+  adopted by `ADD CONSTRAINT ... USING INDEX` from one dropped),
+  and so is a partition's attached copy of its parent's index, which is read once on the table
+  that declares it (as of 2026-11-12). It sits after `connection` in the flow: the gate will read
+  a snapshot of the base and of the head (as of 2026-11-12).
 - **`replay`**: `constants.ts` (the variable the address goes in, the output kept and shown, the
   variables left out), `types.ts` (what a replay is given and gives back), `environment.ts` (the
   environment the team's commands run in, and the address and password blanked out of their
@@ -165,14 +175,35 @@ this list: a change that adds, moves or removes a file updates it.
   signal (a `TODO(review)` in `pipeline/replaying.ts`): a signal ends bfloo through `main.ts`
   (only once a progress has started, so not under `--json`), and `lib/command.ts` stops the
   running children as the process ends.
-- **`diff`**: `types.ts` (the changes as plain data: a table added, removed, renamed, moved or
-  of another kind, a column added, removed, renamed or changed), `columns.ts` (one table's columns
+- **`diff`**: `types.ts` (the changes as plain data: an enum type added, removed, renamed or
+  moved, an enum label added, removed, renamed, or the kept labels reordered, a table added,
+  removed, renamed, moved or of another kind, a column added, removed, renamed or changed, a
+  constraint added, removed, renamed or changed, an index added, removed, renamed or changed),
+  `columns.ts` (one table's columns
   compared, matched by attnum or by name, a type, default, expression or collation told changed by
-  its stored form in one database and by its printed text across two), `compare.ts` (two snapshots compared: tables matched by
-  oid or by schema and name, the changes in a fixed order), `order.ts` (the byte order names are
+  its stored form in one database and by its printed text across two), `constraints.ts` (one
+  table's constraints compared, matched by oid or by name, a field told changed by its stored form
+  in one database and by the printed definition across two), `indexes.ts` (one table's indexes
+  compared the same way; one dropped and created again unchanged under a new oid, as
+  `ALTER COLUMN ... TYPE` does, is no change), `enums.ts` (the enum types compared, matched by oid
+  or by schema and name, their labels by label oid or by text; one change kind per event, as a
+  label added, renamed, removed or reordered each means something else to a reviewer. In one
+  database a type dropped and made again under its name, as Prisma removes a label, is one kept
+  type, its labels compared by text, and the columns moved to it, or to its array type, have not
+  changed their type: a snapshot's enum type carries the oid of its array type for that),
+  `numbers.ts` (two lists of attnums told the same), `strings.ts` (two lists of strings, as an
+  index's storage options, told the same), `compare.ts` (two snapshots compared: tables
+  matched by oid or by schema and name, the changes in a fixed order: the enum types' first, as a
+  type is made before a column uses it, then each table's own, its columns, its constraints and its
+  indexes), `order.ts` (the byte order names are
   sorted in). It sits after `replay` in the flow:
   the gate reads a snapshot at the base and at the head, then compares them; with both read from
-  one database the ids tell a rename from a drop (as of 2026-11-12).
+  one database the ids tell a rename from a drop (as of 2026-11-12). Beside them,
+  `stack-prisma.integration.spec.ts`, `stack-drizzle.integration.spec.ts`,
+  `stack-rails.integration.spec.ts`, `stack-django.integration.spec.ts` and
+  `stack-plain-sql.integration.spec.ts` each hold the snapshot and the diff to a schema written the
+  way one tool writes it (Prisma Migrate, Drizzle Kit, Active Record, Django's `sqlmigrate`, plain
+  SQL migration files; a stack test, `docs/testing/integration.md`).
 - **`findings`**: `types.ts` (a finding as plain data: a stable code, a severity of danger,
   warning or note, the table and column, the changes it comes from, the facts behind it),
   `type-changes.ts` (what PostgreSQL 16 does when a column's type changes: whether it rewrites the
@@ -207,6 +238,12 @@ this list: a change that adds, moves or removes a file updates it.
   a time limit, and told apart when there is no `docker` on the PATH or its daemon isn't running;
   a secret goes in the environment (`--env NAME`), never in an argument, which the list of
   processes shows (as of 2026-11-12).
+- **`test`**, test only: the fixtures shared across folders, such as `postgres.fixtures.ts` (a test
+  database's settings) and `stacks.fixtures.ts` (what every stack's spec shares: a stack's SQL read
+  as text, and a listing of what a database holds, made from the catalog and from a snapshot). A
+  stack's two SQL files, its schema at a pull request's base and its migration, are in
+  `test/stacks/<tool>/` (folders `prisma/`, `drizzle/`, `rails/`, `django/` and `plain-sql/`, each
+  with `base.sql` and `migration.sql`, as of 2026-11-12).
 - **`lib/yaml`**: `constants.ts` (the depth limit), `refusals.ts` (what is never read), `keys.ts`
   (where each key is written), `read.ts` (the reading), `write.ts` (a value as text, with
   comments).

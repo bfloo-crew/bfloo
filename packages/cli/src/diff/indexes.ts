@@ -1,0 +1,158 @@
+// The changes between the indexes of one table in two snapshots: which are added, removed,
+// renamed, or kept with other fields
+
+import type { SnapshotIndex } from '../snapshot/types.ts';
+import { sameNumbers } from './numbers.ts';
+import { byBytes } from './order.ts';
+import { sameStrings } from './strings.ts';
+import type { Change, IndexField, TableName } from './types.ts';
+
+// A change with the name it sorts at: the index's later name, or its earlier one if removed
+interface Placed {
+  name: string;
+  change: Change;
+}
+
+// The fields of an index that differ between its two snapshots; empty when none does. Within one
+// database they are told by what PostgreSQL stores, so a definition reprinted because a column it
+// uses was renamed is no change; across two, by the printed definition (which holds the method,
+// the uniqueness, the columns, the expressions, the condition and NULLS NOT DISTINCT) and the
+// validity, which no definition shows
+function fieldsChanged(
+  before: SnapshotIndex,
+  after: SnapshotIndex,
+  sameDatabase: boolean
+): IndexField[] {
+  const fields: IndexField[] = [];
+
+  // Within one database, every stored field in turn; across two, the printed definition
+  if (sameDatabase) {
+    if (before.method !== after.method) fields.push('method');
+    if (before.unique !== after.unique) fields.push('unique');
+    if (!sameNumbers(before.columns, after.columns)) fields.push('columns');
+    if (!sameNumbers(before.includes, after.includes)) fields.push('includes');
+    if (before.expressionsStored !== after.expressionsStored) fields.push('expressions');
+    if (before.predicateStored !== after.predicateStored) fields.push('predicate');
+    if (before.nullsNotDistinct !== after.nullsNotDistinct) fields.push('nullsNotDistinct');
+    // The storage options show in the printed definition too, but a definition is not compared here
+    if (!sameStrings(before.options, after.options)) fields.push('options');
+  } else if (before.definition !== after.definition) {
+    fields.push('definition');
+  }
+
+  // Whether the index is usable: stored either way
+  if (before.valid !== after.valid) fields.push('valid');
+  return fields;
+}
+
+// Whether a removed and an added index are one for a reviewer: the same printed definition,
+// method, uniqueness and validity (their names are already equal)
+function sameIndex(before: SnapshotIndex, after: SnapshotIndex): boolean {
+  return (
+    before.definition === after.definition &&
+    before.method === after.method &&
+    before.unique === after.unique &&
+    before.valid === after.valid
+  );
+}
+
+/**
+ * The changes between a table's indexes in two snapshots, ordered by name in byte order: a kept
+ * index by its later name, a removed one by its earlier.
+ *
+ * @param table - The table, by its later name, which every change carries.
+ * @param before - The table's indexes in the earlier snapshot.
+ * @param after - The table's indexes in the later snapshot.
+ * @param sameDatabase - Whether both snapshots were read from one database: indexes are then
+ * matched by oid, so a renamed one is told from one dropped and created again (a removal and an
+ * addition), and compared as PostgreSQL stores them; otherwise matched by name, none is renamed,
+ * and they are compared as printed. In one database, a removal and an addition of the same name
+ * with an equal printed definition, method, uniqueness and validity are dropped, as one index that
+ * got a new oid (ALTER COLUMN ... TYPE does); one that differs in any stays.
+ * @param adopted - The oids of the indexes that back the table's added constraints. In one
+ * database, a removed index with one of these oids is left out: `ADD CONSTRAINT ... USING INDEX`
+ * adopts the index, which the snapshot then leaves out, so the constraint's addition tells the
+ * change (as of 2026-11-12). Ignored across two databases.
+ * @returns The changes; none for identical indexes.
+ */
+export function diffIndexes(
+  table: TableName,
+  before: SnapshotIndex[],
+  after: SnapshotIndex[],
+  sameDatabase: boolean,
+  adopted: ReadonlySet<number>
+): Change[] {
+  // 1. The earlier indexes by the key that identifies one across the two snapshots
+  const keyOf = (index: SnapshotIndex) => (sameDatabase ? index.oid : index.name);
+  const earlier = new Map(before.map((index) => [keyOf(index), index]));
+
+  // 2. Each later index: added, or matched with its earlier self and renamed or changed
+  const placed: Placed[] = [];
+  const kept = new Set<number | string>();
+  for (const index of after) {
+    const old = earlier.get(keyOf(index));
+    const name = index.name;
+    // An index with no earlier self is added
+    if (old === undefined) {
+      placed.push({ name, change: { type: 'index-added', table, index } });
+      continue;
+    }
+    kept.add(keyOf(index));
+
+    // Same key, other name: a rename
+    if (old.name !== name) {
+      const renamed: Change = {
+        type: 'index-renamed',
+        table,
+        oid: index.oid,
+        before: old.name,
+        after: name
+      };
+      placed.push({ name, change: renamed });
+    }
+    // Same index, other fields: one change listing them
+    const fields = fieldsChanged(old, index, sameDatabase);
+    if (fields.length > 0) {
+      const definition = { before: old.definition, after: index.definition };
+      placed.push({
+        name,
+        change: { type: 'index-changed', table, index: name, fields, definition }
+      });
+    }
+  }
+
+  // 3. Each earlier index no later one matched is removed, unless a new constraint adopted it
+  const removed = new Map<string, SnapshotIndex>();
+  for (const index of before) {
+    if (kept.has(keyOf(index))) continue;
+    if (sameDatabase && adopted.has(index.oid)) continue;
+    removed.set(index.name, index);
+    placed.push({ name: index.name, change: { type: 'index-removed', table, index } });
+  }
+
+  // 4. In one database, a removal and an addition of the same name and the same index are one
+  // index that got a new oid, as ALTER COLUMN ... TYPE gives every index on the column (as of
+  // 2026-11-12): for a reviewer it is unchanged, and the column's own change tells the cause. Both
+  // are dropped; a pair that differs in any field stays a removal and an addition. One pass over
+  // the changes, with the removals found by name in the map
+  const unchanged = new Set<string>();
+  if (sameDatabase) {
+    for (const item of placed) {
+      if (item.change.type !== 'index-added') continue;
+      const old = removed.get(item.name);
+      if (old !== undefined && sameIndex(old, item.change.index)) unchanged.add(item.name);
+    }
+  }
+
+  // 5. In name order; a stable sort keeps a rename before its field changes
+  placed.sort((a, b) => byBytes(a.name, b.name));
+  return placed
+    .filter(
+      (item) =>
+        !(
+          unchanged.has(item.name) &&
+          (item.change.type === 'index-added' || item.change.type === 'index-removed')
+        )
+    )
+    .map((item) => item.change);
+}

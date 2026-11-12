@@ -19,14 +19,15 @@ kind of throwaway database (started with Docker when no address is given), reads
 database read-only, blocks when it differs from what the deployed commit makes or a danger
 finding isn't accepted (`packages/cli/src/commands/gate`, sharing `packages/cli/src/pipeline`
 with `review`, which starts the throwaway database in `pipeline/throwaway.ts` through
-`src/lib/docker.ts`). `packages/cli/src/snapshot` reads a
-database's tables and columns, with PostgreSQL's ids, for the gate, leaving out the built-in list
-every comparison leaves out (bfloo's namespace, extensions' tables, the migration tools'
-bookkeeping tables) and recording it. `packages/cli/src/diff` compares two snapshots, telling a
-rename from a drop by PostgreSQL's ids. `packages/cli/src/findings` tells a pull request's
+`src/lib/docker.ts`). `packages/cli/src/snapshot` reads a database's tables, columns,
+constraints, indexes and enum types, with PostgreSQL's ids, for the gate, leaving out the built-in
+list every comparison leaves out (bfloo's namespace, extensions' tables and enum types, the
+migration tools' bookkeeping tables) and recording the tables. `packages/cli/src/diff` compares two
+snapshots, telling a rename from a drop by PostgreSQL's ids. `packages/cli/src/findings` tells a pull request's
 destructive and risky steps from the diff's changes. `packages/cli/src/review` builds the review
 record and the PR comment from it. `packages/cli/src/replay` runs a team's migrate command at a
-pull request's base and head on a throwaway database and reads a snapshot after each. `packages/terminal` (`@bfloo/terminal`), bundled into the binary
+pull request's base and head on a throwaway database and reads a snapshot after each.
+`packages/terminal` (`@bfloo/terminal`), bundled into the binary
 and shared with the tooling, holds what a stream can show (colour, how many colours, motion,
 width), the looks text is painted in, text made safe for a terminal and wrapped to its width, that
 spinner, and the questions a command asks a person at a terminal. Every command's text marks what a

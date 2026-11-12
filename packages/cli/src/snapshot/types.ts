@@ -68,6 +68,142 @@ export interface SnapshotColumn {
   generatedStored: string | null;
 }
 
+/** The kind of a constraint, from `contype`. NOT NULL is not one: PostgreSQL 16 keeps it apart. */
+export type ConstraintKind = 'primary-key' | 'unique' | 'foreign-key' | 'check' | 'exclusion';
+
+/** What a foreign key does on update or delete, from `confupdtype` and `confdeltype`. */
+export type ReferentialAction = 'no action' | 'restrict' | 'cascade' | 'set null' | 'set default';
+
+/** How a foreign key matches a null in a composite key, from `confmatchtype`. */
+export type MatchType = 'simple' | 'full' | 'partial';
+
+/** The table a foreign key points at, and how. */
+export interface ConstraintReference {
+  /** The referenced table's `oid`. It compares only within one database. */
+  tableOid: number;
+  /** The name of the referenced table's schema. */
+  namespace: string;
+  /** The referenced table's name. */
+  name: string;
+  /** The referenced columns' attnums (`confkey`), in the key's order. */
+  columns: number[];
+  /** What happens to this table's rows when a referenced key is updated (`ON UPDATE`). */
+  onUpdate: ReferentialAction;
+  /** What happens to this table's rows when a referenced row is deleted (`ON DELETE`). */
+  onDelete: ReferentialAction;
+  /** How a null in a composite key is matched (`MATCH`). */
+  match: MatchType;
+}
+
+/**
+ * One constraint of a table, from `pg_constraint`. The printed `definition` is what a person is
+ * shown; the other fields are what PostgreSQL stores, which a comparison within one database uses,
+ * as the printed text follows the renaming of a column.
+ */
+export interface SnapshotConstraint {
+  /**
+   * The constraint's `oid`. It survives a rename of the constraint and of the columns it uses; a
+   * constraint dropped and added again under its name gets a new one, and so does one that uses a
+   * column whose type is changed (`ALTER COLUMN TYPE` rebuilds it). Compares only within one
+   * database.
+   */
+  oid: number;
+  /** The constraint's name. */
+  name: string;
+  /** Its kind. */
+  kind: ConstraintKind;
+  /** Its definition as `pg_get_constraintdef` writes it, `NOT VALID` and `DEFERRABLE` included. */
+  definition: string;
+  /**
+   * The attnums of the table's columns it covers (`conkey`), in the key's order; 0 stands for an
+   * expression of an exclusion constraint. Empty for a check over no column.
+   */
+  columns: number[];
+  /** Whether it may be deferred to the end of a transaction (`condeferrable`). */
+  deferrable: boolean;
+  /** Whether it is deferred until then by default (`condeferred`). */
+  deferred: boolean;
+  /**
+   * Whether PostgreSQL has checked the rows already there (`convalidated`); false for NOT VALID.
+   */
+  validated: boolean;
+  /** The table a foreign key points at; `null` for any other kind. */
+  references: ConstraintReference | null;
+  /**
+   * A check's expression as PostgreSQL stores it (`conbin` as text, its `:location` fields
+   * removed): it names columns by attnum, so it stays when a column is renamed. `null` for any
+   * other kind. Compares only within one database.
+   */
+  checkStored: string | null;
+  /**
+   * The `oid` of the index that backs a primary key, unique or exclusion constraint
+   * (`conindid`); `null` for any other kind, a foreign key's `conindid` being the referenced
+   * table's index. The snapshot leaves that index out of `indexes`. `ADD CONSTRAINT ... USING
+   * INDEX` adopts an existing index under this oid (renamed to the constraint's name), which a
+   * comparison within one database uses to tell it from an index dropped. Compares only within
+   * one database.
+   */
+  backingIndexOid: number | null;
+}
+
+/**
+ * One index of a table, from `pg_index`, for an index no constraint backs: a primary key, a unique
+ * or an exclusion constraint creates its own index, which the constraint tells (as of 2026-11-12).
+ * The printed `definition` is what a person is shown; the other fields are what PostgreSQL stores,
+ * which a comparison within one database uses, as the printed text follows the renaming of a
+ * column or a table.
+ */
+export interface SnapshotIndex {
+  /**
+   * The index's `oid`. It survives a rename of the index, of its columns and of its table; an index
+   * dropped and created again under its name gets a new one, and so does one over a column whose
+   * type is changed (`ALTER COLUMN TYPE` rebuilds it, as of 2026-11-12). Compares only within one
+   * database.
+   */
+  oid: number;
+  /** The index's name. */
+  name: string;
+  /** Its definition as `pg_get_indexdef` writes it: the `CREATE INDEX` statement that makes it. */
+  definition: string;
+  /**
+   * Its access method (`pg_am.amname`): `btree`, `hash`, `gin`, `gist`, `brin` or `spgist`, or the
+   * name of one an extension adds.
+   */
+  method: string;
+  /** Whether it refuses duplicates (`indisunique`). */
+  unique: boolean;
+  /**
+   * The attnums of the table's columns it is keyed on (`indkey`, the first `indnkeyatts`), in key
+   * order; 0 stands for an expression, which `expressionsStored` holds.
+   */
+  columns: number[];
+  /** The attnums of the columns it carries in `INCLUDE`, in order; empty for none. */
+  includes: number[];
+  /**
+   * The expressions of its key as PostgreSQL stores them (`indexprs` as text, its `:location`
+   * fields removed): it names columns by attnum, so it stays when a column is renamed. `null` for
+   * an index over columns only. Compares only within one database.
+   */
+  expressionsStored: string | null;
+  /**
+   * Its `WHERE` condition as PostgreSQL stores it (`indpred`, in the form of
+   * `expressionsStored`); `null` for an index over all rows. Compares only within one database.
+   */
+  predicateStored: string | null;
+  /** Whether a unique index counts nulls as equal (`indnullsnotdistinct`). */
+  nullsNotDistinct: boolean;
+  /**
+   * Whether the index is usable (`indisvalid`): a `CREATE INDEX CONCURRENTLY` that failed leaves an
+   * invalid one, which queries ignore and writes still keep up to date.
+   */
+  valid: boolean;
+  /**
+   * Its storage options (`pg_class.reloptions` of the index, such as `fillfactor=50`), sorted in
+   * byte order; `null` for none. `ALTER INDEX ... SET (...)` changes them and keeps the `oid`.
+   */
+  options: string[] | null;
+}
+
 /** One table of a snapshot. */
 export interface SnapshotTable {
   /**
@@ -82,6 +218,48 @@ export interface SnapshotTable {
   kind: TableKind;
   /** Its columns in `attnum` order, dropped and system columns left out. */
   columns: SnapshotColumn[];
+  /**
+   * Its constraints, ordered by name in byte order. They include what a partition or an `INHERITS`
+   * child receives from its parent without a clone, such as a check (`conislocal` false), but not
+   * the clones PostgreSQL makes on a partition of its parent's primary key, unique key or foreign
+   * key, nor of a foreign key to a partitioned table (`conparentid` set), as of 2026-11-12.
+   */
+  constraints: SnapshotConstraint[];
+  /**
+   * Its indexes that no constraint backs, ordered by name in byte order. A partitioned table's
+   * index is listed once, on the table that declares it: the copy PostgreSQL attaches on each
+   * partition (`relispartition`) is left out, so adding a partition adds no index; an index a
+   * partition declares for itself is its own (as of 2026-11-12).
+   */
+  indexes: SnapshotIndex[];
+}
+
+/** One label of an enum type, with the id that tells a rename of the label from a new one. */
+export interface SnapshotEnumLabel {
+  /**
+   * The label's `oid` (`pg_enum.oid`). It survives `ALTER TYPE ... RENAME VALUE`; a label added
+   * gets a new one. Compares only within one database.
+   */
+  oid: number;
+  /** The label's text. */
+  label: string;
+}
+
+/** One enum type of a snapshot. */
+export interface SnapshotEnum {
+  /** The type's `oid`. It survives a rename and a move to another schema. */
+  oid: number;
+  /**
+   * The `oid` of the type's array type (`pg_type.typarray`), which a column of `name[]` has as its
+   * `typeOid`. Like `oid`, it compares only within one database.
+   */
+  arrayOid: number;
+  /** The name of the schema the type is in. */
+  namespace: string;
+  /** The type's name. */
+  name: string;
+  /** Its labels in their order (`enumsortorder`). */
+  labels: SnapshotEnumLabel[];
 }
 
 /**
@@ -132,13 +310,18 @@ export interface BookkeepingTable {
 }
 
 /**
- * A database's tables and columns at one moment, without what every comparison leaves out (as of
- * 2026-11-12): bfloo's own namespace, the tables extensions created and the migration tools'
- * bookkeeping tables (`BOOKKEEPING_TABLES`).
+ * A database's tables, columns, constraints, indexes and enum types at one moment, without what
+ * every comparison leaves out (as of 2026-11-12): bfloo's own namespace, the tables and enum types
+ * extensions created and the migration tools' bookkeeping tables (`BOOKKEEPING_TABLES`).
  */
 export interface Snapshot {
   /** The tables, ordered by namespace and then name. */
   tables: SnapshotTable[];
+  /**
+   * The enum types outside PostgreSQL's own schemas, bfloo's and the ones an extension made,
+   * ordered by namespace and then name. Unlike a table left out, one left out is not recorded.
+   */
+  enums: SnapshotEnum[];
   /** The tables left out and why, ordered by namespace and then name; none is also in `tables`. */
   leftOut: SnapshotLeftOut[];
 }

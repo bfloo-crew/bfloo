@@ -1,10 +1,24 @@
 // `diffSnapshots` on hand-built snapshots: every kind of change, both ways of matching (by ids in
-// one database, by names across two), the order of the changes, and what is not a change
+// one database, by names across two), the order of the changes, and what is not a change; and the
+// parts it shares for an enum type made again under its name (`pairMadeAgain`, `diffEnums`,
+// `diffColumns`)
 
 import { describe, expect, test } from 'bun:test';
 
-import type { Snapshot, SnapshotColumn, SnapshotTable } from '../snapshot/types.ts';
+import type {
+  ConstraintReference,
+  Snapshot,
+  SnapshotColumn,
+  SnapshotConstraint,
+  SnapshotEnum,
+  SnapshotEnumLabel,
+  SnapshotIndex,
+  SnapshotTable
+} from '../snapshot/types.ts';
+import { diffColumns } from './columns.ts';
 import { diffSnapshots } from './compare.ts';
+import { diffEnums, pairMadeAgain } from './enums.ts';
+import type { Change } from './types.ts';
 
 // The oids a test column's printed types stand for; any other type gets a fixed oid of its own
 const TYPE_OIDS = new Map([
@@ -36,18 +50,368 @@ function column(attnum: number, name: string, rest: Partial<SnapshotColumn> = {}
   };
 }
 
-// A table in `public` with the given columns, unless the test says otherwise
+// A table in `public` with the given columns and no constraints or indexes, unless the test says
+// otherwise
 function table(oid: number, name: string, columns: SnapshotColumn[], rest = {}): SnapshotTable {
-  return { oid, namespace: 'public', name, kind: 'table', columns, ...rest };
+  const plain = { oid, namespace: 'public', name, kind: 'table' } as const;
+  return { ...plain, columns, constraints: [], indexes: [], ...rest };
 }
 
-// A snapshot of tables, as given, with nothing left out: the diff compares tables only
+// A unique constraint on the columns given, printed as PostgreSQL prints it, unless the test sets
+// other fields; a rename of a column it uses changes the printed text and nothing else
+function constraint(
+  oid: number,
+  name: string,
+  columns: number[],
+  rest: Partial<SnapshotConstraint> = {}
+): SnapshotConstraint {
+  return {
+    oid,
+    name,
+    kind: 'unique',
+    definition: `UNIQUE (${columns.join(', ')})`,
+    columns,
+    deferrable: false,
+    deferred: false,
+    validated: true,
+    references: null,
+    checkStored: null,
+    backingIndexOid: null,
+    ...rest
+  };
+}
+
+// A foreign key from the columns given to the table `oid` 50, with PostgreSQL's default actions,
+// unless the test sets other fields of its reference
+function foreignKey(
+  oid: number,
+  name: string,
+  columns: number[],
+  reference: Partial<ConstraintReference> = {}
+): SnapshotConstraint {
+  return constraint(oid, name, columns, {
+    kind: 'foreign-key',
+    definition: `FOREIGN KEY (${columns.join(', ')}) REFERENCES other.parent(id)`,
+    references: {
+      tableOid: 50,
+      namespace: 'other',
+      name: 'parent',
+      columns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action',
+      match: 'simple',
+      ...reference
+    }
+  });
+}
+
+// A check on the first column, with a stored form of the test's choosing
+function check(oid: number, name: string, stored: string, rest: Partial<SnapshotConstraint> = {}) {
+  return constraint(oid, name, [1], {
+    kind: 'check',
+    definition: 'CHECK ((a > 0))',
+    checkStored: stored,
+    ...rest
+  });
+}
+
+// The fields each constraint change of a diff names, in the diff's order
+function fieldsOf(changes: Change[]) {
+  return changes.map((change) => (change.type === 'constraint-changed' ? change.fields : []));
+}
+
+// A btree index on the columns given, printed as PostgreSQL prints it, unless the test sets other
+// fields; a rename of a column it uses changes the printed text and nothing else
+function index(
+  oid: number,
+  name: string,
+  columns: number[],
+  rest: Partial<SnapshotIndex> = {}
+): SnapshotIndex {
+  return {
+    oid,
+    name,
+    definition: `CREATE INDEX ${name} ON public.users USING btree (${columns.join(', ')})`,
+    method: 'btree',
+    unique: false,
+    columns,
+    includes: [],
+    expressionsStored: null,
+    predicateStored: null,
+    nullsNotDistinct: false,
+    valid: true,
+    options: null,
+    ...rest
+  };
+}
+
+// The fields each index change of a diff names, in the diff's order
+function indexFields(changes: Change[]) {
+  return changes.map((change) => (change.type === 'index-changed' ? change.fields : []));
+}
+
+// A snapshot of a table `users` with one column and the indexes given
+function withIndexes(...indexes: SnapshotIndex[]): Snapshot {
+  return snapshot(table(1, 'users', [column(1, 'id')], { indexes }));
+}
+
+// An enum label with its oid
+function label(oid: number, text: string): SnapshotEnumLabel {
+  return { oid, label: text };
+}
+
+// An enum type in `public` with the labels given, in their order, and an array type 1000 above its
+// oid, unless the test sets other fields
+function enumType(
+  oid: number,
+  name: string,
+  labels: SnapshotEnumLabel[],
+  rest: Partial<SnapshotEnum> = {}
+): SnapshotEnum {
+  return { oid, arrayOid: oid + 1000, namespace: 'public', name, labels, ...rest };
+}
+
+// The type, schema and name of each enum type a diff adds or removes; a change of any other kind
+// gives its type alone, so the test shows it
+function enumMoves(changes: Change[]) {
+  return changes.map((change) =>
+    change.type === 'enum-added' || change.type === 'enum-removed'
+      ? [change.type, change.enumType.namespace, change.enumType.name]
+      : [change.type]
+  );
+}
+
+// A snapshot of the enum types given, with no table
+function withEnums(...enums: SnapshotEnum[]): Snapshot {
+  return { tables: [], enums, leftOut: [] };
+}
+
+// The name an enum change of the `public.mood` type carries
+const mood = { namespace: 'public', name: 'mood' };
+
+// A snapshot of a table `users` with one column and the constraints given
+function withConstraints(...constraints: SnapshotConstraint[]): Snapshot {
+  return snapshot(table(1, 'users', [column(1, 'id')], { constraints }));
+}
+
+// A snapshot of tables, as given, with no enum types and nothing left out
 function snapshot(...tables: SnapshotTable[]): Snapshot {
-  return { tables, leftOut: [] };
+  return { tables, enums: [], leftOut: [] };
 }
 
 // The names a change of the `public.users` table carries
 const users = { namespace: 'public', name: 'users' };
+
+// The pairs of enum types made again between two lists of types in one database, as the entries
+// of the map `pairMadeAgain` gives
+function pairsOf(before: SnapshotEnum[], after: SnapshotEnum[]) {
+  return [...pairMadeAgain(before, after, true)];
+}
+
+describe('pairMadeAgain', () => {
+  test('pairs a gone type with a new one of the same schema and name, array types too', () => {
+    const before = [enumType(1, 'mood', [label(10, 'sad')])];
+    const after = [enumType(2, 'mood', [label(20, 'sad')])];
+
+    expect(pairsOf(before, after)).toEqual([
+      [1, 2],
+      [1001, 1002]
+    ]);
+  });
+
+  test('pairs nothing of another schema', () => {
+    const before = [enumType(1, 'mood', [])];
+    const after = [enumType(2, 'mood', [], { namespace: 'other' })];
+
+    expect(pairsOf(before, after)).toEqual([]);
+  });
+
+  test('pairs nothing of another name', () => {
+    const before = [enumType(1, 'mood', [])];
+    const after = [enumType(2, 'feeling', [])];
+
+    expect(pairsOf(before, after)).toEqual([]);
+  });
+
+  test('never pairs a type whose oid is kept, as one renamed away while a new one takes its name', () => {
+    const before = [enumType(1, 'mood', [])];
+    const after = [enumType(1, 'feeling', []), enumType(2, 'mood', [])];
+
+    expect(pairsOf(before, after)).toEqual([]);
+  });
+
+  test('pairs nothing across two databases', () => {
+    const before = [enumType(1, 'mood', [])];
+    const after = [enumType(2, 'mood', [])];
+
+    expect([...pairMadeAgain(before, after, false)]).toEqual([]);
+  });
+});
+
+describe('diffEnums on a type made again', () => {
+  // The changes between the lists in one database, the pairs worked out as the diff works them
+  function changesOf(before: SnapshotEnum[], after: SnapshotEnum[]) {
+    return diffEnums(before, after, true, pairMadeAgain(before, after, true));
+  }
+
+  test('tells nothing for the same labels', () => {
+    const before = [enumType(1, 'mood', [label(10, 'sad'), label(11, 'ok')])];
+    const after = [enumType(2, 'mood', [label(20, 'sad'), label(21, 'ok')])];
+
+    expect(changesOf(before, after)).toEqual([]);
+  });
+
+  test('tells a label gone as removed, by its text', () => {
+    const before = [enumType(1, 'mood', [label(10, 'sad'), label(11, 'ok')])];
+    const after = [enumType(2, 'mood', [label(20, 'sad')])];
+
+    expect(changesOf(before, after)).toEqual([
+      { type: 'enum-label-removed', enumType: mood, label: 'ok', index: 1 }
+    ]);
+  });
+
+  test('tells a new label as added, with its place', () => {
+    const before = [enumType(1, 'mood', [label(10, 'sad')])];
+    const after = [enumType(2, 'mood', [label(20, 'sad'), label(21, 'ok')])];
+
+    expect(changesOf(before, after)).toEqual([
+      { type: 'enum-label-added', enumType: mood, label: 'ok', index: 1, precededBy: 'sad' }
+    ]);
+  });
+
+  test('tells a label renamed in a type made again as one removed and one added', () => {
+    const before = [enumType(1, 'mood', [label(10, 'sad')])];
+    const after = [enumType(2, 'mood', [label(20, 'glad')])];
+
+    expect(changesOf(before, after)).toEqual([
+      { type: 'enum-label-added', enumType: mood, label: 'glad', index: 0, precededBy: null },
+      { type: 'enum-label-removed', enumType: mood, label: 'sad', index: 0 }
+    ]);
+  });
+
+  test('matches a kept type’s labels by oid and a type made again’s by text, side by side', () => {
+    const tone = { namespace: 'public', name: 'tone' };
+    const before = [
+      enumType(1, 'mood', [label(10, 'sad'), label(11, 'ok')]),
+      enumType(3, 'tone', [label(30, 'low')])
+    ];
+    const after = [
+      enumType(2, 'mood', [label(20, 'sad'), label(21, 'ok')]),
+      enumType(3, 'tone', [label(30, 'lo')])
+    ];
+
+    expect(changesOf(before, after)).toEqual([
+      { type: 'enum-label-renamed', enumType: tone, oid: 30, before: 'low', after: 'lo' }
+    ]);
+  });
+
+  test('tells the labels in another order as a reorder', () => {
+    const before = [enumType(1, 'mood', [label(10, 'sad'), label(11, 'ok')])];
+    const after = [enumType(2, 'mood', [label(20, 'ok'), label(21, 'sad')])];
+
+    expect(changesOf(before, after)).toEqual([
+      {
+        type: 'enum-labels-reordered',
+        enumType: mood,
+        labels: { before: ['sad', 'ok'], after: ['ok', 'sad'] }
+      }
+    ]);
+  });
+});
+
+describe('diffColumns on a column moved to a type made again', () => {
+  // The changes of one column `c` of `public.users` in one database, the types made again as given
+  function changesOf(
+    before: Partial<SnapshotColumn>,
+    after: Partial<SnapshotColumn>,
+    madeAgain: Array<[number, number]>
+  ) {
+    return diffColumns(
+      users,
+      [column(1, 'c', { type: 'public.mood', ...before })],
+      [column(1, 'c', { type: 'public.mood', ...after })],
+      true,
+      new Map(madeAgain)
+    );
+  }
+
+  test('tells no type change for a column moved to the later type', () => {
+    expect(changesOf({ typeOid: 100 }, { typeOid: 200 }, [[100, 200]])).toEqual([]);
+  });
+
+  test('tells no type change for an array column moved to the later array type', () => {
+    expect(changesOf({ typeOid: 1100 }, { typeOid: 1200 }, [[1100, 1200]])).toEqual([]);
+  });
+
+  test('still tells a change of the type modifier of such a column', () => {
+    const changes = changesOf(
+      { typeOid: 100, typeModifier: -1 },
+      { typeOid: 200, typeModifier: 8 },
+      [[100, 200]]
+    );
+
+    expect(changes).toEqual([
+      {
+        type: 'column-changed',
+        table: users,
+        column: 'c',
+        fields: { type: { before: 'public.mood', after: 'public.mood' } }
+      }
+    ]);
+  });
+
+  test('tells a type change that is no pair, though both print the same type', () => {
+    const changes = changesOf({ typeOid: 100 }, { typeOid: 300 }, [[100, 200]]);
+
+    expect(changes.map((change) => change.type)).toEqual(['column-changed']);
+  });
+
+  test('tells a type change when nothing is paired', () => {
+    const changes = changesOf({ typeOid: 100 }, { typeOid: 200 }, []);
+
+    expect(changes.map((change) => change.type)).toEqual(['column-changed']);
+  });
+
+  test('tells a column moved from the type to its array type as changed', () => {
+    const changes = changesOf(
+      { typeOid: 100, type: 'public.mood' },
+      { typeOid: 1200, type: 'public.mood[]' },
+      [
+        [100, 200],
+        [1100, 1200]
+      ]
+    );
+
+    expect(changes).toEqual([
+      {
+        type: 'column-changed',
+        table: users,
+        column: 'c',
+        fields: { type: { before: 'public.mood', after: 'public.mood[]' } }
+      }
+    ]);
+  });
+
+  test('tells a column moved from the array type to the type as changed', () => {
+    const changes = changesOf(
+      { typeOid: 1100, type: 'public.mood[]' },
+      { typeOid: 200, type: 'public.mood' },
+      [
+        [100, 200],
+        [1100, 1200]
+      ]
+    );
+
+    expect(changes).toEqual([
+      {
+        type: 'column-changed',
+        table: users,
+        column: 'c',
+        fields: { type: { before: 'public.mood[]', after: 'public.mood' } }
+      }
+    ]);
+  });
+});
 
 describe('diffSnapshots', () => {
   describe('in one database', () => {
@@ -626,6 +990,673 @@ describe('diffSnapshots', () => {
 
       expect({ before, after }).toEqual(copy);
     });
+
+    describe('constraints', () => {
+      test('adds a constraint to a kept table', () => {
+        const added = constraint(7, 'u', [1]);
+
+        expect(diffSnapshots(withConstraints(), withConstraints(added), same)).toEqual([
+          { type: 'constraint-added', table: users, constraint: added }
+        ]);
+      });
+
+      test('removes a constraint from a kept table', () => {
+        const removed = constraint(7, 'u', [1]);
+
+        expect(diffSnapshots(withConstraints(removed), withConstraints(), same)).toEqual([
+          { type: 'constraint-removed', table: users, constraint: removed }
+        ]);
+      });
+
+      test('gives no change for a constraint of the same name and definition with a new oid', () => {
+        const before = withConstraints(constraint(7, 'u', [1]));
+        const after = withConstraints(constraint(8, 'u', [1]));
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('keeps a removal and an addition when the same name has another definition', () => {
+        const removed = constraint(7, 'u', [1]);
+        const added = constraint(8, 'u', [1, 2]);
+
+        expect(diffSnapshots(withConstraints(removed), withConstraints(added), same)).toEqual([
+          { type: 'constraint-added', table: users, constraint: added },
+          { type: 'constraint-removed', table: users, constraint: removed }
+        ]);
+      });
+
+      test('renames a constraint that keeps its oid', () => {
+        const before = withConstraints(constraint(7, 'old', [1]));
+        const after = withConstraints(constraint(7, 'new', [1]));
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          { type: 'constraint-renamed', table: users, oid: 7, before: 'old', after: 'new' }
+        ]);
+      });
+
+      test('gives no change when only the printed definition changed', () => {
+        const before = withConstraints(constraint(7, 'u', [1, 2]));
+        const after = withConstraints(
+          constraint(7, 'u', [1, 2], { definition: 'UNIQUE (renamed, b)' })
+        );
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('gives no change when only a check’s printed definition changed', () => {
+        const before = withConstraints(check(7, 'c', '{A}'));
+        const after = withConstraints(check(7, 'c', '{A}', { definition: 'CHECK ((aa > 0))' }));
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('tells a check whose stored expression changed', () => {
+        const before = withConstraints(check(7, 'c', '{A}'));
+        const after = withConstraints(check(7, 'c', '{B}', { definition: 'CHECK ((a > 1))' }));
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          {
+            type: 'constraint-changed',
+            table: users,
+            constraint: 'c',
+            fields: ['check'],
+            definition: { before: 'CHECK ((a > 0))', after: 'CHECK ((a > 1))' }
+          }
+        ]);
+      });
+
+      test('tells the columns a constraint covers changed', () => {
+        const before = withConstraints(constraint(7, 'u', [1]));
+        const after = withConstraints(constraint(7, 'u', [1, 2]));
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          {
+            type: 'constraint-changed',
+            table: users,
+            constraint: 'u',
+            fields: ['columns'],
+            definition: { before: 'UNIQUE (1)', after: 'UNIQUE (1, 2)' }
+          }
+        ]);
+      });
+
+      test('tells the table or the columns a foreign key points at changed', () => {
+        const before = withConstraints(foreignKey(7, 'fk', [1]));
+        const otherTable = withConstraints(foreignKey(7, 'fk', [1], { tableOid: 51 }));
+        const otherColumns = withConstraints(foreignKey(7, 'fk', [1], { columns: [2] }));
+
+        expect([
+          fieldsOf(diffSnapshots(before, otherTable, same)),
+          fieldsOf(diffSnapshots(before, otherColumns, same))
+        ]).toEqual([[['references']], [['references']]]);
+      });
+
+      test('gives no change when the table a foreign key points at is renamed or moved', () => {
+        const before = withConstraints(foreignKey(7, 'fk', [1]));
+        const after = withConstraints({
+          ...foreignKey(7, 'fk', [1], { name: 'renamed', namespace: 'other2' }),
+          definition: 'FOREIGN KEY (1) REFERENCES other2.renamed(id)'
+        });
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      // A hand-built case: PostgreSQL never changes a constraint's kind under its oid
+      test('tells a reference that appears or goes as a change of the reference', () => {
+        const plain = withConstraints(constraint(7, 'fk', [1]));
+        const pointing = withConstraints(foreignKey(7, 'fk', [1]));
+
+        expect([
+          fieldsOf(diffSnapshots(plain, pointing, same)),
+          fieldsOf(diffSnapshots(pointing, plain, same))
+        ]).toEqual([[['references']], [['references']]]);
+      });
+
+      test('tells a foreign key’s actions and match type changed, each its own field', () => {
+        const before = withConstraints(foreignKey(7, 'fk', [1]));
+        const after = withConstraints(
+          foreignKey(7, 'fk', [1], { onUpdate: 'cascade', onDelete: 'set null', match: 'full' })
+        );
+
+        expect(fieldsOf(diffSnapshots(before, after, same))).toEqual([
+          ['onUpdate', 'onDelete', 'match']
+        ]);
+      });
+
+      test('tells deferrable, deferred and validated changed, each its own field', () => {
+        const before = withConstraints(constraint(7, 'u', [1]));
+        const after = withConstraints(
+          constraint(7, 'u', [1], { deferrable: true, deferred: true, validated: false })
+        );
+
+        expect(fieldsOf(diffSnapshots(before, after, same))).toEqual([
+          ['deferrable', 'deferred', 'validated']
+        ]);
+      });
+
+      test('tells a constraint made valid as a change of validated alone', () => {
+        const before = withConstraints(
+          check(7, 'c', '{A}', { validated: false, definition: 'CHECK ((a > 0)) NOT VALID' })
+        );
+        const after = withConstraints(check(7, 'c', '{A}'));
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          {
+            type: 'constraint-changed',
+            table: users,
+            constraint: 'c',
+            fields: ['validated'],
+            definition: { before: 'CHECK ((a > 0)) NOT VALID', after: 'CHECK ((a > 0))' }
+          }
+        ]);
+      });
+
+      test('tells a constraint dropped and added under its name with other flags as a removal and an addition', () => {
+        const dropped = constraint(7, 'u', [1]);
+        const added = constraint(8, 'u', [1], { deferrable: true });
+
+        expect(diffSnapshots(withConstraints(dropped), withConstraints(added), same)).toEqual([
+          { type: 'constraint-added', table: users, constraint: added },
+          { type: 'constraint-removed', table: users, constraint: dropped }
+        ]);
+      });
+
+      test('gives a rename and then the change of the same constraint', () => {
+        const before = withConstraints(constraint(7, 'old', [1]));
+        const after = withConstraints(constraint(7, 'new', [1], { deferrable: true }));
+
+        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
+          'constraint-renamed',
+          'constraint-changed'
+        ]);
+      });
+
+      test('lists no constraint of a table added or removed', () => {
+        const withOne = withConstraints(constraint(7, 'u', [1]));
+
+        expect([
+          diffSnapshots(snapshot(), withOne, same).map((c) => c.type),
+          diffSnapshots(withOne, snapshot(), same).map((c) => c.type)
+        ]).toEqual([['table-added'], ['table-removed']]);
+      });
+
+      // The kept constraint sorts by its later name, the removed one by the name it had
+      test('orders constraints after the columns, by name in byte order', () => {
+        const before = snapshot(
+          table(1, 'users', [column(1, 'id')], {
+            constraints: [constraint(1, 'a_gone', [1]), constraint(2, 'z_old', [1])]
+          })
+        );
+        const after = snapshot(
+          table(1, 'users', [column(1, 'id'), column(2, 'x')], {
+            constraints: [constraint(2, 'M_new', [1]), constraint(3, 'b_added', [1])]
+          })
+        );
+
+        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
+          'column-added',
+          'constraint-renamed',
+          'constraint-removed',
+          'constraint-added'
+        ]);
+      });
+    });
+
+    describe('indexes', () => {
+      test('gives no change for identical indexes', () => {
+        const one = withIndexes(index(7, 'i', [1]));
+
+        expect(diffSnapshots(one, one, same)).toEqual([]);
+      });
+
+      test('adds and removes an index', () => {
+        const added = index(7, 'i', [1]);
+
+        expect([
+          diffSnapshots(withIndexes(), withIndexes(added), same),
+          diffSnapshots(withIndexes(added), withIndexes(), same)
+        ]).toEqual([
+          [{ type: 'index-added', table: users, index: added }],
+          [{ type: 'index-removed', table: users, index: added }]
+        ]);
+      });
+
+      test('tells an index kept under another name by its oid as a rename alone', () => {
+        const before = withIndexes(index(7, 'old', [1]));
+        const after = withIndexes(index(7, 'new', [1]));
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          { type: 'index-renamed', table: users, oid: 7, before: 'old', after: 'new' }
+        ]);
+      });
+
+      test('gives no change when only the printed definition differs, as a column was renamed', () => {
+        const before = withIndexes(index(7, 'i', [1]));
+        const after = withIndexes(
+          index(7, 'i', [1], { definition: 'CREATE INDEX i ON public.users USING btree (renamed)' })
+        );
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('tells each stored field changed, with the printed definition before and after', () => {
+        const before = withIndexes(index(7, 'i', [1]));
+        const changed: Partial<SnapshotIndex>[] = [
+          { method: 'hash' },
+          { unique: true },
+          { columns: [2] },
+          { includes: [2] },
+          { expressionsStored: '{FUNCEXPR}' },
+          { predicateStored: '{OPEXPR}' },
+          { nullsNotDistinct: true },
+          { options: ['fillfactor=50'] },
+          { valid: false }
+        ];
+
+        const fields = changed.map((rest) =>
+          indexFields(diffSnapshots(before, withIndexes(index(7, 'i', [1], rest)), same))
+        );
+
+        expect(fields).toEqual([
+          [['method']],
+          [['unique']],
+          [['columns']],
+          [['includes']],
+          [['expressions']],
+          [['predicate']],
+          [['nullsNotDistinct']],
+          [['options']],
+          [['valid']]
+        ]);
+      });
+
+      test('tells storage options changed, from none, to none and to others, but not when equal', () => {
+        const none = withIndexes(index(7, 'i', [1]));
+        const fifty = withIndexes(index(7, 'i', [1], { options: ['fillfactor=50'] }));
+        const sixty = withIndexes(index(7, 'i', [1], { options: ['fillfactor=60'] }));
+        const alsoFifty = withIndexes(index(7, 'i', [1], { options: ['fillfactor=50'] }));
+
+        expect([
+          indexFields(diffSnapshots(none, fifty, same)),
+          indexFields(diffSnapshots(fifty, none, same)),
+          indexFields(diffSnapshots(fifty, sixty, same)),
+          diffSnapshots(fifty, alsoFifty, same)
+        ]).toEqual([[['options']], [['options']], [['options']], []]);
+      });
+
+      test('lists every changed field in one change', () => {
+        const before = withIndexes(index(7, 'i', [1]));
+        const after = withIndexes(
+          index(7, 'i', [2], { unique: true, valid: false, definition: 'CREATE UNIQUE INDEX i' })
+        );
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          {
+            type: 'index-changed',
+            table: users,
+            index: 'i',
+            fields: ['unique', 'columns', 'valid'],
+            definition: {
+              before: 'CREATE INDEX i ON public.users USING btree (1)',
+              after: 'CREATE UNIQUE INDEX i'
+            }
+          }
+        ]);
+      });
+
+      test('puts a rename before the changed fields of the same index', () => {
+        const before = withIndexes(index(7, 'old', [1]));
+        const after = withIndexes(index(7, 'new', [1], { method: 'gin' }));
+
+        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
+          'index-renamed',
+          'index-changed'
+        ]);
+      });
+
+      // ALTER COLUMN ... TYPE rebuilds the indexes on the column, giving them new oids
+      test('gives no change for an index removed and added again unchanged under a new oid', () => {
+        const before = withIndexes(index(7, 'i', [1]));
+        const after = withIndexes(index(70, 'i', [1]));
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('keeps a removal and an addition of the same name that differ in one field', () => {
+        const before = withIndexes(index(7, 'i', [1]));
+        const differing: Partial<SnapshotIndex>[] = [
+          { definition: 'CREATE INDEX i ON public.users USING btree (2)' },
+          { method: 'hash' },
+          { unique: true },
+          { valid: false }
+        ];
+
+        const kept = differing.map((rest) =>
+          diffSnapshots(before, withIndexes(index(70, 'i', [1], rest)), same).map((c) => c.type)
+        );
+
+        expect(kept).toEqual(Array(4).fill(['index-added', 'index-removed']));
+      });
+
+      test('drops only the pair of the same name, not another change in the table', () => {
+        const before = withIndexes(index(7, 'a', [1]), index(8, 'b', [1]));
+        const after = withIndexes(index(70, 'a', [1]), index(9, 'c', [1]));
+
+        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
+          'index-removed',
+          'index-added'
+        ]);
+      });
+
+      // ADD CONSTRAINT ... USING INDEX adopts the index under its oid: the snapshot then leaves it
+      // out, and the constraint added tells the change
+      test('leaves out an index removed whose oid backs a constraint added', () => {
+        const before = snapshot(
+          table(1, 'users', [column(1, 'id')], { indexes: [index(7, 'i', [1])] })
+        );
+        const after = snapshot(
+          table(1, 'users', [column(1, 'id')], {
+            constraints: [constraint(5, 'i_key', [1], { backingIndexOid: 7 })]
+          })
+        );
+
+        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual(['constraint-added']);
+      });
+
+      test('keeps an index removed whose oid backs no constraint added', () => {
+        const before = snapshot(
+          table(1, 'users', [column(1, 'id')], {
+            indexes: [index(7, 'i', [1]), index(8, 'j', [1])]
+          })
+        );
+        const after = snapshot(
+          table(1, 'users', [column(1, 'id')], {
+            constraints: [constraint(5, 'j_key', [1], { backingIndexOid: 8 })]
+          })
+        );
+
+        expect(diffSnapshots(before, after, same)).toMatchObject([
+          { type: 'constraint-added' },
+          { type: 'index-removed', index: { name: 'i' } }
+        ]);
+      });
+
+      test('lists no index of a table added or removed', () => {
+        const withOne = withIndexes(index(7, 'i', [1]));
+
+        expect([
+          diffSnapshots(snapshot(), withOne, same).map((c) => c.type),
+          diffSnapshots(withOne, snapshot(), same).map((c) => c.type)
+        ]).toEqual([['table-added'], ['table-removed']]);
+      });
+
+      // The kept index sorts by its later name, the removed one by the name it had
+      test('orders indexes after the constraints, by name in byte order', () => {
+        const before = snapshot(
+          table(1, 'users', [column(1, 'id')], {
+            indexes: [index(1, 'a_gone', [1]), index(2, 'z_old', [1])]
+          })
+        );
+        const after = snapshot(
+          table(1, 'users', [column(1, 'id')], {
+            constraints: [constraint(5, 'u', [1])],
+            indexes: [index(2, 'M_new', [1]), index(3, 'b_added', [1])]
+          })
+        );
+
+        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
+          'constraint-added',
+          'index-renamed',
+          'index-removed',
+          'index-added'
+        ]);
+      });
+    });
+
+    describe('enum types', () => {
+      test('gives no change for identical enum types', () => {
+        const one = withEnums(enumType(1, 'mood', [label(10, 'sad'), label(11, 'happy')]));
+
+        expect(diffSnapshots(one, one, same)).toEqual([]);
+      });
+
+      test('adds and removes a type, with its labels in order', () => {
+        const type = enumType(1, 'mood', [label(10, 'sad'), label(11, 'happy')]);
+
+        expect([
+          diffSnapshots(withEnums(), withEnums(type), same),
+          diffSnapshots(withEnums(type), withEnums(), same)
+        ]).toEqual([
+          [{ type: 'enum-added', enumType: mood, labels: ['sad', 'happy'] }],
+          [{ type: 'enum-removed', enumType: mood, labels: ['sad', 'happy'] }]
+        ]);
+      });
+
+      test('tells a type kept under another name by its oid as a rename', () => {
+        const before = withEnums(enumType(1, 'mood', [label(10, 'sad')]));
+        const after = withEnums(enumType(1, 'feeling', [label(10, 'sad')]));
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          {
+            type: 'enum-renamed',
+            before: mood,
+            after: { namespace: 'public', name: 'feeling' }
+          }
+        ]);
+      });
+
+      test('tells a type kept in another schema as a move, a new name with it', () => {
+        const before = withEnums(enumType(1, 'mood', [label(10, 'sad')]));
+        const after = withEnums(enumType(1, 'feeling', [label(10, 'sad')], { namespace: 'other' }));
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          {
+            type: 'enum-moved',
+            before: mood,
+            after: { namespace: 'other', name: 'feeling' }
+          }
+        ]);
+      });
+
+      test('tells a type dropped and made again with the same labels as nothing', () => {
+        const before = withEnums(enumType(1, 'mood', [label(10, 'sad')]));
+        const after = withEnums(enumType(2, 'mood', [label(20, 'sad')]));
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('tells a type made again with a label gone as that label removed alone', () => {
+        const before = withEnums(enumType(1, 'mood', [label(10, 'sad'), label(11, 'ok')]));
+        const after = withEnums(enumType(2, 'mood', [label(20, 'sad')]));
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          { type: 'enum-label-removed', enumType: mood, label: 'ok', index: 1 }
+        ]);
+      });
+
+      // A snapshot of a table `users` with one column `c` of the type `public.mood`, with the enum
+      // types given and the column's fields as the test sets them
+      function withMoodColumn(enums: SnapshotEnum[], rest: Partial<SnapshotColumn>): Snapshot {
+        const columns = [column(1, 'c', { type: 'public.mood', ...rest })];
+        return { tables: [table(1, 'users', columns)], enums, leftOut: [] };
+      }
+
+      test('tells a kept table whose column follows a type made again as nothing', () => {
+        const before = withMoodColumn([enumType(1, 'mood', [label(10, 'sad')])], { typeOid: 1 });
+        const after = withMoodColumn([enumType(2, 'mood', [label(20, 'sad')])], { typeOid: 2 });
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('tells an array column following a type made again as nothing', () => {
+        const before = withMoodColumn([enumType(1, 'mood', [label(10, 'sad')])], {
+          type: 'public.mood[]',
+          typeOid: 1001
+        });
+        const after = withMoodColumn([enumType(2, 'mood', [label(20, 'sad')])], {
+          type: 'public.mood[]',
+          typeOid: 1002
+        });
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('tells a type made again with a label gone as that label alone, the column no change', () => {
+        const before = withMoodColumn([enumType(1, 'mood', [label(10, 'sad'), label(11, 'ok')])], {
+          typeOid: 1
+        });
+        const after = withMoodColumn([enumType(2, 'mood', [label(20, 'sad')])], { typeOid: 2 });
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          { type: 'enum-label-removed', enumType: mood, label: 'ok', index: 1 }
+        ]);
+      });
+
+      test('tells a column moved to another type than the one made again as changed', () => {
+        const before = withMoodColumn([enumType(1, 'mood', [label(10, 'sad')])], { typeOid: 1 });
+        const after = withMoodColumn([enumType(2, 'mood', [label(20, 'sad')])], { typeOid: 7 });
+
+        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual(['column-changed']);
+      });
+
+      test('tells a type renamed away while a new one takes its name as a rename and an addition', () => {
+        const before = withEnums(enumType(1, 'mood', [label(10, 'sad')]));
+        const after = withEnums(
+          enumType(1, 'feeling', [label(10, 'sad')]),
+          enumType(2, 'mood', [label(20, 'sad')])
+        );
+
+        expect(
+          diffSnapshots(before, after, same)
+            .map((c) => c.type)
+            .sort()
+        ).toEqual(['enum-added', 'enum-renamed']);
+      });
+
+      test('tells a type under a name another type had as a removal and an addition', () => {
+        const before = withEnums(enumType(1, 'mood', [label(10, 'sad')]));
+        const after = withEnums(enumType(2, 'feeling', [label(20, 'sad')]));
+
+        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
+          'enum-added',
+          'enum-removed'
+        ]);
+      });
+
+      test('tells a label added, with its place and the label before it', () => {
+        const before = withEnums(enumType(1, 'mood', [label(10, 'sad'), label(11, 'happy')]));
+        const after = withEnums(
+          enumType(1, 'mood', [
+            label(12, 'down'),
+            label(10, 'sad'),
+            label(13, 'ok'),
+            label(11, 'happy')
+          ])
+        );
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          { type: 'enum-label-added', enumType: mood, label: 'down', index: 0, precededBy: null },
+          { type: 'enum-label-added', enumType: mood, label: 'ok', index: 2, precededBy: 'sad' }
+        ]);
+      });
+
+      test('tells a label kept under other text by its oid as a rename, and no reorder', () => {
+        const before = withEnums(enumType(1, 'mood', [label(10, 'sad'), label(11, 'ok')]));
+        const after = withEnums(enumType(1, 'mood', [label(10, 'sad'), label(11, 'fine')]));
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          { type: 'enum-label-renamed', enumType: mood, oid: 11, before: 'ok', after: 'fine' }
+        ]);
+      });
+
+      test('tells a label removed, with the place it had, and no reorder', () => {
+        const before = withEnums(
+          enumType(1, 'mood', [label(10, 'sad'), label(11, 'ok'), label(12, 'happy')])
+        );
+        const after = withEnums(enumType(1, 'mood', [label(10, 'sad'), label(12, 'happy')]));
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          { type: 'enum-label-removed', enumType: mood, label: 'ok', index: 1 }
+        ]);
+      });
+
+      test('tells kept labels in another order as one reorder, naming them as each side has them', () => {
+        const before = withEnums(
+          enumType(1, 'mood', [label(10, 'sad'), label(11, 'ok'), label(12, 'happy')])
+        );
+        const after = withEnums(
+          enumType(1, 'mood', [label(12, 'happy'), label(10, 'sad'), label(11, 'fine')])
+        );
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          { type: 'enum-label-renamed', enumType: mood, oid: 11, before: 'ok', after: 'fine' },
+          {
+            type: 'enum-labels-reordered',
+            enumType: mood,
+            labels: { before: ['sad', 'ok', 'happy'], after: ['happy', 'sad', 'fine'] }
+          }
+        ]);
+      });
+
+      test('orders a type’s changes: its name, labels renamed, added, removed, then reordered', () => {
+        const before = withEnums(
+          enumType(1, 'mood', [label(10, 'a'), label(11, 'b'), label(12, 'c'), label(13, 'd')])
+        );
+        const after = withEnums(
+          enumType(1, 'feeling', [label(12, 'c'), label(10, 'a'), label(14, 'e'), label(13, 'D')])
+        );
+
+        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
+          'enum-renamed',
+          'enum-label-renamed',
+          'enum-label-added',
+          'enum-label-removed',
+          'enum-labels-reordered'
+        ]);
+      });
+
+      test('lists no label of a type added or removed', () => {
+        const type = enumType(1, 'mood', [label(10, 'sad')]);
+
+        expect([
+          diffSnapshots(withEnums(), withEnums(type), same).map((c) => c.type),
+          diffSnapshots(withEnums(type), withEnums(), same).map((c) => c.type)
+        ]).toEqual([['enum-added'], ['enum-removed']]);
+      });
+
+      test('orders types by schema and name in byte order, a removed one first on a tie', () => {
+        // The type 1 named b is removed, and the type 2 is renamed to b: not one made again, as the
+        // oid of the type 2 is kept
+        const before = withEnums(enumType(1, 'b', []), enumType(2, 'c', []), enumType(6, 'z', []));
+        const after = withEnums(
+          enumType(2, 'b', []),
+          enumType(4, 'B', []),
+          enumType(5, 'a', [], { namespace: 'other' })
+        );
+
+        expect(enumMoves(diffSnapshots(before, after, same))).toEqual([
+          ['enum-added', 'other', 'a'],
+          ['enum-added', 'public', 'B'],
+          ['enum-removed', 'public', 'b'],
+          ['enum-renamed'],
+          ['enum-removed', 'public', 'z']
+        ]);
+      });
+
+      test('puts the enum types’ changes before the tables’', () => {
+        const before = snapshot();
+        const after: Snapshot = {
+          tables: [table(1, 'users', [column(1, 'id')])],
+          enums: [enumType(2, 'mood', [label(10, 'sad')])],
+          leftOut: []
+        };
+
+        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
+          'enum-added',
+          'table-added'
+        ]);
+      });
+    });
   });
 
   describe('across two databases', () => {
@@ -829,6 +1860,241 @@ describe('diffSnapshots', () => {
       const after = snapshot(table(1, 'users', [column(1, 'b'), column(2, 'a')]));
 
       expect(diffSnapshots(before, after, apart)).toEqual([]);
+    });
+
+    describe('constraints', () => {
+      test('adds and removes constraints by name, whatever their oids', () => {
+        const kept = constraint(7, 'kept', [1]);
+        const gone = constraint(8, 'gone', [1]);
+        const added = constraint(9, 'added', [1]);
+
+        expect(
+          diffSnapshots(
+            withConstraints(gone, kept),
+            withConstraints(added, constraint(70, 'kept', [1])),
+            apart
+          )
+        ).toEqual([
+          { type: 'constraint-added', table: users, constraint: added },
+          { type: 'constraint-removed', table: users, constraint: gone }
+        ]);
+      });
+
+      test('tells a constraint under another name as a removal and an addition', () => {
+        const before = withConstraints(constraint(7, 'old', [1]));
+        const after = withConstraints(constraint(7, 'new', [1]));
+
+        expect(diffSnapshots(before, after, apart).map((c) => c.type)).toEqual([
+          'constraint-added',
+          'constraint-removed'
+        ]);
+      });
+
+      test('tells a constraint whose printed definition differs', () => {
+        const before = withConstraints(constraint(7, 'u', [1]));
+        const after = withConstraints(constraint(7, 'u', [1], { definition: 'UNIQUE (id, x)' }));
+
+        expect(diffSnapshots(before, after, apart)).toEqual([
+          {
+            type: 'constraint-changed',
+            table: users,
+            constraint: 'u',
+            fields: ['definition'],
+            definition: { before: 'UNIQUE (1)', after: 'UNIQUE (id, x)' }
+          }
+        ]);
+      });
+
+      test('tells deferrable, deferred and validated changed, beside the definition', () => {
+        const before = withConstraints(constraint(7, 'u', [1]));
+        const after = withConstraints(
+          constraint(7, 'u', [1], {
+            definition: 'UNIQUE (1) DEFERRABLE INITIALLY DEFERRED NOT VALID',
+            deferrable: true,
+            deferred: true,
+            validated: false
+          })
+        );
+
+        expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([
+          ['definition', 'deferrable', 'deferred', 'validated']
+        ]);
+      });
+
+      test('ignores the stored fields, which differ between two databases', () => {
+        const before = withConstraints(check(7, 'c', '{A}', { columns: [1] }));
+        const after = withConstraints(check(70, 'c', '{B}', { columns: [2] }));
+
+        expect(diffSnapshots(before, after, apart)).toEqual([]);
+      });
+
+      // A foreign key's table oid and columns differ between two databases by construction
+      test('ignores the table and the columns a foreign key points at, which differ between two databases', () => {
+        const before = withConstraints(foreignKey(7, 'fk', [1]));
+        const after = withConstraints(foreignKey(70, 'fk', [1], { tableOid: 99, columns: [5] }));
+
+        expect(diffSnapshots(before, after, apart)).toEqual([]);
+      });
+
+      test('tells a foreign key’s action changed only as part of its printed definition', () => {
+        const before = withConstraints(foreignKey(7, 'fk', [1]));
+        const after = withConstraints({
+          ...foreignKey(70, 'fk', [1], { tableOid: 99, columns: [5], onDelete: 'cascade' }),
+          definition: 'FOREIGN KEY (1) REFERENCES other.parent(id) ON DELETE CASCADE'
+        });
+
+        expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['definition']]);
+      });
+
+      test('orders constraints by name in byte order', () => {
+        const [b, a, upper] = [
+          constraint(1, 'b', [1]),
+          constraint(2, 'a', [1]),
+          constraint(3, 'B', [1])
+        ];
+
+        expect(diffSnapshots(withConstraints(b), withConstraints(a, upper), apart)).toEqual([
+          { type: 'constraint-added', table: users, constraint: upper },
+          { type: 'constraint-added', table: users, constraint: a },
+          { type: 'constraint-removed', table: users, constraint: b }
+        ]);
+      });
+    });
+
+    describe('indexes', () => {
+      test('matches indexes by name, whatever their oids and stored forms', () => {
+        const before = withIndexes(index(7, 'i', [1], { expressionsStored: '{A}' }));
+        const after = withIndexes(index(70, 'i', [1], { expressionsStored: '{B}', columns: [2] }));
+
+        expect(diffSnapshots(before, after, apart)).toEqual([]);
+      });
+
+      test('tells an index under another name as a removal and an addition, never a rename', () => {
+        const before = withIndexes(index(7, 'old', [1]));
+        const after = withIndexes(index(7, 'new', [1]));
+
+        expect(diffSnapshots(before, after, apart).map((c) => c.type)).toEqual([
+          'index-added',
+          'index-removed'
+        ]);
+      });
+
+      test('tells the printed definition changed', () => {
+        const before = withIndexes(index(7, 'i', [1]));
+        const after = withIndexes(
+          index(70, 'i', [1], { definition: 'CREATE INDEX i ON public.users USING hash (id)' })
+        );
+
+        expect(diffSnapshots(before, after, apart)).toEqual([
+          {
+            type: 'index-changed',
+            table: users,
+            index: 'i',
+            fields: ['definition'],
+            definition: {
+              before: 'CREATE INDEX i ON public.users USING btree (1)',
+              after: 'CREATE INDEX i ON public.users USING hash (id)'
+            }
+          }
+        ]);
+      });
+
+      test('tells validity changed, beside the definition', () => {
+        const before = withIndexes(index(7, 'i', [1]));
+        const after = withIndexes(
+          index(70, 'i', [1], { definition: 'CREATE UNIQUE INDEX i', valid: false })
+        );
+
+        expect(indexFields(diffSnapshots(before, after, apart))).toEqual([['definition', 'valid']]);
+      });
+
+      test('ignores the method and the uniqueness fields, which the printed definition holds', () => {
+        const before = withIndexes(index(7, 'i', [1]));
+        const after = withIndexes(index(70, 'i', [1], { method: 'hash', unique: true }));
+
+        expect(diffSnapshots(before, after, apart)).toEqual([]);
+      });
+
+      test('adds an index only the later snapshot has, and keeps the one both have', () => {
+        const kept = index(7, 'kept', [1]);
+
+        expect(
+          diffSnapshots(withIndexes(kept), withIndexes(kept, index(8, 'new', [1])), apart)
+        ).toEqual([{ type: 'index-added', table: users, index: index(8, 'new', [1]) }]);
+      });
+    });
+
+    describe('enum types', () => {
+      // A snapshot of a table `users` with one column `c` of the type `public.mood`, with the enum
+      // types given and the column's fields as the test sets them
+      function withMoodColumn(enums: SnapshotEnum[], rest: Partial<SnapshotColumn>): Snapshot {
+        const columns = [column(1, 'c', { type: 'public.mood', ...rest })];
+        return { tables: [table(1, 'users', columns)], enums, leftOut: [] };
+      }
+
+      test('tells a column moved to a type of the same name, whose oids happen to pair, as changed', () => {
+        // The oids 1 and 2 would be a pair in one database, but these are two databases, so the
+        // column's two printed types decide
+        const before = withMoodColumn([enumType(1, 'mood', [label(10, 'sad')])], { typeOid: 1 });
+        const after = withMoodColumn([enumType(2, 'mood', [label(20, 'sad')])], {
+          type: 'text',
+          typeOid: 2
+        });
+
+        expect(diffSnapshots(before, after, apart)).toEqual([
+          {
+            type: 'column-changed',
+            table: users,
+            column: 'c',
+            fields: { type: { before: 'public.mood', after: 'text' } }
+          }
+        ]);
+      });
+
+      test('matches types by schema and name, and labels by text, whatever their oids', () => {
+        const before = withEnums(enumType(1, 'mood', [label(10, 'sad'), label(11, 'happy')]));
+        const after = withEnums(enumType(9, 'mood', [label(90, 'sad'), label(91, 'happy')]));
+
+        expect(diffSnapshots(before, after, apart)).toEqual([]);
+      });
+
+      test('tells a type under another name or schema as a removal and an addition', () => {
+        const before = withEnums(enumType(1, 'mood', []), enumType(2, 'tone', []));
+        const after = withEnums(
+          enumType(1, 'feeling', []),
+          enumType(2, 'tone', [], { namespace: 'other' })
+        );
+
+        expect(diffSnapshots(before, after, apart).map((c) => c.type)).toEqual([
+          'enum-added',
+          'enum-added',
+          'enum-removed',
+          'enum-removed'
+        ]);
+      });
+
+      test('tells a label under other text as a removal and an addition, never a rename', () => {
+        const before = withEnums(enumType(1, 'mood', [label(10, 'sad'), label(11, 'ok')]));
+        const after = withEnums(enumType(1, 'mood', [label(10, 'sad'), label(11, 'fine')]));
+
+        expect(diffSnapshots(before, after, apart)).toEqual([
+          { type: 'enum-label-added', enumType: mood, label: 'fine', index: 1, precededBy: 'sad' },
+          { type: 'enum-label-removed', enumType: mood, label: 'ok', index: 1 }
+        ]);
+      });
+
+      test('tells kept labels in another order as a reorder', () => {
+        const before = withEnums(enumType(1, 'mood', [label(10, 'sad'), label(11, 'happy')]));
+        const after = withEnums(enumType(1, 'mood', [label(10, 'happy'), label(11, 'sad')]));
+
+        expect(diffSnapshots(before, after, apart)).toEqual([
+          {
+            type: 'enum-labels-reordered',
+            enumType: mood,
+            labels: { before: ['sad', 'happy'], after: ['happy', 'sad'] }
+          }
+        ]);
+      });
     });
   });
 });
