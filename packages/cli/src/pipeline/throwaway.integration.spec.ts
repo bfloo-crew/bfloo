@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { describePostgres } from '@bfloo/test-harness';
+import { describePostgres, tempFolder } from '@bfloo/test-harness';
 
 import { readServer } from '../connection/session.ts';
 import { runDocker } from '../lib/docker.ts';
@@ -208,7 +208,8 @@ describePostgres('startThrowaway', () => {
   );
 
   test('says both ways out when there is no docker', async () => {
-    const problem = await problemOf({ PATH: '' }, PINNED_IMAGE);
+    // An empty folder as the whole PATH: no docker to find, wherever it is installed
+    const problem = await problemOf({ PATH: tempFolder() }, PINNED_IMAGE);
 
     expect(problem).toBe(
       "BFLOO_REPLAY_DATABASE_URL isn't set, so bfloo starts a throwaway PostgreSQL with Docker, and there is no docker on the PATH. Either set BFLOO_REPLAY_DATABASE_URL to the address of an empty PostgreSQL database, or install or start Docker."

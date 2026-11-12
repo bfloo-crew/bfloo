@@ -7,14 +7,15 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { describePostgres, gitEnvironment } from '@bfloo/test-harness';
+import { describePostgres, gitEnvironment, tempFolder } from '@bfloo/test-harness';
 
 import { dockerShell, fakeDocker } from '../test/docker.fixtures.ts';
 import { runDocker } from './docker.ts';
 
 describe('runDocker, with no docker on the PATH', () => {
   test('says there is none', async () => {
-    const run = await runDocker(['version'], { env: { PATH: '' }, timeLimit: 10_000 });
+    // An empty folder as the whole PATH: no docker to find, wherever it is installed
+    const run = await runDocker(['version'], { env: { PATH: tempFolder() }, timeLimit: 10_000 });
 
     expect(run).toEqual({ found: 'no_docker', exit: null, stdout: '', stderr: '' });
   });
