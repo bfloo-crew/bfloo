@@ -764,14 +764,14 @@ describePostgres("the run's server", () => {
 
       const outcome = await refused(argsOf(), folder, shellOf(connection));
 
-      // The rest of git's own words differs by platform, so only their start is held
+      // Git's own words differ by its version and platform, so only bfloo's words are held
+      const folderInRegExp = folder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
       expect(outcome).toEqual({
         exitCode: 1,
         stdout: '',
         stderr: expect.stringMatching(
-          new RegExp(
-            `^git couldn't say which repository ${folder} is in: not a git repository.*\\n$`
-          )
+          new RegExp(`^git couldn't say which repository ${folderInRegExp} is in: .+\\n$`)
         ),
         wrote: false
       });
