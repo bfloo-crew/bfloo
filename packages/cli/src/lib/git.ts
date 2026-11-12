@@ -1,6 +1,7 @@
 // What git says of a file: whether its folder is in a repository, whether the file is tracked, and
-// which rule ignores it, if any. git is run as a program, as the person has it installed; this is
-// the one home of `node:child_process`
+// which rule ignores it, if any. git is run as a program, as the person has it installed, through
+// `runGit`, which `lib/worktree.ts` uses too; with `lib/command.ts` it is a home of
+// `node:child_process`
 
 import { spawnSync } from 'node:child_process';
 import { basename, isAbsolute } from 'node:path';
@@ -133,8 +134,18 @@ export function gitPath(
   return rule === undefined || rule.pattern.startsWith('!') ? found : { ...found, ignoredBy: rule };
 }
 
-// Runs git in a folder, in English; `undefined` when git isn't installed
-function runGit(
+/**
+ * Runs git in a folder, in English, as the person has it installed: with their environment less
+ * the variables that would send it to another repository, and with no limit on what it prints.
+ *
+ * @param folder - The folder to run in, which exists.
+ * @param args - git's arguments.
+ * @param env - The environment git runs with: the person's own, so their settings apply.
+ * @param input - Text for git's standard input; left out for none.
+ * @returns How git ended and what it printed; `undefined` when git isn't installed.
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function runGit(
   folder: string,
   args: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
@@ -175,7 +186,12 @@ function ruleOf(output: string): IgnoreRule | undefined {
   return { source, line: Number(line), pattern, shared };
 }
 
-// The first line of what git said, without its `fatal: ` or `error: ` prefix
-function firstLine(text: string): string {
+/**
+ * The first line of what git said, without its `fatal: ` or `error: ` prefix.
+ *
+ * @param text - What git printed on standard error.
+ * @returns The line, trimmed; empty for no text.
+ */
+export function firstLine(text: string): string {
   return (text.split('\n')[0] ?? '').replace(/^(fatal|error): /, '').trim();
 }

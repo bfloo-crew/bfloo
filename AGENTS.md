@@ -13,7 +13,9 @@ it can be reached, safely, on PostgreSQL 16 (`packages/cli/src/commands/ping`, t
 database's tables and columns, with PostgreSQL's ids, for the gate, leaving out the built-in list
 every comparison leaves out (bfloo's namespace, extensions' tables, the migration tools'
 bookkeeping tables) and recording it. `packages/cli/src/diff` compares two snapshots, telling a
-rename from a drop by PostgreSQL's ids. No command calls them yet (as of 2026-11-12).
+rename from a drop by PostgreSQL's ids. `packages/cli/src/replay` runs a team's migrate command at
+a pull request's base and head on a throwaway database and reads a snapshot after each. No command
+calls them yet (as of 2026-11-12).
 `packages/terminal` (`@bfloo/terminal`), bundled into the binary and shared with the tooling, holds
 what a stream can
 show (colour, how many colours, motion, width), the looks text is painted in, text made safe for
