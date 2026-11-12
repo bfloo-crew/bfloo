@@ -1,0 +1,1089 @@
+// `bfloo review` against the run's PostgreSQL 16 and real git repositories, with a small migrator
+// standing in for the team's tool: a pull request that passes and one that fails, one whose base
+// moved on, a rename told from a drop, the comment and the record it writes (and where), `--json`,
+// each problem with its exit code and nothing written, the install command, the spinner, and the
+// address kept out of everything printed or written
+
+import { describe, expect, test } from 'bun:test';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+import {
+  createRepo,
+  type DatabaseConnection,
+  describePostgres,
+  freshDatabase,
+  git,
+  gitEnvironment,
+  tempFolder
+} from '@bfloo/test-harness';
+
+import { render } from '../../output/terminal.ts';
+import { run } from '../../program/run.ts';
+import { VERSION } from '../../program/version.ts';
+import { recordedProgress } from '../../test/progress.fixtures.ts';
+import { COMMANDS } from '../registry.ts';
+
+// The test migrator, run with the bun that runs the tests, by absolute paths
+const MIGRATE = `"${process.execPath}" "${join(import.meta.dirname, '../../test/migrator.fixtures.ts')}"`;
+
+// The first migration of the projects below: users with an id and an email
+const USERS = 'CREATE TABLE users (id integer PRIMARY KEY, email text NOT NULL);';
+
+// A project's files by path: migrations and the like
+type Files = Readonly<Record<string, string>>;
+
+// Writes files into a repository and commits them
+function commitFiles(repo: string, files: Files): void {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), text);
+  }
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'commit');
+}
+
+// A repository whose `main~1` holds the base files and `main` the head files laid over them
+function repoWith(base: Files, head: Files): string {
+  const repo = createRepo();
+  commitFiles(repo, base);
+  commitFiles(repo, head);
+  return repo;
+}
+
+// A pull request that only adds a table
+function addingATable(): string {
+  return repoWith(
+    { 'migrations/001.sql': USERS },
+    { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+  );
+}
+
+// A pull request that drops a column
+function droppingAColumn(): string {
+  return repoWith(
+    { 'migrations/001.sql': USERS },
+    { 'migrations/002.sql': 'ALTER TABLE users DROP COLUMN email;' }
+  );
+}
+
+// A pull request whose one migration is this SQL
+function changingWith(sql: string): string {
+  return repoWith({ 'migrations/001.sql': USERS }, { 'migrations/002.sql': sql });
+}
+
+// A repository where `topic` branched off `main` after migration 001, adds an index on
+// `users.email`, and `main` then dropped that column in its own migration 003
+function movedOnBase(): string {
+  const repo = createRepo();
+  commitFiles(repo, { 'migrations/001.sql': USERS });
+  git(repo, 'switch', '-q', '-c', 'topic');
+  commitFiles(repo, { 'migrations/002.sql': 'CREATE INDEX users_email_idx ON users (email);' });
+  git(repo, 'switch', '-q', 'main');
+  commitFiles(repo, { 'migrations/003.sql': 'ALTER TABLE users DROP COLUMN email;' });
+  return repo;
+}
+
+// The address of a test's database, as a person's CI would set it
+function urlOf(connection: DatabaseConnection): string {
+  const { user, password, host, port, database } = connection;
+  return `postgresql://${user}:${encodeURIComponent(password)}@${host}:${port}/${database}`;
+}
+
+// `bfloo review` with its arguments in a folder, with the shell given, as a person reads its
+// outcome
+async function review(args: string[], cwd: string, shell: Record<string, string>) {
+  const outcome = await run(['review', ...args], COMMANDS, { cwd, shell });
+  return {
+    exitCode: outcome.exitCode,
+    stdout: render(outcome.stdout, 0),
+    stderr: render(outcome.stderr, 0)
+  };
+}
+
+// The arguments of a review of `main~1` and `main` by this migrate command, with more after them
+function argsWith(migrate: string, ...more: string[]): string[] {
+  return ['--base', 'main~1', '--head', 'main', '--migrate', migrate, ...more];
+}
+
+// The arguments of a review of `main~1` and `main` by the test migrator, with more after them
+function argsOf(...more: string[]): string[] {
+  return argsWith(MIGRATE, ...more);
+}
+
+// Expects text that a run printed to hold neither the address nor its password, but the blanks
+// that stand in their place
+function expectBlanked(printed: string, connection: DatabaseConnection): void {
+  expect(printed).toContain('***');
+  expect(printed).not.toContain(connection.password);
+  expect(printed).not.toContain(urlOf(connection));
+}
+
+// The shell of a test: git's environment and the database's address
+function shellOf(connection: DatabaseConnection, extra: Record<string, string> = {}) {
+  return { ...gitEnvironment(), BFLOO_REPLAY_DATABASE_URL: urlOf(connection), ...extra };
+}
+
+// The first seven characters of the commit a ref names in a repository, as the text shows it
+function shortOf(repo: string, ref: string): string {
+  return git(repo, 'rev-parse', ref).trim().slice(0, 7);
+}
+
+// The full hash of the commit a ref names in a repository
+function commitOf(repo: string, ref: string): string {
+  return git(repo, 'rev-parse', ref).trim();
+}
+
+// Text lines as a stream holds them: each ended by a line break
+function linesOf(...lines: string[]): string {
+  return `${lines.join('\n')}\n`;
+}
+
+// The record of a `--json` run, parsed
+function recordIn(stdout: string): {
+  findings: { code: string; severity: string }[];
+  changes: { type: string }[];
+  outcome: string;
+} {
+  return JSON.parse(stdout);
+}
+
+describePostgres("the run's server", () => {
+  describe('bfloo review', () => {
+    test('passes a pull request that only adds a table, writing the comment and the record', async () => {
+      const { connection } = await freshDatabase();
+      const repo = addingATable();
+      const out = tempFolder();
+      const comment = join(out, 'comment.md');
+      const record = join(out, 'record.json');
+
+      const outcome = await review(
+        argsOf('--comment', comment, '--record', record),
+        repo,
+        shellOf(connection)
+      );
+
+      expect(outcome).toEqual({
+        exitCode: 0,
+        stdout: linesOf(
+          'bfloo review: passed',
+          `Compared ${shortOf(repo, 'main~1')} (merge base of main~1) with main (${shortOf(repo, 'main')}).`,
+          'Changes: 1. Findings: danger 0, warning 0, note 0.',
+          '',
+          'No destructive or risky steps found.',
+          '',
+          `Wrote the comment to ${comment}.`,
+          `Wrote the record to ${record}.`
+        ),
+        stderr: ''
+      });
+      expect(readFileSync(comment, 'utf8')).toStartWith('<!-- bfloo:review -->\n');
+      expect(readFileSync(comment, 'utf8')).toContain('No destructive or risky steps found.');
+
+      const written = JSON.parse(readFileSync(record, 'utf8'));
+
+      expect(written).toEqual({
+        formatVersion: 1,
+        bflooVersion: VERSION,
+        base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
+        head: { ref: 'main', commit: commitOf(repo, 'main') },
+        changes: written.changes,
+        findings: [],
+        leftOut: [
+          {
+            namespace: 'public',
+            name: 'schema_migrations',
+            why: 'bookkeeping',
+            tool: 'Rails'
+          }
+        ],
+        counts: { danger: 0, warning: 0, note: 0 },
+        outcome: 'passed'
+      });
+      expect(written.changes).toHaveLength(1);
+      expect(written.changes[0]).toMatchObject({ type: 'table-added' });
+    });
+
+    test('fails a pull request that drops a column, naming the finding in the text and the record', async () => {
+      const { connection } = await freshDatabase();
+      const repo = droppingAColumn();
+      const record = join(tempFolder(), 'record.json');
+
+      const outcome = await review(argsOf('--record', record), repo, shellOf(connection));
+      const written = JSON.parse(readFileSync(record, 'utf8'));
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout).toStartWith(
+        linesOf(
+          'bfloo review: failed',
+          `Compared ${shortOf(repo, 'main~1')} (merge base of main~1) with main (${shortOf(repo, 'main')}).`,
+          'Changes: 1. Findings: danger 1, warning 0, note 0.',
+          ''
+        )
+      );
+      expect(outcome.stdout).toContain('danger: ');
+      expect(outcome.stdout).toContain('`users.email`');
+      expect(outcome.stdout).toEndWith(`\nWrote the record to ${record}.\n`);
+      expect(written.outcome).toBe('failed');
+      expect(written.counts).toEqual({ danger: 1, warning: 0, note: 0 });
+      expect(written.findings).toMatchObject([{ code: 'column-dropped', severity: 'danger' }]);
+      expect(written.changes).toMatchObject([{ type: 'column-removed' }]);
+    });
+
+    test('prints the record as one line of JSON with --json, with the same exit code', async () => {
+      const { connection } = await freshDatabase();
+      const repo = droppingAColumn();
+
+      const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+      const printed = JSON.parse(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout.trimEnd().split('\n')).toHaveLength(1);
+      expect(printed).toEqual({
+        formatVersion: 1,
+        bflooVersion: VERSION,
+        base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
+        head: { ref: 'main', commit: commitOf(repo, 'main') },
+        changes: printed.changes,
+        findings: printed.findings,
+        leftOut: printed.leftOut,
+        counts: { danger: 1, warning: 0, note: 0 },
+        outcome: 'failed'
+      });
+      expect(printed.changes).toMatchObject([{ type: 'column-removed' }]);
+      expect(printed.findings).toMatchObject([{ code: 'column-dropped', severity: 'danger' }]);
+    });
+
+    test('reviews HEAD as the head when --head is left out', async () => {
+      const { connection } = await freshDatabase();
+      const repo = addingATable();
+
+      const outcome = await review(
+        ['--base', 'main~1', '--migrate', MIGRATE, '--json'],
+        repo,
+        shellOf(connection)
+      );
+
+      expect(JSON.parse(outcome.stdout).head).toEqual({
+        ref: 'HEAD',
+        commit: commitOf(repo, 'HEAD')
+      });
+    });
+
+    test('reviews a head other than HEAD when --head names one', async () => {
+      const { connection } = await freshDatabase();
+      const repo = addingATable();
+      git(repo, 'switch', '-q', '-c', 'elsewhere', 'main~1');
+
+      const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+
+      expect(JSON.parse(outcome.stdout).head).toEqual({
+        ref: 'main',
+        commit: commitOf(repo, 'main')
+      });
+      expect(JSON.parse(outcome.stdout).changes).toHaveLength(1);
+    });
+
+    test('runs from a folder inside the repository, and gives the tool the variable asked for', async () => {
+      const { connection } = await freshDatabase();
+      const repo = addingATable();
+      mkdirSync(join(repo, 'apps'));
+
+      const outcome = await review(
+        ['--base', 'main~1', '--head', 'main', '--migrate', `${MIGRATE} APP_DB`].concat(
+          '--url-variable',
+          'APP_DB',
+          '--json'
+        ),
+        join(repo, 'apps'),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(JSON.parse(outcome.stdout).outcome).toBe('passed');
+    });
+
+    test('says a pull request with no schema change changed none', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith({ 'migrations/001.sql': USERS }, { 'README.md': 'docs\n' });
+
+      const outcome = await review(argsOf(), repo, shellOf(connection));
+
+      expect(outcome).toEqual({
+        exitCode: 0,
+        stdout: linesOf(
+          'bfloo review: passed',
+          `Compared ${shortOf(repo, 'main~1')} (merge base of main~1) with main (${shortOf(repo, 'main')}).`,
+          'Changes: 0. Findings: danger 0, warning 0, note 0.',
+          '',
+          'No schema changes.'
+        ),
+        stderr: ''
+      });
+    });
+  });
+
+  describe('bfloo review, where the head branched off', () => {
+    test('judges the pull request from the merge base, not from a base that moved on', async () => {
+      const { connection } = await freshDatabase();
+      const repo = movedOnBase();
+
+      const outcome = await review(
+        ['--base', 'main', '--head', 'topic', '--migrate', MIGRATE],
+        repo,
+        shellOf(connection)
+      );
+
+      expect(outcome).toEqual({
+        exitCode: 0,
+        stdout: linesOf(
+          'bfloo review: passed',
+          `Compared ${shortOf(repo, 'main~1')} (merge base of main) with topic (${shortOf(repo, 'topic')}).`,
+          'Changes: 0. Findings: danger 0, warning 0, note 0.',
+          '',
+          'No schema changes.'
+        ),
+        stderr: ''
+      });
+    });
+
+    test('records the base as typed and the merge base as its commit', async () => {
+      const { connection } = await freshDatabase();
+      const repo = movedOnBase();
+
+      const outcome = await review(
+        ['--base', 'main', '--head', 'topic', '--migrate', MIGRATE, '--json'],
+        repo,
+        shellOf(connection)
+      );
+
+      expect(JSON.parse(outcome.stdout)).toMatchObject({
+        base: { ref: 'main', commit: commitOf(repo, 'main~1') },
+        head: { ref: 'topic', commit: commitOf(repo, 'topic') }
+      });
+    });
+
+    test('reviews the same as a base named by the merge base itself', async () => {
+      const { connection } = await freshDatabase();
+      const repo = movedOnBase();
+      const first = commitOf(repo, 'main~1');
+
+      const outcome = await review(
+        ['--base', first, '--head', 'topic', '--migrate', MIGRATE, '--json'],
+        repo,
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(JSON.parse(outcome.stdout).base.commit).toBe(first);
+    });
+
+    test('says two refs with no commit in common, with the hint to fetch the history', async () => {
+      const { connection } = await freshDatabase();
+      const repo = addingATable();
+      git(repo, 'switch', '-q', '--orphan', 'unrelated');
+      git(repo, 'commit', '-q', '--allow-empty', '-m', 'unrelated');
+
+      const outcome = await review(
+        ['--base', 'main', '--head', 'unrelated', '--migrate', MIGRATE],
+        repo,
+        shellOf(connection)
+      );
+
+      expect(outcome).toEqual({
+        exitCode: 1,
+        stdout: '',
+        stderr: linesOf(
+          "'main' and 'unrelated' share no commit this repository holds, so there is no point where the head branched off. A shallow clone lacks the history before its newest commit: in CI, fetch the full history (actions/checkout with fetch-depth: 0)."
+        )
+      });
+    });
+  });
+
+  describe('bfloo review, a rename told from a drop', () => {
+    test('passes a pull request that only renames a column, with a warning', async () => {
+      const { connection } = await freshDatabase();
+      const repo = changingWith('ALTER TABLE users RENAME COLUMN email TO mail;');
+
+      const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+      const printed = recordIn(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(printed.outcome).toBe('passed');
+      expect(printed.changes).toMatchObject([{ type: 'column-renamed' }]);
+      expect(printed.findings).toMatchObject([{ code: 'column-renamed', severity: 'warning' }]);
+    });
+
+    test('passes a pull request that only renames a table, with a warning', async () => {
+      const { connection } = await freshDatabase();
+      const repo = changingWith('ALTER TABLE users RENAME TO members;');
+
+      const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+      const printed = recordIn(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(printed.outcome).toBe('passed');
+      expect(printed.changes).toMatchObject([{ type: 'table-renamed' }]);
+      expect(printed.findings).toMatchObject([{ code: 'table-renamed', severity: 'warning' }]);
+    });
+
+    test('fails a pull request that drops a column and adds another by its name', async () => {
+      const { connection } = await freshDatabase();
+      const repo = changingWith(
+        "ALTER TABLE users DROP COLUMN email; ALTER TABLE users ADD COLUMN email text NOT NULL DEFAULT '';"
+      );
+
+      const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+      const printed = recordIn(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(printed.outcome).toBe('failed');
+      expect(printed.findings).toMatchObject([{ code: 'column-replaced', severity: 'danger' }]);
+    });
+  });
+
+  describe('bfloo review, the files it writes', () => {
+    test('writes a relative path in the folder it ran in, and says it as typed', async () => {
+      const { connection } = await freshDatabase();
+      const repo = addingATable();
+      mkdirSync(join(repo, 'apps'));
+
+      const outcome = await review(
+        argsOf('--comment', 'out.md', '--record', 'out.json'),
+        join(repo, 'apps'),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toEndWith(
+        linesOf('', 'Wrote the comment to out.md.', 'Wrote the record to out.json.')
+      );
+      expect(existsSync(join(repo, 'apps', 'out.md'))).toBe(true);
+      expect(existsSync(join(repo, 'apps', 'out.json'))).toBe(true);
+      expect(existsSync(join(repo, 'out.md'))).toBe(false);
+      expect(existsSync(join(repo, 'out.json'))).toBe(false);
+    });
+
+    test('says only the comment when only the comment was asked for', async () => {
+      const { connection } = await freshDatabase();
+      const comment = join(tempFolder(), 'comment.md');
+
+      const outcome = await review(
+        argsOf('--comment', comment),
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome.stdout).toEndWith(linesOf('', `Wrote the comment to ${comment}.`));
+      expect(outcome.stdout).not.toContain('Wrote the record');
+    });
+
+    test('replaces a file that is already there', async () => {
+      const { connection } = await freshDatabase();
+      const comment = join(tempFolder(), 'comment.md');
+      writeFileSync(comment, 'old');
+
+      await review(argsOf('--comment', comment), addingATable(), shellOf(connection));
+
+      expect(readFileSync(comment, 'utf8')).toStartWith('<!-- bfloo:review -->\n');
+    });
+
+    test('writes both files with --json and prints only the record', async () => {
+      const { connection } = await freshDatabase();
+      const out = tempFolder();
+      const comment = join(out, 'comment.md');
+      const record = join(out, 'record.json');
+
+      const outcome = await review(
+        argsOf('--json', '--comment', comment, '--record', record),
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout).not.toContain('Wrote');
+      expect(outcome.stdout.trimEnd()).toBe(JSON.stringify(JSON.parse(outcome.stdout)));
+      expect(JSON.parse(outcome.stdout)).toEqual(JSON.parse(readFileSync(record, 'utf8')));
+      expect(existsSync(comment)).toBe(true);
+    });
+
+    test('says the file it cannot write, naming its path, after the review itself', async () => {
+      const { connection } = await freshDatabase();
+      const out = tempFolder();
+      const good = join(out, 'good.md');
+      const missing = join(out, 'no-such-folder', 'record.json');
+
+      const outcome = await review(
+        argsOf('--comment', good, '--record', missing),
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toContain('bfloo review: passed');
+      expect(outcome.stdout).toEndWith(linesOf('', `Wrote the comment to ${good}.`));
+      expect(outcome.stderr).toBe(linesOf(`Couldn't write ${missing}: nothing is at that path.`));
+      expect(existsSync(good)).toBe(true);
+    });
+
+    test('says the comment it cannot write while the record is written', async () => {
+      const { connection } = await freshDatabase();
+      const out = tempFolder();
+      const missing = join(out, 'no-such-folder', 'comment.md');
+      const record = join(out, 'record.json');
+
+      const outcome = await review(
+        argsOf('--comment', missing, '--record', record),
+        droppingAColumn(),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toContain('danger: ');
+      expect(outcome.stdout).toEndWith(linesOf('', `Wrote the record to ${record}.`));
+      expect(outcome.stderr).toBe(linesOf(`Couldn't write ${missing}: nothing is at that path.`));
+      expect(existsSync(record)).toBe(true);
+    });
+
+    test('refuses one file for both the comment and the record, writing none', async () => {
+      const { connection } = await freshDatabase();
+      const same = join(tempFolder(), 'out');
+
+      const outcome = await review(
+        argsOf('--comment', same, '--record', same),
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome).toEqual({
+        exitCode: 2,
+        stdout: '',
+        stderr: linesOf(
+          '--comment and --record name the same file: the second would replace the first.'
+        )
+      });
+      expect(existsSync(same)).toBe(false);
+    });
+  });
+
+  describe('bfloo review, the install command', () => {
+    test('runs it first in each checkout, before the migrate command', async () => {
+      const { connection } = await freshDatabase();
+      const where = join(tempFolder(), 'where');
+
+      const outcome = await review(
+        argsWith(
+          `test -f installed && ${MIGRATE}`,
+          '--json',
+          '--install',
+          'pwd -P >> "$WHERE"; touch installed'
+        ),
+        addingATable(),
+        shellOf(connection, { WHERE: where })
+      );
+      const visited = readFileSync(where, 'utf8').trim().split('\n');
+
+      expect(outcome.exitCode).toBe(0);
+      expect(visited).toHaveLength(4);
+      expect(visited[0]).toBe(visited[1] ?? '');
+      expect(visited[2]).toBe(visited[3] ?? '');
+      expect(visited[0]).not.toBe(visited[2] ?? '');
+    });
+
+    test('ends the review with the replay failing when it fails, and shows the task as failed', async () => {
+      const { connection } = await freshDatabase();
+      const shown = recordedProgress();
+
+      const outcome = await run(['review', ...argsOf('--install', 'exit 1')], COMMANDS, {
+        cwd: addingATable(),
+        shell: shellOf(connection),
+        progress: shown.start
+      });
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toEqual([]);
+      expect(render(outcome.stderr, 0)).toStartWith('The install command');
+      expect(shown.events.slice(-2)).toEqual(['fail The replay stopped', 'finish']);
+    });
+  });
+
+  describe('bfloo review, its problems', () => {
+    // A run that fails, its outcome and whether any file was written
+    async function refused(
+      args: string[],
+      cwd: string,
+      shell: Record<string, string>
+    ): Promise<{ exitCode: number; stdout: string; stderr: string; wrote: boolean }> {
+      const out = tempFolder();
+      const outcome = await review(
+        [...args, '--comment', join(out, 'comment.md'), '--record', join(out, 'record.json')],
+        cwd,
+        shell
+      );
+      return {
+        ...outcome,
+        wrote: existsSync(join(out, 'comment.md')) || existsSync(join(out, 'record.json'))
+      };
+    }
+
+    test('says every option left out or bad, with exit code 2', async () => {
+      const { connection } = await freshDatabase();
+
+      const outcome = await refused(['--time-limit', '1.5'], addingATable(), shellOf(connection));
+
+      expect(outcome).toEqual({
+        exitCode: 2,
+        stdout: '',
+        stderr: [
+          "--base is needed: the pull request's base, a branch or a commit.",
+          '--migrate is needed: the command that runs your migrations.',
+          '--time-limit is a whole number of minutes from 1 to 35791.',
+          ''
+        ].join('\n'),
+        wrote: false
+      });
+    });
+
+    test.each(['0', '35792', ''])('refuses the time limit %p', async (limit) => {
+      const { connection } = await freshDatabase();
+
+      const outcome = await refused(
+        argsOf('--time-limit', limit),
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome).toEqual({
+        exitCode: 2,
+        stdout: '',
+        stderr: '--time-limit is a whole number of minutes from 1 to 35791.\n',
+        wrote: false
+      });
+    });
+
+    test('takes a time limit that is given', async () => {
+      const { connection } = await freshDatabase();
+
+      const outcome = await review(
+        argsOf('--time-limit', '5'),
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(0);
+    });
+
+    test('takes no option for the database address, only its variable', async () => {
+      const { connection } = await freshDatabase();
+
+      const outcome = await refused(
+        argsOf('--database-url', urlOf(connection)),
+        addingATable(),
+        gitEnvironment()
+      );
+
+      expect(outcome.exitCode).toBe(2);
+      expect(outcome.stdout).toBe('');
+      expect(outcome.stderr).toStartWith("Unknown option '--database-url'");
+      expect(outcome.stderr).not.toContain(connection.password);
+      expect(outcome.wrote).toBe(false);
+    });
+
+    test('says the database variable is not set, with exit code 1', async () => {
+      const outcome = await refused(argsOf(), addingATable(), gitEnvironment());
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toBe('');
+      expect(outcome.stderr).toStartWith("BFLOO_REPLAY_DATABASE_URL isn't set: ");
+      expect(outcome.stderr).toContain('service container');
+      expect(outcome.wrote).toBe(false);
+    });
+
+    test("says an address that can't be used, without the address", async () => {
+      const outcome = await refused(argsOf(), addingATable(), {
+        ...gitEnvironment(),
+        BFLOO_REPLAY_DATABASE_URL: 'not an address with a secret-value'
+      });
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toContain('BFLOO_REPLAY_DATABASE_URL');
+      expect(outcome.stderr).not.toContain('secret-value');
+      expect(outcome.wrote).toBe(false);
+    });
+
+    test("refuses TLS that checks nothing on another machine's server", async () => {
+      const outcome = await refused(argsOf(), addingATable(), {
+        ...gitEnvironment(),
+        BFLOO_REPLAY_DATABASE_URL: 'postgres://app:secret-value@db.example.com/app?sslmode=require'
+      });
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toContain('sslmode=verify-full');
+      expect(outcome.stderr).not.toContain('secret-value');
+      expect(outcome.wrote).toBe(false);
+    });
+
+    test('says a folder outside a git repository is in none, with exit code 1', async () => {
+      const { connection } = await freshDatabase();
+      const folder = tempFolder();
+
+      const outcome = await refused(argsOf(), folder, shellOf(connection));
+
+      expect(outcome).toEqual({
+        exitCode: 1,
+        stdout: '',
+        stderr: linesOf(`bfloo review runs inside a git repository, and ${folder} is in none.`),
+        wrote: false
+      });
+    });
+
+    test('says there is no git on the PATH', async () => {
+      const { connection } = await freshDatabase();
+
+      const outcome = await refused(
+        argsOf(),
+        addingATable(),
+        shellOf(connection, { PATH: tempFolder() })
+      );
+
+      expect(outcome).toEqual({
+        exitCode: 1,
+        stdout: '',
+        stderr: linesOf('The review needs git, and there is no git on the PATH.'),
+        wrote: false
+      });
+    });
+
+    test('says what git said when it cannot tell the repository', async () => {
+      const { connection } = await freshDatabase();
+      const folder = tempFolder();
+      writeFileSync(join(folder, '.git'), 'gitdir: /nowhere/at/all\n');
+
+      const outcome = await refused(argsOf(), folder, shellOf(connection));
+
+      // The rest of git's own words differs by platform, so only their start is held
+      expect(outcome).toEqual({
+        exitCode: 1,
+        stdout: '',
+        stderr: expect.stringMatching(
+          new RegExp(
+            `^git couldn't say which repository ${folder} is in: not a git repository.*\\n$`
+          )
+        ),
+        wrote: false
+      });
+    });
+
+    test('says a base that names no commit', async () => {
+      const { connection } = await freshDatabase();
+
+      const outcome = await refused(
+        ['--base', 'nowhere', '--migrate', MIGRATE],
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome).toEqual({
+        exitCode: 1,
+        stdout: '',
+        stderr: linesOf(
+          "'nowhere' names no commit in this repository. A shallow clone lacks the history before its newest commit: in CI, fetch the full history (actions/checkout with fetch-depth: 0)."
+        ),
+        wrote: false
+      });
+    });
+
+    test('says a head that names no commit', async () => {
+      const { connection } = await freshDatabase();
+
+      const outcome = await refused(
+        ['--base', 'main~1', '--head', 'nowhere', '--migrate', MIGRATE],
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome).toEqual({
+        exitCode: 1,
+        stdout: '',
+        stderr: linesOf(
+          "'nowhere' names no commit in this repository. A shallow clone lacks the history before its newest commit: in CI, fetch the full history (actions/checkout with fetch-depth: 0)."
+        ),
+        wrote: false
+      });
+    });
+
+    test('says a database that is not empty, without the address', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE TABLE someone_elses (id integer)');
+
+      const outcome = await refused(argsOf(), addingATable(), shellOf(connection));
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toContain('the database must be empty');
+      expect(outcome.stderr).not.toContain(connection.password);
+      expect(outcome.wrote).toBe(false);
+
+      const tables = await sql.query('SELECT 1 FROM pg_tables WHERE tablename = $1', ['users']);
+
+      expect(tables.rowCount).toBe(0);
+    });
+
+    test('says a migrate command that fails, with the end of its output and not the address', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': 'ALTER TABLE nowhere ADD COLUMN x integer;' }
+      );
+
+      const outcome = await refused(argsOf(), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toBe('');
+      expect(outcome.stderr).toContain('002.sql');
+      expect(outcome.stderr).not.toContain(connection.password);
+      expect(outcome.wrote).toBe(false);
+    });
+
+    test("shows a failed command's output a line each, not as one line of escapes", async () => {
+      const { connection } = await freshDatabase();
+
+      const outcome = await refused(
+        ['--base', 'main~1', '--head', 'main', '--migrate', 'echo first; echo second; exit 1'],
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).not.toContain('\\u000a');
+      expect(outcome.stderr.split('\n')).toContain('first');
+      expect(outcome.stderr.split('\n')).toContain('second');
+    });
+  });
+
+  describe('bfloo review, its problems with --json', () => {
+    test('says a problem as a JSON document with --json, without the address', async () => {
+      const { connection } = await freshDatabase();
+      const repo = addingATable();
+
+      const outcome = await review(
+        ['--base', 'nowhere', '--migrate', MIGRATE, '--json'],
+        repo,
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(JSON.parse(outcome.stdout)).toEqual({
+        problems: [{ kind: 'unknown_ref', message: expect.stringContaining("'nowhere'") }]
+      });
+      expect(outcome.stdout).not.toContain(connection.password);
+    });
+
+    test('says a wrong call as a JSON document with --json and exit code 2', async () => {
+      const outcome = await review(['--json'], addingATable(), {});
+
+      expect(outcome.exitCode).toBe(2);
+      expect(
+        JSON.parse(outcome.stdout).problems.map((problem: { kind: string }) => problem.kind)
+      ).toEqual(['invalid_option', 'invalid_option']);
+    });
+
+    test('says an unset database variable as a no_database problem', async () => {
+      const outcome = await review(argsOf('--json'), addingATable(), gitEnvironment());
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(JSON.parse(outcome.stdout)).toEqual({
+        problems: [
+          {
+            kind: 'no_database',
+            message: expect.stringContaining("BFLOO_REPLAY_DATABASE_URL isn't set")
+          }
+        ]
+      });
+    });
+
+    test('says an empty database variable as a no_database problem', async () => {
+      const outcome = await review(argsOf('--json'), addingATable(), {
+        ...gitEnvironment(),
+        BFLOO_REPLAY_DATABASE_URL: ''
+      });
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(JSON.parse(outcome.stdout)).toEqual({
+        problems: [
+          {
+            kind: 'no_database',
+            message: expect.stringContaining("BFLOO_REPLAY_DATABASE_URL isn't set")
+          }
+        ]
+      });
+    });
+
+    test('says a database that is not empty as a replay_failed problem', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE TABLE someone_elses (id integer)');
+
+      const outcome = await review(argsOf('--json'), addingATable(), shellOf(connection));
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(JSON.parse(outcome.stdout)).toEqual({
+        problems: [
+          { kind: 'replay_failed', message: expect.stringContaining('the database must be empty') }
+        ]
+      });
+    });
+
+    test('says a folder outside a git repository as a no_repository problem', async () => {
+      const { connection } = await freshDatabase();
+      const folder = tempFolder();
+
+      const outcome = await review(argsOf('--json'), folder, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(JSON.parse(outcome.stdout)).toEqual({
+        problems: [
+          {
+            kind: 'no_repository',
+            message: `bfloo review runs inside a git repository, and ${folder} is in none.`
+          }
+        ]
+      });
+    });
+
+    test('says a file it cannot write as a write_failed problem', async () => {
+      const { connection } = await freshDatabase();
+      const missing = join(tempFolder(), 'no-such-folder', 'comment.md');
+
+      const outcome = await review(
+        argsOf('--json', '--comment', missing),
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(JSON.parse(outcome.stdout)).toEqual({
+        problems: [
+          { kind: 'write_failed', message: `Couldn't write ${missing}: nothing is at that path.` }
+        ]
+      });
+    });
+  });
+
+  describe('bfloo review, its progress and its secrets', () => {
+    test('shows one transient task while replaying, ended as it went', async () => {
+      const { connection } = await freshDatabase();
+      const shown = recordedProgress();
+
+      await run(['review', ...argsOf()], COMMANDS, {
+        cwd: addingATable(),
+        shell: shellOf(connection),
+        progress: shown.start
+      });
+
+      expect(shown.events).toEqual([
+        'start transient',
+        'task Replaying the migrations…',
+        'succeed Replayed the migrations',
+        'finish'
+      ]);
+    });
+
+    test('fails the task when the replay stops', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE TABLE someone_elses (id integer)');
+      const shown = recordedProgress();
+
+      await run(['review', ...argsOf()], COMMANDS, {
+        cwd: addingATable(),
+        shell: shellOf(connection),
+        progress: shown.start
+      });
+
+      expect(shown.events.slice(-2)).toEqual(['fail The replay stopped', 'finish']);
+    });
+
+    test('starts none with --json, whose line is for a program', async () => {
+      const { connection } = await freshDatabase();
+      const shown = recordedProgress();
+
+      await run(['review', ...argsOf('--json')], COMMANDS, {
+        cwd: addingATable(),
+        shell: shellOf(connection),
+        progress: shown.start
+      });
+
+      expect(shown.events).toEqual([]);
+    });
+
+    test('keeps the address and its password out of what it prints and writes', async () => {
+      const { connection } = await freshDatabase();
+      const out = tempFolder();
+      const comment = join(out, 'comment.md');
+      const record = join(out, 'record.json');
+
+      const outcome = await review(
+        argsWith(`echo "$DATABASE_URL"; ${MIGRATE}`, '--comment', comment, '--record', record),
+        droppingAColumn(),
+        shellOf(connection)
+      );
+
+      const everything = [
+        outcome.stdout,
+        outcome.stderr,
+        readFileSync(comment, 'utf8'),
+        readFileSync(record, 'utf8')
+      ].join('\n');
+
+      expect(outcome.exitCode).toBe(1);
+      expect(everything).not.toContain(connection.password);
+      expect(everything).not.toContain(urlOf(connection));
+    });
+
+    test.each([
+      ['migrate', argsWith('echo "$DATABASE_URL"; exit 1')],
+      ['install', argsOf('--install', 'echo "$DATABASE_URL"; exit 1')]
+    ])('blanks the address a failing %s command printed, as text', async (_command, args) => {
+      const { connection } = await freshDatabase();
+      const comment = join(tempFolder(), 'comment.md');
+
+      const outcome = await review(
+        [...args, '--comment', comment],
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toBe('');
+
+      expectBlanked(outcome.stderr, connection);
+
+      expect(existsSync(comment)).toBe(false);
+    });
+
+    test.each([
+      ['migrate', argsWith('echo "$DATABASE_URL"; exit 1')],
+      ['install', argsOf('--install', 'echo "$DATABASE_URL"; exit 1')]
+    ])('blanks the address a failing %s command printed, as JSON', async (_command, args) => {
+      const { connection } = await freshDatabase();
+
+      const outcome = await review([...args, '--json'], addingATable(), shellOf(connection));
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+
+      expectBlanked(outcome.stdout, connection);
+
+      expect(JSON.parse(outcome.stdout)).toEqual({
+        problems: [{ kind: 'replay_failed', message: expect.stringContaining('***') }]
+      });
+    });
+  });
+});

@@ -18,7 +18,11 @@ import type { Text } from './types.ts';
  * | `invalid_option`      | An option's value breaks its rule, as a name or a folder  |
  * | `project_exists`      | `bfloo init` where a project is already                   |
  * | `inside_project`      | `bfloo init` in a folder of another project, above        |
- * | `write_failed`        | `bfloo init` couldn't write the config                    |
+ * | `write_failed`        | `bfloo init` couldn't write the config, or `bfloo review` a file |
+ * | `no_repository`       | `bfloo review` where no git repository is, or git can't say |
+ * | `no_database`         | `bfloo review` where its database's address is unset or unusable |
+ * | `unknown_ref`         | `bfloo review` where `--base` or `--head` names no commit |
+ * | `replay_failed`       | `bfloo review`'s replay stopped: a database that isn't empty, a command failed |
  *
  * A `config` problem carries its place and, when it has one, its fix; `project_exists` and
  * `inside_project` the config's `file`; the others, the message alone.
@@ -34,7 +38,11 @@ export interface JsonProblem {
     | 'invalid_option'
     | 'project_exists'
     | 'inside_project'
-    | 'write_failed';
+    | 'write_failed'
+    | 'no_repository'
+    | 'no_database'
+    | 'unknown_ref'
+    | 'replay_failed';
   /** What is wrong and what to do about it, as the text output says it. */
   message: string;
   /** The file it is in, relative to the folder bfloo runs in. */

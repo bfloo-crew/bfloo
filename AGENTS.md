@@ -2,22 +2,24 @@
 
 A Bun workspace for the `bfloo` CLI. As of 2026-11-12 it holds `packages/cli`, compiled into one
 `bfloo` binary. It answers `--help` and `--version`, checks the project's `bfloo/config.yaml` when
-run bare (`packages/cli/src/project` finds it, `src/config` reads it), and has three commands, each
+run bare (`packages/cli/src/project` finds it, `src/config` reads it), and has four commands, each
 as text or, with `--json`, as JSON: `bfloo init`, which writes a project's first config from the
 database address it already sets, never a value, and keeps its `.env` files out of git
 (`packages/cli/src/commands/init`), asking on a terminal what it can't guess; `bfloo env`, which
 shows where each variable the config reads comes from (`packages/cli/src/commands/env`, reading
 `src/variables`); and `bfloo ping`, which connects to each database read-only and says whether
 it can be reached, safely, on PostgreSQL 16 (`packages/cli/src/commands/ping`, through
-`src/connection`), a spinner on stderr while it connects. `packages/cli/src/snapshot` reads a
+`src/connection`), a spinner on stderr while it connects; and `bfloo review`, which replays a pull
+request's migrations at its base and head on a throwaway database and writes what they did as a PR
+comment and a review record (`packages/cli/src/commands/review`, through `src/replay`, `src/diff`,
+`src/findings` and `src/review`), needing no config. `packages/cli/src/snapshot` reads a
 database's tables and columns, with PostgreSQL's ids, for the gate, leaving out the built-in list
 every comparison leaves out (bfloo's namespace, extensions' tables, the migration tools'
 bookkeeping tables) and recording it. `packages/cli/src/diff` compares two snapshots, telling a
 rename from a drop by PostgreSQL's ids. `packages/cli/src/findings` tells a pull request's
 destructive and risky steps from the diff's changes. `packages/cli/src/review` builds the review
 record and the PR comment from it. `packages/cli/src/replay` runs a team's migrate command at a
-pull request's base and head on a throwaway database and reads a snapshot after each. No command
-calls them yet. `packages/terminal` (`@bfloo/terminal`), bundled into the binary
+pull request's base and head on a throwaway database and reads a snapshot after each. `packages/terminal` (`@bfloo/terminal`), bundled into the binary
 and shared with the tooling, holds what a stream can show (colour, how many colours, motion,
 width), the looks text is painted in, text made safe for a terminal and wrapped to its width, that
 spinner, and the questions a command asks a person at a terminal. Every command's text marks what a

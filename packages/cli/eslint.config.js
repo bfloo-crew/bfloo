@@ -20,7 +20,20 @@ export default [
     // Each area and the areas it may import: bfloo's first, then lib/'s, which import only lib/
     areas: {
       'main.ts': ['program', 'commands', 'output', 'lib/utils'],
-      commands: ['program', 'project', 'variables', 'connection', 'config', 'output', 'lib/utils'],
+      commands: [
+        'program',
+        'project',
+        'variables',
+        'connection',
+        'config',
+        'replay',
+        'diff',
+        'findings',
+        'review',
+        'output',
+        'lib/git.ts',
+        'lib/utils'
+      ],
       program: ['project', 'output', 'lib/utils'],
       snapshot: ['connection', 'lib/utils'],
       replay: ['snapshot', 'connection', 'lib/command.ts', 'lib/worktree.ts', 'lib/utils'],
@@ -50,10 +63,11 @@ export default [
       // Programs started: git, as the person has it installed (lib/git.ts), and the team's own
       // commands (lib/command.ts); nothing else starts one
       'node:child_process': ['lib/git.ts', 'lib/command.ts'],
-      'node:fs': ['project', 'variables', 'connection', 'lib/worktree.ts'],
+      // The files `bfloo review` writes (--comment, --record) are the commands' own
+      'node:fs': ['project', 'variables', 'connection', 'lib/worktree.ts', 'commands'],
       // The temporary folder checkouts are made in
       'node:os': ['lib/worktree.ts'],
-      'node:path': ['program', 'project', 'lib/git.ts', 'lib/worktree.ts'],
+      'node:path': ['program', 'project', 'lib/git.ts', 'lib/worktree.ts', 'commands'],
       // Stopping a command's process group; the `process` global stays main.ts's
       'node:process': ['lib/command.ts'],
       'node:tls': ['connection'],

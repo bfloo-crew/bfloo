@@ -1,5 +1,6 @@
 // `gitPath`: what git says of a file in throwaway repositories: outside one, tracked or not, and
-// which rule ignores it, shared or only on this machine
+// which rule ignores it, shared or only on this machine; `gitRoot`: a folder's repository; and
+// `commitOf`: the commit a ref names; and `mergeBaseOf`: where one commit branched off another
 
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -7,7 +8,7 @@ import { join } from 'node:path';
 
 import { createRepo, git, gitEnvironment, tempFolder } from '@bfloo/test-harness';
 
-import { gitPath } from './git.ts';
+import { commitOf, gitPath, gitRoot, mergeBaseOf } from './git.ts';
 
 // A repository whose files hold these texts, by their paths from its root
 function repoWith(files: Readonly<Record<string, string>>): string {
@@ -124,5 +125,97 @@ describe('gitPath', () => {
     expect(
       gitPath(repo, '.env', { ...gitEnvironment(), GIT_DIR: join(other, '.git') })
     ).toMatchObject({ root: repo, tracked: false });
+  });
+});
+
+describe('gitRoot', () => {
+  test('finds the root of the repository a folder inside it is in', () => {
+    const repo = repoWith({ 'apps/api/.gitkeep': '' });
+
+    expect(gitRoot(join(repo, 'apps/api'), gitEnvironment())).toEqual({
+      found: 'root',
+      root: repo
+    });
+  });
+
+  test('says a folder outside any repository is outside', () => {
+    expect(gitRoot(tempFolder(), gitEnvironment())).toEqual({ found: 'outside' });
+  });
+
+  test("says a .git file that points nowhere can't be answered", () => {
+    const folder = tempFolder();
+    writeFileSync(join(folder, '.git'), 'gitdir: /nowhere/at/all\n');
+
+    expect(gitRoot(folder, gitEnvironment())).toMatchObject({ found: 'unreadable' });
+  });
+});
+
+describe('mergeBaseOf', () => {
+  test('gives the commit where a branch left the other, not either tip', () => {
+    const repo = createRepo();
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
+    git(repo, 'switch', '-q', '-c', 'topic');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'on topic');
+    git(repo, 'switch', '-q', 'main');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'on main');
+    const first = git(repo, 'rev-parse', 'main~1').trim();
+    const main = git(repo, 'rev-parse', 'main').trim();
+    const topic = git(repo, 'rev-parse', 'topic').trim();
+
+    expect(mergeBaseOf(repo, main, topic, gitEnvironment())).toBe(first);
+    expect(mergeBaseOf(repo, topic, main, gitEnvironment())).toBe(first);
+  });
+
+  test('gives the older commit when it is the other one’s ancestor', () => {
+    const repo = createRepo();
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'second');
+    const first = git(repo, 'rev-parse', 'main~1').trim();
+
+    expect(mergeBaseOf(repo, first, 'main', gitEnvironment())).toBe(first);
+  });
+
+  test('gives nothing for histories that share no commit', () => {
+    const repo = createRepo();
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
+    git(repo, 'switch', '-q', '--orphan', 'other');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'unrelated');
+
+    expect(mergeBaseOf(repo, 'main', 'other', gitEnvironment())).toBeUndefined();
+  });
+
+  test('gives nothing for a ref that names no commit, reads as an option, or outside a repository', () => {
+    const repo = createRepo();
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
+
+    expect(mergeBaseOf(repo, 'main', 'nowhere', gitEnvironment())).toBeUndefined();
+    expect(mergeBaseOf(repo, '--all', 'main', gitEnvironment())).toBeUndefined();
+    expect(mergeBaseOf(tempFolder(), 'main', 'main', gitEnvironment())).toBeUndefined();
+  });
+});
+
+describe('commitOf', () => {
+  test('gives the full hash of the commit a branch, a revision and a short hash name', () => {
+    const repo = createRepo();
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'second');
+    const first = git(repo, 'rev-parse', 'main~1').trim();
+    const second = git(repo, 'rev-parse', 'main').trim();
+
+    expect(commitOf(repo, 'main', gitEnvironment())).toBe(second);
+    expect(commitOf(repo, 'HEAD~1', gitEnvironment())).toBe(first);
+    expect(commitOf(repo, first.slice(0, 8), gitEnvironment())).toBe(first);
+  });
+
+  test('gives nothing for a ref that names no commit, or reads as an option', () => {
+    const repo = createRepo();
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
+
+    expect(commitOf(repo, 'nowhere', gitEnvironment())).toBeUndefined();
+    expect(commitOf(repo, '--all', gitEnvironment())).toBeUndefined();
+  });
+
+  test('gives nothing outside a repository', () => {
+    expect(commitOf(tempFolder(), 'main', gitEnvironment())).toBeUndefined();
   });
 });

@@ -1,5 +1,6 @@
 // Test only: a small migration tool standing in for a team's own (Prisma, Rails, plain SQL), for
-// the replay's specs (replay/replay.integration.spec.ts), run with bun by its absolute path in a
+// the specs that replay a pull request (replay/replay.integration.spec.ts and
+// commands/review/command.integration.spec.ts), run with bun by its absolute path in a
 // checkout: `bun migrator.fixtures.ts [variable]`. When $WHERE names a file, the tool first appends
 // the folder it runs in to it, so a spec can look for what a replay left behind. A migration that
 // fails is rolled back, and the tool ends with exit code 1 and bun's error dump, then the line
