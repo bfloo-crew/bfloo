@@ -1463,12 +1463,56 @@ describePostgres("the run's server", () => {
           };
         });
 
-      // Six statements: the search_path pinned, then the tables, the columns, the constraints, the
-      // indexes and the enum types
+      // Seven statements: the transaction asked, the search_path pinned, then the tables, the
+      // columns, the constraints, the indexes and the enum types
       expect([await counted(small.connection), await counted(large.connection)]).toEqual([
-        { queries: 6, tables: 1, columns: 2 },
-        { queries: 6, tables: 60, columns: 600 }
+        { queries: 7, tables: 1, columns: 2 },
+        { queries: 7, tables: 60, columns: 600 }
       ]);
+    });
+
+    // Reads in a session that is not read-only, `begin` saying how it starts (a plain transaction,
+    // or nothing), and gives what the read threw with the statements it asked; the connection is
+    // ended after
+    async function readOutsideReadOnly(connection: DatabaseConnection, begin: string | null) {
+      const opened = await openConnection(settingsOf(connection));
+      if ('problem' in opened) {
+        throw new Error(plain(opened.problem));
+      }
+      const { client } = opened;
+      try {
+        if (begin !== null) {
+          await client.query(begin);
+        }
+        const asked: string[] = [];
+        const original = client.query.bind(client);
+        client.query = (...args: unknown[]) => {
+          asked.push(String(args[0]));
+          return Reflect.apply(original, client, args);
+        };
+        const thrown = await readSnapshotIn(client).then(
+          () => undefined,
+          (error: unknown) => error
+        );
+        return { thrown: thrown instanceof Error ? thrown.message : thrown, asked: asked.length };
+      } finally {
+        await client.end();
+      }
+    }
+
+    // Only the one question to the server is asked before the refusal, however the session starts
+    test.each([
+      ['a plain transaction', 'BEGIN'],
+      ['no transaction at all', null]
+    ])('refuses %s before any catalog query', async (_title, begin) => {
+      const { connection } = await freshDatabase();
+
+      const read = await readOutsideReadOnly(connection, begin);
+
+      expect(read).toEqual({
+        thrown: 'The snapshot is read only in a transaction that can change nothing.',
+        asked: 1
+      });
     });
   });
 });

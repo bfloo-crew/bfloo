@@ -64,28 +64,40 @@ function columnOf(row: ColumnRow): SnapshotColumn {
  * live columns, their constraints and their indexes, and the enum types, outside PostgreSQL's own
  * schemas, and without the built-in list every comparison leaves out (`leftOutWhy`), which it
  * records in `leftOut` (as of 2026-11-12). Five queries however many tables there are, the
- * columns, constraints and indexes put with their tables here by `oid`. It writes nothing, so it
- * runs in a read-only transaction. It pins `search_path` to `pg_catalog` for the transaction, so a
- * type or a default outside `pg_catalog` is written with its schema whatever the session had. It
- * reads PostgreSQL 16's catalogs and doesn't check the version: the caller does (`versionProblem`).
+ * columns, constraints and indexes put with their tables here by `oid`. It writes nothing, and it
+ * requires a read-only transaction ({@link readOnly}): it asks the server first, in one query, and
+ * reads nothing from a session that could change data. It pins `search_path` to `pg_catalog` for
+ * the transaction, so a type or a default outside `pg_catalog` is written with its schema whatever
+ * the session had. It reads PostgreSQL 16's catalogs and doesn't check the version: the caller
+ * does (`versionProblem`).
  *
- * @param client - An open connection, which stays open.
+ * @param client - An open connection, which stays open, in a read-only transaction.
  * @returns The snapshot, its tables and its left-out tables each ordered by namespace and name.
+ * @throws {Error} When the transaction can change data, or there is none: a caller's bug.
  * @throws {unknown} What `pg` throws when a query fails.
  */
 export async function readSnapshotIn(client: Client): Promise<Snapshot> {
-  // 1. The search_path pinned to pg_catalog, always visible: format_type and pg_get_expr qualify
+  // 1. The transaction asked whether it can change nothing, before anything else runs: 'on' only
+  // inside BEGIN READ ONLY, 'off' in a plain transaction and outside any
+  const mode = await client.query<{ read_only: string }>(
+    "SELECT current_setting('transaction_read_only') AS read_only"
+  );
+  if (mode.rows[0]?.read_only !== 'on') {
+    throw new Error('The snapshot is read only in a transaction that can change nothing.');
+  }
+
+  // 2. The search_path pinned to pg_catalog, always visible: format_type and pg_get_expr qualify
   // a name by the session's search_path, so the role's or the server's would change what is read
   await client.query('SET LOCAL search_path = pg_catalog');
 
-  // 2. The tables, all their columns, constraints and indexes, and the enum types, one query each
+  // 3. The tables, all their columns, constraints and indexes, and the enum types, one query each
   const tables = await client.query<TableRow>(TABLES);
   const columns = await client.query<ColumnRow>(COLUMNS);
   const constraints = await client.query<ConstraintRow>(CONSTRAINTS);
   const indexes = await client.query<IndexRow>(INDEXES);
   const enums = await client.query<EnumRow>(ENUMS);
 
-  // 3. The columns, the constraints and the indexes grouped by their table's oid, already in
+  // 4. The columns, the constraints and the indexes grouped by their table's oid, already in
   // attnum order and in name order
   const byTable = new Map<number, SnapshotColumn[]>();
   for (const row of columns.rows) {
@@ -109,7 +121,7 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
     indexesByTable.set(oid, group);
   }
 
-  // 4. Each table kept with its columns, constraints and indexes, and each one left out with why,
+  // 5. Each table kept with its columns, constraints and indexes, and each one left out with why,
   // in the order the query gave (namespace, then name, in byte order)
   const kept: SnapshotTable[] = [];
   const leftOut: SnapshotLeftOut[] = [];
@@ -136,8 +148,8 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
 /**
  * Reads the snapshot of a database: the connection opened (`openConnection`), the snapshot read in
  * a transaction that changes nothing ({@link readOnly}), and the connection ended, whatever
- * happened. Like {@link readSnapshotIn}, it reads PostgreSQL 16's catalogs and leaves the version
- * to the caller.
+ * happened. Like {@link readSnapshotIn}, which it gives the read-only transaction that function
+ * requires, it reads PostgreSQL 16's catalogs and leaves the version to the caller.
  *
  * @param settings - How the database is reached (`connectionSettings`).
  * @returns The snapshot; or why it couldn't be read, in a person's words (`explain`).

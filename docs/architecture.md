@@ -100,8 +100,9 @@ this list: a change that adds, moves or removes a file updates it.
   row made into the snapshot's index), `enums.ts` (the enum rows, one per label, made into the
   snapshot's enum types), `constants.ts` (bfloo's namespace and
   the migration tools' bookkeeping tables), `left-out.ts` (which table is left out and why),
-  `read.ts` (the snapshot read in a session already open and read-only, and from settings on a
-  connection opened and ended there). The snapshot leaves out the built-in list every comparison
+  `read.ts` (the snapshot read in a session already open and read-only, which it checks with the
+  server first and refuses otherwise, and from settings on a connection opened and ended there).
+  The snapshot leaves out the built-in list every comparison
   leaves out (bfloo's namespace, the tables and enum types extensions created, the migration
   tools' bookkeeping tables) and records the tables in `leftOut` (as of 2026-11-12). An index that
   a primary key, a unique or an exclusion constraint made is left out, as the constraint tells it
