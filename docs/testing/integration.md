@@ -209,16 +209,20 @@ The CLI tested whole, as it ships.
 
 - **The binary, built once per run.** In a package with binary specs, the test script builds
   `bfloo` with `packages/cli/scripts/build.ts` before the first spec file, exactly as a release is
-  built, and gives the specs its path. A bare `bun test` has no binary, and the helpers fail with a message
-  naming the script to run.
+  built, runs it once with `--version` (the first launch of a fresh binary is the slow one, so no
+  test pays for it; a binary that doesn't start ends the run), and gives the specs its path. A bare
+  `bun test` has no binary, and the helpers fail with a message naming the script to run.
 - **Run as a person runs it.** `runBfloo(args, { cwd, env, stdin, timeout })` from the harness runs
   the binary and returns `{ exitCode, signal, stdout, stderr }`:
   - **`cwd`** is a folder the test was given ([Every test starts from empty](#every-test-starts-from-empty));
   - **`env`** is exactly what the test passes, plus `PATH`: nothing from the developer's shell or
     `.env` reaches the binary, and `NODE_ENV=test` doesn't either;
   - **`stdin`** is text fed to the binary, as a pipe would; left out, it gets none;
-  - **`timeout`** is how long it may run, a few seconds unless the test says otherwise; a binary
-    still running then is killed, and the test fails saying so;
+  - **`timeout`** is how long it may run, 15 seconds unless the test says otherwise (the limit
+    stops a hang, it doesn't measure speed, so a busy machine doesn't fail a test); a binary still
+    running then is killed, and the test fails saying so. The test script gives every test 20
+    seconds, so the binary's message comes before Bun's; a test that sets a `timeout` above 15
+    seconds sets its own test limit above it too;
   - **`signal`** in the result is the signal that ended it, or `null` when it exited by itself;
   - stdout is not a terminal, so the output has no colour, as when piped.
 - **A run `runBfloo` can't set up**, such as a pipe whose reader is gone before `bfloo` writes,

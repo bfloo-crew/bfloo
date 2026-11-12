@@ -4,8 +4,8 @@
 /** How long to keep trying, and how often. */
 export interface EventuallyOptions {
   /**
-   * How long to keep trying, in milliseconds. Left out: 4 seconds, under a test's own 5, so the
-   * check's last failure is what the test reports; a longer wait needs a longer test timeout.
+   * How long to keep trying, in milliseconds. Left out: 4 seconds, well under a test's own 20, so
+   * the check's last failure is what the test reports; a longer wait needs a longer test timeout.
    */
   timeout?: number;
   /** How long to wait between tries, in milliseconds. Left out: 50. */
