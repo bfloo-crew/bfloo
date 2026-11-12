@@ -24,6 +24,7 @@ export default [
       program: ['project', 'output', 'lib/utils'],
       snapshot: ['connection', 'lib/utils'],
       diff: ['snapshot'],
+      findings: ['diff'],
       connection: ['config', 'project', 'lib/postgres.ts', 'lib/utils'],
       variables: ['config', 'project', 'lib/postgres.ts', 'lib/utils'],
       project: ['config', 'lib/problems.ts', 'lib/git.ts', 'lib/utils'],

@@ -39,6 +39,7 @@ src/
 ├── connection/      one database: url, settings, TLS, a read-only session, failures in words
 ├── snapshot/        one database's structure, read from its catalogs with PostgreSQL's ids
 ├── diff/            two snapshots compared: tables and columns added, removed, renamed, changed
+├── findings/        a diff's destructive and risky steps told: data lost, a deploy that can fail
 ├── lib/
 │   ├── git.ts       what git says of a file: in a repository, tracked, ignored and by which rule
 │   ├── postgres.ts  what PostgreSQL and libpq define: TLS modes, channel binding, the port
@@ -109,6 +110,15 @@ this list: a change that adds, moves or removes a file updates it.
   sorted in). It sits after `snapshot` in the flow:
   the gate reads a snapshot at the base and at the head, then compares them; with both read from
   one database the ids tell a rename from a drop (as of 2026-11-12).
+- **`findings`**: `types.ts` (a finding as plain data: a stable code, a severity of danger,
+  warning or note, the table and column, the changes it comes from, the facts behind it),
+  `type-changes.ts` (what PostgreSQL 16 does when a column's type changes: whether it rewrites the
+  table and whether it can fail on a row, for the pairs measured, else unknown), `rules.ts`
+  (`findingsOf`: a table or column dropped, a column replaced, a NOT NULL added (on an existing
+  column, or on a column added with no default to fill it), a type changed, a rename or a move to
+  another schema, identity or generation added or removed, a default taken away). It sits after `diff` in the flow: replay
+  the migrations, read a snapshot, compare, then tell the destructive and risky steps (as of
+  2026-11-12).
 - **`lib/yaml`**: `constants.ts` (the depth limit), `refusals.ts` (what is never read), `keys.ts`
   (where each key is written), `read.ts` (the reading), `write.ts` (a value as text, with
   comments).
@@ -136,6 +146,7 @@ keeps to the areas, but is free of the modules column.
 | `connection`                   | config, project, lib/postgres.ts, lib/utils                        | `node:fs`, `node:tls`, `pg`             |
 | `snapshot`                     | connection, lib/utils                                              |                                         |
 | `diff`                         | snapshot                                                           |                                         |
+| `findings`                     | diff                                                               |                                         |
 | `program`                      | project, output, lib/utils                                         | `node:util`, `node:path`                |
 | `commands`                     | program, project, variables, connection, config, output, lib/utils | `@bfloo/terminal`                       |
 | `main.ts`                      | program, commands, output, lib/utils                               | the `process` global, `@bfloo/terminal` |
