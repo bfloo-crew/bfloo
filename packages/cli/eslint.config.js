@@ -25,6 +25,8 @@ export default [
       snapshot: ['connection', 'lib/utils'],
       diff: ['snapshot'],
       findings: ['diff'],
+      // The version of bfloo is an input, as the version sits in `program`, not imported here
+      review: ['diff', 'findings', 'snapshot'],
       connection: ['config', 'project', 'lib/postgres.ts', 'lib/utils'],
       variables: ['config', 'project', 'lib/postgres.ts', 'lib/utils'],
       project: ['config', 'lib/problems.ts', 'lib/git.ts', 'lib/utils'],

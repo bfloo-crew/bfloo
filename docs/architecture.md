@@ -40,6 +40,7 @@ src/
 ├── snapshot/        one database's structure, read from its catalogs with PostgreSQL's ids
 ├── diff/            two snapshots compared: tables and columns added, removed, renamed, changed
 ├── findings/        a diff's destructive and risky steps told: data lost, a deploy that can fail
+├── review/          a run's record (changes, findings, outcome) and the pull request comment
 ├── lib/
 │   ├── git.ts       what git says of a file: in a repository, tracked, ignored and by which rule
 │   ├── postgres.ts  what PostgreSQL and libpq define: TLS modes, channel binding, the port
@@ -119,6 +120,17 @@ this list: a change that adds, moves or removes a file updates it.
   another schema, identity or generation added or removed, a default taken away). It sits after `diff` in the flow: replay
   the migrations, read a snapshot, compare, then tell the destructive and risky steps (as of
   2026-11-12).
+- **`review`**: `constants.ts` (the record's format version, the comment's marker, the order
+  severities are told in, the severities that fail the check), `types.ts` (the review record as
+  plain data, JSON underneath: the pull request's base and head, the changes, the findings, what
+  the snapshots left out, the counts per severity and the outcome), `record.ts` (`reviewRecordOf`:
+  the record built, both left-out lists merged), `inline-code.ts` (what a team wrote, in a code
+  span nothing can break out of), `names.ts` (a table or column as the comment names it, without
+  `public.`), `finding-words.ts` (a sentence for every finding code), `change-words.ts` (a line for
+  every type of change), `comment.ts` (`commentOf`: the Markdown of the pull request comment, with
+  its marker first). It sits after `findings` in the flow: replay the migrations, read a snapshot,
+  compare, tell the risky steps, then record the run and render the comment from the record (as
+  of 2026-11-12). The version of bfloo is an input, as `program` is not imported.
 - **`lib/yaml`**: `constants.ts` (the depth limit), `refusals.ts` (what is never read), `keys.ts`
   (where each key is written), `read.ts` (the reading), `write.ts` (a value as text, with
   comments).
@@ -147,6 +159,7 @@ keeps to the areas, but is free of the modules column.
 | `snapshot`                     | connection, lib/utils                                              |                                         |
 | `diff`                         | snapshot                                                           |                                         |
 | `findings`                     | diff                                                               |                                         |
+| `review`                       | diff, findings, snapshot                                           |                                         |
 | `program`                      | project, output, lib/utils                                         | `node:util`, `node:path`                |
 | `commands`                     | program, project, variables, connection, config, output, lib/utils | `@bfloo/terminal`                       |
 | `main.ts`                      | program, commands, output, lib/utils                               | the `process` global, `@bfloo/terminal` |

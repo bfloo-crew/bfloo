@@ -14,8 +14,9 @@ database's tables and columns, with PostgreSQL's ids, for the gate, leaving out 
 every comparison leaves out (bfloo's namespace, extensions' tables, the migration tools'
 bookkeeping tables) and recording it. `packages/cli/src/diff` compares two snapshots, telling a
 rename from a drop by PostgreSQL's ids. `packages/cli/src/findings` tells a pull request's
-destructive and risky steps from the diff's changes (as of 2026-11-12). No command calls them yet
-(as of 2026-11-12).
+destructive and risky steps from the diff's changes (as of 2026-11-12).
+`packages/cli/src/review` builds the review record and the PR comment from it (as of 2026-11-12).
+No command calls them yet (as of 2026-11-12).
 `packages/terminal` (`@bfloo/terminal`), bundled into the binary and shared with the tooling, holds
 what a stream can
 show (colour, how many colours, motion, width), the looks text is painted in, text made safe for

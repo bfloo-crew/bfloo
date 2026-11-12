@@ -1,0 +1,134 @@
+// The words for each finding code: one plain sentence for a developer reviewing the pull request
+
+import type { Finding, FindingCode } from '../findings/types.ts';
+import { inlineCode } from './inline-code.ts';
+import { columnCode, tableCode } from './names.ts';
+
+// A fact of a finding as text; a fact the finding lacks (a record from elsewhere) is empty text
+function fact(finding: Finding, key: string): string {
+  const value = finding.facts[key];
+  return value === undefined || value === null ? '' : String(value);
+}
+
+// A fact of a finding in a code span
+function factCode(finding: Finding, key: string): string {
+  return inlineCode(fact(finding, key));
+}
+
+// The finding's column in a code span with its table; a finding about the table is the table
+function subject(finding: Finding): string {
+  return finding.column === null
+    ? tableCode(finding.table)
+    : columnCode(finding.table, finding.column);
+}
+
+// The digits of a `numeric(10,2)` type: the whole-number digits it holds (10 less 2) and its scale;
+// nothing for any other type
+function numericDigits(type: string): { whole: number; scale: number } | undefined {
+  const match = /^numeric\((\d+),(\d+)\)$/.exec(type);
+  const precision = match?.[1];
+  const scale = match?.[2];
+  if (precision === undefined || scale === undefined) return undefined;
+  return { whole: Number(precision) - Number(scale), scale: Number(scale) };
+}
+
+// What a type change that can lose data does to a value. A numeric type that loses scale rounds its
+// values, and one that holds fewer whole-number digits (or a type bfloo can't read digits from)
+// fails the migration on a value that does not fit; a change that does neither says the latter
+function dataEffects(before: string, after: string): string[] {
+  const was = numericDigits(before);
+  const now = numericDigits(after);
+  const effects: string[] = [];
+  if (was !== undefined && now !== undefined && now.scale < was.scale) {
+    effects.push('values are rounded');
+  }
+  if (was === undefined || now === undefined || now.whole < was.whole || effects.length === 0) {
+    effects.push('the migration fails if a value does not fit');
+  }
+  return effects;
+}
+
+// The sentence of a type change, from what PostgreSQL does with it: what a row can suffer, and the
+// rewrite and its lock
+function typeChanged(finding: Finding): string {
+  // 1. What a row can suffer
+  const effects =
+    finding.facts.canLoseData === true
+      ? dataEffects(fact(finding, 'before'), fact(finding, 'after'))
+      : [];
+
+  // 2. What the table suffers
+  if (finding.facts.rewrites === true) {
+    effects.push('PostgreSQL rewrites the table under a full lock');
+  }
+
+  // 3. The sentence
+  const effect =
+    effects.length > 0
+      ? effects.join(', and ')
+      : 'PostgreSQL changes it without rewriting the table';
+  return `${subject(finding)} changes from ${factCode(finding, 'before')} to ${factCode(finding, 'after')}: ${effect}.`;
+}
+
+// The sentence of an identity column added, by its kind
+function identityAdded(finding: Finding): string {
+  // What an insert meets: an ALWAYS column refuses a value, a BY DEFAULT one fills a missing one
+  const effect =
+    fact(finding, 'kind') === 'always'
+      ? 'inserts that give it a value are refused'
+      : 'PostgreSQL fills it when an insert leaves it out';
+  // The identity's kind as PostgreSQL writes it
+  const kind = fact(finding, 'kind') === 'always' ? 'ALWAYS' : 'BY DEFAULT';
+  return `${subject(finding)} becomes an identity column, GENERATED ${kind}: ${effect}.`;
+}
+
+// The sentences, one function per code. A `Record` over every code, so a code added to the
+// findings without words here is a type error, and a test holds each one's sentence
+const SENTENCES: Record<FindingCode, (finding: Finding) => string> = {
+  'table-dropped': (finding) => `${subject(finding)} is dropped: its data is lost.`,
+  'column-dropped': (finding) => `${subject(finding)} is dropped: its data is lost.`,
+  'column-replaced': (finding) => {
+    const before = fact(finding, 'before');
+    const after = fact(finding, 'after');
+    // The type's change, told only when the type differs
+    const typed =
+      before === after
+        ? ''
+        : `, its type changing from ${factCode(finding, 'before')} to ${factCode(finding, 'after')}`;
+    return `${subject(finding)} is dropped and added again${typed}: its data is lost.`;
+  },
+  'not-null-added': (finding) =>
+    `${subject(finding)} gets NOT NULL: the migration fails if any row holds NULL.`,
+  'type-changed': typeChanged,
+  'type-changed-unknown': (finding) =>
+    `${subject(finding)} changes from ${factCode(finding, 'before')} to ${factCode(finding, 'after')}: bfloo cannot tell whether this loses data or rewrites the table.`,
+  'table-renamed': (finding) => {
+    const from = { namespace: finding.table.namespace, name: fact(finding, 'before') };
+    return `${tableCode(from)} is renamed to ${subject(finding)}: code that still uses the old name fails.`;
+  },
+  'table-moved': (finding) => {
+    const from = { namespace: fact(finding, 'beforeNamespace'), name: fact(finding, 'beforeName') };
+    return `${tableCode(from)} moves to ${tableCode(finding.table)}: code that still uses the old name fails.`;
+  },
+  'column-renamed': (finding) =>
+    `${columnCode(finding.table, fact(finding, 'before'))} is renamed to ${subject(finding)}: code that still uses the old name fails.`,
+  'identity-added': identityAdded,
+  'identity-removed': (finding) => `${subject(finding)} is no longer an identity column.`,
+  'generated-added': (finding) =>
+    `${subject(finding)} becomes a generated column, computed from ${factCode(finding, 'expression')}: inserts and updates cannot set it.`,
+  'generated-removed': (finding) =>
+    `${subject(finding)} is no longer generated from ${factCode(finding, 'expression')}: it keeps its values but is not computed any more.`,
+  'default-removed': (finding) =>
+    `${subject(finding)} loses its default ${factCode(finding, 'before')}: an insert that leaves it out no longer gets that value.`
+};
+
+/**
+ * Tells one finding as a sentence, naming its table and column and the facts behind it, with every
+ * name and type a team wrote in a code span.
+ *
+ * @param finding - The finding.
+ * @returns The sentence, ended with its stop, on one line.
+ */
+export function findingSentence(finding: Finding): string {
+  return SENTENCES[finding.code](finding);
+}
