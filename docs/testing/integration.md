@@ -38,6 +38,17 @@ answer different questions ([the overview](README.md#the-kinds-of-test)):
   dropped halfway: each said plainly, within its time limit ([Outages](#outages)).
 - **git:** the checks in `.husky/checks`, run in throwaway repositories, as `packages/verify`'s
   specs do.
+- **Processes:** the commands bfloo runs for a team (`lib/command.ts`) are real shell commands in a
+  real folder: how each ends, the environment it gets, the output kept, and a time limit that
+  stops the command with its children. A test that starts a process is an integration test even
+  for a lib file, as [unit.md](unit.md#what-a-unit-test-may-touch) keeps child processes out of
+  unit tests.
+- **The replay** (`replay/`, as of 2026-11-12): a small migrator in `src/test/` stands in for a
+  team's own tool, run against `freshDatabase()` in a repository made with `createRepo()`. The
+  migrator, and each command a test writes (`pwd >> "$WHERE"`), records the folder it runs in in
+  the file `$WHERE` names; each test then looks for what the replay left behind (those folders and
+  their temporary folder, worktrees git still lists), and a refusal test shows nothing ran by that
+  file not existing. Each problem the replay gives is compared whole.
 
 ## Where tests live and run
 

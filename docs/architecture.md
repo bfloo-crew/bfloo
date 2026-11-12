@@ -38,11 +38,15 @@ src/
 │                    config's connection guessed from them
 ├── connection/      one database: url, settings, TLS, a read-only session, failures in words
 ├── snapshot/        one database's structure, read from its catalogs with PostgreSQL's ids
+├── replay/          a team's migrate command run at a base and a head commit on one throwaway
+│                    database, a snapshot read after each
 ├── diff/            two snapshots compared: tables and columns added, removed, renamed, changed
 ├── findings/        a diff's destructive and risky steps told: data lost, a deploy that can fail
 ├── review/          a run's record (changes, findings, outcome) and the pull request comment
 ├── lib/
+│   ├── command.ts   a shell command run with a time limit and bounded output, children stopped
 │   ├── git.ts       what git says of a file: in a repository, tracked, ignored and by which rule
+│   ├── worktree.ts  commits checked out as worktrees in a temporary folder, removed after
 │   ├── postgres.ts  what PostgreSQL and libpq define: TLS modes, channel binding, the port
 │   ├── problems.ts  the one shape every reader reports a problem in
 │   ├── yaml/        YAML 1.2 with places, refusing what isn't plain; and written, with comments
@@ -103,12 +107,24 @@ this list: a change that adds, moves or removes a file updates it.
   leaves out (bfloo's namespace, the tables extensions created, the migration tools' bookkeeping
   tables) and records it in `leftOut` (as of 2026-11-12). It sits after `connection` in the flow: the gate will read a snapshot of the base and of the head
   (as of 2026-11-12).
+- **`replay`**: `constants.ts` (the variable the address goes in, the output kept and shown, the
+  variables left out), `types.ts` (what a replay is given and gives back), `environment.ts` (the
+  environment the team's commands run in, and the address and password blanked out of their
+  output), `step.ts` (one command run in a checkout, and a failure said with the end of its
+  output), `replay.ts` (`replayMigrations`: the database checked to hold no tables, the base and
+  head checked out, the team's install and migrate commands run at each, a snapshot read after
+  each; a schema, type, view or function the database holds besides is not looked for). It sits
+  after `snapshot` and before `diff` in the flow: the gate replays the pull request's migrations on
+  one throwaway database, at the base and then the head, so only the head's new migrations run on
+  the second pass, and compares the two snapshots with `sameDatabase` true; no command calls it yet
+  (as of 2026-11-12). An `AbortSignal` in its input stops the running command and ends the replay
+  with its checkouts removed; the command that calls it wires SIGINT and SIGTERM to it.
 - **`diff`**: `types.ts` (the changes as plain data: a table added, removed, renamed, moved or
   of another kind, a column added, removed, renamed or changed), `columns.ts` (one table's columns
   compared, matched by attnum or by name, a type, default, expression or collation told changed by
   its stored form in one database and by its printed text across two), `compare.ts` (two snapshots compared: tables matched by
   oid or by schema and name, the changes in a fixed order), `order.ts` (the byte order names are
-  sorted in). It sits after `snapshot` in the flow:
+  sorted in). It sits after `replay` in the flow:
   the gate reads a snapshot at the base and at the head, then compares them; with both read from
   one database the ids tell a rename from a drop (as of 2026-11-12).
 - **`findings`**: `types.ts` (a finding as plain data: a stable code, a severity of danger,
@@ -131,6 +147,12 @@ this list: a change that adds, moves or removes a file updates it.
   its marker first). It sits after `findings` in the flow: replay the migrations, read a snapshot,
   compare, tell the risky steps, then record the run and render the comment from the record (as
   of 2026-11-12). The version of bfloo is an input, as `program` is not imported.
+- **`lib/command.ts`**: a shell command run in a folder with a given environment, its combined
+  output kept to the last bytes, the command and its children stopped at a time limit, when an
+  `AbortSignal` aborts and when bfloo ends; a process that leaves the group is abandoned, not
+  stopped. **`lib/worktree.ts`**: commits checked out as git worktrees in a temporary folder
+  (`worktrees-…`) for the length of one piece of work, and removed after it whatever happened; git
+  is run through `lib/git.ts`.
 - **`lib/yaml`**: `constants.ts` (the depth limit), `refusals.ts` (what is never read), `keys.ts`
   (where each key is written), `read.ts` (the reading), `write.ts` (a value as text, with
   comments).
@@ -151,12 +173,15 @@ keeps to the areas, but is free of the modules column.
 | `lib/problems.ts`              | lib/utils                                                          |                                         |
 | `lib/yaml`                     | lib/problems.ts, lib/utils                                         | `yaml`                                  |
 | `lib/git.ts`                   | lib/utils                                                          | `node:child_process`, `node:path`       |
+| `lib/command.ts`               | nothing                                                            | `node:child_process`, `node:process`    |
+| `lib/worktree.ts`              | lib/git.ts                                                         | `node:fs`, `node:os`, `node:path`       |
 | `output`                       | lib/problems.ts, lib/utils                                         | `@bfloo/terminal`                       |
 | `config`                       | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils              | `zod`                                   |
 | `project`                      | config, lib/problems.ts, lib/git.ts, lib/utils                     | `node:fs`, `node:path`                  |
 | `variables`                    | config, project, lib/postgres.ts, lib/utils                        | `node:fs`, `node:util`                  |
 | `connection`                   | config, project, lib/postgres.ts, lib/utils                        | `node:fs`, `node:tls`, `pg`             |
 | `snapshot`                     | connection, lib/utils                                              |                                         |
+| `replay`                       | snapshot, connection, lib/command.ts, lib/worktree.ts, lib/utils   |                                         |
 | `diff`                         | snapshot                                                           |                                         |
 | `findings`                     | diff                                                               |                                         |
 | `review`                       | diff, findings, snapshot                                           |                                         |
@@ -176,8 +201,8 @@ keeps to the areas, but is free of the modules column.
 - Command folders never import each other: what two share moves up into an area.
 - `program` never imports `commands`: `main.ts` hands it `COMMANDS`.
 - Only `main.ts` reads `process` or `Bun`; every other area is given what it needs.
-- Only `lib/git.ts` starts another program (`node:child_process`): git, with the environment its
-  caller gives it.
+- Only `lib/git.ts` and `lib/command.ts` start another program (`node:child_process`): git, with the
+  environment its caller gives it, and the team's own commands, with an environment built for them.
 - Below `program`, an area returns values and messages, never styled `Text`: a message is text,
   or words with its paths, variables, commands and keys marked (`Words`); `output`, `program` and
   the commands lay out what is printed.

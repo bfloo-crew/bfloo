@@ -23,6 +23,7 @@ export default [
       commands: ['program', 'project', 'variables', 'connection', 'config', 'output', 'lib/utils'],
       program: ['project', 'output', 'lib/utils'],
       snapshot: ['connection', 'lib/utils'],
+      replay: ['snapshot', 'connection', 'lib/command.ts', 'lib/worktree.ts', 'lib/utils'],
       diff: ['snapshot'],
       findings: ['diff'],
       // The version of bfloo is an input, as the version sits in `program`, not imported here
@@ -34,6 +35,8 @@ export default [
       output: ['lib/problems.ts', 'lib/utils'],
       'lib/yaml': ['lib/problems.ts', 'lib/utils'],
       'lib/git.ts': ['lib/utils'],
+      'lib/command.ts': [],
+      'lib/worktree.ts': ['lib/git.ts'],
       'lib/postgres.ts': [],
       'lib/problems.ts': ['lib/utils'],
       'lib/utils': []
@@ -44,10 +47,15 @@ export default [
     modules: {
       // The workspace's own: what a stream shows, its looks, safe text, the spinner and questions
       '@bfloo/terminal': ['main.ts', 'output', 'commands'],
-      // git, run as the person has it installed: only lib/git.ts starts a program
-      'node:child_process': ['lib/git.ts'],
-      'node:fs': ['project', 'variables', 'connection'],
-      'node:path': ['program', 'project', 'lib/git.ts'],
+      // Programs started: git, as the person has it installed (lib/git.ts), and the team's own
+      // commands (lib/command.ts); nothing else starts one
+      'node:child_process': ['lib/git.ts', 'lib/command.ts'],
+      'node:fs': ['project', 'variables', 'connection', 'lib/worktree.ts'],
+      // The temporary folder checkouts are made in
+      'node:os': ['lib/worktree.ts'],
+      'node:path': ['program', 'project', 'lib/git.ts', 'lib/worktree.ts'],
+      // Stopping a command's process group; the `process` global stays main.ts's
+      'node:process': ['lib/command.ts'],
       'node:tls': ['connection'],
       'node:util': ['program', 'variables'],
       pg: ['connection'],
