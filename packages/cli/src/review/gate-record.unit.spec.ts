@@ -53,6 +53,17 @@ describe('gateRecordOf', () => {
     expect(record.counts.danger).toBe(1);
   });
 
+  test('blocks on a removed enum label, and lets it through with --accept-danger', () => {
+    const findings = [FINDINGS['enum-label-removed'], FINDINGS['enum-renamed']];
+    const blocked = gateRecordWith({ findings });
+    const accepted = gateRecordWith({ findings, acceptDanger: true });
+
+    expect(blocked.outcome).toBe('blocked');
+    expect(blocked.counts).toEqual({ danger: 1, warning: 1, note: 0 });
+    expect(accepted.outcome).toBe('passed');
+    expect(accepted.accepted).toEqual([FINDINGS['enum-label-removed']]);
+  });
+
   test('never accepts drift, with --accept-danger or without', () => {
     const record = gateRecordWith({
       drift: [CHANGES['table-removed']],

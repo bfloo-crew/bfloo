@@ -745,17 +745,6 @@ const MIGRATION_BY_NAME = [
     tableKind: { before: 'table', after: 'partitioned' }
   },
   {
-    type: 'column-changed',
-    table: AUDIT_ENTRIES,
-    column: 'id',
-    fields: {
-      default: {
-        before: "nextval('public.audit_entries_id_seq'::regclass)",
-        after: "nextval('public.audit_entries_new_id_seq'::regclass)"
-      }
-    }
-  },
-  {
     type: 'constraint-changed',
     table: AUDIT_ENTRIES,
     constraint: 'audit_entries_pkey',

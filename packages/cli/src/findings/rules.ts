@@ -6,16 +6,31 @@ import type {
   ColumnAdded,
   ColumnChanged,
   ColumnRemoved,
+  EnumName,
   TableName
 } from '../diff/types.ts';
 import { typeChangeFacts } from './type-changes.ts';
-import type { Finding, FindingCode, FindingFacts, FindingSeverity } from './types.ts';
+import type {
+  EnumFinding,
+  EnumFindingCode,
+  Finding,
+  FindingCode,
+  FindingFacts,
+  FindingSeverity,
+  TableFinding,
+  TableFindingCode
+} from './types.ts';
 
 // The severity of each code that has one whatever its facts: a type change's depends on what
-// PostgreSQL does, so `type-changed` is not here. A table or column dropped, a column replaced
-// and a NOT NULL added lose data or fail on a row; a rename or a move to another schema leaves
-// code that still runs reading the old name; the rest changes behaviour without a risk to the data
+// PostgreSQL does, so `type-changed` is not here. A table or column dropped, a column replaced,
+// a NOT NULL added and an enum label removed lose data or fail on a row; a rename (of a table, a
+// column, an enum type or a label) or a move to another schema leaves code that still runs
+// reading the old name; the rest changes behaviour without a risk to the data
 const SEVERITY = new Map<FindingCode, FindingSeverity>([
+  ['enum-label-removed', 'danger'],
+  ['enum-renamed', 'warning'],
+  ['enum-moved', 'warning'],
+  ['enum-label-renamed', 'warning'],
   ['table-dropped', 'danger'],
   ['column-dropped', 'danger'],
   ['column-replaced', 'danger'],
@@ -31,20 +46,30 @@ const SEVERITY = new Map<FindingCode, FindingSeverity>([
   ['default-removed', 'note']
 ]);
 
-// A finding with the severity its code has
+// A finding about a table or column, with the severity its code has
 function finding(
-  code: FindingCode,
+  code: TableFindingCode,
   table: TableName,
   column: string | null,
   changes: Change[],
   facts: FindingFacts = {}
-): Finding {
+): TableFinding {
   return { code, severity: SEVERITY.get(code) ?? 'note', table, column, changes, facts };
+}
+
+// A finding about an enum type, with the severity its code has
+function enumFinding(
+  code: EnumFindingCode,
+  enumType: EnumName,
+  change: Change,
+  facts: FindingFacts = {}
+): EnumFinding {
+  return { code, severity: SEVERITY.get(code) ?? 'note', enumType, changes: [change], facts };
 }
 
 // The findings of a column's type change, by what PostgreSQL does with it: it can lose data
 // (danger), rewrites the table (warning), or does neither (note); unknown is a danger
-function typeFinding(change: ColumnChanged, before: string, after: string): Finding {
+function typeFinding(change: ColumnChanged, before: string, after: string): TableFinding {
   const { rewrites, canLoseData } = typeChangeFacts(before, after);
   const facts = { before, after, rewrites, canLoseData };
   if (rewrites === null || canLoseData === null) {
@@ -62,10 +87,10 @@ function typeFinding(change: ColumnChanged, before: string, after: string): Find
 }
 
 // The findings of one changed column, one per field that is a risk, in the fields' order
-function changedFindings(change: ColumnChanged): Finding[] {
+function changedFindings(change: ColumnChanged): TableFinding[] {
   const { type, notNull, default: fallback, identity, generated } = change.fields;
-  const found: Finding[] = [];
-  const at = (code: FindingCode, facts: FindingFacts = {}) =>
+  const found: TableFinding[] = [];
+  const at = (code: TableFindingCode, facts: FindingFacts = {}) =>
     finding(code, change.table, change.column, [change], facts);
 
   // 1. The type
@@ -95,7 +120,7 @@ function changedFindings(change: ColumnChanged): Finding[] {
 
 // The findings of a column added: a NOT NULL one with nothing to fill it (no default, identity or
 // expression) fails on any table that has rows; any other is no risk of its own
-function addedFindings(change: ColumnAdded): Finding[] {
+function addedFindings(change: ColumnAdded): TableFinding[] {
   const { notNull, default: fallback, identity, generated, name } = change.column;
   const unfilled = notNull && fallback === null && identity === null && generated === null;
   return unfilled ? [finding('not-null-added', change.table, name, [change])] : [];
@@ -140,14 +165,41 @@ function findingsOfChange(change: Change, added: Map<string, ColumnAdded>): Find
       return addedFindings(change);
     case 'column-changed':
       return changedFindings(change);
+    case 'enum-renamed':
+      return [
+        enumFinding('enum-renamed', change.after, change, {
+          before: change.before.name,
+          after: change.after.name
+        })
+      ];
+    case 'enum-moved':
+      return [
+        enumFinding('enum-moved', change.after, change, {
+          beforeNamespace: change.before.namespace,
+          beforeName: change.before.name,
+          afterNamespace: change.after.namespace,
+          afterName: change.after.name
+        })
+      ];
+    case 'enum-label-removed':
+      return [enumFinding('enum-label-removed', change.enumType, change, { label: change.label })];
+    case 'enum-label-renamed':
+      return [
+        enumFinding('enum-label-renamed', change.enumType, change, {
+          before: change.before,
+          after: change.after
+        })
+      ];
     default:
-      // A table added or of another kind: no risk to a deploy of its own
+      // A table or enum type added or removed, an enum label added, a table of another kind,
+      // labels reordered, and constraints and indexes: no risk to a deploy of their own (as of
+      // 2026-11-13)
       return [];
   }
 }
 
 // A removed column's finding: a replaced column when one of its name was added in its table
-function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined): Finding {
+function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined): TableFinding {
   const { table, column } = removed;
   if (added === undefined) {
     return finding('column-dropped', table, column.name, [removed], { type: column.type });
@@ -163,15 +215,21 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * under the same name in the same table are one `column-replaced` finding at the removal's place,
  * as in one database that is a column dropped and added again. A column added NOT NULL with no
  * default, identity or expression to fill it is a `not-null-added` finding, as it fails on a
- * table with rows. No finding comes of a table added, or changed in kind, a column added (unless
- * it replaces a removed one, or is that NOT NULL one), NOT NULL removed, a default added or
- * changed, a collation change, or an identity or generation changed from one kind to another.
- * Each finding's facts: `table-dropped` the table's `kind`; `column-dropped` the column's `type`;
- * `column-replaced` the `before` and `after` types; `type-changed` and `type-changed-unknown` the
- * `before` and `after` types, `rewrites` and `canLoseData` (`null` for unknown);
- * `table-renamed` and `column-renamed` their `before` and `after` names; `table-moved` the
- * `beforeNamespace`, `beforeName`, `afterNamespace` and `afterName`; `default-removed` the
- * default `before`; identity the `kind` and generation the `expression`; `not-null-added` none.
+ * table with rows. An enum label removed is a `danger` (rows that still hold it fail the
+ * migration), an enum type or a label renamed, or a type moved, a `warning`. These four are about
+ * an enum type, not a table: their finding has an `enumType` and no `table` or `column`. No
+ * finding comes of a table added, or changed in kind, a column added (unless it replaces a
+ * removed one, or is that NOT NULL one), NOT NULL removed, a default added or changed, a
+ * collation change, an identity or generation changed from one kind to another, an enum type
+ * added or removed, a label added, the labels reordered, or any constraint or index change (as of
+ * 2026-11-13). Each finding's facts: `table-dropped` the table's `kind`; `column-dropped` the
+ * column's `type`; `column-replaced` the `before` and `after` types; `type-changed` and
+ * `type-changed-unknown` the `before` and `after` types, `rewrites` and `canLoseData` (`null` for
+ * unknown); `table-renamed`, `column-renamed`, `enum-renamed` and `enum-label-renamed` their
+ * `before` and `after` names; `table-moved` and `enum-moved` the `beforeNamespace`,
+ * `beforeName`, `afterNamespace` and `afterName`; `enum-label-removed` the `label`;
+ * `default-removed` the default `before`; identity the `kind` and generation the `expression`;
+ * `not-null-added` none.
  *
  * @param changes - The diff's changes, from `diffSnapshots`.
  * @returns The findings, in the changes' order, a changed column's in the fields' order.

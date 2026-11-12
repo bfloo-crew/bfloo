@@ -1,8 +1,14 @@
 // The words for each finding code: one plain sentence for a developer reviewing the pull request
 
-import type { Finding, FindingCode } from '../findings/types.ts';
+import type {
+  EnumFinding,
+  EnumFindingCode,
+  Finding,
+  TableFinding,
+  TableFindingCode
+} from '../findings/types.ts';
 import { inlineCode } from './inline-code.ts';
-import { columnCode, tableCode } from './names.ts';
+import { columnCode, enumCode, tableCode } from './names.ts';
 
 // A fact of a finding as text; a fact the finding lacks (a record from elsewhere) is empty text
 function fact(finding: Finding, key: string): string {
@@ -16,7 +22,7 @@ function factCode(finding: Finding, key: string): string {
 }
 
 // The finding's column in a code span with its table; a finding about the table is the table
-function subject(finding: Finding): string {
+function subject(finding: TableFinding): string {
   return finding.column === null
     ? tableCode(finding.table)
     : columnCode(finding.table, finding.column);
@@ -50,7 +56,7 @@ function dataEffects(before: string, after: string): string[] {
 
 // The sentence of a type change, from what PostgreSQL does with it: what a row can suffer, and the
 // rewrite and its lock
-function typeChanged(finding: Finding): string {
+function typeChanged(finding: TableFinding): string {
   // 1. What a row can suffer
   const effects =
     finding.facts.canLoseData === true
@@ -71,7 +77,7 @@ function typeChanged(finding: Finding): string {
 }
 
 // The sentence of an identity column added, by its kind
-function identityAdded(finding: Finding): string {
+function identityAdded(finding: TableFinding): string {
   // What an insert meets: an ALWAYS column refuses a value, a BY DEFAULT one fills a missing one
   const effect =
     fact(finding, 'kind') === 'always'
@@ -82,9 +88,10 @@ function identityAdded(finding: Finding): string {
   return `${subject(finding)} becomes an identity column, GENERATED ${kind}: ${effect}.`;
 }
 
-// The sentences, one function per code. A `Record` over every code, so a code added to the
-// findings without words here is a type error, and a test holds each one's sentence
-const SENTENCES: Record<FindingCode, (finding: Finding) => string> = {
+// The sentences of the findings about a table or column, one function per code. A `Record` over
+// every code, so a code added to the findings without words here is a type error, and a test holds
+// each one's sentence
+const TABLE_SENTENCES: Record<TableFindingCode, (finding: TableFinding) => string> = {
   'table-dropped': (finding) => `${subject(finding)} is dropped: its data is lost.`,
   'column-dropped': (finding) => `${subject(finding)} is dropped: its data is lost.`,
   'column-replaced': (finding) => {
@@ -122,13 +129,31 @@ const SENTENCES: Record<FindingCode, (finding: Finding) => string> = {
     `${subject(finding)} loses its default ${factCode(finding, 'before')}: an insert that leaves it out no longer gets that value.`
 };
 
+// The sentences of the findings about an enum type, one function per code, held as the table's are
+const ENUM_SENTENCES: Record<EnumFindingCode, (finding: EnumFinding) => string> = {
+  'enum-renamed': (finding) => {
+    const from = { namespace: finding.enumType.namespace, name: fact(finding, 'before') };
+    return `Enum type ${enumCode(from)} is renamed to ${enumCode(finding.enumType)}: code that still uses the old name fails.`;
+  },
+  'enum-moved': (finding) => {
+    const from = { namespace: fact(finding, 'beforeNamespace'), name: fact(finding, 'beforeName') };
+    return `Enum type ${enumCode(from)} moves to ${enumCode(finding.enumType)}: code that still uses the old name fails.`;
+  },
+  'enum-label-removed': (finding) =>
+    `Label ${factCode(finding, 'label')} is removed from enum type ${enumCode(finding.enumType)}: the migration fails if any row still holds it.`,
+  'enum-label-renamed': (finding) =>
+    `Label ${factCode(finding, 'before')} of enum type ${enumCode(finding.enumType)} is renamed to ${factCode(finding, 'after')}: code that still writes the old label fails.`
+};
+
 /**
- * Tells one finding as a sentence, naming its table and column and the facts behind it, with every
- * name and type a team wrote in a code span.
+ * Tells one finding as a sentence, naming its table and column, or its enum type, and the facts
+ * behind it, with every name and type a team wrote in a code span.
  *
  * @param finding - The finding.
  * @returns The sentence, ended with its stop, on one line.
  */
 export function findingSentence(finding: Finding): string {
-  return SENTENCES[finding.code](finding);
+  // A finding about an enum type has an `enumType` where a table finding has a `table`
+  if ('enumType' in finding) return ENUM_SENTENCES[finding.code](finding);
+  return TABLE_SENTENCES[finding.code](finding);
 }

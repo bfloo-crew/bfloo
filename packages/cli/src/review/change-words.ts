@@ -1,9 +1,87 @@
 // The words for each type of change: one line each, for the comment's list of every change
 
-import type { Change, ColumnChanged, ColumnFieldChanges } from '../diff/types.ts';
-import type { SnapshotColumn, TableKind } from '../snapshot/types.ts';
+import type {
+  Change,
+  ColumnChanged,
+  ColumnFieldChanges,
+  ConstraintChanged,
+  IndexChanged
+} from '../diff/types.ts';
+import type { ConstraintKind, SnapshotColumn, TableKind } from '../snapshot/types.ts';
 import { inlineCode } from './inline-code.ts';
-import { columnCode, tableCode } from './names.ts';
+import { columnCode, enumCode, tableCode } from './names.ts';
+
+// A constraint kind as a noun, in a person's words: the snapshot's `primary-key` is a primary key
+const CONSTRAINT_NOUNS = new Map<ConstraintKind, string>([
+  ['primary-key', 'Primary key'],
+  ['unique', 'Unique constraint'],
+  ['foreign-key', 'Foreign key'],
+  ['check', 'Check constraint'],
+  ['exclusion', 'Exclusion constraint']
+]);
+
+// What a changed constraint or index is told as when only what PostgreSQL stores about it differs,
+// with the printed definition and every flag the same
+const STORED_CHANGE = 'its stored form changes';
+
+// Labels as a list of code spans: `a`, `b`; none says so
+function labelList(labels: string[]): string {
+  return labels.length === 0 ? 'no labels' : labels.map(inlineCode).join(', ');
+}
+
+// A definition before and after as a part of a changed line, told only when it differs
+function definitionPart(before: string, after: string): string[] {
+  if (before === after) return [];
+  return [`definition changes from ${inlineCode(before)} to ${inlineCode(after)}`];
+}
+
+// The line of a constraint added or removed: its kind, name and table, NOT VALID where PostgreSQL
+// has not checked the rows already there (told for an addition only: a removal's printed
+// definition already ends in NOT VALID), and the definition PostgreSQL prints
+function constraintLine(
+  change: Extract<Change, { type: 'constraint-added' | 'constraint-removed' }>
+): string {
+  const { constraint } = change;
+  const noun = CONSTRAINT_NOUNS.get(constraint.kind) ?? 'Constraint';
+  const verb = change.type === 'constraint-added' ? 'added' : 'removed';
+  const notValid =
+    !constraint.validated && change.type === 'constraint-added' ? ' as NOT VALID' : '';
+  const name = inlineCode(constraint.name);
+  return `${noun} ${name} on ${tableCode(change.table)} is ${verb}${notValid}: ${inlineCode(constraint.definition)}.`;
+}
+
+// The line of a changed constraint: the definition before and after where it differs, and each
+// flag that differs in plain words
+function constraintChanged(change: ConstraintChanged): string {
+  const { before, after } = change.definition;
+  const parts = definitionPart(before, after);
+  // Each flag that differs, in the order a constraint is written
+  if (change.fields.includes('deferrable')) parts.push('deferrable changes');
+  if (change.fields.includes('deferred')) parts.push('initially deferred changes');
+  if (change.fields.includes('validated')) parts.push('validated changes');
+  const told = parts.length > 0 ? parts.join('; ') : STORED_CHANGE;
+  return `Constraint ${inlineCode(change.constraint)} on ${tableCode(change.table)} changes: ${told}.`;
+}
+
+// The line of an index added or removed: unique or not, its name and table, and the statement that
+// makes it, with "as INVALID" where PostgreSQL holds it invalid (its printed statement does not
+// say so)
+function indexLine(change: Extract<Change, { type: 'index-added' | 'index-removed' }>): string {
+  const noun = change.index.unique ? 'Unique index' : 'Index';
+  const verb = change.type === 'index-added' ? 'added' : 'removed';
+  const invalid = change.index.valid ? '' : ' as INVALID';
+  const name = inlineCode(change.index.name);
+  return `${noun} ${name} on ${tableCode(change.table)} is ${verb}${invalid}: ${inlineCode(change.index.definition)}.`;
+}
+
+// The line of a changed index: the definition before and after where it differs, and its validity
+function indexChanged(change: IndexChanged): string {
+  const { before, after } = change.definition;
+  const parts = definitionPart(before, after);
+  if (change.fields.includes('valid')) parts.push('validity changes');
+  const told = parts.length > 0 ? parts.join('; ') : STORED_CHANGE;
+  return `Index ${inlineCode(change.index)} on ${tableCode(change.table)} changes: ${told}.`;
+}
 
 // A table kind as a noun: `table` and `partitioned` are the snapshot's words, not a person's
 function kindNoun(kind: TableKind): string {
@@ -64,8 +142,8 @@ function columnTraits(column: SnapshotColumn): string {
 }
 
 /**
- * Tells one change as a line, naming its table and column and what differs, with every name, type
- * and default a team wrote in a code span.
+ * Tells one change as a line, naming its table, column, enum type, constraint or index, and what
+ * differs, with every name, type and default a team wrote in a code span.
  *
  * @param change - The change.
  * @returns The line, ended with its stop, on one line.
@@ -92,6 +170,43 @@ export function changeLine(change: Change): string {
       return `Column ${columnCode(change.table, change.before)} is renamed to ${columnCode(change.table, change.after)}.`;
     case 'column-changed':
       return columnChanged(change);
+    case 'enum-added':
+      return `Enum type ${enumCode(change.enumType)} is added with ${labelList(change.labels)}.`;
+    case 'enum-removed':
+      return `Enum type ${enumCode(change.enumType)} is removed.`;
+    case 'enum-renamed':
+      return `Enum type ${enumCode(change.before)} is renamed to ${enumCode(change.after)}.`;
+    case 'enum-moved':
+      return `Enum type ${enumCode(change.before)} moves to ${enumCode(change.after)}.`;
+    case 'enum-label-added': {
+      const place =
+        change.precededBy === null
+          ? 'as its first label'
+          : `after ${inlineCode(change.precededBy)}`;
+      return `Label ${inlineCode(change.label)} is added to enum type ${enumCode(change.enumType)}, ${place}.`;
+    }
+    case 'enum-label-removed':
+      return `Label ${inlineCode(change.label)} is removed from enum type ${enumCode(change.enumType)}.`;
+    case 'enum-label-renamed':
+      return `Label ${inlineCode(change.before)} of enum type ${enumCode(change.enumType)} is renamed to ${inlineCode(change.after)}.`;
+    case 'enum-labels-reordered': {
+      const { before, after } = change.labels;
+      return `The labels of enum type ${enumCode(change.enumType)} change order from ${labelList(before)} to ${labelList(after)}.`;
+    }
+    case 'constraint-added':
+    case 'constraint-removed':
+      return constraintLine(change);
+    case 'constraint-renamed':
+      return `Constraint ${inlineCode(change.before)} on ${tableCode(change.table)} is renamed to ${inlineCode(change.after)}.`;
+    case 'constraint-changed':
+      return constraintChanged(change);
+    case 'index-added':
+    case 'index-removed':
+      return indexLine(change);
+    case 'index-renamed':
+      return `Index ${inlineCode(change.before)} on ${tableCode(change.table)} is renamed to ${inlineCode(change.after)}.`;
+    case 'index-changed':
+      return indexChanged(change);
     default: {
       // A change type added without words here is a type error
       const unreachable: never = change;

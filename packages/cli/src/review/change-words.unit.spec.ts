@@ -4,7 +4,7 @@ import { describe, expect, test } from 'bun:test';
 
 import type { Change } from '../diff/types.ts';
 import { changeLine } from './change-words.ts';
-import { at, CHANGES, column } from './review.fixtures.ts';
+import { at, CHANGES, column, constraint, enumAt, indexOf } from './review.fixtures.ts';
 
 // Each change type's fixture and the line it is told as
 const ROWS: [Change['type'], string][] = [
@@ -19,6 +19,43 @@ const ROWS: [Change['type'], string][] = [
   [
     'column-changed',
     'Column `users.id` changes: type changes from `integer` to `bigint`; NOT NULL is added; default is added: `0`.'
+  ],
+  ['enum-added', 'Enum type `status` is added with `NEW`, `DONE`.'],
+  ['enum-removed', 'Enum type `status` is removed.'],
+  ['enum-renamed', 'Enum type `state` is renamed to `status`.'],
+  ['enum-moved', 'Enum type `status` moves to `audit.status`.'],
+  ['enum-label-added', 'Label `NO_SHOW` is added to enum type `status`, after `NEW`.'],
+  ['enum-label-removed', 'Label `ARCHIVED` is removed from enum type `status`.'],
+  ['enum-label-renamed', 'Label `Flea bite` of enum type `status` is renamed to `Flea bites`.'],
+  [
+    'enum-labels-reordered',
+    'The labels of enum type `status` change order from `NEW`, `DONE` to `DONE`, `NEW`.'
+  ],
+  [
+    'constraint-added',
+    'Foreign key `pet_clinic_fkey` on `pet` is added as NOT VALID: `FOREIGN KEY (clinic_id) REFERENCES clinic(id)`.'
+  ],
+  [
+    'constraint-removed',
+    'Unique constraint `clinic_name_key` on `clinic` is removed: `UNIQUE (name)`.'
+  ],
+  ['constraint-renamed', 'Constraint `pet_fk` on `pet` is renamed to `pet_clinic_fkey`.'],
+  [
+    'constraint-changed',
+    'Constraint `pet_clinic_fkey` on `pet` changes: definition changes from `FOREIGN KEY (clinic_id) REFERENCES clinic(id)` to `FOREIGN KEY (clinic_id) REFERENCES clinic(id) ON DELETE CASCADE DEFERRABLE`; deferrable changes.'
+  ],
+  [
+    'index-added',
+    'Index `pet_species_idx` on `pet` is added: `CREATE INDEX pet_species_idx ON public.pet USING btree (species)`.'
+  ],
+  [
+    'index-removed',
+    'Unique index `pet_name_key` on `pet` is removed: `CREATE UNIQUE INDEX pet_name_key ON public.pet USING btree (name)`.'
+  ],
+  ['index-renamed', 'Index `pet_sku_idx` on `pet` is renamed to `pet_code_idx`.'],
+  [
+    'index-changed',
+    'Index `pet_species_idx` on `pet` changes: definition changes from `CREATE INDEX pet_species_idx ON public.pet USING btree (species)` to `CREATE INDEX pet_species_idx ON public.pet USING btree (species, name)`.'
   ]
 ];
 
@@ -69,6 +106,161 @@ describe('changeLine', () => {
     expect(changeLine({ type: 'table-added', table: at('e'), tableKind: 'partitioned' })).toBe(
       'Partitioned table `e` is added.'
     );
+  });
+
+  test('tells an enum type with no labels, in another schema, and a label that comes first', () => {
+    const status = enumAt('status', 'billing');
+
+    expect(changeLine({ type: 'enum-added', enumType: status, labels: [] })).toBe(
+      'Enum type `billing.status` is added with no labels.'
+    );
+    expect(
+      changeLine({
+        type: 'enum-label-added',
+        enumType: status,
+        label: 'FIRST',
+        index: 0,
+        precededBy: null
+      })
+    ).toBe('Label `FIRST` is added to enum type `billing.status`, as its first label.');
+  });
+
+  test('tells every kind of constraint in a person words, validated ones without NOT VALID', () => {
+    const lines = (['primary-key', 'unique', 'foreign-key', 'check', 'exclusion'] as const).map(
+      (kind) =>
+        changeLine({
+          type: 'constraint-added',
+          table: at('pet'),
+          constraint: constraint('c', 'D', { kind })
+        })
+    );
+
+    expect(lines).toEqual([
+      'Primary key `c` on `pet` is added: `D`.',
+      'Unique constraint `c` on `pet` is added: `D`.',
+      'Foreign key `c` on `pet` is added: `D`.',
+      'Check constraint `c` on `pet` is added: `D`.',
+      'Exclusion constraint `c` on `pet` is added: `D`.'
+    ]);
+  });
+
+  test('names each changed flag of a constraint, and the stored form when nothing else differs', () => {
+    const base = {
+      type: 'constraint-changed',
+      table: at('pet'),
+      constraint: 'c',
+      definition: { before: 'D', after: 'D' }
+    } as const;
+
+    expect(
+      changeLine({ ...base, fields: ['deferrable', 'deferred', 'validated', 'columns'] })
+    ).toBe(
+      'Constraint `c` on `pet` changes: deferrable changes; initially deferred changes; validated changes.'
+    );
+    expect(changeLine({ ...base, fields: ['columns'] })).toBe(
+      'Constraint `c` on `pet` changes: its stored form changes.'
+    );
+  });
+
+  test('tells a unique index added, and a changed index whose validity differs', () => {
+    expect(
+      changeLine({
+        type: 'index-added',
+        table: at('pet'),
+        index: indexOf('i', 'CREATE UNIQUE INDEX i', { unique: true })
+      })
+    ).toBe('Unique index `i` on `pet` is added: `CREATE UNIQUE INDEX i`.');
+    expect(
+      changeLine({
+        type: 'index-changed',
+        table: at('pet'),
+        index: 'i',
+        fields: ['valid'],
+        definition: { before: 'D', after: 'D' }
+      })
+    ).toBe('Index `i` on `pet` changes: validity changes.');
+    expect(
+      changeLine({
+        type: 'index-changed',
+        table: at('pet'),
+        index: 'i',
+        fields: ['options'],
+        definition: { before: 'D', after: 'D' }
+      })
+    ).toBe('Index `i` on `pet` changes: its stored form changes.');
+  });
+
+  test('tells an index added or removed that PostgreSQL holds invalid as INVALID', () => {
+    const index = indexOf('inv', 'CREATE UNIQUE INDEX inv', { unique: true, valid: false });
+
+    expect(changeLine({ type: 'index-added', table: at('t'), index })).toBe(
+      'Unique index `inv` on `t` is added as INVALID: `CREATE UNIQUE INDEX inv`.'
+    );
+    expect(changeLine({ type: 'index-removed', table: at('t'), index })).toBe(
+      'Unique index `inv` on `t` is removed as INVALID: `CREATE UNIQUE INDEX inv`.'
+    );
+  });
+
+  test('says NOT VALID for a constraint added, not for one removed, whose definition has it', () => {
+    const notValid = constraint('fk', 'FOREIGN KEY (p) REFERENCES p(id) NOT VALID', {
+      kind: 'foreign-key',
+      validated: false
+    });
+
+    expect(changeLine({ type: 'constraint-added', table: at('t'), constraint: notValid })).toBe(
+      'Foreign key `fk` on `t` is added as NOT VALID: `FOREIGN KEY (p) REFERENCES p(id) NOT VALID`.'
+    );
+    expect(changeLine({ type: 'constraint-removed', table: at('t'), constraint: notValid })).toBe(
+      'Foreign key `fk` on `t` is removed: `FOREIGN KEY (p) REFERENCES p(id) NOT VALID`.'
+    );
+  });
+
+  test('keeps a hostile name of an enum type, label, constraint or index in a code span', () => {
+    const hostile = 'a`b\n# @x';
+    const span = '``a`b\\n# @x``';
+    const status = enumAt(hostile);
+    const lines = [
+      changeLine({ type: 'enum-added', enumType: status, labels: [hostile] }),
+      changeLine({
+        type: 'enum-label-removed',
+        enumType: status,
+        label: hostile,
+        index: 0
+      }),
+      changeLine({
+        type: 'constraint-renamed',
+        table: at(hostile),
+        oid: 1,
+        before: hostile,
+        after: hostile
+      }),
+      changeLine({
+        type: 'constraint-added',
+        table: at(hostile),
+        constraint: constraint(hostile, hostile)
+      }),
+      changeLine({
+        type: 'index-added',
+        table: at(hostile),
+        index: indexOf(hostile, hostile)
+      }),
+      changeLine({
+        type: 'index-changed',
+        table: at(hostile),
+        index: hostile,
+        fields: ['valid'],
+        definition: { before: hostile, after: hostile }
+      })
+    ];
+
+    expect(lines).toEqual([
+      `Enum type ${span} is added with ${span}.`,
+      `Label ${span} is removed from enum type ${span}.`,
+      `Constraint ${span} on ${span} is renamed to ${span}.`,
+      `Unique constraint ${span} on ${span} is added: ${span}.`,
+      `Index ${span} on ${span} is added: ${span}.`,
+      `Index ${span} on ${span} changes: validity changes.`
+    ]);
   });
 
   test('shows a column added with no extras by its type alone', () => {

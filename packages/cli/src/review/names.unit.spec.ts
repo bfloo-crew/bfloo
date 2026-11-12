@@ -3,8 +3,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { columnCode, tableCode, tableText } from './names.ts';
-import { at } from './review.fixtures.ts';
+import { columnCode, enumCode, tableCode, tableText } from './names.ts';
+import { at, enumAt } from './review.fixtures.ts';
 
 describe('names', () => {
   test('leaves public off a table and shows any other schema', () => {
@@ -20,6 +20,12 @@ describe('names', () => {
   test('quotes a schema with a dot, and doubles a quote inside', () => {
     expect(tableCode(at('c', 'a.b'))).toBe('`"a.b".c`');
     expect(tableText(at('x.y"z'))).toBe('"x.y""z"');
+  });
+
+  test('names an enum type as a table is named', () => {
+    expect(enumCode(enumAt('status'))).toBe('`status`');
+    expect(enumCode(enumAt('status', 'billing'))).toBe('`billing.status`');
+    expect(enumCode(enumAt('a.b'))).toBe('`"a.b"`');
   });
 
   test('tells a column with a dot from a table of the same text', () => {

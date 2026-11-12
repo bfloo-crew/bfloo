@@ -42,6 +42,22 @@ const ROWS: [FindingCode, string][] = [
   [
     'default-removed',
     "`users.status` loses its default `'new'::text`: an insert that leaves it out no longer gets that value."
+  ],
+  [
+    'enum-renamed',
+    'Enum type `state` is renamed to `status`: code that still uses the old name fails.'
+  ],
+  [
+    'enum-moved',
+    'Enum type `status` moves to `audit.status`: code that still uses the old name fails.'
+  ],
+  [
+    'enum-label-removed',
+    'Label `ARCHIVED` is removed from enum type `status`: the migration fails if any row still holds it.'
+  ],
+  [
+    'enum-label-renamed',
+    'Label `Flea bite` of enum type `status` is renamed to `Flea bites`: code that still writes the old label fails.'
   ]
 ];
 

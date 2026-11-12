@@ -1,7 +1,7 @@
-// Tables and columns as the comment names them: without `public.`, with any other schema, each in
-// one code span
+// Tables, columns and enum types as the comment names them: without `public.`, with any other
+// schema, each in one code span
 
-import type { TableName } from '../diff/types.ts';
+import type { EnumName, TableName } from '../diff/types.ts';
 import { inlineCode } from './inline-code.ts';
 
 // The schema `public.` is left off a name: a team writes `users`, not `public.users`
@@ -37,6 +37,17 @@ export function tableText(table: TableName): string {
  */
 export function tableCode(table: TableName): string {
   return inlineCode(tableText(table));
+}
+
+/**
+ * Puts an enum type in a code span, named as a table is (a type and a table share a schema's
+ * names, and a type is written the same way in SQL).
+ *
+ * @param enumType - The enum type.
+ * @returns The span, such as `` `status` `` or `` `billing.method` ``.
+ */
+export function enumCode(enumType: EnumName): string {
+  return inlineCode(tableText(enumType));
 }
 
 /**

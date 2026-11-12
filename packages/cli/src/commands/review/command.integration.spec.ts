@@ -341,9 +341,9 @@ describePostgres("the run's server", () => {
         stdout: linesOf(
           'bfloo review: passed',
           `Compared ${shortOf(repo, 'main~1')} (merge base of main) with topic (${shortOf(repo, 'topic')}).`,
-          'Changes: 0. Findings: danger 0, warning 0, note 0.',
+          'Changes: 1. Findings: danger 0, warning 0, note 0.',
           '',
-          'No schema changes.'
+          'No destructive or risky steps found.'
         ),
         stderr: ''
       });
@@ -441,6 +441,80 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(1);
       expect(printed.outcome).toBe('failed');
       expect(printed.findings).toMatchObject([{ code: 'column-replaced', severity: 'danger' }]);
+    });
+  });
+
+  describe('bfloo review, indexes, constraints and enum types', () => {
+    // The base: two enum types, a unique constraint to drop, a column over one of the types
+    const BASE = [
+      "CREATE TYPE appointment_status AS ENUM ('BOOKED', 'DONE');",
+      "CREATE TYPE staff_role AS ENUM ('VET', 'NURSE', 'INTERN');",
+      'CREATE TABLE clinic (id integer PRIMARY KEY, name text NOT NULL, CONSTRAINT clinic_name_key UNIQUE (name));',
+      'CREATE TABLE pet (id integer PRIMARY KEY, clinic_id integer NOT NULL, species text);',
+      "CREATE TABLE staff (id integer PRIMARY KEY, role staff_role NOT NULL DEFAULT 'VET');"
+    ].join('\n');
+
+    // The pull request's migration: an index and a foreign key added, a unique constraint dropped,
+    // a label added, and a label removed the way Prisma does it (a new type takes the column and
+    // the old name; the migrator already wraps the file in a transaction)
+    const MIGRATION = [
+      'CREATE INDEX pet_species_idx ON pet (species);',
+      'ALTER TABLE pet ADD CONSTRAINT pet_clinic_id_fkey FOREIGN KEY (clinic_id) REFERENCES clinic (id) ON DELETE CASCADE;',
+      'ALTER TABLE clinic DROP CONSTRAINT clinic_name_key;',
+      "ALTER TYPE appointment_status ADD VALUE 'NO_SHOW';",
+      "CREATE TYPE staff_role_new AS ENUM ('VET', 'NURSE');",
+      'ALTER TABLE staff ALTER COLUMN role DROP DEFAULT;',
+      'ALTER TABLE staff ALTER COLUMN role TYPE staff_role_new USING (role::text::staff_role_new);',
+      'ALTER TYPE staff_role RENAME TO staff_role_old;',
+      'ALTER TYPE staff_role_new RENAME TO staff_role;',
+      'DROP TYPE staff_role_old;',
+      "ALTER TABLE staff ALTER COLUMN role SET DEFAULT 'VET';"
+    ].join('\n');
+
+    test('lists each change in the diff order, shows the removed label as a danger, and fails', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith({ 'migrations/001.sql': BASE }, { 'migrations/002.sql': MIGRATION });
+      const comment = join(tempFolder(), 'comment.md');
+
+      const outcome = await review(argsOf('--comment', comment), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(1);
+      expect(readFileSync(comment, 'utf8')).toBe(
+        linesOf(
+          '<!-- bfloo:review -->',
+          '## bfloo review: failed',
+          '',
+          `Compared \`main~1\` (\`${shortOf(repo, 'main~1')}\`) with \`main\` (\`${shortOf(repo, 'main')}\`).`,
+          '',
+          'Findings: danger: 1, warning: 0, note: 0.',
+          '',
+          'The check fails until the danger findings are fixed.',
+          '',
+          '### Danger',
+          '',
+          '- Label `INTERN` is removed from enum type `staff_role`: the migration fails if any row still holds it.',
+          '',
+          '<details>',
+          '<summary>All changes (5)</summary>',
+          '',
+          '- Label `NO_SHOW` is added to enum type `appointment_status`, after `DONE`.',
+          '- Label `INTERN` is removed from enum type `staff_role`.',
+          '- Unique constraint `clinic_name_key` on `clinic` is removed: `UNIQUE (name)`.',
+          '- Foreign key `pet_clinic_id_fkey` on `pet` is added: `FOREIGN KEY (clinic_id) REFERENCES public.clinic(id) ON DELETE CASCADE`.',
+          '- Index `pet_species_idx` on `pet` is added: `CREATE INDEX pet_species_idx ON public.pet USING btree (species)`.',
+          '',
+          '</details>',
+          '',
+          '<details>',
+          '<summary>Left out (1)</summary>',
+          '',
+          'bfloo did not compare these tables.',
+          '',
+          '- `schema_migrations`: kept by `Rails` to track its migrations.',
+          '',
+          '</details>'
+        )
+      );
     });
   });
 

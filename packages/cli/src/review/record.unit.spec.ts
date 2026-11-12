@@ -43,6 +43,23 @@ describe('reviewRecordOf', () => {
     expect(recordOf({ findings }).outcome).toBe('passed');
   });
 
+  test('counts an enum finding by its severity, and fails on a removed label', () => {
+    const findings = [FINDINGS['enum-label-removed'], FINDINGS['enum-renamed']];
+    const record = recordOf({ findings });
+
+    expect(record.counts).toEqual({ danger: 1, warning: 1, note: 0 });
+    expect(record.outcome).toBe('failed');
+  });
+
+  test('passes with an enum warning only, and keeps the finding with its enum type', () => {
+    const findings = [FINDINGS['enum-moved']];
+    const record = recordOf({ findings });
+
+    expect(record.outcome).toBe('passed');
+    expect(record.findings).toEqual(findings);
+    expect(record.findings[0]).toHaveProperty('enumType', { namespace: 'audit', name: 'status' });
+  });
+
   test('keeps the changes and the findings as given, in order', () => {
     const changes = [CHANGES['table-added'], CHANGES['column-removed']];
     const findings = [FINDINGS['column-dropped'], FINDINGS['table-renamed']];

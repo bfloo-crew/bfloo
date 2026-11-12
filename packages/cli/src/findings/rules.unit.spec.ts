@@ -6,7 +6,7 @@ import { describe, expect, test } from 'bun:test';
 import type { Change, ColumnFieldChanges, TableName } from '../diff/types.ts';
 import type { SnapshotColumn } from '../snapshot/types.ts';
 import { findingsOf } from './rules.ts';
-import type { Finding, FindingCode, FindingFacts } from './types.ts';
+import type { Finding, FindingFacts, TableFinding, TableFindingCode } from './types.ts';
 
 // A table in `public`
 function at(name: string, namespace = 'public'): TableName {
@@ -43,8 +43,18 @@ function typeFinding(before: string, after: string) {
   return { code: found?.code, severity: found?.severity };
 }
 
+// The column a finding is about; none for a finding about an enum type
+function columnOf(finding: Finding): string | null {
+  return 'enumType' in finding ? null : finding.column;
+}
+
 // The note a column of `users` gets for a change, with the facts its code states
-function note(code: FindingCode, name: string, change: Change, facts: FindingFacts): Finding {
+function note(
+  code: TableFindingCode,
+  name: string,
+  change: Change,
+  facts: FindingFacts
+): TableFinding {
   return { code, severity: 'note', table: at('users'), column: name, changes: [change], facts };
 }
 
@@ -340,7 +350,7 @@ describe('findingsOf', () => {
       changed({ notNull: { before: false, after: true } }, 'amount')
     ]);
 
-    expect(found.map((one) => [one.code, one.column])).toEqual([
+    expect(found.map((one) => [one.code, columnOf(one)])).toEqual([
       ['column-renamed', 'amount'],
       ['not-null-added', 'amount']
     ]);
@@ -398,7 +408,7 @@ describe('findingsOf', () => {
       { type: 'column-removed', table: at('people'), column: column('legacy') }
     ];
 
-    expect(findingsOf(changes).map((found) => [found.code, found.column])).toEqual([
+    expect(findingsOf(changes).map((found) => [found.code, columnOf(found)])).toEqual([
       ['table-dropped', null],
       ['table-renamed', null],
       ['type-changed', 'qty'],
@@ -407,5 +417,118 @@ describe('findingsOf', () => {
       ['column-replaced', 'old'],
       ['column-dropped', 'legacy']
     ]);
+  });
+
+  describe('enum types', () => {
+    // An enum type in `public`
+    const status = { namespace: 'public', name: 'status' };
+
+    test('a label removed is a danger: rows that still hold it fail the migration', () => {
+      const change: Change = {
+        type: 'enum-label-removed',
+        enumType: status,
+        label: 'OLD',
+        index: 1
+      };
+
+      expect(findingsOf([change])).toEqual([
+        {
+          code: 'enum-label-removed',
+          severity: 'danger',
+          enumType: status,
+          changes: [change],
+          facts: { label: 'OLD' }
+        }
+      ]);
+    });
+
+    test('a type renamed is a warning, by its later name, with both names as facts', () => {
+      const change: Change = {
+        type: 'enum-renamed',
+        before: { namespace: 'public', name: 'state' },
+        after: status
+      };
+
+      expect(findingsOf([change])).toEqual([
+        {
+          code: 'enum-renamed',
+          severity: 'warning',
+          enumType: status,
+          changes: [change],
+          facts: { before: 'state', after: 'status' }
+        }
+      ]);
+    });
+
+    test('a type moved is a warning, with both places as facts', () => {
+      const after = { namespace: 'audit', name: 'status' };
+      const change: Change = { type: 'enum-moved', before: status, after };
+
+      expect(findingsOf([change])).toEqual([
+        {
+          code: 'enum-moved',
+          severity: 'warning',
+          enumType: after,
+          changes: [change],
+          facts: {
+            beforeNamespace: 'public',
+            beforeName: 'status',
+            afterNamespace: 'audit',
+            afterName: 'status'
+          }
+        }
+      ]);
+    });
+
+    test('a label renamed is a warning, with both labels as facts', () => {
+      const change: Change = {
+        type: 'enum-label-renamed',
+        enumType: status,
+        oid: 9,
+        before: 'A',
+        after: 'B'
+      };
+
+      expect(findingsOf([change])).toEqual([
+        {
+          code: 'enum-label-renamed',
+          severity: 'warning',
+          enumType: status,
+          changes: [change],
+          facts: { before: 'A', after: 'B' }
+        }
+      ]);
+    });
+
+    test('a type or label added, labels reordered and a type removed are no finding', () => {
+      const changes: Change[] = [
+        { type: 'enum-added', enumType: status, labels: ['A'] },
+        { type: 'enum-removed', enumType: status, labels: ['A'] },
+        { type: 'enum-label-added', enumType: status, label: 'B', index: 1, precededBy: 'A' },
+        {
+          type: 'enum-labels-reordered',
+          enumType: status,
+          labels: { before: ['A', 'B'], after: ['B', 'A'] }
+        }
+      ];
+
+      expect(findingsOf(changes)).toEqual([]);
+    });
+  });
+
+  test('a constraint or an index changed is no finding of its own', () => {
+    const changes: Change[] = [
+      { type: 'constraint-renamed', table: at('users'), oid: 1, before: 'a', after: 'b' },
+      { type: 'index-renamed', table: at('users'), oid: 2, before: 'c', after: 'd' },
+      {
+        type: 'index-changed',
+        table: at('users'),
+        index: 'd',
+        fields: ['definition'],
+        definition: { before: 'x', after: 'y' }
+      }
+    ];
+
+    expect(findingsOf(changes)).toEqual([]);
   });
 });

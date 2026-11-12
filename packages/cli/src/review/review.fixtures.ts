@@ -1,8 +1,16 @@
 // Test only: hand-built changes, findings and records for the review area's specs.
 
-import type { Change, TableName } from '../diff/types.ts';
-import type { Finding, FindingCode, FindingSeverity } from '../findings/types.ts';
-import type { SnapshotColumn } from '../snapshot/types.ts';
+import type { Change, EnumName, TableName } from '../diff/types.ts';
+import type {
+  EnumFinding,
+  EnumFindingCode,
+  Finding,
+  FindingCode,
+  FindingSeverity,
+  TableFinding,
+  TableFindingCode
+} from '../findings/types.ts';
+import type { SnapshotColumn, SnapshotConstraint, SnapshotIndex } from '../snapshot/types.ts';
 import { gateRecordOf } from './gate-record.ts';
 import { reviewRecordOf } from './record.ts';
 import type { GateInput, GateRecord, ReviewInput, ReviewRecord, ReviewRevision } from './types.ts';
@@ -31,15 +39,75 @@ export function column(name: string, type = 'integer'): SnapshotColumn {
   };
 }
 
+/** Makes an enum type, in `public` unless another schema is given. */
+export function enumAt(name: string, namespace = 'public'): EnumName {
+  return { namespace, name };
+}
+
+/** Makes a constraint with the fields a test doesn't care about at their plain values. */
+export function constraint(
+  name: string,
+  definition: string,
+  parts: Partial<SnapshotConstraint> = {}
+): SnapshotConstraint {
+  return {
+    oid: 1,
+    name,
+    kind: 'unique',
+    definition,
+    columns: [1],
+    deferrable: false,
+    deferred: false,
+    validated: true,
+    references: null,
+    checkStored: null,
+    backingIndexOid: null,
+    ...parts
+  };
+}
+
+/** Makes an index with the fields a test doesn't care about at their plain values. */
+export function indexOf(
+  name: string,
+  definition: string,
+  parts: Partial<SnapshotIndex> = {}
+): SnapshotIndex {
+  return {
+    oid: 1,
+    name,
+    definition,
+    method: 'btree',
+    unique: false,
+    columns: [1],
+    includes: [],
+    expressionsStored: null,
+    predicateStored: null,
+    nullsNotDistinct: false,
+    valid: true,
+    options: null,
+    ...parts
+  };
+}
+
 /** Makes a finding about `users` (or another table) with the given code, severity, column and facts. */
 export function found(
-  code: FindingCode,
+  code: TableFindingCode,
   severity: FindingSeverity,
   columnName: string | null,
   facts: Finding['facts'] = {},
   table: TableName = at('users')
-): Finding {
+): TableFinding {
   return { code, severity, table, column: columnName, changes: [], facts };
+}
+
+/** Makes a finding about the enum type `status` (or another) with the given code, severity and facts. */
+export function foundEnum(
+  code: EnumFindingCode,
+  severity: FindingSeverity,
+  facts: Finding['facts'] = {},
+  enumType: EnumName = enumAt('status')
+): EnumFinding {
+  return { code, severity, enumType, changes: [], facts };
 }
 
 /** One finding of every code: the specs hold each code's words to it. */
@@ -87,7 +155,24 @@ export const FINDINGS: Record<FindingCode, Finding> = {
   'identity-removed': found('identity-removed', 'note', 'id', { kind: 'always' }),
   'generated-added': found('generated-added', 'note', 'total', { expression: 'a + b' }),
   'generated-removed': found('generated-removed', 'note', 'total', { expression: 'a + b' }),
-  'default-removed': found('default-removed', 'note', 'status', { before: "'new'::text" })
+  'default-removed': found('default-removed', 'note', 'status', { before: "'new'::text" }),
+  'enum-renamed': foundEnum('enum-renamed', 'warning', { before: 'state', after: 'status' }),
+  'enum-moved': foundEnum(
+    'enum-moved',
+    'warning',
+    {
+      beforeNamespace: 'public',
+      beforeName: 'status',
+      afterNamespace: 'audit',
+      afterName: 'status'
+    },
+    enumAt('status', 'audit')
+  ),
+  'enum-label-removed': foundEnum('enum-label-removed', 'danger', { label: 'ARCHIVED' }),
+  'enum-label-renamed': foundEnum('enum-label-renamed', 'warning', {
+    before: 'Flea bite',
+    after: 'Flea bites'
+  })
 };
 
 /** One change of every type: the specs hold each type's line to it. */
@@ -122,6 +207,99 @@ export const CHANGES: Record<Change['type'], Change> = {
       type: { before: 'integer', after: 'bigint' },
       notNull: { before: false, after: true },
       default: { before: null, after: '0' }
+    }
+  },
+  'enum-added': { type: 'enum-added', enumType: enumAt('status'), labels: ['NEW', 'DONE'] },
+  'enum-removed': { type: 'enum-removed', enumType: enumAt('status'), labels: ['NEW', 'DONE'] },
+  'enum-renamed': { type: 'enum-renamed', before: enumAt('state'), after: enumAt('status') },
+  'enum-moved': { type: 'enum-moved', before: enumAt('status'), after: enumAt('status', 'audit') },
+  'enum-label-added': {
+    type: 'enum-label-added',
+    enumType: enumAt('status'),
+    label: 'NO_SHOW',
+    index: 1,
+    precededBy: 'NEW'
+  },
+  'enum-label-removed': {
+    type: 'enum-label-removed',
+    enumType: enumAt('status'),
+    label: 'ARCHIVED',
+    index: 2
+  },
+  'enum-label-renamed': {
+    type: 'enum-label-renamed',
+    enumType: enumAt('status'),
+    oid: 5,
+    before: 'Flea bite',
+    after: 'Flea bites'
+  },
+  'enum-labels-reordered': {
+    type: 'enum-labels-reordered',
+    enumType: enumAt('status'),
+    labels: { before: ['NEW', 'DONE'], after: ['DONE', 'NEW'] }
+  },
+  'constraint-added': {
+    type: 'constraint-added',
+    table: at('pet'),
+    constraint: constraint('pet_clinic_fkey', 'FOREIGN KEY (clinic_id) REFERENCES clinic(id)', {
+      kind: 'foreign-key',
+      validated: false
+    })
+  },
+  'constraint-removed': {
+    type: 'constraint-removed',
+    table: at('clinic'),
+    constraint: constraint('clinic_name_key', 'UNIQUE (name)')
+  },
+  'constraint-renamed': {
+    type: 'constraint-renamed',
+    table: at('pet'),
+    oid: 3,
+    before: 'pet_fk',
+    after: 'pet_clinic_fkey'
+  },
+  'constraint-changed': {
+    type: 'constraint-changed',
+    table: at('pet'),
+    constraint: 'pet_clinic_fkey',
+    fields: ['onDelete', 'definition', 'deferrable'],
+    definition: {
+      before: 'FOREIGN KEY (clinic_id) REFERENCES clinic(id)',
+      after: 'FOREIGN KEY (clinic_id) REFERENCES clinic(id) ON DELETE CASCADE DEFERRABLE'
+    }
+  },
+  'index-added': {
+    type: 'index-added',
+    table: at('pet'),
+    index: indexOf(
+      'pet_species_idx',
+      'CREATE INDEX pet_species_idx ON public.pet USING btree (species)'
+    )
+  },
+  'index-removed': {
+    type: 'index-removed',
+    table: at('pet'),
+    index: indexOf(
+      'pet_name_key',
+      'CREATE UNIQUE INDEX pet_name_key ON public.pet USING btree (name)',
+      { unique: true }
+    )
+  },
+  'index-renamed': {
+    type: 'index-renamed',
+    table: at('pet'),
+    oid: 4,
+    before: 'pet_sku_idx',
+    after: 'pet_code_idx'
+  },
+  'index-changed': {
+    type: 'index-changed',
+    table: at('pet'),
+    index: 'pet_species_idx',
+    fields: ['columns', 'definition'],
+    definition: {
+      before: 'CREATE INDEX pet_species_idx ON public.pet USING btree (species)',
+      after: 'CREATE INDEX pet_species_idx ON public.pet USING btree (species, name)'
     }
   }
 };

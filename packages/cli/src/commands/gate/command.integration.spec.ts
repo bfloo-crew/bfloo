@@ -408,6 +408,34 @@ describePostgres("the run's server", () => {
       expect(outcome.stdout).toContain('`users.email`');
     });
 
+    test('blocks a head that removes an enum label, as a danger, and counts it', async () => {
+      const { repo, shell } = await deploy(
+        {
+          'migrations/001.sql': `${USERS}\nCREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');`
+        },
+        {
+          // PostgreSQL cannot drop a label in place: the type is made again without one
+          'migrations/002.sql': "DROP TYPE mood;\nCREATE TYPE mood AS ENUM ('sad', 'ok');"
+        }
+      );
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+      const printed = JSON.parse(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(printed.outcome).toBe('blocked');
+      expect(printed.drift).toEqual([]);
+      expect(printed.counts).toEqual({ danger: 1, warning: 0, note: 0 });
+      expect(printed.findings).toMatchObject([
+        {
+          code: 'enum-label-removed',
+          severity: 'danger',
+          enumType: { namespace: 'public', name: 'mood' },
+          facts: { label: 'happy' }
+        }
+      ]);
+    });
+
     test('lets the same danger through with --accept-danger, saying what was accepted', async () => {
       const { repo, shell } = await droppingAColumn();
       const record = join(tempFolder(), 'record.json');
@@ -751,6 +779,82 @@ describePostgres("the run's server", () => {
         why: 'bookkeeping',
         tool: 'Prisma'
       });
+    });
+  });
+
+  describe('bfloo gate, drift in indexes, constraints and enum types', () => {
+    // The text of a blocked gate whose only drift is the given line, over a head that adds `posts`
+    function blockedBy(repo: string, line: string): string {
+      return linesOf(
+        'bfloo gate: blocked',
+        'Blocked: the target differs from what main~1 deploys. Nothing lets drift through; put the target right, or deploy what it holds.',
+        `Checked the production database against main~1 (${shortOf(repo, 'main~1')}), deploying main (${shortOf(repo, 'main')}).`,
+        'Drift: 1. Changes: 1. Findings: danger 0, warning 0, note 0.',
+        '',
+        'The target differs from what main~1 deploys:',
+        `  ${line}`,
+        '',
+        'No destructive or risky steps found.'
+      );
+    }
+
+    // A deploy whose base makes the given SQL after `users`, and whose head adds `posts`
+    function baseWith(sql: string) {
+      return deploy(
+        { 'migrations/001.sql': `${USERS}\n${sql}` },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+      );
+    }
+
+    test('blocks a target that lacks an index the commit makes, telling it', async () => {
+      const { repo, shell, target } = await baseWith(
+        'CREATE INDEX users_email_idx ON users (email);'
+      );
+      await target.sql.query('DROP INDEX users_email_idx');
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout).toBe(
+        blockedBy(
+          repo,
+          'Index `users_email_idx` on `users` is removed: `CREATE INDEX users_email_idx ON public.users USING btree (email)`.'
+        )
+      );
+    });
+
+    test('blocks a target with a constraint the commit does not make, telling it', async () => {
+      const { repo, shell, target } = await baseWith('');
+      await target.sql.query('ALTER TABLE users ADD CONSTRAINT users_email_key UNIQUE (email)');
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout).toBe(
+        blockedBy(
+          repo,
+          'Unique constraint `users_email_key` on `users` is added: `UNIQUE (email)`.'
+        )
+      );
+    });
+
+    test('blocks a target whose enum type lacks a label the commit makes, telling it', async () => {
+      const { repo, shell, target } = await baseWith(
+        "CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');"
+      );
+      // PostgreSQL cannot drop a label in place: the type is made again without one
+      await target.sql.query('DROP TYPE mood');
+      await target.sql.query("CREATE TYPE mood AS ENUM ('sad', 'ok')");
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout).toBe(
+        blockedBy(repo, 'Label `happy` is removed from enum type `mood`.')
+      );
     });
   });
 

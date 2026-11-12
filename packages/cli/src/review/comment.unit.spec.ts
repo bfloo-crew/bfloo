@@ -8,7 +8,17 @@ import type { Finding } from '../findings/types.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { commentOf } from './comment.ts';
 import { COMMENT_MAX_CHARS } from './constants.ts';
-import { at, CHANGES, column, FINDINGS, found, recordOf, revision } from './review.fixtures.ts';
+import {
+  at,
+  CHANGES,
+  column,
+  constraint,
+  FINDINGS,
+  found,
+  indexOf,
+  recordOf,
+  revision
+} from './review.fixtures.ts';
 
 // A finding with its table, schema, column and every text fact replaced by the given text
 function hostileFinding(finding: Finding, text: string): Finding {
@@ -16,6 +26,9 @@ function hostileFinding(finding: Finding, text: string): Finding {
     key,
     typeof value === 'string' ? text : value
   ]);
+  if ('enumType' in finding) {
+    return { ...finding, enumType: at(text, text), facts: Object.fromEntries(facts) };
+  }
   return {
     ...finding,
     table: at(text, text),
@@ -102,11 +115,34 @@ describe('commentOf', () => {
     const comment = commentOf(recordOf({ changes: Object.values(CHANGES) }));
 
     expect(comment).toContain(
-      '<details>\n<summary>All changes (9)</summary>\n\n- Table `users` is added.'
+      '<details>\n<summary>All changes (25)</summary>\n\n- Table `users` is added.'
     );
     expect(comment).toContain('- Table `users` is renamed to `people`.\n');
     expect(comment.split('<details>').length - 1).toBe(1);
     expect(comment.split('</details>').length - 1).toBe(1);
+  });
+
+  test('lists an enum, a constraint and an index change, each in its words', () => {
+    const types = ['enum-label-removed', 'constraint-added', 'index-added'] as const;
+    const comment = commentOf(recordOf({ changes: types.map((type) => CHANGES[type]) }));
+
+    expect(comment).toContain(
+      [
+        '<summary>All changes (3)</summary>',
+        '',
+        '- Label `ARCHIVED` is removed from enum type `status`.',
+        '- Foreign key `pet_clinic_fkey` on `pet` is added as NOT VALID: `FOREIGN KEY (clinic_id) REFERENCES clinic(id)`.',
+        '- Index `pet_species_idx` on `pet` is added: `CREATE INDEX pet_species_idx ON public.pet USING btree (species)`.',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('tells a removed enum label as a danger, failing the review', () => {
+    const comment = commentOf(recordOf({ findings: [FINDINGS['enum-label-removed']] }));
+
+    expect(comment).toContain('## bfloo review: failed');
+    expect(comment).toContain('### Danger');
   });
 
   test('lists what was left out in another block', () => {
@@ -246,6 +282,37 @@ describe('commentOf', () => {
       expect(comment.split('</details>').length - 1).toBe(2);
     });
 
+    test('holds the budget when every change carries a very long definition', () => {
+      // 400 indexes, each with a definition of 5,000 characters: too long to list all of them
+      const definition = `CREATE INDEX i ON public.t USING btree (${'column_name, '.repeat(400)}x)`;
+      const changes = Array.from({ length: 400 }, (_, n): Change => ({
+        type: 'index-added',
+        table: at('t'),
+        index: indexOf(`i${n}`, definition)
+      }));
+      const comment = commentOf(recordOf({ changes }));
+
+      expect(definition.length).toBeGreaterThan(4900);
+      expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
+      expect(comment).toContain('<summary>All changes (400)</summary>');
+      expect(comment).toMatch(/\n- and \d+ more, see the review record\n/);
+      expect(comment.endsWith('</details>\n')).toBe(true);
+    });
+
+    test('holds the budget when one change alone is longer than the room', () => {
+      // A single definition longer than the whole comment may be: the list shows only the count
+      const definition = `CREATE INDEX i ON public.t USING btree (${'c'.repeat(COMMENT_MAX_CHARS)})`;
+      const change: Change = {
+        type: 'index-added',
+        table: at('t'),
+        index: indexOf('i', definition)
+      };
+      const comment = commentOf(recordOf({ changes: [change] }));
+
+      expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
+      expect(comment).toContain('- and 1 more, see the review record');
+    });
+
     test('says nothing of more when everything fits', () => {
       const comment = commentOf(recordOf({ changes: [added(1), added(2)] }));
 
@@ -318,6 +385,70 @@ describe('commentOf', () => {
             generated: { before: hostile, after: hostile + 'x' },
             collation: { before: hostile, after: hostile + 'x' }
           }
+        },
+        { type: 'enum-added', enumType: hostileTable, labels: [hostile, hostile] },
+        { type: 'enum-removed', enumType: hostileTable, labels: [hostile] },
+        { type: 'enum-renamed', before: hostileTable, after: at(hostile, hostile + 'x') },
+        { type: 'enum-moved', before: hostileTable, after: at(hostile) },
+        {
+          type: 'enum-label-added',
+          enumType: hostileTable,
+          label: hostile,
+          index: 1,
+          precededBy: hostile
+        },
+        { type: 'enum-label-removed', enumType: hostileTable, label: hostile, index: 0 },
+        {
+          type: 'enum-label-renamed',
+          enumType: hostileTable,
+          oid: 1,
+          before: hostile,
+          after: hostile + 'x'
+        },
+        {
+          type: 'enum-labels-reordered',
+          enumType: hostileTable,
+          labels: { before: [hostile], after: [hostile + 'x'] }
+        },
+        {
+          type: 'constraint-added',
+          table: hostileTable,
+          constraint: constraint(hostile, hostile, { kind: 'check', validated: false })
+        },
+        {
+          type: 'constraint-removed',
+          table: hostileTable,
+          constraint: constraint(hostile, hostile)
+        },
+        {
+          type: 'constraint-renamed',
+          table: hostileTable,
+          oid: 1,
+          before: hostile,
+          after: hostile + 'x'
+        },
+        {
+          type: 'constraint-changed',
+          table: hostileTable,
+          constraint: hostile,
+          fields: ['definition', 'deferrable'],
+          definition: { before: hostile, after: hostile + 'x' }
+        },
+        { type: 'index-added', table: hostileTable, index: indexOf(hostile, hostile) },
+        { type: 'index-removed', table: hostileTable, index: indexOf(hostile, hostile) },
+        {
+          type: 'index-renamed',
+          table: hostileTable,
+          oid: 1,
+          before: hostile,
+          after: hostile + 'x'
+        },
+        {
+          type: 'index-changed',
+          table: hostileTable,
+          index: hostile,
+          fields: ['definition'],
+          definition: { before: hostile, after: hostile + 'x' }
         }
       ];
       const leftOut: SnapshotLeftOut[] = [

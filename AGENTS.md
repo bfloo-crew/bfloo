@@ -24,8 +24,10 @@ constraints, indexes and enum types, with PostgreSQL's ids, for the gate, leavin
 list every comparison leaves out (bfloo's namespace, extensions' tables and enum types, the
 migration tools' bookkeeping tables) and recording the tables. `packages/cli/src/diff` compares two
 snapshots, telling a rename from a drop by PostgreSQL's ids. `packages/cli/src/findings` tells a pull request's
-destructive and risky steps from the diff's changes. `packages/cli/src/review` builds the review
-record and the PR comment from it. `packages/cli/src/replay` runs a team's migrate command at a
+destructive and risky steps from the diff's changes (about a table or column, or an enum type;
+constraints and indexes get none yet, as of 2026-11-13). `packages/cli/src/review` builds the
+review record and the PR comment from it, telling every change, constraints, indexes and enum
+types included, and gate's drift in the same words. `packages/cli/src/replay` runs a team's migrate command at a
 pull request's base and head on a throwaway database and reads a snapshot after each.
 `packages/terminal` (`@bfloo/terminal`), bundled into the binary
 and shared with the tooling, holds what a stream can show (colour, how many colours, motion,
