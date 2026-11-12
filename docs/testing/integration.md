@@ -142,6 +142,43 @@ The rules of [unit.md](unit.md#writing-a-test) hold. On top of them:
   session could stop the write. Match the code: a bare "it threw" would also pass on a missing
   grant (`42501`) or a typo in the table's name.
 
+## Stack schemas
+
+A **stack test** holds the snapshot and the diff to a schema as a migration tool writes it, since
+teams' schemas are long and written by tools, not by hand in a test. A stack is one tool: Prisma
+first (as of 2026-11-12).
+
+- **Where it lives.** Two SQL files in `src/test/stacks/<tool>/`: `base.sql`, the database a pull
+  request's base has, and `migration.sql`, the pull request's migration on it. Their spec is
+  `src/diff/stack-<tool>.integration.spec.ts`, and what every stack's spec shares is
+  `src/test/stacks.fixtures.ts`: a stack's SQL read as text, and a listing of what a database
+  holds, from the catalog (with queries of its own) and from a snapshot.
+- **Written for bfloo's tests, never copied.** The schema is an app of our own (the Prisma stack's
+  is a veterinary clinic), in the tool's style: the statements, names and types the tool leaves in
+  a database. It copies or renames no real project's schema, whatever its licence. What
+  the tool would not write, and teams add by hand, carries a `-- by hand:` comment. Each file
+  opens with a `--` comment saying it is test only.
+- **Applied as the tool applies it:** a file's whole text as one query through the harness's
+  `sql`, so a migration is one multi-statement query.
+- **The tests every stack's spec has**, each on fresh databases:
+  1. the snapshot holds what the catalog holds (the listings equal, the tables as a literal list,
+     and literal counts, so neither side can be short);
+  2. what the tool writes is read as PostgreSQL holds it: exact facts for columns, keys, uniques,
+     foreign keys, indexes and enums;
+  3. the tool's bookkeeping table is left out, and said so;
+  4. a database read twice shows no change, at the base and after the migration;
+  5. two databases made from the same SQL show no difference (`sameDatabase: false`);
+  6. the migration told exactly by PostgreSQL's ids (one database, one literal list, its length
+     pinned), with the changes that must tell nothing in the SQL (an index or a foreign key
+     dropped and made again unchanged, a default set to the value it has);
+  7. the same migration told by name across two databases, its own literal list.
+- **When the snapshot or the diff answers wrongly or noisily,** the stack test is not changed to
+  fit: the statement comes out of the SQL and the fault is reported with the smallest SQL that
+  shows it, to be fixed in the product. A test never pins a wrong answer.
+- **To add a stack:** copy the Prisma folder and spec, write `base.sql` and `migration.sql` in the
+  tool's style, and change the expectations to what the SQL does, checking each against its
+  statement.
+
 ## Outages
 
 The CLI's work includes telling a person why it can't connect, so each way of failing gets a test,
