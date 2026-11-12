@@ -10,9 +10,9 @@ shows where each variable the config reads comes from (`packages/cli/src/command
 `src/variables`); and `bfloo ping`, which connects to each database read-only and says whether
 it can be reached, safely, on PostgreSQL 16 (`packages/cli/src/commands/ping`, through
 `src/connection`), a spinner on stderr while it connects. `packages/cli/src/snapshot` reads a
-database's tables, columns and constraints, with PostgreSQL's ids, for the gate, leaving out the built-in list
-every comparison leaves out (bfloo's namespace, extensions' tables, the migration tools'
-bookkeeping tables) and recording it. `packages/cli/src/diff` compares two snapshots, telling a
+database's tables, columns, constraints, indexes and enum types, with PostgreSQL's ids, for the
+gate, leaving out the built-in list every comparison leaves out (bfloo's namespace, extensions'
+tables and enum types, the migration tools' bookkeeping tables) and recording the tables. `packages/cli/src/diff` compares two snapshots, telling a
 rename from a drop by PostgreSQL's ids. No command calls them yet (as of 2026-11-12).
 `packages/terminal` (`@bfloo/terminal`), bundled into the binary and shared with the tooling, holds
 what a stream can

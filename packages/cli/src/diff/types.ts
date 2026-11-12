@@ -1,11 +1,13 @@
-// The shape of a diff: the changes between two snapshots' tables, columns and constraints, told
-// apart by PostgreSQL's ids where both were read from one database. Plain data only (strings,
-// numbers, booleans, null, arrays and objects), as the changes go into a review record
+// The shape of a diff: the changes between two snapshots' enum types, tables, columns, constraints
+// and indexes, told apart by PostgreSQL's ids where both were read from one database. Plain data
+// only (strings, numbers, booleans, null, arrays and objects), as the changes go into a review
+// record
 
 import type {
   IdentityKind,
   SnapshotColumn,
   SnapshotConstraint,
+  SnapshotIndex,
   TableKind
 } from '../snapshot/types.ts';
 
@@ -230,8 +232,206 @@ export interface ConstraintChanged {
   definition: Before<string>;
 }
 
+/**
+ * An index the later snapshot's table has and the earlier one's lacks. In one database, not one
+ * that only got a new oid: a removal and an addition of the same name, definition, method,
+ * uniqueness and validity are dropped.
+ */
+export interface IndexAdded {
+  /** The change's kind. */
+  type: 'index-added';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The new index, with every field. */
+  index: SnapshotIndex;
+}
+
+/**
+ * An index the earlier snapshot's table has and the later one's lacks. In one database, not one
+ * that only got a new oid: see `IndexAdded`.
+ */
+export interface IndexRemoved {
+  /** The change's kind. */
+  type: 'index-removed';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The index that is gone, with every field it had. */
+  index: SnapshotIndex;
+}
+
+/** An index kept under another name (same table, same oid); in one database only. */
+export interface IndexRenamed {
+  /** The change's kind. */
+  type: 'index-renamed';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The index's oid, the same in both snapshots. */
+  oid: number;
+  /** The index's name before. */
+  before: string;
+  /** The index's name after. */
+  after: string;
+}
+
+/**
+ * The fields of an index that can differ: its access `method`, `unique`, its key `columns`, its
+ * `includes`, its `expressions`, its `predicate` (the `WHERE` condition), `nullsNotDistinct`,
+ * `valid`, its storage `options` (`WITH (...)`), and its printed `definition`, which counts only
+ * across two databases.
+ */
+export type IndexField =
+  | 'method'
+  | 'unique'
+  | 'columns'
+  | 'includes'
+  | 'expressions'
+  | 'predicate'
+  | 'nullsNotDistinct'
+  | 'options'
+  | 'valid'
+  | 'definition';
+
+/**
+ * A kept index whose fields changed: one change for the index. Within one database a field counts
+ * when what PostgreSQL stores for it differs, so a definition reprinted because a column it uses
+ * was renamed is no change; across two, when the printed definition or the validity differ.
+ */
+export interface IndexChanged {
+  /** The change's kind. */
+  type: 'index-changed';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The index, by its later name. */
+  index: string;
+  /** The fields that differ; at least one. */
+  fields: IndexField[];
+  /** The printed definition before and after, which is what a person is shown. */
+  definition: Before<string>;
+}
+
+/** An enum type as a person names it: its schema and its name. */
+export interface EnumName {
+  /** The name of the schema the type is in. */
+  namespace: string;
+  /** The type's name. */
+  name: string;
+}
+
+/** An enum type the later snapshot has and the earlier one lacks. */
+export interface EnumAdded {
+  /** The change's kind. */
+  type: 'enum-added';
+  /** The new type. */
+  enumType: EnumName;
+  /** Its labels in their order. */
+  labels: string[];
+}
+
+/** An enum type the earlier snapshot has and the later one lacks. */
+export interface EnumRemoved {
+  /** The change's kind. */
+  type: 'enum-removed';
+  /** The type that is gone, by the name it had. */
+  enumType: EnumName;
+  /** The labels it had, in their order. */
+  labels: string[];
+}
+
+/** An enum type kept under another name in the same schema (same oid); in one database only. */
+export interface EnumRenamed {
+  /** The change's kind. */
+  type: 'enum-renamed';
+  /** The type's name before. */
+  before: EnumName;
+  /** The type's name after; the same schema. */
+  after: EnumName;
+}
+
+/**
+ * An enum type kept in another schema (same oid); in one database only. A type moved and renamed
+ * at once is this one change: its two names differ in both fields.
+ */
+export interface EnumMoved {
+  /** The change's kind. */
+  type: 'enum-moved';
+  /** The type's name before. */
+  before: EnumName;
+  /** The type's name after. */
+  after: EnumName;
+}
+
+/**
+ * A label the later snapshot's enum type has and the earlier one's lacks (`ALTER TYPE ... ADD
+ * VALUE ... BEFORE | AFTER`). The enum changes are one kind per event, not one 'enum-changed' with
+ * a list: a label added, renamed, removed or reordered each means something else to a reviewer
+ * (an added label is safe, a renamed one breaks every query that names it), so a rule reads the
+ * kind, as it reads a column's `type` and not a field list.
+ */
+export interface EnumLabelAdded {
+  /** The change's kind. */
+  type: 'enum-label-added';
+  /** The type, by its later name. */
+  enumType: EnumName;
+  /** The new label. */
+  label: string;
+  /** Its place among the later labels, counted from 0. */
+  index: number;
+  /** The label just before it in the later type; null when it comes first. */
+  precededBy: string | null;
+}
+
+/** A label the earlier snapshot's enum type has and the later one's lacks. */
+export interface EnumLabelRemoved {
+  /** The change's kind. */
+  type: 'enum-label-removed';
+  /** The type, by its later name. */
+  enumType: EnumName;
+  /** The label that is gone. */
+  label: string;
+  /** The place it had among the earlier labels, counted from 0. */
+  index: number;
+}
+
+/**
+ * A label kept under other text (same label oid, `ALTER TYPE ... RENAME VALUE`); in one database
+ * only.
+ */
+export interface EnumLabelRenamed {
+  /** The change's kind. */
+  type: 'enum-label-renamed';
+  /** The type, by its later name. */
+  enumType: EnumName;
+  /** The label's oid, the same in both snapshots. */
+  oid: number;
+  /** The label's text before. */
+  before: string;
+  /** The label's text after. */
+  after: string;
+}
+
+/**
+ * Labels kept in both snapshots that stand in another order. It lists only the kept labels, each
+ * side in its own order, so an added or a removed label is not also a reorder.
+ */
+export interface EnumLabelsReordered {
+  /** The change's kind. */
+  type: 'enum-labels-reordered';
+  /** The type, by its later name. */
+  enumType: EnumName;
+  /** The kept labels as the earlier snapshot orders and words them, and as the later one does. */
+  labels: Before<string[]>;
+}
+
 /** One difference between two snapshots. */
 export type Change =
+  | EnumAdded
+  | EnumRemoved
+  | EnumRenamed
+  | EnumMoved
+  | EnumLabelAdded
+  | EnumLabelRemoved
+  | EnumLabelRenamed
+  | EnumLabelsReordered
   | TableAdded
   | TableRemoved
   | TableRenamed
@@ -244,4 +444,8 @@ export type Change =
   | ConstraintAdded
   | ConstraintRemoved
   | ConstraintRenamed
-  | ConstraintChanged;
+  | ConstraintChanged
+  | IndexAdded
+  | IndexRemoved
+  | IndexRenamed
+  | IndexChanged;

@@ -16,7 +16,14 @@ import { plain } from '../lib/utils/words.ts';
 import { closedPort, settingsOf } from '../test/postgres.fixtures.ts';
 import { CONSTRAINTS } from './catalog.ts';
 import { readSnapshot, readSnapshotIn } from './read.ts';
-import type { Snapshot, SnapshotColumn, SnapshotConstraint, SnapshotTable } from './types.ts';
+import type {
+  Snapshot,
+  SnapshotColumn,
+  SnapshotConstraint,
+  SnapshotEnum,
+  SnapshotIndex,
+  SnapshotTable
+} from './types.ts';
 
 // The snapshot of a test's database, read as the CLI reads it, or the test fails with why not
 async function snapshotOf(connection: DatabaseConnection): Promise<Snapshot> {
@@ -93,7 +100,8 @@ function aGreaterThan0(n: number): string {
 }
 
 // A constraint with the fields a test doesn't care about at their plain values: not deferrable,
-// validated, with no reference and no stored check, and any number for its oid
+// validated, with no reference and no stored check, and any number for its oid and, for a primary
+// key, unique or exclusion constraint, for its backing index's
 function constraint(
   name: string,
   kind: SnapshotConstraint['kind'],
@@ -112,8 +120,56 @@ function constraint(
     validated: true,
     references: null,
     checkStored: null,
+    backingIndexOid: ['primary-key', 'unique', 'exclusion'].includes(kind)
+      ? expect.any(Number)
+      : null,
     ...rest
   } satisfies SnapshotConstraint;
+}
+
+// An index with the fields a test doesn't care about at their plain values: a btree, not unique,
+// over columns only, with no condition, valid, and any number for its oid
+function index(
+  name: string,
+  definition: string,
+  columns: number[],
+  rest: Partial<SnapshotIndex> = {}
+) {
+  return {
+    oid: expect.any(Number),
+    name,
+    definition,
+    method: 'btree',
+    unique: false,
+    columns,
+    includes: [],
+    expressionsStored: null,
+    predicateStored: null,
+    nullsNotDistinct: false,
+    valid: true,
+    options: null,
+    ...rest
+  } satisfies SnapshotIndex;
+}
+
+// The indexes of one table of a snapshot, by name
+function indexesOf(snapshot: Snapshot, table: string): SnapshotIndex[] {
+  return tableNamed(snapshot, table).indexes;
+}
+
+// The name and oid of each index of one table of a snapshot, in its order
+function indexOids(snapshot: Snapshot, table: string): [string, number][] {
+  return indexesOf(snapshot, table).map((found) => [found.name, found.oid]);
+}
+
+// An enum type with the labels given, in their order, and any number for every oid
+function enumType(name: string, labels: string[], namespace = 'public') {
+  return {
+    oid: expect.any(Number),
+    namespace,
+    name,
+    labels: labels.map((label) => ({ oid: expect.any(Number), label }))
+  } satisfies SnapshotEnum;
 }
 
 // A login role of the test's own, not a superuser; dropped when the test ends, after the test's
@@ -143,7 +199,7 @@ describePostgres("the run's server", () => {
     test('gives no tables for an empty database', async () => {
       const { connection } = await freshDatabase();
 
-      expect(await snapshotOf(connection)).toEqual({ tables: [], leftOut: [] });
+      expect(await snapshotOf(connection)).toEqual({ tables: [], enums: [], leftOut: [] });
     });
 
     test('orders tables by namespace and then name', async () => {
@@ -223,7 +279,8 @@ describePostgres("the run's server", () => {
           column(7, 'g', 'text[]'),
           column(8, 'h', 'public.mood', { typeOid: Number(mood.rows[0].o) })
         ],
-        constraints: []
+        constraints: [],
+        indexes: []
       });
     });
 
@@ -500,7 +557,7 @@ describePostgres("the run's server", () => {
       // A temporary table, which lives in a pg_temp_N schema of the harness's session
       await sql.query('CREATE TEMPORARY TABLE scratch (id int)');
 
-      expect(await snapshotOf(connection)).toEqual({ tables: [], leftOut: [] });
+      expect(await snapshotOf(connection)).toEqual({ tables: [], enums: [], leftOut: [] });
     });
 
     test('keeps the tables of a schema whose name only starts with pg', async () => {
@@ -851,6 +908,492 @@ describePostgres("the run's server", () => {
         expect(tableNamed(snapshot, 't').constraints).toEqual([]);
       });
     });
+
+    describe('indexes', () => {
+      test('reads a btree index over one column, with its printed definition', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int, b int); CREATE INDEX t_b ON t (b)');
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(indexesOf(snapshot, 't')).toEqual([
+          index('t_b', 'CREATE INDEX t_b ON public.t USING btree (b)', [2])
+        ]);
+      });
+
+      test('reads a unique index over two columns in key order', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int, b int); CREATE UNIQUE INDEX t_ba ON t (b, a)');
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(indexesOf(snapshot, 't')).toEqual([
+          index('t_ba', 'CREATE UNIQUE INDEX t_ba ON public.t USING btree (b, a)', [2, 1], {
+            unique: true
+          })
+        ]);
+      });
+
+      test('reads an expression as 0 in the key, with its stored form and no location', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, c text);
+          CREATE INDEX t_e ON t (a, lower(c), (a + 1))`);
+
+        const [found] = indexesOf(await snapshotOf(connection), 't');
+
+        expect({
+          columns: found?.columns,
+          expressions: found?.expressionsStored,
+          predicate: found?.predicateStored
+        }).toEqual({
+          columns: [1, 0, 0],
+          expressions: expect.stringMatching(/^\(\{FUNCEXPR .*\{OPEXPR .*\}\)$/),
+          predicate: null
+        });
+        expect(found?.expressionsStored).not.toContain(':location');
+      });
+
+      test('reads the stored form of a WHERE condition, without its location', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, b int);
+          CREATE INDEX t_p ON t (a) WHERE b > 3`);
+
+        const [found] = indexesOf(await snapshotOf(connection), 't');
+
+        expect(found).toEqual(
+          index('t_p', 'CREATE INDEX t_p ON public.t USING btree (a) WHERE (b > 3)', [1], {
+            predicateStored: expect.stringMatching(/^\{OPEXPR .*:varattno 2 .*\}$/)
+          })
+        );
+        expect(found?.predicateStored).not.toContain(':location');
+      });
+
+      test('reads the INCLUDE columns apart from the key', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, b int, c int);
+          CREATE INDEX t_i ON t (a) INCLUDE (c, b)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(indexesOf(snapshot, 't')).toEqual([
+          index('t_i', 'CREATE INDEX t_i ON public.t USING btree (a) INCLUDE (c, b)', [1], {
+            includes: [3, 2]
+          })
+        ]);
+      });
+
+      test('reads the access method of an index of each kind', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, j jsonb, tags text[], p point, s text);
+          CREATE INDEX i_brin ON t USING brin (a);
+          CREATE INDEX i_btree ON t (a);
+          CREATE INDEX i_gin_jsonb ON t USING gin (j);
+          CREATE INDEX i_gin_tags ON t USING gin (tags);
+          CREATE INDEX i_gist ON t USING gist (p);
+          CREATE INDEX i_hash ON t USING hash (a);
+          CREATE INDEX i_spgist ON t USING spgist (s)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(indexesOf(snapshot, 't').map((found) => [found.name, found.method])).toEqual([
+          ['i_brin', 'brin'],
+          ['i_btree', 'btree'],
+          ['i_gin_jsonb', 'gin'],
+          ['i_gin_tags', 'gin'],
+          ['i_gist', 'gist'],
+          ['i_hash', 'hash'],
+          ['i_spgist', 'spgist']
+        ]);
+      });
+
+      test('reads NULLS NOT DISTINCT', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int);
+          CREATE UNIQUE INDEX t_n ON t (a) NULLS NOT DISTINCT;
+          CREATE UNIQUE INDEX t_d ON t (a)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(
+          indexesOf(snapshot, 't').map((found) => [found.name, found.nullsNotDistinct])
+        ).toEqual([
+          ['t_d', false],
+          ['t_n', true]
+        ]);
+      });
+
+      test('reads the storage options of an index sorted, and null for none', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int);
+          CREATE INDEX t_o ON t (a) WITH (fillfactor = 50, deduplicate_items = off);
+          CREATE INDEX t_p ON t (a)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(indexesOf(snapshot, 't').map((found) => [found.name, found.options])).toEqual([
+          ['t_o', ['deduplicate_items=off', 'fillfactor=50']],
+          ['t_p', null]
+        ]);
+      });
+
+      test('keeps the oid of an index whose storage options are changed, and reads the new ones', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int); CREATE INDEX t_a ON t (a)');
+        const [before] = indexesOf(await snapshotOf(connection), 't');
+
+        await sql.query('ALTER INDEX t_a SET (fillfactor = 50)');
+        const [after] = indexesOf(await snapshotOf(connection), 't');
+
+        expect([after?.oid, after?.options]).toEqual([before?.oid, ['fillfactor=50']]);
+      });
+
+      // A concurrent build that fails on a duplicate leaves its index behind, marked invalid
+      test('reads an index a failed concurrent build left invalid', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int); INSERT INTO t VALUES (1), (1)`);
+        await sql.query('CREATE INDEX t_ok ON t (a)');
+
+        await expect(sql.query('CREATE UNIQUE INDEX CONCURRENTLY t_u ON t (a)')).rejects.toThrow(
+          'could not create unique index'
+        );
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(indexesOf(snapshot, 't').map((found) => [found.name, found.valid])).toEqual([
+          ['t_ok', true],
+          ['t_u', false]
+        ]);
+      });
+
+      // On a partitioned table that has a partition, CREATE INDEX ... ON ONLY leaves the index
+      // invalid until the partitions' indexes are attached to it
+      test('reads a partitioned table’s index made with ONLY as invalid', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE pt (id int) PARTITION BY RANGE (id);
+          CREATE TABLE pt1 PARTITION OF pt FOR VALUES FROM (0) TO (10);
+          CREATE INDEX pt_id ON ONLY pt (id)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(indexesOf(snapshot, 'pt').map((found) => [found.name, found.valid])).toEqual([
+          ['pt_id', false]
+        ]);
+      });
+
+      test('leaves out the index of a primary key, a unique and an exclusion constraint', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int PRIMARY KEY, b int UNIQUE, c int,
+          CONSTRAINT t_x EXCLUDE USING btree (c WITH =));
+          CREATE INDEX t_plain ON t (c)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(indexesOf(snapshot, 't').map((found) => found.name)).toEqual(['t_plain']);
+      });
+
+      test('reads the oid of the index that backs a primary key, a unique and an exclusion constraint', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE parent (id int PRIMARY KEY);
+          CREATE TABLE t (a int PRIMARY KEY, b int UNIQUE, c int, d int REFERENCES parent (id),
+            CONSTRAINT t_x EXCLUDE USING btree (c WITH =), CONSTRAINT t_ck CHECK (a > 0))`);
+        const asked = await sql.query(
+          `SELECT c.relname AS name, c.oid FROM pg_class c WHERE c.relname IN ('t_pkey', 't_b_key', 't_x')`
+        );
+        const oids = new Map(asked.rows.map((row) => [row.name, Number(row.oid)]));
+        // -1 for an index the query did not find, which no constraint can have
+        const oidOf = { get: (name: string) => oids.get(name) ?? -1 };
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(
+          tableNamed(snapshot, 't').constraints.map((c) => [c.name, c.backingIndexOid])
+        ).toEqual([
+          ['t_b_key', oidOf.get('t_b_key')],
+          ['t_ck', null],
+          ['t_d_fkey', null],
+          ['t_pkey', oidOf.get('t_pkey')],
+          ['t_x', oidOf.get('t_x')]
+        ]);
+      });
+
+      // A foreign key's conindid is the referenced table's index: it backs no constraint of the
+      // table that has it, so a unique index made by hand stays
+      test('keeps a unique index a foreign key points at, when no constraint made it', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE parent (id int); CREATE UNIQUE INDEX parent_id ON parent (id);
+          CREATE TABLE child (p int REFERENCES parent (id))`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(indexesOf(snapshot, 'parent').map((found) => found.name)).toEqual(['parent_id']);
+      });
+
+      test('orders a table’s indexes by name in byte order', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int);
+          CREATE INDEX b ON t (a); CREATE INDEX "B" ON t (a); CREATE INDEX a ON t (a)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(indexesOf(snapshot, 't').map((found) => found.name)).toEqual(['B', 'a', 'b']);
+      });
+
+      test('puts each index with its own table, and none with a table that has none', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE a (x int); CREATE INDEX a_x ON a (x);
+          CREATE TABLE b (y int); CREATE INDEX b_y ON b (y);
+          CREATE TABLE empty (z int)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(
+          ['a', 'b', 'empty'].map((n) => indexesOf(snapshot, n).map((found) => found.name))
+        ).toEqual([['a_x'], ['b_y'], []]);
+      });
+
+      test('reads an index in a schema other than public with the table’s schema in its definition', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE SCHEMA other;
+          CREATE TABLE other.t (a int); CREATE INDEX t_a ON other.t (a)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(indexesOf(snapshot, 't').map((found) => found.definition)).toEqual([
+          'CREATE INDEX t_a ON other.t USING btree (a)'
+        ]);
+      });
+
+      test('gives the oids and the attnums as numbers', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int, b int); CREATE INDEX t_i ON t (a) INCLUDE (b)');
+
+        const [found] = indexesOf(await snapshotOf(connection), 't');
+
+        expect([typeof found?.oid, typeof found?.columns[0], typeof found?.includes[0]]).toEqual([
+          'number',
+          'number',
+          'number'
+        ]);
+      });
+
+      test('keeps the oid, the columns and the stored forms when columns, the table and the index are renamed', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, b int);
+          CREATE INDEX t_e ON t ((a + b)) WHERE a > 0`);
+        const [before] = indexesOf(await snapshotOf(connection), 't');
+
+        await sql.query(`ALTER TABLE t RENAME COLUMN a TO aa;
+          ALTER TABLE t RENAME TO u;
+          ALTER INDEX t_e RENAME TO u_e`);
+        const [after] = indexesOf(await snapshotOf(connection), 'u');
+
+        expect([after?.oid, after?.name, after?.columns, after?.expressionsStored]).toEqual([
+          before?.oid,
+          'u_e',
+          [0],
+          before?.expressionsStored
+        ]);
+        expect(after?.definition).toBe(
+          'CREATE INDEX u_e ON public.u USING btree (((aa + b))) WHERE (aa > 0)'
+        );
+      });
+
+      test('gives a new oid to an index dropped and created again under its name', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int); CREATE INDEX t_a ON t (a)');
+        const before = indexOids(await snapshotOf(connection), 't');
+
+        await sql.query('DROP INDEX t_a; CREATE INDEX t_a ON t (a)');
+        const after = indexOids(await snapshotOf(connection), 't');
+
+        expect(after[0]?.[1]).not.toBe(before[0]?.[1]);
+      });
+
+      // ALTER COLUMN ... TYPE rebuilds the indexes on the column, and only those (PostgreSQL 16)
+      test('gives a new oid to the indexes on a column whose type is changed, and keeps the others', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, b int);
+          CREATE INDEX t_a ON t (a); CREATE INDEX t_ab ON t (b, a); CREATE INDEX t_b ON t (b)`);
+        const before = indexOids(await snapshotOf(connection), 't');
+
+        await sql.query('ALTER TABLE t ALTER COLUMN a TYPE bigint');
+        const after = indexOids(await snapshotOf(connection), 't');
+
+        expect(after.map(([name, oid], i) => [name, oid === before[i]?.[1]])).toEqual([
+          ['t_a', false],
+          ['t_ab', false],
+          ['t_b', true]
+        ]);
+      });
+
+      // The attached copies of a partitioned table's index (relispartition) are the table's index,
+      // not the partitions': one is read, on the table that declares it
+      test('reads a partitioned table’s index once, and none of its partitions’ copies', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE pt (id int, k int) PARTITION BY RANGE (id);
+          CREATE TABLE pt1 PARTITION OF pt FOR VALUES FROM (0) TO (10);
+          CREATE TABLE pt2 PARTITION OF pt FOR VALUES FROM (10) TO (20);
+          CREATE INDEX pt_k ON pt (k)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(
+          ['pt', 'pt1', 'pt2'].map((n) => indexesOf(snapshot, n).map((found) => found.name))
+        ).toEqual([['pt_k'], [], []]);
+      });
+
+      test('reads the index a partition declares for itself, and adds none for a new partition', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE pt (id int, k int) PARTITION BY RANGE (id);
+          CREATE TABLE pt1 PARTITION OF pt FOR VALUES FROM (0) TO (10);
+          CREATE INDEX pt1_own ON pt1 (id);
+          CREATE INDEX pt_k ON pt (k);
+          CREATE TABLE pt2 PARTITION OF pt FOR VALUES FROM (10) TO (20)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(
+          ['pt', 'pt1', 'pt2'].map((n) => indexesOf(snapshot, n).map((found) => found.name))
+        ).toEqual([['pt_k'], ['pt1_own'], []]);
+      });
+    });
+
+    describe('enum types', () => {
+      test('gives no enum type for a database that has none', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int)');
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(snapshot.enums).toEqual([]);
+      });
+
+      test('reads an enum type with its labels in their order, each with an oid', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy')`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(snapshot.enums).toEqual([enumType('mood', ['sad', 'ok', 'happy'])]);
+      });
+
+      test('reads the place of a label added BEFORE or AFTER another', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TYPE mood AS ENUM ('sad', 'happy');
+          ALTER TYPE mood ADD VALUE 'ok' AFTER 'sad';
+          ALTER TYPE mood ADD VALUE 'down' BEFORE 'sad';
+          ALTER TYPE mood ADD VALUE 'ecstatic'`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(snapshot.enums).toEqual([
+          enumType('mood', ['down', 'sad', 'ok', 'happy', 'ecstatic'])
+        ]);
+      });
+
+      test('keeps the oid of a label renamed, and gives a label added one of its own', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TYPE mood AS ENUM ('sad', 'ok')`);
+        const before = (await snapshotOf(connection)).enums[0]?.labels ?? [];
+
+        await sql.query(`ALTER TYPE mood RENAME VALUE 'ok' TO 'fine';
+          ALTER TYPE mood ADD VALUE 'happy'`);
+        const after = (await snapshotOf(connection)).enums[0]?.labels ?? [];
+
+        expect(after).toEqual([
+          before[0],
+          { oid: before[1]?.oid, label: 'fine' },
+          { oid: expect.any(Number), label: 'happy' }
+        ]);
+        expect(new Set(after.map((found) => found.oid)).size).toBe(3);
+      });
+
+      test('keeps the oid of a type renamed or moved to another schema', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TYPE mood AS ENUM ('sad'); CREATE SCHEMA other`);
+        const before = (await snapshotOf(connection)).enums[0]?.oid;
+
+        await sql.query('ALTER TYPE mood RENAME TO feeling; ALTER TYPE feeling SET SCHEMA other');
+        const [after] = (await snapshotOf(connection)).enums;
+
+        expect([after?.oid, after?.namespace, after?.name]).toEqual([before, 'other', 'feeling']);
+      });
+
+      test('orders types by schema and then name in byte order', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE SCHEMA other;
+          CREATE TYPE public.b AS ENUM ('x'); CREATE TYPE public."B" AS ENUM ('x');
+          CREATE TYPE other.z AS ENUM ('x'); CREATE TYPE public.a AS ENUM ('x')`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(snapshot.enums.map((found) => [found.namespace, found.name])).toEqual([
+          ['other', 'z'],
+          ['public', 'B'],
+          ['public', 'a'],
+          ['public', 'b']
+        ]);
+      });
+
+      test('reads a type with no label', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query("CREATE TYPE nothing AS ENUM (); CREATE TYPE mood AS ENUM ('a')");
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(snapshot.enums).toEqual([enumType('mood', ['a']), enumType('nothing', [])]);
+      });
+
+      test('leaves out the other types: arrays, composites, ranges and domains', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TYPE pair AS (a int, b int);
+          CREATE TYPE span AS RANGE (subtype = int);
+          CREATE DOMAIN positive AS int CHECK (VALUE > 0);
+          CREATE TYPE mood AS ENUM ('a')`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(snapshot.enums.map((found) => found.name)).toEqual(['mood']);
+      });
+
+      test('leaves out the enum types of bfloo’s namespace, and says nothing of them', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE SCHEMA bfloo;
+          CREATE TYPE bfloo.state AS ENUM ('a'); CREATE TYPE mood AS ENUM ('a')`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect({
+          enums: snapshot.enums.map((found) => found.name),
+          leftOut: snapshot.leftOut
+        }).toEqual({
+          enums: ['mood'],
+          leftOut: []
+        });
+      });
+
+      // No contrib extension of the image creates an enum type, so one is made to own a type with
+      // ALTER EXTENSION ... ADD TYPE, which records the same dependency (`deptype` `e`)
+      test('leaves out an enum type an extension owns', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE EXTENSION pg_trgm;
+          CREATE TYPE owned AS ENUM ('a'); CREATE TYPE mood AS ENUM ('a');
+          ALTER EXTENSION pg_trgm ADD TYPE owned`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(snapshot.enums.map((found) => found.name)).toEqual(['mood']);
+      });
+
+      test('gives the oids as numbers', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TYPE mood AS ENUM ('a')`);
+
+        const [found] = (await snapshotOf(connection)).enums;
+
+        expect([typeof found?.oid, typeof found?.labels[0]?.oid]).toEqual(['number', 'number']);
+      });
+    });
   });
 
   describe('readSnapshotIn', () => {
@@ -920,10 +1463,11 @@ describePostgres("the run's server", () => {
           };
         });
 
-      // Four statements: the search_path pinned, then the tables, the columns and the constraints
+      // Six statements: the search_path pinned, then the tables, the columns, the constraints, the
+      // indexes and the enum types
       expect([await counted(small.connection), await counted(large.connection)]).toEqual([
-        { queries: 4, tables: 1, columns: 2 },
-        { queries: 4, tables: 60, columns: 600 }
+        { queries: 6, tables: 1, columns: 2 },
+        { queries: 6, tables: 60, columns: 600 }
       ]);
     });
   });

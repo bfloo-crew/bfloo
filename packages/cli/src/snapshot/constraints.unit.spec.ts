@@ -28,6 +28,7 @@ function row(rest: Partial<ConstraintRow> = {}): ConstraintRow {
     on_delete: null,
     match_type: null,
     check_stored: null,
+    backing_index_oid: 9,
     ...rest
   };
 }
@@ -158,7 +159,8 @@ describe('constraintOf', () => {
         deferrable: true,
         deferred: true,
         validated: false,
-        check_stored: '{OPEXPR}'
+        check_stored: '{OPEXPR}',
+        backing_index_oid: null
       })
     );
 
@@ -172,8 +174,18 @@ describe('constraintOf', () => {
       deferred: true,
       validated: false,
       references: null,
-      checkStored: '{OPEXPR}'
+      checkStored: '{OPEXPR}',
+      backingIndexOid: null
     });
+  });
+
+  test('carries the oid of the backing index, converted when pg types it as a string', () => {
+    const typedAsString = Object.assign(row(), { backing_index_oid: '12' });
+
+    expect([
+      constraintOf(row()).backingIndexOid,
+      constraintOf(typedAsString).backingIndexOid
+    ]).toEqual([9, 12]);
   });
 
   test('throws, naming the field, for a constraint type PostgreSQL does not write', () => {

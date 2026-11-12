@@ -82,6 +82,29 @@ function changedFields(changes: Change[]) {
   return changes.map((change) => (change.type === 'constraint-changed' ? change.fields : []));
 }
 
+// The type, table, name, method, uniqueness and validity of each index a diff adds or removes; a
+// change of any other kind gives its type alone, so the test shows it
+function indexMoves(changes: Change[]) {
+  return changes.map((change) =>
+    change.type === 'index-added' || change.type === 'index-removed'
+      ? [
+          change.type,
+          change.table.name,
+          change.index.name,
+          change.index.method,
+          change.index.unique,
+          change.index.valid
+        ]
+      : [change.type]
+  );
+}
+
+// The oid of each index of the table `t`, by the index's name
+function tableIndexOids(snapshot: Snapshot): Map<string, number> {
+  const found = snapshot.tables.find((table) => table.name === 't');
+  return new Map((found?.indexes ?? []).map((index) => [index.name, index.oid]));
+}
+
 // The changes between the snapshots of a test's database before and after a migration, in one
 // database
 async function migrate(sql: Client, connection: DatabaseConnection, migration: string) {
@@ -203,14 +226,20 @@ describePostgres("the run's server", () => {
       expect(changes).toEqual([]);
     });
 
-    test('gives no change when an enum type is renamed', async () => {
+    test('tells only the type’s rename, and no column change, when an enum type is renamed', async () => {
       const { connection, sql } = await freshDatabase();
       await sql.query(`CREATE TYPE mood AS ENUM ('a', 'b');
         CREATE TABLE t (m mood, n mood[])`);
 
       const changes = await migrate(sql, connection, 'ALTER TYPE mood RENAME TO feeling');
 
-      expect(changes).toEqual([]);
+      expect(changes).toEqual([
+        {
+          type: 'enum-renamed',
+          before: { namespace: 'public', name: 'mood' },
+          after: { namespace: 'public', name: 'feeling' }
+        }
+      ]);
     });
 
     test('gives no change when the very same default is set again', async () => {
@@ -687,6 +716,355 @@ describePostgres("the run's server", () => {
         );
 
         expect(changes.map((c) => c.type)).toEqual(['table-added', 'table-removed']);
+      });
+    });
+
+    describe('indexes', () => {
+      // A table with a plain index, a unique one and an expression one over the columns a
+      // migration will touch
+      const SETUP = `CREATE TABLE t (a int, b int, c text);
+        CREATE INDEX t_a ON t (a);
+        CREATE UNIQUE INDEX t_ab ON t (a, b);
+        CREATE INDEX t_expr ON t (lower(c), (a + b)) WHERE a > 0`;
+
+      // The table the changes below are about
+      const t = { namespace: 'public', name: 't' };
+
+      test('reports only the column rename when a column under an index is renamed', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(SETUP);
+
+        const changes = await migrate(sql, connection, 'ALTER TABLE t RENAME COLUMN a TO aa');
+
+        expect(changes).toEqual([
+          { type: 'column-renamed', table: t, attnum: 1, before: 'a', after: 'aa' }
+        ]);
+      });
+
+      // The usual way to add a unique key or a primary key without a long lock: the index is
+      // adopted, keeps its oid and takes the constraint's name, so nothing was dropped
+      test('reports only the constraint when it adopts an index made before', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int NOT NULL, b int NOT NULL)');
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `CREATE UNIQUE INDEX t_a_idx ON t (a);
+           ALTER TABLE t ADD CONSTRAINT t_a_key UNIQUE USING INDEX t_a_idx`
+        );
+
+        expect(namesAndKinds(changes)).toEqual([['t_a_key', 'unique']]);
+      });
+
+      test('reports only the primary key when it adopts an index made before', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int NOT NULL, b int NOT NULL)');
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `CREATE UNIQUE INDEX t_b_idx ON t (b);
+           ALTER TABLE t ADD CONSTRAINT t_pk PRIMARY KEY USING INDEX t_b_idx`
+        );
+
+        expect(namesAndKinds(changes)).toEqual([['t_pk', 'primary-key']]);
+      });
+
+      test('reports one rename when an index is renamed', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(SETUP);
+
+        const changes = await migrate(sql, connection, 'ALTER INDEX t_a RENAME TO t_first');
+
+        expect(changes).toEqual([
+          {
+            type: 'index-renamed',
+            table: t,
+            oid: expect.any(Number),
+            before: 't_a',
+            after: 't_first'
+          }
+        ]);
+      });
+
+      test('reports no change when an index is dropped and created again unchanged', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(SETUP);
+
+        const changes = await migrate(sql, connection, 'DROP INDEX t_a; CREATE INDEX t_a ON t (a)');
+
+        expect(changes).toEqual([]);
+      });
+
+      test('reports a removal and an addition when an index is created again differently', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(SETUP);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          'DROP INDEX t_a; CREATE INDEX t_a ON t USING hash (a)'
+        );
+
+        expect(indexMoves(changes)).toEqual([
+          ['index-added', 't', 't_a', 'hash', false, true],
+          ['index-removed', 't', 't_a', 'btree', false, true]
+        ]);
+      });
+
+      // PostgreSQL rebuilds the indexes that use a column whose type changes, so they get new
+      // oids (as of 2026-11-12); each keeps its name and definition, so only the column's change
+      // is reported, and the index on another column is untouched
+      test('reports only the type change when a column under indexes is retyped', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`${SETUP};
+          CREATE INDEX t_c ON t (c)`);
+        const before = tableIndexOids(await snapshotOf(connection));
+
+        const changes = await migrate(sql, connection, 'ALTER TABLE t ALTER COLUMN a TYPE bigint');
+
+        // The three indexes on `a` were rebuilt, the one on `c` was not
+        const after = tableIndexOids(await snapshotOf(connection));
+
+        expect({
+          changes: changes.map((c) => c.type),
+          rebuilt: [...before.keys()].filter((name) => before.get(name) !== after.get(name))
+        }).toEqual({ changes: ['column-changed'], rebuilt: ['t_a', 't_ab', 't_expr'] });
+      });
+
+      test('adds an index, a unique one and a partial one, in name order', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int, b int)');
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `CREATE INDEX t_z ON t (a);
+          CREATE UNIQUE INDEX t_u ON t (b);
+          CREATE INDEX t_p ON t (a) WHERE b > 1`
+        );
+
+        expect(indexMoves(changes)).toEqual([
+          ['index-added', 't', 't_p', 'btree', false, true],
+          ['index-added', 't', 't_u', 'btree', true, true],
+          ['index-added', 't', 't_z', 'btree', false, true]
+        ]);
+      });
+
+      test('removes an index', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(SETUP);
+
+        const changes = await migrate(sql, connection, 'DROP INDEX t_ab');
+
+        expect(indexMoves(changes)).toEqual([['index-removed', 't', 't_ab', 'btree', true, true]]);
+      });
+
+      test('reports one change naming the options when an index’s storage options are set', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int, b int); CREATE INDEX i ON t (a)');
+
+        const changes = await migrate(sql, connection, 'ALTER INDEX i SET (fillfactor = 50)');
+
+        expect(changes).toEqual([
+          {
+            type: 'index-changed',
+            table: { namespace: 'public', name: 't' },
+            index: 'i',
+            fields: ['options'],
+            definition: {
+              before: 'CREATE INDEX i ON public.t USING btree (a)',
+              after: "CREATE INDEX i ON public.t USING btree (a) WITH (fillfactor='50')"
+            }
+          }
+        ]);
+      });
+
+      // CREATE INDEX ... ON ONLY on a partitioned table that has a partition leaves the index
+      // invalid; attaching the partition's index makes the same index (same oid) valid
+      test('reports an index made valid when the partitions’ indexes are attached', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE p (a int) PARTITION BY RANGE (a);
+          CREATE TABLE p1 PARTITION OF p FOR VALUES FROM (0) TO (10);
+          CREATE INDEX p_a ON ONLY p (a)`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          'CREATE INDEX p1_a ON p1 (a); ALTER INDEX p_a ATTACH PARTITION p1_a'
+        );
+
+        const printed = 'CREATE INDEX p_a ON ONLY public.p USING btree (a)';
+
+        expect(changes.filter((c) => c.type === 'index-changed' && c.index === 'p_a')).toEqual([
+          {
+            type: 'index-changed',
+            table: { namespace: 'public', name: 'p' },
+            index: 'p_a',
+            fields: ['valid'],
+            definition: { before: printed, after: printed }
+          }
+        ]);
+      });
+
+      test('reports the index change of a failed concurrent build as an addition that is not valid', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int);
+          INSERT INTO t VALUES (1), (1)`);
+        const before = await snapshotOf(connection);
+
+        // The build fails on the duplicate and leaves an invalid index behind
+        await sql.query('CREATE UNIQUE INDEX CONCURRENTLY t_u ON t (a)').catch(() => {});
+        const changes = diffSnapshots(before, await snapshotOf(connection), { sameDatabase: true });
+
+        expect(indexMoves(changes)).toEqual([['index-added', 't', 't_u', 'btree', true, false]]);
+      });
+
+      test('lists the columns, then the constraints, then the indexes of a table', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int)');
+
+        const changes = await migrate(
+          sql,
+          connection,
+          'CREATE INDEX t_i ON t (a); ALTER TABLE t ADD CONSTRAINT u UNIQUE (a), ADD COLUMN b int'
+        );
+
+        expect(changes.map((c) => c.type)).toEqual([
+          'column-added',
+          'constraint-added',
+          'index-added'
+        ]);
+      });
+
+      test('adds one index to a partitioned table, and none for its partitions', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE pt (id int, k int) PARTITION BY RANGE (id);
+          CREATE TABLE pt1 PARTITION OF pt FOR VALUES FROM (0) TO (10);
+          CREATE TABLE pt2 PARTITION OF pt FOR VALUES FROM (10) TO (20)`);
+
+        const changes = await migrate(sql, connection, 'CREATE INDEX pt_k ON pt (k)');
+
+        expect(indexMoves(changes)).toEqual([['index-added', 'pt', 'pt_k', 'btree', false, true]]);
+      });
+
+      test('lists no index of a table created or dropped', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE gone (a int); CREATE INDEX gone_a ON gone (a)');
+
+        const changes = await migrate(
+          sql,
+          connection,
+          'DROP TABLE gone; CREATE TABLE fresh (a int); CREATE INDEX fresh_a ON fresh (a)'
+        );
+
+        expect(changes.map((c) => c.type)).toEqual(['table-added', 'table-removed']);
+      });
+    });
+
+    describe('enum types', () => {
+      // The type the changes below are about
+      const mood = { namespace: 'public', name: 'mood' };
+
+      test('adds a label after and before others, with its place', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TYPE mood AS ENUM ('sad', 'happy')`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TYPE mood ADD VALUE 'ok' AFTER 'sad';
+          ALTER TYPE mood ADD VALUE 'down' BEFORE 'sad'`
+        );
+
+        expect(changes).toEqual([
+          { type: 'enum-label-added', enumType: mood, label: 'down', index: 0, precededBy: null },
+          { type: 'enum-label-added', enumType: mood, label: 'ok', index: 2, precededBy: 'sad' }
+        ]);
+      });
+
+      test('reports one label rename, and no reorder, when a label is renamed', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy')`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TYPE mood RENAME VALUE 'ok' TO 'fine'`
+        );
+
+        expect(changes).toEqual([
+          {
+            type: 'enum-label-renamed',
+            enumType: mood,
+            oid: expect.any(Number),
+            before: 'ok',
+            after: 'fine'
+          }
+        ]);
+      });
+
+      test('tells a type renamed and a label added at once', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TYPE mood AS ENUM ('sad')`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TYPE mood RENAME TO feeling; ALTER TYPE feeling ADD VALUE 'happy'`
+        );
+
+        expect(changes.map((c) => c.type)).toEqual(['enum-renamed', 'enum-label-added']);
+      });
+
+      test('tells a type moved to another schema', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TYPE mood AS ENUM ('sad'); CREATE SCHEMA other`);
+
+        const changes = await migrate(sql, connection, 'ALTER TYPE mood SET SCHEMA other');
+
+        expect(changes).toEqual([
+          { type: 'enum-moved', before: mood, after: { namespace: 'other', name: 'mood' } }
+        ]);
+      });
+
+      test('adds and removes a type, with its labels, before the tables', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TYPE gone AS ENUM ('x', 'y')`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `DROP TYPE gone; CREATE TYPE fresh AS ENUM ('z'); CREATE TABLE t (a int)`
+        );
+
+        expect(changes).toEqual([
+          {
+            type: 'enum-added',
+            enumType: { namespace: 'public', name: 'fresh' },
+            labels: ['z']
+          },
+          {
+            type: 'enum-removed',
+            enumType: { namespace: 'public', name: 'gone' },
+            labels: ['x', 'y']
+          },
+          { type: 'table-added', table: { namespace: 'public', name: 't' }, tableKind: 'table' }
+        ]);
+      });
+
+      test('reports a type dropped and made again as a removal and an addition', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TYPE mood AS ENUM ('sad')`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `DROP TYPE mood; CREATE TYPE mood AS ENUM ('sad')`
+        );
+
+        expect(changes.map((c) => c.type)).toEqual(['enum-removed', 'enum-added']);
       });
     });
   });

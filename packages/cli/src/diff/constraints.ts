@@ -2,6 +2,7 @@
 // renamed, or kept with other fields
 
 import type { SnapshotConstraint } from '../snapshot/types.ts';
+import { sameNumbers } from './numbers.ts';
 import { byBytes } from './order.ts';
 import type { Change, ConstraintField, TableName } from './types.ts';
 
@@ -9,11 +10,6 @@ import type { Change, ConstraintField, TableName } from './types.ts';
 interface Placed {
   name: string;
   change: Change;
-}
-
-// Whether two lists of attnums are the same list
-function sameNumbers(a: number[], b: number[]): boolean {
-  return a.length === b.length && a.every((number, index) => number === b[index]);
 }
 
 // The fields of a foreign key's reference that differ between its two snapshots, as PostgreSQL

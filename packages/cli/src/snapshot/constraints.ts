@@ -79,6 +79,8 @@ export function constraintOf(row: ConstraintRow): SnapshotConstraint {
     deferred: row.deferred,
     validated: row.validated,
     references: referenceOf(row),
-    checkStored: row.check_stored
+    checkStored: row.check_stored,
+    // Converted only when there is one: pg may type the oid as a string
+    backingIndexOid: row.backing_index_oid === null ? null : Number(row.backing_index_oid)
   };
 }

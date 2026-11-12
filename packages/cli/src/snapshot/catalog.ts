@@ -1,4 +1,4 @@
-// The three queries a snapshot is read with, set-based over PostgreSQL's catalogs, and the rows
+// The five queries a snapshot is read with, set-based over PostgreSQL's catalogs, and the rows
 // they answer with as pg types them
 
 // The relations a snapshot covers, as a WHERE over `pg_class c` joined to `pg_namespace n`: plain
@@ -161,6 +161,12 @@ export interface ConstraintRow {
   match_type: string | null;
   /** A check's stored form; null for any other constraint. */
   check_stored: string | null;
+  /**
+   * `conindid` of a primary key, unique or exclusion constraint, a number to pg: the index that
+   * backs it. Null for any other constraint, whose `conindid` is 0 or, for a foreign key, the
+   * referenced table's index.
+   */
+  backing_index_oid: number | null;
 }
 
 /**
@@ -181,7 +187,8 @@ export const CONSTRAINTS = `SELECT k.conrelid AS table_oid, k.oid, k.conname AS 
   k.confrelid AS ref_oid, fn.nspname AS ref_namespace, fc.relname AS ref_name,
   k.confkey AS ref_columns, NULLIF(k.confupdtype, ' ') AS on_update,
   NULLIF(k.confdeltype, ' ') AS on_delete, NULLIF(k.confmatchtype, ' ') AS match_type,
-  CASE WHEN k.contype = 'c' THEN ${stored('k.conbin')} END AS check_stored
+  CASE WHEN k.contype = 'c' THEN ${stored('k.conbin')} END AS check_stored,
+  CASE WHEN k.contype IN ('p', 'u', 'x') THEN k.conindid END AS backing_index_oid
 FROM pg_constraint k
 JOIN pg_class c ON c.oid = k.conrelid
 JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -191,3 +198,103 @@ WHERE ${COVERED}
   AND k.contype IN ('p', 'u', 'f', 'c', 'x')
   AND k.conparentid = 0
 ORDER BY k.conrelid, k.conname COLLATE "C"`;
+
+/** One index as {@link INDEXES} answers. */
+export interface IndexRow {
+  /** The `oid` of the index's table, a number to pg. */
+  table_oid: number;
+  /** The index's `oid`, a number to pg. */
+  oid: number;
+  /** The index's name. */
+  name: string;
+  /** `pg_get_indexdef`. */
+  definition: string;
+  /** The access method's name (`pg_am.amname`). */
+  method: string;
+  /** `indisunique`. */
+  is_unique: boolean;
+  /** The key columns of `indkey` as pg types an array of `smallint`; 0 for an expression. */
+  columns: number[];
+  /** The `INCLUDE` columns of `indkey` as pg types an array of `smallint`; empty for none. */
+  includes: number[];
+  /** The stored form of the key's expressions; null for an index over columns only. */
+  expressions_stored: string | null;
+  /** The stored form of the `WHERE` condition; null for none. */
+  predicate_stored: string | null;
+  /** `indnullsnotdistinct`. */
+  nulls_not_distinct: boolean;
+  /** `indisvalid`. */
+  valid: boolean;
+  /** The index's storage options (`pg_class.reloptions`) sorted in byte order; null for none. */
+  options: string[] | null;
+}
+
+// The attnums `indkey` lists, as a one-based array: the first `indnkeyatts` are the key, the rest
+// the `INCLUDE` columns
+const INDEX_ATTNUMS = `string_to_array(i.indkey::text, ' ')::int2[]`;
+
+/**
+ * Every index of every covered table that no constraint backs, by table and then name in byte
+ * order, each printed by `pg_get_indexdef` and also by what is stored: its method, uniqueness,
+ * key columns (0 for an expression), `INCLUDE` columns, expressions, `WHERE` condition, `NULLS NOT
+ * DISTINCT`, validity and storage options (`WITH (...)`). An index that backs a primary key, a unique or an exclusion constraint
+ * (`pg_constraint.conindid`) is left out, as the constraint tells it; a foreign key's `conindid`
+ * is the referenced table's unique index, which stays. The copy of a partitioned table's index on
+ * each partition (`relispartition`, also in `pg_inherits`) is left out, so the index is read once,
+ * on the table that declares it, and adding a partition adds no index (as of 2026-11-12). The
+ * caller pins `search_path`, as for {@link COLUMNS}.
+ */
+export const INDEXES = `SELECT i.indrelid AS table_oid, ic.oid, ic.relname AS name,
+  pg_get_indexdef(i.indexrelid) AS definition, am.amname AS method, i.indisunique AS is_unique,
+  (${INDEX_ATTNUMS})[1:i.indnkeyatts] AS columns,
+  (${INDEX_ATTNUMS})[i.indnkeyatts + 1:i.indnatts] AS includes,
+  ${stored('i.indexprs')} AS expressions_stored, ${stored('i.indpred')} AS predicate_stored,
+  i.indnullsnotdistinct AS nulls_not_distinct, i.indisvalid AS valid,
+  (SELECT array_agg(o ORDER BY o COLLATE "C") FROM unnest(ic.reloptions) AS o) AS options
+FROM pg_index i
+JOIN pg_class ic ON ic.oid = i.indexrelid
+JOIN pg_am am ON am.oid = ic.relam
+JOIN pg_class c ON c.oid = i.indrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE ${COVERED}
+  AND NOT ic.relispartition
+  AND NOT EXISTS (
+    SELECT 1 FROM pg_constraint k
+    WHERE k.conindid = i.indexrelid AND k.contype IN ('p', 'u', 'x')
+  )
+ORDER BY i.indrelid, ic.relname COLLATE "C"`;
+
+/** One label of an enum type as {@link ENUMS} answers; a type with no label has one row. */
+export interface EnumRow {
+  /** The type's `oid`, a number to pg. */
+  oid: number;
+  /** The schema's name. */
+  namespace: string;
+  /** The type's name. */
+  name: string;
+  /** The label's `oid`, a number to pg; null for a type with no label. */
+  label_oid: number | null;
+  /** The label's text; null for a type with no label. */
+  label: string | null;
+}
+
+/**
+ * Every enum type outside PostgreSQL's own schemas, one row per label, by schema and name in byte
+ * order and then by the label's place (`enumsortorder`). A type an extension made (the dependency
+ * PostgreSQL records for it, `deptype` `e`) is left out; one with no label keeps a row of its own.
+ * The caller decides whether bfloo's own namespace is left out (as of 2026-11-12).
+ */
+export const ENUMS = `SELECT t.oid, n.nspname AS namespace, t.typname AS name,
+  e.oid AS label_oid, e.enumlabel AS label
+FROM pg_type t
+JOIN pg_namespace n ON n.oid = t.typnamespace
+LEFT JOIN pg_enum e ON e.enumtypid = t.oid
+WHERE t.typtype = 'e'
+  AND n.nspname <> 'information_schema'
+  AND n.nspname NOT LIKE 'pg!_%' ESCAPE '!'
+  AND NOT EXISTS (
+    SELECT 1 FROM pg_depend d
+    WHERE d.classid = 'pg_type'::regclass AND d.objid = t.oid
+      AND d.refclassid = 'pg_extension'::regclass AND d.deptype = 'e'
+  )
+ORDER BY n.nspname COLLATE "C", t.typname COLLATE "C", e.enumsortorder`;

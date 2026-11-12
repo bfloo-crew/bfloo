@@ -38,7 +38,7 @@ src/
 │                    config's connection guessed from them
 ├── connection/      one database: url, settings, TLS, a read-only session, failures in words
 ├── snapshot/        one database's structure, read from its catalogs with PostgreSQL's ids
-├── diff/            two snapshots compared: tables, columns and constraints added, removed, renamed, changed
+├── diff/            two snapshots compared: enum types, tables, columns, constraints and indexes added, removed, renamed, changed
 ├── lib/
 │   ├── git.ts       what git says of a file: in a repository, tracked, ignored and by which rule
 │   ├── postgres.ts  what PostgreSQL and libpq define: TLS modes, channel binding, the port
@@ -90,26 +90,44 @@ this list: a change that adds, moves or removes a file updates it.
   `session.ts` (what the server says of itself, read in a transaction that changes nothing, and
   whether bfloo works with its version), `explain.ts` (a failure in a person's words),
   `constants.ts` (the time limit, the name, the local hosts, the PostgreSQL bfloo works with).
-- **`snapshot`**: `types.ts` (the snapshot's shape: tables, columns and constraints as plain data,
-  each with the ids PostgreSQL gives it, which tell a rename from a drop, and each column's type,
-  collation, default and expression, and each constraint's columns, reference and check, also as
-  PostgreSQL stores them, which a printed text does not keep when another object is renamed),
-  `catalog.ts` (the three set-based queries over the catalogs, and the rows they answer with),
-  `constraints.ts` (a constraint row made into the snapshot's constraint), `constants.ts` (bfloo's namespace and
+- **`snapshot`**: `types.ts` (the snapshot's shape: tables, columns, constraints, indexes and enum
+  types as plain data, each with the ids PostgreSQL gives it, which tell a rename from a drop, and
+  each column's type, collation, default and expression, each constraint's columns, reference and
+  check, and each index's columns, expressions and condition, also as PostgreSQL stores them, which
+  a printed text does not keep when another object is renamed),
+  `catalog.ts` (the five set-based queries over the catalogs, and the rows they answer with),
+  `constraints.ts` (a constraint row made into the snapshot's constraint), `indexes.ts` (an index
+  row made into the snapshot's index), `enums.ts` (the enum rows, one per label, made into the
+  snapshot's enum types), `constants.ts` (bfloo's namespace and
   the migration tools' bookkeeping tables), `left-out.ts` (which table is left out and why),
   `read.ts` (the snapshot read in a session already open and read-only, and from settings on a
   connection opened and ended there). The snapshot leaves out the built-in list every comparison
-  leaves out (bfloo's namespace, the tables extensions created, the migration tools' bookkeeping
-  tables) and records it in `leftOut` (as of 2026-11-12). It sits after `connection` in the flow: the gate will read a snapshot of the base and of the head
-  (as of 2026-11-12).
-- **`diff`**: `types.ts` (the changes as plain data: a table added, removed, renamed, moved or
-  of another kind, a column added, removed, renamed or changed, a constraint added, removed,
-  renamed or changed), `columns.ts` (one table's columns
+  leaves out (bfloo's namespace, the tables and enum types extensions created, the migration
+  tools' bookkeeping tables) and records the tables in `leftOut` (as of 2026-11-12). An index that
+  a primary key, a unique or an exclusion constraint made is left out, as the constraint tells it
+  (the constraint keeps the oid of that index, so a diff within one database tells an index
+  adopted by `ADD CONSTRAINT ... USING INDEX` from one dropped),
+  and so is a partition's attached copy of its parent's index, which is read once on the table
+  that declares it (as of 2026-11-12). It sits after `connection` in the flow: the gate will read
+  a snapshot of the base and of the head (as of 2026-11-12).
+- **`diff`**: `types.ts` (the changes as plain data: an enum type added, removed, renamed or
+  moved, an enum label added, removed, renamed, or the kept labels reordered, a table added,
+  removed, renamed, moved or of another kind, a column added, removed, renamed or changed, a
+  constraint added, removed, renamed or changed, an index added, removed, renamed or changed),
+  `columns.ts` (one table's columns
   compared, matched by attnum or by name, a type, default, expression or collation told changed by
   its stored form in one database and by its printed text across two), `constraints.ts` (one
   table's constraints compared, matched by oid or by name, a field told changed by its stored form
-  in one database and by the printed definition across two), `compare.ts` (two snapshots compared: tables matched by
-  oid or by schema and name, the changes in a fixed order), `order.ts` (the byte order names are
+  in one database and by the printed definition across two), `indexes.ts` (one table's indexes
+  compared the same way; one dropped and created again unchanged under a new oid, as
+  `ALTER COLUMN ... TYPE` does, is no change), `enums.ts` (the enum types compared, matched by oid
+  or by schema and name, their labels by label oid or by text; one change kind per event, as a
+  label added, renamed, removed or reordered each means something else to a reviewer),
+  `numbers.ts` (two lists of attnums told the same), `strings.ts` (two lists of strings, as an
+  index's storage options, told the same), `compare.ts` (two snapshots compared: tables
+  matched by oid or by schema and name, the changes in a fixed order: the enum types' first, as a
+  type is made before a column uses it, then each table's own, its columns, its constraints and its
+  indexes), `order.ts` (the byte order names are
   sorted in). It sits after `snapshot` in the flow:
   the gate reads a snapshot at the base and at the head, then compares them; with both read from
   one database the ids tell a rename from a drop (as of 2026-11-12).

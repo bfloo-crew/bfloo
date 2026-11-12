@@ -14,16 +14,23 @@ import {
   COLUMNS,
   type ConstraintRow,
   CONSTRAINTS,
+  type EnumRow,
+  ENUMS,
+  INDEXES,
+  type IndexRow,
   type TableRow,
   TABLES
 } from './catalog.ts';
 import { constraintOf } from './constraints.ts';
+import { enumsOf } from './enums.ts';
+import { indexOf } from './indexes.ts';
 import { leftOutWhy } from './left-out.ts';
 import type {
   IdentityKind,
   Snapshot,
   SnapshotColumn,
   SnapshotConstraint,
+  SnapshotIndex,
   SnapshotLeftOut,
   SnapshotTable
 } from './types.ts';
@@ -54,12 +61,12 @@ function columnOf(row: ColumnRow): SnapshotColumn {
 
 /**
  * Reads the snapshot of the database a session is on: plain and partitioned tables with their
- * live columns and their constraints, outside PostgreSQL's own schemas, and without the built-in
- * list every comparison leaves out (`leftOutWhy`), which it records in `leftOut` (as of
- * 2026-11-12). Three queries however many tables there are, the columns and constraints put with
- * their tables here by `oid`. It writes nothing, so it runs in a read-only transaction. It pins
- * `search_path` to `pg_catalog` for the transaction, so a type or a default outside `pg_catalog`
- * is written with its schema whatever the session had. It
+ * live columns, their constraints and their indexes, and the enum types, outside PostgreSQL's own
+ * schemas, and without the built-in list every comparison leaves out (`leftOutWhy`), which it
+ * records in `leftOut` (as of 2026-11-12). Five queries however many tables there are, the
+ * columns, constraints and indexes put with their tables here by `oid`. It writes nothing, so it
+ * runs in a read-only transaction. It pins `search_path` to `pg_catalog` for the transaction, so a
+ * type or a default outside `pg_catalog` is written with its schema whatever the session had. It
  * reads PostgreSQL 16's catalogs and doesn't check the version: the caller does (`versionProblem`).
  *
  * @param client - An open connection, which stays open.
@@ -71,13 +78,15 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
   // a name by the session's search_path, so the role's or the server's would change what is read
   await client.query('SET LOCAL search_path = pg_catalog');
 
-  // 2. The tables, all their columns and all their constraints, one query each
+  // 2. The tables, all their columns, constraints and indexes, and the enum types, one query each
   const tables = await client.query<TableRow>(TABLES);
   const columns = await client.query<ColumnRow>(COLUMNS);
   const constraints = await client.query<ConstraintRow>(CONSTRAINTS);
+  const indexes = await client.query<IndexRow>(INDEXES);
+  const enums = await client.query<EnumRow>(ENUMS);
 
-  // 3. The columns and the constraints grouped by their table's oid, already in attnum order and
-  // in name order
+  // 3. The columns, the constraints and the indexes grouped by their table's oid, already in
+  // attnum order and in name order
   const byTable = new Map<number, SnapshotColumn[]>();
   for (const row of columns.rows) {
     const oid = Number(row.table_oid);
@@ -92,9 +101,16 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
     group.push(constraintOf(row));
     constraintsByTable.set(oid, group);
   }
+  const indexesByTable = new Map<number, SnapshotIndex[]>();
+  for (const row of indexes.rows) {
+    const oid = Number(row.table_oid);
+    const group = indexesByTable.get(oid) ?? [];
+    group.push(indexOf(row));
+    indexesByTable.set(oid, group);
+  }
 
-  // 4. Each table kept with its columns and constraints, and each one left out with why, in the
-  // order the query gave (namespace, then name, in byte order)
+  // 4. Each table kept with its columns, constraints and indexes, and each one left out with why,
+  // in the order the query gave (namespace, then name, in byte order)
   const kept: SnapshotTable[] = [];
   const leftOut: SnapshotLeftOut[] = [];
   for (const row of tables.rows) {
@@ -110,10 +126,11 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
       name: row.name,
       kind: row.relkind === 'p' ? 'partitioned' : 'table',
       columns: byTable.get(oid) ?? [],
-      constraints: constraintsByTable.get(oid) ?? []
+      constraints: constraintsByTable.get(oid) ?? [],
+      indexes: indexesByTable.get(oid) ?? []
     });
   }
-  return { tables: kept, leftOut };
+  return { tables: kept, enums: enumsOf(enums.rows), leftOut };
 }
 
 /**

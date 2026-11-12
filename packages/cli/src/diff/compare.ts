@@ -1,9 +1,12 @@
-// The diff of two snapshots: which tables, columns and constraints were added, removed, renamed,
-// moved or changed, told by PostgreSQL's ids where both snapshots came from one database
+// The diff of two snapshots: which enum types, tables, columns, constraints and indexes were
+// added, removed, renamed, moved or changed, told by PostgreSQL's ids where both snapshots came
+// from one database
 
 import type { Snapshot, SnapshotTable } from '../snapshot/types.ts';
 import { diffColumns } from './columns.ts';
 import { diffConstraints } from './constraints.ts';
+import { diffEnums } from './enums.ts';
+import { diffIndexes } from './indexes.ts';
 import { byBytes } from './order.ts';
 import type { Change, TableName } from './types.ts';
 
@@ -21,7 +24,8 @@ function nameOf(table: SnapshotTable): TableName {
   return { namespace: table.namespace, name: table.name };
 }
 
-// The changes of a table kept in both snapshots: its name, its kind, then its columns
+// The changes of a table kept in both snapshots: its name, its kind, then its columns,
+// constraints and indexes
 function keptChanges(before: SnapshotTable, after: SnapshotTable, same: boolean): Change[] {
   const changes: Change[] = [];
   const to = nameOf(after);
@@ -42,19 +46,31 @@ function keptChanges(before: SnapshotTable, after: SnapshotTable, same: boolean)
     });
   }
 
-  // 3. Its columns, then its constraints
+  // 3. Its constraints first, as the indexes they adopt are needed to compare the indexes: the
+  // oid of the index backing each added constraint (null for a kind no index backs)
+  const constraints = diffConstraints(to, before.constraints, after.constraints, same);
+  const adopted = new Set<number>();
+  for (const change of constraints) {
+    if (change.type === 'constraint-added' && change.constraint.backingIndexOid !== null) {
+      adopted.add(change.constraint.backingIndexOid);
+    }
+  }
+
+  // 4. Its columns, then its constraints, then its indexes
   return [
     ...changes,
     ...diffColumns(to, before.columns, after.columns, same),
-    ...diffConstraints(to, before.constraints, after.constraints, same)
+    ...constraints,
+    ...diffIndexes(to, before.indexes, after.indexes, same, adopted)
   ];
 }
 
 /**
- * The changes between two snapshots, ordered by the table's schema and name (its later name for a
- * kept table, its earlier for a removed one), a table's own change first, then its columns by
- * attnum, then its constraints by name. A table added or removed lists no column or constraint
- * changes: its columns and constraints come with it.
+ * The changes between two snapshots: the enum types' first (`diffEnums`, by schema and name), then
+ * the tables', ordered by the table's schema and name (its later name for a kept table, its
+ * earlier for a removed one), a table's own change first, then its columns by attnum, then its
+ * constraints by name, then its indexes by name. A table added or removed lists no column,
+ * constraint or index changes: they come with it.
  *
  * @param before - The earlier snapshot.
  * @param after - The later snapshot.
@@ -106,5 +122,8 @@ export function diffSnapshots(
   groups.sort(
     (a, b) => byBytes(a.namespace, b.namespace) || byBytes(a.name, b.name) || a.phase - b.phase
   );
-  return groups.flatMap((group) => group.changes);
+  const tableChanges = groups.flatMap((group) => group.changes);
+
+  // 5. The enum types' changes first, as a type is made before a column uses it
+  return [...diffEnums(before.enums, after.enums, same), ...tableChanges];
 }
