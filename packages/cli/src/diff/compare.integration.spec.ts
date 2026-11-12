@@ -11,6 +11,7 @@ import { readSnapshot } from '../snapshot/read.ts';
 import type { Snapshot, SnapshotColumn } from '../snapshot/types.ts';
 import { settingsOf } from '../test/postgres.fixtures.ts';
 import { diffSnapshots } from './compare.ts';
+import type { Change } from './types.ts';
 
 // The snapshot of a test's database, read as the CLI reads it, or the test fails with why not
 async function snapshotOf(connection: DatabaseConnection): Promise<Snapshot> {
@@ -46,6 +47,39 @@ function column(attnum: number, name: string, type: string, rest: Partial<Snapsh
 // PostgreSQL 16 writes it without its locations
 function aTimes(n: number): string {
   return `{OPEXPR :opno 514 :opfuncid 141 :opresulttype 23 :opretset false :opcollid 0 :inputcollid 0 :args ({VAR :varno 1 :varattno 1 :vartype 23 :vartypmod -1 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 1 } {CONST :consttype 23 :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true :constisnull false  :constvalue 4 [ ${n} 0 0 0 0 0 0 0 ]}) }`;
+}
+
+// The name and kind of the constraint each change of a diff adds or removes; a change of any
+// other kind gives an empty list, so the test shows it
+function namesAndKinds(changes: Change[]) {
+  return changes.map((change) =>
+    change.type === 'constraint-added' || change.type === 'constraint-removed'
+      ? [change.constraint.name, change.constraint.kind]
+      : []
+  );
+}
+
+// The type, table and constraint name of each constraint a diff adds or removes; a change of any
+// other kind gives its type alone, so the test shows it
+function constraintMoves(changes: Change[]) {
+  return changes.map((change) =>
+    change.type === 'constraint-added' || change.type === 'constraint-removed'
+      ? [change.type, change.table.name, change.constraint.name]
+      : [change.type]
+  );
+}
+
+// Whether the constraints a diff adds all have an oid of their own
+function addedOidsDiffer(changes: Change[]) {
+  const oids = changes.flatMap((change) =>
+    change.type === 'constraint-added' ? [change.constraint.oid] : []
+  );
+  return new Set(oids).size === oids.length;
+}
+
+// The fields each constraint change of a diff names; a change of any other kind gives none
+function changedFields(changes: Change[]) {
+  return changes.map((change) => (change.type === 'constraint-changed' ? change.fields : []));
 }
 
 // The changes between the snapshots of a test's database before and after a migration, in one
@@ -371,6 +405,289 @@ describePostgres("the run's server", () => {
       const second = await snapshotOf(connection);
 
       expect(diffSnapshots(first, second, { sameDatabase: true })).toEqual([]);
+    });
+
+    describe('constraints', () => {
+      // A table with a unique key, a foreign key and a check over the columns a rename will touch
+      const SETUP = `CREATE TABLE parent (id int PRIMARY KEY);
+        CREATE TABLE t (a int, b int, CONSTRAINT u UNIQUE (a, b),
+          CONSTRAINT fk FOREIGN KEY (a) REFERENCES parent (id), CONSTRAINT ck CHECK (a > 0))`;
+
+      test('reports only the column rename when a column of a unique key, a foreign key and a check is renamed', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(SETUP);
+
+        const changes = await migrate(sql, connection, 'ALTER TABLE t RENAME COLUMN a TO aa');
+
+        expect(changes).toEqual([
+          {
+            type: 'column-renamed',
+            table: { namespace: 'public', name: 't' },
+            attnum: 1,
+            before: 'a',
+            after: 'aa'
+          }
+        ]);
+      });
+
+      test('reports only the type change when a column under a check and a unique key is retyped', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(
+          `CREATE TABLE t (a int, CONSTRAINT ck CHECK (a > 0), CONSTRAINT u UNIQUE (a))`
+        );
+
+        const changes = await migrate(sql, connection, 'ALTER TABLE t ALTER COLUMN a TYPE bigint');
+
+        expect(changes).toEqual([
+          {
+            type: 'column-changed',
+            table: { namespace: 'public', name: 't' },
+            column: 'a',
+            fields: { type: { before: 'integer', after: 'bigint' } }
+          }
+        ]);
+      });
+
+      test('reports one rename when a constraint is renamed', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(SETUP);
+
+        const changes = await migrate(sql, connection, 'ALTER TABLE t RENAME CONSTRAINT u TO u2');
+
+        expect(changes).toEqual([
+          {
+            type: 'constraint-renamed',
+            table: { namespace: 'public', name: 't' },
+            oid: expect.any(Number),
+            before: 'u',
+            after: 'u2'
+          }
+        ]);
+      });
+
+      test('adds a constraint of each kind, in name order', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE parent (id int PRIMARY KEY);
+          CREATE TABLE t (id int NOT NULL, a int, r int4range)`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE t ADD CONSTRAINT c_pk PRIMARY KEY (id);
+          ALTER TABLE t ADD CONSTRAINT d_unique UNIQUE (a);
+          ALTER TABLE t ADD CONSTRAINT b_fk FOREIGN KEY (a) REFERENCES parent (id);
+          ALTER TABLE t ADD CONSTRAINT a_check CHECK (a > 0);
+          ALTER TABLE t ADD CONSTRAINT e_ex EXCLUDE USING gist (r WITH &&)`
+        );
+
+        expect(namesAndKinds(changes)).toEqual([
+          ['a_check', 'check'],
+          ['b_fk', 'foreign-key'],
+          ['c_pk', 'primary-key'],
+          ['d_unique', 'unique'],
+          ['e_ex', 'exclusion']
+        ]);
+      });
+
+      test('removes a constraint of each kind, in name order', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE parent (id int PRIMARY KEY);
+          CREATE TABLE t (id int, a int, r int4range, CONSTRAINT c_pk PRIMARY KEY (id),
+            CONSTRAINT d_unique UNIQUE (a), CONSTRAINT b_fk FOREIGN KEY (a) REFERENCES parent (id),
+            CONSTRAINT a_check CHECK (a > 0), CONSTRAINT e_ex EXCLUDE USING gist (r WITH &&))`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE t DROP CONSTRAINT a_check, DROP CONSTRAINT b_fk, DROP CONSTRAINT c_pk,
+            DROP CONSTRAINT d_unique, DROP CONSTRAINT e_ex`
+        );
+
+        expect(namesAndKinds(changes)).toEqual([
+          ['a_check', 'check'],
+          ['b_fk', 'foreign-key'],
+          ['c_pk', 'primary-key'],
+          ['d_unique', 'unique'],
+          ['e_ex', 'exclusion']
+        ]);
+      });
+
+      test('reports one change of validated when a NOT VALID check is validated', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int);
+          ALTER TABLE t ADD CONSTRAINT ck CHECK (a > 0) NOT VALID`);
+
+        const changes = await migrate(sql, connection, 'ALTER TABLE t VALIDATE CONSTRAINT ck');
+
+        expect(changes).toEqual([
+          {
+            type: 'constraint-changed',
+            table: { namespace: 'public', name: 't' },
+            constraint: 'ck',
+            fields: ['validated'],
+            definition: { before: 'CHECK ((a > 0)) NOT VALID', after: 'CHECK ((a > 0))' }
+          }
+        ]);
+      });
+
+      test('reports a removal and an addition when a foreign key’s ON DELETE is changed by dropping and adding it under its name, as its oid changes', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE parent (id int PRIMARY KEY);
+          CREATE TABLE t (a int, CONSTRAINT fk FOREIGN KEY (a) REFERENCES parent (id))`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE t DROP CONSTRAINT fk;
+          ALTER TABLE t ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES parent (id) ON DELETE CASCADE`
+        );
+
+        expect(changes.map((c) => c.type)).toEqual(['constraint-added', 'constraint-removed']);
+      });
+
+      test('reports a change of deferred when a constraint is altered in place', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE parent (id int PRIMARY KEY);
+          CREATE TABLE t (a int, CONSTRAINT fk FOREIGN KEY (a) REFERENCES parent (id) DEFERRABLE)`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          'ALTER TABLE t ALTER CONSTRAINT fk INITIALLY DEFERRED'
+        );
+
+        expect(changedFields(changes)).toEqual([['deferred']]);
+      });
+
+      test('reports a change of deferrable when a constraint is altered in place', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE parent (id int PRIMARY KEY);
+          CREATE TABLE t (a int, CONSTRAINT fk FOREIGN KEY (a) REFERENCES parent (id) DEFERRABLE)`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          'ALTER TABLE t ALTER CONSTRAINT fk NOT DEFERRABLE'
+        );
+
+        expect(changedFields(changes)).toEqual([['deferrable']]);
+      });
+
+      test('reports only the table rename when the table a foreign key points at is renamed', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(SETUP);
+
+        const changes = await migrate(sql, connection, 'ALTER TABLE parent RENAME TO parent2');
+
+        expect(changes).toEqual([
+          {
+            type: 'table-renamed',
+            before: { namespace: 'public', name: 'parent' },
+            after: { namespace: 'public', name: 'parent2' }
+          }
+        ]);
+      });
+
+      test('reports only the table move when the table a foreign key points at is moved to another schema', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`${SETUP};
+          CREATE SCHEMA other2`);
+
+        const changes = await migrate(sql, connection, 'ALTER TABLE parent SET SCHEMA other2');
+
+        expect(changes).toEqual([
+          {
+            type: 'table-moved',
+            before: { namespace: 'public', name: 'parent' },
+            after: { namespace: 'other2', name: 'parent' }
+          }
+        ]);
+      });
+
+      test('lists the columns of a table before its constraints', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int)');
+
+        const changes = await migrate(
+          sql,
+          connection,
+          'ALTER TABLE t ADD CONSTRAINT u UNIQUE (a), ADD COLUMN b int'
+        );
+
+        expect(changes.map((c) => c.type)).toEqual(['column-added', 'constraint-added']);
+      });
+
+      // PostgreSQL rebuilds the constraints that use a column whose type changes, so they get new
+      // oids; each keeps its name and definition, so only the column's change is reported
+      test('reports no constraint on a retyped column, whose oids all change', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`${SETUP};
+          ALTER TABLE t ADD CONSTRAINT b_ck CHECK (b > 0)`);
+
+        const changes = await migrate(sql, connection, 'ALTER TABLE t ALTER COLUMN a TYPE bigint');
+
+        expect(constraintMoves(changes)).toEqual([['column-changed']]);
+      });
+
+      // The clones PostgreSQL makes on partitions of a key or a foreign key are no constraint of
+      // anyone's; a check is also added to each partition, which is a table of its own
+      test('adds the check to a partitioned table and to each partition, but no clone of a key', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE pt (id int, k int) PARTITION BY RANGE (id);
+          CREATE TABLE pt1 PARTITION OF pt FOR VALUES FROM (0) TO (10);
+          CREATE TABLE pt2 PARTITION OF pt FOR VALUES FROM (10) TO (20)`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE pt ADD CONSTRAINT ck CHECK (k > 0);
+          ALTER TABLE pt ADD CONSTRAINT pk PRIMARY KEY (id, k)`
+        );
+
+        // The primary key also makes its columns NOT NULL: a change of each column, beside them
+        expect({
+          moves: constraintMoves(changes).filter((move) => move.length > 1),
+          oidsDiffer: addedOidsDiffer(changes)
+        }).toEqual({
+          moves: [
+            ['constraint-added', 'pt', 'ck'],
+            ['constraint-added', 'pt', 'pk'],
+            ['constraint-added', 'pt1', 'ck'],
+            ['constraint-added', 'pt2', 'ck']
+          ],
+          oidsDiffer: true
+        });
+      });
+
+      test('adds one foreign key to a table pointing at a partitioned table', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE tgt (id int, k int, PRIMARY KEY (id, k))
+            PARTITION BY RANGE (id);
+          CREATE TABLE tgt1 PARTITION OF tgt FOR VALUES FROM (0) TO (10);
+          CREATE TABLE tgt2 PARTITION OF tgt FOR VALUES FROM (10) TO (20);
+          CREATE TABLE src (id int, k int)`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          'ALTER TABLE src ADD CONSTRAINT sfk FOREIGN KEY (id, k) REFERENCES tgt (id, k)'
+        );
+
+        expect(namesAndKinds(changes)).toEqual([['sfk', 'foreign-key']]);
+      });
+
+      test('lists no constraint of a table created or dropped', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE gone (a int PRIMARY KEY, CHECK (a > 0))');
+
+        const changes = await migrate(
+          sql,
+          connection,
+          'DROP TABLE gone; CREATE TABLE fresh (a int PRIMARY KEY, CHECK (a > 0))'
+        );
+
+        expect(changes.map((c) => c.type)).toEqual(['table-added', 'table-removed']);
+      });
     });
   });
 });

@@ -9,12 +9,21 @@ import { openConnection } from '../connection/open.ts';
 import { readOnly } from '../connection/session.ts';
 import type { Settings } from '../connection/settings.ts';
 import { type Words } from '../lib/utils/words.ts';
-import { type ColumnRow, COLUMNS, type TableRow, TABLES } from './catalog.ts';
+import {
+  type ColumnRow,
+  COLUMNS,
+  type ConstraintRow,
+  CONSTRAINTS,
+  type TableRow,
+  TABLES
+} from './catalog.ts';
+import { constraintOf } from './constraints.ts';
 import { leftOutWhy } from './left-out.ts';
 import type {
   IdentityKind,
   Snapshot,
   SnapshotColumn,
+  SnapshotConstraint,
   SnapshotLeftOut,
   SnapshotTable
 } from './types.ts';
@@ -45,11 +54,12 @@ function columnOf(row: ColumnRow): SnapshotColumn {
 
 /**
  * Reads the snapshot of the database a session is on: plain and partitioned tables with their
- * live columns, outside PostgreSQL's own schemas, and without the built-in list every comparison
- * leaves out (`leftOutWhy`), which it records in `leftOut` (as of 2026-11-12). Two queries however
- * many tables there are, the columns put with their tables here by `oid`. It writes nothing, so it
- * runs in a read-only transaction. It pins `search_path` to `pg_catalog` for the transaction, so a
- * type or a default outside `pg_catalog` is written with its schema whatever the session had. It
+ * live columns and their constraints, outside PostgreSQL's own schemas, and without the built-in
+ * list every comparison leaves out (`leftOutWhy`), which it records in `leftOut` (as of
+ * 2026-11-12). Three queries however many tables there are, the columns and constraints put with
+ * their tables here by `oid`. It writes nothing, so it runs in a read-only transaction. It pins
+ * `search_path` to `pg_catalog` for the transaction, so a type or a default outside `pg_catalog`
+ * is written with its schema whatever the session had. It
  * reads PostgreSQL 16's catalogs and doesn't check the version: the caller does (`versionProblem`).
  *
  * @param client - An open connection, which stays open.
@@ -61,11 +71,13 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
   // a name by the session's search_path, so the role's or the server's would change what is read
   await client.query('SET LOCAL search_path = pg_catalog');
 
-  // 2. The tables and all their columns, one query each
+  // 2. The tables, all their columns and all their constraints, one query each
   const tables = await client.query<TableRow>(TABLES);
   const columns = await client.query<ColumnRow>(COLUMNS);
+  const constraints = await client.query<ConstraintRow>(CONSTRAINTS);
 
-  // 3. The columns grouped by their table's oid, already in attnum order
+  // 3. The columns and the constraints grouped by their table's oid, already in attnum order and
+  // in name order
   const byTable = new Map<number, SnapshotColumn[]>();
   for (const row of columns.rows) {
     const oid = Number(row.table_oid);
@@ -73,9 +85,16 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
     group.push(columnOf(row));
     byTable.set(oid, group);
   }
+  const constraintsByTable = new Map<number, SnapshotConstraint[]>();
+  for (const row of constraints.rows) {
+    const oid = Number(row.table_oid);
+    const group = constraintsByTable.get(oid) ?? [];
+    group.push(constraintOf(row));
+    constraintsByTable.set(oid, group);
+  }
 
-  // 4. Each table kept with its columns, and each one left out with why, in the order the query
-  // gave (namespace, then name, in byte order)
+  // 4. Each table kept with its columns and constraints, and each one left out with why, in the
+  // order the query gave (namespace, then name, in byte order)
   const kept: SnapshotTable[] = [];
   const leftOut: SnapshotLeftOut[] = [];
   for (const row of tables.rows) {
@@ -90,7 +109,8 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
       namespace: row.namespace,
       name: row.name,
       kind: row.relkind === 'p' ? 'partitioned' : 'table',
-      columns: byTable.get(oid) ?? []
+      columns: byTable.get(oid) ?? [],
+      constraints: constraintsByTable.get(oid) ?? []
     });
   }
   return { tables: kept, leftOut };

@@ -3,8 +3,15 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import type { Snapshot, SnapshotColumn, SnapshotTable } from '../snapshot/types.ts';
+import type {
+  ConstraintReference,
+  Snapshot,
+  SnapshotColumn,
+  SnapshotConstraint,
+  SnapshotTable
+} from '../snapshot/types.ts';
 import { diffSnapshots } from './compare.ts';
+import type { Change } from './types.ts';
 
 // The oids a test column's printed types stand for; any other type gets a fixed oid of its own
 const TYPE_OIDS = new Map([
@@ -36,9 +43,76 @@ function column(attnum: number, name: string, rest: Partial<SnapshotColumn> = {}
   };
 }
 
-// A table in `public` with the given columns, unless the test says otherwise
+// A table in `public` with the given columns and no constraints, unless the test says otherwise
 function table(oid: number, name: string, columns: SnapshotColumn[], rest = {}): SnapshotTable {
-  return { oid, namespace: 'public', name, kind: 'table', columns, ...rest };
+  return { oid, namespace: 'public', name, kind: 'table', columns, constraints: [], ...rest };
+}
+
+// A unique constraint on the columns given, printed as PostgreSQL prints it, unless the test sets
+// other fields; a rename of a column it uses changes the printed text and nothing else
+function constraint(
+  oid: number,
+  name: string,
+  columns: number[],
+  rest: Partial<SnapshotConstraint> = {}
+): SnapshotConstraint {
+  return {
+    oid,
+    name,
+    kind: 'unique',
+    definition: `UNIQUE (${columns.join(', ')})`,
+    columns,
+    deferrable: false,
+    deferred: false,
+    validated: true,
+    references: null,
+    checkStored: null,
+    ...rest
+  };
+}
+
+// A foreign key from the columns given to the table `oid` 50, with PostgreSQL's default actions,
+// unless the test sets other fields of its reference
+function foreignKey(
+  oid: number,
+  name: string,
+  columns: number[],
+  reference: Partial<ConstraintReference> = {}
+): SnapshotConstraint {
+  return constraint(oid, name, columns, {
+    kind: 'foreign-key',
+    definition: `FOREIGN KEY (${columns.join(', ')}) REFERENCES other.parent(id)`,
+    references: {
+      tableOid: 50,
+      namespace: 'other',
+      name: 'parent',
+      columns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action',
+      match: 'simple',
+      ...reference
+    }
+  });
+}
+
+// A check on the first column, with a stored form of the test's choosing
+function check(oid: number, name: string, stored: string, rest: Partial<SnapshotConstraint> = {}) {
+  return constraint(oid, name, [1], {
+    kind: 'check',
+    definition: 'CHECK ((a > 0))',
+    checkStored: stored,
+    ...rest
+  });
+}
+
+// The fields each constraint change of a diff names, in the diff's order
+function fieldsOf(changes: Change[]) {
+  return changes.map((change) => (change.type === 'constraint-changed' ? change.fields : []));
+}
+
+// A snapshot of a table `users` with one column and the constraints given
+function withConstraints(...constraints: SnapshotConstraint[]): Snapshot {
+  return snapshot(table(1, 'users', [column(1, 'id')], { constraints }));
 }
 
 // A snapshot of tables, as given, with nothing left out: the diff compares tables only
@@ -603,6 +677,217 @@ describe('diffSnapshots', () => {
 
       expect({ before, after }).toEqual(copy);
     });
+
+    describe('constraints', () => {
+      test('adds a constraint to a kept table', () => {
+        const added = constraint(7, 'u', [1]);
+
+        expect(diffSnapshots(withConstraints(), withConstraints(added), same)).toEqual([
+          { type: 'constraint-added', table: users, constraint: added }
+        ]);
+      });
+
+      test('removes a constraint from a kept table', () => {
+        const removed = constraint(7, 'u', [1]);
+
+        expect(diffSnapshots(withConstraints(removed), withConstraints(), same)).toEqual([
+          { type: 'constraint-removed', table: users, constraint: removed }
+        ]);
+      });
+
+      test('gives no change for a constraint of the same name and definition with a new oid', () => {
+        const before = withConstraints(constraint(7, 'u', [1]));
+        const after = withConstraints(constraint(8, 'u', [1]));
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('keeps a removal and an addition when the same name has another definition', () => {
+        const removed = constraint(7, 'u', [1]);
+        const added = constraint(8, 'u', [1, 2]);
+
+        expect(diffSnapshots(withConstraints(removed), withConstraints(added), same)).toEqual([
+          { type: 'constraint-added', table: users, constraint: added },
+          { type: 'constraint-removed', table: users, constraint: removed }
+        ]);
+      });
+
+      test('renames a constraint that keeps its oid', () => {
+        const before = withConstraints(constraint(7, 'old', [1]));
+        const after = withConstraints(constraint(7, 'new', [1]));
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          { type: 'constraint-renamed', table: users, oid: 7, before: 'old', after: 'new' }
+        ]);
+      });
+
+      test('gives no change when only the printed definition changed', () => {
+        const before = withConstraints(constraint(7, 'u', [1, 2]));
+        const after = withConstraints(
+          constraint(7, 'u', [1, 2], { definition: 'UNIQUE (renamed, b)' })
+        );
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('gives no change when only a check’s printed definition changed', () => {
+        const before = withConstraints(check(7, 'c', '{A}'));
+        const after = withConstraints(check(7, 'c', '{A}', { definition: 'CHECK ((aa > 0))' }));
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('tells a check whose stored expression changed', () => {
+        const before = withConstraints(check(7, 'c', '{A}'));
+        const after = withConstraints(check(7, 'c', '{B}', { definition: 'CHECK ((a > 1))' }));
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          {
+            type: 'constraint-changed',
+            table: users,
+            constraint: 'c',
+            fields: ['check'],
+            definition: { before: 'CHECK ((a > 0))', after: 'CHECK ((a > 1))' }
+          }
+        ]);
+      });
+
+      test('tells the columns a constraint covers changed', () => {
+        const before = withConstraints(constraint(7, 'u', [1]));
+        const after = withConstraints(constraint(7, 'u', [1, 2]));
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          {
+            type: 'constraint-changed',
+            table: users,
+            constraint: 'u',
+            fields: ['columns'],
+            definition: { before: 'UNIQUE (1)', after: 'UNIQUE (1, 2)' }
+          }
+        ]);
+      });
+
+      test('tells the table or the columns a foreign key points at changed', () => {
+        const before = withConstraints(foreignKey(7, 'fk', [1]));
+        const otherTable = withConstraints(foreignKey(7, 'fk', [1], { tableOid: 51 }));
+        const otherColumns = withConstraints(foreignKey(7, 'fk', [1], { columns: [2] }));
+
+        expect([
+          fieldsOf(diffSnapshots(before, otherTable, same)),
+          fieldsOf(diffSnapshots(before, otherColumns, same))
+        ]).toEqual([[['references']], [['references']]]);
+      });
+
+      test('gives no change when the table a foreign key points at is renamed or moved', () => {
+        const before = withConstraints(foreignKey(7, 'fk', [1]));
+        const after = withConstraints({
+          ...foreignKey(7, 'fk', [1], { name: 'renamed', namespace: 'other2' }),
+          definition: 'FOREIGN KEY (1) REFERENCES other2.renamed(id)'
+        });
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      // A hand-built case: PostgreSQL never changes a constraint's kind under its oid
+      test('tells a reference that appears or goes as a change of the reference', () => {
+        const plain = withConstraints(constraint(7, 'fk', [1]));
+        const pointing = withConstraints(foreignKey(7, 'fk', [1]));
+
+        expect([
+          fieldsOf(diffSnapshots(plain, pointing, same)),
+          fieldsOf(diffSnapshots(pointing, plain, same))
+        ]).toEqual([[['references']], [['references']]]);
+      });
+
+      test('tells a foreign key’s actions and match type changed, each its own field', () => {
+        const before = withConstraints(foreignKey(7, 'fk', [1]));
+        const after = withConstraints(
+          foreignKey(7, 'fk', [1], { onUpdate: 'cascade', onDelete: 'set null', match: 'full' })
+        );
+
+        expect(fieldsOf(diffSnapshots(before, after, same))).toEqual([
+          ['onUpdate', 'onDelete', 'match']
+        ]);
+      });
+
+      test('tells deferrable, deferred and validated changed, each its own field', () => {
+        const before = withConstraints(constraint(7, 'u', [1]));
+        const after = withConstraints(
+          constraint(7, 'u', [1], { deferrable: true, deferred: true, validated: false })
+        );
+
+        expect(fieldsOf(diffSnapshots(before, after, same))).toEqual([
+          ['deferrable', 'deferred', 'validated']
+        ]);
+      });
+
+      test('tells a constraint made valid as a change of validated alone', () => {
+        const before = withConstraints(
+          check(7, 'c', '{A}', { validated: false, definition: 'CHECK ((a > 0)) NOT VALID' })
+        );
+        const after = withConstraints(check(7, 'c', '{A}'));
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          {
+            type: 'constraint-changed',
+            table: users,
+            constraint: 'c',
+            fields: ['validated'],
+            definition: { before: 'CHECK ((a > 0)) NOT VALID', after: 'CHECK ((a > 0))' }
+          }
+        ]);
+      });
+
+      test('tells a constraint dropped and added under its name with other flags as a removal and an addition', () => {
+        const dropped = constraint(7, 'u', [1]);
+        const added = constraint(8, 'u', [1], { deferrable: true });
+
+        expect(diffSnapshots(withConstraints(dropped), withConstraints(added), same)).toEqual([
+          { type: 'constraint-added', table: users, constraint: added },
+          { type: 'constraint-removed', table: users, constraint: dropped }
+        ]);
+      });
+
+      test('gives a rename and then the change of the same constraint', () => {
+        const before = withConstraints(constraint(7, 'old', [1]));
+        const after = withConstraints(constraint(7, 'new', [1], { deferrable: true }));
+
+        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
+          'constraint-renamed',
+          'constraint-changed'
+        ]);
+      });
+
+      test('lists no constraint of a table added or removed', () => {
+        const withOne = withConstraints(constraint(7, 'u', [1]));
+
+        expect([
+          diffSnapshots(snapshot(), withOne, same).map((c) => c.type),
+          diffSnapshots(withOne, snapshot(), same).map((c) => c.type)
+        ]).toEqual([['table-added'], ['table-removed']]);
+      });
+
+      // The kept constraint sorts by its later name, the removed one by the name it had
+      test('orders constraints after the columns, by name in byte order', () => {
+        const before = snapshot(
+          table(1, 'users', [column(1, 'id')], {
+            constraints: [constraint(1, 'a_gone', [1]), constraint(2, 'z_old', [1])]
+          })
+        );
+        const after = snapshot(
+          table(1, 'users', [column(1, 'id'), column(2, 'x')], {
+            constraints: [constraint(2, 'M_new', [1]), constraint(3, 'b_added', [1])]
+          })
+        );
+
+        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
+          'column-added',
+          'constraint-renamed',
+          'constraint-removed',
+          'constraint-added'
+        ]);
+      });
+    });
   });
 
   describe('across two databases', () => {
@@ -774,6 +1059,105 @@ describe('diffSnapshots', () => {
       const after = snapshot(table(1, 'users', [column(1, 'b'), column(2, 'a')]));
 
       expect(diffSnapshots(before, after, apart)).toEqual([]);
+    });
+
+    describe('constraints', () => {
+      test('adds and removes constraints by name, whatever their oids', () => {
+        const kept = constraint(7, 'kept', [1]);
+        const gone = constraint(8, 'gone', [1]);
+        const added = constraint(9, 'added', [1]);
+
+        expect(
+          diffSnapshots(
+            withConstraints(gone, kept),
+            withConstraints(added, constraint(70, 'kept', [1])),
+            apart
+          )
+        ).toEqual([
+          { type: 'constraint-added', table: users, constraint: added },
+          { type: 'constraint-removed', table: users, constraint: gone }
+        ]);
+      });
+
+      test('tells a constraint under another name as a removal and an addition', () => {
+        const before = withConstraints(constraint(7, 'old', [1]));
+        const after = withConstraints(constraint(7, 'new', [1]));
+
+        expect(diffSnapshots(before, after, apart).map((c) => c.type)).toEqual([
+          'constraint-added',
+          'constraint-removed'
+        ]);
+      });
+
+      test('tells a constraint whose printed definition differs', () => {
+        const before = withConstraints(constraint(7, 'u', [1]));
+        const after = withConstraints(constraint(7, 'u', [1], { definition: 'UNIQUE (id, x)' }));
+
+        expect(diffSnapshots(before, after, apart)).toEqual([
+          {
+            type: 'constraint-changed',
+            table: users,
+            constraint: 'u',
+            fields: ['definition'],
+            definition: { before: 'UNIQUE (1)', after: 'UNIQUE (id, x)' }
+          }
+        ]);
+      });
+
+      test('tells deferrable, deferred and validated changed, beside the definition', () => {
+        const before = withConstraints(constraint(7, 'u', [1]));
+        const after = withConstraints(
+          constraint(7, 'u', [1], {
+            definition: 'UNIQUE (1) DEFERRABLE INITIALLY DEFERRED NOT VALID',
+            deferrable: true,
+            deferred: true,
+            validated: false
+          })
+        );
+
+        expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([
+          ['definition', 'deferrable', 'deferred', 'validated']
+        ]);
+      });
+
+      test('ignores the stored fields, which differ between two databases', () => {
+        const before = withConstraints(check(7, 'c', '{A}', { columns: [1] }));
+        const after = withConstraints(check(70, 'c', '{B}', { columns: [2] }));
+
+        expect(diffSnapshots(before, after, apart)).toEqual([]);
+      });
+
+      // A foreign key's table oid and columns differ between two databases by construction
+      test('ignores the table and the columns a foreign key points at, which differ between two databases', () => {
+        const before = withConstraints(foreignKey(7, 'fk', [1]));
+        const after = withConstraints(foreignKey(70, 'fk', [1], { tableOid: 99, columns: [5] }));
+
+        expect(diffSnapshots(before, after, apart)).toEqual([]);
+      });
+
+      test('tells a foreign key’s action changed only as part of its printed definition', () => {
+        const before = withConstraints(foreignKey(7, 'fk', [1]));
+        const after = withConstraints({
+          ...foreignKey(70, 'fk', [1], { tableOid: 99, columns: [5], onDelete: 'cascade' }),
+          definition: 'FOREIGN KEY (1) REFERENCES other.parent(id) ON DELETE CASCADE'
+        });
+
+        expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['definition']]);
+      });
+
+      test('orders constraints by name in byte order', () => {
+        const [b, a, upper] = [
+          constraint(1, 'b', [1]),
+          constraint(2, 'a', [1]),
+          constraint(3, 'B', [1])
+        ];
+
+        expect(diffSnapshots(withConstraints(b), withConstraints(a, upper), apart)).toEqual([
+          { type: 'constraint-added', table: users, constraint: upper },
+          { type: 'constraint-added', table: users, constraint: a },
+          { type: 'constraint-removed', table: users, constraint: b }
+        ]);
+      });
     });
   });
 });

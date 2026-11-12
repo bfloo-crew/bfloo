@@ -1,4 +1,4 @@
-// The two queries a snapshot is read with, set-based over PostgreSQL's catalogs, and the rows
+// The three queries a snapshot is read with, set-based over PostgreSQL's catalogs, and the rows
 // they answer with as pg types them
 
 // The relations a snapshot covers, as a WHERE over `pg_class c` joined to `pg_namespace n`: plain
@@ -82,10 +82,15 @@ export interface ColumnRow {
   generated_stored: string | null;
 }
 
-// The stored form of a column's default or generation expression: the expression tree as text,
-// which names columns by attnum, types and sequences by oid, without its `:location` fields, the
+// The stored form of an expression column (`pg_node_tree`): the expression tree as text, which
+// names columns by attnum, types and sequences by oid, without its `:location` fields, the
 // position in the SQL that set it, which differs for the same expression set again
-const STORED = `regexp_replace(d.adbin::text, ':location -?[0-9]+', '', 'g')`;
+function stored(column: string): string {
+  return `regexp_replace(${column}::text, ':location -?[0-9]+', '', 'g')`;
+}
+
+// A column's default or generation expression, stored
+const STORED = stored('d.adbin');
 
 /**
  * Every live column of every covered table, by table and column number. A column's default and
@@ -119,3 +124,70 @@ WHERE ${COVERED}
   AND a.attnum > 0
   AND NOT a.attisdropped
 ORDER BY a.attrelid, a.attnum`;
+
+/** One constraint as {@link CONSTRAINTS} answers. */
+export interface ConstraintRow {
+  /** The `oid` of the constraint's table, a number to pg. */
+  table_oid: number;
+  /** The constraint's `oid`, a number to pg. */
+  oid: number;
+  /** The constraint's name. */
+  name: string;
+  /** `contype`, one letter: `p`, `u`, `f`, `c` or `x`. */
+  contype: string;
+  /** `pg_get_constraintdef`. */
+  definition: string;
+  /** `conkey` as pg types an array of `smallint`; null for none. */
+  columns: number[] | null;
+  /** `condeferrable`. */
+  deferrable: boolean;
+  /** `condeferred`. */
+  deferred: boolean;
+  /** `convalidated`. */
+  validated: boolean;
+  /** `confrelid`, a number to pg; 0 for a constraint that is not a foreign key. */
+  ref_oid: number;
+  /** The referenced table's schema; null for a constraint that is not a foreign key. */
+  ref_namespace: string | null;
+  /** The referenced table's name; null for a constraint that is not a foreign key. */
+  ref_name: string | null;
+  /** `confkey`; null for a constraint that is not a foreign key. */
+  ref_columns: number[] | null;
+  /** `confupdtype`, one letter; null for a constraint that is not a foreign key. */
+  on_update: string | null;
+  /** `confdeltype`, one letter; null for a constraint that is not a foreign key. */
+  on_delete: string | null;
+  /** `confmatchtype`, one letter; null for a constraint that is not a foreign key. */
+  match_type: string | null;
+  /** A check's stored form; null for any other constraint. */
+  check_stored: string | null;
+}
+
+/**
+ * Every constraint of every covered table (primary key, unique, foreign key, check and exclusion;
+ * NOT NULL is not kept in `pg_constraint` by PostgreSQL 16), by table and then name in byte
+ * order, each printed by `pg_get_constraintdef` and also by what is stored: its columns, the
+ * foreign key's table, columns and actions, and a check's expression. The per-partition clones
+ * PostgreSQL makes of a constraint a person wrote (`conparentid` set) are left out (as of
+ * 2026-11-12): a partition's copy of its parent's primary key, unique key or foreign key, and the
+ * foreign key a referencing table gets for each partition of the table it points at. So adding a
+ * partition adds no constraint. What a partition or an `INHERITS` child receives without a
+ * clone, such as a check (`conislocal` false), is included: a partition is a table of its own.
+ * The caller pins `search_path`, as for {@link COLUMNS}.
+ */
+export const CONSTRAINTS = `SELECT k.conrelid AS table_oid, k.oid, k.conname AS name, k.contype,
+  pg_get_constraintdef(k.oid) AS definition, k.conkey AS columns,
+  k.condeferrable AS deferrable, k.condeferred AS deferred, k.convalidated AS validated,
+  k.confrelid AS ref_oid, fn.nspname AS ref_namespace, fc.relname AS ref_name,
+  k.confkey AS ref_columns, NULLIF(k.confupdtype, ' ') AS on_update,
+  NULLIF(k.confdeltype, ' ') AS on_delete, NULLIF(k.confmatchtype, ' ') AS match_type,
+  CASE WHEN k.contype = 'c' THEN ${stored('k.conbin')} END AS check_stored
+FROM pg_constraint k
+JOIN pg_class c ON c.oid = k.conrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+LEFT JOIN pg_class fc ON fc.oid = k.confrelid
+LEFT JOIN pg_namespace fn ON fn.oid = fc.relnamespace
+WHERE ${COVERED}
+  AND k.contype IN ('p', 'u', 'f', 'c', 'x')
+  AND k.conparentid = 0
+ORDER BY k.conrelid, k.conname COLLATE "C"`;

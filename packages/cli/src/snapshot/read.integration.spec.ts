@@ -14,8 +14,9 @@ import { readOnly } from '../connection/session.ts';
 import type { Settings } from '../connection/settings.ts';
 import { plain } from '../lib/utils/words.ts';
 import { closedPort, settingsOf } from '../test/postgres.fixtures.ts';
+import { CONSTRAINTS } from './catalog.ts';
 import { readSnapshot, readSnapshotIn } from './read.ts';
-import type { Snapshot, SnapshotColumn, SnapshotTable } from './types.ts';
+import type { Snapshot, SnapshotColumn, SnapshotConstraint, SnapshotTable } from './types.ts';
 
 // The snapshot of a test's database, read as the CLI reads it, or the test fails with why not
 async function snapshotOf(connection: DatabaseConnection): Promise<Snapshot> {
@@ -84,6 +85,36 @@ const CONST_5 =
 // The stored form of the expression `a * 2` over a table's first column, written the same way
 const A_TIMES_2 =
   '{OPEXPR :opno 514 :opfuncid 141 :opresulttype 23 :opretset false :opcollid 0 :inputcollid 0 :args ({VAR :varno 1 :varattno 1 :vartype 23 :vartypmod -1 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 1 } {CONST :consttype 23 :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true :constisnull false  :constvalue 4 [ 2 0 0 0 0 0 0 0 ]}) }';
+
+// The stored form of the check `n > 0` over a table's column number n, as PostgreSQL 16 writes
+// it without its location
+function aGreaterThan0(n: number): string {
+  return `{OPEXPR :opno 521 :opfuncid 147 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 0 :args ({VAR :varno 1 :varattno ${n} :vartype 23 :vartypmod -1 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn ${n} } {CONST :consttype 23 :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true :constisnull false  :constvalue 4 [ 0 0 0 0 0 0 0 0 ]}) }`;
+}
+
+// A constraint with the fields a test doesn't care about at their plain values: not deferrable,
+// validated, with no reference and no stored check, and any number for its oid
+function constraint(
+  name: string,
+  kind: SnapshotConstraint['kind'],
+  definition: string,
+  columns: number[],
+  rest: Partial<SnapshotConstraint> = {}
+) {
+  return {
+    oid: expect.any(Number),
+    name,
+    kind,
+    definition,
+    columns,
+    deferrable: false,
+    deferred: false,
+    validated: true,
+    references: null,
+    checkStored: null,
+    ...rest
+  } satisfies SnapshotConstraint;
+}
 
 // A login role of the test's own, not a superuser; dropped when the test ends, after the test's
 // database, from the server's own database
@@ -191,7 +222,8 @@ describePostgres("the run's server", () => {
           column(6, 'f', 'timestamp with time zone'),
           column(7, 'g', 'text[]'),
           column(8, 'h', 'public.mood', { typeOid: Number(mood.rows[0].o) })
-        ]
+        ],
+        constraints: []
       });
     });
 
@@ -510,6 +542,315 @@ describePostgres("the run's server", () => {
         sessions: [{ n: 0 }]
       });
     });
+
+    describe('constraints', () => {
+      test('reads a composite primary key with its columns in key order', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int, b int, c int, CONSTRAINT pk PRIMARY KEY (c, a))');
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(tableNamed(snapshot, 't').constraints).toEqual([
+          constraint('pk', 'primary-key', 'PRIMARY KEY (c, a)', [3, 1])
+        ]);
+      });
+
+      test('reads a unique constraint over two columns', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int, b int, CONSTRAINT u UNIQUE (a, b))');
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(tableNamed(snapshot, 't').constraints).toEqual([
+          constraint('u', 'unique', 'UNIQUE (a, b)', [1, 2])
+        ]);
+      });
+
+      test('reads a foreign key to another schema’s table with its actions and match', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE SCHEMA other;
+          CREATE TABLE other.parent (x int, y int, PRIMARY KEY (y, x));
+          CREATE TABLE t (a int, b int, CONSTRAINT fk FOREIGN KEY (a, b)
+            REFERENCES other.parent (y, x) MATCH FULL ON DELETE CASCADE ON UPDATE SET NULL)`);
+        const parent = await sql.query(`SELECT 'other.parent'::regclass::oid AS o`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(tableNamed(snapshot, 't').constraints).toEqual([
+          constraint(
+            'fk',
+            'foreign-key',
+            'FOREIGN KEY (a, b) REFERENCES other.parent(y, x) MATCH FULL ON UPDATE SET NULL ON DELETE CASCADE',
+            [1, 2],
+            {
+              references: {
+                tableOid: Number(parent.rows[0].o),
+                namespace: 'other',
+                name: 'parent',
+                columns: [2, 1],
+                onUpdate: 'set null',
+                onDelete: 'cascade',
+                match: 'full'
+              }
+            }
+          )
+        ]);
+      });
+
+      test('reads the other actions of a foreign key, and its default ones', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE p (id int PRIMARY KEY);
+          CREATE TABLE t (a int DEFAULT 1, b int, c int,
+            CONSTRAINT f1 FOREIGN KEY (a) REFERENCES p ON DELETE SET DEFAULT ON UPDATE RESTRICT,
+            CONSTRAINT f2 FOREIGN KEY (b) REFERENCES p,
+            CONSTRAINT f3 FOREIGN KEY (c) REFERENCES p ON DELETE NO ACTION)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(
+          tableNamed(snapshot, 't').constraints.map((c) => [
+            c.name,
+            c.references?.onUpdate,
+            c.references?.onDelete,
+            c.references?.match
+          ])
+        ).toEqual([
+          ['f1', 'restrict', 'set default', 'simple'],
+          ['f2', 'no action', 'no action', 'simple'],
+          ['f3', 'no action', 'no action', 'simple']
+        ]);
+      });
+
+      test('reads a deferrable constraint that starts deferred', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int,
+          CONSTRAINT d1 UNIQUE (a) DEFERRABLE INITIALLY DEFERRED,
+          CONSTRAINT d2 UNIQUE (a) DEFERRABLE INITIALLY IMMEDIATE)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(tableNamed(snapshot, 't').constraints).toEqual([
+          constraint('d1', 'unique', 'UNIQUE (a) DEFERRABLE INITIALLY DEFERRED', [1], {
+            deferrable: true,
+            deferred: true
+          }),
+          constraint('d2', 'unique', 'UNIQUE (a) DEFERRABLE', [1], { deferrable: true })
+        ]);
+      });
+
+      test('reads a check with its stored form, without its locations', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (z int, a int, CONSTRAINT ck CHECK (a > 0))');
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(tableNamed(snapshot, 't').constraints).toEqual([
+          constraint('ck', 'check', 'CHECK ((a > 0))', [2], { checkStored: aGreaterThan0(2) })
+        ]);
+      });
+
+      test('reads a check added NOT VALID as not validated', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int);
+          ALTER TABLE t ADD CONSTRAINT nv CHECK (a > 0) NOT VALID`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(tableNamed(snapshot, 't').constraints).toEqual([
+          constraint('nv', 'check', 'CHECK ((a > 0)) NOT VALID', [1], {
+            validated: false,
+            checkStored: aGreaterThan0(1)
+          })
+        ]);
+      });
+
+      // A range type's gist operator class is built in, so no extension is needed
+      test('reads an exclusion constraint over a range', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (id int, r int4range,
+          CONSTRAINT ex EXCLUDE USING gist (r WITH &&))`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(tableNamed(snapshot, 't').constraints).toEqual([
+          constraint('ex', 'exclusion', 'EXCLUDE USING gist (r WITH &&)', [2])
+        ]);
+      });
+
+      test('reads an exclusion over an expression with column 0', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, b int,
+          CONSTRAINT ex EXCLUDE USING gist ((int4range(a, b)) WITH &&))`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(tableNamed(snapshot, 't').constraints).toEqual([
+          constraint('ex', 'exclusion', 'EXCLUDE USING gist (int4range(a, b) WITH &&)', [0])
+        ]);
+      });
+
+      test('reads a check over no column with no columns', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int, CONSTRAINT no_column CHECK (true))');
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(
+          tableNamed(snapshot, 't').constraints.map((c) => [c.name, c.kind, c.columns])
+        ).toEqual([['no_column', 'check', []]]);
+      });
+
+      // The query is restricted to the covered tables: PostgreSQL's own catalogs hold constraints
+      // of their own, which a snapshot attaches to no table
+      test('asks only for the constraints of the covered tables', async () => {
+        const { sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int PRIMARY KEY)');
+
+        const asked = await sql.query(CONSTRAINTS);
+
+        expect(asked.rows.map((row) => row.name)).toEqual(['t_pkey']);
+      });
+
+      // A partition is a table of its own: it lists what it receives from its parent without a
+      // clone (a check, as of PostgreSQL 16), as an INHERITS child does, but not the clone of
+      // its parent's primary key, which has the parent's constraint as its `conparentid`
+      test('reads what a partition and an inheriting child receive, but not a partition’s clones', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE pt (id int, k int, CONSTRAINT pt_pk PRIMARY KEY (id, k),
+            CONSTRAINT pt_ck CHECK (id > 0)) PARTITION BY RANGE (id);
+          CREATE TABLE pt1 PARTITION OF pt FOR VALUES FROM (0) TO (10);
+          CREATE TABLE c0 (a int, CONSTRAINT c0_ck CHECK (a > 0));
+          CREATE TABLE ch () INHERITS (c0)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(
+          ['pt', 'pt1', 'c0', 'ch'].map((n) =>
+            tableNamed(snapshot, n).constraints.map((c) => [c.name, c.kind])
+          )
+        ).toEqual([
+          [
+            ['pt_ck', 'check'],
+            ['pt_pk', 'primary-key']
+          ],
+          [['pt_ck', 'check']],
+          [['c0_ck', 'check']],
+          [['c0_ck', 'check']]
+        ]);
+      });
+
+      test('gives a detached partition the keys it had only as clones', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE pt (id int PRIMARY KEY) PARTITION BY RANGE (id);
+          CREATE TABLE pt1 PARTITION OF pt FOR VALUES FROM (0) TO (10);
+          ALTER TABLE pt DETACH PARTITION pt1`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(tableNamed(snapshot, 'pt1').constraints.map((c) => c.name)).toEqual(['pt1_pkey']);
+      });
+
+      // PostgreSQL adds a foreign key to the referencing table for each partition it points at,
+      // under a name of its own: the person wrote one
+      test('reads one foreign key to a partitioned table, not its clones per partition', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE tgt (id int, k int, PRIMARY KEY (id, k))
+            PARTITION BY RANGE (id);
+          CREATE TABLE tgt1 PARTITION OF tgt FOR VALUES FROM (0) TO (10);
+          CREATE TABLE tgt2 PARTITION OF tgt FOR VALUES FROM (10) TO (20);
+          CREATE TABLE src (id int, k int);
+          ALTER TABLE src ADD CONSTRAINT sfk FOREIGN KEY (id, k) REFERENCES tgt (id, k)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(tableNamed(snapshot, 'src').constraints.map((c) => c.name)).toEqual(['sfk']);
+      });
+
+      test('reads every kind on one table, ordered by name in byte order', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE p (id int PRIMARY KEY);
+          CREATE TABLE t (id int, a int, r int4range,
+            CONSTRAINT "b_unique" UNIQUE (a), CONSTRAINT "Z_pk" PRIMARY KEY (id),
+            CONSTRAINT "_ex" EXCLUDE USING gist (r WITH &&),
+            CONSTRAINT "a_fk" FOREIGN KEY (a) REFERENCES p, CONSTRAINT "a_check" CHECK (a > 0))`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(tableNamed(snapshot, 't').constraints.map((c) => [c.name, c.kind])).toEqual([
+          ['Z_pk', 'primary-key'],
+          ['_ex', 'exclusion'],
+          ['a_check', 'check'],
+          ['a_fk', 'foreign-key'],
+          ['b_unique', 'unique']
+        ]);
+      });
+
+      test('puts each constraint with its own table, and none with a table that has none', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE a (x int UNIQUE);
+          CREATE TABLE b (y int PRIMARY KEY);
+          CREATE TABLE empty (z int)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(
+          ['a', 'b', 'empty'].map((n) => tableNamed(snapshot, n).constraints.map((c) => c.name))
+        ).toEqual([['a_x_key'], ['b_pkey'], []]);
+      });
+
+      test('gives the oids and the attnums as numbers', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE p (id int PRIMARY KEY);
+          CREATE TABLE t (a int REFERENCES p)`);
+
+        const [fk] = tableNamed(await snapshotOf(connection), 't').constraints;
+
+        expect([
+          typeof fk?.oid,
+          typeof fk?.columns[0],
+          typeof fk?.references?.tableOid,
+          typeof fk?.references?.columns[0]
+        ]).toEqual(['number', 'number', 'number', 'number']);
+      });
+
+      test('keeps the oid, the columns and the stored check when columns and constraints are renamed', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, b int, CONSTRAINT u UNIQUE (a, b),
+          CONSTRAINT ck CHECK (a > 0))`);
+        const before = tableNamed(await snapshotOf(connection), 't').constraints;
+
+        await sql.query(`ALTER TABLE t RENAME COLUMN a TO aa;
+          ALTER TABLE t RENAME CONSTRAINT u TO u2`);
+        const after = tableNamed(await snapshotOf(connection), 't').constraints;
+
+        expect(after.map((c) => [c.oid, c.name, c.definition, c.columns, c.checkStored])).toEqual([
+          [before[0]?.oid, 'ck', 'CHECK ((aa > 0))', [1], before[0]?.checkStored],
+          [before[1]?.oid, 'u2', 'UNIQUE (aa, b)', [1, 2], null]
+        ]);
+      });
+
+      test('gives a new oid to a constraint dropped and added under its name', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int, CONSTRAINT u UNIQUE (a))');
+        const before = tableNamed(await snapshotOf(connection), 't').constraints;
+
+        await sql.query(
+          'ALTER TABLE t DROP CONSTRAINT u; ALTER TABLE t ADD CONSTRAINT u UNIQUE (a)'
+        );
+        const after = tableNamed(await snapshotOf(connection), 't').constraints;
+
+        expect(after[0]?.oid).not.toBe(before[0]?.oid);
+      });
+
+      test('leaves out NOT NULL, which PostgreSQL 16 does not keep as a constraint', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a int NOT NULL)');
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(tableNamed(snapshot, 't').constraints).toEqual([]);
+      });
+    });
   });
 
   describe('readSnapshotIn', () => {
@@ -579,10 +920,10 @@ describePostgres("the run's server", () => {
           };
         });
 
-      // Three statements: the search_path pinned, then the tables, then the columns
+      // Four statements: the search_path pinned, then the tables, the columns and the constraints
       expect([await counted(small.connection), await counted(large.connection)]).toEqual([
-        { queries: 3, tables: 1, columns: 2 },
-        { queries: 3, tables: 60, columns: 600 }
+        { queries: 4, tables: 1, columns: 2 },
+        { queries: 4, tables: 60, columns: 600 }
       ]);
     });
   });

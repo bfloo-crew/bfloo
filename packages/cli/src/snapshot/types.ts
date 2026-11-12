@@ -68,6 +68,75 @@ export interface SnapshotColumn {
   generatedStored: string | null;
 }
 
+/** The kind of a constraint, from `contype`. NOT NULL is not one: PostgreSQL 16 keeps it apart. */
+export type ConstraintKind = 'primary-key' | 'unique' | 'foreign-key' | 'check' | 'exclusion';
+
+/** What a foreign key does on update or delete, from `confupdtype` and `confdeltype`. */
+export type ReferentialAction = 'no action' | 'restrict' | 'cascade' | 'set null' | 'set default';
+
+/** How a foreign key matches a null in a composite key, from `confmatchtype`. */
+export type MatchType = 'simple' | 'full' | 'partial';
+
+/** The table a foreign key points at, and how. */
+export interface ConstraintReference {
+  /** The referenced table's `oid`. It compares only within one database. */
+  tableOid: number;
+  /** The name of the referenced table's schema. */
+  namespace: string;
+  /** The referenced table's name. */
+  name: string;
+  /** The referenced columns' attnums (`confkey`), in the key's order. */
+  columns: number[];
+  /** What happens to this table's rows when a referenced key is updated (`ON UPDATE`). */
+  onUpdate: ReferentialAction;
+  /** What happens to this table's rows when a referenced row is deleted (`ON DELETE`). */
+  onDelete: ReferentialAction;
+  /** How a null in a composite key is matched (`MATCH`). */
+  match: MatchType;
+}
+
+/**
+ * One constraint of a table, from `pg_constraint`. The printed `definition` is what a person is
+ * shown; the other fields are what PostgreSQL stores, which a comparison within one database uses,
+ * as the printed text follows the renaming of a column.
+ */
+export interface SnapshotConstraint {
+  /**
+   * The constraint's `oid`. It survives a rename of the constraint and of the columns it uses; a
+   * constraint dropped and added again under its name gets a new one, and so does one that uses a
+   * column whose type is changed (`ALTER COLUMN TYPE` rebuilds it). Compares only within one
+   * database.
+   */
+  oid: number;
+  /** The constraint's name. */
+  name: string;
+  /** Its kind. */
+  kind: ConstraintKind;
+  /** Its definition as `pg_get_constraintdef` writes it, `NOT VALID` and `DEFERRABLE` included. */
+  definition: string;
+  /**
+   * The attnums of the table's columns it covers (`conkey`), in the key's order; 0 stands for an
+   * expression of an exclusion constraint. Empty for a check over no column.
+   */
+  columns: number[];
+  /** Whether it may be deferred to the end of a transaction (`condeferrable`). */
+  deferrable: boolean;
+  /** Whether it is deferred until then by default (`condeferred`). */
+  deferred: boolean;
+  /**
+   * Whether PostgreSQL has checked the rows already there (`convalidated`); false for NOT VALID.
+   */
+  validated: boolean;
+  /** The table a foreign key points at; `null` for any other kind. */
+  references: ConstraintReference | null;
+  /**
+   * A check's expression as PostgreSQL stores it (`conbin` as text, its `:location` fields
+   * removed): it names columns by attnum, so it stays when a column is renamed. `null` for any
+   * other kind. Compares only within one database.
+   */
+  checkStored: string | null;
+}
+
 /** One table of a snapshot. */
 export interface SnapshotTable {
   /**
@@ -82,6 +151,13 @@ export interface SnapshotTable {
   kind: TableKind;
   /** Its columns in `attnum` order, dropped and system columns left out. */
   columns: SnapshotColumn[];
+  /**
+   * Its constraints, ordered by name in byte order. They include what a partition or an `INHERITS`
+   * child receives from its parent without a clone, such as a check (`conislocal` false), but not
+   * the clones PostgreSQL makes on a partition of its parent's primary key, unique key or foreign
+   * key, nor of a foreign key to a partitioned table (`conparentid` set), as of 2026-11-12.
+   */
+  constraints: SnapshotConstraint[];
 }
 
 /**
@@ -132,9 +208,9 @@ export interface BookkeepingTable {
 }
 
 /**
- * A database's tables and columns at one moment, without what every comparison leaves out (as of
- * 2026-11-12): bfloo's own namespace, the tables extensions created and the migration tools'
- * bookkeeping tables (`BOOKKEEPING_TABLES`).
+ * A database's tables, columns and constraints at one moment, without what every comparison
+ * leaves out (as of 2026-11-12): bfloo's own namespace, the tables extensions created and the
+ * migration tools' bookkeeping tables (`BOOKKEEPING_TABLES`).
  */
 export interface Snapshot {
   /** The tables, ordered by namespace and then name. */

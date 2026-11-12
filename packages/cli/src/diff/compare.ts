@@ -1,8 +1,9 @@
-// The diff of two snapshots: which tables and columns were added, removed, renamed, moved or
-// changed, told by PostgreSQL's ids where both snapshots came from one database
+// The diff of two snapshots: which tables, columns and constraints were added, removed, renamed,
+// moved or changed, told by PostgreSQL's ids where both snapshots came from one database
 
 import type { Snapshot, SnapshotTable } from '../snapshot/types.ts';
 import { diffColumns } from './columns.ts';
+import { diffConstraints } from './constraints.ts';
 import { byBytes } from './order.ts';
 import type { Change, TableName } from './types.ts';
 
@@ -41,14 +42,19 @@ function keptChanges(before: SnapshotTable, after: SnapshotTable, same: boolean)
     });
   }
 
-  // 3. Its columns
-  return [...changes, ...diffColumns(to, before.columns, after.columns, same)];
+  // 3. Its columns, then its constraints
+  return [
+    ...changes,
+    ...diffColumns(to, before.columns, after.columns, same),
+    ...diffConstraints(to, before.constraints, after.constraints, same)
+  ];
 }
 
 /**
  * The changes between two snapshots, ordered by the table's schema and name (its later name for a
  * kept table, its earlier for a removed one), a table's own change first, then its columns by
- * attnum. A table added or removed lists no column changes: its columns come with it.
+ * attnum, then its constraints by name. A table added or removed lists no column or constraint
+ * changes: its columns and constraints come with it.
  *
  * @param before - The earlier snapshot.
  * @param after - The later snapshot.

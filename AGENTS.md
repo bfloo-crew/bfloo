@@ -10,7 +10,7 @@ shows where each variable the config reads comes from (`packages/cli/src/command
 `src/variables`); and `bfloo ping`, which connects to each database read-only and says whether
 it can be reached, safely, on PostgreSQL 16 (`packages/cli/src/commands/ping`, through
 `src/connection`), a spinner on stderr while it connects. `packages/cli/src/snapshot` reads a
-database's tables and columns, with PostgreSQL's ids, for the gate, leaving out the built-in list
+database's tables, columns and constraints, with PostgreSQL's ids, for the gate, leaving out the built-in list
 every comparison leaves out (bfloo's namespace, extensions' tables, the migration tools'
 bookkeeping tables) and recording it. `packages/cli/src/diff` compares two snapshots, telling a
 rename from a drop by PostgreSQL's ids. No command calls them yet (as of 2026-11-12).
