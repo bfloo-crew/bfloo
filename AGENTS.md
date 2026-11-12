@@ -2,7 +2,7 @@
 
 A Bun workspace for the `bfloo` CLI. As of 2026-11-12 it holds `packages/cli`, compiled into one
 `bfloo` binary. It answers `--help` and `--version`, checks the project's `bfloo/config.yaml` when
-run bare (`packages/cli/src/project` finds it, `src/config` reads it), and has four commands, each
+run bare (`packages/cli/src/project` finds it, `src/config` reads it), and has five commands, each
 as text or, with `--json`, as JSON: `bfloo init`, which writes a project's first config from the
 database address it already sets, never a value, and keeps its `.env` files out of git
 (`packages/cli/src/commands/init`), asking on a terminal what it can't guess; `bfloo env`, which
@@ -12,7 +12,10 @@ it can be reached, safely, on PostgreSQL 16 (`packages/cli/src/commands/ping`, t
 `src/connection`), a spinner on stderr while it connects; and `bfloo review`, which replays a pull
 request's migrations at its base and head on a throwaway database and writes what they did as a PR
 comment and a review record (`packages/cli/src/commands/review`, through `src/replay`, `src/diff`,
-`src/findings` and `src/review`), needing no config. `packages/cli/src/snapshot` reads a
+`src/findings` and `src/review`), needing no config; and `bfloo gate`, which in a deploy pipeline
+reads the target database read-only, blocks when it differs from what the deployed commit makes
+or a danger finding isn't accepted (`packages/cli/src/commands/gate`, sharing
+`packages/cli/src/pipeline` with `review`). `packages/cli/src/snapshot` reads a
 database's tables and columns, with PostgreSQL's ids, for the gate, leaving out the built-in list
 every comparison leaves out (bfloo's namespace, extensions' tables, the migration tools'
 bookkeeping tables) and recording it. `packages/cli/src/diff` compares two snapshots, telling a

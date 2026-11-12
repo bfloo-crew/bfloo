@@ -326,6 +326,29 @@ describe('diffSnapshots', () => {
       ]);
     });
 
+    test('still tells two nextval defaults of other sequences when stored otherwise', () => {
+      // The nextval rule is for two databases only: here the stored form decides
+      const before = snapshot(
+        table(1, 'users', [column(1, 'id', { default: "nextval('s1'::regclass)" })])
+      );
+      const after = snapshot(
+        table(1, 'users', [
+          column(1, 'id', { default: "nextval('s2'::regclass)", defaultStored: 'other' })
+        ])
+      );
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: {
+            default: { before: "nextval('s1'::regclass)", after: "nextval('s2'::regclass)" }
+          }
+        }
+      ]);
+    });
+
     test('tells a generation expression changed in its stored form and its printed one', () => {
       const before = snapshot(table(1, 'users', [column(1, 'id', { generated: '(a * 2)' })]));
       const after = snapshot(
@@ -738,6 +761,38 @@ describe('diffSnapshots', () => {
 
       expect(diffSnapshots(before, after, apart)).toEqual([]);
     });
+
+    test('gives no change for two nextval defaults on sequences of other names', () => {
+      // A renamed table keeps its sequence's old name, a schema-qualified or quoted one included
+      const before = snapshot(
+        table(1, 'users', [column(1, 'id', { default: "nextval('old_users_id_seq'::regclass)" })])
+      );
+      const after = snapshot(
+        table(1, 'users', [
+          column(1, 'id', { default: `nextval('"My S"."it''s_id_seq"'::regclass)` })
+        ])
+      );
+
+      expect(diffSnapshots(before, after, apart)).toEqual([]);
+    });
+
+    test.each([['1'], ["(nextval('users_id_seq'::regclass) + 1)"], [null]])(
+      'tells a nextval default against %p',
+      (other) => {
+        const nextval = "nextval('users_id_seq'::regclass)";
+        const before = snapshot(table(1, 'users', [column(1, 'id', { default: nextval })]));
+        const after = snapshot(table(1, 'users', [column(1, 'id', { default: other })]));
+
+        expect(diffSnapshots(before, after, apart)).toEqual([
+          {
+            type: 'column-changed',
+            table: users,
+            column: 'id',
+            fields: { default: { before: nextval, after: other } }
+          }
+        ]);
+      }
+    );
 
     test('tells a changed default, expression and collation by their text', () => {
       // The printed text differs while every stored field is the same

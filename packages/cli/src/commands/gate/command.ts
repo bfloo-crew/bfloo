@@ -1,0 +1,236 @@
+// `bfloo gate`: in a deploy pipeline, before the team's own migrate command runs on production, the
+// migrations of the commit already deployed (the base) and of the one being deployed (the head)
+// replayed on a throwaway database, production read without writing, and the deploy blocked when
+// production is not what the base makes or the head does something dangerous. The repository and
+// the record are handled here, around the pure report (`renderGate`) and the checked options
+// (`optionsOf`)
+
+import { sameDatabase } from '../../connection/settings.ts';
+import { diffSnapshots } from '../../diff/compare.ts';
+import { findingsOf } from '../../findings/rules.ts';
+import { asVariable, say, type Words } from '../../lib/utils/words.ts';
+import { json } from '../../output/json.ts';
+import type { Outcome } from '../../output/types.ts';
+import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';
+import { PIPELINE_OPTIONS } from '../../pipeline/options.ts';
+import { refusal } from '../../pipeline/refusal.ts';
+import { replayShown } from '../../pipeline/replaying.ts';
+import { commitsOf, repositoryOf, throwawayOf } from '../../pipeline/repository.ts';
+import { writeOutput } from '../../pipeline/write.ts';
+import { formatOf, JSON_OPTION } from '../../program/options.ts';
+import type { Command, Context, OptionValues } from '../../program/types.ts';
+import { unknownTarget } from '../../program/unknown-target.ts';
+import { VERSION } from '../../program/version.ts';
+import { withoutConfig } from '../../program/without-config.ts';
+import { loadConfig } from '../../project/load.ts';
+import { targetsOf } from '../../project/targets.ts';
+import { gateRecordOf } from '../../review/gate-record.ts';
+import { optionsOf } from './options.ts';
+import { exitCodeOf, renderGate } from './report.ts';
+import { readTarget, targetSettingsOf } from './target.ts';
+
+// `GATE`'s run: the options, the config's target, the repository and the throwaway database, the
+// two commits found, the migrations replayed from the base, the target read, and the gate made and
+// written, as a report, and the code the run ends with
+async function run(values: OptionValues, { cwd, shell, progress }: Context): Promise<Outcome> {
+  // 1. The options
+  const format = formatOf(values);
+  const options = optionsOf(values);
+  if ('problems' in options) {
+    return refusal('invalid_option', options.problems, format, 2);
+  }
+
+  // 2. The project's config, or the outcome saying why there is none, and the environment `--env`
+  // names, if the config has it
+  const loaded = loadConfig(cwd);
+  if (loaded.found !== 'config') {
+    return withoutConfig(loaded, cwd, format);
+  }
+  const { config, root: project } = loaded;
+  const chosen = targetsOf(config, { environment: options.environment });
+  if ('problem' in chosen) {
+    return unknownTarget(chosen, format);
+  }
+
+  // 3. How the target is reached, from the config and the variables, before anything slow runs
+  const target = targetSettingsOf(config, project, options.environment, shell);
+  if ('problem' in target) {
+    return refusal('target_failed', [target.problem], format, 1);
+  }
+
+  // 4. The git repository the folder is in, and the throwaway database's settings, which must not
+  // name the target
+  const repository = repositoryOf(cwd, shell, 'gate');
+  if ('problem' in repository) {
+    return refusal('no_repository', [repository.problem], format, 1);
+  }
+  const { root } = repository;
+  const throwaway = throwawayOf(shell, cwd);
+  if ('problem' in throwaway) {
+    return refusal('no_database', [throwaway.problem], format, 1);
+  }
+  // The replay runs migrations, so the throwaway must not be the target; the address is not
+  // printed
+  if (sameDatabase(throwaway.settings, target.settings)) {
+    return refusal(
+      'no_database',
+      [
+        say`${asVariable(DATABASE_VARIABLE)} names the target database: the replay runs migrations, so it needs a separate empty throwaway database.`
+      ],
+      format,
+      1
+    );
+  }
+
+  // 5. The commit each side names: here the base is what is deployed, not the merge base
+  const commits = commitsOf(root, options.base, options.head, shell);
+  if ('problem' in commits) {
+    return refusal('unknown_ref', [commits.problem], format, 1);
+  }
+
+  // 6. The migrations replayed from the deployed commit, a spinner for a person while they run.
+  // The team's tool is given the shell without the variables the target's connection reads (the
+  // address's own variable is overridden by the replay either way): a tool reading the target's
+  // variables would otherwise run the migrations on it
+  const targetVariables = new Set(target.variables);
+  const replayShell = Object.fromEntries(
+    Object.entries(shell).filter(([name]) => !targetVariables.has(name))
+  );
+  const replayed = await replayShown(
+    {
+      repo: root,
+      base: commits.baseCommit,
+      head: options.head,
+      command: options.migrate,
+      settings: throwaway.settings,
+      url: throwaway.url,
+      shell: replayShell,
+      timeLimit: options.timeLimit,
+      ...(options.install === undefined ? {} : { install: options.install }),
+      ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
+    },
+    format,
+    progress
+  );
+  if ('problem' in replayed) {
+    return refusal('replay_failed', [replayed.problem], format, 1);
+  }
+
+  // 7. The target's structure, read without writing
+  const read = await readTarget(target.settings);
+  if ('problem' in read) {
+    return refusal('target_failed', [read.problem], format, 1);
+  }
+
+  // 8. The drift, by name as two databases are told apart, and what the head's migrations do; the
+  // record's base is the commit deployed, as typed
+  const { before, after } = replayed;
+  const drift = diffSnapshots(before.snapshot, read.snapshot, { sameDatabase: false });
+  const changes = diffSnapshots(before.snapshot, after.snapshot, { sameDatabase: true });
+  const record = gateRecordOf({
+    version: VERSION,
+    base: { ref: options.base, commit: commits.baseCommit },
+    head: { ref: options.head, commit: commits.headCommit },
+    changes,
+    findings: findingsOf(changes),
+    baseLeftOut: before.snapshot.leftOut,
+    headLeftOut: after.snapshot.leftOut,
+    targetLeftOut: read.snapshot.leftOut,
+    drift,
+    acceptDanger: options.acceptDanger,
+    environment: options.environment
+  });
+
+  // 9. The record, if asked for, only now that there is something to write
+  const failures: Words[] = [];
+  let written: string | undefined;
+  if (options.record !== undefined) {
+    const failed = writeOutput(cwd, options.record, `${JSON.stringify(record, null, 2)}\n`);
+    if (failed === undefined) {
+      written = options.record;
+    } else {
+      failures.push(failed);
+    }
+  }
+
+  // 10. A write that failed ends the run with 1 and is said (as a `--json` document, instead of
+  // the record, with --json); else the report or the record, and the code: 1 when it blocked
+  const unwritten =
+    failures.length === 0 ? undefined : refusal('write_failed', failures, format, 1);
+  if (unwritten !== undefined && format === 'json') return unwritten;
+  return {
+    exitCode: unwritten?.exitCode ?? exitCodeOf(record),
+    stdout: format === 'json' ? json(record) : renderGate(record, written),
+    stderr: unwritten?.stderr ?? []
+  };
+}
+
+/**
+ * `bfloo gate`: in the deploy pipeline, before the team's own migrate command runs on a target,
+ * checks that the target is what the commit already deployed makes, and that the commit being
+ * deployed does nothing dangerous. The team's migrate command (`--migrate`, after `--install` if
+ * given) runs in a checkout of `--base`, the commit already deployed, and then of `--head`
+ * (`HEAD` when left out) on one empty throwaway PostgreSQL database, whose address is in
+ * `BFLOO_REPLAY_DATABASE_URL` (as for `bfloo review`, which replays from where the head branched
+ * off its base instead). The target is the one database of the environment `--env` names in
+ * `bfloo/config.yaml`, read as `bfloo ping` reads one, in a transaction that can change nothing;
+ * an environment with several databases is refused, as the gate checks one per run. It keeps no
+ * history and writes nothing to the target. The throwaway must be another database than the target:
+ * a run whose two addresses name the same host, port and database is refused before anything
+ * runs (a best effort, as `localhost` and `127.0.0.1`, or an alias, look different).
+ *
+ * The team's commands run in an environment that holds none of the variables the target's
+ * connection reads in the config (only the throwaway's address, in `--url-variable`), so a tool
+ * that reads those (Rails or Django settings reading `DB_HOST`, say) finds no way to production
+ * and fails instead of migrating it. bfloo can't strip a file: a tool that reads its own `.env`
+ * file itself (dotenv) could still find a production address there, so production addresses
+ * belong out of the files the deploy job's checkout holds (as of 2026-11-12).
+ * TODO(docs): say so in the user docs.
+ *
+ * The gate is `blocked` when the target differs from what the base makes (drift, by name, ignoring
+ * the tables both leave out), which no option lets through, or when the head's migrations have a
+ * danger finding and `--accept-danger` was not given. That switch is meant to be set only in a
+ * job a person approved, such as a GitHub environment with required reviewers; the approval is
+ * GitHub's. Warnings and notes are shown and never block. `--record` writes the gate record's
+ * JSON to a file.
+ *
+ * Exit code 0 when the gate passes; 1 when it blocks, and when it could not be made: no project or
+ * a config with problems, the target not set up here, unusable or unreachable, no git repository,
+ * the throwaway database's variable missing or unusable, a ref that names no commit, a database
+ * that isn't empty, a command that failed or timed out, or a record that can't be written (after
+ * the report is printed; with `--json`, the problem is printed instead of the record); 2 when
+ * `--env`, `--base` or `--migrate` is left out, `--time-limit` is no whole number of minutes from 1
+ * to 35791, or `--env` names an environment the config doesn't have.
+ *
+ * `--json` prints the gate record as one line of JSON instead of the text, with the same exit
+ * codes; a gate that could not be made is a `--json` problem (`JsonProblem`) instead.
+ */
+export const GATE: Command = {
+  summary: 'Blocks a deploy to a database that has drifted, or a dangerous change',
+  options: {
+    env: {
+      type: 'string',
+      value: 'name',
+      description: 'The environment in the config whose database is the target'
+    },
+    base: {
+      type: 'string',
+      value: 'ref',
+      description:
+        'The commit already deployed to the target, whose migrations the target should hold'
+    },
+    ...PIPELINE_OPTIONS,
+    'accept-danger': {
+      type: 'boolean',
+      description:
+        'Let danger findings through; set it only in a job a person approved, such as a GitHub environment with required reviewers. Drift is never let through'
+    },
+    record: {
+      type: 'string',
+      value: 'file',
+      description: "Write the gate record's JSON to this file"
+    },
+    json: JSON_OPTION
+  },
+  run
+};

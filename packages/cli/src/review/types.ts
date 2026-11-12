@@ -35,6 +35,41 @@ export interface ReviewInput {
   headLeftOut: SnapshotLeftOut[];
 }
 
+/** Whether a deploy may go on: `bfloo gate` blocks it on drift or on a danger finding. */
+export type GateOutcome = 'passed' | 'blocked';
+
+/** What `gateRecordOf` is given: a review's input, plus the drift and whether danger is accepted. */
+export interface GateInput extends ReviewInput {
+  /** The differences between what the base deploys and the target, from `diffSnapshots`. */
+  drift: Change[];
+  /** Whether `--accept-danger` was given: danger findings are let through. */
+  acceptDanger: boolean;
+  /** The tables the target's snapshot left out. */
+  targetLeftOut: SnapshotLeftOut[];
+  /** The config's environment whose database is the target. */
+  environment: string;
+}
+
+/**
+ * The record of one gate run: the review record's fields (the base is the commit deployed, as
+ * given, and the changes and findings are those of base to head), plus the drift of the target and
+ * what was accepted, and a gate's own outcome (as of 2026-11-12). It holds no time, as the review
+ * record.
+ */
+export interface GateRecord extends Omit<ReviewRecord, 'outcome'> {
+  /** The config's environment whose database was the target; never its address. */
+  environment: string;
+  /**
+   * What differs between the database the base's migrations make and the target, as `base` to
+   * `target` changes, by name; none when the target is what the base deploys.
+   */
+  drift: Change[];
+  /** The danger findings `--accept-danger` let through; none without it. */
+  accepted: Finding[];
+  /** `blocked` when there is drift or an unaccepted finding that fails the check, else `passed`. */
+  outcome: GateOutcome;
+}
+
 /**
  * The record of one run. It holds no time: pure code has no clock, so a caller that wants one adds
  * it beside the record.

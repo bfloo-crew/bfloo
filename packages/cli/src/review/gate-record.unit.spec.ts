@@ -1,0 +1,117 @@
+// `gateRecordOf`: a run with nothing to block, drift, danger with and without `--accept-danger`
+// (drift never accepted), what was accepted, the target's left-out tables, and a JSON round trip
+
+import { describe, expect, test } from 'bun:test';
+
+import type { SnapshotLeftOut } from '../snapshot/types.ts';
+import { CHANGES, FINDINGS, gateRecordWith } from './review.fixtures.ts';
+
+describe('gateRecordOf', () => {
+  test('passes a run with no drift and no findings, with the review record fields', () => {
+    expect(gateRecordWith()).toEqual({
+      formatVersion: 1,
+      bflooVersion: '0.0.0-dev',
+      base: { ref: 'main', commit: 'a'.repeat(40) },
+      head: { ref: 'feat/x', commit: 'b'.repeat(40) },
+      changes: [],
+      findings: [],
+      leftOut: [],
+      counts: { danger: 0, warning: 0, note: 0 },
+      environment: 'production',
+      drift: [],
+      accepted: [],
+      outcome: 'passed'
+    });
+  });
+
+  test('passes with warnings and notes only', () => {
+    const findings = [FINDINGS['table-renamed'], FINDINGS['identity-added']];
+
+    expect(gateRecordWith({ findings }).outcome).toBe('passed');
+  });
+
+  test('blocks on drift, which the findings do not change', () => {
+    const record = gateRecordWith({ drift: [CHANGES['column-added']] });
+
+    expect(record.outcome).toBe('blocked');
+    expect(record.drift).toEqual([CHANGES['column-added']]);
+  });
+
+  test('blocks on a danger finding, accepting nothing', () => {
+    const record = gateRecordWith({ findings: [FINDINGS['column-dropped']] });
+
+    expect(record.outcome).toBe('blocked');
+    expect(record.accepted).toEqual([]);
+  });
+
+  test('lets a danger finding through with --accept-danger, and says which', () => {
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-renamed']];
+    const record = gateRecordWith({ findings, acceptDanger: true });
+
+    expect(record.outcome).toBe('passed');
+    expect(record.accepted).toEqual([FINDINGS['column-dropped']]);
+    expect(record.counts.danger).toBe(1);
+  });
+
+  test('never accepts drift, with --accept-danger or without', () => {
+    const record = gateRecordWith({
+      drift: [CHANGES['table-removed']],
+      findings: [FINDINGS['column-dropped']],
+      acceptDanger: true
+    });
+
+    expect(record.outcome).toBe('blocked');
+  });
+
+  test('merges a table only the target, only the base or only the head leaves out', () => {
+    const fromTarget: SnapshotLeftOut = {
+      namespace: 'public',
+      name: 'spatial_ref_sys',
+      why: 'extension',
+      extension: 'postgis'
+    };
+    const fromBase: SnapshotLeftOut = {
+      namespace: 'public',
+      name: 'schema_migrations',
+      why: 'bookkeeping',
+      tool: 'Rails'
+    };
+    const fromHead: SnapshotLeftOut = {
+      namespace: 'audit',
+      name: 'versions',
+      why: 'bookkeeping',
+      tool: 'Django'
+    };
+
+    const record = gateRecordWith({
+      targetLeftOut: [fromTarget],
+      baseLeftOut: [fromBase],
+      headLeftOut: [fromHead]
+    });
+
+    expect(record.leftOut).toEqual([fromHead, fromBase, fromTarget]);
+  });
+
+  test('lists a table the base and the target both leave out once', () => {
+    const migrations: SnapshotLeftOut = {
+      namespace: 'public',
+      name: '_prisma_migrations',
+      why: 'bookkeeping',
+      tool: 'Prisma'
+    };
+
+    expect(
+      gateRecordWith({ targetLeftOut: [migrations], baseLeftOut: [migrations] }).leftOut
+    ).toEqual([migrations]);
+  });
+
+  test('survives a JSON round trip unchanged', () => {
+    const record = gateRecordWith({
+      drift: [CHANGES['column-removed']],
+      findings: [FINDINGS['column-dropped']],
+      acceptDanger: true
+    });
+
+    expect(JSON.parse(JSON.stringify(record))).toEqual(record);
+  });
+});

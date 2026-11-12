@@ -3,6 +3,7 @@
 
 import type { Command } from '../program/types.ts';
 import { ENV } from './env/command.ts';
+import { GATE } from './gate/command.ts';
 import { INIT } from './init/command.ts';
 import { PING } from './ping/command.ts';
 import { REVIEW } from './review/command.ts';
@@ -15,5 +16,6 @@ export const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ['init', INIT],
   ['env', ENV],
   ['ping', PING],
-  ['review', REVIEW]
+  ['review', REVIEW],
+  ['gate', GATE]
 ]);

@@ -3,8 +3,9 @@
 import type { Change, TableName } from '../diff/types.ts';
 import type { Finding, FindingCode, FindingSeverity } from '../findings/types.ts';
 import type { SnapshotColumn } from '../snapshot/types.ts';
+import { gateRecordOf } from './gate-record.ts';
 import { reviewRecordOf } from './record.ts';
-import type { ReviewInput, ReviewRecord, ReviewRevision } from './types.ts';
+import type { GateInput, GateRecord, ReviewInput, ReviewRecord, ReviewRevision } from './types.ts';
 
 /** Makes a table, in `public` unless another schema is given. */
 export function at(name: string, namespace = 'public'): TableName {
@@ -128,6 +129,24 @@ export const CHANGES: Record<Change['type'], Change> = {
 /** Makes a revision of a pull request. */
 export function revision(ref: string, commit: string): ReviewRevision {
   return { ref, commit };
+}
+
+/** Makes the record of a gate run from `main` to `feat/x`, with the given parts. */
+export function gateRecordWith(parts: Partial<GateInput> = {}): GateRecord {
+  return gateRecordOf({
+    version: '0.0.0-dev',
+    base: revision('main', 'a'.repeat(40)),
+    head: revision('feat/x', 'b'.repeat(40)),
+    changes: [],
+    findings: [],
+    baseLeftOut: [],
+    headLeftOut: [],
+    drift: [],
+    acceptDanger: false,
+    targetLeftOut: [],
+    environment: 'production',
+    ...parts
+  });
 }
 
 /** Makes the record of a pull request from `main` to `feat/x`, with the given parts. */

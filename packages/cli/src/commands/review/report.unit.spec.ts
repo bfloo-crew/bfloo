@@ -1,15 +1,13 @@
-// `renderReview`'s text, read whole as a person sees it, `exitCodeOf` and `refusal`: a review that
-// passes, one with no changes, one that fails, a long list of findings cut, the files written, and
-// a refusal as text and as JSON
+// `renderReview`'s text, read whole as a person sees it, and `exitCodeOf`: a review that passes,
+// one with no changes, one that fails, a long list of findings cut, and the files written
 
 import { describe, expect, test } from 'bun:test';
 
-import { asVariable, say } from '../../lib/utils/words.ts';
 import { render } from '../../output/terminal.ts';
 import { findingSentence } from '../../review/finding-words.ts';
 import { CHANGES, FINDINGS, recordOf } from '../../review/review.fixtures.ts';
 import { SHOWN_FINDINGS } from './constants.ts';
-import { exitCodeOf, refusal, renderReview, type WrittenFiles } from './report.ts';
+import { exitCodeOf, renderReview, type WrittenFiles } from './report.ts';
 
 // The text of a review as a person reads it
 function shown(record: ReturnType<typeof recordOf>, written: WrittenFiles = {}): string {
@@ -132,65 +130,6 @@ describe('renderReview', () => {
     );
     expect(shown(recordOf(), { record: 'record.json' })).toEndWith(
       ['No schema changes.', '', 'Wrote the record to record.json.', ''].join('\n')
-    );
-  });
-});
-
-describe('refusal', () => {
-  const problems = [say`${asVariable('X')} isn't set.`, say`Another one.`];
-
-  test('says each problem on stderr as text, with the code given', () => {
-    const outcome = refusal('no_database', problems, 'text', 1);
-
-    expect(outcome.exitCode).toBe(1);
-    expect(outcome.stdout).toEqual([]);
-    expect(render(outcome.stderr, 0)).toBe("X isn't set.\nAnother one.\n");
-  });
-
-  test('says a problem that holds line breaks a line each, with no escaped break', () => {
-    const outcome = refusal(
-      'replay_failed',
-      [say`It failed.\nThe end of its output:\n   severity: "ERROR"`, say`Another one.`],
-      'text',
-      1
-    );
-
-    expect(outcome.stderr).toHaveLength(4);
-    expect(render(outcome.stderr, 0)).toBe(
-      'It failed.\nThe end of its output:\n   severity: "ERROR"\nAnother one.\n'
-    );
-    expect(render(outcome.stderr, 0)).not.toContain('\\u000a');
-  });
-
-  test('keeps the marked words of a problem that holds line breaks', () => {
-    const outcome = refusal('replay_failed', [say`See ${asVariable('X')}.\nThen stop.`], 'text', 1);
-
-    expect(outcome.stderr).toEqual([
-      ['See ', { text: 'X', style: 'variable' }, '.'],
-      ['Then stop.']
-    ]);
-  });
-
-  test('keeps the line breaks of a problem in a JSON document', () => {
-    const outcome = refusal('replay_failed', [say`One.\nTwo.`], 'json', 1);
-
-    expect(render(outcome.stdout, 0)).toBe(
-      `${JSON.stringify({ problems: [{ kind: 'replay_failed', message: 'One.\nTwo.' }] })}\n`
-    );
-  });
-
-  test('says each problem in a JSON document on stdout, with its kind', () => {
-    const outcome = refusal('invalid_option', problems, 'json', 2);
-
-    expect(outcome.exitCode).toBe(2);
-    expect(outcome.stderr).toEqual([]);
-    expect(render(outcome.stdout, 0)).toBe(
-      `${JSON.stringify({
-        problems: [
-          { kind: 'invalid_option', message: "X isn't set." },
-          { kind: 'invalid_option', message: 'Another one.' }
-        ]
-      })}\n`
     );
   });
 });

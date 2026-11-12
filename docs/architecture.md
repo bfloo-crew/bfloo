@@ -42,7 +42,10 @@ src/
 │                    database, a snapshot read after each
 ├── diff/            two snapshots compared: tables and columns added, removed, renamed, changed
 ├── findings/        a diff's destructive and risky steps told: data lost, a deploy that can fail
-├── review/          a run's record (changes, findings, outcome) and the pull request comment
+├── review/          a run's record (changes, findings, outcome) and the pull request comment; the
+│                    gate's record (drift, what was accepted, blocked or passed)
+├── pipeline/        what `bfloo review` and `bfloo gate` share: options, repository, throwaway
+│                    database, commits, the replay shown, refusals, files written
 ├── lib/
 │   ├── command.ts   a shell command run with a time limit and bounded output, children stopped
 │   ├── git.ts       what git says: a folder's repository, a ref's commit, where two commits branched apart, a file tracked or ignored
@@ -68,15 +71,35 @@ this list: a change that adds, moves or removes a file updates it.
   per command: `command.ts` (its run) and `report.ts` (what it shows, pure). A command that asks
   holds its questions too, as `init` does: `constants.ts` (its defaults), `types.ts` (the plan its
   files share), `questions.ts` (the questions, given `ask`), then `report.ts` and `command.ts`.
-  `review/` holds `constants.ts` (the variable the throwaway database's address is read from, the
-  defaults of the options left out, the time limit's bounds, how many findings the text lists),
-  `options.ts` (the options checked, pure), `report.ts` (the text of a review, the exit code of
-  its record, and what is said of a review that could not be made, as text or JSON) and
-  `command.ts` (`bfloo review`: the repository, the address through `connection`, the two commits
-  and their merge base, where the replay starts, then `replay`, `diff`, `findings` and `review`
-  in turn, the files written, the spinner while it replays). It needs no config; it is the one command that
-  writes files of the person's choosing (`--comment`, `--record`), so `commands` may use
-  `node:fs` and `node:path` (as of 2026-11-12).
+  `review/` holds `constants.ts` (how many findings the text lists), `options.ts` (the options
+  checked, pure, on top of `pipeline`'s), `report.ts` (the text of a review and the exit code of
+  its record) and `command.ts` (`bfloo review`: the repository, the throwaway database and the two
+  commits found through `pipeline`, their merge base, where the replay starts, then `diff`,
+  `findings` and `review` in turn, the files written). It needs no config.
+  `gate/` holds `constants.ts` (how many changes and findings the text lists), `options.ts` (the
+  options checked, pure, on top of `pipeline`'s: `--env`, `--accept-danger`, `--record`),
+  `target.ts` (the one database of the environment `--env` names: its settings made as `bfloo ping`
+  makes them, and its structure read through `connection` and `snapshot` in a read-only
+  transaction), `report.ts` (the text of a gate, in `review`'s words for changes and findings, and
+  the exit code of its record) and `command.ts` (`bfloo gate`: the config's target, the repository,
+  the throwaway database and the two commits through `pipeline`, the replay from the base commit
+  itself, the target read, the drift compared by name, the findings of base to head, the record).
+  It needs a config for its target, and never writes to it: the replay's environment holds none of
+  the variables the target's connection reads, `target.ts` naming them (a `.env` file a tool reads
+  itself can't be stripped, so production addresses stay out of the deploy job's checkout; as of
+  2026-11-12). The two are the commands that write
+  files of the person's choosing (`--comment`, `--record`), so `commands` may use `node:fs` and
+  `node:path` (as of 2026-11-12). A command's folder is its own: what two commands share is in
+  `pipeline`.
+- **`pipeline`**: `constants.ts` (the variable the throwaway database's address is read from, the
+  defaults of the options left out, the time limit's bounds), `options.ts` (the options both
+  commands take, declared once for the help and checked: the head, the team's commands, the time
+  limit), `repository.ts` (the git repository, the throwaway database's settings from its variable,
+  the commit each ref names, where the head branched off), `replaying.ts` (`replayMigrations` with
+  the spinner a person watches), `refusal.ts` (a run that could not be made, as text or `--json`),
+  `write.ts` (a file written, or why not). It sits between `commands` and `replay` and `connection`
+  (as of 2026-11-12), so `bfloo review` and `bfloo gate`, which never import each other, run the
+  same steps up to the diff.
 - **`output`**: `types.ts` (the text, each styled span marked by what it is, and the outcome),
   `constants.ts` (how much is shown), `layout.ts` (where a line's continuation lines start, and a
   line never wrapped: `hung`, `columnLine`, `verbatim`), `problem-list.ts` (a file's problems laid
@@ -125,11 +148,12 @@ this list: a change that adds, moves or removes a file updates it.
   each; a schema, type, view or function the database holds besides is not looked for). It sits
   after `snapshot` and before `diff` in the flow: the gate replays the pull request's migrations on
   one throwaway database, at the base and then the head, so only the head's new migrations run on
-  the second pass, and compares the two snapshots with `sameDatabase` true; `bfloo review` calls
-  it (as of 2026-11-12). An `AbortSignal` in its input stops the running command and ends the replay
-  with its checkouts removed. `bfloo review` passes no signal (a `TODO(review)` in its
-  `command.ts`): a signal ends bfloo through `main.ts` (only once a progress has started, so not
-  under `--json`), and `lib/command.ts` stops the running children as the process ends.
+  the second pass, and compares the two snapshots with `sameDatabase` true; `bfloo review` and
+  `bfloo gate` call it, through `pipeline` (as of 2026-11-12). An `AbortSignal` in its input stops
+  the running command and ends the replay with its checkouts removed. The two commands pass no
+  signal (a `TODO(review)` in `pipeline/replaying.ts`): a signal ends bfloo through `main.ts`
+  (only once a progress has started, so not under `--json`), and `lib/command.ts` stops the
+  running children as the process ends.
 - **`diff`**: `types.ts` (the changes as plain data: a table added, removed, renamed, moved or
   of another kind, a column added, removed, renamed or changed), `columns.ts` (one table's columns
   compared, matched by attnum or by name, a type, default, expression or collation told changed by
@@ -150,12 +174,16 @@ this list: a change that adds, moves or removes a file updates it.
 - **`review`**: `constants.ts` (the record's format version, the comment's marker, the order
   severities are told in, the severities that fail the check), `types.ts` (the review record as
   plain data, JSON underneath: the pull request's base and head, the changes, the findings, what
-  the snapshots left out, the counts per severity and the outcome), `record.ts` (`reviewRecordOf`:
+  the snapshots left out, the counts per severity and the outcome; the gate's input, record and
+  outcome: `GateInput`, `GateRecord`, `GateOutcome`), `record.ts` (`reviewRecordOf`:
   the record built, both left-out lists merged), `inline-code.ts` (what a team wrote, in a code
   span nothing can break out of), `names.ts` (a table or column as the comment names it, without
   `public.`), `finding-words.ts` (a sentence for every finding code), `change-words.ts` (a line for
   every type of change), `comment.ts` (`commentOf`: the Markdown of the pull request comment, with
-  its marker first). It sits after `findings` in the flow: replay the migrations, read a snapshot,
+  its marker first), `gate-record.ts` (`gateRecordOf`: the review record's fields plus the
+  gate's environment, the target's drift, the danger findings `--accept-danger` let through, and
+  its own outcome, `blocked` or `passed`; the review record's format is unchanged, so its format
+  version stays). It sits after `findings` in the flow: replay the migrations, read a snapshot,
   compare, tell the risky steps, then record the run and render the comment from the record (as
   of 2026-11-12). The version of bfloo is an input, as `program` is not imported.
 - **`lib/command.ts`**: a shell command run in a folder with a given environment, its combined
@@ -178,27 +206,28 @@ this list: a change that adds, moves or removes a file updates it.
 The table is in `packages/cli/eslint.config.js`, and `bfloo/area-imports` holds it. `import type`
 keeps to the areas, but is free of the modules column.
 
-| Area                           | May import                                                                                                     | Runtime modules                           |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| `lib/utils`, `lib/postgres.ts` | nothing                                                                                                        |                                           |
-| `lib/problems.ts`              | lib/utils                                                                                                      |                                           |
-| `lib/yaml`                     | lib/problems.ts, lib/utils                                                                                     | `yaml`                                    |
-| `lib/git.ts`                   | lib/utils                                                                                                      | `node:child_process`, `node:path`         |
-| `lib/command.ts`               | nothing                                                                                                        | `node:child_process`, `node:process`      |
-| `lib/worktree.ts`              | lib/git.ts                                                                                                     | `node:fs`, `node:os`, `node:path`         |
-| `output`                       | lib/problems.ts, lib/utils                                                                                     | `@bfloo/terminal`                         |
-| `config`                       | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils                                                          | `zod`                                     |
-| `project`                      | config, lib/problems.ts, lib/git.ts, lib/utils                                                                 | `node:fs`, `node:path`                    |
-| `variables`                    | config, project, lib/postgres.ts, lib/utils                                                                    | `node:fs`, `node:util`                    |
-| `connection`                   | config, project, lib/postgres.ts, lib/utils                                                                    | `node:fs`, `node:tls`, `pg`               |
-| `snapshot`                     | connection, lib/utils                                                                                          |                                           |
-| `replay`                       | snapshot, connection, lib/command.ts, lib/worktree.ts, lib/utils                                               |                                           |
-| `diff`                         | snapshot                                                                                                       |                                           |
-| `findings`                     | diff                                                                                                           |                                           |
-| `review`                       | diff, findings, snapshot                                                                                       |                                           |
-| `program`                      | project, output, lib/utils                                                                                     | `node:util`, `node:path`                  |
-| `commands`                     | program, project, variables, connection, config, replay, diff, findings, review, output, lib/git.ts, lib/utils | `@bfloo/terminal`, `node:fs`, `node:path` |
-| `main.ts`                      | program, commands, output, lib/utils                                                                           | the `process` global, `@bfloo/terminal`   |
+| Area                           | May import                                                                                                                         | Runtime modules                           |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `lib/utils`, `lib/postgres.ts` | nothing                                                                                                                            |                                           |
+| `lib/problems.ts`              | lib/utils                                                                                                                          |                                           |
+| `lib/yaml`                     | lib/problems.ts, lib/utils                                                                                                         | `yaml`                                    |
+| `lib/git.ts`                   | lib/utils                                                                                                                          | `node:child_process`, `node:path`         |
+| `lib/command.ts`               | nothing                                                                                                                            | `node:child_process`, `node:process`      |
+| `lib/worktree.ts`              | lib/git.ts                                                                                                                         | `node:fs`, `node:os`, `node:path`         |
+| `output`                       | lib/problems.ts, lib/utils                                                                                                         | `@bfloo/terminal`                         |
+| `config`                       | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils                                                                              | `zod`                                     |
+| `project`                      | config, lib/problems.ts, lib/git.ts, lib/utils                                                                                     | `node:fs`, `node:path`                    |
+| `variables`                    | config, project, lib/postgres.ts, lib/utils                                                                                        | `node:fs`, `node:util`                    |
+| `connection`                   | config, project, lib/postgres.ts, lib/utils                                                                                        | `node:fs`, `node:tls`, `pg`               |
+| `snapshot`                     | connection, lib/utils                                                                                                              |                                           |
+| `replay`                       | snapshot, connection, lib/command.ts, lib/worktree.ts, lib/utils                                                                   |                                           |
+| `diff`                         | snapshot                                                                                                                           |                                           |
+| `findings`                     | diff                                                                                                                               |                                           |
+| `review`                       | diff, findings, snapshot                                                                                                           |                                           |
+| `program`                      | project, output, lib/utils                                                                                                         | `node:util`, `node:path`                  |
+| `pipeline`                     | program, connection, replay, output, lib/git.ts, lib/utils                                                                         | `node:fs`, `node:path`                    |
+| `commands`                     | program, project, variables, connection, config, snapshot, replay, diff, findings, review, pipeline, output, lib/git.ts, lib/utils | `@bfloo/terminal`, `node:fs`, `node:path` |
+| `main.ts`                      | program, commands, output, lib/utils                                                                                               | the `process` global, `@bfloo/terminal`   |
 
 - `@bfloo/terminal` is the workspace's own package for what a stream can show (colour, motion,
   width), text made safe for a terminal and wrapped to its width, the spinner, and questions. A

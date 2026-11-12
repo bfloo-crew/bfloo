@@ -12,6 +12,21 @@ interface Placed {
   change: Change;
 }
 
+// A default that only calls nextval on a sequence, as `pg_get_expr` prints it: the quoted name of
+// the sequence (quotes inside it doubled) cast to regclass (as of 2026-11-12)
+const NEXTVAL_DEFAULT = /^nextval\('(?:[^']|'')*'::regclass\)$/;
+
+// Whether two defaults, printed by two databases, are the same default. A default that is only a
+// nextval of a sequence prints the sequence's name, which differs between databases when a table
+// was renamed (PostgreSQL keeps the sequence's name: `old_orders_id_seq` stays under `orders`),
+// so any two such defaults are the same; anything else is the same when printed alike
+function sameDefaultAcrossDatabases(before: string | null, after: string | null): boolean {
+  if (before === after) return true;
+  return (
+    before !== null && after !== null && NEXTVAL_DEFAULT.test(before) && NEXTVAL_DEFAULT.test(after)
+  );
+}
+
 // The fields of a column that differ between its two snapshots; empty when none does. Within one
 // database a type and a collation differ by what PostgreSQL stores, and a default and a generation
 // expression by both what it stores and the printed text, as the printed text alone changes when
@@ -39,7 +54,7 @@ function fieldsChanged(
   // re-parses a default and may store it anew, e.g. with other collation ids, printing the same)
   const defaultDiffers = sameDatabase
     ? before.defaultStored !== after.defaultStored && before.default !== after.default
-    : before.default !== after.default;
+    : !sameDefaultAcrossDatabases(before.default, after.default);
   if (defaultDiffers) fields.default = { before: before.default, after: after.default };
   if (before.identity !== after.identity) {
     fields.identity = { before: before.identity, after: after.identity };
@@ -67,7 +82,8 @@ function fieldsChanged(
  * matched by attnum, so a renamed column is told from one dropped and added again, and its type,
  * default, generation expression and collation compared as PostgreSQL stores them (a default and
  * an expression also have to print differently); otherwise matched by name, none is renamed, and
- * those four are compared as printed.
+ * those four are compared as printed, except that two defaults which each only call `nextval` on
+ * a sequence count as one, whatever the sequences are named.
  * @returns The changes; none for identical columns.
  */
 export function diffColumns(

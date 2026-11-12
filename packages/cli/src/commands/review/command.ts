@@ -3,47 +3,23 @@
 // record. The repository and the files are handled here, around the pure report (`renderReview`)
 // and the checked options (`optionsOf`)
 
-import { writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
-import { connectionSettings } from '../../connection/settings.ts';
 import { diffSnapshots } from '../../diff/compare.ts';
 import { findingsOf } from '../../findings/rules.ts';
-import { commitOf, gitRoot, mergeBaseOf } from '../../lib/git.ts';
-import { errorCode, reason } from '../../lib/utils/error-code.ts';
-import { asCommand, asPath, asVariable, say, type Words } from '../../lib/utils/words.ts';
+import type { Words } from '../../lib/utils/words.ts';
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
+import { PIPELINE_OPTIONS } from '../../pipeline/options.ts';
+import { refusal } from '../../pipeline/refusal.ts';
+import { replayShown } from '../../pipeline/replaying.ts';
+import { branchPointOf, commitsOf, repositoryOf, throwawayOf } from '../../pipeline/repository.ts';
+import { writeOutput } from '../../pipeline/write.ts';
 import { formatOf, JSON_OPTION } from '../../program/options.ts';
 import type { Command, Context, OptionValues } from '../../program/types.ts';
 import { VERSION } from '../../program/version.ts';
-import { replayMigrations } from '../../replay/replay.ts';
 import { commentOf } from '../../review/comment.ts';
 import { reviewRecordOf } from '../../review/record.ts';
-import {
-  DATABASE_VARIABLE,
-  DEFAULT_HEAD,
-  DEFAULT_TIME_LIMIT_MINUTES,
-  MAX_TIME_LIMIT_MINUTES
-} from './constants.ts';
 import { optionsOf } from './options.ts';
-import { exitCodeOf, refusal, renderReview, type WrittenFiles } from './report.ts';
-
-// The hint that follows a ref or a merge base that can't be found: the history may be cut short
-const FETCH_ALL = say`A shallow clone lacks the history before its newest commit: in CI, fetch the full history (${asCommand('actions/checkout')} with fetch-depth: 0).`;
-
-// Writes a file, creating or replacing it; why it could not be, in words naming its path
-function writeOutput(cwd: string, path: string, text: string): Words | undefined {
-  try {
-    writeFileSync(resolve(cwd, path), text);
-    return undefined;
-  } catch (error) {
-    // A failure of the disk is a value; anything else is a bug
-    const code = errorCode(error);
-    if (code === undefined) throw error;
-    return say`Couldn't write ${asPath(path)}: ${reason(code)}.`;
-  }
-}
+import { exitCodeOf, renderReview, type WrittenFiles } from './report.ts';
 
 // `REVIEW`'s run: the repository, the throwaway database and the two commits found, the
 // migrations replayed from where the head branched off the base, and the review made and written,
@@ -57,100 +33,52 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   }
 
   // 2. The git repository the folder is in; why there is none, said by what git answered
-  const repository = gitRoot(cwd, shell);
-  if (repository.found !== 'root') {
-    const why =
-      repository.found === 'no_git'
-        ? say`The review needs git, and there is no ${asCommand('git')} on the PATH.`
-        : repository.found === 'outside'
-          ? say`${asCommand('bfloo review')} runs inside a git repository, and ${asPath(cwd)} is in none.`
-          : say`git couldn't say which repository ${asPath(cwd)} is in: ${repository.message}`;
-    return refusal('no_repository', [why], format, 1);
+  const repository = repositoryOf(cwd, shell, 'review');
+  if ('problem' in repository) {
+    return refusal('no_repository', [repository.problem], format, 1);
   }
   const { root } = repository;
 
   // 3. The throwaway database's address, from its variable, as the config's `url` connections are
   // made: its TLS rules apply
-  const url = shell[DATABASE_VARIABLE];
-  if (url === undefined || url === '') {
-    return refusal(
-      'no_database',
-      [
-        say`${asVariable(DATABASE_VARIABLE)} isn't set: it holds the address of an empty throwaway PostgreSQL database for the replay (in GitHub Actions, a PostgreSQL service container).`
-      ],
-      format,
-      1
-    );
-  }
-  const made = connectionSettings(
-    { url: { env: DATABASE_VARIABLE } },
-    new Map([[DATABASE_VARIABLE, url]]),
-    cwd
-  );
-  if ('problem' in made) {
-    // The refusal of unchecked TLS tells of the config's key, which this database has none of
-    const why =
-      made.unverified === true
-        ? say`${asVariable(DATABASE_VARIABLE)} asks for TLS that checks nothing on another machine's server: use sslmode=verify-full, or a database on localhost.`
-        : made.problem;
-    return refusal('no_database', [why], format, 1);
+  const throwaway = throwawayOf(shell, cwd);
+  if ('problem' in throwaway) {
+    return refusal('no_database', [throwaway.problem], format, 1);
   }
 
   // 4. The commit each side names, then the merge base of the two: the review starts where the
   // head branched off the base, so a base that moved on since adds none of its migrations to the
   // head's replay
-  const commits: string[] = [];
-  for (const ref of [options.base, options.head]) {
-    const commit = commitOf(root, ref, shell);
-    if (commit === undefined) {
-      return refusal(
-        'unknown_ref',
-        [say`'${ref}' names no commit in this repository. ${FETCH_ALL}`],
-        format,
-        1
-      );
-    }
-    commits.push(commit);
+  const commits = commitsOf(root, options.base, options.head, shell);
+  if ('problem' in commits) {
+    return refusal('unknown_ref', [commits.problem], format, 1);
   }
-  const [baseCommit = '', headCommit = ''] = commits;
-  const mergeBase = mergeBaseOf(root, baseCommit, headCommit, shell);
-  if (mergeBase === undefined) {
-    return refusal(
-      'unknown_ref',
-      [
-        say`'${options.base}' and '${options.head}' share no commit this repository holds, so there is no point where the head branched off. ${FETCH_ALL}`
-      ],
-      format,
-      1
-    );
+  const branch = branchPointOf(root, options, commits, shell);
+  if ('problem' in branch) {
+    return refusal('unknown_ref', [branch.problem], format, 1);
   }
+  const { mergeBase } = branch;
 
   // 5. The migrations replayed from the merge base, a spinner for a person while they run
-  const shown = format === 'text' ? progress?.({ transient: true }) : undefined;
-  const task = shown?.task('Replaying the migrations…');
-  // TODO(review): wire a signal from main.ts through Context to replayMigrations, so an interrupt
-  // stops the running command and removes the checkouts (as of 2026-11-12)
-  const replayed = await replayMigrations({
-    repo: root,
-    base: mergeBase,
-    head: options.head,
-    command: options.migrate,
-    settings: made.settings,
-    url,
-    shell,
-    timeLimit: options.timeLimit,
-    ...(options.install === undefined ? {} : { install: options.install }),
-    ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
-  });
-
-  // The spinner ended as the replay went, and a replay that stopped said
+  const replayed = await replayShown(
+    {
+      repo: root,
+      base: mergeBase,
+      head: options.head,
+      command: options.migrate,
+      settings: throwaway.settings,
+      url: throwaway.url,
+      shell,
+      timeLimit: options.timeLimit,
+      ...(options.install === undefined ? {} : { install: options.install }),
+      ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
+    },
+    format,
+    progress
+  );
   if ('problem' in replayed) {
-    task?.fail('The replay stopped');
-    await shown?.finish();
     return refusal('replay_failed', [replayed.problem], format, 1);
   }
-  task?.succeed('Replayed the migrations');
-  await shown?.finish();
 
   // 6. What the head's migrations did, judged, and the record made of it. The record's base keeps
   // the ref as typed and holds the merge base's commit
@@ -159,7 +87,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const record = reviewRecordOf({
     version: VERSION,
     base: { ref: options.base, commit: mergeBase },
-    head: { ref: options.head, commit: headCommit },
+    head: { ref: options.head, commit: commits.headCommit },
     changes,
     findings: findingsOf(changes),
     baseLeftOut: before.snapshot.leftOut,
@@ -236,32 +164,7 @@ export const REVIEW: Command = {
       description:
         "The pull request's base, a branch or a commit; the review starts where the head branched off it"
     },
-    head: {
-      type: 'string',
-      value: 'ref',
-      description: `The pull request's head; ${DEFAULT_HEAD} when left out`
-    },
-    migrate: {
-      type: 'string',
-      value: 'command',
-      description: 'The command that runs your migrations, run in a shell in each checkout'
-    },
-    install: {
-      type: 'string',
-      value: 'command',
-      description: "A command to run first in each checkout, such as 'npm ci'"
-    },
-    'url-variable': {
-      type: 'string',
-      value: 'name',
-      description:
-        'The variable your tool reads the database address from; DATABASE_URL when left out'
-    },
-    'time-limit': {
-      type: 'string',
-      value: 'minutes',
-      description: `Minutes each command may run, 1 to ${MAX_TIME_LIMIT_MINUTES}; ${DEFAULT_TIME_LIMIT_MINUTES} when left out`
-    },
+    ...PIPELINE_OPTIONS,
     comment: {
       type: 'string',
       value: 'file',

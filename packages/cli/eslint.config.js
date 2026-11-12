@@ -26,14 +26,18 @@ export default [
         'variables',
         'connection',
         'config',
+        'snapshot',
         'replay',
         'diff',
         'findings',
         'review',
+        'pipeline',
         'output',
         'lib/git.ts',
         'lib/utils'
       ],
+      // What `bfloo review` and `bfloo gate` share, as commands never import each other
+      pipeline: ['program', 'connection', 'replay', 'output', 'lib/git.ts', 'lib/utils'],
       program: ['project', 'output', 'lib/utils'],
       snapshot: ['connection', 'lib/utils'],
       replay: ['snapshot', 'connection', 'lib/command.ts', 'lib/worktree.ts', 'lib/utils'],
@@ -63,11 +67,12 @@ export default [
       // Programs started: git, as the person has it installed (lib/git.ts), and the team's own
       // commands (lib/command.ts); nothing else starts one
       'node:child_process': ['lib/git.ts', 'lib/command.ts'],
-      // The files `bfloo review` writes (--comment, --record) are the commands' own
-      'node:fs': ['project', 'variables', 'connection', 'lib/worktree.ts', 'commands'],
+      // The files `bfloo review` and `bfloo gate` write (--comment, --record) are the commands' own,
+      // written through `pipeline`
+      'node:fs': ['project', 'variables', 'connection', 'lib/worktree.ts', 'commands', 'pipeline'],
       // The temporary folder checkouts are made in
       'node:os': ['lib/worktree.ts'],
-      'node:path': ['program', 'project', 'lib/git.ts', 'lib/worktree.ts', 'commands'],
+      'node:path': ['program', 'project', 'lib/git.ts', 'lib/worktree.ts', 'commands', 'pipeline'],
       // Stopping a command's process group; the `process` global stays main.ts's
       'node:process': ['lib/command.ts'],
       'node:tls': ['connection'],
