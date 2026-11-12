@@ -129,9 +129,10 @@ const SUPPLY_ITEM = { namespace: 'public', name: 'supply_item' };
 const OID = expect.any(Number);
 
 // The stored form of the default `'CARD'` of the enum column billing.Payment.method: a constant
-// holding the label's oid, which differs from one run's database to the next
+// holding the label's oid, which differs from one run's database to the next. PostgreSQL prints
+// each byte signed on x86-64 and unsigned on arm64, so a byte may carry a minus sign
 const ENUM_DEFAULT_STORED = expect.stringMatching(
-  /^\{CONST :consttype \d+ :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true :constisnull false {2}:constvalue 4 \[( \d+)+ \]\}$/
+  /^\{CONST :consttype \d+ :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true :constisnull false {2}:constvalue 4 \[( -?\d+)+ \]\}$/
 );
 
 // The stored form of the check "basePrice" >= 0 on public.Treatment, which holds no oid of a
