@@ -1,11 +1,19 @@
-// Test only: what every stack's spec shares (diff/stack-prisma.integration.spec.ts): a stack's SQL
-// read as text, and a listing of what a database holds, made from the catalog and from a snapshot
+// Test only: what every stack's spec shares (diff/stack-*.integration.spec.ts, one per tool):
+// a stack's SQL read as text and run in a fresh database, its snapshot, a listing of what a
+// database holds from the catalog and from a snapshot, the facts of its parts said as strings,
+// and the whole values a diff names
 
+import { expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Client } from 'pg';
 
-import type { Snapshot } from '../snapshot/types.ts';
+import { type DatabaseConnection, freshDatabase } from '@bfloo/test-harness';
+
+import { plain } from '../lib/utils/words.ts';
+import { readSnapshot } from '../snapshot/read.ts';
+import type { IdentityKind, Snapshot, SnapshotTable } from '../snapshot/types.ts';
+import { settingsOf } from './postgres.fixtures.ts';
 
 /**
  * A listing of what a database holds, as sorted lists of plain strings: the same words whether
@@ -146,5 +154,376 @@ export function listingOf(snapshot: Snapshot): Listing {
     enums: snapshot.enums
       .map((e) => `${e.namespace}.${e.name}(${e.labels.map((l) => l.label).join(', ')})`)
       .sort()
+  };
+}
+
+/**
+ * Reads the snapshot of a test's database as the CLI reads it.
+ *
+ * @param connection - The test's database, from `freshDatabase`.
+ * @returns The snapshot.
+ * @throws {Error} When the database cannot be read, with the problem in plain words, so the test fails.
+ */
+export async function snapshotOf(connection: DatabaseConnection): Promise<Snapshot> {
+  // 1. The read, as the CLI makes it
+  const read = await readSnapshot(settingsOf(connection));
+
+  // 2. A problem fails the test; a snapshot is the answer
+  if ('problem' in read) {
+    throw new Error(plain(read.problem));
+  }
+  return read.snapshot;
+}
+
+/**
+ * Makes a fresh database and runs a stack's files in it, in order.
+ *
+ * @param stack - The stack's folder under `src/test/stacks`, such as `prisma`.
+ * @param files - The files to run, such as `base.sql` and `migration.sql`; each runs as one query,
+ *   as the tool sends a file.
+ * @returns The fresh database, from `freshDatabase`, with its connection and open client.
+ */
+export async function databaseWith(stack: string, ...files: string[]) {
+  // 1. The empty database
+  const database = await freshDatabase();
+
+  // 2. Each file's whole text as one query, in order
+  for (const file of files) {
+    await database.sql.query(stackSql(stack, file));
+  }
+  return database;
+}
+
+/**
+ * Says the stable facts of the things a snapshot holds, by name.
+ *
+ * @param snapshot - The snapshot to read.
+ * @param names - The things, each as `schema.table.item`.
+ * @param say - Says one thing's facts from its table and its name in the table (`columnFact`,
+ *   `constraintFact` and the other facts helpers here); `undefined` for an item the table lacks.
+ * @returns Each name with its facts, or `'missing'` when the snapshot lacks the table or the item.
+ */
+export function factsOf(
+  snapshot: Snapshot,
+  names: string[],
+  say: (table: SnapshotTable, item: string) => string | undefined
+) {
+  return Object.fromEntries(
+    names.map((name) => {
+      const [namespace, table, item] = name.split('.');
+      const found = snapshot.tables.find((t) => t.namespace === namespace && t.name === table);
+      return [name, (found && item !== undefined ? say(found, item) : undefined) ?? 'missing'];
+    })
+  );
+}
+
+/**
+ * Says a column's facts, for `factsOf`.
+ *
+ * @param table - The column's table.
+ * @param item - The column's name.
+ * @returns `type | notNull | default | identity | generated | collation`, or `undefined` for no
+ *   such column.
+ */
+export function columnFact(table: SnapshotTable, item: string) {
+  const c = table.columns.find((column) => column.name === item);
+  return (
+    c && `${c.type} | ${c.notNull} | ${c.default} | ${c.identity} | ${c.generated} | ${c.collation}`
+  );
+}
+
+/**
+ * Says a constraint's facts, for `factsOf`.
+ *
+ * @param table - The constraint's table.
+ * @param item - The constraint's name.
+ * @returns `kind | columns | referenced table | referenced columns | on update | on delete |
+ *   definition`, the foreign key's parts being `null` for another kind; `undefined` for no such
+ *   constraint.
+ */
+export function constraintFact(table: SnapshotTable, item: string) {
+  const c = table.constraints.find((constraint) => constraint.name === item);
+  const to = c?.references;
+  return (
+    c &&
+    `${c.kind} | ${c.columns} | ${to ? `${to.namespace}.${to.name}` : null} | ${to ? to.columns : null} | ${to ? to.onUpdate : null} | ${to ? to.onDelete : null} | ${c.definition}`
+  );
+}
+
+/**
+ * Says a constraint's flags, for `factsOf`: what `constraintFact` leaves out.
+ *
+ * @param table - The constraint's table.
+ * @param item - The constraint's name.
+ * @returns `deferrable | deferred | validated | match`, the match being `null` for a constraint
+ *   that is not a foreign key; `undefined` for no such constraint.
+ */
+export function constraintFlagsFact(table: SnapshotTable, item: string) {
+  const c = table.constraints.find((constraint) => constraint.name === item);
+  return c && `${c.deferrable} | ${c.deferred} | ${c.validated} | ${c.references?.match ?? null}`;
+}
+
+/**
+ * Says an index's facts, for `factsOf`.
+ *
+ * @param table - The index's table.
+ * @param item - The index's name.
+ * @returns `unique | method | columns | definition`, a column being 0 for an expression;
+ *   `undefined` for no such index.
+ */
+export function indexFact(table: SnapshotTable, item: string) {
+  const i = table.indexes.find((index) => index.name === item);
+  return i && `${i.unique} | ${i.method} | ${i.columns} | ${i.definition}`;
+}
+
+/**
+ * Says what an index carries besides its key, for `factsOf`: what `indexFact` leaves out.
+ *
+ * @param table - The index's table.
+ * @param item - The index's name.
+ * @returns `includes | nullsNotDistinct`, the included columns being empty for none; `undefined`
+ *   for no such index.
+ */
+export function indexFlagsFact(table: SnapshotTable, item: string) {
+  const i = table.indexes.find((index) => index.name === item);
+  return i && `${i.includes} | ${i.nullsNotDistinct}`;
+}
+
+/**
+ * Says an index's stored forms, for `factsOf`.
+ *
+ * @param table - The index's table.
+ * @param item - The index's name.
+ * @returns `expressions | WHERE condition`, both as stored and `null` for none; `undefined` for
+ *   no such index.
+ */
+export function storedIndexFact(table: SnapshotTable, item: string) {
+  const i = table.indexes.find((index) => index.name === item);
+  return i && `${i.expressionsStored} | ${i.predicateStored}`;
+}
+
+/**
+ * Says a constraint's stored form and whether an index backs it, for `factsOf`.
+ *
+ * @param table - The constraint's table.
+ * @param item - The constraint's name.
+ * @returns `check's stored expression | backing index`, the index being `'an index'` or `'none'`;
+ *   `undefined` for no such constraint.
+ */
+export function storedConstraintFact(table: SnapshotTable, item: string) {
+  const c = table.constraints.find((constraint) => constraint.name === item);
+  return c && `${c.checkStored} | ${c.backingIndexOid === null ? 'none' : 'an index'}`;
+}
+
+/**
+ * Lists the labels of the enum types of a snapshot.
+ *
+ * @param snapshot - The snapshot to read.
+ * @returns Each enum type's `schema.name` with its labels in order.
+ */
+export function enumLabels(snapshot: Snapshot) {
+  return Object.fromEntries(
+    snapshot.enums.map((e) => [`${e.namespace}.${e.name}`, e.labels.map((l) => l.label)])
+  );
+}
+
+/**
+ * Matches any oid or table oid, which differs from one run's database to the next. Typed by
+ * `expect`, so it stands in any field of an expected value.
+ */
+export const OID = expect.any(Number);
+
+/**
+ * The fields of a column that a whole column is built from: the four every column has, the two
+ * that name its type, and the ones a plain column leaves at their default.
+ */
+export interface WholeColumnFields {
+  /** The column's number in its table. */
+  attnum: number;
+  /** The column's name. */
+  name: string;
+  /** The type as `format_type` writes it. */
+  type: string;
+  /** Whether the column refuses null. */
+  notNull: boolean;
+  /** The type's oid: a number, or a matcher (`OID`) for a type the stack made. */
+  typeOid: unknown;
+  /** The collation's oid: 0 for a type with none, 100 for the default collation's. */
+  collationOid: number;
+  /** The printed default; `null` when left out. */
+  default?: string | null;
+  /** The stored default; `null` when left out. A matcher where it holds an oid. */
+  defaultStored?: unknown;
+  /** How it is an identity column; `null` when left out. */
+  identity?: IdentityKind | null;
+  /** The printed expression of a generated column; `null` when left out. */
+  generated?: string | null;
+  /** The stored expression of a generated column; `null` when left out. */
+  generatedStored?: unknown;
+  /** The printed collation, where it differs from the type's; `null` when left out. */
+  collation?: string | null;
+  /** The type's modifier; -1 when left out. */
+  typeModifier?: number;
+}
+
+/**
+ * Builds a column as the snapshot holds it, with every field. What `column` leaves out is a
+ * plain column's: no default, identity, generation or collation, and no length modifier.
+ *
+ * @param column - The fields that differ from a plain column's.
+ * @returns The whole column, to compare with `toEqual`.
+ */
+export function wholeColumn(column: WholeColumnFields) {
+  return {
+    ...column,
+    default: column.default ?? null,
+    identity: column.identity ?? null,
+    generated: column.generated ?? null,
+    collation: column.collation ?? null,
+    typeModifier: column.typeModifier ?? -1,
+    defaultStored: column.defaultStored ?? null,
+    generatedStored: column.generatedStored ?? null
+  };
+}
+
+/**
+ * Builds a column of the type `text` whole, with the default collation.
+ *
+ * @param attnum - The column's number in its table.
+ * @param name - The column's name.
+ * @param notNull - Whether the column refuses null.
+ * @param more - The fields that differ from a plain column's, such as `default`.
+ * @returns The whole column, as `wholeColumn` builds it.
+ */
+export function wholeTextColumn(
+  attnum: number,
+  name: string,
+  notNull: boolean,
+  more: Pick<
+    WholeColumnFields,
+    'default' | 'defaultStored' | 'identity' | 'generated' | 'generatedStored' | 'collation'
+  > = {}
+) {
+  return wholeColumn({
+    ...more,
+    attnum,
+    name,
+    type: 'text',
+    notNull,
+    typeOid: 25,
+    collationOid: 100
+  });
+}
+
+/**
+ * Builds a foreign key as the snapshot holds it, with every field. What `key` leaves out is a
+ * plain key's: not deferrable, not deferred, validated, a simple match.
+ *
+ * @param key - The key's words and the fields that differ from a plain key's.
+ * @returns The whole foreign key, to compare with `toEqual`.
+ */
+export function wholeForeignKey(key: {
+  name: string;
+  definition: string;
+  columns: number[];
+  to: { namespace: string; name: string };
+  toColumns: number[];
+  onUpdate: string;
+  onDelete: string;
+  deferrable?: boolean;
+  deferred?: boolean;
+  validated?: boolean;
+  match?: string;
+}) {
+  return {
+    oid: OID,
+    name: key.name,
+    kind: 'foreign-key',
+    definition: key.definition,
+    columns: key.columns,
+    deferrable: key.deferrable ?? false,
+    deferred: key.deferred ?? false,
+    validated: key.validated ?? true,
+    references: {
+      tableOid: OID,
+      namespace: key.to.namespace,
+      name: key.to.name,
+      columns: key.toColumns,
+      onUpdate: key.onUpdate,
+      onDelete: key.onDelete,
+      match: key.match ?? 'simple'
+    },
+    checkStored: null,
+    backingIndexOid: null
+  };
+}
+
+/**
+ * Builds an index as the snapshot holds it, with every field. What `index` leaves out is a plain
+ * btree index's: no included columns, expression, condition or options, nulls distinct, valid.
+ *
+ * @param index - The index's words and the fields that differ from a plain index's.
+ * @returns The whole index, to compare with `toEqual`.
+ */
+export function wholeIndex(index: {
+  name: string;
+  definition: string;
+  unique: boolean;
+  columns: number[];
+  method?: string;
+  includes?: number[];
+  expressionsStored?: unknown;
+  predicateStored?: unknown;
+  nullsNotDistinct?: boolean;
+  valid?: boolean;
+  options?: string[] | null;
+}) {
+  return {
+    oid: OID,
+    name: index.name,
+    definition: index.definition,
+    method: index.method ?? 'btree',
+    unique: index.unique,
+    columns: index.columns,
+    includes: index.includes ?? [],
+    expressionsStored: index.expressionsStored ?? null,
+    predicateStored: index.predicateStored ?? null,
+    nullsNotDistinct: index.nullsNotDistinct ?? false,
+    valid: index.valid ?? true,
+    options: index.options ?? null
+  };
+}
+
+/**
+ * Builds a constraint that is not a foreign key as the snapshot holds it, with every field. What
+ * `constraint` leaves out is a plain one's: not deferrable, not deferred, validated, no stored
+ * check, and a backing index (`OID`) for a primary key, unique or exclusion constraint.
+ *
+ * @param constraint - The constraint's words and the fields that differ from a plain one's.
+ * @returns The whole constraint, to compare with `toEqual`.
+ */
+export function wholeConstraint(constraint: {
+  name: string;
+  kind: 'primary-key' | 'unique' | 'check' | 'exclusion';
+  definition: string;
+  columns: number[];
+  deferrable?: boolean;
+  deferred?: boolean;
+  validated?: boolean;
+  checkStored?: unknown;
+  backingIndexOid?: unknown;
+}) {
+  return {
+    oid: OID,
+    name: constraint.name,
+    kind: constraint.kind,
+    definition: constraint.definition,
+    columns: constraint.columns,
+    deferrable: constraint.deferrable ?? false,
+    deferred: constraint.deferred ?? false,
+    validated: constraint.validated ?? true,
+    references: null,
+    checkStored: constraint.checkStored ?? null,
+    backingIndexOid: constraint.backingIndexOid ?? (constraint.kind === 'check' ? null : OID)
   };
 }

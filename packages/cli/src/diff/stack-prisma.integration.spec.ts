@@ -6,93 +6,28 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { type DatabaseConnection, describePostgres, freshDatabase } from '@bfloo/test-harness';
+import { describePostgres, freshDatabase } from '@bfloo/test-harness';
 
-import { plain } from '../lib/utils/words.ts';
-import { readSnapshot } from '../snapshot/read.ts';
-import type { Snapshot, SnapshotTable } from '../snapshot/types.ts';
-import { settingsOf } from '../test/postgres.fixtures.ts';
-import { catalogListing, listingOf, stackSql } from '../test/stacks.fixtures.ts';
+import {
+  catalogListing,
+  columnFact,
+  constraintFact,
+  databaseWith,
+  enumLabels,
+  factsOf,
+  indexFact,
+  listingOf,
+  OID,
+  snapshotOf,
+  stackSql,
+  storedConstraintFact,
+  storedIndexFact,
+  wholeColumn,
+  wholeForeignKey,
+  wholeIndex,
+  wholeTextColumn
+} from '../test/stacks.fixtures.ts';
 import { diffSnapshots } from './compare.ts';
-
-// The snapshot of a test's database, read as the CLI reads it, or the test fails with why not
-async function snapshotOf(connection: DatabaseConnection): Promise<Snapshot> {
-  const read = await readSnapshot(settingsOf(connection));
-  if ('problem' in read) {
-    throw new Error(plain(read.problem));
-  }
-  return read.snapshot;
-}
-
-// A fresh database with the stack's files run in order, each as one query as Prisma sends a file
-async function databaseWith(...files: string[]) {
-  const database = await freshDatabase();
-  for (const file of files) {
-    await database.sql.query(stackSql('prisma', file));
-  }
-  return database;
-}
-
-// The stable facts of the things named `schema.table.item` in a snapshot, by that name, each said
-// by `say` from the table and the item's name; 'missing' for a name the snapshot lacks
-function factsOf(
-  snapshot: Snapshot,
-  names: string[],
-  say: (table: SnapshotTable, item: string) => string | undefined
-) {
-  return Object.fromEntries(
-    names.map((name) => {
-      const [namespace, table, item] = name.split('.');
-      const found = snapshot.tables.find((t) => t.namespace === namespace && t.name === table);
-      return [name, (found && item !== undefined ? say(found, item) : undefined) ?? 'missing'];
-    })
-  );
-}
-
-// A column's facts: type | notNull | default | identity | generated | collation
-function columnFact(table: SnapshotTable, item: string) {
-  const c = table.columns.find((column) => column.name === item);
-  return (
-    c && `${c.type} | ${c.notNull} | ${c.default} | ${c.identity} | ${c.generated} | ${c.collation}`
-  );
-}
-
-// A constraint's facts: kind | columns | referenced table | referenced columns | on update | on
-// delete | definition (the foreign key's parts are null for another kind)
-function constraintFact(table: SnapshotTable, item: string) {
-  const c = table.constraints.find((constraint) => constraint.name === item);
-  const to = c?.references;
-  return (
-    c &&
-    `${c.kind} | ${c.columns} | ${to ? `${to.namespace}.${to.name}` : null} | ${to ? to.columns : null} | ${to ? to.onUpdate : null} | ${to ? to.onDelete : null} | ${c.definition}`
-  );
-}
-
-// An index's facts: unique | method | columns (0 for an expression) | definition
-function indexFact(table: SnapshotTable, item: string) {
-  const i = table.indexes.find((index) => index.name === item);
-  return i && `${i.unique} | ${i.method} | ${i.columns} | ${i.definition}`;
-}
-
-// An index's stored forms: its expressions | its WHERE condition (null for none)
-function storedIndexFact(table: SnapshotTable, item: string) {
-  const i = table.indexes.find((index) => index.name === item);
-  return i && `${i.expressionsStored} | ${i.predicateStored}`;
-}
-
-// A constraint's stored form and backing index: a check's stored expression | whether a key has
-// an index behind it ('an index' or 'none')
-function storedConstraintFact(table: SnapshotTable, item: string) {
-  const c = table.constraints.find((constraint) => constraint.name === item);
-  return c && `${c.checkStored} | ${c.backingIndexOid === null ? 'none' : 'an index'}`;
-}
-
-// The labels of each enum type of a snapshot, in order, by the type's `schema.name`
-function enumLabels(snapshot: Snapshot) {
-  return Object.fromEntries(
-    snapshot.enums.map((e) => [`${e.namespace}.${e.name}`, e.labels.map((l) => l.label)])
-  );
-}
 
 // The table public.Coupon, as a change names it
 const COUPON = { namespace: 'public', name: 'Coupon' };
@@ -125,9 +60,6 @@ const VACCINATION = { namespace: 'public', name: 'Vaccination' };
 // The table public.supply_item, the one mapped to a snake_case name
 const SUPPLY_ITEM = { namespace: 'public', name: 'supply_item' };
 
-// Matches any oid or table oid, which differs from one run's database to the next
-const OID = expect.any(Number);
-
 // The stored form of the default `'CARD'` of the enum column billing.Payment.method: a constant
 // holding the label's oid, which differs from one run's database to the next. PostgreSQL prints
 // each byte signed on x86-64 and unsigned on arm64, so a byte may carry a minus sign
@@ -139,92 +71,6 @@ const ENUM_DEFAULT_STORED = expect.stringMatching(
 // user-made object (as of 2026-11-12, PostgreSQL 16)
 const BASE_PRICE_CHECK_STORED =
   '{OPEXPR :opno 1757 :opfuncid 1721 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 0 :args ({VAR :varno 1 :varattno 4 :vartype 1700 :vartypmod 655366 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 4 } {FUNCEXPR :funcid 1740 :funcresulttype 1700 :funcretset false :funcvariadic false :funcformat 2 :funccollid 0 :inputcollid 0 :args ({CONST :consttype 23 :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true :constisnull false  :constvalue 4 [ 0 0 0 0 0 0 0 0 ]}) }) }';
-
-// A column as the snapshot holds it, with every field: a plain column's shared fields (no
-// identity, generation or length modifier) are filled in, and `column` gives the rest. The type's
-// and the default's stored oids are `unknown` so a test can give a matcher for a type made by the
-// stack
-function wholeColumn(column: {
-  attnum: number;
-  name: string;
-  type: string;
-  notNull: boolean;
-  typeOid: unknown;
-  collationOid: number;
-  default?: string;
-  defaultStored?: unknown;
-}) {
-  return {
-    ...column,
-    default: column.default ?? null,
-    identity: null,
-    generated: null,
-    collation: null,
-    typeModifier: -1,
-    defaultStored: column.defaultStored ?? null,
-    generatedStored: null
-  };
-}
-
-// A column of the type `text`, whole
-function wholeTextColumn(attnum: number, name: string, notNull: boolean) {
-  return wholeColumn({ attnum, name, type: 'text', notNull, typeOid: 25, collationOid: 100 });
-}
-
-// A foreign key as the snapshot holds it, with every field: the flags every Prisma key shares
-// (not deferrable, validated, a simple match, no backing index) are filled in
-function wholeForeignKey(key: {
-  name: string;
-  definition: string;
-  columns: number[];
-  to: { namespace: string; name: string };
-  toColumns: number[];
-  onUpdate: string;
-  onDelete: string;
-}) {
-  return {
-    oid: OID,
-    name: key.name,
-    kind: 'foreign-key',
-    definition: key.definition,
-    columns: key.columns,
-    deferrable: false,
-    deferred: false,
-    validated: true,
-    references: {
-      tableOid: OID,
-      namespace: key.to.namespace,
-      name: key.to.name,
-      columns: key.toColumns,
-      onUpdate: key.onUpdate,
-      onDelete: key.onDelete,
-      match: 'simple'
-    },
-    checkStored: null,
-    backingIndexOid: null
-  };
-}
-
-// A btree index over columns as the snapshot holds it, with every field: the fields a plain
-// index shares (no included columns, expression, condition or options) are filled in
-function wholeIndex(index: {
-  name: string;
-  definition: string;
-  unique: boolean;
-  columns: number[];
-}) {
-  return {
-    ...index,
-    oid: OID,
-    method: 'btree',
-    includes: [],
-    expressionsStored: null,
-    predicateStored: null,
-    nullsNotDistinct: false,
-    valid: true,
-    options: null
-  };
-}
 
 // The migration told by PostgreSQL's ids, in the diff's order (by the later name of the table,
 // the enum changes first); a table moved, renamed or added keeps its own parts out of the list,
@@ -846,7 +692,7 @@ const MIGRATION_BY_NAME = [
 describePostgres('the Prisma stack', () => {
   describe('the snapshot of the base', () => {
     test('holds every table, column, constraint, index and enum the catalog holds', async () => {
-      const { connection, sql } = await databaseWith('base.sql');
+      const { connection, sql } = await databaseWith('prisma', 'base.sql');
 
       const listing = listingOf(await snapshotOf(connection));
 
@@ -883,7 +729,7 @@ describePostgres('the Prisma stack', () => {
     });
 
     test('reads columns as PostgreSQL holds them', async () => {
-      const { connection } = await databaseWith('base.sql');
+      const { connection } = await databaseWith('prisma', 'base.sql');
       const snapshot = await snapshotOf(connection);
       const names = [
         'public.Pet.id',
@@ -944,7 +790,7 @@ describePostgres('the Prisma stack', () => {
     });
 
     test('reads primary keys, the composite one included, and the check', async () => {
-      const { connection } = await databaseWith('base.sql');
+      const { connection } = await databaseWith('prisma', 'base.sql');
       const names = [
         'public.Pet.Pet_pkey',
         'public.Staff.Staff_pkey',
@@ -972,7 +818,7 @@ describePostgres('the Prisma stack', () => {
     });
 
     test('reads Prisma’s uniques as unique indexes, single and composite', async () => {
-      const { connection } = await databaseWith('base.sql');
+      const { connection } = await databaseWith('prisma', 'base.sql');
       const names = [
         'public.Clinic.Clinic_slug_key',
         'public.Staff.Staff_clinicId_name_key',
@@ -993,7 +839,7 @@ describePostgres('the Prisma stack', () => {
     });
 
     test('reads each action of a foreign key, the self-reference and the composite one', async () => {
-      const { connection } = await databaseWith('base.sql');
+      const { connection } = await databaseWith('prisma', 'base.sql');
       const names = [
         'public.Pet.Pet_ownerId_fkey',
         'public.Pet.Pet_motherId_fkey',
@@ -1027,7 +873,7 @@ describePostgres('the Prisma stack', () => {
     });
 
     test('reads indexes: descending, trigram, partial, on an expression, many-to-many', async () => {
-      const { connection } = await databaseWith('base.sql');
+      const { connection } = await databaseWith('prisma', 'base.sql');
       const names = [
         'public.Staff.Staff_clinicId_role_idx',
         'public.Pet.Pet_createdAt_idx',
@@ -1057,7 +903,7 @@ describePostgres('the Prisma stack', () => {
     });
 
     test('reads the stored form of an index’s expression and condition', async () => {
-      const { connection } = await databaseWith('base.sql');
+      const { connection } = await databaseWith('prisma', 'base.sql');
       const names = [
         'public.Owner.Owner_phone_active_idx',
         'public.Owner.Owner_email_lower_idx',
@@ -1077,7 +923,7 @@ describePostgres('the Prisma stack', () => {
     });
 
     test('reads the stored form of a check and the index behind a key', async () => {
-      const { connection } = await databaseWith('base.sql');
+      const { connection } = await databaseWith('prisma', 'base.sql');
       const names = [
         'public.Appointment.Appointment_endsAt_after_startsAt_check',
         'public.Pet.Pet_pkey',
@@ -1096,7 +942,7 @@ describePostgres('the Prisma stack', () => {
     });
 
     test('reads the four enum types with their labels in order', async () => {
-      const { connection } = await databaseWith('base.sql');
+      const { connection } = await databaseWith('prisma', 'base.sql');
 
       const labels = enumLabels(await snapshotOf(connection));
 
@@ -1109,7 +955,7 @@ describePostgres('the Prisma stack', () => {
     });
 
     test('leaves out Prisma’s own table, and says so', async () => {
-      const { connection } = await databaseWith('base.sql');
+      const { connection } = await databaseWith('prisma', 'base.sql');
 
       const snapshot = await snapshotOf(connection);
 
@@ -1122,7 +968,7 @@ describePostgres('the Prisma stack', () => {
 
   describe('the snapshot after the migration', () => {
     test('holds every table, column, constraint, index and enum the catalog holds', async () => {
-      const { connection, sql } = await databaseWith('base.sql', 'migration.sql');
+      const { connection, sql } = await databaseWith('prisma', 'base.sql', 'migration.sql');
 
       const listing = listingOf(await snapshotOf(connection));
 
@@ -1139,7 +985,7 @@ describePostgres('the Prisma stack', () => {
 
   describe('a database read twice', () => {
     test('shows no change at the base', async () => {
-      const { connection } = await databaseWith('base.sql');
+      const { connection } = await databaseWith('prisma', 'base.sql');
 
       const first = await snapshotOf(connection);
       const second = await snapshotOf(connection);
@@ -1148,7 +994,7 @@ describePostgres('the Prisma stack', () => {
     });
 
     test('shows no change after the migration', async () => {
-      const { connection } = await databaseWith('base.sql', 'migration.sql');
+      const { connection } = await databaseWith('prisma', 'base.sql', 'migration.sql');
 
       const first = await snapshotOf(connection);
       const second = await snapshotOf(connection);
@@ -1159,8 +1005,8 @@ describePostgres('the Prisma stack', () => {
 
   describe('two databases made from the same SQL', () => {
     test('show no difference at the base', async () => {
-      const one = await databaseWith('base.sql');
-      const other = await databaseWith('base.sql');
+      const one = await databaseWith('prisma', 'base.sql');
+      const other = await databaseWith('prisma', 'base.sql');
 
       const changes = diffSnapshots(
         await snapshotOf(one.connection),
@@ -1172,8 +1018,8 @@ describePostgres('the Prisma stack', () => {
     });
 
     test('show no difference after the migration', async () => {
-      const one = await databaseWith('base.sql', 'migration.sql');
-      const other = await databaseWith('base.sql', 'migration.sql');
+      const one = await databaseWith('prisma', 'base.sql', 'migration.sql');
+      const other = await databaseWith('prisma', 'base.sql', 'migration.sql');
 
       const changes = diffSnapshots(
         await snapshotOf(one.connection),
@@ -1187,7 +1033,7 @@ describePostgres('the Prisma stack', () => {
 
   describe('the migration', () => {
     test('is told exactly, by PostgreSQL’s ids, in the database it ran in', async () => {
-      const { connection, sql } = await databaseWith('base.sql');
+      const { connection, sql } = await databaseWith('prisma', 'base.sql');
       const before = await snapshotOf(connection);
       await sql.query(stackSql('prisma', 'migration.sql'));
       const after = await snapshotOf(connection);
@@ -1199,8 +1045,8 @@ describePostgres('the Prisma stack', () => {
     });
 
     test('is told by name across a database at the base and one with the migration run', async () => {
-      const base = await databaseWith('base.sql');
-      const migrated = await databaseWith('base.sql', 'migration.sql');
+      const base = await databaseWith('prisma', 'base.sql');
+      const migrated = await databaseWith('prisma', 'base.sql', 'migration.sql');
 
       const changes = diffSnapshots(
         await snapshotOf(base.connection),
@@ -1214,7 +1060,7 @@ describePostgres('the Prisma stack', () => {
 
   describe('a label left out of an enum type', () => {
     test('is told as removed across two databases, as PostgreSQL cannot drop one in place', async () => {
-      const base = await databaseWith('base.sql');
+      const base = await databaseWith('prisma', 'base.sql');
       const original = stackSql('prisma', 'base.sql');
       const without = original.replace("'Pollen', 'Beef', ", "'Pollen', ");
       const other = await freshDatabase();

@@ -135,13 +135,17 @@ this list: a change that adds, moves or removes a file updates it.
   sorted in). It sits after `snapshot` in the flow:
   the gate reads a snapshot at the base and at the head, then compares them; with both read from
   one database the ids tell a rename from a drop (as of 2026-11-12). Beside them,
-  `stack-prisma.integration.spec.ts` holds the snapshot and the diff to a schema written the way
-  Prisma Migrate writes it (a stack test, `docs/testing/integration.md`).
+  `stack-prisma.integration.spec.ts`, `stack-drizzle.integration.spec.ts`,
+  `stack-rails.integration.spec.ts`, `stack-django.integration.spec.ts` and
+  `stack-plain-sql.integration.spec.ts` each hold the snapshot and the diff to a schema written the
+  way one tool writes it (Prisma Migrate, Drizzle Kit, Active Record, Django's `sqlmigrate`, plain
+  SQL migration files; a stack test, `docs/testing/integration.md`).
 - **`test`**, test only: the fixtures shared across folders, such as `postgres.fixtures.ts` (a test
   database's settings) and `stacks.fixtures.ts` (what every stack's spec shares: a stack's SQL read
   as text, and a listing of what a database holds, made from the catalog and from a snapshot). A
   stack's two SQL files, its schema at a pull request's base and its migration, are in
-  `test/stacks/<tool>/` (`prisma/base.sql`, `prisma/migration.sql`, as of 2026-11-12).
+  `test/stacks/<tool>/` (folders `prisma/`, `drizzle/`, `rails/`, `django/` and `plain-sql/`, each
+  with `base.sql` and `migration.sql`, as of 2026-11-12).
 - **`lib/yaml`**: `constants.ts` (the depth limit), `refusals.ts` (what is never read), `keys.ts`
   (where each key is written), `read.ts` (the reading), `write.ts` (a value as text, with
   comments).
