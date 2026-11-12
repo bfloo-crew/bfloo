@@ -1,5 +1,7 @@
 // `diffSnapshots` on hand-built snapshots: every kind of change, both ways of matching (by ids in
-// one database, by names across two), the order of the changes, and what is not a change
+// one database, by names across two), the order of the changes, and what is not a change; and the
+// parts it shares for an enum type made again under its name (`pairMadeAgain`, `diffEnums`,
+// `diffColumns`)
 
 import { describe, expect, test } from 'bun:test';
 
@@ -13,7 +15,9 @@ import type {
   SnapshotIndex,
   SnapshotTable
 } from '../snapshot/types.ts';
+import { diffColumns } from './columns.ts';
 import { diffSnapshots } from './compare.ts';
+import { diffEnums, pairMadeAgain } from './enums.ts';
 import type { Change } from './types.ts';
 
 // The oids a test column's printed types stand for; any other type gets a fixed oid of its own
@@ -156,14 +160,15 @@ function label(oid: number, text: string): SnapshotEnumLabel {
   return { oid, label: text };
 }
 
-// An enum type in `public` with the labels given, in their order, unless the test sets other fields
+// An enum type in `public` with the labels given, in their order, and an array type 1000 above its
+// oid, unless the test sets other fields
 function enumType(
   oid: number,
   name: string,
   labels: SnapshotEnumLabel[],
   rest: Partial<SnapshotEnum> = {}
 ): SnapshotEnum {
-  return { oid, namespace: 'public', name, labels, ...rest };
+  return { oid, arrayOid: oid + 1000, namespace: 'public', name, labels, ...rest };
 }
 
 // The type, schema and name of each enum type a diff adds or removes; a change of any other kind
@@ -196,6 +201,217 @@ function snapshot(...tables: SnapshotTable[]): Snapshot {
 
 // The names a change of the `public.users` table carries
 const users = { namespace: 'public', name: 'users' };
+
+// The pairs of enum types made again between two lists of types in one database, as the entries
+// of the map `pairMadeAgain` gives
+function pairsOf(before: SnapshotEnum[], after: SnapshotEnum[]) {
+  return [...pairMadeAgain(before, after, true)];
+}
+
+describe('pairMadeAgain', () => {
+  test('pairs a gone type with a new one of the same schema and name, array types too', () => {
+    const before = [enumType(1, 'mood', [label(10, 'sad')])];
+    const after = [enumType(2, 'mood', [label(20, 'sad')])];
+
+    expect(pairsOf(before, after)).toEqual([
+      [1, 2],
+      [1001, 1002]
+    ]);
+  });
+
+  test('pairs nothing of another schema', () => {
+    const before = [enumType(1, 'mood', [])];
+    const after = [enumType(2, 'mood', [], { namespace: 'other' })];
+
+    expect(pairsOf(before, after)).toEqual([]);
+  });
+
+  test('pairs nothing of another name', () => {
+    const before = [enumType(1, 'mood', [])];
+    const after = [enumType(2, 'feeling', [])];
+
+    expect(pairsOf(before, after)).toEqual([]);
+  });
+
+  test('never pairs a type whose oid is kept, as one renamed away while a new one takes its name', () => {
+    const before = [enumType(1, 'mood', [])];
+    const after = [enumType(1, 'feeling', []), enumType(2, 'mood', [])];
+
+    expect(pairsOf(before, after)).toEqual([]);
+  });
+
+  test('pairs nothing across two databases', () => {
+    const before = [enumType(1, 'mood', [])];
+    const after = [enumType(2, 'mood', [])];
+
+    expect([...pairMadeAgain(before, after, false)]).toEqual([]);
+  });
+});
+
+describe('diffEnums on a type made again', () => {
+  // The changes between the lists in one database, the pairs worked out as the diff works them
+  function changesOf(before: SnapshotEnum[], after: SnapshotEnum[]) {
+    return diffEnums(before, after, true, pairMadeAgain(before, after, true));
+  }
+
+  test('tells nothing for the same labels', () => {
+    const before = [enumType(1, 'mood', [label(10, 'sad'), label(11, 'ok')])];
+    const after = [enumType(2, 'mood', [label(20, 'sad'), label(21, 'ok')])];
+
+    expect(changesOf(before, after)).toEqual([]);
+  });
+
+  test('tells a label gone as removed, by its text', () => {
+    const before = [enumType(1, 'mood', [label(10, 'sad'), label(11, 'ok')])];
+    const after = [enumType(2, 'mood', [label(20, 'sad')])];
+
+    expect(changesOf(before, after)).toEqual([
+      { type: 'enum-label-removed', enumType: mood, label: 'ok', index: 1 }
+    ]);
+  });
+
+  test('tells a new label as added, with its place', () => {
+    const before = [enumType(1, 'mood', [label(10, 'sad')])];
+    const after = [enumType(2, 'mood', [label(20, 'sad'), label(21, 'ok')])];
+
+    expect(changesOf(before, after)).toEqual([
+      { type: 'enum-label-added', enumType: mood, label: 'ok', index: 1, precededBy: 'sad' }
+    ]);
+  });
+
+  test('tells a label renamed in a type made again as one removed and one added', () => {
+    const before = [enumType(1, 'mood', [label(10, 'sad')])];
+    const after = [enumType(2, 'mood', [label(20, 'glad')])];
+
+    expect(changesOf(before, after)).toEqual([
+      { type: 'enum-label-added', enumType: mood, label: 'glad', index: 0, precededBy: null },
+      { type: 'enum-label-removed', enumType: mood, label: 'sad', index: 0 }
+    ]);
+  });
+
+  test('matches a kept type’s labels by oid and a type made again’s by text, side by side', () => {
+    const tone = { namespace: 'public', name: 'tone' };
+    const before = [
+      enumType(1, 'mood', [label(10, 'sad'), label(11, 'ok')]),
+      enumType(3, 'tone', [label(30, 'low')])
+    ];
+    const after = [
+      enumType(2, 'mood', [label(20, 'sad'), label(21, 'ok')]),
+      enumType(3, 'tone', [label(30, 'lo')])
+    ];
+
+    expect(changesOf(before, after)).toEqual([
+      { type: 'enum-label-renamed', enumType: tone, oid: 30, before: 'low', after: 'lo' }
+    ]);
+  });
+
+  test('tells the labels in another order as a reorder', () => {
+    const before = [enumType(1, 'mood', [label(10, 'sad'), label(11, 'ok')])];
+    const after = [enumType(2, 'mood', [label(20, 'ok'), label(21, 'sad')])];
+
+    expect(changesOf(before, after)).toEqual([
+      {
+        type: 'enum-labels-reordered',
+        enumType: mood,
+        labels: { before: ['sad', 'ok'], after: ['ok', 'sad'] }
+      }
+    ]);
+  });
+});
+
+describe('diffColumns on a column moved to a type made again', () => {
+  // The changes of one column `c` of `public.users` in one database, the types made again as given
+  function changesOf(
+    before: Partial<SnapshotColumn>,
+    after: Partial<SnapshotColumn>,
+    madeAgain: Array<[number, number]>
+  ) {
+    return diffColumns(
+      users,
+      [column(1, 'c', { type: 'public.mood', ...before })],
+      [column(1, 'c', { type: 'public.mood', ...after })],
+      true,
+      new Map(madeAgain)
+    );
+  }
+
+  test('tells no type change for a column moved to the later type', () => {
+    expect(changesOf({ typeOid: 100 }, { typeOid: 200 }, [[100, 200]])).toEqual([]);
+  });
+
+  test('tells no type change for an array column moved to the later array type', () => {
+    expect(changesOf({ typeOid: 1100 }, { typeOid: 1200 }, [[1100, 1200]])).toEqual([]);
+  });
+
+  test('still tells a change of the type modifier of such a column', () => {
+    const changes = changesOf(
+      { typeOid: 100, typeModifier: -1 },
+      { typeOid: 200, typeModifier: 8 },
+      [[100, 200]]
+    );
+
+    expect(changes).toEqual([
+      {
+        type: 'column-changed',
+        table: users,
+        column: 'c',
+        fields: { type: { before: 'public.mood', after: 'public.mood' } }
+      }
+    ]);
+  });
+
+  test('tells a type change that is no pair, though both print the same type', () => {
+    const changes = changesOf({ typeOid: 100 }, { typeOid: 300 }, [[100, 200]]);
+
+    expect(changes.map((change) => change.type)).toEqual(['column-changed']);
+  });
+
+  test('tells a type change when nothing is paired', () => {
+    const changes = changesOf({ typeOid: 100 }, { typeOid: 200 }, []);
+
+    expect(changes.map((change) => change.type)).toEqual(['column-changed']);
+  });
+
+  test('tells a column moved from the type to its array type as changed', () => {
+    const changes = changesOf(
+      { typeOid: 100, type: 'public.mood' },
+      { typeOid: 1200, type: 'public.mood[]' },
+      [
+        [100, 200],
+        [1100, 1200]
+      ]
+    );
+
+    expect(changes).toEqual([
+      {
+        type: 'column-changed',
+        table: users,
+        column: 'c',
+        fields: { type: { before: 'public.mood', after: 'public.mood[]' } }
+      }
+    ]);
+  });
+
+  test('tells a column moved from the array type to the type as changed', () => {
+    const changes = changesOf(
+      { typeOid: 1100, type: 'public.mood[]' },
+      { typeOid: 200, type: 'public.mood' },
+      [
+        [100, 200],
+        [1100, 1200]
+      ]
+    );
+
+    expect(changes).toEqual([
+      {
+        type: 'column-changed',
+        table: users,
+        column: 'c',
+        fields: { type: { before: 'public.mood[]', after: 'public.mood' } }
+      }
+    ]);
+  });
+});
 
 describe('diffSnapshots', () => {
   describe('in one database', () => {
@@ -1219,13 +1435,88 @@ describe('diffSnapshots', () => {
         ]);
       });
 
-      test('tells a type dropped and made again under its name as a removal and an addition', () => {
+      test('tells a type dropped and made again with the same labels as nothing', () => {
         const before = withEnums(enumType(1, 'mood', [label(10, 'sad')]));
         const after = withEnums(enumType(2, 'mood', [label(20, 'sad')]));
 
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('tells a type made again with a label gone as that label removed alone', () => {
+        const before = withEnums(enumType(1, 'mood', [label(10, 'sad'), label(11, 'ok')]));
+        const after = withEnums(enumType(2, 'mood', [label(20, 'sad')]));
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          { type: 'enum-label-removed', enumType: mood, label: 'ok', index: 1 }
+        ]);
+      });
+
+      // A snapshot of a table `users` with one column `c` of the type `public.mood`, with the enum
+      // types given and the column's fields as the test sets them
+      function withMoodColumn(enums: SnapshotEnum[], rest: Partial<SnapshotColumn>): Snapshot {
+        const columns = [column(1, 'c', { type: 'public.mood', ...rest })];
+        return { tables: [table(1, 'users', columns)], enums, leftOut: [] };
+      }
+
+      test('tells a kept table whose column follows a type made again as nothing', () => {
+        const before = withMoodColumn([enumType(1, 'mood', [label(10, 'sad')])], { typeOid: 1 });
+        const after = withMoodColumn([enumType(2, 'mood', [label(20, 'sad')])], { typeOid: 2 });
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('tells an array column following a type made again as nothing', () => {
+        const before = withMoodColumn([enumType(1, 'mood', [label(10, 'sad')])], {
+          type: 'public.mood[]',
+          typeOid: 1001
+        });
+        const after = withMoodColumn([enumType(2, 'mood', [label(20, 'sad')])], {
+          type: 'public.mood[]',
+          typeOid: 1002
+        });
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('tells a type made again with a label gone as that label alone, the column no change', () => {
+        const before = withMoodColumn([enumType(1, 'mood', [label(10, 'sad'), label(11, 'ok')])], {
+          typeOid: 1
+        });
+        const after = withMoodColumn([enumType(2, 'mood', [label(20, 'sad')])], { typeOid: 2 });
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          { type: 'enum-label-removed', enumType: mood, label: 'ok', index: 1 }
+        ]);
+      });
+
+      test('tells a column moved to another type than the one made again as changed', () => {
+        const before = withMoodColumn([enumType(1, 'mood', [label(10, 'sad')])], { typeOid: 1 });
+        const after = withMoodColumn([enumType(2, 'mood', [label(20, 'sad')])], { typeOid: 7 });
+
+        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual(['column-changed']);
+      });
+
+      test('tells a type renamed away while a new one takes its name as a rename and an addition', () => {
+        const before = withEnums(enumType(1, 'mood', [label(10, 'sad')]));
+        const after = withEnums(
+          enumType(1, 'feeling', [label(10, 'sad')]),
+          enumType(2, 'mood', [label(20, 'sad')])
+        );
+
+        expect(
+          diffSnapshots(before, after, same)
+            .map((c) => c.type)
+            .sort()
+        ).toEqual(['enum-added', 'enum-renamed']);
+      });
+
+      test('tells a type under a name another type had as a removal and an addition', () => {
+        const before = withEnums(enumType(1, 'mood', [label(10, 'sad')]));
+        const after = withEnums(enumType(2, 'feeling', [label(20, 'sad')]));
+
         expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
-          'enum-removed',
-          'enum-added'
+          'enum-added',
+          'enum-removed'
         ]);
       });
 
@@ -1311,9 +1602,11 @@ describe('diffSnapshots', () => {
       });
 
       test('orders types by schema and name in byte order, a removed one first on a tie', () => {
-        const before = withEnums(enumType(1, 'b', []), enumType(2, 'z', []));
+        // The type 1 named b is removed, and the type 2 is renamed to b: not one made again, as the
+        // oid of the type 2 is kept
+        const before = withEnums(enumType(1, 'b', []), enumType(2, 'c', []), enumType(6, 'z', []));
         const after = withEnums(
-          enumType(3, 'b', [label(30, 'x')]),
+          enumType(2, 'b', []),
           enumType(4, 'B', []),
           enumType(5, 'a', [], { namespace: 'other' })
         );
@@ -1322,7 +1615,7 @@ describe('diffSnapshots', () => {
           ['enum-added', 'other', 'a'],
           ['enum-added', 'public', 'B'],
           ['enum-removed', 'public', 'b'],
-          ['enum-added', 'public', 'b'],
+          ['enum-renamed'],
           ['enum-removed', 'public', 'z']
         ]);
       });
@@ -1677,6 +1970,32 @@ describe('diffSnapshots', () => {
     });
 
     describe('enum types', () => {
+      // A snapshot of a table `users` with one column `c` of the type `public.mood`, with the enum
+      // types given and the column's fields as the test sets them
+      function withMoodColumn(enums: SnapshotEnum[], rest: Partial<SnapshotColumn>): Snapshot {
+        const columns = [column(1, 'c', { type: 'public.mood', ...rest })];
+        return { tables: [table(1, 'users', columns)], enums, leftOut: [] };
+      }
+
+      test('tells a column moved to a type of the same name, whose oids happen to pair, as changed', () => {
+        // The oids 1 and 2 would be a pair in one database, but these are two databases, so the
+        // column's two printed types decide
+        const before = withMoodColumn([enumType(1, 'mood', [label(10, 'sad')])], { typeOid: 1 });
+        const after = withMoodColumn([enumType(2, 'mood', [label(20, 'sad')])], {
+          type: 'text',
+          typeOid: 2
+        });
+
+        expect(diffSnapshots(before, after, apart)).toEqual([
+          {
+            type: 'column-changed',
+            table: users,
+            column: 'c',
+            fields: { type: { before: 'public.mood', after: 'text' } }
+          }
+        ]);
+      });
+
       test('matches types by schema and name, and labels by text, whatever their oids', () => {
         const before = withEnums(enumType(1, 'mood', [label(10, 'sad'), label(11, 'happy')]));
         const after = withEnums(enumType(9, 'mood', [label(90, 'sad'), label(91, 'happy')]));

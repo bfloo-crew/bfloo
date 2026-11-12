@@ -88,11 +88,52 @@ function keptChanges(before: SnapshotEnum, after: SnapshotEnum, same: boolean): 
 }
 
 /**
+ * The enum types of one database made again under their name: an earlier type no later type has
+ * the oid of, and a later type no earlier type has the oid of, in one schema with one name.
+ * PostgreSQL cannot drop an enum label in place, so Prisma makes the type again with fewer labels,
+ * moves the columns to it and renames it to the old name. A type renamed away while another takes
+ * its name is not one of them: its oid is still in the later snapshot.
+ *
+ * @param before - The earlier snapshot's enum types.
+ * @param after - The later snapshot's enum types.
+ * @param sameDatabase - Whether both were read from one database; across two nothing is paired.
+ * @returns The earlier type's oid to the later type's, and its array type's oid to the later's;
+ * empty across two databases.
+ */
+export function pairMadeAgain(
+  before: SnapshotEnum[],
+  after: SnapshotEnum[],
+  sameDatabase: boolean
+): Map<number, number> {
+  const pairs = new Map<number, number>();
+  if (!sameDatabase) return pairs;
+
+  // 1. The oids each side holds, to tell a type gone from one kept, and the later types that are
+  // new by schema and name
+  const earlierOids = new Set(before.map((type) => type.oid));
+  const laterOids = new Set(after.map((type) => type.oid));
+  const nameKey = (type: SnapshotEnum) => `${type.namespace}\u0000${type.name}`;
+  const fresh = new Map(
+    after.filter((type) => !earlierOids.has(type.oid)).map((type) => [nameKey(type), type])
+  );
+
+  // 2. Each earlier type that is gone and has a new later type of its name
+  for (const type of before) {
+    if (laterOids.has(type.oid)) continue;
+    const later = fresh.get(nameKey(type));
+    if (later === undefined) continue;
+    pairs.set(type.oid, later.oid);
+    pairs.set(type.arrayOid, later.arrayOid);
+  }
+  return pairs;
+}
+
+/**
  * The changes between two snapshots' enum types, ordered by the type's schema and name (its later
  * name for a kept type, its earlier for a removed one, a removed one first on a tie), a type's own
  * change first, then its labels renamed, added, removed and reordered. A type added or removed
- * lists no label changes: its labels come with it. The diff puts these before the tables', as a
- * type is made before a column uses it.
+ * lists no label changes: its labels come with it. A type made again under its name is a kept one.
+ * The diff puts these before the tables', as a type is made before a column uses it.
  *
  * @param before - The earlier snapshot's enum types.
  * @param after - The later snapshot's enum types.
@@ -100,24 +141,31 @@ function keptChanges(before: SnapshotEnum, after: SnapshotEnum, same: boolean): 
  * labels by label oid, so a type renamed or moved and a label renamed are told from one dropped
  * and made again; otherwise types are matched by schema and name, labels by text, and nothing is
  * renamed or moved.
+ * @param madeAgain - The types made again under their name, as `pairMadeAgain` gives them for the
+ * same snapshots (empty across two databases). Such a pair is a kept type, not one removed and one
+ * added, and as every label of the later is new, its labels are compared by their text.
  * @returns The changes; none for identical types.
  */
 export function diffEnums(
   before: SnapshotEnum[],
   after: SnapshotEnum[],
-  sameDatabase: boolean
+  sameDatabase: boolean,
+  madeAgain: Map<number, number>
 ): Change[] {
-  // 1. The earlier types by the key that identifies one across the two snapshots; a schema name
-  // holds no NUL, so the joined key is unambiguous
-  const keyOf = (type: SnapshotEnum) =>
-    sameDatabase ? String(type.oid) : `${type.namespace}\u0000${type.name}`;
-  const earlier = new Map(before.map((type) => [keyOf(type), type]));
+  // 1. The key that identifies a type across the two snapshots: its oid (an earlier type made
+  // again has its later self's), or its schema and name; a schema name holds no NUL, so the joined
+  // key is unambiguous
+  const nameKey = (type: SnapshotEnum) => `${type.namespace}\u0000${type.name}`;
+  const earlierKey = (type: SnapshotEnum) =>
+    sameDatabase ? String(madeAgain.get(type.oid) ?? type.oid) : nameKey(type);
+  const laterKey = (type: SnapshotEnum) => (sameDatabase ? String(type.oid) : nameKey(type));
+  const earlier = new Map(before.map((type) => [earlierKey(type), type]));
 
   // 2. Each later type: added, or matched with its earlier self
   const groups: Group[] = [];
   const kept = new Set<string>();
   for (const type of after) {
-    const old = earlier.get(keyOf(type));
+    const old = earlier.get(laterKey(type));
     const at = { namespace: type.namespace, name: type.name, phase: 1 };
     // A type with no earlier self is added
     if (old === undefined) {
@@ -126,13 +174,15 @@ export function diffEnums(
       groups.push({ ...at, changes: [added] });
       continue;
     }
-    kept.add(keyOf(type));
-    groups.push({ ...at, changes: keptChanges(old, type, sameDatabase) });
+    kept.add(laterKey(type));
+    // The labels of a type made again carry new oids, so they are told by their text
+    const byLabelOid = sameDatabase && !madeAgain.has(old.oid);
+    groups.push({ ...at, changes: keptChanges(old, type, byLabelOid) });
   }
 
   // 3. Each earlier type no later one matched is removed
   for (const type of before) {
-    if (kept.has(keyOf(type))) continue;
+    if (kept.has(earlierKey(type))) continue;
     const removed: Change = {
       type: 'enum-removed',
       enumType: nameOf(type),

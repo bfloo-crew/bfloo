@@ -254,6 +254,12 @@ const MIGRATION_BY_IDS = [
     enumType: { namespace: 'public', name: 'PaymentMethod' },
     labels: ['CASH', 'CARD', 'TRANSFER']
   },
+  {
+    type: 'enum-label-removed',
+    enumType: { namespace: 'public', name: 'StaffRole' },
+    label: 'RECEPTIONIST',
+    index: 2
+  },
   { type: 'table-moved', before: COUPON, after: BILLING_COUPON },
   {
     type: 'constraint-removed',
@@ -529,6 +535,12 @@ const MIGRATION_BY_NAME = [
     type: 'enum-added',
     enumType: { namespace: 'public', name: 'PaymentMethod' },
     labels: ['CASH', 'CARD', 'TRANSFER']
+  },
+  {
+    type: 'enum-label-removed',
+    enumType: { namespace: 'public', name: 'StaffRole' },
+    label: 'RECEPTIONIST',
+    index: 2
   },
   { type: 'table-added', table: BILLING_COUPON, tableKind: 'table' },
   {

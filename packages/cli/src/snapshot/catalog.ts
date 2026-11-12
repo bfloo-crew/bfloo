@@ -268,6 +268,8 @@ ORDER BY i.indrelid, ic.relname COLLATE "C"`;
 export interface EnumRow {
   /** The type's `oid`, a number to pg. */
   oid: number;
+  /** The `oid` of the type's array type (`typarray`), a number to pg. */
+  array_oid: number;
   /** The schema's name. */
   namespace: string;
   /** The type's name. */
@@ -284,7 +286,7 @@ export interface EnumRow {
  * PostgreSQL records for it, `deptype` `e`) is left out; one with no label keeps a row of its own.
  * The caller decides whether bfloo's own namespace is left out (as of 2026-11-12).
  */
-export const ENUMS = `SELECT t.oid, n.nspname AS namespace, t.typname AS name,
+export const ENUMS = `SELECT t.oid, t.typarray AS array_oid, n.nspname AS namespace, t.typname AS name,
   e.oid AS label_oid, e.enumlabel AS label
 FROM pg_type t
 JOIN pg_namespace n ON n.oid = t.typnamespace

@@ -1054,17 +1054,97 @@ describePostgres("the run's server", () => {
         ]);
       });
 
-      test('reports a type dropped and made again as a removal and an addition', async () => {
+      test('tells a type dropped and made again with its labels, the column moved, as nothing', async () => {
         const { connection, sql } = await freshDatabase();
-        await sql.query(`CREATE TYPE mood AS ENUM ('sad')`);
+        await sql.query(`CREATE TYPE mood AS ENUM ('sad', 'ok'); CREATE TABLE t (m mood)`);
 
         const changes = await migrate(
           sql,
           connection,
-          `DROP TYPE mood; CREATE TYPE mood AS ENUM ('sad')`
+          `ALTER TABLE t ALTER COLUMN m TYPE text;
+          DROP TYPE mood;
+          CREATE TYPE mood AS ENUM ('sad', 'ok');
+          ALTER TABLE t ALTER COLUMN m TYPE mood USING m::mood`
         );
 
-        expect(changes.map((c) => c.type)).toEqual(['enum-removed', 'enum-added']);
+        expect(changes).toEqual([]);
+      });
+
+      describe("Prisma's removal of a label, the type made again and renamed", () => {
+        // The table the recipe runs on in the first test: an enum column with a default, and one
+        // of arrays
+        const SETUP = `CREATE TYPE r AS ENUM ('a', 'b', 'c');
+          CREATE TABLE t (id int, role r NOT NULL DEFAULT 'a', roles r[])`;
+
+        // The one change the recipe makes: the label c removed from r
+        const LABEL_REMOVED = {
+          type: 'enum-label-removed',
+          enumType: { namespace: 'public', name: 'r' },
+          label: 'c',
+          index: 2
+        } as const;
+
+        // The recipe as Prisma writes it, with the statements moving the array column left to
+        // the test
+        function recipe(arrayColumn: string) {
+          return `BEGIN;
+            CREATE TYPE r_new AS ENUM ('a', 'b');
+            ALTER TABLE t ALTER COLUMN role DROP DEFAULT;
+            ALTER TABLE t ALTER COLUMN role TYPE r_new USING (role::text::r_new);
+            ${arrayColumn}
+            ALTER TYPE r RENAME TO r_old;
+            ALTER TYPE r_new RENAME TO r;
+            DROP TYPE r_old;
+            ALTER TABLE t ALTER COLUMN role SET DEFAULT 'a';
+            COMMIT;`;
+        }
+
+        test('is told as that label removed, and no column change', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query(SETUP);
+
+          // The array column moves to the new type as the enum column does, before the rename
+          const changes = await migrate(
+            sql,
+            connection,
+            recipe('ALTER TABLE t ALTER COLUMN roles TYPE r_new[] USING (roles::text[]::r_new[]);')
+          );
+
+          expect(changes).toEqual([LABEL_REMOVED]);
+        });
+
+        test('is told the same without an array column', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query(`CREATE TYPE r AS ENUM ('a', 'b', 'c');
+            CREATE TABLE t (id int, role r NOT NULL DEFAULT 'a')`);
+
+          const changes = await migrate(sql, connection, recipe(''));
+
+          expect(changes).toEqual([LABEL_REMOVED]);
+        });
+      });
+
+      test('still tells a type change that prints the same, a domain made again over another type', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE DOMAIN d AS int; CREATE TABLE t (c d)');
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE t ALTER COLUMN c TYPE int;
+          DROP DOMAIN d;
+          CREATE DOMAIN d AS bigint;
+          ALTER TABLE t ALTER COLUMN c TYPE d USING c::bigint`
+        );
+
+        expect(changes).toEqual([
+          {
+            type: 'column-changed',
+            table: { namespace: 'public', name: 't' },
+            column: 'c',
+            fields: { type: { before: 'public.d', after: 'public.d' } }
+          }
+        ]);
       });
     });
   });

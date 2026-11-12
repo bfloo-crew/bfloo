@@ -7,9 +7,19 @@ CREATE TYPE "PaymentMethod" AS ENUM ('CASH', 'CARD', 'TRANSFER');
 
 -- AlterEnum
 ALTER TYPE "AppointmentStatus" ADD VALUE 'NO_SHOW';
--- Left out (as of 2026-11-12): Prisma's way of removing a label, a new type the column moves to.
--- In one database diffSnapshots tells it as the type removed and added, and the column's type as
--- changed from a name to the same name.
+
+-- AlterEnum
+-- (a label removed: PostgreSQL cannot drop one in place, so Prisma makes a new type that takes
+-- the column and the old name)
+BEGIN;
+CREATE TYPE "StaffRole_new" AS ENUM ('VET', 'NURSE');
+ALTER TABLE "Staff" ALTER COLUMN "role" DROP DEFAULT;
+ALTER TABLE "Staff" ALTER COLUMN "role" TYPE "StaffRole_new" USING ("role"::text::"StaffRole_new");
+ALTER TYPE "StaffRole" RENAME TO "StaffRole_old";
+ALTER TYPE "StaffRole_new" RENAME TO "StaffRole";
+DROP TYPE "StaffRole_old";
+ALTER TABLE "Staff" ALTER COLUMN "role" SET DEFAULT 'VET';
+COMMIT;
 
 -- by hand: a type renamed, then one of its labels
 ALTER TYPE "Allergen" RENAME TO "Allergy";

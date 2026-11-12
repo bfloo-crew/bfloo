@@ -123,7 +123,10 @@ this list: a change that adds, moves or removes a file updates it.
   compared the same way; one dropped and created again unchanged under a new oid, as
   `ALTER COLUMN ... TYPE` does, is no change), `enums.ts` (the enum types compared, matched by oid
   or by schema and name, their labels by label oid or by text; one change kind per event, as a
-  label added, renamed, removed or reordered each means something else to a reviewer),
+  label added, renamed, removed or reordered each means something else to a reviewer. In one
+  database a type dropped and made again under its name, as Prisma removes a label, is one kept
+  type, its labels compared by text, and the columns moved to it, or to its array type, have not
+  changed their type: a snapshot's enum type carries the oid of its array type for that),
   `numbers.ts` (two lists of attnums told the same), `strings.ts` (two lists of strings, as an
   index's storage options, told the same), `compare.ts` (two snapshots compared: tables
   matched by oid or by schema and name, the changes in a fixed order: the enum types' first, as a

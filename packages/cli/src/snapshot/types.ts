@@ -249,6 +249,11 @@ export interface SnapshotEnumLabel {
 export interface SnapshotEnum {
   /** The type's `oid`. It survives a rename and a move to another schema. */
   oid: number;
+  /**
+   * The `oid` of the type's array type (`pg_type.typarray`), which a column of `name[]` has as its
+   * `typeOid`. Like `oid`, it compares only within one database.
+   */
+  arrayOid: number;
   /** The name of the schema the type is in. */
   namespace: string;
   /** The type's name. */

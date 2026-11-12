@@ -7,9 +7,10 @@ import { describe, expect, test } from 'bun:test';
 import type { EnumRow } from './catalog.ts';
 import { enumsOf } from './enums.ts';
 
-// A row of the label `label` of the type `oid` named `name` in `public`
+// A row of the label `label` of the type `oid` named `name` in `public`, whose array type's oid is
+// 1000 above its own
 function row(oid: number, name: string, labelOid: number | null, label: string | null): EnumRow {
-  return { oid, namespace: 'public', name, label_oid: labelOid, label };
+  return { oid, array_oid: oid + 1000, namespace: 'public', name, label_oid: labelOid, label };
 }
 
 describe('enumsOf', () => {
@@ -27,6 +28,7 @@ describe('enumsOf', () => {
     expect(enumsOf(rows)).toEqual([
       {
         oid: 1,
+        arrayOid: 1001,
         namespace: 'public',
         name: 'mood',
         labels: [
@@ -34,7 +36,13 @@ describe('enumsOf', () => {
           { oid: 11, label: 'happy' }
         ]
       },
-      { oid: 2, namespace: 'public', name: 'tone', labels: [{ oid: 20, label: 'low' }] }
+      {
+        oid: 2,
+        arrayOid: 1002,
+        namespace: 'public',
+        name: 'tone',
+        labels: [{ oid: 20, label: 'low' }]
+      }
     ]);
   });
 
@@ -50,11 +58,15 @@ describe('enumsOf', () => {
   test('turns the numbers pg may type as strings into numbers', () => {
     // The interface types them as numbers, which pg may not give; the assignment is how a test
     // hands over strings without a cast
-    const typedAsStrings = Object.assign(row(1, 'mood', 10, 'sad'), { oid: '1', label_oid: '10' });
+    const typedAsStrings = Object.assign(row(1, 'mood', 10, 'sad'), {
+      oid: '1',
+      array_oid: '1001',
+      label_oid: '10'
+    });
 
     const [found] = enumsOf([typedAsStrings]);
 
-    expect([found?.oid, found?.labels[0]?.oid]).toEqual([1, 10]);
+    expect([found?.oid, found?.arrayOid, found?.labels[0]?.oid]).toEqual([1, 1001, 10]);
   });
 
   test('leaves out the types of bfloo’s namespace', () => {

@@ -17,17 +17,21 @@ interface Placed {
 // expression by both what it stores and the printed text, as the printed text alone changes when
 // another object is renamed and the stored form alone when a type is cast again; across two, by
 // the printed text. The change carries the printed text either way, which is what a person is
-// shown
+// shown. A column moved from an enum type to the same type made again (`madeAgain`) has not
+// changed its type, nor has one moved from its array type to the later's
 function fieldsChanged(
   before: SnapshotColumn,
   after: SnapshotColumn,
-  sameDatabase: boolean
+  sameDatabase: boolean,
+  madeAgain: Map<number, number>
 ): ColumnFieldChanges {
   const fields: ColumnFieldChanges = {};
 
   // The type and nullability change what the column can hold
+  const typeMoved =
+    before.typeOid !== after.typeOid && madeAgain.get(before.typeOid) !== after.typeOid;
   const typeDiffers = sameDatabase
-    ? before.typeOid !== after.typeOid || before.typeModifier !== after.typeModifier
+    ? typeMoved || before.typeModifier !== after.typeModifier
     : before.type !== after.type;
   if (typeDiffers) fields.type = { before: before.type, after: after.type };
   if (before.notNull !== after.notNull) {
@@ -68,13 +72,17 @@ function fieldsChanged(
  * default, generation expression and collation compared as PostgreSQL stores them (a default and
  * an expression also have to print differently); otherwise matched by name, none is renamed, and
  * those four are compared as printed.
+ * @param madeAgain - The enum types made again under their name (`pairMadeAgain`), by the earlier
+ * type's oid, and its array type's, to the later's; a column moved along one of these pairs has
+ * not changed its type. Empty across two databases.
  * @returns The changes; none for identical columns.
  */
 export function diffColumns(
   table: TableName,
   before: SnapshotColumn[],
   after: SnapshotColumn[],
-  sameDatabase: boolean
+  sameDatabase: boolean,
+  madeAgain: Map<number, number>
 ): Change[] {
   // 1. The earlier columns by the key that identifies a column across the two snapshots
   const keyOf = (column: SnapshotColumn) => (sameDatabase ? column.attnum : column.name);
@@ -105,7 +113,7 @@ export function diffColumns(
       placed.push({ ...at, change });
     }
     // Same column, other fields: one change listing them
-    const fields = fieldsChanged(old, column, sameDatabase);
+    const fields = fieldsChanged(old, column, sameDatabase, madeAgain);
     if (Object.keys(fields).length > 0) {
       placed.push({
         ...at,

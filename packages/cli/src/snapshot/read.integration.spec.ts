@@ -166,6 +166,7 @@ function indexOids(snapshot: Snapshot, table: string): [string, number][] {
 function enumType(name: string, labels: string[], namespace = 'public') {
   return {
     oid: expect.any(Number),
+    arrayOid: expect.any(Number),
     namespace,
     name,
     labels: labels.map((label) => ({ oid: expect.any(Number), label }))
@@ -1383,6 +1384,23 @@ describePostgres("the run's server", () => {
         const snapshot = await snapshotOf(connection);
 
         expect(snapshot.enums.map((found) => found.name)).toEqual(['mood']);
+      });
+
+      test('reads the oid of the type’s array type, which a column of that array has', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TYPE mood AS ENUM ('a'); CREATE TABLE t (m mood[])`);
+        const catalog = await sql.query(`SELECT typarray::int AS array_oid FROM pg_type
+          WHERE oid = 'mood'::regtype`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect({
+          arrayOid: snapshot.enums[0]?.arrayOid,
+          columnTypeOid: tableNamed(snapshot, 't').columns[0]?.typeOid
+        }).toEqual({
+          arrayOid: catalog.rows[0].array_oid,
+          columnTypeOid: catalog.rows[0].array_oid
+        });
       });
 
       test('gives the oids as numbers', async () => {

@@ -22,7 +22,8 @@ export function enumsOf(rows: EnumRow[]): SnapshotEnum[] {
     // 2. A row whose type is not the previous row's type starts a new type
     let current = enums.at(-1);
     if (current === undefined || current.oid !== oid) {
-      current = { oid, namespace: row.namespace, name: row.name, labels: [] };
+      const arrayOid = Number(row.array_oid);
+      current = { oid, arrayOid, namespace: row.namespace, name: row.name, labels: [] };
       enums.push(current);
     }
 
