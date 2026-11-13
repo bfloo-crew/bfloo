@@ -7,44 +7,25 @@ import type {
   ColumnChanged,
   ColumnRemoved,
   EnumName,
+  PartitionAttached,
+  PartitionBoundChanged,
+  PartitionDetached,
   TableName
 } from '../diff/types.ts';
+import { constraintFindingsOf } from './constraint-rules.ts';
+import { droppedIn, isDroppedWith } from './dropped-with.ts';
+import { indexFindingsOf } from './index-rules.ts';
+import { newUnfilledColumns } from './new-columns.ts';
+import { severityOf } from './severity.ts';
 import { typeChangeFacts } from './type-changes.ts';
 import type {
   EnumFinding,
   EnumFindingCode,
   Finding,
-  FindingCode,
   FindingFacts,
-  FindingSeverity,
   TableFinding,
   TableFindingCode
 } from './types.ts';
-
-// The severity of each code that has one whatever its facts: a type change's depends on what
-// PostgreSQL does, so `type-changed` is not here. A table or column dropped, a column replaced,
-// a NOT NULL added and an enum label removed lose data or fail on a row; a rename (of a table, a
-// column, an enum type or a label) or a move to another schema leaves code that still runs
-// reading the old name; the rest changes behaviour without a risk to the data
-const SEVERITY = new Map<FindingCode, FindingSeverity>([
-  ['enum-label-removed', 'danger'],
-  ['enum-renamed', 'warning'],
-  ['enum-moved', 'warning'],
-  ['enum-label-renamed', 'warning'],
-  ['table-dropped', 'danger'],
-  ['column-dropped', 'danger'],
-  ['column-replaced', 'danger'],
-  ['not-null-added', 'danger'],
-  ['type-changed-unknown', 'danger'],
-  ['table-renamed', 'warning'],
-  ['table-moved', 'warning'],
-  ['column-renamed', 'warning'],
-  ['identity-added', 'note'],
-  ['identity-removed', 'note'],
-  ['generated-added', 'note'],
-  ['generated-removed', 'note'],
-  ['default-removed', 'note']
-]);
 
 // A finding about a table or column, with the severity its code has
 function finding(
@@ -54,7 +35,7 @@ function finding(
   changes: Change[],
   facts: FindingFacts = {}
 ): TableFinding {
-  return { code, severity: SEVERITY.get(code) ?? 'note', table, column, changes, facts };
+  return { code, severity: severityOf(code), table, column, changes, facts };
 }
 
 // A finding about an enum type, with the severity its code has
@@ -64,7 +45,7 @@ function enumFinding(
   change: Change,
   facts: FindingFacts = {}
 ): EnumFinding {
-  return { code, severity: SEVERITY.get(code) ?? 'note', enumType, changes: [change], facts };
+  return { code, severity: severityOf(code), enumType, changes: [change], facts };
 }
 
 // The findings of a column's type change, by what PostgreSQL does with it: it can lose data
@@ -131,8 +112,13 @@ function columnKey(table: TableName, column: string): string {
   return JSON.stringify([table.namespace, table.name, column]);
 }
 
-// The findings of one change; `added` holds the columns that replace a removed one of their name
-function findingsOfChange(change: Change, added: Map<string, ColumnAdded>): Finding[] {
+// The findings of one change; `added` holds the columns that replace a removed one of their name,
+// and `unfilled` the columns added with nothing to fill them
+function findingsOfChange(
+  change: Change,
+  added: Map<string, ColumnAdded>,
+  unfilled: Set<string>
+): Finding[] {
   switch (change.type) {
     case 'table-removed':
       return [finding('table-dropped', change.table, null, [change], { kind: change.tableKind })];
@@ -190,12 +176,45 @@ function findingsOfChange(change: Change, added: Map<string, ColumnAdded>): Find
           after: change.after
         })
       ];
+    case 'partition-detached':
+      return [finding('partition-detached', change.table, null, [change], parentFacts(change))];
+    case 'partition-attached':
+      return [
+        finding('partition-attached', change.table, null, [change], {
+          ...parentFacts(change),
+          bound: change.bound
+        })
+      ];
+    case 'partition-bound-changed':
+      return [
+        finding('partition-bound-changed', change.table, null, [change], {
+          ...parentFacts(change),
+          before: change.bound.before,
+          after: change.bound.after
+        })
+      ];
+    case 'constraint-added':
+    case 'constraint-removed':
+    case 'constraint-renamed':
+    case 'constraint-changed':
+      return constraintFindingsOf(change, unfilled);
+    case 'index-added':
+    case 'index-removed':
+    case 'index-renamed':
+    case 'index-changed':
+      return indexFindingsOf(change, unfilled);
     default:
-      // A table or enum type added or removed, an enum label added, a table of another kind,
-      // labels reordered, a partition attached, detached or with other bounds, and constraints
-      // and indexes: no risk to a deploy of their own (as of 2026-11-13)
+      // A table or enum type added or removed, an enum label added or the labels reordered, and a
+      // table of another kind: no risk to a deploy of their own (as of 2026-11-13)
       return [];
   }
+}
+
+// The facts of a partition's finding that name its parent
+function parentFacts(
+  change: PartitionDetached | PartitionAttached | PartitionBoundChanged
+): FindingFacts {
+  return { parentNamespace: change.parent.namespace, parentName: change.parent.name };
 }
 
 // A removed column's finding: a replaced column when one of its name was added in its table
@@ -215,21 +234,66 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * under the same name in the same table are one `column-replaced` finding at the removal's place,
  * as in one database that is a column dropped and added again. A column added NOT NULL with no
  * default, identity or expression to fill it is a `not-null-added` finding, as it fails on a
- * table with rows. An enum label removed is a `danger` (rows that still hold it fail the
- * migration), an enum type or a label renamed, or a type moved, a `warning`. These four are about
- * an enum type, not a table: their finding has an `enumType` and no `table` or `column`. No
- * finding comes of a table added, or changed in kind, a partition attached, detached or with
- * other bounds, a column added (unless it replaces a removed one, or is that NOT NULL one), NOT NULL removed, a default
- * added or changed, a collation change, an identity or generation changed from one kind to
- * another, an enum type added or removed, a label added, the labels reordered, or any constraint
- * or index change (as of 2026-11-13). Each finding's facts: `table-dropped` the table's `kind`;
- * `column-dropped` the column's `type`; `column-replaced` the `before` and `after` types;
- * `type-changed` and `type-changed-unknown` the `before` and `after` types, `rewrites` and
- * `canLoseData` (`null` for unknown); `table-renamed`, `column-renamed`, `enum-renamed` and
- * `enum-label-renamed` their `before` and `after` names; `table-moved` and `enum-moved` the `beforeNamespace`,
- * `beforeName`, `afterNamespace` and `afterName`; `enum-label-removed` the `label`;
- * `default-removed` the default `before`; identity the `kind` and generation the `expression`;
- * `not-null-added` none.
+ * table with rows. The four `enum-` codes are about an enum type, not a table: their finding has
+ * an `enumType` and no `table` or `column`. No finding comes of a table added, or changed in
+ * kind, a column added (unless it replaces a removed one, or is that NOT NULL one), NOT NULL
+ * removed, a default added or changed, a collation change, an identity or generation changed from
+ * one kind to another, an enum type added or removed, a label added, the labels reordered, a
+ * constraint change of only `deferrable` or `deferred`, an index renamed, an index changed in only
+ * its storage options or made valid again, or a foreign key, unique constraint or unique index
+ * added over columns the same diff adds with no default, identity or expression (every row holds
+ * NULL there, which both pass; a unique key that counts NULLs as equal is not exempt). That
+ * exemption assumes the migration does not fill the column before adding the key, which the diff
+ * cannot see (as of 2026-11-13). Nor does a constraint or index removed together with a column or
+ * table it covers, or a foreign key removed with the table or column it points at: PostgreSQL
+ * drops it with them (a replaced column's are told with it; `isDroppedWith` says what is missed).
+ *
+ * **Findings** (no constraint, index or partition finding is a `danger` yet, as of 2026-11-13; the
+ * severities are in `severity.ts`):
+ *
+ * | Code | Severity | Facts |
+ * | --- | --- | --- |
+ * | `table-dropped` | danger | the table's `kind` |
+ * | `column-dropped` | danger | the column's `type` |
+ * | `column-replaced` | danger | the `before` and `after` types |
+ * | `not-null-added` | danger | none |
+ * | `type-changed` | danger, warning or note | `before`, `after`, `rewrites`, `canLoseData` |
+ * | `type-changed-unknown` | danger | as `type-changed` |
+ * | `table-renamed`, `column-renamed` | warning | `before` and `after` names |
+ * | `table-moved` | warning | `beforeNamespace`, `beforeName`, `afterNamespace`, `afterName` |
+ * | `identity-added`, `identity-removed` | note | the `kind` |
+ * | `generated-added`, `generated-removed` | note | the `expression` |
+ * | `default-removed` | note | the default `before` |
+ * | `partition-detached` | warning | `parentNamespace`, `parentName` |
+ * | `partition-attached` | warning | the parent's, and the `bound` |
+ * | `partition-bound-changed` | warning | the parent's, and the `before` and `after` bounds |
+ * | `enum-label-removed` | danger | the `label` |
+ * | `enum-renamed`, `enum-label-renamed` | warning | `before` and `after` names |
+ * | `enum-moved` | warning | as `table-moved` |
+ * | `constraint-added` | warning | `kind`, `definition`, `referencesNamespace`, `referencesName` |
+ * | `constraint-added-not-valid` | note | `kind`, `definition` |
+ * | `constraint-validated` | warning | `kind`, `definition` |
+ * | `constraint-not-valid` | note | `kind`, `definition` |
+ * | `constraint-removed` | warning | `kind`, `definition` |
+ * | `constraint-replaced` | warning or note | `kind`, `before`, `after`, `validated`, `fields` |
+ * | `constraint-renamed` | note | `before` and `after` names |
+ * | `unique-index-added` | warning | the `definition` |
+ * | `index-added` | note | the `definition` |
+ * | `index-invalid` | warning | the `definition` |
+ * | `unique-index-removed` | warning | the `definition` |
+ * | `index-removed` | note | the `definition` |
+ * | `index-replaced` | warning or note | `before`, `after`, `unique`, `uniqueBefore`, `fields` |
+ *
+ * `rewrites` and `canLoseData` are `null` for `type-changed-unknown`, `referencesNamespace` and
+ * `referencesName` for a constraint that is not a foreign key. `fields` are the changed fields,
+ * comma separated. `constraint-replaced` is a warning when the new constraint is validated;
+ * `index-replaced` when the old or new index is unique.
+ *
+ * A constraint finding (`ConstraintFinding`) has the `table` and `constraint` name, an index
+ * finding (`IndexFinding`) the `table` and `index` name; a partition's is a `TableFinding` with a
+ * `null` column. Only tables kept in both snapshots have them: a table added or removed tells no
+ * constraint or index. An index that goes INVALID and also changes otherwise gets `index-replaced`
+ * and then `index-invalid`.
  *
  * @param changes - The diff's changes, from `diffSnapshots`.
  * @returns The findings, in the changes' order, a changed column's in the fields' order.
@@ -246,10 +310,17 @@ export function findingsOf(changes: Change[]): Finding[] {
     }
   }
 
-  // 2. Each change's findings; an added column that replaces a removed one is told with it, not
-  // again as a NOT NULL added
+  // 2. The columns added with nothing to fill them, which a new key or index can't be broken by
+  const unfilled = newUnfilledColumns(changes);
+
+  // 3. The columns and tables dropped, whose keys and indexes PostgreSQL drops with them
+  const dropped = droppedIn(changes);
+
+  // 4. Each change's findings; an added column that replaces a removed one is told with it, not
+  // again as a NOT NULL added, and a key or index dropped with a column or table is not told
   return changes.flatMap((change) => {
     const key = change.type === 'column-added' ? columnKey(change.table, change.column.name) : '';
-    return removed.has(key) ? [] : findingsOfChange(change, added);
+    if (removed.has(key) || isDroppedWith(change, dropped)) return [];
+    return findingsOfChange(change, added, unfilled);
   });
 }

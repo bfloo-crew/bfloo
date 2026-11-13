@@ -104,6 +104,27 @@ describe('renderGate', () => {
     expect(exitCodeOf(record)).toBe(1);
   });
 
+  test('passes with a constraint warning and an index note, told in review words', () => {
+    const record = gateRecordWith({
+      changes: [CHANGES['constraint-removed'], CHANGES['index-added']],
+      findings: [FINDINGS['constraint-removed'], FINDINGS['index-added']]
+    });
+
+    expect(shown(record)).toBe(
+      [
+        'bfloo gate: passed',
+        'Nothing blocks this deploy.',
+        CHECKED,
+        'Drift: 0. Changes: 2. Findings: danger 0, warning 1, note 1.',
+        '',
+        `warning: ${findingSentence(FINDINGS['constraint-removed'])}`,
+        `note: ${findingSentence(FINDINGS['index-added'])}`,
+        ''
+      ].join('\n')
+    );
+    expect(exitCodeOf(record)).toBe(0);
+  });
+
   test('says both reasons when there is drift and a danger', () => {
     const record = gateRecordWith({
       drift: [CHANGES['table-removed']],

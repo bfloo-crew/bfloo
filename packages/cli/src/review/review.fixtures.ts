@@ -2,11 +2,15 @@
 
 import type { Change, EnumName, TableName } from '../diff/types.ts';
 import type {
+  ConstraintFinding,
+  ConstraintFindingCode,
   EnumFinding,
   EnumFindingCode,
   Finding,
   FindingCode,
   FindingSeverity,
+  IndexFinding,
+  IndexFindingCode,
   TableFinding,
   TableFindingCode
 } from '../findings/types.ts';
@@ -111,6 +115,28 @@ export function foundEnum(
   return { code, severity, enumType, changes: [], facts };
 }
 
+/** Makes a finding about the constraint `c` of `users` (or another) with the given code, severity and facts. */
+export function foundConstraint(
+  code: ConstraintFindingCode,
+  severity: FindingSeverity,
+  facts: Finding['facts'] = {},
+  constraint = 'c',
+  table: TableName = at('users')
+): ConstraintFinding {
+  return { code, severity, table, constraint, changes: [], facts };
+}
+
+/** Makes a finding about the index `i` of `users` (or another) with the given code, severity and facts. */
+export function foundIndex(
+  code: IndexFindingCode,
+  severity: FindingSeverity,
+  facts: Finding['facts'] = {},
+  index = 'i',
+  table: TableName = at('users')
+): IndexFinding {
+  return { code, severity, table, index, changes: [], facts };
+}
+
 /** One finding of every code: the specs hold each code's words to it. */
 export const FINDINGS: Record<FindingCode, Finding> = {
   'table-dropped': found('table-dropped', 'danger', null, { kind: 'table' }),
@@ -157,6 +183,85 @@ export const FINDINGS: Record<FindingCode, Finding> = {
   'generated-added': found('generated-added', 'note', 'total', { expression: 'a + b' }),
   'generated-removed': found('generated-removed', 'note', 'total', { expression: 'a + b' }),
   'default-removed': found('default-removed', 'note', 'status', { before: "'new'::text" }),
+  'partition-detached': found(
+    'partition-detached',
+    'warning',
+    null,
+    { parentNamespace: 'public', parentName: 'events' },
+    at('events_2026')
+  ),
+  'partition-attached': found(
+    'partition-attached',
+    'warning',
+    null,
+    { parentNamespace: 'public', parentName: 'events', bound: 'FOR VALUES FROM (1) TO (10)' },
+    at('events_2026')
+  ),
+  'partition-bound-changed': found(
+    'partition-bound-changed',
+    'warning',
+    null,
+    {
+      parentNamespace: 'public',
+      parentName: 'events',
+      before: 'FOR VALUES FROM (1) TO (10)',
+      after: 'FOR VALUES FROM (1) TO (20)'
+    },
+    at('events_2026')
+  ),
+  'constraint-added': foundConstraint('constraint-added', 'warning', {
+    kind: 'unique',
+    definition: 'UNIQUE (email)'
+  }),
+  'constraint-added-not-valid': foundConstraint('constraint-added-not-valid', 'note', {
+    kind: 'check',
+    definition: 'CHECK ((age > 0)) NOT VALID'
+  }),
+  'constraint-validated': foundConstraint('constraint-validated', 'warning', {
+    kind: 'check',
+    definition: 'CHECK ((age > 0))'
+  }),
+  'constraint-not-valid': foundConstraint('constraint-not-valid', 'note', {
+    kind: 'check',
+    definition: 'CHECK ((age > 0)) NOT VALID'
+  }),
+  'constraint-replaced': foundConstraint('constraint-replaced', 'warning', {
+    kind: 'check',
+    before: 'CHECK ((age > 0))',
+    after: 'CHECK ((age > 18))',
+    validated: true,
+    fields: 'check,definition'
+  }),
+  'constraint-removed': foundConstraint('constraint-removed', 'warning', {
+    kind: 'foreign-key',
+    definition: 'FOREIGN KEY (team_id) REFERENCES teams(id)'
+  }),
+  'constraint-renamed': foundConstraint('constraint-renamed', 'note', {
+    before: 'old_name',
+    after: 'c'
+  }),
+  'unique-index-added': foundIndex('unique-index-added', 'warning', {
+    definition: 'CREATE UNIQUE INDEX i ON public.users USING btree (email)'
+  }),
+  'index-added': foundIndex('index-added', 'note', {
+    definition: 'CREATE INDEX i ON public.users USING btree (email)'
+  }),
+  'index-invalid': foundIndex('index-invalid', 'warning', {
+    definition: 'CREATE INDEX i ON public.users USING btree (email)'
+  }),
+  'unique-index-removed': foundIndex('unique-index-removed', 'warning', {
+    definition: 'CREATE UNIQUE INDEX i ON public.users USING btree (email)'
+  }),
+  'index-removed': foundIndex('index-removed', 'note', {
+    definition: 'CREATE INDEX i ON public.users USING btree (email)'
+  }),
+  'index-replaced': foundIndex('index-replaced', 'note', {
+    before: 'CREATE INDEX i ON public.users USING btree (email)',
+    after: 'CREATE INDEX i ON public.users USING btree (name)',
+    unique: false,
+    uniqueBefore: false,
+    fields: 'columns'
+  }),
   'enum-renamed': foundEnum('enum-renamed', 'warning', { before: 'state', after: 'status' }),
   'enum-moved': foundEnum(
     'enum-moved',

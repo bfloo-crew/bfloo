@@ -25,6 +25,13 @@ export const COMMENT_MAX_CHARS = 60000;
  */
 export const BLOCK_RESERVE_CHARS = 250;
 
+/**
+ * The most characters of a constraint's or index's definition a finding's sentence shows; a longer
+ * one is cut and ends with an ellipsis, so one sentence cannot fill the comment (as of
+ * 2026-11-13). The finding's facts and the review record keep the whole definition.
+ */
+export const DEFINITION_MAX_CHARS = 300;
+
 /** The severities from the gravest to the lightest: the order the comment tells findings in. */
 export const SEVERITIES: FindingSeverity[] = ['danger', 'warning', 'note'];
 

@@ -30,6 +30,20 @@ describe('gateRecordOf', () => {
     expect(gateRecordWith({ findings }).outcome).toBe('passed');
   });
 
+  test('passes with constraint, index and partition findings, none of them a danger', () => {
+    const findings = [
+      FINDINGS['constraint-removed'],
+      FINDINGS['unique-index-added'],
+      FINDINGS['index-added'],
+      FINDINGS['partition-attached']
+    ];
+    const record = gateRecordWith({ findings });
+
+    expect(record.outcome).toBe('passed');
+    expect(record.counts).toEqual({ danger: 0, warning: 3, note: 1 });
+    expect(record.accepted).toEqual([]);
+  });
+
   test('blocks on drift, which the findings do not change', () => {
     const record = gateRecordWith({ drift: [CHANGES['column-added']] });
 

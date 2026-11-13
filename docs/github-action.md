@@ -20,7 +20,16 @@ On each run, in your job:
 4. It writes the result as the pull request's comment (updated on each push, never repeated), as
    the job summary, and as a JSON record, and fails the job when a finding is a `danger`: a table
    or column dropped or replaced, a `NOT NULL` that can fail on existing rows, or a type change
-   that can lose data or that the review can't judge.
+   that can lose data or that the review can't judge. A constraint, index or partition change is
+   listed as a warning (it can fail on the rows a table holds, make a busy table wait, or take away
+   a rule the database enforced) or a note, and does not fail the job. bfloo sees only the
+   database's structure at the base and at the head, so a migration done in two steps (an index
+   built `CONCURRENTLY` and then adopted as a key, or a constraint added `NOT VALID` and then
+   validated) is told as one constraint added, and its sentence's advice may be what you did. A
+   foreign key, unique constraint or unique index over a column the same pull request adds is not
+   told, on the assumption that the migration does not fill the column before adding the key,
+   which bfloo cannot see (as of 2026-11-13). A key or index PostgreSQL drops with a dropped
+   column or table is not told on its own: the drop is.
 
 Only PostgreSQL 16 is supported.
 

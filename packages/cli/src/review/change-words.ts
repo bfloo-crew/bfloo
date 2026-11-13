@@ -9,34 +9,10 @@ import type {
   IndexChanged,
   IndexField
 } from '../diff/types.ts';
-import type { ConstraintKind, SnapshotColumn, TableKind } from '../snapshot/types.ts';
+import type { SnapshotColumn, TableKind } from '../snapshot/types.ts';
+import { constraintNoun, STORED_CHANGE, storedCauses } from './constraint-words.ts';
 import { inlineCode } from './inline-code.ts';
 import { columnCode, enumCode, tableCode } from './names.ts';
-
-// A constraint kind as a noun, in a person's words: the snapshot's `primary-key` is a primary key
-const CONSTRAINT_NOUNS = new Map<ConstraintKind, string>([
-  ['primary-key', 'Primary key'],
-  ['unique', 'Unique constraint'],
-  ['foreign-key', 'Foreign key'],
-  ['check', 'Check constraint'],
-  ['exclusion', 'Exclusion constraint']
-]);
-
-// What a changed constraint or index is told as when only what PostgreSQL stores about it differs
-// and no cause can be named, with the printed definition and every flag the same
-const STORED_CHANGE = 'its stored form changes';
-
-// The cause of a constraint's stored field differing while its printed definition is the same, in
-// the order a constraint is written: a table or column made again under its name moves the oids
-// and attnums the stored form holds, and the other fields name their own change
-const STORED_CAUSES = new Map<ConstraintField, string>([
-  ['columns', 'a column it covers is another one of the same name'],
-  ['references', 'the table or column it points at is another one of the same name'],
-  ['onUpdate', 'its ON UPDATE action changes'],
-  ['onDelete', 'its ON DELETE action changes'],
-  ['match', 'its match type changes'],
-  ['check', 'its check expression changes']
-]);
 
 // The fields of a constraint that are flags, which are told in words of their own and are no
 // reason to show the definition before and after: PostgreSQL prints a flag in the definition
@@ -65,7 +41,7 @@ function constraintLine(
   change: Extract<Change, { type: 'constraint-added' | 'constraint-removed' }>
 ): string {
   const { constraint } = change;
-  const noun = CONSTRAINT_NOUNS.get(constraint.kind) ?? 'Constraint';
+  const noun = constraintNoun(constraint.kind);
   const verb = change.type === 'constraint-added' ? 'added' : 'removed';
   const notValid =
     !constraint.validated && change.type === 'constraint-added' ? ' as NOT VALID' : '';
@@ -92,13 +68,9 @@ function constraintChanged(change: ConstraintChanged): string {
     parts.push(after.validated ? 'it is validated' : 'it becomes NOT VALID');
   }
   // With nothing printed to show, the cause of each stored field that differs, or the bare words
-  if (parts.length === 0) {
-    for (const [field, cause] of STORED_CAUSES) {
-      if (change.fields.includes(field)) parts.push(cause);
-    }
-  }
+  if (parts.length === 0) parts.push(...storedCauses(change.fields));
   const told = parts.length > 0 ? parts.join('; ') : STORED_CHANGE;
-  const noun = CONSTRAINT_NOUNS.get(after.kind) ?? 'Constraint';
+  const noun = constraintNoun(after.kind);
   return `${noun} ${inlineCode(after.name)} on ${tableCode(change.table)} changes: ${told}.`;
 }
 

@@ -1,0 +1,75 @@
+// `severityOf` and `replacedSeverity`: the severity of every finding code, held in one table here
+// so a code added without a row in `severity.ts` is caught
+
+import { describe, expect, test } from 'bun:test';
+
+import { replacedSeverity, severityOf } from './severity.ts';
+import type { FindingCode, FindingSeverity } from './types.ts';
+
+// What each code's severity must be. A `Record` over every code, so a code added to the findings
+// without a row here is a type error. The three codes whose severity comes from their facts are
+// `own-rule`: `severityOf` knows none for them and answers `note`
+const EXPECTED: Record<FindingCode, FindingSeverity | 'own-rule'> = {
+  'table-dropped': 'danger',
+  'column-dropped': 'danger',
+  'column-replaced': 'danger',
+  'not-null-added': 'danger',
+  'type-changed': 'own-rule',
+  'type-changed-unknown': 'danger',
+  'table-renamed': 'warning',
+  'table-moved': 'warning',
+  'column-renamed': 'warning',
+  'identity-added': 'note',
+  'identity-removed': 'note',
+  'generated-added': 'note',
+  'generated-removed': 'note',
+  'default-removed': 'note',
+  'partition-detached': 'warning',
+  'partition-attached': 'warning',
+  'partition-bound-changed': 'warning',
+  'enum-renamed': 'warning',
+  'enum-moved': 'warning',
+  'enum-label-removed': 'danger',
+  'enum-label-renamed': 'warning',
+  'constraint-added': 'warning',
+  'constraint-added-not-valid': 'note',
+  'constraint-validated': 'warning',
+  'constraint-not-valid': 'note',
+  'constraint-replaced': 'own-rule',
+  'constraint-removed': 'warning',
+  'constraint-renamed': 'note',
+  'unique-index-added': 'warning',
+  'index-added': 'note',
+  'index-invalid': 'warning',
+  'unique-index-removed': 'warning',
+  'index-removed': 'note',
+  'index-replaced': 'own-rule'
+};
+
+// Whether text is a code the table holds, which every key of `EXPECTED` is
+function isCode(text: string): text is FindingCode {
+  return text in EXPECTED;
+}
+
+// Each code with the severity `severityOf` must answer: the table's, or the fallback `note` for a
+// code whose own rule decides
+function rowsOf(): [FindingCode, FindingSeverity][] {
+  const rows: [FindingCode, FindingSeverity][] = [];
+  for (const [code, expected] of Object.entries(EXPECTED)) {
+    if (isCode(code)) rows.push([code, expected === 'own-rule' ? 'note' : expected]);
+  }
+  return rows;
+}
+
+describe('severityOf', () => {
+  test.each(rowsOf())('tells the severity of %s', (code, expected) => {
+    expect(severityOf(code)).toBe(expected);
+  });
+});
+
+describe('replacedSeverity', () => {
+  test('is a warning for a rule that is enforced, and a note for one that is not', () => {
+    expect(replacedSeverity(true)).toBe('warning');
+    expect(replacedSeverity(false)).toBe('note');
+  });
+});

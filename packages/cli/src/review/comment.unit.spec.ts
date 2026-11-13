@@ -8,6 +8,7 @@ import type { Finding } from '../findings/types.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { commentOf } from './comment.ts';
 import { COMMENT_MAX_CHARS } from './constants.ts';
+import { findingSentence } from './finding-words.ts';
 import {
   at,
   CHANGES,
@@ -15,6 +16,7 @@ import {
   constraint,
   FINDINGS,
   found,
+  foundConstraint,
   indexOf,
   recordOf,
   revision
@@ -28,6 +30,17 @@ function hostileFinding(finding: Finding, text: string): Finding {
   ]);
   if ('enumType' in finding) {
     return { ...finding, enumType: at(text, text), facts: Object.fromEntries(facts) };
+  }
+  if ('constraint' in finding) {
+    return {
+      ...finding,
+      table: at(text, text),
+      constraint: text,
+      facts: Object.fromEntries(facts)
+    };
+  }
+  if ('index' in finding) {
+    return { ...finding, table: at(text, text), index: text, facts: Object.fromEntries(facts) };
   }
   return {
     ...finding,
@@ -83,6 +96,56 @@ describe('commentOf', () => {
     expect(comment.indexOf('`users.email` is dropped')).toBeLessThan(
       comment.indexOf('`users` is dropped')
     );
+  });
+
+  test('lists a constraint, an index and a partition finding under their severity', () => {
+    const findings = [
+      FINDINGS['index-added'],
+      FINDINGS['constraint-removed'],
+      FINDINGS['unique-index-added'],
+      FINDINGS['constraint-added-not-valid'],
+      FINDINGS['partition-detached']
+    ];
+    const comment = commentOf(recordOf({ findings }));
+    // The text under one heading, up to the next heading of the findings or the collapsed blocks
+    const under = (heading: string) =>
+      (comment.split(`${heading}\n`)[1] ?? '').split(/\n###|\n</)[0];
+
+    expect(under('### Warnings')).toBe(
+      [
+        '',
+        '- Foreign key `c` on `users` is removed: the database no longer enforces it.',
+        `- ${findingSentence(FINDINGS['unique-index-added'])}`,
+        `- ${findingSentence(FINDINGS['partition-detached'])}`,
+        ''
+      ].join('\n')
+    );
+    expect(under('### Notes')).toBe(
+      [
+        '',
+        `- ${findingSentence(FINDINGS['index-added'])}`,
+        `- ${findingSentence(FINDINGS['constraint-added-not-valid'])}`,
+        ''
+      ].join('\n')
+    );
+    expect(comment).toContain('Findings: danger: 0, warning: 3, note: 2.');
+  });
+
+  test('keeps a small finding after one whose very long definitions are cut', () => {
+    // Longer than the whole comment may be, so an uncut sentence would stop the list
+    const long = `CHECK ((a IN (${'1, '.repeat(25000)}1)))`;
+    const huge = foundConstraint('constraint-replaced', 'warning', {
+      kind: 'check',
+      before: long,
+      after: `${long} `,
+      validated: true,
+      fields: 'check'
+    });
+    const comment = commentOf(recordOf({ findings: [huge, FINDINGS['index-removed']] }));
+
+    expect(comment).toContain(findingSentence(FINDINGS['index-removed']));
+    expect(comment).not.toContain(' more, see the review record');
+    expect(comment.length).toBeLessThan(5000);
   });
 
   test('leaves out the heading of a severity with no findings', () => {

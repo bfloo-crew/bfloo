@@ -341,9 +341,9 @@ describePostgres("the run's server", () => {
         stdout: linesOf(
           'bfloo review: passed',
           `Compared ${shortOf(repo, 'main~1')} (merge base of main) with topic (${shortOf(repo, 'topic')}).`,
-          'Changes: 1. Findings: danger 0, warning 0, note 0.',
+          'Changes: 1. Findings: danger 0, warning 0, note 1.',
           '',
-          'No destructive or risky steps found.'
+          'note: Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built.'
         ),
         stderr: ''
       });
@@ -486,13 +486,22 @@ describePostgres("the run's server", () => {
           '',
           `Compared \`main~1\` (\`${shortOf(repo, 'main~1')}\`) with \`main\` (\`${shortOf(repo, 'main')}\`).`,
           '',
-          'Findings: danger: 1, warning: 0, note: 0.',
+          'Findings: danger: 1, warning: 2, note: 1.',
           '',
           'The check fails until the danger findings are fixed.',
           '',
           '### Danger',
           '',
           '- Label `INTERN` is removed from enum type `staff_role`: the migration fails if any row still holds it.',
+          '',
+          '### Warnings',
+          '',
+          '- Unique constraint `clinic_name_key` on `clinic` is removed: the database no longer enforces it.',
+          '- Foreign key `pet_clinic_id_fkey` on `pet` is added: the migration fails if a row points at no row of `clinic`. Unless it was added NOT VALID and validated in this pull request, writes to both tables wait while the rows are checked. Safer: add it NOT VALID, then VALIDATE CONSTRAINT (PostgreSQL 16 does not allow NOT VALID for a foreign key on a partitioned table).',
+          '',
+          '### Notes',
+          '',
+          '- Index `pet_species_idx` on `pet` is added: unless it is built CONCURRENTLY, writes to `pet` wait while it is built.',
           '',
           '<details>',
           '<summary>All changes (5)</summary>',
@@ -515,6 +524,68 @@ describePostgres("the run's server", () => {
           '</details>'
         )
       );
+    });
+  });
+
+  describe('bfloo review, a unique key and a foreign key', () => {
+    // The pull request's migration: a unique constraint over an existing column, and a foreign key
+    // over a column the same migration adds (every row holds NULL there, which the key passes)
+    const MIGRATION = [
+      'ALTER TABLE users ADD CONSTRAINT users_email_key UNIQUE (email);',
+      'CREATE TABLE teams (id integer PRIMARY KEY);',
+      'ALTER TABLE users ADD COLUMN team_id integer REFERENCES teams (id);'
+    ].join('\n');
+
+    test('warns of the unique constraint, says nothing of the foreign key, and passes', async () => {
+      const { connection } = await freshDatabase();
+      const repo = changingWith(MIGRATION);
+      const comment = join(tempFolder(), 'comment.md');
+
+      const outcome = await review(argsOf('--comment', comment), repo, shellOf(connection));
+      const written = readFileSync(comment, 'utf8');
+
+      expect(outcome.exitCode).toBe(0);
+      expect(written).toContain('## bfloo review: passed');
+      expect(written).toContain('Findings: danger: 0, warning: 1, note: 0.');
+      expect(written).toContain(
+        '- Unique constraint `users_email_key` on `users` is added: the migration fails if two rows share a value. Unless an existing unique index is used (ADD CONSTRAINT ... USING INDEX), reads and writes of the table wait while its index is built; building it CONCURRENTLY first avoids that. Safer: CREATE UNIQUE INDEX CONCURRENTLY, then ADD CONSTRAINT ... UNIQUE USING INDEX (on a partitioned table, build the index on each partition CONCURRENTLY and attach them; CONCURRENTLY is refused on the parent).'
+      );
+      expect(written).not.toContain('Foreign key `users_team_id_fkey` on `users` is added: the');
+    });
+
+    test('tells a unique index as a unique index, and a plain one as a note', async () => {
+      const { connection } = await freshDatabase();
+      const repo = changingWith(
+        [
+          'CREATE UNIQUE INDEX users_email_idx ON users (email);',
+          'CREATE INDEX users_id_idx ON users (id);'
+        ].join('\n')
+      );
+
+      const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+      const printed = recordIn(outcome.stdout);
+
+      expect(printed.findings).toMatchObject([
+        { code: 'unique-index-added', severity: 'warning', index: 'users_email_idx' },
+        { code: 'index-added', severity: 'note', index: 'users_id_idx' }
+      ]);
+    });
+
+    test('carries the constraint and the facts in the record with --json', async () => {
+      const { connection } = await freshDatabase();
+      const repo = changingWith(MIGRATION);
+
+      const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+      const printed = recordIn(outcome.stdout);
+
+      expect(printed.findings).toMatchObject([
+        {
+          code: 'constraint-added',
+          severity: 'warning',
+          constraint: 'users_email_key',
+          facts: { kind: 'unique', definition: 'UNIQUE (email)' }
+        }
+      ]);
     });
   });
 

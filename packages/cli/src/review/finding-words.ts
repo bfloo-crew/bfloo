@@ -7,25 +7,25 @@ import type {
   TableFinding,
   TableFindingCode
 } from '../findings/types.ts';
+import { constraintFindingSentence } from './constraint-finding-words.ts';
+import { fact, factCode } from './finding-facts.ts';
+import { indexFindingSentence } from './index-finding-words.ts';
 import { inlineCode } from './inline-code.ts';
 import { columnCode, enumCode, tableCode } from './names.ts';
-
-// A fact of a finding as text; a fact the finding lacks (a record from elsewhere) is empty text
-function fact(finding: Finding, key: string): string {
-  const value = finding.facts[key];
-  return value === undefined || value === null ? '' : String(value);
-}
-
-// A fact of a finding in a code span
-function factCode(finding: Finding, key: string): string {
-  return inlineCode(fact(finding, key));
-}
 
 // The finding's column in a code span with its table; a finding about the table is the table
 function subject(finding: TableFinding): string {
   return finding.column === null
     ? tableCode(finding.table)
     : columnCode(finding.table, finding.column);
+}
+
+// A partition finding's parent table in a code span
+function parentCode(finding: TableFinding): string {
+  return tableCode({
+    namespace: fact(finding, 'parentNamespace'),
+    name: fact(finding, 'parentName')
+  });
 }
 
 // The digits of a `numeric(10,2)` type: the whole-number digits it holds (10 less 2) and its scale;
@@ -126,7 +126,13 @@ const TABLE_SENTENCES: Record<TableFindingCode, (finding: TableFinding) => strin
   'generated-removed': (finding) =>
     `${subject(finding)} is no longer generated from ${factCode(finding, 'expression')}: it keeps its values but is not computed any more.`,
   'default-removed': (finding) =>
-    `${subject(finding)} loses its default ${factCode(finding, 'before')}: an insert that leaves it out no longer gets that value.`
+    `${subject(finding)} loses its default ${factCode(finding, 'before')}: an insert that leaves it out no longer gets that value.`,
+  'partition-detached': (finding) =>
+    `${subject(finding)} is detached from ${parentCode(finding)}: its rows stay in ${subject(finding)} and are no longer in ${parentCode(finding)}.`,
+  'partition-attached': (finding) =>
+    `${subject(finding)} is attached to ${parentCode(finding)} as a partition ${inlineCode(fact(finding, 'bound'))}: the migration fails if a row of ${subject(finding)} does not fit (and, if ${parentCode(finding)} has a default partition that holds a row that belongs to the new bounds, it fails too: that partition is scanned as well), and ${subject(finding)} is locked while its rows are checked unless a check constraint already proves they fit. Safer: add a CHECK constraint that proves the bound first, then attach.`,
+  'partition-bound-changed': (finding) =>
+    `${subject(finding)}, a partition of ${parentCode(finding)}, changes its bounds from ${factCode(finding, 'before')} to ${factCode(finding, 'after')}: the migration fails if a row of ${subject(finding)} does not fit the new bounds.`
 };
 
 // The sentences of the findings about an enum type, one function per code, held as the table's are
@@ -153,7 +159,10 @@ const ENUM_SENTENCES: Record<EnumFindingCode, (finding: EnumFinding) => string> 
  * @returns The sentence, ended with its stop, on one line.
  */
 export function findingSentence(finding: Finding): string {
-  // A finding about an enum type has an `enumType` where a table finding has a `table`
+  // A finding about an enum type has an `enumType` where a table finding has a `table`, and one
+  // about a constraint or an index has a `constraint` or an `index` beside its table
   if ('enumType' in finding) return ENUM_SENTENCES[finding.code](finding);
+  if ('constraint' in finding) return constraintFindingSentence(finding);
+  if ('index' in finding) return indexFindingSentence(finding);
   return TABLE_SENTENCES[finding.code](finding);
 }

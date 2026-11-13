@@ -4,7 +4,16 @@ import { describe, expect, test } from 'bun:test';
 
 import type { FindingCode } from '../findings/types.ts';
 import { findingSentence } from './finding-words.ts';
-import { at, FINDINGS, found } from './review.fixtures.ts';
+import { at, FINDINGS, found, foundConstraint, foundIndex } from './review.fixtures.ts';
+
+// The sentence of `constraint-added` for a constraint of the given kind (and a reference)
+function addedSentence(kind: string, facts: Record<string, string> = {}): string {
+  return findingSentence(foundConstraint('constraint-added', 'warning', { kind, ...facts }, 'x'));
+}
+
+// The words after the safer way to add a unique key or primary key, for a partitioned table
+const PARTITIONED_INDEX =
+  '(on a partitioned table, build the index on each partition CONCURRENTLY and attach them; CONCURRENTLY is refused on the parent)';
 
 // Each finding code's fixture and the sentence it is told as
 const ROWS: [FindingCode, string][] = [
@@ -58,6 +67,67 @@ const ROWS: [FindingCode, string][] = [
   [
     'enum-label-renamed',
     'Label `Flea bite` of enum type `status` is renamed to `Flea bites`: code that still writes the old label fails.'
+  ],
+  [
+    'partition-detached',
+    '`events_2026` is detached from `events`: its rows stay in `events_2026` and are no longer in `events`.'
+  ],
+  [
+    'partition-attached',
+    '`events_2026` is attached to `events` as a partition `FOR VALUES FROM (1) TO (10)`: the migration fails if a row of `events_2026` does not fit (and, if `events` has a default partition that holds a row that belongs to the new bounds, it fails too: that partition is scanned as well), and `events_2026` is locked while its rows are checked unless a check constraint already proves they fit. Safer: add a CHECK constraint that proves the bound first, then attach.'
+  ],
+  [
+    'partition-bound-changed',
+    '`events_2026`, a partition of `events`, changes its bounds from `FOR VALUES FROM (1) TO (10)` to `FOR VALUES FROM (1) TO (20)`: the migration fails if a row of `events_2026` does not fit the new bounds.'
+  ],
+  [
+    'constraint-added',
+    `Unique constraint \`c\` on \`users\` is added: the migration fails if two rows share a value. Unless an existing unique index is used (ADD CONSTRAINT ... USING INDEX), reads and writes of the table wait while its index is built; building it CONCURRENTLY first avoids that. Safer: CREATE UNIQUE INDEX CONCURRENTLY, then ADD CONSTRAINT ... UNIQUE USING INDEX ${PARTITIONED_INDEX}.`
+  ],
+  [
+    'constraint-added-not-valid',
+    'Check constraint `c` on `users` is added NOT VALID: new rows are checked, the rows already there are not until it is validated.'
+  ],
+  [
+    'constraint-validated',
+    'Check constraint `c` on `users` is validated: the migration fails if a row breaks it. With VALIDATE CONSTRAINT, reads and writes go on while the rows are checked; if it was dropped and added again validated, writes wait.'
+  ],
+  [
+    'constraint-not-valid',
+    'Check constraint `c` on `users` becomes NOT VALID: the rows already there are no longer known to hold it.'
+  ],
+  [
+    'constraint-replaced',
+    'Check constraint `c` on `users` changes from `CHECK ((age > 0))` to `CHECK ((age > 18))`: the migration fails if a row breaks the new rule. Safer: add the new rule NOT VALID, then VALIDATE CONSTRAINT.'
+  ],
+  [
+    'constraint-removed',
+    'Foreign key `c` on `users` is removed: the database no longer enforces it.'
+  ],
+  [
+    'constraint-renamed',
+    'Constraint `old_name` on `users` is renamed to `c`: SQL that names it, such as ON CONFLICT ON CONSTRAINT, fails.'
+  ],
+  [
+    'unique-index-added',
+    'Unique index `i` on `users` is added: the migration fails if two rows share a value. Unless it is built CONCURRENTLY, writes to `users` wait while it is built. Safer: CREATE UNIQUE INDEX CONCURRENTLY, after checking for duplicates.'
+  ],
+  [
+    'index-added',
+    'Index `i` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built.'
+  ],
+  [
+    'index-invalid',
+    "Index `i` on `users` is INVALID: queries do not use it and it may be incomplete. Drop it and build it again; an index made ON ONLY a partitioned table stays INVALID until the partitions' indexes are attached."
+  ],
+  [
+    'unique-index-removed',
+    'Unique index `i` on `users` is removed: the database no longer refuses rows that share a value.'
+  ],
+  ['index-removed', 'Index `i` on `users` is removed: queries that used it may get slower.'],
+  [
+    'index-replaced',
+    'Index `i` on `users` changes from `CREATE INDEX i ON public.users USING btree (email)` to `CREATE INDEX i ON public.users USING btree (name)`: unless it is built CONCURRENTLY, writes to `users` wait while it is built, and queries that used the old one may be slower until then.'
   ]
 ];
 
@@ -275,5 +345,269 @@ describe('findingSentence', () => {
     const finding = found('column-dropped', 'danger', 'a`b');
 
     expect(findingSentence(finding)).toBe('``users.a`b`` is dropped: its data is lost.');
+  });
+
+  describe('a constraint added', () => {
+    test('tells a primary key, with the NULL scan the columns may need', () => {
+      expect(addedSentence('primary-key')).toBe(
+        `Primary key \`x\` on \`users\` is added: the migration fails if a row holds NULL in it or two rows share a value. Unless an existing unique index is used (ADD CONSTRAINT ... USING INDEX), reads and writes of the table wait while its index is built and, unless the columns are already NOT NULL, while it is scanned for NULL; building the index CONCURRENTLY first avoids the first wait. Safer: where a column is not yet NOT NULL, ADD CONSTRAINT ... CHECK (col IS NOT NULL) NOT VALID, VALIDATE CONSTRAINT, SET NOT NULL (which skips the scan once a valid CHECK proves it), then drop the CHECK; then CREATE UNIQUE INDEX CONCURRENTLY, then ADD CONSTRAINT ... PRIMARY KEY USING INDEX ${PARTITIONED_INDEX}.`
+      );
+    });
+
+    test('tells a unique constraint', () => {
+      expect(addedSentence('unique')).toBe(
+        `Unique constraint \`x\` on \`users\` is added: the migration fails if two rows share a value. Unless an existing unique index is used (ADD CONSTRAINT ... USING INDEX), reads and writes of the table wait while its index is built; building it CONCURRENTLY first avoids that. Safer: CREATE UNIQUE INDEX CONCURRENTLY, then ADD CONSTRAINT ... UNIQUE USING INDEX ${PARTITIONED_INDEX}.`
+      );
+    });
+
+    test('tells a foreign key, naming the table it points at', () => {
+      const sentence = addedSentence('foreign-key', {
+        referencesNamespace: 'audit',
+        referencesName: 'teams'
+      });
+
+      expect(sentence).toBe(
+        'Foreign key `x` on `users` is added: the migration fails if a row points at no row of `audit.teams`. Unless it was added NOT VALID and validated in this pull request, writes to both tables wait while the rows are checked. Safer: add it NOT VALID, then VALIDATE CONSTRAINT (PostgreSQL 16 does not allow NOT VALID for a foreign key on a partitioned table).'
+      );
+    });
+
+    test('tells a check constraint', () => {
+      expect(addedSentence('check')).toBe(
+        'Check constraint `x` on `users` is added: the migration fails if a row breaks it. Unless it was added NOT VALID and validated in this pull request, reads and writes of the table wait while the rows are checked. Safer: add it NOT VALID, then VALIDATE CONSTRAINT.'
+      );
+    });
+
+    test('tells an exclusion constraint', () => {
+      expect(addedSentence('exclusion')).toBe(
+        'Exclusion constraint `x` on `users` is added: the migration fails if two rows conflict, and reads and writes of the table wait while its index is built.'
+      );
+    });
+
+    test('tells a kind it does not know in general words', () => {
+      expect(addedSentence('trigger')).toBe(
+        'Constraint `x` on `users` is added: the migration fails if a row breaks it.'
+      );
+    });
+  });
+
+  describe('a constraint replaced', () => {
+    // The facts of a check replaced, validated or not
+    const facts = (validated: boolean, after: string, fields = 'check,definition') => ({
+      kind: 'check',
+      before: 'CHECK ((a > 0))',
+      after,
+      validated,
+      fields
+    });
+
+    test('warns of a failing row when the new rule is validated', () => {
+      const finding = foundConstraint(
+        'constraint-replaced',
+        'warning',
+        facts(true, 'CHECK ((a > 1))')
+      );
+
+      expect(findingSentence(finding)).toBe(
+        'Check constraint `c` on `users` changes from `CHECK ((a > 0))` to `CHECK ((a > 1))`: the migration fails if a row breaks the new rule. Safer: add the new rule NOT VALID, then VALIDATE CONSTRAINT.'
+      );
+    });
+
+    test('says the rows already there are not checked when the new rule is NOT VALID', () => {
+      const finding = foundConstraint(
+        'constraint-replaced',
+        'note',
+        facts(false, 'CHECK ((a > 1)) NOT VALID')
+      );
+
+      expect(findingSentence(finding)).toBe(
+        'Check constraint `c` on `users` changes from `CHECK ((a > 0))` to `CHECK ((a > 1)) NOT VALID`: the rows already there are not checked against the new rule.'
+      );
+    });
+
+    test('tells the cause instead of two equal printed forms', () => {
+      const finding = foundConstraint(
+        'constraint-replaced',
+        'warning',
+        facts(true, 'CHECK ((a > 0))', 'check')
+      );
+
+      expect(findingSentence(finding)).toBe(
+        'Check constraint `c` on `users` changes, because its check expression changes: the migration fails if a row breaks the new rule. Safer: add the new rule NOT VALID, then VALIDATE CONSTRAINT.'
+      );
+    });
+
+    test('tells several causes together, as the change line does', () => {
+      const finding = foundConstraint(
+        'constraint-replaced',
+        'warning',
+        facts(true, 'CHECK ((a > 0))', 'columns,references')
+      );
+
+      expect(findingSentence(finding)).toBe(
+        'Check constraint `c` on `users` changes, because a column it covers is another one of the same name; the table or column it points at is another one of the same name: the migration fails if a row breaks the new rule. Safer: add the new rule NOT VALID, then VALIDATE CONSTRAINT.'
+      );
+    });
+
+    test('gives the safer way for a foreign key, and none for a primary key', () => {
+      const foreign = foundConstraint('constraint-replaced', 'warning', {
+        ...facts(true, 'FOREIGN KEY (a) REFERENCES t(id)'),
+        kind: 'foreign-key'
+      });
+      const primary = foundConstraint('constraint-replaced', 'warning', {
+        ...facts(true, 'PRIMARY KEY (b)'),
+        kind: 'primary-key'
+      });
+
+      expect(findingSentence(foreign)).toEndWith(
+        'Safer: add the new rule NOT VALID, then VALIDATE CONSTRAINT.'
+      );
+      expect(findingSentence(primary)).toEndWith(
+        'the migration fails if a row breaks the new rule.'
+      );
+    });
+
+    test('cuts a definition above the cap, in the sentence but not in the facts', () => {
+      const long = `CHECK ((a IN (${'1, '.repeat(200)}1)))`;
+      const finding = foundConstraint('constraint-replaced', 'warning', facts(true, long));
+      const sentence = findingSentence(finding);
+
+      expect(sentence).toContain(`\`${long.slice(0, 300)}…\``);
+      expect(sentence.length).toBeLessThan(900);
+      expect(finding.facts.after).toBe(long);
+    });
+
+    test('tells the cause of a NOT VALID rule, and the stored form where no cause is named', () => {
+      const cause = foundConstraint(
+        'constraint-replaced',
+        'note',
+        facts(false, 'CHECK ((a > 0))', 'onDelete')
+      );
+      const bare = foundConstraint(
+        'constraint-replaced',
+        'warning',
+        facts(true, 'CHECK ((a > 0))', 'definition')
+      );
+
+      expect(findingSentence(cause)).toBe(
+        'Check constraint `c` on `users` changes, because its ON DELETE action changes, and it is NOT VALID: the rows already there are not checked against the new rule.'
+      );
+      expect(findingSentence(bare)).toBe(
+        'Check constraint `c` on `users` changes, because its stored form changes: the migration fails if a row breaks the new rule. Safer: add the new rule NOT VALID, then VALIDATE CONSTRAINT.'
+      );
+    });
+  });
+
+  describe('an index replaced', () => {
+    test('tells a unique one with what the new rule does to the rows', () => {
+      const finding = foundIndex('index-replaced', 'warning', {
+        before: 'CREATE INDEX i ON public.users USING btree (a)',
+        after: 'CREATE UNIQUE INDEX i ON public.users USING btree (a)',
+        unique: true,
+        uniqueBefore: false,
+        fields: 'unique,definition'
+      });
+
+      expect(findingSentence(finding)).toBe(
+        'Unique index `i` on `users` changes from `CREATE INDEX i ON public.users USING btree (a)` to `CREATE UNIQUE INDEX i ON public.users USING btree (a)`: the migration fails if two rows share a value under the new one.'
+      );
+    });
+
+    test('tells an equal printed form as a change of its stored form', () => {
+      const finding = foundIndex('index-replaced', 'note', {
+        before: 'CREATE INDEX i ON public.users USING btree (a)',
+        after: 'CREATE INDEX i ON public.users USING btree (a)',
+        unique: false,
+        uniqueBefore: false,
+        fields: 'columns'
+      });
+
+      expect(findingSentence(finding)).toBe(
+        'Index `i` on `users` changes, because its stored form changes: unless it is built CONCURRENTLY, writes to `users` wait while it is built, and queries that used the old one may be slower until then.'
+      );
+    });
+
+    test('tells a unique index with an equal printed form as its stored form and the rule', () => {
+      const printed = 'CREATE UNIQUE INDEX i ON public.users USING btree (a)';
+      const finding = foundIndex('index-replaced', 'warning', {
+        before: printed,
+        after: printed,
+        unique: true,
+        uniqueBefore: true,
+        fields: 'columns'
+      });
+
+      expect(findingSentence(finding)).toBe(
+        'Unique index `i` on `users` changes, because its stored form changes: the migration fails if two rows share a value under the new one.'
+      );
+    });
+
+    test('tells a unique index made non-unique as no longer refusing a shared value', () => {
+      const finding = foundIndex('index-replaced', 'warning', {
+        before: 'CREATE UNIQUE INDEX i ON public.users USING btree (a)',
+        after: 'CREATE INDEX i ON public.users USING btree (a)',
+        unique: false,
+        uniqueBefore: true,
+        fields: 'unique,definition'
+      });
+
+      expect(findingSentence(finding)).toBe(
+        'Unique index `i` on `users` changes from `CREATE UNIQUE INDEX i ON public.users USING btree (a)` to `CREATE INDEX i ON public.users USING btree (a)`: the database no longer refuses two rows that share a value.'
+      );
+    });
+
+    test('cuts a definition above the cap, in the sentence but not in the facts', () => {
+      const long = `CREATE INDEX i ON public.users USING btree (${'a, '.repeat(200)}a)`;
+      const finding = foundIndex('index-replaced', 'note', {
+        before: 'CREATE INDEX i ON public.users USING btree (a)',
+        after: long,
+        unique: false,
+        uniqueBefore: false,
+        fields: 'columns'
+      });
+
+      expect(findingSentence(finding)).toContain(`\`${long.slice(0, 300)}…\``);
+      expect(finding.facts.after).toBe(long);
+    });
+  });
+
+  test('puts names and definitions that need it in code spans, in constraint and index words', () => {
+    const constraint = foundConstraint(
+      'constraint-removed',
+      'warning',
+      { kind: 'check', definition: 'x' },
+      'a`b',
+      at('my table', 'we.ird')
+    );
+    const index = foundIndex('index-removed', 'note', {}, 'i.d', at('events', 'audit'));
+    const renamed = foundConstraint(
+      'constraint-renamed',
+      'note',
+      { before: 'a`b', after: 'c' },
+      'c'
+    );
+
+    expect(findingSentence(constraint)).toBe(
+      'Check constraint ``a`b`` on `"we.ird".my table` is removed: the database no longer enforces it.'
+    );
+    expect(findingSentence(index)).toBe(
+      'Index `i.d` on `audit.events` is removed: queries that used it may get slower.'
+    );
+    expect(findingSentence(renamed)).toBe(
+      'Constraint ``a`b`` on `users` is renamed to `c`: SQL that names it, such as ON CONFLICT ON CONSTRAINT, fails.'
+    );
+  });
+
+  test('puts a definition with a backtick in a code span that holds it', () => {
+    const finding = foundConstraint('constraint-replaced', 'warning', {
+      kind: 'check',
+      before: "CHECK ((a <> 'x`y'))",
+      after: "CHECK ((a <> 'z`'))",
+      validated: true,
+      fields: 'check,definition'
+    });
+
+    expect(findingSentence(finding)).toContain(
+      "from ``CHECK ((a <> 'x`y'))`` to ``CHECK ((a <> 'z`'))``:"
+    );
   });
 });

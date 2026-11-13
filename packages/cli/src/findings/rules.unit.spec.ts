@@ -3,8 +3,20 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import type { Change, ColumnFieldChanges, TableName } from '../diff/types.ts';
-import type { SnapshotColumn, SnapshotConstraint, SnapshotIndex } from '../snapshot/types.ts';
+import type {
+  Change,
+  ColumnAdded,
+  ColumnFieldChanges,
+  ConstraintField,
+  IndexField,
+  TableName
+} from '../diff/types.ts';
+import type {
+  ConstraintReference,
+  SnapshotColumn,
+  SnapshotConstraint,
+  SnapshotIndex
+} from '../snapshot/types.ts';
 import { findingsOf } from './rules.ts';
 import type { Finding, FindingFacts, TableFinding, TableFindingCode } from './types.ts';
 
@@ -33,8 +45,8 @@ function column(name: string, type = 'integer'): SnapshotColumn {
 }
 
 // An index named `d` with the given printed definition and the fields a test doesn't care about at
-// their plain values
-function indexWith(definition: string): SnapshotIndex {
+// their plain values, except the given parts
+function indexWith(definition: string, parts: Partial<SnapshotIndex> = {}): SnapshotIndex {
   return {
     oid: 2,
     name: 'd',
@@ -47,13 +59,17 @@ function indexWith(definition: string): SnapshotIndex {
     predicateStored: null,
     nullsNotDistinct: false,
     valid: true,
-    options: null
+    options: null,
+    ...parts
   };
 }
 
 // A check constraint named `c` with the given printed definition and the fields a test doesn't
-// care about at their plain values
-function constraintWith(definition: string): SnapshotConstraint {
+// care about at their plain values, except the given parts
+function constraintWith(
+  definition: string,
+  parts: Partial<SnapshotConstraint> = {}
+): SnapshotConstraint {
   return {
     oid: 1,
     name: 'c',
@@ -66,7 +82,8 @@ function constraintWith(definition: string): SnapshotConstraint {
     references: null,
     checkStored: null,
     noInherit: false,
-    backingIndexOid: null
+    backingIndexOid: null,
+    ...parts
   };
 }
 
@@ -81,9 +98,9 @@ function typeFinding(before: string, after: string) {
   return { code: found?.code, severity: found?.severity };
 }
 
-// The column a finding is about; none for a finding about an enum type
+// The column a finding is about; none for a finding about an enum type, a constraint or an index
 function columnOf(finding: Finding): string | null {
-  return 'enumType' in finding ? null : finding.column;
+  return 'column' in finding ? finding.column : null;
 }
 
 // The note a column of `users` gets for a change, with the facts its code states
@@ -286,19 +303,56 @@ describe('findingsOf', () => {
     expect(findingsOf([change])).toEqual([]);
   });
 
-  test('a partition attached, detached or with other bounds is no finding', () => {
-    const changes: Change[] = [
-      { type: 'partition-detached', table: at('t1'), parent: at('t') },
-      { type: 'partition-attached', table: at('t1'), parent: at('u'), bound: 'DEFAULT' },
-      {
-        type: 'partition-bound-changed',
-        table: at('t2'),
-        parent: at('u'),
-        bound: { before: 'FOR VALUES IN (1)', after: 'DEFAULT' }
-      }
-    ];
+  test('a partition attached, detached or with other bounds is a warning on the table', () => {
+    const detached: Change = {
+      type: 'partition-detached',
+      table: at('t1'),
+      parent: at('t', 'audit')
+    };
+    const attached: Change = {
+      type: 'partition-attached',
+      table: at('t1'),
+      parent: at('u'),
+      bound: 'DEFAULT'
+    };
+    const moved: Change = {
+      type: 'partition-bound-changed',
+      table: at('t2'),
+      parent: at('u'),
+      bound: { before: 'FOR VALUES IN (1)', after: 'DEFAULT' }
+    };
 
-    expect(findingsOf(changes)).toEqual([]);
+    expect(findingsOf([detached, attached, moved])).toEqual([
+      {
+        code: 'partition-detached',
+        severity: 'warning',
+        table: at('t1'),
+        column: null,
+        changes: [detached],
+        facts: { parentNamespace: 'audit', parentName: 't' }
+      },
+      {
+        code: 'partition-attached',
+        severity: 'warning',
+        table: at('t1'),
+        column: null,
+        changes: [attached],
+        facts: { parentNamespace: 'public', parentName: 'u', bound: 'DEFAULT' }
+      },
+      {
+        code: 'partition-bound-changed',
+        severity: 'warning',
+        table: at('t2'),
+        column: null,
+        changes: [moved],
+        facts: {
+          parentNamespace: 'public',
+          parentName: 'u',
+          before: 'FOR VALUES IN (1)',
+          after: 'DEFAULT'
+        }
+      }
+    ]);
   });
 
   describe('a type changed', () => {
@@ -553,42 +607,634 @@ describe('findingsOf', () => {
       ]);
     });
 
-    test('a type or label added, labels reordered and a type removed are no finding', () => {
+    test('a type or label added and a type removed are no finding', () => {
       const changes: Change[] = [
         { type: 'enum-added', enumType: status, labels: ['A'] },
         { type: 'enum-removed', enumType: status, labels: ['A'] },
-        { type: 'enum-label-added', enumType: status, label: 'B', index: 1, precededBy: 'A' },
-        {
-          type: 'enum-labels-reordered',
-          enumType: status,
-          labels: { before: ['A', 'B'], after: ['B', 'A'] }
-        }
+        { type: 'enum-label-added', enumType: status, label: 'B', index: 1, precededBy: 'A' }
       ];
 
       expect(findingsOf(changes)).toEqual([]);
     });
+
+    test('labels reordered are no finding', () => {
+      const change: Change = {
+        type: 'enum-labels-reordered',
+        enumType: status,
+        labels: { before: ['A', 'B'], after: ['B', 'A'] }
+      };
+
+      expect(findingsOf([change])).toEqual([]);
+    });
   });
 
-  test('a constraint or an index changed is no finding of its own', () => {
-    const changes: Change[] = [
-      { type: 'constraint-renamed', table: at('users'), oid: 1, before: 'a', after: 'b' },
-      { type: 'index-renamed', table: at('users'), oid: 2, before: 'c', after: 'd' },
-      {
-        type: 'constraint-changed',
-        table: at('users'),
-        before: constraintWith('CHECK (a > 0)'),
-        after: constraintWith('CHECK (a > 1)'),
-        fields: ['definition']
-      },
-      {
-        type: 'index-changed',
-        table: at('users'),
-        before: indexWith('x'),
-        after: indexWith('y'),
-        fields: ['definition']
+  describe('a constraint added', () => {
+    // A column the same diff adds to `users`, which the key may cover
+    const added = (attnum: number, parts: Partial<SnapshotColumn> = {}): ColumnAdded => ({
+      type: 'column-added',
+      table: at('users'),
+      column: { ...column(`c${attnum}`), attnum, ...parts }
+    });
+    const constraintAdded = (parts: Partial<SnapshotConstraint>): Change => ({
+      type: 'constraint-added',
+      table: at('users'),
+      constraint: constraintWith('UNIQUE (c2)', { kind: 'unique', columns: [2], ...parts })
+    });
+    // The codes the findings of some changes have
+    const codes = (changes: Change[]) => findingsOf(changes).map((found) => found.code);
+
+    test.each(['primary-key', 'unique', 'foreign-key', 'check', 'exclusion'] as const)(
+      'a %s on a column the table had is a warning that tells its kind',
+      (kind) => {
+        const change = constraintAdded({ kind, name: 'k', definition: 'DEF' });
+
+        expect(findingsOf([change])).toEqual([
+          {
+            code: 'constraint-added',
+            severity: 'warning',
+            table: at('users'),
+            constraint: 'k',
+            changes: [change],
+            facts: {
+              kind,
+              definition: 'DEF',
+              referencesNamespace: null,
+              referencesName: null
+            }
+          }
+        ]);
       }
+    );
+
+    test('a foreign key carries the schema and name of the table it points at', () => {
+      const references: ConstraintReference = {
+        tableOid: 5,
+        namespace: 'audit',
+        name: 'teams',
+        columns: [1],
+        onUpdate: 'no action',
+        onDelete: 'no action',
+        onDeleteColumns: [],
+        match: 'simple'
+      };
+      const change = constraintAdded({ kind: 'foreign-key', references });
+      const [found] = findingsOf([change]);
+
+      expect(found?.facts).toMatchObject({ referencesNamespace: 'audit', referencesName: 'teams' });
+    });
+
+    test('one added NOT VALID is a note whatever its kind', () => {
+      const change = constraintAdded({ kind: 'check', validated: false, definition: 'D' });
+      const [found] = findingsOf([change]);
+
+      expect(found).toMatchObject({
+        code: 'constraint-added-not-valid',
+        severity: 'note',
+        facts: { kind: 'check', definition: 'D' }
+      });
+    });
+
+    test('a foreign key or unique constraint over only new unfilled columns is no finding', () => {
+      expect(codes([added(2), constraintAdded({ kind: 'foreign-key' })])).toEqual([]);
+      expect(codes([added(2), constraintAdded({ kind: 'unique' })])).toEqual([]);
+      expect(codes([added(2), added(3), constraintAdded({ columns: [2, 3] })])).toEqual([]);
+    });
+
+    test('one over a new column and an old one is a finding', () => {
+      expect(codes([added(2), constraintAdded({ columns: [2, 1] })])).toEqual(['constraint-added']);
+    });
+
+    test.each([{ default: '0' }, { identity: 'always' }, { generated: 'a + 1' }] as const)(
+      'one over a new column filled by %o is a finding',
+      (parts) => {
+        expect(codes([added(2, parts), constraintAdded({})])).toEqual(['constraint-added']);
+      }
+    );
+
+    test.each(['primary-key', 'check', 'exclusion'] as const)(
+      'a %s over a new column is a finding',
+      (kind) => {
+        expect(codes([added(2), constraintAdded({ kind })])).toEqual(['constraint-added']);
+      }
+    );
+
+    test('a unique constraint that counts NULLs as equal is a finding', () => {
+      const definition = 'UNIQUE NULLS NOT DISTINCT (c2)';
+
+      expect(codes([added(2), constraintAdded({ definition })])).toEqual(['constraint-added']);
+    });
+
+    test('a column added to another table does not exempt the key', () => {
+      const other: Change = { ...added(2), table: at('orders') };
+
+      expect(codes([other, constraintAdded({})])).toEqual(['constraint-added']);
+    });
+
+    test('a column added to a table of the same name in another schema does not exempt it', () => {
+      const other: Change = { ...added(2), table: at('users', 'audit') };
+
+      expect(codes([other, constraintAdded({})])).toEqual(['constraint-added']);
+    });
+
+    test('a key over no column is never exempt, beside a new unfilled column', () => {
+      expect(codes([added(2), constraintAdded({ columns: [] })])).toEqual(['constraint-added']);
+    });
+
+    test('an exemption holds for a NOT VALID foreign key as well', () => {
+      expect(codes([added(2), constraintAdded({ kind: 'foreign-key', validated: false })])).toEqual(
+        []
+      );
+    });
+  });
+
+  describe('a constraint changed', () => {
+    // A check constraint changed from one with the given parts to another
+    const constraintChanged = (
+      fields: ConstraintField[],
+      after: Partial<SnapshotConstraint> = {},
+      before: Partial<SnapshotConstraint> = {}
+    ): Change => ({
+      type: 'constraint-changed',
+      table: at('users'),
+      before: constraintWith('B', before),
+      after: constraintWith('A', after),
+      fields
+    });
+
+    test.each([
+      'columns',
+      'references',
+      'onUpdate',
+      'onDelete',
+      'match',
+      'check',
+      'definition'
+    ] as const)(
+      'a new %s is a warning when the constraint is validated, a note when it is not',
+      (field) => {
+        const checked = constraintChanged([field]);
+        const unchecked = constraintChanged([field], { validated: false });
+
+        expect(findingsOf([checked])).toEqual([
+          {
+            code: 'constraint-replaced',
+            severity: 'warning',
+            table: at('users'),
+            constraint: 'c',
+            changes: [checked],
+            facts: { kind: 'check', before: 'B', after: 'A', validated: true, fields: field }
+          }
+        ]);
+        expect(findingsOf([unchecked]).map((found) => found.severity)).toEqual(['note']);
+      }
+    );
+
+    test('a rule and a flag together are one replaced finding', () => {
+      const change = constraintChanged(['check', 'validated', 'deferrable']);
+
+      expect(findingsOf([change]).map((found) => found.code)).toEqual(['constraint-replaced']);
+      expect(findingsOf([change])[0]?.facts.fields).toBe('check,validated,deferrable');
+    });
+
+    test('validating is a warning, and becoming NOT VALID a note', () => {
+      const validated = constraintChanged(['validated'], { validated: true });
+      const notValid = constraintChanged(['validated'], { validated: false });
+
+      expect(findingsOf([validated])).toEqual([
+        {
+          code: 'constraint-validated',
+          severity: 'warning',
+          table: at('users'),
+          constraint: 'c',
+          changes: [validated],
+          facts: { kind: 'check', definition: 'A' }
+        }
+      ]);
+      expect(findingsOf([notValid])).toMatchObject([
+        { code: 'constraint-not-valid', severity: 'note' }
+      ]);
+    });
+
+    test('a flag with validated is told by validated', () => {
+      const change = constraintChanged(['deferred', 'validated']);
+
+      expect(findingsOf([change]).map((found) => found.code)).toEqual(['constraint-validated']);
+    });
+
+    test('only deferrable or deferred changing is no finding', () => {
+      expect(findingsOf([constraintChanged(['deferrable'])])).toEqual([]);
+      expect(findingsOf([constraintChanged(['deferred'])])).toEqual([]);
+      expect(findingsOf([constraintChanged(['deferrable', 'deferred'])])).toEqual([]);
+    });
+  });
+
+  describe('a constraint removed or renamed', () => {
+    test('a removed one is a warning, whatever its kind', () => {
+      const change: Change = {
+        type: 'constraint-removed',
+        table: at('users'),
+        constraint: constraintWith('FOREIGN KEY (a)', { name: 'fk', kind: 'foreign-key' })
+      };
+
+      expect(findingsOf([change])).toEqual([
+        {
+          code: 'constraint-removed',
+          severity: 'warning',
+          table: at('users'),
+          constraint: 'fk',
+          changes: [change],
+          facts: { kind: 'foreign-key', definition: 'FOREIGN KEY (a)' }
+        }
+      ]);
+    });
+
+    test('a renamed one is a note, under its later name', () => {
+      const change: Change = {
+        type: 'constraint-renamed',
+        table: at('users'),
+        oid: 1,
+        before: 'a',
+        after: 'b'
+      };
+
+      expect(findingsOf([change])).toEqual([
+        {
+          code: 'constraint-renamed',
+          severity: 'note',
+          table: at('users'),
+          constraint: 'b',
+          changes: [change],
+          facts: { before: 'a', after: 'b' }
+        }
+      ]);
+    });
+  });
+
+  describe('an index added', () => {
+    const addedColumn = (attnum: number): ColumnAdded => ({
+      type: 'column-added',
+      table: at('users'),
+      column: { ...column(`c${attnum}`), attnum }
+    });
+    const indexAdded = (parts: Partial<SnapshotIndex>): Change => ({
+      type: 'index-added',
+      table: at('users'),
+      index: indexWith('D', parts)
+    });
+
+    test('a unique one is a warning, any other a note', () => {
+      const unique = indexAdded({ unique: true });
+      const plain = indexAdded({});
+
+      expect(findingsOf([unique])).toEqual([
+        {
+          code: 'unique-index-added',
+          severity: 'warning',
+          table: at('users'),
+          index: 'd',
+          changes: [unique],
+          facts: { definition: 'D' }
+        }
+      ]);
+      expect(findingsOf([plain])).toMatchObject([{ code: 'index-added', severity: 'note' }]);
+    });
+
+    test.each([true, false])('an INVALID one (unique: %p) is a warning of its own', (unique) => {
+      const change = indexAdded({ unique, valid: false });
+
+      expect(findingsOf([change])).toMatchObject([{ code: 'index-invalid', severity: 'warning' }]);
+    });
+
+    test('a unique index over only new unfilled columns is no finding', () => {
+      const change = indexAdded({ unique: true, columns: [2, 3] });
+
+      expect(findingsOf([addedColumn(2), addedColumn(3), change])).toEqual([]);
+    });
+
+    test.each([
+      ['an old column', { columns: [2, 1] }],
+      ['an expression', { columns: [0] }],
+      ['NULLs counted as equal', { columns: [2], nullsNotDistinct: true }]
+    ])('a unique index over %s is a finding', (_name, parts) => {
+      const change = indexAdded({ unique: true, ...parts });
+
+      expect(findingsOf([addedColumn(2), change]).map((found) => found.code)).toEqual([
+        'unique-index-added'
+      ]);
+    });
+
+    test.each([{ default: '0' }, { identity: 'always' }, { generated: 'a + 1' }] as const)(
+      'a unique index over a new column filled by %o is a finding',
+      (parts) => {
+        const filled: Change = {
+          type: 'column-added',
+          table: at('users'),
+          column: { ...column('c2'), attnum: 2, ...parts }
+        };
+        const change = indexAdded({ unique: true, columns: [2] });
+
+        expect(findingsOf([filled, change]).map((found) => found.code)).toEqual([
+          'unique-index-added'
+        ]);
+      }
+    );
+
+    test('a unique index over a column added to a table of the same name elsewhere is a finding', () => {
+      const other: Change = { ...addedColumn(2), table: at('users', 'audit') };
+      const change = indexAdded({ unique: true, columns: [2] });
+
+      expect(findingsOf([other, change]).map((found) => found.code)).toEqual([
+        'unique-index-added'
+      ]);
+    });
+
+    test('a unique index over no column is never exempt, beside a new unfilled column', () => {
+      const change = indexAdded({ unique: true, columns: [] });
+
+      expect(findingsOf([addedColumn(2), change]).map((found) => found.code)).toEqual([
+        'unique-index-added'
+      ]);
+    });
+
+    test('an INVALID unique index over only new unfilled columns is still index-invalid', () => {
+      const change = indexAdded({ unique: true, valid: false, columns: [2] });
+
+      expect(findingsOf([addedColumn(2), change])).toMatchObject([
+        { code: 'index-invalid', severity: 'warning' }
+      ]);
+    });
+
+    test('a plain index over a new column is still a note', () => {
+      const change = indexAdded({ columns: [2] });
+
+      expect(findingsOf([addedColumn(2), change]).map((found) => found.code)).toEqual([
+        'index-added'
+      ]);
+    });
+  });
+
+  describe('an index removed or changed', () => {
+    const indexChanged = (
+      fields: IndexField[],
+      after: Partial<SnapshotIndex> = {},
+      before: Partial<SnapshotIndex> = {}
+    ): Change => ({
+      type: 'index-changed',
+      table: at('users'),
+      before: indexWith('B', before),
+      after: indexWith('A', after),
+      fields
+    });
+    const codes = (change: Change) => findingsOf([change]).map((found) => found.code);
+
+    test('a unique one removed is a warning, any other a note', () => {
+      const unique: Change = {
+        type: 'index-removed',
+        table: at('users'),
+        index: indexWith('U', { unique: true })
+      };
+      const plain: Change = { ...unique, index: indexWith('P') };
+
+      expect(findingsOf([unique])).toMatchObject([
+        {
+          code: 'unique-index-removed',
+          severity: 'warning',
+          index: 'd',
+          facts: { definition: 'U' }
+        }
+      ]);
+      expect(findingsOf([plain])).toMatchObject([{ code: 'index-removed', severity: 'note' }]);
+    });
+
+    test.each([
+      'method',
+      'unique',
+      'columns',
+      'includes',
+      'expressions',
+      'predicate',
+      'nullsNotDistinct',
+      'definition'
+    ] as const)('a new %s is a replaced index: a warning when unique, else a note', (field) => {
+      const plain = indexChanged([field]);
+      const unique = indexChanged([field], { unique: true });
+
+      expect(findingsOf([plain])).toMatchObject([
+        {
+          code: 'index-replaced',
+          severity: 'note',
+          index: 'd',
+          facts: { before: 'B', after: 'A', unique: false, uniqueBefore: false, fields: field }
+        }
+      ]);
+      expect(findingsOf([unique])).toMatchObject([
+        { code: 'index-replaced', severity: 'warning', facts: { unique: true } }
+      ]);
+    });
+
+    test('a unique index made non-unique is a warning that tells it was unique', () => {
+      const change = indexChanged(['unique'], { unique: false }, { unique: true });
+
+      expect(findingsOf([change])).toMatchObject([
+        {
+          code: 'index-replaced',
+          severity: 'warning',
+          facts: { unique: false, uniqueBefore: true, fields: 'unique' }
+        }
+      ]);
+    });
+
+    test('a unique index that stays unique is a warning too', () => {
+      const change = indexChanged(['columns'], { unique: true }, { unique: true });
+
+      expect(findingsOf([change])).toMatchObject([
+        { severity: 'warning', facts: { unique: true, uniqueBefore: true } }
+      ]);
+    });
+
+    test('several changed fields are told comma separated, in the diff order', () => {
+      const change = indexChanged(['columns', 'predicate']);
+
+      expect(findingsOf([change])[0]?.facts.fields).toBe('columns,predicate');
+    });
+
+    test('going INVALID is a warning, and going valid again no finding', () => {
+      expect(codes(indexChanged(['valid'], { valid: false }, { valid: true }))).toEqual([
+        'index-invalid'
+      ]);
+      expect(codes(indexChanged(['valid'], { valid: true }, { valid: false }))).toEqual([]);
+    });
+
+    test('changing only the storage options is no finding', () => {
+      expect(codes(indexChanged(['options'], { options: ['fillfactor=50'] }))).toEqual([]);
+    });
+
+    test('going INVALID and changing otherwise gives the replaced finding, then the invalid', () => {
+      const change = indexChanged(['columns', 'valid'], { valid: false });
+
+      expect(codes(change)).toEqual(['index-replaced', 'index-invalid']);
+    });
+
+    test('an index renamed is no finding', () => {
+      const change: Change = {
+        type: 'index-renamed',
+        table: at('users'),
+        oid: 2,
+        before: 'c',
+        after: 'd'
+      };
+
+      expect(findingsOf([change])).toEqual([]);
+    });
+  });
+
+  describe('a constraint or index removed together with a drop', () => {
+    // A column of `users` the diff removes, with the given attnum
+    const droppedColumn = (attnum: number, table = at('users')): Change => ({
+      type: 'column-removed',
+      table,
+      column: { ...column(`c${attnum}`), attnum }
+    });
+    // A column of `users` the diff adds again under the name a dropped one had
+    const readded = (attnum: number): Change => ({
+      type: 'column-added',
+      table: at('users'),
+      column: { ...column(`c${attnum}`), attnum: attnum + 10 }
+    });
+    // A foreign key of `table` over the given columns, to the given table and columns
+    const foreignKeyRemoved = (
+      columns: number[],
+      to: TableName,
+      referenced: number[],
+      table = at('users')
+    ): Change => ({
+      type: 'constraint-removed',
+      table,
+      constraint: constraintWith('FOREIGN KEY', {
+        name: 'fk',
+        kind: 'foreign-key',
+        columns,
+        references: {
+          tableOid: 5,
+          namespace: to.namespace,
+          name: to.name,
+          columns: referenced,
+          onUpdate: 'no action',
+          onDelete: 'no action',
+          onDeleteColumns: [],
+          match: 'simple'
+        }
+      })
+    });
+    // An index of `table` over the given key and included columns
+    const indexRemoved = (
+      columns: number[],
+      includes: number[] = [],
+      table = at('users')
+    ): Change => ({
+      type: 'index-removed',
+      table,
+      index: indexWith('I', { columns, includes })
+    });
+    const codes = (changes: Change[]) => findingsOf(changes).map((found) => found.code);
+
+    test('a dropped column tells only the column, not its foreign key and index', () => {
+      const changes = [
+        droppedColumn(2),
+        foreignKeyRemoved([2], at('teams'), [1]),
+        indexRemoved([2])
+      ];
+
+      expect(codes(changes)).toEqual(['column-dropped']);
+    });
+
+    test('an index that covers or includes a dropped column goes with it', () => {
+      expect(codes([droppedColumn(3), indexRemoved([1, 3])])).toEqual(['column-dropped']);
+      expect(codes([droppedColumn(3), indexRemoved([1], [3])])).toEqual(['column-dropped']);
+    });
+
+    test('a check constraint over a dropped column goes with it', () => {
+      const check: Change = {
+        type: 'constraint-removed',
+        table: at('users'),
+        constraint: constraintWith('CHECK', { columns: [2] })
+      };
+
+      expect(codes([droppedColumn(2), check])).toEqual(['column-dropped']);
+    });
+
+    test('a dropped table tells only the table, not the foreign keys that pointed at it', () => {
+      const dropped: Change = { type: 'table-removed', table: at('teams'), tableKind: 'table' };
+      const changes = [dropped, foreignKeyRemoved([1], at('teams'), [1])];
+
+      expect(codes(changes)).toEqual(['table-dropped']);
+    });
+
+    test('a foreign key to a dropped column of another table goes with it', () => {
+      const changes = [droppedColumn(4, at('teams')), foreignKeyRemoved([1], at('teams'), [4])];
+
+      expect(codes(changes)).toEqual(['column-dropped']);
+    });
+
+    test('a removal no drop explains is still told', () => {
+      const changes = [
+        droppedColumn(2),
+        foreignKeyRemoved([3], at('teams'), [1]),
+        indexRemoved([3])
+      ];
+
+      expect(codes(changes)).toEqual(['column-dropped', 'constraint-removed', 'index-removed']);
+    });
+
+    test('a column dropped in one table does not hide an index of another', () => {
+      const changes = [droppedColumn(2), indexRemoved([2], [], at('orders'))];
+
+      expect(codes(changes)).toEqual(['column-dropped', 'index-removed']);
+    });
+
+    test('a dropped table of the same name in another schema hides nothing', () => {
+      const dropped: Change = {
+        type: 'table-removed',
+        table: at('teams', 'audit'),
+        tableKind: 'table'
+      };
+
+      expect(codes([dropped, foreignKeyRemoved([1], at('teams'), [1])])).toEqual([
+        'table-dropped',
+        'constraint-removed'
+      ]);
+    });
+
+    test('a column dropped and added again keeps the removals told', () => {
+      const changes = [droppedColumn(2), readded(2), indexRemoved([2])];
+
+      expect(codes(changes)).toEqual(['column-replaced', 'index-removed']);
+    });
+  });
+
+  test('constraint, index and column findings keep the changes order', () => {
+    const changes: Change[] = [
+      {
+        type: 'index-removed',
+        table: at('users'),
+        index: indexWith('x', { unique: true })
+      },
+      changed({ notNull: { before: false, after: true } }),
+      {
+        type: 'constraint-renamed',
+        table: at('users'),
+        oid: 1,
+        before: 'a',
+        after: 'b'
+      },
+      { type: 'partition-detached', table: at('t1'), parent: at('t') }
     ];
 
-    expect(findingsOf(changes)).toEqual([]);
+    expect(findingsOf(changes).map((found) => found.code)).toEqual([
+      'unique-index-removed',
+      'not-null-added',
+      'constraint-renamed',
+      'partition-detached'
+    ]);
   });
 });

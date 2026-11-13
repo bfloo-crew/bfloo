@@ -22,14 +22,40 @@ export type TableFindingCode =
   | 'identity-removed'
   | 'generated-added'
   | 'generated-removed'
-  | 'default-removed';
+  | 'default-removed'
+  | 'partition-detached'
+  | 'partition-attached'
+  | 'partition-bound-changed';
 
 /** What a finding about an enum type is about, as a stable kebab-case code. */
 export type EnumFindingCode =
   'enum-renamed' | 'enum-moved' | 'enum-label-removed' | 'enum-label-renamed';
 
-/** What a finding is about: a code of a finding about a table or one about an enum type. */
-export type FindingCode = TableFindingCode | EnumFindingCode;
+/** What a finding about a constraint is about, as a stable kebab-case code. */
+export type ConstraintFindingCode =
+  | 'constraint-added'
+  | 'constraint-added-not-valid'
+  | 'constraint-validated'
+  | 'constraint-not-valid'
+  | 'constraint-replaced'
+  | 'constraint-removed'
+  | 'constraint-renamed';
+
+/** What a finding about an index is about, as a stable kebab-case code. */
+export type IndexFindingCode =
+  | 'unique-index-added'
+  | 'index-added'
+  | 'index-invalid'
+  | 'unique-index-removed'
+  | 'index-removed'
+  | 'index-replaced';
+
+/**
+ * What a finding is about: a code of a finding about a table, an enum type, a constraint or an
+ * index.
+ */
+export type FindingCode =
+  TableFindingCode | EnumFindingCode | ConstraintFindingCode | IndexFindingCode;
 
 /**
  * How much a finding matters: `danger` when data is lost or the deploy can fail, `warning` when
@@ -72,8 +98,36 @@ export interface EnumFinding extends FindingBase {
 }
 
 /**
- * One destructive or risky step of a pull request's migrations: a `TableFinding` (it has a `table`
- * and a `column`) or an `EnumFinding` (it has an `enumType` and no `table`), told apart by
- * `'enumType' in finding`.
+ * One risky step of a pull request's migrations, about a constraint of a table kept in both
+ * snapshots. It has a `table` and a `constraint`, and no `column`.
  */
-export type Finding = TableFinding | EnumFinding;
+export interface ConstraintFinding extends FindingBase {
+  /** What the finding is about. */
+  code: ConstraintFindingCode;
+  /** The table, by its later name. */
+  table: TableName;
+  /** The constraint's name (its later name for one renamed or changed, its earlier if removed). */
+  constraint: string;
+}
+
+/**
+ * One risky step of a pull request's migrations, about an index of a table kept in both
+ * snapshots. It has a `table` and an `index`, and no `column`.
+ */
+export interface IndexFinding extends FindingBase {
+  /** What the finding is about. */
+  code: IndexFindingCode;
+  /** The table, by its later name. */
+  table: TableName;
+  /** The index's name (its later name for one changed, its earlier if removed). */
+  index: string;
+}
+
+/**
+ * One destructive or risky step of a pull request's migrations: a `TableFinding` (it has a `table`
+ * and a `column`; a partition's has a `null` column), an `EnumFinding` (it has an `enumType` and
+ * no `table`), a `ConstraintFinding` (a `table` and a `constraint`) or an `IndexFinding` (a
+ * `table` and an `index`), told apart by `'enumType' in finding`, `'constraint' in finding` and
+ * `'index' in finding`.
+ */
+export type Finding = TableFinding | EnumFinding | ConstraintFinding | IndexFinding;

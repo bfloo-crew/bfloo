@@ -222,27 +222,42 @@ this list: a change that adds, moves or removes a file updates it.
   SQL migration files; a stack test, `docs/testing/integration.md`).
 - **`findings`**: `types.ts` (a finding as plain data: a stable code, a severity of danger,
   warning or note, the changes it comes from, the facts behind it; a `TableFinding` has the table
-  and column, an `EnumFinding` the enum type and neither of those),
+  and column, an `EnumFinding` the enum type and neither of those, a `ConstraintFinding` the
+  table and the constraint, an `IndexFinding` the table and the index),
+  `severity.ts` (the one table of every code's severity, and the two that depend on a fact: a
+  constraint replaced by a validated one, an index replaced by a unique one),
   `type-changes.ts` (what PostgreSQL 16 does when a column's type changes: whether it rewrites the
-  table and whether it can fail on a row, for the pairs measured, else unknown), `rules.ts`
-  (`findingsOf`: a table or column dropped, a column replaced, a NOT NULL added (on an existing
-  column, or on a column added with no default to fill it), a type changed, a rename or a move to
-  another schema, identity or generation added or removed, a default taken away; an enum label
-  removed or renamed, an enum type renamed or moved; no finding yet for a constraint or an index,
-  as of 2026-11-13). It sits after `diff` in the flow: replay
+  table and whether it can fail on a row, for the pairs measured, else unknown), `new-columns.ts`
+  (the columns a diff adds with nothing to fill them, which a new foreign key or unique key over
+  only them cannot be broken by, assuming the migration does not fill them first, which the diff
+  cannot see, as of 2026-11-13), `dropped-with.ts` (the constraints and indexes PostgreSQL drops
+  with a column or table the same diff drops, which tell no finding), `constraint-rules.ts` (a constraint added, removed, renamed,
+  validated, made NOT VALID or replaced), `index-rules.ts` (an index added, removed, made INVALID
+  or replaced), `rules.ts` (`findingsOf`: a table or column dropped, a column replaced, a NOT NULL
+  added (on an existing column, or on a column added with no default to fill it), a type changed,
+  a rename or a move to another schema, identity or generation added or removed, a default taken
+  away; an enum label removed or renamed, an enum type renamed or moved; a
+  partition attached, detached or with other bounds; the constraint and index rules above. None of
+  the constraint, index or partition findings is a danger, as of 2026-11-13). It sits after `diff`
+  in the flow: replay
   the migrations, read a snapshot, compare, then tell the destructive and risky steps (as of
   2026-11-12).
 - **`review`**: `constants.ts` (the record's format version, the comment's marker, the order
-  severities are told in, the severities that fail the check), `types.ts` (the review record as
+  severities are told in, the severities that fail the check, the longest definition a sentence
+  shows), `types.ts` (the review record as
   plain data, JSON underneath: the pull request's base and head, the changes, the findings, what
   the snapshots left out, the counts per severity and the outcome; the gate's input, record and
   outcome: `GateInput`, `GateRecord`, `GateOutcome`), `record.ts` (`reviewRecordOf`:
   the record built, both left-out lists merged), `inline-code.ts` (what a team wrote, in a code
   span nothing can break out of), `names.ts` (a table, column or enum type as the comment names it,
-  without `public.`), `finding-words.ts` (a sentence for every finding code), `change-words.ts` (a
+  without `public.`), `finding-words.ts` (a sentence for every finding code; the constraint and
+  index findings' sentences are in `constraint-finding-words.ts` and `index-finding-words.ts`, and
+  the finding's facts are read by `finding-facts.ts`), `change-words.ts` (a
   line for every type of change, constraints, indexes and enum types included; a changed
   constraint or index is named by its kind, and each flag that differs says which way it moved),
-  `comment.ts` (`commentOf`: the Markdown of the pull request comment, with
+  `constraint-words.ts` (a constraint kind as a noun, and why a constraint's stored form differs,
+  which both a change's line and a finding's sentence tell), `shown-definition.ts` (a definition
+  cut to `DEFINITION_MAX_CHARS` for a finding's sentence), `comment.ts` (`commentOf`: the Markdown of the pull request comment, with
   its marker first), `gate-record.ts` (`gateRecordOf`: the review record's fields plus the
   gate's environment, the target's drift, the danger findings `--accept-danger` let through, and
   its own outcome, `blocked` or `passed`; the review record's format is unchanged, so its format
