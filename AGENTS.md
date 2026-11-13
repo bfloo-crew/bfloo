@@ -22,7 +22,9 @@ with `review`, which starts the throwaway database in `pipeline/throwaway.ts` th
 `src/lib/docker.ts`). `packages/cli/src/snapshot` reads a database's tables, columns,
 constraints, indexes and enum types, with PostgreSQL's ids, for the gate, leaving out the built-in
 list every comparison leaves out (bfloo's namespace, extensions' tables and enum types, the
-migration tools' bookkeeping tables) and recording the tables. `packages/cli/src/diff` compares two
+migration tools' bookkeeping tables) and recording the tables; it reads at one moment (repeatable
+read, read only) and pins the session settings that change how PostgreSQL prints
+(`snapshot/constants.ts`). `packages/cli/src/diff` compares two
 snapshots, telling a rename from a drop by PostgreSQL's ids. `packages/cli/src/findings` tells a pull request's
 destructive and risky steps from the diff's changes (about a table or column, or an enum type;
 constraints and indexes get none yet, as of 2026-11-13). `packages/cli/src/review` builds the

@@ -99,6 +99,54 @@ describePostgres("the run's server", () => {
       });
     });
 
+    // Another session drops a table and adds a column between two reads of one transaction; read
+    // committed would show the second read the new state, a structure that never existed
+    test('gives every query one moment of the database', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE TABLE dropped (n int); CREATE TABLE widened (n int)');
+      // The tables with their columns, as one text
+      const structure = `SELECT string_agg(c.relname || '.' || a.attname, ',' ORDER BY c.relname, a.attnum) AS s
+        FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'`;
+
+      const seen = await withConnection(connection, (client) =>
+        readOnly(client, async (session) => {
+          const before = await session.query<{ s: string }>(structure);
+          await sql.query('DROP TABLE dropped; ALTER TABLE widened ADD COLUMN extra int');
+          const after = await session.query<{ s: string }>(structure);
+          return { before: before.rows[0]?.s, after: after.rows[0]?.s };
+        })
+      );
+
+      expect({
+        ...seen,
+        now: (await sql.query<{ s: string }>(structure)).rows[0]?.s
+      }).toEqual({
+        before: 'dropped.n,widened.n',
+        after: 'dropped.n,widened.n',
+        now: 'widened.n,widened.extra'
+      });
+    });
+
+    // The server's own limit on each statement is set for the transaction only: inside it the
+    // limit is bfloo's, and after it the session has its own again
+    test('holds each statement to the time limit inside the transaction only', async () => {
+      const { connection } = await freshDatabase();
+
+      const seen = await withConnection(connection, async (client) => {
+        const limit = "SELECT current_setting('statement_timeout') AS t";
+        const before = await client.query<{ t: string }>(limit);
+        const inside = await readOnly(client, async (session) => {
+          const shown = await session.query<{ t: string }>(limit);
+          return shown.rows[0]?.t;
+        });
+        const after = await client.query<{ t: string }>(limit);
+        return { before: before.rows[0]?.t, inside, after: after.rows[0]?.t };
+      });
+
+      expect(seen).toEqual({ before: '0', inside: '10s', after: '0' });
+    });
+
     // The harness's own connection ends the session halfway, as an administrator would; the server
     // says so with 57P01, or pg finds the connection gone, as the timing falls
     test('gives what a session ended halfway threw, which explain says in words', async () => {

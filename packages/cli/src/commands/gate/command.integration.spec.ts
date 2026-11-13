@@ -283,6 +283,64 @@ describePostgres("the run's server", () => {
       expect(written.changes).toMatchObject([{ type: 'table-added' }]);
     });
 
+    // The target's database sets a time zone and a date style the throwaway's does not; its
+    // timestamptz default is printed otherwise unless the read pins them, and would read as drift
+    test('passes a target equal to the base though its database prints dates otherwise', async () => {
+      const { repo, shell, target } = await deploy(
+        {
+          'migrations/001.sql': `${USERS}
+            CREATE TABLE events (id integer PRIMARY KEY,
+              at timestamptz DEFAULT '2026-01-01 00:00:00+00', gap interval DEFAULT '1 day 2 hours');`
+        },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+      );
+      await target.sql.query(`ALTER DATABASE "${target.connection.database}"
+        SET timezone = 'America/New_York'`);
+      await target.sql.query(`ALTER DATABASE "${target.connection.database}"
+        SET datestyle = 'SQL, DMY'`);
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome).toEqual({
+        exitCode: 0,
+        stdout: linesOf(
+          'bfloo gate: passed',
+          'Nothing blocks this deploy.',
+          `Checked the production database against main~1 (${shortOf(repo, 'main~1')}), deploying main (${shortOf(repo, 'main')}).`,
+          'Drift: 0. Changes: 1. Findings: danger 0, warning 0, note 0.',
+          '',
+          'No destructive or risky steps found.'
+        ),
+        stderr: ''
+      });
+    });
+
+    // The settings the dates test does not set: the target's database prints an interval, a bytea,
+    // a backslash, a name and a 17-digit float otherwise; each would read as drift unless pinned
+    test('passes a target equal to the base though its database prints values otherwise', async () => {
+      const { repo, shell, target } = await deploy(
+        {
+          'migrations/001.sql': `${USERS}
+            CREATE TABLE "Mixed Case" (id integer PRIMARY KEY, gap interval DEFAULT '1 day 2 hours',
+              raw bytea DEFAULT '\\xdeadbeef01', slash text DEFAULT E'a\\\\b',
+              f float8 DEFAULT '0.30000000000000004'::float8,
+              CONSTRAINT "Positive" CHECK (f < '0.30000000000000004'::float8));`
+        },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+      );
+      const database = `"${target.connection.database}"`;
+      await target.sql.query(`ALTER DATABASE ${database} SET intervalstyle = 'iso_8601';
+        ALTER DATABASE ${database} SET bytea_output = 'escape';
+        ALTER DATABASE ${database} SET quote_all_identifiers = on;
+        ALTER DATABASE ${database} SET standard_conforming_strings = off;
+        ALTER DATABASE ${database} SET extra_float_digits = 0`);
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome).toMatchObject({ exitCode: 0, stderr: '' });
+      expect(outcome.stdout).toContain('Drift: 0.');
+    });
+
     test('takes HEAD as the head when --head is left out', async () => {
       const { repo, shell } = await addingATable();
 

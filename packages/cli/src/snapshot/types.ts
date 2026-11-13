@@ -309,6 +309,19 @@ export interface BookkeepingTable {
   name: string;
 }
 
+/** One session setting the snapshot read pins, because it changes how PostgreSQL prints. */
+export interface PrintSetting {
+  /** The setting's name, as `set_config` takes it. */
+  name: string;
+  /** The value it is pinned to for the read. */
+  value: string;
+  /**
+   * What the setting changes in what PostgreSQL prints, with an example. It is for a person
+   * reading the table; no code reads it.
+   */
+  changes: string;
+}
+
 /**
  * A database's tables, columns, constraints, indexes and enum types at one moment, without what
  * every comparison leaves out (as of 2026-11-12): bfloo's own namespace, the tables and enum types

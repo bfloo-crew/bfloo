@@ -21,6 +21,7 @@ import {
   type TableRow,
   TABLES
 } from './catalog.ts';
+import { PRINT_SETTINGS } from './constants.ts';
 import { constraintOf } from './constraints.ts';
 import { enumsOf } from './enums.ts';
 import { indexOf } from './indexes.ts';
@@ -65,39 +66,73 @@ function columnOf(row: ColumnRow): SnapshotColumn {
  * schemas, and without the built-in list every comparison leaves out (`leftOutWhy`), which it
  * records in `leftOut` (as of 2026-11-12). Five queries however many tables there are, the
  * columns, constraints and indexes put with their tables here by `oid`. It writes nothing, and it
- * requires a read-only transaction ({@link readOnly}): it asks the server first, in one query, and
- * reads nothing from a session that could change data. It pins `search_path` to `pg_catalog` for
+ * requires a read-only transaction that sees one moment ({@link readOnly}: repeatable read): it
+ * asks the server first, in one query, and reads nothing from a session that could change data or
+ * would read each query at a different moment. It pins `search_path` to `pg_catalog, pg_temp` for
  * the transaction, so a type or a default outside `pg_catalog` is written with its schema whatever
- * the session had. It reads PostgreSQL 16's catalogs and doesn't check the version: the caller
- * does (`versionProblem`).
+ * the session had, and no temporary table of the session stands in for a catalog; and each setting
+ * of `PRINT_SETTINGS` (time zone, date style and the rest), so a definition is printed the same
+ * whatever the role, the database or the server sets.
  *
- * @param client - An open connection, which stays open, in a read-only transaction.
+ * What stays open: "one moment" holds for the catalog rows, not for the printed text. PostgreSQL's
+ * own printing functions (`pg_get_expr`, `format_type`, `pg_get_constraintdef`,
+ * `pg_get_indexdef`) read the catalog's latest state, not the transaction's, so a change another
+ * session commits during the read can show in a printed definition. A concurrent `DROP` of an
+ * index, a constraint or a table can also make a printing function return NULL (`pg_get_indexdef`)
+ * or the read fail with the server's internal error "cache lookup failed for ..." (`XX000`). The
+ * guard checks the transaction's mode (read only; repeatable read or serializable), not that no
+ * DDL committed after the snapshot was taken. bfloo takes no lock on a team's tables to prevent it: the gate must
+ * never make a production database wait (as of 2026-11-13).
+ *
+ * It reads PostgreSQL 16's catalogs and doesn't check the version: the caller does
+ * (`versionProblem`).
+ *
+ * @param client - An open connection, which stays open, in a read-only transaction that sees one
+ * moment.
  * @returns The snapshot, its tables and its left-out tables each ordered by namespace and name.
- * @throws {Error} When the transaction can change data, or there is none: a caller's bug.
+ * @throws {Error} When the transaction can change data or reads each query at its own moment, or
+ * there is none: a caller's bug.
  * @throws {unknown} What `pg` throws when a query fails.
  */
 export async function readSnapshotIn(client: Client): Promise<Snapshot> {
-  // 1. The transaction asked whether it can change nothing, before anything else runs: 'on' only
-  // inside BEGIN READ ONLY, 'off' in a plain transaction and outside any
-  const mode = await client.query<{ read_only: string }>(
-    "SELECT current_setting('transaction_read_only') AS read_only"
+  // 1. The transaction asked what it is, before anything else runs: read only is 'on' only inside
+  // BEGIN READ ONLY, and one moment is 'repeatable read' or 'serializable', where a plain
+  // transaction is 'read committed' and each query would see the database as it is then. The
+  // guard runs before the search_path is pinned, so its function is named with its schema: a
+  // session's own path can't put another current_setting in its place
+  const mode = await client.query<{ read_only: string; isolation: string }>(
+    `SELECT pg_catalog.current_setting('transaction_read_only') AS read_only,
+            pg_catalog.current_setting('transaction_isolation') AS isolation`
   );
-  if (mode.rows[0]?.read_only !== 'on') {
+  const asked = mode.rows[0];
+  if (asked?.read_only !== 'on') {
     throw new Error('The snapshot is read only in a transaction that can change nothing.');
   }
+  if (asked.isolation !== 'repeatable read' && asked.isolation !== 'serializable') {
+    throw new Error('The snapshot is read only in a transaction that sees one moment.');
+  }
 
-  // 2. The search_path pinned to pg_catalog, always visible: format_type and pg_get_expr qualify
-  // a name by the session's search_path, so the role's or the server's would change what is read
-  await client.query('SET LOCAL search_path = pg_catalog');
+  // 2. The search_path pinned to pg_catalog then pg_temp, last: format_type and pg_get_expr
+  // qualify a name by the session's search_path, so the role's or the server's would change what
+  // is read; and PostgreSQL searches the session's temporary schema first unless the path names
+  // it, so a temporary table called pg_class would stand in for the catalog
+  await client.query('SET LOCAL search_path = pg_catalog, pg_temp');
 
-  // 3. The tables, all their columns, constraints and indexes, and the enum types, one query each
+  // 3. Each setting that changes how a value, a name or a definition is printed pinned for the
+  // transaction (PRINT_SETTINGS), as a role or a database may set any of them
+  await client.query(
+    'SELECT set_config(name, value, true) FROM unnest($1::text[], $2::text[]) AS pin(name, value)',
+    [PRINT_SETTINGS.map((setting) => setting.name), PRINT_SETTINGS.map((setting) => setting.value)]
+  );
+
+  // 4. The tables, all their columns, constraints and indexes, and the enum types, one query each
   const tables = await client.query<TableRow>(TABLES);
   const columns = await client.query<ColumnRow>(COLUMNS);
   const constraints = await client.query<ConstraintRow>(CONSTRAINTS);
   const indexes = await client.query<IndexRow>(INDEXES);
   const enums = await client.query<EnumRow>(ENUMS);
 
-  // 4. The columns, the constraints and the indexes grouped by their table's oid, already in
+  // 5. The columns, the constraints and the indexes grouped by their table's oid, already in
   // attnum order and in name order
   const byTable = new Map<number, SnapshotColumn[]>();
   for (const row of columns.rows) {
@@ -121,7 +156,7 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
     indexesByTable.set(oid, group);
   }
 
-  // 5. Each table kept with its columns, constraints and indexes, and each one left out with why,
+  // 6. Each table kept with its columns, constraints and indexes, and each one left out with why,
   // in the order the query gave (namespace, then name, in byte order)
   const kept: SnapshotTable[] = [];
   const leftOut: SnapshotLeftOut[] = [];

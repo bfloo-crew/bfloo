@@ -12,9 +12,11 @@ import { type DatabaseConnection, describePostgres, freshDatabase } from '@bfloo
 import { openConnection } from '../connection/open.ts';
 import { readOnly } from '../connection/session.ts';
 import type { Settings } from '../connection/settings.ts';
+import { diffSnapshots } from '../diff/compare.ts';
 import { plain } from '../lib/utils/words.ts';
 import { closedPort, settingsOf } from '../test/postgres.fixtures.ts';
 import { CONSTRAINTS } from './catalog.ts';
+import { PRINT_SETTINGS } from './constants.ts';
 import { readSnapshot, readSnapshotIn } from './read.ts';
 import type {
   Snapshot,
@@ -25,9 +27,13 @@ import type {
   SnapshotTable
 } from './types.ts';
 
-// The snapshot of a test's database, read as the CLI reads it, or the test fails with why not
-async function snapshotOf(connection: DatabaseConnection): Promise<Snapshot> {
-  const read = await readSnapshot(settingsOf(connection));
+// The snapshot of a test's database, read as the CLI reads it (as the login given, when there is
+// one), or the test fails with why not
+async function snapshotOf(
+  connection: DatabaseConnection,
+  login: { user?: string; password?: string } = {}
+): Promise<Snapshot> {
+  const read = await readSnapshot(settingsOf(connection, undefined, login));
   if ('problem' in read) {
     throw new Error(plain(read.problem));
   }
@@ -1414,6 +1420,120 @@ describePostgres("the run's server", () => {
     });
   });
 
+  describe('readSnapshot, whatever the database or the role sets', () => {
+    // What each test reads: one table whose defaults, check and index print differently under the
+    // settings below (a date, an interval, a bytea, a backslash, a non-ASCII letter, a float of 17
+    // significant digits, a money amount), under names that need quoting
+    const PRINTED_SQL = `CREATE TABLE "Mixed Case" (
+        at timestamptz DEFAULT '2026-01-01 00:00:00+00',
+        gap interval DEFAULT '1 day 2 hours',
+        d date DEFAULT '2026-03-04',
+        raw bytea DEFAULT '\\xdeadbeef01',
+        slash text DEFAULT E'a\\\\b',
+        word text DEFAULT 'é',
+        f float8 DEFAULT '0.30000000000000004'::float8,
+        m money DEFAULT '1234.50',
+        CONSTRAINT "Positive" CHECK (at > '2026-01-01 00:00:00+00' AND d > '2026-03-04'
+          AND gap > '1 day 2 hours' AND slash <> E'a\\\\b' AND raw <> '\\xdeadbeef01'
+          AND word <> 'é' AND f < '0.30000000000000004'::float8 AND m < '5000.00')
+      );
+      CREATE INDEX "Mixed Idx" ON "Mixed Case" (lower(slash)) WHERE d > '2026-03-04';`;
+
+    // What the table prints under the default settings, as the snapshot holds it
+    const PRINTED = {
+      columns: [
+        ['at', 'timestamp with time zone', "'2026-01-01 00:00:00+00'::timestamp with time zone"],
+        ['gap', 'interval', "'1 day 02:00:00'::interval"],
+        ['d', 'date', "'2026-03-04'::date"],
+        ['raw', 'bytea', "'\\xdeadbeef01'::bytea"],
+        ['slash', 'text', "'a\\b'::text"],
+        ['word', 'text', "'é'::text"],
+        ['f', 'double precision', "'0.30000000000000004'::double precision"],
+        ['m', 'money', "'$1,234.50'::money"]
+      ],
+      constraints: [
+        `CHECK (((at > '2026-01-01 00:00:00+00'::timestamp with time zone) AND (d > '2026-03-04'::date) AND (gap > '1 day 02:00:00'::interval) AND (slash <> 'a\\b'::text) AND (raw <> '\\xdeadbeef01'::bytea) AND (word <> 'é'::text) AND (f < '0.30000000000000004'::double precision) AND (m < '$5,000.00'::money)))`
+      ],
+      indexes: [
+        `CREATE INDEX "Mixed Idx" ON public."Mixed Case" USING btree (lower(slash)) WHERE (d > '2026-03-04'::date)`
+      ]
+    };
+
+    // The table's printed forms in a snapshot
+    function printedIn(snapshot: Snapshot) {
+      const table = tableNamed(snapshot, 'Mixed Case');
+      return {
+        columns: table.columns.map((c) => [c.name, c.type, c.default]),
+        constraints: table.constraints.map((c) => c.definition),
+        indexes: table.indexes.map((i) => i.definition)
+      };
+    }
+
+    // A database of the test's own holding the table, which a setting is then put on
+    async function printedDatabase() {
+      const made = await freshDatabase();
+      await made.sql.query(PRINTED_SQL);
+      return made;
+    }
+
+    // One row per setting the read pins, in the order of `PRINT_SETTINGS`: the setting, the value a
+    // database or a role gives it that changes the print, as measured on PostgreSQL 16 (as of
+    // 2026-11-13). The run's server has no second locale, so the locale setting is given
+    // `C`, which prints the same: it holds only that the read works with it set
+    const SETTINGS: [string, string][] = [
+      ['timezone', "'America/New_York'"],
+      ['datestyle', "'SQL, DMY'"],
+      ['intervalstyle', "'iso_8601'"],
+      ['bytea_output', "'escape'"],
+      ['quote_all_identifiers', 'on'],
+      ['standard_conforming_strings', 'off'],
+      ['extra_float_digits', '0'],
+      ['lc_monetary', "'C'"]
+    ];
+
+    // A pinned setting without a row here, or a row without a pin, would go untested
+    test('has a row for every setting the read pins', () => {
+      expect(SETTINGS.map(([name]) => name)).toEqual(
+        PRINT_SETTINGS.map((setting) => setting.name.toLowerCase())
+      );
+    });
+
+    test.each(SETTINGS)('prints the same under a database that sets %s', async (setting, value) => {
+      const plainDatabase = await printedDatabase();
+      const set = await printedDatabase();
+      await set.sql.query(`ALTER DATABASE "${set.connection.database}" SET ${setting} = ${value}`);
+
+      const [byDefault, withSetting] = [
+        await snapshotOf(plainDatabase.connection),
+        await snapshotOf(set.connection)
+      ];
+
+      expect({
+        defaults: printedIn(byDefault),
+        set: printedIn(withSetting),
+        diff: diffSnapshots(byDefault, withSetting, { sameDatabase: false })
+      }).toEqual({ defaults: PRINTED, set: PRINTED, diff: [] });
+    });
+
+    test('prints the same under a role that sets a time zone and a date style', async () => {
+      const plainDatabase = await printedDatabase();
+      const { connection, sql } = await printedDatabase();
+      const role = await loginRole(connection, sql);
+      await sql.query(
+        `ALTER ROLE "${role.user}" SET timezone = 'America/New_York'; ALTER ROLE "${role.user}" SET datestyle = 'SQL, DMY'`
+      );
+
+      const byDefault = await snapshotOf(plainDatabase.connection);
+      const asRole = await snapshotOf(connection, role);
+
+      expect({
+        defaults: printedIn(byDefault),
+        role: printedIn(asRole),
+        diff: diffSnapshots(byDefault, asRole, { sameDatabase: false })
+      }).toEqual({ defaults: PRINTED, role: PRINTED, diff: [] });
+    });
+  });
+
   describe('readSnapshotIn', () => {
     // Runs work in a read-only session on the test's database, the connection ended after
     async function inSession<Result>(
@@ -1481,19 +1601,23 @@ describePostgres("the run's server", () => {
           };
         });
 
-      // Seven statements: the transaction asked, the search_path pinned, then the tables, the
-      // columns, the constraints, the indexes and the enum types
+      // Eight statements: the transaction asked, the search_path pinned, the print settings
+      // pinned, then the tables, the columns, the constraints, the indexes and the enum types
       expect([await counted(small.connection), await counted(large.connection)]).toEqual([
-        { queries: 7, tables: 1, columns: 2 },
-        { queries: 7, tables: 60, columns: 600 }
+        { queries: 8, tables: 1, columns: 2 },
+        { queries: 8, tables: 60, columns: 600 }
       ]);
     });
 
     // Reads in a session that is not read-only, `begin` saying how it starts (a plain transaction,
-    // or nothing), and gives what the read threw with the statements it asked; the connection is
-    // ended after
-    async function readOutsideReadOnly(connection: DatabaseConnection, begin: string | null) {
-      const opened = await openConnection(settingsOf(connection));
+    // or nothing), as the login given when there is one, and gives what the read threw with the
+    // statements it asked; the connection is ended after
+    async function readOutsideReadOnly(
+      connection: DatabaseConnection,
+      begin: string | null,
+      login: { user?: string; password?: string } = {}
+    ) {
+      const opened = await openConnection(settingsOf(connection, undefined, login));
       if ('problem' in opened) {
         throw new Error(plain(opened.problem));
       }
@@ -1530,6 +1654,146 @@ describePostgres("the run's server", () => {
       expect(read).toEqual({
         thrown: 'The snapshot is read only in a transaction that can change nothing.',
         asked: 1
+      });
+    });
+
+    // A read-only transaction that is read committed would show each query a different moment
+    test('refuses a read-only transaction that is read committed before any catalog query', async () => {
+      const { connection } = await freshDatabase();
+
+      const read = await readOutsideReadOnly(connection, 'BEGIN READ ONLY');
+
+      expect(read).toEqual({
+        thrown: 'The snapshot is read only in a transaction that sees one moment.',
+        asked: 1
+      });
+    });
+
+    // Reads on a new connection to the test's database after the statements given, the caller
+    // naming the reader (the read alone, for statements that begin the transaction, or the read in
+    // a transaction `readOnly` starts); the connection is ended after
+    async function readAfter(
+      connection: DatabaseConnection,
+      statements: string[],
+      read: (client: Client) => Promise<Snapshot>
+    ) {
+      const opened = await openConnection(settingsOf(connection));
+      if ('problem' in opened) {
+        throw new Error(plain(opened.problem));
+      }
+      try {
+        for (const statement of statements) {
+          await opened.client.query(statement);
+        }
+        return await read(opened.client);
+      } finally {
+        await opened.client.end();
+      }
+    }
+
+    // The read in a transaction that `readOnly` starts
+    const readInOwnTransaction = (client: Client) => readOnly(client, readSnapshotIn);
+
+    test('reads in a serializable read-only transaction too', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE TABLE users (id int)');
+
+      const snapshot = await readAfter(
+        connection,
+        ['BEGIN TRANSACTION ISOLATION LEVEL SERIALIZABLE READ ONLY'],
+        readSnapshotIn
+      );
+
+      expect(namesOf(snapshot)).toEqual([['public', 'users']]);
+    });
+
+    // PostgreSQL searches the session's temporary schema first unless the path names it
+    test('reads the catalogs though the session holds temporary tables named as they are', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE TABLE users (id int)');
+
+      const snapshot = await readAfter(
+        connection,
+        ['CREATE TEMPORARY TABLE pg_class (n int)', 'CREATE TEMPORARY TABLE pg_attribute (n int)'],
+        readInOwnTransaction
+      );
+
+      expect(namesOf(snapshot)).toEqual([['public', 'users']]);
+    });
+
+    // A role whose path names pg_catalog late would find a public `current_setting` first, one
+    // that answers as a read-only transaction at one moment; the guard still refuses a plain one
+    test('refuses a plain transaction though the role’s search_path finds another current_setting', async () => {
+      const { connection, sql } = await freshDatabase();
+      const role = await loginRole(connection, sql);
+      await sql.query(`CREATE FUNCTION public.current_setting(text) RETURNS text LANGUAGE sql
+        AS $$ SELECT CASE $1 WHEN 'transaction_isolation' THEN 'repeatable read' ELSE 'on' END $$`);
+      await sql.query(`ALTER ROLE "${role.user}" SET search_path = public, pg_catalog`);
+
+      const read = await readOutsideReadOnly(connection, 'BEGIN', role);
+
+      expect(read).toEqual({
+        thrown: 'The snapshot is read only in a transaction that can change nothing.',
+        asked: 1
+      });
+    });
+
+    // The session's settings as they are now: the search_path and each setting the read pins
+    async function sessionSettings(client: Client) {
+      const names = ['search_path', ...PRINT_SETTINGS.map((setting) => setting.name)];
+      const { rows } = await client.query<{ name: string; value: string }>(
+        'SELECT name, current_setting(name) AS value FROM unnest($1::text[]) AS n(name)',
+        [names]
+      );
+      return Object.fromEntries(rows.map((row) => [row.name, row.value]));
+    }
+
+    // On one connection as the login given: the session's settings, a read, its settings, a read
+    // that fails after the snapshot (division by zero), its settings; the connection is ended after
+    async function settingsAroundReads(
+      connection: DatabaseConnection,
+      login: { user?: string; password?: string }
+    ) {
+      const opened = await openConnection(settingsOf(connection, undefined, login));
+      if ('problem' in opened) {
+        throw new Error(plain(opened.problem));
+      }
+      const { client } = opened;
+      try {
+        const initial = await sessionSettings(client);
+        await readOnly(client, readSnapshotIn);
+        const afterRead = await sessionSettings(client);
+        const failure = await readOnly(client, async (session) => {
+          await readSnapshotIn(session);
+          await session.query('SELECT 1/0');
+        }).then(
+          () => undefined,
+          (error: unknown) => error
+        );
+        return { initial, afterRead, failure, afterFailure: await sessionSettings(client) };
+      } finally {
+        await client.end();
+      }
+    }
+
+    // The pins last to the end of the transaction: a session that read, and one whose read failed,
+    // has the settings its role gave it
+    test('leaves the session’s settings as they were, after a read and after a failed one', async () => {
+      const { connection, sql } = await freshDatabase();
+      const role = await loginRole(connection, sql);
+      await sql.query(
+        `ALTER ROLE "${role.user}" SET timezone = 'America/New_York';
+         ALTER ROLE "${role.user}" SET datestyle = 'SQL, DMY';
+         ALTER ROLE "${role.user}" SET search_path = public, pg_catalog`
+      );
+
+      const seen = await settingsAroundReads(connection, role);
+
+      expect(seen).toEqual({
+        initial: expect.objectContaining({ TimeZone: 'America/New_York', DateStyle: 'SQL, DMY' }),
+        afterRead: seen.initial,
+        failure: expect.objectContaining({ code: '22012' }),
+        afterFailure: seen.initial
       });
     });
   });

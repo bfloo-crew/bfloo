@@ -1,7 +1,66 @@
-// The settings of a snapshot: the namespace bfloo keeps its own tables in, and the migration tools'
-// bookkeeping tables that every comparison leaves out (as of 2026-11-12)
+// The settings of a snapshot: the session settings its read pins so definitions print the same
+// everywhere, the namespace bfloo keeps its own tables in, and the migration tools' bookkeeping
+// tables that every comparison leaves out (as of 2026-11-13)
 
-import type { BookkeepingTable } from './types.ts';
+import type { BookkeepingTable, PrintSetting } from './types.ts';
+
+/**
+ * The session settings the snapshot read pins, so a definition prints the same whoever reads it
+ * and wherever it is stored (as of 2026-11-13, measured on PostgreSQL 16 against `pg_get_expr`,
+ * `format_type`, `pg_get_constraintdef` and `pg_get_indexdef`). A role or a database may set any of
+ * them, and the gate compares what is printed, as text, across servers. Each setting is pinned to
+ * PostgreSQL's built-in default, and the time zone to UTC.
+ *
+ * `extra_float_digits` shows only on a float constant of more than 15 significant digits.
+ * `lc_monetary` is pinned from PostgreSQL's documentation of the money type, not from a
+ * measurement, as the test server has one locale (as of 2026-11-13).
+ *
+ * Left unpinned: `lc_time`, `lc_numeric`, `xmloption` and `default_text_search_config`, which
+ * change nothing those four functions print; and `client_encoding`, because `pg` sends `UTF8` in
+ * its startup message, which wins over a role's or a database's setting.
+ */
+export const PRINT_SETTINGS: readonly PrintSetting[] = [
+  {
+    name: 'TimeZone',
+    value: 'UTC',
+    changes: "a timestamptz constant: '2026-01-01 00:00:00+00' or '2025-12-31 19:00:00-05'"
+  },
+  {
+    name: 'DateStyle',
+    value: 'ISO, MDY',
+    changes: "a date or timestamp constant: '2026-03-04' or '04/03/2026'"
+  },
+  {
+    name: 'IntervalStyle',
+    value: 'postgres',
+    changes: "an interval constant: '1 day 02:00:00' or 'P1DT2H'"
+  },
+  {
+    name: 'bytea_output',
+    value: 'hex',
+    changes: 'a bytea constant, as hex digits or as escaped octal bytes'
+  },
+  {
+    name: 'quote_all_identifiers',
+    value: 'off',
+    changes: 'every name in a definition, quoted only when it needs it or always'
+  },
+  {
+    name: 'standard_conforming_strings',
+    value: 'on',
+    changes: 'a backslash in a string constant, written once or doubled'
+  },
+  {
+    name: 'extra_float_digits',
+    value: '1',
+    changes: "a float constant: '0.30000000000000004' or '0.3'"
+  },
+  {
+    name: 'lc_monetary',
+    value: 'C',
+    changes: "a money constant: '$1,234.50' or '1.234,50 €'"
+  }
+];
 
 /** The namespace of bfloo's own tables (managed mode, later); every table in it is left out. */
 export const BFLOO_NAMESPACE = 'bfloo';

@@ -136,8 +136,9 @@ this list: a change that adds, moves or removes a file updates it.
 - **`connection`**: `url.ts` (an address taken apart), `tls.ts` (every decision about encryption),
   `settings.ts` (a config's connection made into settings), `client-config.ts` (the settings as
   `pg`'s options), `open.ts` (the certificate authority's file read, the connection opened),
-  `session.ts` (what the server says of itself, read in a transaction that changes nothing, and
-  whether bfloo works with its version), `explain.ts` (a failure in a person's words),
+  `session.ts` (what the server says of itself, read in a transaction that changes nothing and
+  sees the database at one moment: repeatable read and read only, as of 2026-11-13; and whether
+  bfloo works with its version), `explain.ts` (a failure in a person's words),
   `constants.ts` (the time limit, the name, the local hosts, the PostgreSQL bfloo works with).
 - **`snapshot`**: `types.ts` (the snapshot's shape: tables, columns, constraints, indexes and enum
   types as plain data, each with the ids PostgreSQL gives it, which tell a rename from a drop, and
@@ -147,11 +148,14 @@ this list: a change that adds, moves or removes a file updates it.
   `catalog.ts` (the five set-based queries over the catalogs, and the rows they answer with),
   `constraints.ts` (a constraint row made into the snapshot's constraint), `indexes.ts` (an index
   row made into the snapshot's index), `enums.ts` (the enum rows, one per label, made into the
-  snapshot's enum types), `constants.ts` (bfloo's namespace and
-  the migration tools' bookkeeping tables), `left-out.ts` (which table is left out and why),
-  `read.ts` (the snapshot read in a session already open and read-only, which it checks with the
-  server first and refuses otherwise, and from settings on a connection opened and ended there).
-  The snapshot leaves out the built-in list every comparison
+  snapshot's enum types), `constants.ts` (bfloo's namespace, the
+  migration tools' bookkeeping tables and the session settings the read pins, `PRINT_SETTINGS`),
+  `left-out.ts` (which table is left out and why),
+  `read.ts` (the snapshot read in a session already open, read-only and at one moment, which it
+  checks with the server first and refuses otherwise, with `search_path` and the settings of
+  `PRINT_SETTINGS` pinned so the role's, the database's and the server's do not change the text;
+  and from settings on a connection opened and ended there). What a change committed during the
+  read can still do is in `readSnapshotIn`'s doc. The snapshot leaves out the built-in list every comparison
   leaves out (bfloo's namespace, the tables and enum types extensions created, the migration
   tools' bookkeeping tables) and records the tables in `leftOut` (as of 2026-11-12). An index that
   a primary key, a unique or an exclusion constraint made is left out, as the constraint tells it
