@@ -18,12 +18,13 @@ import {
 const HARNESS = join(import.meta.dirname, '..', '..');
 
 describe('testCommand', () => {
-  test('runs bun test isolated, without .env, with the harness, then the arguments given', () => {
+  test('runs bun test isolated, limited to 20 s a test, without .env, with the harness', () => {
     expect(testCommand('/bin/bun', ['src/a.unit.spec.ts', '--test-name-pattern', 'x'])).toEqual([
       '/bin/bun',
       'test',
       `--config=${HARNESS}/bunfig.toml`,
       '--isolate',
+      '--timeout=20000',
       '--no-env-file',
       '--preload',
       `${HARNESS}/src/setup.ts`,

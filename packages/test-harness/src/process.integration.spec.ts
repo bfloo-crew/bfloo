@@ -58,6 +58,17 @@ describe('runProcess', () => {
     expect(run).toEqual({ exitCode: null, signal: 'SIGTERM', stdout: '', stderr: '' });
   });
 
+  test("lets a program run past the old 3 s and Bun's old 5 s when no limit is given", async () => {
+    const folder = tempFolder();
+
+    // 6 seconds: killed by the limit this harness had until 2026-11-12, and past the 5 seconds Bun
+    // gives a test unless the test script sets its own limit; well inside the 15 and 20 seconds
+    // it has now
+    const run = await runProcess(['sh', '-c', 'sleep 6; echo done'], { cwd: folder });
+
+    expect(run).toEqual({ exitCode: 0, signal: null, stdout: 'done\n', stderr: '' });
+  });
+
   test('kills a program still running when its time is up, and fails with what it wrote', async () => {
     const folder = tempFolder();
     const started = performance.now();
@@ -70,9 +81,11 @@ describe('runProcess', () => {
           'stdout:\nstarted\n\nstderr:\n'
       )
     );
-    // Well before the 5 seconds the program asked for: the time limit, plus the moment its output
-    // is allowed to finish arriving
-    expect(performance.now() - started).toBeLessThan(3_000);
+    // Before the 5 seconds the program asked for, so the kill ended it, not the program: the time
+    // limit plus the moment its output may take to arrive is a fraction of a second, and the
+    // margin is wide (4 s) so a busy machine can't break the assertion, which only tells a kill
+    // from waiting the program out
+    expect(performance.now() - started).toBeLessThan(4_500);
   });
 });
 
