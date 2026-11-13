@@ -216,6 +216,41 @@ export interface SnapshotIndex {
   options: string[] | null;
 }
 
+/** The partitioned table a partition belongs to. */
+export interface SnapshotParent {
+  /** The parent's `oid`. It survives a rename. Compares only within one database. */
+  oid: number;
+  /** The name of the parent's schema. */
+  namespace: string;
+  /** The parent's name. */
+  name: string;
+  /**
+   * The partition's bounds as PostgreSQL prints them (`pg_get_expr` of `relpartbound`), such as
+   * `FOR VALUES FROM (1) TO (10)`, `FOR VALUES IN ('a', 'b')`,
+   * `FOR VALUES WITH (modulus 4, remainder 0)` or `DEFAULT`. The print is under the read's pinned
+   * settings, as a date in a bound is printed by `DateStyle`. Two partitions of one parent that
+   * cover another range differ here.
+   */
+  bound: string;
+}
+
+/**
+ * A copy PostgreSQL keeps on a table for another table's constraint or index (as of 2026-11-13):
+ * a partition's copy of its parent's primary key, unique key, foreign key or index, or the
+ * foreign key a referencing table gets for each partition of the table it points at. Only what
+ * tells it apart is read; no definition is printed for a clone.
+ */
+export interface SnapshotClone {
+  /**
+   * The clone's `oid`. It stays when the clone becomes the table's own, as a partition is
+   * detached, and when the table's own becomes a clone, as one is attached. Compares only within
+   * one database.
+   */
+  oid: number;
+  /** The clone's name. */
+  name: string;
+}
+
 /** One table of a snapshot. */
 export interface SnapshotTable {
   /**
@@ -228,22 +263,44 @@ export interface SnapshotTable {
   name: string;
   /** Whether it is a plain or a partitioned table; a partition is a table of its own. */
   kind: TableKind;
+  /**
+   * The partitioned table this table is a partition of (`relispartition`, with its one parent in
+   * `pg_inherits`); `null` for a table that is not a partition, an `INHERITS` child included. A
+   * partition that is itself partitioned names its direct parent. A partition whose
+   * `DETACH PARTITION ... CONCURRENTLY` is half done (`inhdetachpending`) counts as detached.
+   */
+  partitionOf: SnapshotParent | null;
   /** Its columns in `attnum` order, dropped and system columns left out. */
   columns: SnapshotColumn[];
   /**
    * Its constraints, ordered by name in byte order. They include what a partition or an `INHERITS`
    * child receives from its parent without a clone, such as a check (`conislocal` false), but not
    * the clones PostgreSQL makes on a partition of its parent's primary key, unique key or foreign
-   * key, nor of a foreign key to a partitioned table (`conparentid` set), as of 2026-11-12.
+   * key, nor of a foreign key to a partitioned table (`conparentid` set), as of 2026-11-12: those
+   * are in `clonedConstraints`.
    */
   constraints: SnapshotConstraint[];
   /**
    * Its indexes that no constraint backs, ordered by name in byte order. A partitioned table's
    * index is listed once, on the table that declares it: the copy PostgreSQL attaches on each
    * partition (`relispartition`) is left out, so adding a partition adds no index; an index a
-   * partition declares for itself is its own (as of 2026-11-12).
+   * partition declares for itself is its own (as of 2026-11-12). The copies are in
+   * `clonedIndexes`.
    */
   indexes: SnapshotIndex[];
+  /**
+   * The constraints PostgreSQL keeps on this table as copies of another's (`conparentid` set, of
+   * the kinds `constraints` holds), ordered by name in byte order; none of them is in
+   * `constraints`. A comparison uses them to tell a copy that became the table's own, or the other
+   * way, from a constraint added or removed.
+   */
+  clonedConstraints: SnapshotClone[];
+  /**
+   * The indexes PostgreSQL keeps on this table as copies of another's (`relispartition`) that no
+   * primary key, unique or exclusion constraint backs, ordered by name in byte order; none of them
+   * is in `indexes`. A backing index is told by its constraint, also when that is a clone.
+   */
+  clonedIndexes: SnapshotClone[];
 }
 
 /** One label of an enum type, with the id that tells a rename of the label from a new one. */

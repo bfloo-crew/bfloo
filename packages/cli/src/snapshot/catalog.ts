@@ -1,4 +1,4 @@
-// The five queries a snapshot is read with, set-based over PostgreSQL's catalogs, and the rows
+// The six queries a snapshot is read with, set-based over PostgreSQL's catalogs, and the rows
 // they answer with as pg types them
 
 // The relations a snapshot covers, as a WHERE over `pg_class c` joined to `pg_namespace n`: plain
@@ -21,6 +21,17 @@ export interface TableRow {
   relkind: string;
   /** The name of the extension that created the table; null for a table none created. */
   extension: string | null;
+  /** The `oid` of the partitioned table this one is a partition of, a number to pg; else null. */
+  parent_oid: number | null;
+  /** The schema of that partitioned table; null for a table that is no partition. */
+  parent_namespace: string | null;
+  /** The name of that partitioned table; null for a table that is no partition. */
+  parent_name: string | null;
+  /**
+   * The partition's bounds as `pg_get_expr` prints them (`FOR VALUES FROM (1) TO (10)`,
+   * `DEFAULT`); null for a table that is no partition.
+   */
+  parent_bound: string | null;
 }
 
 /**
@@ -28,7 +39,12 @@ export interface TableRow {
  * Each carries the extension that created it, found in one pass by the dependency PostgreSQL
  * records for it (`deptype` `e`), or else the nearest ancestor's through `pg_inherits`: a
  * partition added to an extension's table after the extension was installed has no dependency of
- * its own (as of 2026-11-12). The caller decides which are left out.
+ * its own (as of 2026-11-12). A partition (`relispartition`) carries its one parent, the
+ * partitioned table `pg_inherits` names, unless its `DETACH PARTITION ... CONCURRENTLY` is half
+ * done (`inhdetachpending`): queries on the parent already skip it, so it counts as detached
+ * (as of 2026-11-13), and its bounds as `pg_get_expr` prints them. An `INHERITS` child is no
+ * partition and has none. The caller pins `search_path` and the print settings, as for
+ * {@link COLUMNS}, and decides which are left out.
  */
 export const TABLES = `SELECT c.oid, n.nspname AS namespace, c.relname AS name, c.relkind,
   (WITH RECURSIVE line(oid, depth) AS (
@@ -41,9 +57,14 @@ export const TABLES = `SELECT c.oid, n.nspname AS namespace, c.relname AS name, 
       AND d.refclassid = 'pg_extension'::regclass AND d.deptype = 'e'
     JOIN pg_extension e ON e.oid = d.refobjid
     ORDER BY line.depth
-    LIMIT 1) AS extension
+    LIMIT 1) AS extension,
+  pc.oid AS parent_oid, pn.nspname AS parent_namespace, pc.relname AS parent_name,
+  CASE WHEN pc.oid IS NOT NULL THEN pg_get_expr(c.relpartbound, c.oid) END AS parent_bound
 FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
+LEFT JOIN pg_inherits pi ON c.relispartition AND pi.inhrelid = c.oid AND NOT pi.inhdetachpending
+LEFT JOIN pg_class pc ON pc.oid = pi.inhparent
+LEFT JOIN pg_namespace pn ON pn.oid = pc.relnamespace
 WHERE ${COVERED}
 ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C"`;
 
@@ -181,13 +202,13 @@ export interface ConstraintRow {
  * NOT NULL is not kept in `pg_constraint` by PostgreSQL 16), by table and then name in byte
  * order, each printed by `pg_get_constraintdef` and also by what is stored: its columns, the
  * foreign key's table, columns and actions, and a check's expression and whether it is NO INHERIT.
- * The per-partition clones
- * PostgreSQL makes of a constraint a person wrote (`conparentid` set) are left out (as of
- * 2026-11-12): a partition's copy of its parent's primary key, unique key or foreign key, and the
- * foreign key a referencing table gets for each partition of the table it points at. So adding a
- * partition adds no constraint. What a partition or an `INHERITS` child receives without a
- * clone, such as a check (`conislocal` false), is included: a partition is a table of its own.
- * The caller pins `search_path`, as for {@link COLUMNS}.
+ * The per-partition clones PostgreSQL makes of a constraint a person wrote (`conparentid` set) are
+ * left out (as of 2026-11-12): a partition's copy of its parent's primary key, unique key or
+ * foreign key, and the foreign key a referencing table gets for each partition of the table it
+ * points at. So adding a partition adds no constraint. {@link CLONES} reads their oids and names
+ * apart. What a partition or an `INHERITS` child receives without a clone, such as a check
+ * (`conislocal` false), is included: a partition is a table of its own. The caller pins
+ * `search_path`, as for {@link COLUMNS}.
  */
 export const CONSTRAINTS = `SELECT k.conrelid AS table_oid, k.oid, k.conname AS name, k.contype,
   pg_get_constraintdef(k.oid) AS definition, k.conkey AS columns,
@@ -247,11 +268,12 @@ const INDEX_ATTNUMS = `string_to_array(i.indkey::text, ' ')::int2[]`;
  * Every index of every covered table that no constraint backs, by table and then name in byte
  * order, each printed by `pg_get_indexdef` and also by what is stored: its method, uniqueness,
  * key columns (0 for an expression), `INCLUDE` columns, expressions, `WHERE` condition, `NULLS NOT
- * DISTINCT`, validity and storage options (`WITH (...)`). An index that backs a primary key, a unique or an exclusion constraint
- * (`pg_constraint.conindid`) is left out, as the constraint tells it; a foreign key's `conindid`
- * is the referenced table's unique index, which stays. The copy of a partitioned table's index on
- * each partition (`relispartition`, also in `pg_inherits`) is left out, so the index is read once,
- * on the table that declares it, and adding a partition adds no index (as of 2026-11-12). The
+ * DISTINCT`, validity and storage options (`WITH (...)`). An index that backs a primary key, a
+ * unique or an exclusion constraint (`pg_constraint.conindid`) is left out, as the constraint
+ * tells it; a foreign key's `conindid` is the referenced table's unique index, which stays. The
+ * copy of a partitioned table's index on each partition (`relispartition`, also in `pg_inherits`)
+ * is left out, so the index is read once, on the table that declares it, and adding a partition
+ * adds no index (as of 2026-11-12); {@link CLONES} reads those copies' oids and names apart. The
  * caller pins `search_path`, as for {@link COLUMNS}.
  */
 export const INDEXES = `SELECT i.indrelid AS table_oid, ic.oid, ic.relname AS name,
@@ -273,6 +295,53 @@ WHERE ${COVERED}
     WHERE k.conindid = i.indexrelid AND k.contype IN ('p', 'u', 'x')
   )
 ORDER BY i.indrelid, ic.relname COLLATE "C"`;
+
+/** One clone as {@link CLONES} answers. */
+export interface CloneRow {
+  /** The `oid` of the clone's table, a number to pg. */
+  table_oid: number;
+  /** What the clone is a copy of: `constraint` or `index`. */
+  kind: string;
+  /** The clone's `oid`, a number to pg. */
+  oid: number;
+  /** The clone's name. */
+  name: string;
+}
+
+/**
+ * Every clone PostgreSQL keeps on a covered table for another table's constraint or index, by
+ * table and then name in byte order: a constraint with `conparentid` set (of the kinds
+ * {@link CONSTRAINTS} reads: a partition's copy of its parent's primary key, unique key or
+ * foreign key, and the foreign key a referencing table gets for each partition of the table it
+ * points at), and an index with `relispartition` that no primary key, unique or exclusion
+ * constraint backs, the same test as {@link INDEXES} (a backing index is told by its constraint,
+ * a clone's too). Only the oid and the name are read: no definition is printed for a clone, which
+ * a person did not write. {@link CONSTRAINTS} and {@link INDEXES} leave these out, so a copy that
+ * becomes a table's own, or the other way, as a partition is detached or attached, can be told
+ * from an addition or a removal (as of 2026-11-13).
+ */
+export const CLONES = `SELECT table_oid, kind, oid, name FROM (
+  SELECT k.conrelid AS table_oid, 'constraint' AS kind, k.oid, k.conname AS name
+  FROM pg_constraint k
+  JOIN pg_class c ON c.oid = k.conrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE ${COVERED}
+    AND k.contype IN ('p', 'u', 'f', 'c', 'x')
+    AND k.conparentid <> 0
+  UNION ALL
+  SELECT i.indrelid, 'index', ic.oid, ic.relname
+  FROM pg_index i
+  JOIN pg_class ic ON ic.oid = i.indexrelid
+  JOIN pg_class c ON c.oid = i.indrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE ${COVERED}
+    AND ic.relispartition
+    AND NOT EXISTS (
+      SELECT 1 FROM pg_constraint k
+      WHERE k.conindid = i.indexrelid AND k.contype IN ('p', 'u', 'x')
+    )
+) AS clones
+ORDER BY table_oid, name COLLATE "C"`;
 
 /** One label of an enum type as {@link ENUMS} answers; a type with no label has one row. */
 export interface EnumRow {

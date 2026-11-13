@@ -88,6 +88,53 @@ export interface TableKindChanged {
   tableKind: Before<TableKind>;
 }
 
+/**
+ * A table that became a partition of a partitioned table (`ATTACH PARTITION`) in the later
+ * snapshot. The copies of the parent's keys and indexes PostgreSQL then keeps on it are not told
+ * as constraints or indexes added.
+ */
+export interface PartitionAttached {
+  /** The change's kind. */
+  type: 'partition-attached';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The partitioned table it is now a partition of, by its name in the later snapshot. */
+  parent: TableName;
+  /** The bounds it is attached with, as PostgreSQL prints them (`FOR VALUES FROM (1) TO (10)`). */
+  bound: string;
+}
+
+/**
+ * A partition that stays a partition of the same parent but covers other bounds in the later
+ * snapshot, as when it is detached and attached again with other bounds, or moved to the
+ * `DEFAULT` partition. A partition that changes its parent is told as detached and attached
+ * instead.
+ */
+export interface PartitionBoundChanged {
+  /** The change's kind. */
+  type: 'partition-bound-changed';
+  /** The partition, by its later name. */
+  table: TableName;
+  /** The partitioned table it is a partition of, by its name in the later snapshot. */
+  parent: TableName;
+  /** The bounds, as PostgreSQL prints them, before and after. */
+  bound: Before<string>;
+}
+
+/**
+ * A table that stopped being a partition (`DETACH PARTITION`) in the later snapshot. The copies
+ * of the parent's keys and indexes it kept become its own, and are not told as constraints or
+ * indexes added.
+ */
+export interface PartitionDetached {
+  /** The change's kind. */
+  type: 'partition-detached';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The partitioned table it was a partition of, by its name in the earlier snapshot. */
+  parent: TableName;
+}
+
 /** A column the later snapshot's table has and the earlier one's lacks. */
 export interface ColumnAdded {
   /** The change's kind. */
@@ -445,6 +492,9 @@ export type Change =
   | TableRenamed
   | TableMoved
   | TableKindChanged
+  | PartitionAttached
+  | PartitionBoundChanged
+  | PartitionDetached
   | ColumnAdded
   | ColumnRemoved
   | ColumnRenamed

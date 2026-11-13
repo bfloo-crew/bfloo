@@ -15,6 +15,18 @@ const ROWS: [Change['type'], string][] = [
   ['table-renamed', 'Table `users` is renamed to `people`.'],
   ['table-moved', 'Table `users` moves to `audit.users`.'],
   ['table-kind-changed', 'Table `events` changes from a plain table to a partitioned table.'],
+  [
+    'partition-attached',
+    'Table `events_2026` is attached to `events` as a partition `FOR VALUES FROM (1) TO (10)`.'
+  ],
+  [
+    'partition-bound-changed',
+    'Partition `events_2026` of `events` changes its bounds from `FOR VALUES FROM (1) TO (10)` to `FOR VALUES FROM (1) TO (20)`.'
+  ],
+  [
+    'partition-detached',
+    'Table `events_2026` is detached from `events`: it is a table of its own now.'
+  ],
   ['column-added', 'Column `users.age` is added (`integer`, NOT NULL, default `0`).'],
   ['column-removed', 'Column `users.email` is removed.'],
   ['column-renamed', 'Column `users.full_name` is renamed to `users.name`.'],
@@ -206,6 +218,7 @@ describe('changeLine', () => {
           namespace: 'public',
           name: 'pet',
           kind: 'table',
+          partitionOf: null,
           columns: [column('clinic_id')],
           constraints: [
             constraint('fk', 'FOREIGN KEY (clinic_id) REFERENCES public.clinic(id)', {
@@ -223,7 +236,9 @@ describe('changeLine', () => {
               }
             })
           ],
-          indexes: []
+          indexes: [],
+          clonedConstraints: [],
+          clonedIndexes: []
         }
       ],
       enums: [],

@@ -248,6 +248,21 @@ describe('findingsOf', () => {
     expect(findingsOf([change])).toEqual([]);
   });
 
+  test('a partition attached, detached or with other bounds is no finding', () => {
+    const changes: Change[] = [
+      { type: 'partition-detached', table: at('t1'), parent: at('t') },
+      { type: 'partition-attached', table: at('t1'), parent: at('u'), bound: 'DEFAULT' },
+      {
+        type: 'partition-bound-changed',
+        table: at('t2'),
+        parent: at('u'),
+        bound: { before: 'FOR VALUES IN (1)', after: 'DEFAULT' }
+      }
+    ];
+
+    expect(findingsOf(changes)).toEqual([]);
+  });
+
   describe('a type changed', () => {
     test('without a rewrite or a risk is a note', () => {
       expect(typeFinding('character varying(10)', 'text')).toEqual({

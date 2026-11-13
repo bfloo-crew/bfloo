@@ -192,8 +192,8 @@ function findingsOfChange(change: Change, added: Map<string, ColumnAdded>): Find
       ];
     default:
       // A table or enum type added or removed, an enum label added, a table of another kind,
-      // labels reordered, and constraints and indexes: no risk to a deploy of their own (as of
-      // 2026-11-13)
+      // labels reordered, a partition attached, detached or with other bounds, and constraints
+      // and indexes: no risk to a deploy of their own (as of 2026-11-13)
       return [];
   }
 }
@@ -218,15 +218,15 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * table with rows. An enum label removed is a `danger` (rows that still hold it fail the
  * migration), an enum type or a label renamed, or a type moved, a `warning`. These four are about
  * an enum type, not a table: their finding has an `enumType` and no `table` or `column`. No
- * finding comes of a table added, or changed in kind, a column added (unless it replaces a
- * removed one, or is that NOT NULL one), NOT NULL removed, a default added or changed, a
- * collation change, an identity or generation changed from one kind to another, an enum type
- * added or removed, a label added, the labels reordered, or any constraint or index change (as of
- * 2026-11-13). Each finding's facts: `table-dropped` the table's `kind`; `column-dropped` the
- * column's `type`; `column-replaced` the `before` and `after` types; `type-changed` and
- * `type-changed-unknown` the `before` and `after` types, `rewrites` and `canLoseData` (`null` for
- * unknown); `table-renamed`, `column-renamed`, `enum-renamed` and `enum-label-renamed` their
- * `before` and `after` names; `table-moved` and `enum-moved` the `beforeNamespace`,
+ * finding comes of a table added, or changed in kind, a partition attached, detached or with
+ * other bounds, a column added (unless it replaces a removed one, or is that NOT NULL one), NOT NULL removed, a default
+ * added or changed, a collation change, an identity or generation changed from one kind to
+ * another, an enum type added or removed, a label added, the labels reordered, or any constraint
+ * or index change (as of 2026-11-13). Each finding's facts: `table-dropped` the table's `kind`;
+ * `column-dropped` the column's `type`; `column-replaced` the `before` and `after` types;
+ * `type-changed` and `type-changed-unknown` the `before` and `after` types, `rewrites` and
+ * `canLoseData` (`null` for unknown); `table-renamed`, `column-renamed`, `enum-renamed` and
+ * `enum-label-renamed` their `before` and `after` names; `table-moved` and `enum-moved` the `beforeNamespace`,
  * `beforeName`, `afterNamespace` and `afterName`; `enum-label-removed` the `label`;
  * `default-removed` the default `before`; identity the `kind` and generation the `expression`;
  * `not-null-added` none.

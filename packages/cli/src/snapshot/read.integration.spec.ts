@@ -7,7 +7,12 @@ import { describe, expect, onTestFinished, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
-import { type DatabaseConnection, describePostgres, freshDatabase } from '@bfloo/test-harness';
+import {
+  type DatabaseConnection,
+  describePostgres,
+  eventually,
+  freshDatabase
+} from '@bfloo/test-harness';
 
 import { openConnection } from '../connection/open.ts';
 import { readOnly } from '../connection/session.ts';
@@ -277,6 +282,7 @@ describePostgres("the run's server", () => {
         namespace: 'public',
         name: 'kinds',
         kind: 'table',
+        partitionOf: null,
         columns: [
           column(1, 'a', 'integer'),
           column(2, 'b', 'bigint'),
@@ -288,7 +294,9 @@ describePostgres("the run's server", () => {
           column(8, 'h', 'public.mood', { typeOid: Number(mood.rows[0].o) })
         ],
         constraints: [],
-        indexes: []
+        indexes: [],
+        clonedConstraints: [],
+        clonedIndexes: []
       });
     });
 
@@ -1308,6 +1316,243 @@ describePostgres("the run's server", () => {
       });
     });
 
+    describe('partitions and the clones PostgreSQL keeps', () => {
+      // The names of a table's clones in a snapshot: its cloned constraints, then its cloned
+      // indexes, each in the snapshot's order
+      function clonesOf(snapshot: Snapshot, name: string): [string[], string[]] {
+        const found = tableNamed(snapshot, name);
+        return [
+          found.clonedConstraints.map((clone) => clone.name),
+          found.clonedIndexes.map((clone) => clone.name)
+        ];
+      }
+
+      test('reads the parent of a partition, and none for a plain table or a root', async () => {
+        const { connection, sql } = await freshDatabase();
+        // A plain table, a partitioned root, a partition of it that is itself partitioned, and
+        // that one's partition
+        await sql.query(`CREATE TABLE plain (id int);
+          CREATE TABLE root (id int) PARTITION BY RANGE (id);
+          CREATE TABLE mid PARTITION OF root FOR VALUES FROM (0) TO (100) PARTITION BY RANGE (id);
+          CREATE TABLE leaf PARTITION OF mid FOR VALUES FROM (0) TO (10)`);
+
+        const snapshot = await snapshotOf(connection);
+        const oidOf = (name: string) => tableNamed(snapshot, name).oid;
+
+        expect(
+          ['plain', 'root', 'mid', 'leaf'].map((name) => tableNamed(snapshot, name).partitionOf)
+        ).toEqual([
+          null,
+          null,
+          {
+            oid: oidOf('root'),
+            namespace: 'public',
+            name: 'root',
+            bound: 'FOR VALUES FROM (0) TO (100)'
+          },
+          {
+            oid: oidOf('mid'),
+            namespace: 'public',
+            name: 'mid',
+            bound: 'FOR VALUES FROM (0) TO (10)'
+          }
+        ]);
+      });
+
+      test('reads the bounds of a range, a list, a hash and a default partition as PostgreSQL prints them', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE by_range (id int) PARTITION BY RANGE (id);
+          CREATE TABLE by_range_1 PARTITION OF by_range FOR VALUES FROM (1) TO (10);
+          CREATE TABLE by_list (k text) PARTITION BY LIST (k);
+          CREATE TABLE by_list_1 PARTITION OF by_list FOR VALUES IN ('a', 'b');
+          CREATE TABLE by_hash (id int) PARTITION BY HASH (id);
+          CREATE TABLE by_hash_1 PARTITION OF by_hash FOR VALUES WITH (MODULUS 4, REMAINDER 0);
+          CREATE TABLE by_default (id int) PARTITION BY RANGE (id);
+          CREATE TABLE by_default_1 PARTITION OF by_default DEFAULT`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(
+          ['by_range_1', 'by_list_1', 'by_hash_1', 'by_default_1'].map(
+            (name) => tableNamed(snapshot, name).partitionOf?.bound
+          )
+        ).toEqual([
+          'FOR VALUES FROM (1) TO (10)',
+          "FOR VALUES IN ('a', 'b')",
+          'FOR VALUES WITH (modulus 4, remainder 0)',
+          'DEFAULT'
+        ]);
+      });
+
+      test('prints the bounds of a range of dates as under the defaults, whatever the database’s DateStyle', async () => {
+        // The same partition in a database of the defaults and in one that sets DateStyle
+        const bounded = `CREATE TABLE d (day date) PARTITION BY RANGE (day);
+          CREATE TABLE d1 PARTITION OF d FOR VALUES FROM ('2026-03-04') TO ('2026-04-01')`;
+        const byDefault = await freshDatabase();
+        await byDefault.sql.query(bounded);
+        const set = await freshDatabase();
+        await set.sql.query(bounded);
+        await set.sql.query(
+          `ALTER DATABASE "${set.connection.database}" SET datestyle = 'SQL, DMY'`
+        );
+
+        const [plainBound, setBound] = [
+          tableNamed(await snapshotOf(byDefault.connection), 'd1').partitionOf?.bound,
+          tableNamed(await snapshotOf(set.connection), 'd1').partitionOf?.bound
+        ];
+
+        expect([plainBound, setBound]).toEqual([
+          "FOR VALUES FROM ('2026-03-04') TO ('2026-04-01')",
+          "FOR VALUES FROM ('2026-03-04') TO ('2026-04-01')"
+        ]);
+      });
+
+      // Reads while `ALTER TABLE p DETACH PARTITION p1 CONCURRENTLY` is half done, then lets it
+      // finish. That statement commits its first transaction, which marks the partition's
+      // `pg_inherits` row `inhdetachpending`, and then waits for every transaction that holds a
+      // lock on the parent: a second connection holds one, a third runs the detach. Gives what
+      // `read` gave; fails if the detach is not pending within the wait (10 seconds). A failure
+      // leaves no transaction open and no detach waiting.
+      async function whileDetachPending<Result>(
+        connection: DatabaseConnection,
+        sql: Client,
+        read: () => Promise<Result>
+      ): Promise<Result> {
+        // The two extra connections
+        const holder = new Client({ ...connection });
+        const detacher = new Client({ ...connection });
+        holder.on('error', () => {});
+        detacher.on('error', () => {});
+        let detach: Promise<unknown> = Promise.resolve();
+        try {
+          // 1. The lock held in an open transaction
+          await holder.connect();
+          await detacher.connect();
+          await holder.query('BEGIN');
+          await holder.query('SELECT count(*) FROM p');
+
+          // 2. The detach started and not awaited, then waited for until its first transaction
+          // has committed
+          detach = detacher.query('ALTER TABLE p DETACH PARTITION p1 CONCURRENTLY');
+          detach.catch(() => {});
+          await eventually(
+            async () => {
+              const found = await sql.query<{ pending: boolean }>(
+                `SELECT inhdetachpending AS pending FROM pg_inherits WHERE inhrelid = 'p1'::regclass`
+              );
+              if (found.rows[0]?.pending !== true) {
+                throw new Error(
+                  'the detach of p1 is not pending: the first transaction is not done'
+                );
+              }
+            },
+            { timeout: 10_000 }
+          );
+
+          // 3. The read while it waits, then the lock let go so the detach finishes
+          const result = await read();
+          await holder.query('COMMIT');
+          await detach;
+          return result;
+        } finally {
+          await holder.query('ROLLBACK').catch(() => {});
+          await detach.catch(() => {});
+          await holder.end();
+          await detacher.end();
+        }
+      }
+
+      test('reads a partition whose detach is pending as detached, its copies not yet its own', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE p (id int PRIMARY KEY) PARTITION BY RANGE (id);
+          CREATE TABLE p1 PARTITION OF p FOR VALUES FROM (1) TO (10)`);
+
+        // Read while the detach waits: detached, and the key's copy still a clone, not yet one of
+        // the table's constraints (PostgreSQL adds a check of its own meanwhile)
+        const during = tableNamed(
+          await whileDetachPending(connection, sql, () => snapshotOf(connection)),
+          'p1'
+        );
+
+        expect({
+          partitionOf: during.partitionOf,
+          owns: during.constraints.map((found) => found.name).includes('p1_pkey'),
+          cloned: during.clonedConstraints.map((found) => found.name)
+        }).toEqual({ partitionOf: null, owns: false, cloned: ['p1_pkey'] });
+
+        // Read after it finished: the copy is the table's own
+        const after = tableNamed(await snapshotOf(connection), 'p1');
+
+        expect({
+          partitionOf: after.partitionOf,
+          owns: after.constraints.map((found) => found.name).includes('p1_pkey'),
+          cloned: [after.clonedConstraints, after.clonedIndexes]
+        }).toEqual({ partitionOf: null, owns: true, cloned: [[], []] });
+      });
+
+      test('reads the clones of a partition apart from its constraints and indexes', async () => {
+        const { connection, sql } = await freshDatabase();
+        // A parent with a primary key, a unique key, a foreign key and a plain index, a partition
+        // of it, and the partition's own index
+        await sql.query(`CREATE TABLE ref (id int PRIMARY KEY);
+          CREATE TABLE pt (id int, k int, r int REFERENCES ref (id), x int,
+            PRIMARY KEY (id), UNIQUE (id, k)) PARTITION BY RANGE (id);
+          CREATE INDEX pt_x ON pt (x);
+          CREATE TABLE pt1 PARTITION OF pt FOR VALUES FROM (0) TO (10);
+          CREATE INDEX pt1_own ON pt1 (k)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        // The copies are in the clone lists, in byte order, and the backing indexes of the
+        // primary and the unique key in neither list of indexes
+        expect(clonesOf(snapshot, 'pt1')).toEqual([
+          ['pt1_id_k_key', 'pt1_pkey', 'pt_r_fkey'],
+          ['pt1_x_idx']
+        ]);
+        expect(tableNamed(snapshot, 'pt1').constraints).toEqual([]);
+        expect(indexesOf(snapshot, 'pt1').map((found) => found.name)).toEqual(['pt1_own']);
+        // The parent has none, and keeps what a person wrote
+        expect(clonesOf(snapshot, 'pt')).toEqual([[], []]);
+        expect(tableNamed(snapshot, 'pt').constraints.map((found) => found.name)).toEqual([
+          'pt_id_k_key',
+          'pt_pkey',
+          'pt_r_fkey'
+        ]);
+        expect(indexesOf(snapshot, 'pt').map((found) => found.name)).toEqual(['pt_x']);
+      });
+
+      test('reads the foreign keys per partition of the table a foreign key points at', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE tgt (id int PRIMARY KEY) PARTITION BY RANGE (id);
+          CREATE TABLE tgt1 PARTITION OF tgt FOR VALUES FROM (0) TO (10);
+          CREATE TABLE tgt2 PARTITION OF tgt FOR VALUES FROM (10) TO (20);
+          CREATE TABLE src (id int, t int, CONSTRAINT src_t_fkey FOREIGN KEY (t) REFERENCES tgt (id))`);
+
+        const snapshot = await snapshotOf(connection);
+
+        // The one a person wrote stays a constraint; the per-partition copies are clones
+        expect(tableNamed(snapshot, 'src').constraints.map((found) => found.name)).toEqual([
+          'src_t_fkey'
+        ]);
+        expect(clonesOf(snapshot, 'src')).toEqual([['src_t_fkey1', 'src_t_fkey2'], []]);
+      });
+
+      test('reads an INHERITS child with no parent and no clones, its inherited check its own', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE base (id int, CONSTRAINT base_id CHECK (id > 0));
+          CREATE INDEX base_id_idx ON base (id);
+          CREATE TABLE child () INHERITS (base)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(tableNamed(snapshot, 'child').partitionOf).toBeNull();
+        expect(clonesOf(snapshot, 'child')).toEqual([[], []]);
+        expect(tableNamed(snapshot, 'child').constraints.map((found) => found.name)).toEqual([
+          'base_id'
+        ]);
+      });
+    });
+
     describe('enum types', () => {
       test('gives no enum type for a database that has none', async () => {
         const { connection, sql } = await freshDatabase();
@@ -1644,11 +1889,12 @@ describePostgres("the run's server", () => {
           };
         });
 
-      // Eight statements: the transaction asked, the search_path pinned, the print settings
-      // pinned, then the tables, the columns, the constraints, the indexes and the enum types
+      // Nine statements: the transaction asked, the search_path pinned, the print settings
+      // pinned, then the tables, the columns, the constraints, the indexes, the clones and the
+      // enum types
       expect([await counted(small.connection), await counted(large.connection)]).toEqual([
-        { queries: 8, tables: 1, columns: 2 },
-        { queries: 8, tables: 60, columns: 600 }
+        { queries: 9, tables: 1, columns: 2 },
+        { queries: 9, tables: 60, columns: 600 }
       ]);
     });
 

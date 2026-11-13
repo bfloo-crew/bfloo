@@ -68,6 +68,15 @@ const NOTIFICATIONS = { namespace: 'public', name: 'notifications' };
 const PARCELS = { namespace: 'public', name: 'parcels' };
 // The table public.routes
 const ROUTES = { namespace: 'public', name: 'routes' };
+// The table public.scans, the partitioned table the migration adds partitions to
+const SCANS = { namespace: 'public', name: 'scans' };
+// The table public.scans_2026_09, the table the migration attaches to scans as a partition
+const SCANS_2026_09 = { namespace: 'public', name: 'scans_2026_09' };
+// The bounds the migration attaches scans_2026_09 with, as PostgreSQL prints a range of a
+// timestamptz key under the read's pinned time zone
+const SCANS_2026_09_BOUND = `FOR VALUES FROM ('2026-09-01 00:00:00+00') TO ('2026-10-01 00:00:00+00')`;
+// The table public.scans_2026_11, the partition the migration detaches from scans
+const SCANS_2026_11 = { namespace: 'public', name: 'scans_2026_11' };
 // The table public.scans_2026_12, the partition the migration adds to scans
 const SCANS_2026_12 = { namespace: 'public', name: 'scans_2026_12' };
 // The table public.service_areas, which the migration adds
@@ -459,6 +468,8 @@ const MIGRATION_BY_IDS = [
       columns: [2, 6]
     })
   },
+  { type: 'partition-attached', table: SCANS_2026_09, parent: SCANS, bound: SCANS_2026_09_BOUND },
+  { type: 'partition-detached', table: SCANS_2026_11, parent: SCANS },
   { type: 'table-added', table: SCANS_2026_12, tableKind: 'table' },
   { type: 'table-added', table: SERVICE_AREAS, tableKind: 'table' },
   {
@@ -528,8 +539,8 @@ const MIGRATION_BY_IDS = [
 // The same migration told by name, across a database at the base and another that has the
 // migration run: a rename can only be said as a removal and an addition, a table made partitioned
 // is a change of its kind, an object kept under its name with other words is a change of its
-// definition, and a partition attached tells nothing, as its copies of the parent's key and index
-// are not read
+// definition, and a partition attached is told as that alone, not as the copies of the parent's key
+// and index PostgreSQL makes on it
 const MIGRATION_BY_NAME = [
   {
     type: 'enum-added',
@@ -927,6 +938,8 @@ const MIGRATION_BY_NAME = [
       columns: [2, 6]
     })
   },
+  { type: 'partition-attached', table: SCANS_2026_09, parent: SCANS, bound: SCANS_2026_09_BOUND },
+  { type: 'partition-detached', table: SCANS_2026_11, parent: SCANS },
   { type: 'table-added', table: SCANS_2026_12, tableKind: 'table' },
   { type: 'table-added', table: SERVICE_AREAS, tableKind: 'table' },
   {
@@ -1634,7 +1647,7 @@ describePostgres('the plain SQL stack', () => {
         constraints: listing.constraints.length,
         indexes: listing.indexes.length,
         enums: listing.enums.length
-      }).toEqual({ tables: 23, columns: 156, constraints: 51, indexes: 19, enums: 6 });
+      }).toEqual({ tables: 23, columns: 156, constraints: 53, indexes: 20, enums: 6 });
     });
   });
 

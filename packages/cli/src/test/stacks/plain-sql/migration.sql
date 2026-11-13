@@ -31,10 +31,12 @@ drop table delivery_notes;
 alter table customers rename to accounts;
 alter table "LabelTemplate" set schema billing;
 
--- partitions: one added, one attached (a partition detached is left out: its key and index copies
--- become the table's own and the diff tells them as added; as of 2026-11-12)
+-- partitions: one added, one attached (a table with no key of its own: PostgreSQL makes the copies
+-- of the parent's, which the diff tells as the attach alone) and one detached (its copies of the
+-- parent's keys and index become its own, which the diff tells as the detach alone)
 create table scans_2026_12 partition of scans for values from ('2026-12-01') to ('2027-01-01');
 alter table scans attach partition scans_2026_09 for values from ('2026-09-01') to ('2026-10-01');
+alter table scans detach partition scans_2026_11;
 
 -- by hand: a plain table made partitioned the only way there is: a new partitioned table, the old
 -- one dropped, the new one renamed to its name

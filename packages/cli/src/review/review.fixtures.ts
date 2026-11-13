@@ -187,6 +187,23 @@ export const CHANGES: Record<Change['type'], Change> = {
     table: at('events'),
     tableKind: { before: 'table', after: 'partitioned' }
   },
+  'partition-attached': {
+    type: 'partition-attached',
+    table: at('events_2026'),
+    parent: at('events'),
+    bound: 'FOR VALUES FROM (1) TO (10)'
+  },
+  'partition-bound-changed': {
+    type: 'partition-bound-changed',
+    table: at('events_2026'),
+    parent: at('events'),
+    bound: { before: 'FOR VALUES FROM (1) TO (10)', after: 'FOR VALUES FROM (1) TO (20)' }
+  },
+  'partition-detached': {
+    type: 'partition-detached',
+    table: at('events_2026'),
+    parent: at('events')
+  },
   'column-added': {
     type: 'column-added',
     table: at('users'),

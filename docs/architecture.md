@@ -145,7 +145,7 @@ this list: a change that adds, moves or removes a file updates it.
   each column's type, collation, default and expression, each constraint's columns, reference and
   check, and each index's columns, expressions and condition, also as PostgreSQL stores them, which
   a printed text does not keep when another object is renamed),
-  `catalog.ts` (the five set-based queries over the catalogs, and the rows they answer with),
+  `catalog.ts` (the six set-based queries over the catalogs, and the rows they answer with),
   `constraints.ts` (a constraint row made into the snapshot's constraint), `indexes.ts` (an index
   row made into the snapshot's index), `enums.ts` (the enum rows, one per label, made into the
   snapshot's enum types), `constants.ts` (bfloo's namespace, the
@@ -162,8 +162,14 @@ this list: a change that adds, moves or removes a file updates it.
   (the constraint keeps the oid of that index, so a diff within one database tells an index
   adopted by `ADD CONSTRAINT ... USING INDEX` from one dropped),
   and so is a partition's attached copy of its parent's index, which is read once on the table
-  that declares it (as of 2026-11-12). It sits after `connection` in the flow: the gate will read
-  a snapshot of the base and of the head (as of 2026-11-12).
+  that declares it (as of 2026-11-12). Those copies, and the constraints PostgreSQL keeps as
+  copies of another table's, are not described: each table's oids and names of them are read apart
+  (`clonedConstraints`, `clonedIndexes`) and it names the partitioned table it is a partition of
+  (`partitionOf`, with the partition's bounds as PostgreSQL prints them), so a diff tells a
+  partition attached, detached or with other bounds, not the copies that became a table's own or
+  the other way (as of 2026-11-13). A partition whose `DETACH PARTITION ... CONCURRENTLY` is half
+  done (`inhdetachpending`) counts as detached. It sits after `connection`
+  in the flow: the gate will read a snapshot of the base and of the head (as of 2026-11-12).
 - **`replay`**: `constants.ts` (the variable the address goes in, the output kept and shown, the
   variables left out), `types.ts` (what a replay is given and gives back), `environment.ts` (the
   environment the team's commands run in, and the address and password blanked out of their
@@ -181,8 +187,10 @@ this list: a change that adds, moves or removes a file updates it.
   running children as the process ends.
 - **`diff`**: `types.ts` (the changes as plain data: an enum type added, removed, renamed or
   moved, an enum label added, removed, renamed, or the kept labels reordered, a table added,
-  removed, renamed, moved or of another kind, a column added, removed, renamed or changed, a
-  constraint added, removed, renamed or changed, an index added, removed, renamed or changed),
+  removed, renamed, moved or of another kind, a partition attached, detached or with other
+  bounds, a column added,
+  removed, renamed or changed, a constraint added, removed, renamed or changed, an index added,
+  removed, renamed or changed),
   `columns.ts` (one table's columns
   compared, matched by attnum or by name, a type, default, expression or collation told changed by
   its stored form in one database and by its printed text across two), `constraints.ts` (one
@@ -200,9 +208,10 @@ this list: a change that adds, moves or removes a file updates it.
   `numbers.ts` (two lists of attnums told the same, as a list or as a set), `strings.ts` (two
   lists of strings, as an index's storage options, told the same), `compare.ts` (two snapshots
   compared: tables matched by oid or by schema and name, the changes in a fixed order: the enum
-  types' first, as a type is made before a column uses it, then each table's own, its columns, its
-  constraints and its indexes), `order.ts` (the byte order names are
-  sorted in). It sits after `replay` in the flow:
+  types' first, as a type is made before a column uses it, then each table's own, including the
+  partition it leaves and the one it joins, or its bounds, its columns, its constraints and its indexes; the
+  clones of either snapshot are left out of the constraints and indexes compared), `order.ts` (the
+  byte order names are sorted in). It sits after `replay` in the flow:
   the gate reads a snapshot at the base and at the head, then compares them; with both read from
   one database the ids tell a rename from a drop (as of 2026-11-12). Beside them,
   `stack-prisma.integration.spec.ts`, `stack-drizzle.integration.spec.ts`,

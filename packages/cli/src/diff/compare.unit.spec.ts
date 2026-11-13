@@ -50,11 +50,19 @@ function column(attnum: number, name: string, rest: Partial<SnapshotColumn> = {}
   };
 }
 
-// A table in `public` with the given columns and no constraints or indexes, unless the test says
-// otherwise
+// A table in `public` with the given columns, no parent and no constraints, indexes or clones,
+// unless the test says otherwise
 function table(oid: number, name: string, columns: SnapshotColumn[], rest = {}): SnapshotTable {
-  const plain = { oid, namespace: 'public', name, kind: 'table' } as const;
-  return { ...plain, columns, constraints: [], indexes: [], ...rest };
+  const plain = { oid, namespace: 'public', name, kind: 'table', partitionOf: null } as const;
+  return {
+    ...plain,
+    columns,
+    constraints: [],
+    indexes: [],
+    clonedConstraints: [],
+    clonedIndexes: [],
+    ...rest
+  };
 }
 
 // A unique constraint on the columns given, printed as PostgreSQL prints it, unless the test sets
@@ -423,6 +431,319 @@ describe('diffColumns on a column moved to a type made again', () => {
         fields: { type: { before: 'public.mood[]', after: 'public.mood' } }
       }
     ]);
+  });
+});
+
+// The bounds a partition has unless a test gives others
+const BOUND = 'FOR VALUES FROM (1) TO (10)';
+
+// A partitioned table as a partition names it, in `public`, with the partition's bounds
+function parent(oid: number, name: string, bound = BOUND) {
+  return { oid, namespace: 'public', name, bound };
+}
+
+// A table `part` of the oid 5 with the parent given (or none) and the clones given
+function part(partitionOf: ReturnType<typeof parent> | null, rest = {}): SnapshotTable {
+  return table(5, 'part', [column(1, 'id')], { partitionOf, ...rest });
+}
+
+describe('diffSnapshots on partitions', () => {
+  // The names a change of the tables public.p, public.q and public.part carries
+  const P = { namespace: 'public', name: 'p' };
+  const Q = { namespace: 'public', name: 'q' };
+  const PART = { namespace: 'public', name: 'part' };
+
+  describe('in one database', () => {
+    const same = { sameDatabase: true };
+
+    test('tells a table that gained a parent as attached', () => {
+      const changes = diffSnapshots(snapshot(part(null)), snapshot(part(parent(1, 'p'))), same);
+
+      expect(changes).toEqual([
+        { type: 'partition-attached', table: PART, parent: P, bound: BOUND }
+      ]);
+    });
+
+    test('tells a table that lost its parent as detached, naming the parent it had', () => {
+      const changes = diffSnapshots(snapshot(part(parent(1, 'p'))), snapshot(part(null)), same);
+
+      expect(changes).toEqual([{ type: 'partition-detached', table: PART, parent: P }]);
+    });
+
+    test('tells a move between two parents as detached, then attached', () => {
+      const changes = diffSnapshots(
+        snapshot(part(parent(1, 'p'))),
+        snapshot(part(parent(2, 'q'))),
+        same
+      );
+
+      expect(changes).toEqual([
+        { type: 'partition-detached', table: PART, parent: P },
+        { type: 'partition-attached', table: PART, parent: Q, bound: BOUND }
+      ]);
+    });
+
+    test('tells the bounds a partition moved to another parent is attached with', () => {
+      const changes = diffSnapshots(
+        snapshot(part(parent(1, 'p', 'FOR VALUES FROM (1) TO (10)'))),
+        snapshot(part(parent(2, 'q', 'DEFAULT'))),
+        same
+      );
+
+      expect(changes).toEqual([
+        { type: 'partition-detached', table: PART, parent: P },
+        { type: 'partition-attached', table: PART, parent: Q, bound: 'DEFAULT' }
+      ]);
+    });
+
+    test('tells other bounds on the same parent as one change, not a detach and an attach', () => {
+      const changes = diffSnapshots(
+        snapshot(part(parent(1, 'p', 'FOR VALUES FROM (1) TO (10)'))),
+        snapshot(part(parent(1, 'p', 'FOR VALUES FROM (1) TO (20)'))),
+        same
+      );
+
+      expect(changes).toEqual([
+        {
+          type: 'partition-bound-changed',
+          table: PART,
+          parent: P,
+          bound: { before: 'FOR VALUES FROM (1) TO (10)', after: 'FOR VALUES FROM (1) TO (20)' }
+        }
+      ]);
+    });
+
+    test('tells other bounds on a parent only renamed, naming the parent by its later name', () => {
+      const changes = diffSnapshots(
+        snapshot(part(parent(1, 'p', 'FOR VALUES IN (1)'))),
+        snapshot(part(parent(1, 'q', 'DEFAULT'))),
+        same
+      );
+
+      expect(changes).toEqual([
+        {
+          type: 'partition-bound-changed',
+          table: PART,
+          parent: Q,
+          bound: { before: 'FOR VALUES IN (1)', after: 'DEFAULT' }
+        }
+      ]);
+    });
+
+    test('tells nothing when the parent and the bounds are the same, the parent renamed or not', () => {
+      const kept = diffSnapshots(
+        snapshot(part(parent(1, 'p'))),
+        snapshot(part(parent(1, 'p'))),
+        same
+      );
+      const renamed = diffSnapshots(
+        snapshot(part(parent(1, 'p'))),
+        snapshot(part(parent(1, 'q'))),
+        same
+      );
+
+      expect([kept, renamed]).toEqual([[], []]);
+    });
+
+    test('tells a parent made again under its name as another one', () => {
+      const changes = diffSnapshots(
+        snapshot(part(parent(1, 'p'))),
+        snapshot(part(parent(2, 'p'))),
+        same
+      );
+
+      expect(changes.map((c) => c.type)).toEqual(['partition-detached', 'partition-attached']);
+    });
+
+    test('puts the change of parent after the kind and before the columns', () => {
+      const before = snapshot(table(5, 'part', [column(1, 'id')], { partitionOf: null }));
+      const after = snapshot(
+        table(5, 'part', [column(1, 'id'), column(2, 'x')], {
+          kind: 'partitioned',
+          partitionOf: parent(1, 'p')
+        })
+      );
+
+      expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
+        'table-kind-changed',
+        'partition-attached',
+        'column-added'
+      ]);
+    });
+
+    test('puts a rename before the move between parents, naming the table by its later name', () => {
+      const before = snapshot(
+        table(5, 'part', [column(1, 'id')], { partitionOf: parent(1, 'p_old') })
+      );
+      const after = snapshot(table(5, 'part2', [column(1, 'id')], { partitionOf: parent(2, 'q') }));
+      const part2 = { namespace: 'public', name: 'part2' };
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        { type: 'table-renamed', before: PART, after: part2 },
+        {
+          type: 'partition-detached',
+          table: part2,
+          parent: { namespace: 'public', name: 'p_old' }
+        },
+        { type: 'partition-attached', table: part2, parent: Q, bound: BOUND }
+      ]);
+    });
+
+    test('puts a move to another schema before the move between parents', () => {
+      const before = snapshot(table(5, 'part', [column(1, 'id')], { partitionOf: parent(1, 'p') }));
+      const after = snapshot(
+        table(5, 'part', [column(1, 'id')], { namespace: 'archive', partitionOf: parent(2, 'q') })
+      );
+
+      expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
+        'table-moved',
+        'partition-detached',
+        'partition-attached'
+      ]);
+    });
+
+    describe('the clones', () => {
+      // The constraint of the oid 7 and the index of the oid 8, named as a clone and as one of
+      // the table's own
+      const key = constraint(7, 'part_pkey', [1], { kind: 'primary-key' });
+      const own = index(8, 'part_x_idx', [1]);
+
+      test('tells no constraint removed that became a clone on either side', () => {
+        const before = snapshot(part(null, { constraints: [key] }));
+        const after = snapshot(
+          part(parent(1, 'p'), { clonedConstraints: [{ oid: 7, name: 'part_pkey' }] })
+        );
+
+        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
+          'partition-attached'
+        ]);
+      });
+
+      test('tells no constraint added that was a clone', () => {
+        const before = snapshot(
+          part(parent(1, 'p'), { clonedConstraints: [{ oid: 7, name: 'part_pkey' }] })
+        );
+        const after = snapshot(part(null, { constraints: [key] }));
+
+        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
+          'partition-detached'
+        ]);
+      });
+
+      test('tells no index added or removed that was or became a clone', () => {
+        const attached = snapshot(
+          part(parent(1, 'p'), { clonedIndexes: [{ oid: 8, name: 'part_x_idx' }] })
+        );
+        const detached = snapshot(part(null, { indexes: [own] }));
+
+        expect([
+          diffSnapshots(attached, detached, same).map((c) => c.type),
+          diffSnapshots(detached, attached, same).map((c) => c.type)
+        ]).toEqual([['partition-detached'], ['partition-attached']]);
+      });
+
+      test('still tells an addition in the same migration, whose oid is no clone’s', () => {
+        const before = snapshot(
+          part(parent(1, 'p'), { clonedIndexes: [{ oid: 8, name: 'part_x_idx' }] })
+        );
+        const after = snapshot(part(null, { indexes: [own, index(9, 'part_new', [1])] }));
+
+        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
+          'partition-detached',
+          'index-added'
+        ]);
+      });
+
+      test('matches a clone by oid, not by name, in one database', () => {
+        const before = snapshot(
+          part(parent(1, 'p'), { clonedConstraints: [{ oid: 99, name: 'part_pkey' }] })
+        );
+        const after = snapshot(part(null, { constraints: [key] }));
+
+        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
+          'partition-detached',
+          'constraint-added'
+        ]);
+      });
+    });
+  });
+
+  describe('across two databases', () => {
+    const apart = { sameDatabase: false };
+
+    test('tells other bounds on the parent of the same name as one change', () => {
+      const changes = diffSnapshots(
+        snapshot(part(parent(1, 'p', 'FOR VALUES FROM (1) TO (10)'))),
+        snapshot(part(parent(9, 'p', 'FOR VALUES FROM (1) TO (20)'))),
+        apart
+      );
+
+      expect(changes).toEqual([
+        {
+          type: 'partition-bound-changed',
+          table: PART,
+          parent: P,
+          bound: { before: 'FOR VALUES FROM (1) TO (10)', after: 'FOR VALUES FROM (1) TO (20)' }
+        }
+      ]);
+    });
+
+    test('tells a parent of another name as detached and attached, and no change of bounds', () => {
+      const changes = diffSnapshots(
+        snapshot(part(parent(1, 'p', 'FOR VALUES FROM (1) TO (10)'))),
+        snapshot(part(parent(1, 'q', 'FOR VALUES FROM (1) TO (20)'))),
+        apart
+      );
+
+      expect(changes.map((c) => c.type)).toEqual(['partition-detached', 'partition-attached']);
+    });
+
+    test('compares the parents by schema and name, whatever their oids', () => {
+      const kept = diffSnapshots(
+        snapshot(part(parent(1, 'p'))),
+        snapshot(part(parent(9, 'p'))),
+        apart
+      );
+      const moved = diffSnapshots(
+        snapshot(part(parent(1, 'p'))),
+        snapshot(part(parent(1, 'q'))),
+        apart
+      );
+
+      expect([kept, moved.map((c) => c.type)]).toEqual([
+        [],
+        ['partition-detached', 'partition-attached']
+      ]);
+    });
+
+    test('matches a clone by name, not by oid', () => {
+      const key = constraint(7, 'part_pkey', [1], { kind: 'primary-key' });
+      const own = index(8, 'part_x_idx', [1]);
+      const attached = snapshot(
+        part(parent(1, 'p'), {
+          clonedConstraints: [{ oid: 70, name: 'part_pkey' }],
+          clonedIndexes: [{ oid: 80, name: 'part_x_idx' }]
+        })
+      );
+      const detached = snapshot(part(null, { constraints: [key], indexes: [own] }));
+
+      expect([
+        diffSnapshots(detached, attached, apart).map((c) => c.type),
+        diffSnapshots(attached, detached, apart).map((c) => c.type)
+      ]).toEqual([['partition-attached'], ['partition-detached']]);
+    });
+
+    test('still tells an own constraint of another name than the clone', () => {
+      const attached = snapshot(
+        part(parent(1, 'p'), { clonedConstraints: [{ oid: 70, name: 'other_pkey' }] })
+      );
+      const detached = snapshot(part(null, { constraints: [constraint(7, 'part_pkey', [1])] }));
+
+      expect(diffSnapshots(attached, detached, apart).map((c) => c.type)).toEqual([
+        'partition-detached',
+        'constraint-added'
+      ]);
+    });
   });
 });
 

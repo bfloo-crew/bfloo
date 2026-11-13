@@ -10,6 +10,8 @@ import { readOnly } from '../connection/session.ts';
 import type { Settings } from '../connection/settings.ts';
 import { type Words } from '../lib/utils/words.ts';
 import {
+  type CloneRow,
+  CLONES,
   type ColumnRow,
   COLUMNS,
   type ConstraintRow,
@@ -29,10 +31,12 @@ import { leftOutWhy } from './left-out.ts';
 import type {
   IdentityKind,
   Snapshot,
+  SnapshotClone,
   SnapshotColumn,
   SnapshotConstraint,
   SnapshotIndex,
   SnapshotLeftOut,
+  SnapshotParent,
   SnapshotTable
 } from './types.ts';
 
@@ -60,12 +64,39 @@ function columnOf(row: ColumnRow): SnapshotColumn {
   };
 }
 
+// The partitioned table a table row says it is a partition of, or null for a table that is none.
+// The four parent columns come from one LEFT JOIN chain, so they are all null or all set; each is
+// checked on its own only to narrow the types
+function parentOf(row: TableRow): SnapshotParent | null {
+  if (
+    row.parent_oid === null ||
+    row.parent_namespace === null ||
+    row.parent_name === null ||
+    row.parent_bound === null
+  ) {
+    return null;
+  }
+  return {
+    oid: Number(row.parent_oid),
+    namespace: row.parent_namespace,
+    name: row.parent_name,
+    bound: row.parent_bound
+  };
+}
+
+// A clone row as the snapshot holds it, its numbers converted explicitly as pg may type them
+function cloneOf(row: CloneRow): SnapshotClone {
+  return { oid: Number(row.oid), name: row.name };
+}
+
 /**
  * Reads the snapshot of the database a session is on: plain and partitioned tables with their
- * live columns, their constraints and their indexes, and the enum types, outside PostgreSQL's own
- * schemas, and without the built-in list every comparison leaves out (`leftOutWhy`), which it
- * records in `leftOut` (as of 2026-11-12). Five queries however many tables there are, the
- * columns, constraints and indexes put with their tables here by `oid`. It writes nothing, and it
+ * live columns, their constraints and their indexes, the copies PostgreSQL keeps for another
+ * table's constraints and indexes (told apart, not described), and the enum types, outside
+ * PostgreSQL's own schemas, and without the built-in list every comparison leaves out
+ * (`leftOutWhy`), which it records in `leftOut` (as of 2026-11-12). Six queries however many
+ * tables there are, the columns, constraints, indexes and clones put with their tables here by
+ * `oid`. It writes nothing, and it
  * requires a read-only transaction that sees one moment ({@link readOnly}: repeatable read): it
  * asks the server first, in one query, and reads nothing from a session that could change data or
  * would read each query at a different moment. It pins `search_path` to `pg_catalog, pg_temp` for
@@ -81,8 +112,8 @@ function columnOf(row: ColumnRow): SnapshotColumn {
  * index, a constraint or a table can also make a printing function return NULL (`pg_get_indexdef`)
  * or the read fail with the server's internal error "cache lookup failed for ..." (`XX000`). The
  * guard checks the transaction's mode (read only; repeatable read or serializable), not that no
- * DDL committed after the snapshot was taken. bfloo takes no lock on a team's tables to prevent it: the gate must
- * never make a production database wait (as of 2026-11-13).
+ * DDL committed after the snapshot was taken. bfloo takes no lock on a team's tables to prevent
+ * it: the gate must never make a production database wait (as of 2026-11-13).
  *
  * It reads PostgreSQL 16's catalogs and doesn't check the version: the caller does
  * (`versionProblem`).
@@ -125,15 +156,17 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
     [PRINT_SETTINGS.map((setting) => setting.name), PRINT_SETTINGS.map((setting) => setting.value)]
   );
 
-  // 4. The tables, all their columns, constraints and indexes, and the enum types, one query each
+  // 4. The tables, all their columns, constraints, indexes and clones, and the enum types, one
+  // query each
   const tables = await client.query<TableRow>(TABLES);
   const columns = await client.query<ColumnRow>(COLUMNS);
   const constraints = await client.query<ConstraintRow>(CONSTRAINTS);
   const indexes = await client.query<IndexRow>(INDEXES);
+  const clones = await client.query<CloneRow>(CLONES);
   const enums = await client.query<EnumRow>(ENUMS);
 
-  // 5. The columns, the constraints and the indexes grouped by their table's oid, already in
-  // attnum order and in name order
+  // 5. The columns, the constraints, the indexes and the clones grouped by their table's oid,
+  // already in attnum order and in name order
   const byTable = new Map<number, SnapshotColumn[]>();
   for (const row of columns.rows) {
     const oid = Number(row.table_oid);
@@ -155,9 +188,18 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
     group.push(indexOf(row));
     indexesByTable.set(oid, group);
   }
+  const clonedConstraintsByTable = new Map<number, SnapshotClone[]>();
+  const clonedIndexesByTable = new Map<number, SnapshotClone[]>();
+  for (const row of clones.rows) {
+    const oid = Number(row.table_oid);
+    const byKind = row.kind === 'index' ? clonedIndexesByTable : clonedConstraintsByTable;
+    const group = byKind.get(oid) ?? [];
+    group.push(cloneOf(row));
+    byKind.set(oid, group);
+  }
 
-  // 6. Each table kept with its columns, constraints and indexes, and each one left out with why,
-  // in the order the query gave (namespace, then name, in byte order)
+  // 6. Each table kept with its columns, constraints, indexes and clones, and each one left out
+  // with why, in the order the query gave (namespace, then name, in byte order)
   const kept: SnapshotTable[] = [];
   const leftOut: SnapshotLeftOut[] = [];
   for (const row of tables.rows) {
@@ -172,9 +214,12 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
       namespace: row.namespace,
       name: row.name,
       kind: row.relkind === 'p' ? 'partitioned' : 'table',
+      partitionOf: parentOf(row),
       columns: byTable.get(oid) ?? [],
       constraints: constraintsByTable.get(oid) ?? [],
-      indexes: indexesByTable.get(oid) ?? []
+      indexes: indexesByTable.get(oid) ?? [],
+      clonedConstraints: clonedConstraintsByTable.get(oid) ?? [],
+      clonedIndexes: clonedIndexesByTable.get(oid) ?? []
     });
   }
   return { tables: kept, enums: enumsOf(enums.rows), leftOut };

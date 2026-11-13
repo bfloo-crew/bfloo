@@ -1401,6 +1401,440 @@ describePostgres("the run's server", () => {
       });
     });
 
+    describe('partitions attached and detached', () => {
+      // The partitioned tables `p` and `q` and the partition `p1`, as the changes name them
+      const P = { namespace: 'public', name: 'p' };
+      const P1 = { namespace: 'public', name: 'p1' };
+      const Q = { namespace: 'public', name: 'q' };
+
+      // The bounds the partitions below are attached with, as PostgreSQL prints them
+      const FROM_1_TO_10 = 'FOR VALUES FROM (1) TO (10)';
+      const FROM_1_TO_20 = 'FOR VALUES FROM (1) TO (20)';
+      const FROM_10_TO_20 = 'FOR VALUES FROM (10) TO (20)';
+
+      // A parent with a primary key, a foreign key and a plain index, and a partition of it
+      const PARENT_WITH_PARTITION = `CREATE TABLE ref (id int PRIMARY KEY);
+        CREATE TABLE p (id int, r int REFERENCES ref (id), x int, PRIMARY KEY (id))
+          PARTITION BY RANGE (id);
+        CREATE INDEX p_x ON p (x);
+        CREATE TABLE p1 PARTITION OF p FOR VALUES FROM (1) TO (10)`;
+
+      // A parent and a table of the same columns, to attach as a partition
+      const PARENT_AND_TABLE = `CREATE TABLE p (id int NOT NULL, x int) PARTITION BY RANGE (id);
+        CREATE TABLE p1 (id int NOT NULL, x int)`;
+
+      // The statement that attaches `p1` to `p`
+      const ATTACH = 'ALTER TABLE p ATTACH PARTITION p1 FOR VALUES FROM (1) TO (10)';
+
+      test('tells a partition detached, and not its copies of the parent’s keys and index as added', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(PARENT_WITH_PARTITION);
+
+        const changes = await migrate(sql, connection, 'ALTER TABLE p DETACH PARTITION p1');
+
+        expect(changes).toEqual([{ type: 'partition-detached', table: P1, parent: P }]);
+      });
+
+      test('tells a table attached that has the parent’s key, and not that key as removed', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE p (id int PRIMARY KEY) PARTITION BY RANGE (id);
+          CREATE TABLE p1 (id int PRIMARY KEY)`);
+
+        const changes = await migrate(sql, connection, ATTACH);
+
+        expect(changes).toEqual([
+          { type: 'partition-attached', table: P1, parent: P, bound: FROM_1_TO_10 }
+        ]);
+      });
+
+      test('tells a table attached that has no matching key, which PostgreSQL then makes', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE p (id int NOT NULL PRIMARY KEY) PARTITION BY RANGE (id);
+          CREATE TABLE p1 (id int NOT NULL)`);
+
+        const changes = await migrate(sql, connection, ATTACH);
+
+        expect(changes).toEqual([
+          { type: 'partition-attached', table: P1, parent: P, bound: FROM_1_TO_10 }
+        ]);
+      });
+
+      test('tells no index of the table that the parent lacks, as it was there before and after', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE p (id int PRIMARY KEY, x int) PARTITION BY RANGE (id);
+          CREATE TABLE p1 (id int PRIMARY KEY, x int);
+          CREATE INDEX p1_x_own ON p1 (x)`);
+
+        const changes = await migrate(sql, connection, ATTACH);
+
+        expect(changes).toEqual([
+          { type: 'partition-attached', table: P1, parent: P, bound: FROM_1_TO_10 }
+        ]);
+      });
+
+      test('still tells an index made in the migration that detaches the partition', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(PARENT_WITH_PARTITION);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          'ALTER TABLE p DETACH PARTITION p1; CREATE INDEX p1_new ON p1 (id, x)'
+        );
+
+        expect(indexMoves(changes)).toEqual([
+          ['partition-detached'],
+          ['index-added', 'p1', 'p1_new', 'btree', false, true]
+        ]);
+      });
+
+      test('tells a partition moved between parents as detached, then attached', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE p (id int NOT NULL, x int) PARTITION BY RANGE (id);
+          CREATE TABLE q (id int NOT NULL, x int) PARTITION BY RANGE (id);
+          CREATE TABLE p1 PARTITION OF p FOR VALUES FROM (1) TO (10)`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE p DETACH PARTITION p1;
+          ALTER TABLE q ATTACH PARTITION p1 FOR VALUES FROM (1) TO (10)`
+        );
+
+        expect(changes).toEqual([
+          { type: 'partition-detached', table: P1, parent: P },
+          { type: 'partition-attached', table: P1, parent: Q, bound: FROM_1_TO_10 }
+        ]);
+      });
+
+      test('tells a partition detached and attached again with other bounds as one change of bounds', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(PARENT_WITH_PARTITION);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE p DETACH PARTITION p1;
+          ALTER TABLE p ATTACH PARTITION p1 FOR VALUES FROM (1) TO (20)`
+        );
+
+        expect(changes).toEqual([
+          {
+            type: 'partition-bound-changed',
+            table: P1,
+            parent: P,
+            bound: { before: FROM_1_TO_10, after: FROM_1_TO_20 }
+          }
+        ]);
+      });
+
+      test('tells a partition detached and attached again as DEFAULT as one change of bounds', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(PARENT_WITH_PARTITION);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          'ALTER TABLE p DETACH PARTITION p1; ALTER TABLE p ATTACH PARTITION p1 DEFAULT'
+        );
+
+        expect(changes).toEqual([
+          {
+            type: 'partition-bound-changed',
+            table: P1,
+            parent: P,
+            bound: { before: FROM_1_TO_10, after: 'DEFAULT' }
+          }
+        ]);
+      });
+
+      test('tells nothing for a partition detached and attached again with the same bounds', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(PARENT_WITH_PARTITION);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE p DETACH PARTITION p1; ${ATTACH}`
+        );
+
+        expect(changes).toEqual([]);
+      });
+
+      test('tells a new partition as a table added only', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(PARENT_WITH_PARTITION);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          'CREATE TABLE p2 PARTITION OF p FOR VALUES FROM (10) TO (20)'
+        );
+
+        expect(changes).toEqual([
+          { type: 'table-added', table: { namespace: 'public', name: 'p2' }, tableKind: 'table' }
+        ]);
+      });
+
+      test('tells an index of the parent once, and none for its partitions', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`${PARENT_AND_TABLE}; ${ATTACH}`);
+
+        const changes = await migrate(sql, connection, 'CREATE INDEX p_id_x ON p (id, x)');
+
+        expect(indexMoves(changes)).toEqual([['index-added', 'p', 'p_id_x', 'btree', false, true]]);
+      });
+
+      test('tells an index built the safe way once, on the parent, and not the partition’s own as removed', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`${PARENT_AND_TABLE}; ${ATTACH}; CREATE INDEX p1_x_idx ON p1 (x)`);
+
+        // The index on the parent is made ON ONLY, then the partition's own is attached to it
+        const changes = await migrate(
+          sql,
+          connection,
+          'CREATE INDEX i ON ONLY p (x); ALTER INDEX i ATTACH PARTITION p1_x_idx'
+        );
+
+        expect(indexMoves(changes)).toEqual([['index-added', 'p', 'i', 'btree', false, true]]);
+      });
+
+      describe('a foreign key that points at a partitioned table', () => {
+        // The partitioned table `tgt`, its partition `tgt1` and the table `tgt2`, as the changes
+        // name them
+        const TGT = { namespace: 'public', name: 'tgt' };
+        const TGT1 = { namespace: 'public', name: 'tgt1' };
+        const TGT2 = { namespace: 'public', name: 'tgt2' };
+
+        // A partitioned `tgt` with a partition `tgt1`
+        const TARGET = `CREATE TABLE tgt (id int PRIMARY KEY) PARTITION BY RANGE (id);
+          CREATE TABLE tgt1 PARTITION OF tgt FOR VALUES FROM (1) TO (10)`;
+
+        // The same, and `src` with a foreign key to `tgt`, which PostgreSQL copies onto `src` once
+        // for each partition of `tgt`
+        const POINTED_AT = `${TARGET}; CREATE TABLE src (t int REFERENCES tgt (id))`;
+
+        test('tells a new partition of the target as a table added, and no key on the source', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query(POINTED_AT);
+
+          const changes = await migrate(
+            sql,
+            connection,
+            'CREATE TABLE tgt2 PARTITION OF tgt FOR VALUES FROM (10) TO (20)'
+          );
+
+          expect(changes).toEqual([{ type: 'table-added', table: TGT2, tableKind: 'table' }]);
+        });
+
+        test('tells a partition of the target detached, and no key removed on the source', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query(POINTED_AT);
+
+          const changes = await migrate(sql, connection, 'ALTER TABLE tgt DETACH PARTITION tgt1');
+
+          expect(changes).toEqual([{ type: 'partition-detached', table: TGT1, parent: TGT }]);
+        });
+
+        test('tells a table attached to the target, and no key added on the source', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query(`${POINTED_AT}; CREATE TABLE tgt2 (id int PRIMARY KEY)`);
+
+          const changes = await migrate(
+            sql,
+            connection,
+            'ALTER TABLE tgt ATTACH PARTITION tgt2 FOR VALUES FROM (10) TO (20)'
+          );
+
+          expect(changes).toEqual([
+            { type: 'partition-attached', table: TGT2, parent: TGT, bound: FROM_10_TO_20 }
+          ]);
+        });
+
+        test('tells a partition of the target dropped as a table removed, and the key once', async () => {
+          const { connection, sql } = await freshDatabase();
+          await sql.query(POINTED_AT);
+
+          // CASCADE, as PostgreSQL refuses the drop while the key on `src` depends on the
+          // partition; it drops that key whole, so the key is told removed once, not its copy too
+          // (as of PostgreSQL 16)
+          const changes = await migrate(sql, connection, 'DROP TABLE tgt1 CASCADE');
+
+          expect(changes).toEqual([
+            {
+              type: 'constraint-removed',
+              table: { namespace: 'public', name: 'src' },
+              constraint: expect.objectContaining({ name: 'src_t_fkey', kind: 'foreign-key' })
+            },
+            { type: 'table-removed', table: TGT1, tableKind: 'table' }
+          ]);
+        });
+
+        describe('when the source is partitioned as well', () => {
+          // The same, with the foreign key on a partitioned `src`, which copies it onto its
+          // partition `src1`, and a table `tgt2` to attach
+          const BOTH = `${TARGET};
+            CREATE TABLE src (id int, t int, PRIMARY KEY (id)) PARTITION BY RANGE (id);
+            CREATE TABLE src1 PARTITION OF src FOR VALUES FROM (1) TO (10);
+            ALTER TABLE src ADD FOREIGN KEY (t) REFERENCES tgt (id);
+            CREATE TABLE tgt2 (id int PRIMARY KEY)`;
+
+          test('tells a table attached to the target, and no key on either source table', async () => {
+            const { connection, sql } = await freshDatabase();
+            await sql.query(BOTH);
+
+            const changes = await migrate(
+              sql,
+              connection,
+              'ALTER TABLE tgt ATTACH PARTITION tgt2 FOR VALUES FROM (10) TO (20)'
+            );
+
+            expect(changes).toEqual([
+              { type: 'partition-attached', table: TGT2, parent: TGT, bound: FROM_10_TO_20 }
+            ]);
+          });
+
+          test('tells a partition of the target detached, and no key on either source table', async () => {
+            const { connection, sql } = await freshDatabase();
+            await sql.query(BOTH);
+
+            const changes = await migrate(sql, connection, 'ALTER TABLE tgt DETACH PARTITION tgt1');
+
+            expect(changes).toEqual([{ type: 'partition-detached', table: TGT1, parent: TGT }]);
+          });
+
+          test('tells the source’s partition detached, its copy of the key becoming its own', async () => {
+            const { connection, sql } = await freshDatabase();
+            await sql.query(BOTH);
+
+            const changes = await migrate(sql, connection, 'ALTER TABLE src DETACH PARTITION src1');
+
+            expect(changes).toEqual([
+              {
+                type: 'partition-detached',
+                table: { namespace: 'public', name: 'src1' },
+                parent: { namespace: 'public', name: 'src' }
+              }
+            ]);
+          });
+        });
+      });
+
+      test('tells the middle partition detached, and nothing for its own partition or keys', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE top (id int PRIMARY KEY, x int) PARTITION BY RANGE (id);
+          CREATE INDEX top_x ON top (x);
+          CREATE TABLE mid PARTITION OF top FOR VALUES FROM (1) TO (100) PARTITION BY RANGE (id);
+          CREATE TABLE leaf PARTITION OF mid FOR VALUES FROM (1) TO (10)`);
+
+        const changes = await migrate(sql, connection, 'ALTER TABLE top DETACH PARTITION mid');
+
+        expect(changes).toEqual([
+          {
+            type: 'partition-detached',
+            table: { namespace: 'public', name: 'mid' },
+            parent: { namespace: 'public', name: 'top' }
+          }
+        ]);
+      });
+
+      test('tells a detached partition’s renamed copy of an index as nothing besides the detach', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(PARENT_WITH_PARTITION);
+
+        // The copy is told by its oid, which the rename keeps: a copy that becomes the table's own
+        // under another name is not an index added
+        const changes = await migrate(
+          sql,
+          connection,
+          'ALTER TABLE p DETACH PARTITION p1; ALTER INDEX p1_x_idx RENAME TO p1_renamed'
+        );
+
+        expect(changes).toEqual([{ type: 'partition-detached', table: P1, parent: P }]);
+      });
+
+      test('tells a parent only renamed as a rename, its partitions unchanged', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(PARENT_WITH_PARTITION);
+
+        const changes = await migrate(sql, connection, 'ALTER TABLE p RENAME TO p_new');
+
+        expect(changes).toEqual([
+          { type: 'table-renamed', before: P, after: { namespace: 'public', name: 'p_new' } }
+        ]);
+      });
+
+      test('tells a parent made again under its name as another one, the partition moved to it', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE p (id int NOT NULL) PARTITION BY RANGE (id);
+          CREATE TABLE p1 PARTITION OF p FOR VALUES FROM (1) TO (10)`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE p DETACH PARTITION p1;
+          ALTER TABLE p RENAME TO p_old;
+          CREATE TABLE p (id int NOT NULL) PARTITION BY RANGE (id);
+          ALTER TABLE p ATTACH PARTITION p1 FOR VALUES FROM (1) TO (10)`
+        );
+
+        expect(changes).toEqual([
+          { type: 'table-added', table: P, tableKind: 'partitioned' },
+          { type: 'partition-detached', table: P1, parent: P },
+          { type: 'partition-attached', table: P1, parent: P, bound: FROM_1_TO_10 },
+          { type: 'table-renamed', before: P, after: { namespace: 'public', name: 'p_old' } }
+        ]);
+      });
+
+      describe('across two databases, by name', () => {
+        // The diff by name of the snapshots of two databases, the first made with the SQL given,
+        // the second with the other
+        async function across(first: string, second: string) {
+          const one = await freshDatabase();
+          const two = await freshDatabase();
+          await one.sql.query(first);
+          await two.sql.query(second);
+          return diffSnapshots(await snapshotOf(one.connection), await snapshotOf(two.connection), {
+            sameDatabase: false
+          });
+        }
+
+        // A parent with a primary key, and `p1` as a partition of it or as a table of its own
+        const PARENT = 'CREATE TABLE p (id int PRIMARY KEY) PARTITION BY RANGE (id);';
+        const ATTACHED = `${PARENT} CREATE TABLE p1 PARTITION OF p FOR VALUES FROM (1) TO (10)`;
+        const OWN = `${PARENT} CREATE TABLE p1 (id int PRIMARY KEY)`;
+
+        test('tells a partition attached in the second database, and no key', async () => {
+          expect(await across(OWN, ATTACHED)).toEqual([
+            { type: 'partition-attached', table: P1, parent: P, bound: FROM_1_TO_10 }
+          ]);
+        });
+
+        test('tells a partition detached in the second database, and no key', async () => {
+          expect(await across(ATTACHED, OWN)).toEqual([
+            { type: 'partition-detached', table: P1, parent: P }
+          ]);
+        });
+
+        test('tells nothing when both have it attached with the same bounds', async () => {
+          expect(await across(ATTACHED, ATTACHED)).toEqual([]);
+        });
+
+        test('tells one change of bounds when one database covers 1 to 10 and the other 1 to 20', async () => {
+          const wider = `${PARENT} CREATE TABLE p1 PARTITION OF p FOR VALUES FROM (1) TO (20)`;
+
+          expect(await across(ATTACHED, wider)).toEqual([
+            {
+              type: 'partition-bound-changed',
+              table: P1,
+              parent: P,
+              bound: { before: FROM_1_TO_10, after: FROM_1_TO_20 }
+            }
+          ]);
+        });
+      });
+    });
+
     describe('enum types', () => {
       // The type the changes below are about
       const mood = { namespace: 'public', name: 'mood' };

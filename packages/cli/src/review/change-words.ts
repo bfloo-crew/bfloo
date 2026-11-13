@@ -181,6 +181,12 @@ export function changeLine(change: Change): string {
       const { before, after } = change.tableKind;
       return `Table ${tableCode(change.table)} changes from a ${kindPhrase(before)} to a ${kindPhrase(after)}.`;
     }
+    case 'partition-attached':
+      return `Table ${tableCode(change.table)} is attached to ${tableCode(change.parent)} as a partition ${inlineCode(change.bound)}.`;
+    case 'partition-bound-changed':
+      return `Partition ${tableCode(change.table)} of ${tableCode(change.parent)} changes its bounds from ${inlineCode(change.bound.before)} to ${inlineCode(change.bound.after)}.`;
+    case 'partition-detached':
+      return `Table ${tableCode(change.table)} is detached from ${tableCode(change.parent)}: it is a table of its own now.`;
     case 'column-added':
       return `Column ${columnCode(change.table, change.column.name)} is added (${columnTraits(change.column)}).`;
     case 'column-removed':
