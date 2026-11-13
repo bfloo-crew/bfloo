@@ -114,9 +114,9 @@ function madeAgain(
   return {
     type: 'constraint-changed',
     table,
-    constraint: after.name,
-    fields: fields.length > 0 ? fields : ['definition'],
-    definition: { before: before.definition, after: after.definition }
+    before,
+    after,
+    fields: fields.length > 0 ? fields : ['definition']
   };
 }
 
@@ -135,8 +135,9 @@ function madeAgain(
  * drop and an add around a rename of the table it points at): both are dropped if it is the same
  * (equal flags and NO INHERIT; a foreign key by its stored columns and reference, a check by its
  * printed or its stored form, any other kind by its printed definition), else replaced by one
- * `constraint-changed` with the printed definitions before and after. A removal and an addition
- * of one name but two kinds stay.
+ * `constraint-changed` that holds the constraint as it was and as it is. A kept constraint's
+ * change holds both of one oid; across two databases, one from each. A removal and an addition of
+ * one name but two kinds stay.
  * @returns The changes; none for identical constraints.
  */
 export function diffConstraints(
@@ -177,11 +178,14 @@ export function diffConstraints(
     // Same constraint, other fields: one change listing them
     const fields = fieldsChanged(old, constraint, sameDatabase);
     if (fields.length > 0) {
-      const definition = { before: old.definition, after: constraint.definition };
-      placed.push({
-        name,
-        change: { type: 'constraint-changed', table, constraint: name, fields, definition }
-      });
+      const changed: Change = {
+        type: 'constraint-changed',
+        table,
+        before: old,
+        after: constraint,
+        fields
+      };
+      placed.push({ name, change: changed });
     }
   }
 

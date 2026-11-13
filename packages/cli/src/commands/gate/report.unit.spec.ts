@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import { render } from '../../output/terminal.ts';
 import { changeLine } from '../../review/change-words.ts';
 import { findingSentence } from '../../review/finding-words.ts';
-import { CHANGES, FINDINGS, gateRecordWith } from '../../review/review.fixtures.ts';
+import { at, CHANGES, FINDINGS, gateRecordWith, indexOf } from '../../review/review.fixtures.ts';
 import { SHOWN_DRIFT, SHOWN_FINDINGS } from './constants.ts';
 import { exitCodeOf, renderGate } from './report.ts';
 
@@ -56,6 +56,31 @@ describe('renderGate', () => {
       ].join('\n')
     );
     expect(exitCodeOf(record)).toBe(1);
+  });
+
+  test('tells an index that is invalid on the target and valid at the base as drift', () => {
+    // The drift runs from what the base makes to the target, so the index becomes INVALID
+    const record = gateRecordWith({
+      drift: [
+        {
+          type: 'index-changed',
+          table: at('pet'),
+          before: indexOf('pet_name_idx', 'CREATE INDEX pet_name_idx ON public.pet (name)'),
+          after: indexOf('pet_name_idx', 'CREATE INDEX pet_name_idx ON public.pet (name)', {
+            valid: false
+          }),
+          fields: ['valid']
+        }
+      ]
+    });
+
+    expect(shown(record)).toContain(
+      [
+        'The target differs from what main deploys:',
+        '  Index `pet_name_idx` on `pet` changes: it becomes INVALID.',
+        ''
+      ].join('\n')
+    );
   });
 
   test('blocks on a danger, tells each finding in review words, and names the switch', () => {

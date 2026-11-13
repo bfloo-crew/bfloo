@@ -137,7 +137,7 @@ function constraintNames(changes: Change[]) {
     if (change.type === 'constraint-added' || change.type === 'constraint-removed') {
       return [change.type, change.constraint.name];
     }
-    return change.type === 'constraint-changed' ? [change.type, change.constraint] : [change.type];
+    return change.type === 'constraint-changed' ? [change.type, change.after.name] : [change.type];
   });
 }
 
@@ -1357,9 +1357,9 @@ describe('diffSnapshots', () => {
           {
             type: 'constraint-changed',
             table: users,
-            constraint: 'u',
-            fields: ['columns'],
-            definition: { before: 'UNIQUE (1)', after: 'UNIQUE (1, 2)' }
+            before: removed,
+            after: added,
+            fields: ['columns']
           }
         ]);
       });
@@ -1508,16 +1508,16 @@ describe('diffSnapshots', () => {
 
       // The stored form says nothing of NO INHERIT, which is a field of its own
       test('tells a check made again that differs only in noInherit as a change of its definition', () => {
-        const before = withConstraints(check(7, 'c', '{A}'));
-        const after = withConstraints(check(8, 'c', '{A}', { noInherit: true }));
+        const removed = check(7, 'c', '{A}');
+        const added = check(8, 'c', '{A}', { noInherit: true });
 
-        expect(diffSnapshots(before, after, same)).toEqual([
+        expect(diffSnapshots(withConstraints(removed), withConstraints(added), same)).toEqual([
           {
             type: 'constraint-changed',
             table: users,
-            constraint: 'c',
-            fields: ['definition'],
-            definition: { before: 'CHECK ((a > 0))', after: 'CHECK ((a > 0))' }
+            before: removed,
+            after: added,
+            fields: ['definition']
           }
         ]);
       });
@@ -1532,16 +1532,16 @@ describe('diffSnapshots', () => {
       });
 
       test('tells a check made again with neither form equal as one change, with both printed', () => {
-        const before = withConstraints(check(7, 'c', '{A}'));
-        const after = withConstraints(check(8, 'c', '{B}', { definition: 'CHECK ((a > 1))' }));
+        const removed = check(7, 'c', '{A}');
+        const added = check(8, 'c', '{B}', { definition: 'CHECK ((a > 1))' });
 
-        expect(diffSnapshots(before, after, same)).toEqual([
+        expect(diffSnapshots(withConstraints(removed), withConstraints(added), same)).toEqual([
           {
             type: 'constraint-changed',
             table: users,
-            constraint: 'c',
-            fields: ['check'],
-            definition: { before: 'CHECK ((a > 0))', after: 'CHECK ((a > 1))' }
+            before: removed,
+            after: added,
+            fields: ['check']
           }
         ]);
       });
@@ -1634,31 +1634,31 @@ describe('diffSnapshots', () => {
       });
 
       test('tells a check whose stored expression changed', () => {
-        const before = withConstraints(check(7, 'c', '{A}'));
-        const after = withConstraints(check(7, 'c', '{B}', { definition: 'CHECK ((a > 1))' }));
+        const earlier = check(7, 'c', '{A}');
+        const later = check(7, 'c', '{B}', { definition: 'CHECK ((a > 1))' });
 
-        expect(diffSnapshots(before, after, same)).toEqual([
+        expect(diffSnapshots(withConstraints(earlier), withConstraints(later), same)).toEqual([
           {
             type: 'constraint-changed',
             table: users,
-            constraint: 'c',
-            fields: ['check'],
-            definition: { before: 'CHECK ((a > 0))', after: 'CHECK ((a > 1))' }
+            before: earlier,
+            after: later,
+            fields: ['check']
           }
         ]);
       });
 
       test('tells the columns a constraint covers changed', () => {
-        const before = withConstraints(constraint(7, 'u', [1]));
-        const after = withConstraints(constraint(7, 'u', [1, 2]));
+        const earlier = constraint(7, 'u', [1]);
+        const later = constraint(7, 'u', [1, 2]);
 
-        expect(diffSnapshots(before, after, same)).toEqual([
+        expect(diffSnapshots(withConstraints(earlier), withConstraints(later), same)).toEqual([
           {
             type: 'constraint-changed',
             table: users,
-            constraint: 'u',
-            fields: ['columns'],
-            definition: { before: 'UNIQUE (1)', after: 'UNIQUE (1, 2)' }
+            before: earlier,
+            after: later,
+            fields: ['columns']
           }
         ]);
       });
@@ -1718,18 +1718,19 @@ describe('diffSnapshots', () => {
       });
 
       test('tells a constraint made valid as a change of validated alone', () => {
-        const before = withConstraints(
-          check(7, 'c', '{A}', { validated: false, definition: 'CHECK ((a > 0)) NOT VALID' })
-        );
-        const after = withConstraints(check(7, 'c', '{A}'));
+        const earlier = check(7, 'c', '{A}', {
+          validated: false,
+          definition: 'CHECK ((a > 0)) NOT VALID'
+        });
+        const later = check(7, 'c', '{A}');
 
-        expect(diffSnapshots(before, after, same)).toEqual([
+        expect(diffSnapshots(withConstraints(earlier), withConstraints(later), same)).toEqual([
           {
             type: 'constraint-changed',
             table: users,
-            constraint: 'c',
-            fields: ['validated'],
-            definition: { before: 'CHECK ((a > 0)) NOT VALID', after: 'CHECK ((a > 0))' }
+            before: earlier,
+            after: later,
+            fields: ['validated']
           }
         ]);
       });
@@ -1742,9 +1743,9 @@ describe('diffSnapshots', () => {
           {
             type: 'constraint-changed',
             table: users,
-            constraint: 'u',
-            fields: ['deferrable'],
-            definition: { before: 'UNIQUE (1)', after: 'UNIQUE (1)' }
+            before: dropped,
+            after: added,
+            fields: ['deferrable']
           }
         ]);
       });
@@ -1753,9 +1754,15 @@ describe('diffSnapshots', () => {
         const before = withConstraints(constraint(7, 'old', [1]));
         const after = withConstraints(constraint(7, 'new', [1], { deferrable: true }));
 
-        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
-          'constraint-renamed',
-          'constraint-changed'
+        expect(diffSnapshots(before, after, same)).toEqual([
+          { type: 'constraint-renamed', table: users, oid: 7, before: 'old', after: 'new' },
+          {
+            type: 'constraint-changed',
+            table: users,
+            before: constraint(7, 'old', [1]),
+            after: constraint(7, 'new', [1], { deferrable: true }),
+            fields: ['deferrable']
+          }
         ]);
       });
 
@@ -1873,21 +1880,20 @@ describe('diffSnapshots', () => {
       });
 
       test('lists every changed field in one change', () => {
-        const before = withIndexes(index(7, 'i', [1]));
-        const after = withIndexes(
-          index(7, 'i', [2], { unique: true, valid: false, definition: 'CREATE UNIQUE INDEX i' })
-        );
+        const earlier = index(7, 'i', [1]);
+        const later = index(7, 'i', [2], {
+          unique: true,
+          valid: false,
+          definition: 'CREATE UNIQUE INDEX i'
+        });
 
-        expect(diffSnapshots(before, after, same)).toEqual([
+        expect(diffSnapshots(withIndexes(earlier), withIndexes(later), same)).toEqual([
           {
             type: 'index-changed',
             table: users,
-            index: 'i',
-            fields: ['unique', 'columns', 'valid'],
-            definition: {
-              before: 'CREATE INDEX i ON public.users USING btree (1)',
-              after: 'CREATE UNIQUE INDEX i'
-            }
+            before: earlier,
+            after: later,
+            fields: ['unique', 'columns', 'valid']
           }
         ]);
       });
@@ -1896,9 +1902,15 @@ describe('diffSnapshots', () => {
         const before = withIndexes(index(7, 'old', [1]));
         const after = withIndexes(index(7, 'new', [1], { method: 'gin' }));
 
-        expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual([
-          'index-renamed',
-          'index-changed'
+        expect(diffSnapshots(before, after, same)).toEqual([
+          { type: 'index-renamed', table: users, oid: 7, before: 'old', after: 'new' },
+          {
+            type: 'index-changed',
+            table: users,
+            before: index(7, 'old', [1]),
+            after: index(7, 'new', [1], { method: 'gin' }),
+            fields: ['method']
+          }
         ]);
       });
 
@@ -1944,20 +1956,17 @@ describe('diffSnapshots', () => {
         ]);
       });
 
-      test('gives the printed definitions before and after of an index made again', () => {
-        const before = withIndexes(index(7, 'i', [1]));
-        const after = withIndexes(index(70, 'i', [2]));
+      test('gives the index before and after of an index made again, with their two oids', () => {
+        const removed = index(7, 'i', [1]);
+        const added = index(70, 'i', [2]);
 
-        expect(diffSnapshots(before, after, same)).toEqual([
+        expect(diffSnapshots(withIndexes(removed), withIndexes(added), same)).toEqual([
           {
             type: 'index-changed',
             table: users,
-            index: 'i',
-            fields: ['columns'],
-            definition: {
-              before: 'CREATE INDEX i ON public.users USING btree (1)',
-              after: 'CREATE INDEX i ON public.users USING btree (2)'
-            }
+            before: removed,
+            after: added,
+            fields: ['columns']
           }
         ]);
       });
@@ -2515,16 +2524,16 @@ describe('diffSnapshots', () => {
       });
 
       test('tells a constraint whose printed definition differs', () => {
-        const before = withConstraints(constraint(7, 'u', [1]));
-        const after = withConstraints(constraint(7, 'u', [1], { definition: 'UNIQUE (id, x)' }));
+        const earlier = constraint(7, 'u', [1]);
+        const later = constraint(7, 'u', [1], { definition: 'UNIQUE (id, x)' });
 
-        expect(diffSnapshots(before, after, apart)).toEqual([
+        expect(diffSnapshots(withConstraints(earlier), withConstraints(later), apart)).toEqual([
           {
             type: 'constraint-changed',
             table: users,
-            constraint: 'u',
-            fields: ['definition'],
-            definition: { before: 'UNIQUE (1)', after: 'UNIQUE (id, x)' }
+            before: earlier,
+            after: later,
+            fields: ['definition']
           }
         ]);
       });
@@ -2628,21 +2637,18 @@ describe('diffSnapshots', () => {
       });
 
       test('tells the printed definition changed', () => {
-        const before = withIndexes(index(7, 'i', [1]));
-        const after = withIndexes(
-          index(70, 'i', [1], { definition: 'CREATE INDEX i ON public.users USING hash (id)' })
-        );
+        const earlier = index(7, 'i', [1]);
+        const later = index(70, 'i', [1], {
+          definition: 'CREATE INDEX i ON public.users USING hash (id)'
+        });
 
-        expect(diffSnapshots(before, after, apart)).toEqual([
+        expect(diffSnapshots(withIndexes(earlier), withIndexes(later), apart)).toEqual([
           {
             type: 'index-changed',
             table: users,
-            index: 'i',
-            fields: ['definition'],
-            definition: {
-              before: 'CREATE INDEX i ON public.users USING btree (1)',
-              after: 'CREATE INDEX i ON public.users USING hash (id)'
-            }
+            before: earlier,
+            after: later,
+            fields: ['definition']
           }
         ]);
       });

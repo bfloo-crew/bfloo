@@ -6,7 +6,8 @@ import type {
   ColumnFieldChanges,
   ConstraintChanged,
   ConstraintField,
-  IndexChanged
+  IndexChanged,
+  IndexField
 } from '../diff/types.ts';
 import type { ConstraintKind, SnapshotColumn, TableKind } from '../snapshot/types.ts';
 import { inlineCode } from './inline-code.ts';
@@ -37,6 +38,15 @@ const STORED_CAUSES = new Map<ConstraintField, string>([
   ['check', 'its check expression changes']
 ]);
 
+// The fields of a constraint that are flags, which are told in words of their own and are no
+// reason to show the definition before and after: PostgreSQL prints a flag in the definition
+// (NOT VALID, DEFERRABLE, INITIALLY DEFERRED), so it moves with the flag
+const CONSTRAINT_FLAGS = new Set<ConstraintField>(['deferrable', 'deferred', 'validated']);
+
+// The fields of an index that are flags, told like a constraint's: an index made INVALID, or
+// renamed in the same migration, prints another definition and has changed nothing else
+const INDEX_FLAGS = new Set<IndexField>(['valid']);
+
 // Labels as a list of code spans: `a`, `b`; none says so
 function labelList(labels: string[]): string {
   return labels.length === 0 ? 'no labels' : labels.map(inlineCode).join(', ');
@@ -63,15 +73,24 @@ function constraintLine(
   return `${noun} ${name} on ${tableCode(change.table)} is ${verb}${notValid}: ${inlineCode(constraint.definition)}.`;
 }
 
-// The line of a changed constraint: the definition before and after where it differs, and each
-// flag that differs in plain words
+// The line of a changed constraint: its kind, the definition before and after where it differs
+// and a field that is no flag differs (a flag, or a rename of a column, moves the printed
+// definition with no change of the constraint), and each flag that differs, in the way it moved
 function constraintChanged(change: ConstraintChanged): string {
-  const { before, after } = change.definition;
-  const parts = definitionPart(before, after);
+  const { before, after } = change;
+  const parts = change.fields.some((field) => !CONSTRAINT_FLAGS.has(field))
+    ? definitionPart(before.definition, after.definition)
+    : [];
   // Each flag that differs, in the order a constraint is written
-  if (change.fields.includes('deferrable')) parts.push('deferrable changes');
-  if (change.fields.includes('deferred')) parts.push('initially deferred changes');
-  if (change.fields.includes('validated')) parts.push('validated changes');
+  if (change.fields.includes('deferrable')) {
+    parts.push(after.deferrable ? 'it becomes deferrable' : 'it is no longer deferrable');
+  }
+  if (change.fields.includes('deferred')) {
+    parts.push(after.deferred ? 'it becomes initially deferred' : 'it becomes initially immediate');
+  }
+  if (change.fields.includes('validated')) {
+    parts.push(after.validated ? 'it is validated' : 'it becomes NOT VALID');
+  }
   // With nothing printed to show, the cause of each stored field that differs, or the bare words
   if (parts.length === 0) {
     for (const [field, cause] of STORED_CAUSES) {
@@ -79,7 +98,8 @@ function constraintChanged(change: ConstraintChanged): string {
     }
   }
   const told = parts.length > 0 ? parts.join('; ') : STORED_CHANGE;
-  return `Constraint ${inlineCode(change.constraint)} on ${tableCode(change.table)} changes: ${told}.`;
+  const noun = CONSTRAINT_NOUNS.get(after.kind) ?? 'Constraint';
+  return `${noun} ${inlineCode(after.name)} on ${tableCode(change.table)} changes: ${told}.`;
 }
 
 // The line of an index added or removed: unique or not, its name and table, and the statement that
@@ -93,13 +113,21 @@ function indexLine(change: Extract<Change, { type: 'index-added' | 'index-remove
   return `${noun} ${name} on ${tableCode(change.table)} is ${verb}${invalid}: ${inlineCode(change.index.definition)}.`;
 }
 
-// The line of a changed index: the definition before and after where it differs, and its validity
+// The line of a changed index: unique or not, the definition before and after where it differs
+// and a field that is no flag differs (a rename of the index or of a column it uses, or its
+// validity, moves the printed definition with no change of the index), and the way its validity
+// moved
 function indexChanged(change: IndexChanged): string {
-  const { before, after } = change.definition;
-  const parts = definitionPart(before, after);
-  if (change.fields.includes('valid')) parts.push('validity changes');
+  const { before, after } = change;
+  const parts = change.fields.some((field) => !INDEX_FLAGS.has(field))
+    ? definitionPart(before.definition, after.definition)
+    : [];
+  if (change.fields.includes('valid')) {
+    parts.push(after.valid ? 'it becomes valid' : 'it becomes INVALID');
+  }
   const told = parts.length > 0 ? parts.join('; ') : STORED_CHANGE;
-  return `Index ${inlineCode(change.index)} on ${tableCode(change.table)} changes: ${told}.`;
+  const noun = after.unique ? 'Unique index' : 'Index';
+  return `${noun} ${inlineCode(after.name)} on ${tableCode(change.table)} changes: ${told}.`;
 }
 
 // A table kind as a noun: `table` and `partitioned` are the snapshot's words, not a person's

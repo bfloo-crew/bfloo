@@ -10,6 +10,7 @@ import { plain } from '../lib/utils/words.ts';
 import { readSnapshot } from '../snapshot/read.ts';
 import type { Snapshot, SnapshotColumn } from '../snapshot/types.ts';
 import { settingsOf } from '../test/postgres.fixtures.ts';
+import { wholeConstraint, wholeForeignKey, wholeIndex } from '../test/stacks.fixtures.ts';
 import { diffSnapshots } from './compare.ts';
 import type { Change } from './types.ts';
 
@@ -49,6 +50,20 @@ function aTimes(n: number): string {
   return `{OPEXPR :opno 514 :opfuncid 141 :opresulttype 23 :opretset false :opcollid 0 :inputcollid 0 :args ({VAR :varno 1 :varattno 1 :vartype 23 :vartypmod -1 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 1 } {CONST :consttype 23 :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true :constisnull false  :constvalue 4 [ ${n} 0 0 0 0 0 0 0 ]}) }`;
 }
 
+// The stored form of the check `a > 0` over a table's first column, an integer, as PostgreSQL 16
+// writes it without its locations: every byte of it is a fixed number below 128, and it holds no
+// oid of an object a test made
+const A_POSITIVE_STORED =
+  '{OPEXPR :opno 521 :opfuncid 147 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 0 :args ({VAR :varno 1 :varattno 1 :vartype 23 :vartypmod -1 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 1 } {CONST :consttype 23 :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true :constisnull false  :constvalue 4 [ 0 0 0 0 0 0 0 0 ]}) }';
+
+// The stored form of the check `b <> ''` over a varchar(5) column `b`, the second of its table;
+// the bytes of the empty text are fixed
+const B_NOT_EMPTY_VARCHAR_STORED =
+  '{OPEXPR :opno 531 :opfuncid 157 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 100 :args ({RELABELTYPE :arg {VAR :varno 1 :varattno 2 :vartype 1043 :vartypmod 9 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 2 } :resulttype 25 :resulttypmod -1 :resultcollid 100 :relabelformat 2 } {CONST :consttype 25 :consttypmod -1 :constcollid 100 :constlen -1 :constbyval false :constisnull false  :constvalue 4 [ 16 0 0 0 ]}) }';
+// The stored form of the same check after the column is retyped to text
+const B_NOT_EMPTY_TEXT_STORED =
+  '{OPEXPR :opno 531 :opfuncid 157 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 100 :args ({VAR :varno 1 :varattno 2 :vartype 25 :vartypmod -1 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 2 } {CONST :consttype 25 :consttypmod -1 :constcollid 100 :constlen -1 :constbyval false :constisnull false  :constvalue 4 [ 16 0 0 0 ]}) }';
+
 // The name and kind of the constraint each change of a diff adds or removes; a change of any
 // other kind gives an empty list, so the test shows it
 function namesAndKinds(changes: Change[]) {
@@ -80,6 +95,16 @@ function addedOidsDiffer(changes: Change[]) {
 // The fields each constraint change of a diff names; a change of any other kind gives none
 function changedFields(changes: Change[]) {
   return changes.map((change) => (change.type === 'constraint-changed' ? change.fields : []));
+}
+
+// The oid of the constraint or index each changed one of a diff held before and after; a change of
+// any other kind gives none. Equal for a kept object, two for one made again under its name
+function changedOids(changes: Change[]) {
+  return changes.flatMap((change) =>
+    change.type === 'constraint-changed' || change.type === 'index-changed'
+      ? [[change.before.oid, change.after.oid]]
+      : []
+  );
 }
 
 // The type, table, name, method, uniqueness and validity of each index a diff adds or removes; a
@@ -548,15 +573,30 @@ describePostgres("the run's server", () => {
 
         const changes = await migrate(sql, connection, 'ALTER TABLE t VALIDATE CONSTRAINT ck');
 
-        expect(changes).toEqual([
+        expect<unknown>(changes).toEqual([
           {
             type: 'constraint-changed',
             table: { namespace: 'public', name: 't' },
-            constraint: 'ck',
-            fields: ['validated'],
-            definition: { before: 'CHECK ((a > 0)) NOT VALID', after: 'CHECK ((a > 0))' }
+            before: wholeConstraint({
+              name: 'ck',
+              kind: 'check',
+              definition: 'CHECK ((a > 0)) NOT VALID',
+              columns: [1],
+              validated: false,
+              checkStored: A_POSITIVE_STORED
+            }),
+            after: wholeConstraint({
+              name: 'ck',
+              kind: 'check',
+              definition: 'CHECK ((a > 0))',
+              columns: [1],
+              checkStored: A_POSITIVE_STORED
+            }),
+            fields: ['validated']
           }
         ]);
+        // The same constraint, kept: one oid before and after
+        expect(changedOids(changes).map(([before, after]) => before === after)).toEqual([true]);
       });
 
       test('reports one change of ON DELETE when a foreign key is dropped and added again under its name with another action', async () => {
@@ -571,18 +611,33 @@ describePostgres("the run's server", () => {
           ALTER TABLE t ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES parent (id) ON DELETE CASCADE`
         );
 
-        expect(changes).toEqual([
+        expect<unknown>(changes).toEqual([
           {
             type: 'constraint-changed',
             table: { namespace: 'public', name: 't' },
-            constraint: 'fk',
-            fields: ['onDelete'],
-            definition: {
-              before: 'FOREIGN KEY (a) REFERENCES public.parent(id)',
-              after: 'FOREIGN KEY (a) REFERENCES public.parent(id) ON DELETE CASCADE'
-            }
+            before: wholeForeignKey({
+              name: 'fk',
+              definition: 'FOREIGN KEY (a) REFERENCES public.parent(id)',
+              columns: [1],
+              to: { namespace: 'public', name: 'parent' },
+              toColumns: [1],
+              onUpdate: 'no action',
+              onDelete: 'no action'
+            }),
+            after: wholeForeignKey({
+              name: 'fk',
+              definition: 'FOREIGN KEY (a) REFERENCES public.parent(id) ON DELETE CASCADE',
+              columns: [1],
+              to: { namespace: 'public', name: 'parent' },
+              toColumns: [1],
+              onUpdate: 'no action',
+              onDelete: 'cascade'
+            }),
+            fields: ['onDelete']
           }
         ]);
+        // Made again under its name: two oids
+        expect(changedOids(changes).map(([before, after]) => before === after)).toEqual([false]);
       });
 
       // Prisma writes this around a model rename: the foreign key is dropped, the table it
@@ -646,16 +701,29 @@ describePostgres("the run's server", () => {
           ALTER TABLE b ADD CONSTRAINT fk FOREIGN KEY (a_id) REFERENCES a2 (id)`
         );
 
-        expect(changes).toEqual([
+        expect<unknown>(changes).toEqual([
           {
             type: 'constraint-changed',
             table: { namespace: 'public', name: 'b' },
-            constraint: 'fk',
-            fields: ['references'],
-            definition: {
-              before: 'FOREIGN KEY (a_id) REFERENCES public.a1(id)',
-              after: 'FOREIGN KEY (a_id) REFERENCES public.a2(id)'
-            }
+            before: wholeForeignKey({
+              name: 'fk',
+              definition: 'FOREIGN KEY (a_id) REFERENCES public.a1(id)',
+              columns: [1],
+              to: { namespace: 'public', name: 'a1' },
+              toColumns: [1],
+              onUpdate: 'no action',
+              onDelete: 'no action'
+            }),
+            after: wholeForeignKey({
+              name: 'fk',
+              definition: 'FOREIGN KEY (a_id) REFERENCES public.a2(id)',
+              columns: [1],
+              to: { namespace: 'public', name: 'a2' },
+              toColumns: [1],
+              onUpdate: 'no action',
+              onDelete: 'no action'
+            }),
+            fields: ['references']
           }
         ]);
       });
@@ -674,16 +742,31 @@ describePostgres("the run's server", () => {
             ON DELETE SET NULL (b)`
         );
 
-        expect(changes).toEqual([
+        expect<unknown>(changes).toEqual([
           {
             type: 'constraint-changed',
             table: { namespace: 'public', name: 't' },
-            constraint: 'fk',
-            fields: ['onDelete'],
-            definition: {
-              before: 'FOREIGN KEY (a, b) REFERENCES public.p(x, y) ON DELETE SET NULL (a)',
-              after: 'FOREIGN KEY (a, b) REFERENCES public.p(x, y) ON DELETE SET NULL (b)'
-            }
+            before: wholeForeignKey({
+              name: 'fk',
+              definition: 'FOREIGN KEY (a, b) REFERENCES public.p(x, y) ON DELETE SET NULL (a)',
+              columns: [1, 2],
+              to: { namespace: 'public', name: 'p' },
+              toColumns: [1, 2],
+              onUpdate: 'no action',
+              onDelete: 'set null',
+              onDeleteColumns: [1]
+            }),
+            after: wholeForeignKey({
+              name: 'fk',
+              definition: 'FOREIGN KEY (a, b) REFERENCES public.p(x, y) ON DELETE SET NULL (b)',
+              columns: [1, 2],
+              to: { namespace: 'public', name: 'p' },
+              toColumns: [1, 2],
+              onUpdate: 'no action',
+              onDelete: 'set null',
+              onDeleteColumns: [2]
+            }),
+            fields: ['onDelete']
           }
         ]);
       });
@@ -698,13 +781,23 @@ describePostgres("the run's server", () => {
           'ALTER TABLE t DROP CONSTRAINT u; ALTER TABLE t ADD CONSTRAINT u UNIQUE (a, b)'
         );
 
-        expect(changes).toEqual([
+        expect<unknown>(changes).toEqual([
           {
             type: 'constraint-changed',
             table: { namespace: 'public', name: 't' },
-            constraint: 'u',
-            fields: ['columns'],
-            definition: { before: 'UNIQUE (a)', after: 'UNIQUE (a, b)' }
+            before: wholeConstraint({
+              name: 'u',
+              kind: 'unique',
+              definition: 'UNIQUE (a)',
+              columns: [1]
+            }),
+            after: wholeConstraint({
+              name: 'u',
+              kind: 'unique',
+              definition: 'UNIQUE (a, b)',
+              columns: [1, 2]
+            }),
+            fields: ['columns']
           }
         ]);
       });
@@ -721,13 +814,23 @@ describePostgres("the run's server", () => {
           ALTER TABLE t ADD CONSTRAINT u UNIQUE NULLS NOT DISTINCT (a)`
         );
 
-        expect(changes).toEqual([
+        expect<unknown>(changes).toEqual([
           {
             type: 'constraint-changed',
             table: { namespace: 'public', name: 't' },
-            constraint: 'u',
-            fields: ['definition'],
-            definition: { before: 'UNIQUE (a)', after: 'UNIQUE NULLS NOT DISTINCT (a)' }
+            before: wholeConstraint({
+              name: 'u',
+              kind: 'unique',
+              definition: 'UNIQUE (a)',
+              columns: [1]
+            }),
+            after: wholeConstraint({
+              name: 'u',
+              kind: 'unique',
+              definition: 'UNIQUE NULLS NOT DISTINCT (a)',
+              columns: [1]
+            }),
+            fields: ['definition']
           }
         ]);
       });
@@ -777,13 +880,26 @@ describePostgres("the run's server", () => {
           ALTER TABLE t ADD CONSTRAINT ck CHECK (a > 0) NO INHERIT`
         );
 
-        expect(changes).toEqual([
+        expect<unknown>(changes).toEqual([
           {
             type: 'constraint-changed',
             table: { namespace: 'public', name: 't' },
-            constraint: 'ck',
-            fields: ['definition'],
-            definition: { before: 'CHECK ((a > 0))', after: 'CHECK ((a > 0)) NO INHERIT' }
+            before: wholeConstraint({
+              name: 'ck',
+              kind: 'check',
+              definition: 'CHECK ((a > 0))',
+              columns: [1],
+              checkStored: A_POSITIVE_STORED
+            }),
+            after: wholeConstraint({
+              name: 'ck',
+              kind: 'check',
+              definition: 'CHECK ((a > 0)) NO INHERIT',
+              columns: [1],
+              checkStored: A_POSITIVE_STORED,
+              noInherit: true
+            }),
+            fields: ['definition']
           }
         ]);
       });
@@ -802,16 +918,28 @@ describePostgres("the run's server", () => {
           ALTER TABLE t ADD CONSTRAINT c CHECK (a > 0) NO INHERIT NOT VALID;`
         );
 
-        expect(changes).toEqual([
+        expect<unknown>(changes).toEqual([
           {
             type: 'constraint-changed',
             table: { namespace: 'public', name: 't' },
-            constraint: 'c',
-            fields: ['definition'],
-            definition: {
-              before: 'CHECK ((a > 0)) NOT VALID',
-              after: 'CHECK ((a > 0)) NO INHERIT NOT VALID'
-            }
+            before: wholeConstraint({
+              name: 'c',
+              kind: 'check',
+              definition: 'CHECK ((a > 0)) NOT VALID',
+              columns: [1],
+              validated: false,
+              checkStored: A_POSITIVE_STORED
+            }),
+            after: wholeConstraint({
+              name: 'c',
+              kind: 'check',
+              definition: 'CHECK ((a > 0)) NO INHERIT NOT VALID',
+              columns: [1],
+              validated: false,
+              checkStored: A_POSITIVE_STORED,
+              noInherit: true
+            }),
+            fields: ['definition']
           }
         ]);
       });
@@ -869,16 +997,25 @@ describePostgres("the run's server", () => {
           'table-added',
           'constraint-changed'
         ]);
-        expect(changes.filter((change) => change.type === 'constraint-changed')).toEqual([
+
+        // The key reads the same before and after, the table it points at is another
+        const key = wholeForeignKey({
+          name: 'fk',
+          definition: 'FOREIGN KEY (a_id) REFERENCES public.a(id)',
+          columns: [1],
+          to: { namespace: 'public', name: 'a' },
+          toColumns: [1],
+          onUpdate: 'no action',
+          onDelete: 'no action'
+        });
+
+        expect<unknown>(changes.filter((change) => change.type === 'constraint-changed')).toEqual([
           {
             type: 'constraint-changed',
             table: { namespace: 'public', name: 'b' },
-            constraint: 'fk',
-            fields: ['references'],
-            definition: {
-              before: 'FOREIGN KEY (a_id) REFERENCES public.a(id)',
-              after: 'FOREIGN KEY (a_id) REFERENCES public.a(id)'
-            }
+            before: key,
+            after: key,
+            fields: ['references']
           }
         ]);
       });
@@ -898,16 +1035,25 @@ describePostgres("the run's server", () => {
           ALTER TABLE b ADD CONSTRAINT fk FOREIGN KEY (a_k) REFERENCES a (k)`
         );
 
-        expect(changes.filter((change) => change.type === 'constraint-changed')).toEqual([
+        // The referenced column `k` is the first of `a` before and the third after
+        const key = (toColumn: number) =>
+          wholeForeignKey({
+            name: 'fk',
+            definition: 'FOREIGN KEY (a_k) REFERENCES public.a(k)',
+            columns: [1],
+            to: { namespace: 'public', name: 'a' },
+            toColumns: [toColumn],
+            onUpdate: 'no action',
+            onDelete: 'no action'
+          });
+
+        expect<unknown>(changes.filter((change) => change.type === 'constraint-changed')).toEqual([
           {
             type: 'constraint-changed',
             table: { namespace: 'public', name: 'b' },
-            constraint: 'fk',
-            fields: ['references'],
-            definition: {
-              before: 'FOREIGN KEY (a_k) REFERENCES public.a(k)',
-              after: 'FOREIGN KEY (a_k) REFERENCES public.a(k)'
-            }
+            before: key(1),
+            after: key(3),
+            fields: ['references']
           }
         ]);
       });
@@ -939,7 +1085,7 @@ describePostgres("the run's server", () => {
 
         const changes = await migrate(sql, connection, 'ALTER TABLE t ALTER COLUMN b TYPE text');
 
-        expect(changes).toEqual([
+        expect<unknown>(changes).toEqual([
           {
             type: 'column-changed',
             table: { namespace: 'public', name: 't' },
@@ -949,12 +1095,21 @@ describePostgres("the run's server", () => {
           {
             type: 'constraint-changed',
             table: { namespace: 'public', name: 't' },
-            constraint: 'ck',
-            fields: ['check'],
-            definition: {
-              before: "CHECK (((b)::text <> ''::text))",
-              after: "CHECK ((b <> ''::text))"
-            }
+            before: wholeConstraint({
+              name: 'ck',
+              kind: 'check',
+              definition: "CHECK (((b)::text <> ''::text))",
+              columns: [2],
+              checkStored: B_NOT_EMPTY_VARCHAR_STORED
+            }),
+            after: wholeConstraint({
+              name: 'ck',
+              kind: 'check',
+              definition: "CHECK ((b <> ''::text))",
+              columns: [2],
+              checkStored: B_NOT_EMPTY_TEXT_STORED
+            }),
+            fields: ['check']
           }
         ]);
       });
@@ -1192,16 +1347,24 @@ describePostgres("the run's server", () => {
           'DROP INDEX t_a; CREATE INDEX t_a ON t USING hash (a)'
         );
 
-        expect(changes).toEqual([
+        expect<unknown>(changes).toEqual([
           {
             type: 'index-changed',
             table: t,
-            index: 't_a',
-            fields: ['method'],
-            definition: {
-              before: 'CREATE INDEX t_a ON public.t USING btree (a)',
-              after: 'CREATE INDEX t_a ON public.t USING hash (a)'
-            }
+            before: wholeIndex({
+              name: 't_a',
+              definition: 'CREATE INDEX t_a ON public.t USING btree (a)',
+              unique: false,
+              columns: [1]
+            }),
+            after: wholeIndex({
+              name: 't_a',
+              definition: 'CREATE INDEX t_a ON public.t USING hash (a)',
+              unique: false,
+              columns: [1],
+              method: 'hash'
+            }),
+            fields: ['method']
           }
         ]);
       });
@@ -1212,16 +1375,23 @@ describePostgres("the run's server", () => {
 
         const changes = await migrate(sql, connection, 'DROP INDEX t_a; CREATE INDEX t_a ON t (b)');
 
-        expect(changes).toEqual([
+        expect<unknown>(changes).toEqual([
           {
             type: 'index-changed',
             table: t,
-            index: 't_a',
-            fields: ['columns'],
-            definition: {
-              before: 'CREATE INDEX t_a ON public.t USING btree (a)',
-              after: 'CREATE INDEX t_a ON public.t USING btree (b)'
-            }
+            before: wholeIndex({
+              name: 't_a',
+              definition: 'CREATE INDEX t_a ON public.t USING btree (a)',
+              unique: false,
+              columns: [1]
+            }),
+            after: wholeIndex({
+              name: 't_a',
+              definition: 'CREATE INDEX t_a ON public.t USING btree (b)',
+              unique: false,
+              columns: [2]
+            }),
+            fields: ['columns']
           }
         ]);
       });
@@ -1237,16 +1407,23 @@ describePostgres("the run's server", () => {
           'DROP INDEX t_a; CREATE INDEX t_a ON t (a DESC)'
         );
 
-        expect(changes).toEqual([
+        expect<unknown>(changes).toEqual([
           {
             type: 'index-changed',
             table: t,
-            index: 't_a',
-            fields: ['definition'],
-            definition: {
-              before: 'CREATE INDEX t_a ON public.t USING btree (a)',
-              after: 'CREATE INDEX t_a ON public.t USING btree (a DESC)'
-            }
+            before: wholeIndex({
+              name: 't_a',
+              definition: 'CREATE INDEX t_a ON public.t USING btree (a)',
+              unique: false,
+              columns: [1]
+            }),
+            after: wholeIndex({
+              name: 't_a',
+              definition: 'CREATE INDEX t_a ON public.t USING btree (a DESC)',
+              unique: false,
+              columns: [1]
+            }),
+            fields: ['definition']
           }
         ]);
       });
@@ -1305,16 +1482,24 @@ describePostgres("the run's server", () => {
 
         const changes = await migrate(sql, connection, 'ALTER INDEX i SET (fillfactor = 50)');
 
-        expect(changes).toEqual([
+        expect<unknown>(changes).toEqual([
           {
             type: 'index-changed',
             table: { namespace: 'public', name: 't' },
-            index: 'i',
-            fields: ['options'],
-            definition: {
-              before: 'CREATE INDEX i ON public.t USING btree (a)',
-              after: "CREATE INDEX i ON public.t USING btree (a) WITH (fillfactor='50')"
-            }
+            before: wholeIndex({
+              name: 'i',
+              definition: 'CREATE INDEX i ON public.t USING btree (a)',
+              unique: false,
+              columns: [1]
+            }),
+            after: wholeIndex({
+              name: 'i',
+              definition: "CREATE INDEX i ON public.t USING btree (a) WITH (fillfactor='50')",
+              unique: false,
+              columns: [1],
+              options: ['fillfactor=50']
+            }),
+            fields: ['options']
           }
         ]);
       });
@@ -1333,17 +1518,29 @@ describePostgres("the run's server", () => {
           'CREATE INDEX p1_a ON p1 (a); ALTER INDEX p_a ATTACH PARTITION p1_a'
         );
 
-        const printed = 'CREATE INDEX p_a ON ONLY public.p USING btree (a)';
+        // The index reads the same before and after, but for its validity
+        const parentIndex = (valid: boolean) =>
+          wholeIndex({
+            name: 'p_a',
+            definition: 'CREATE INDEX p_a ON ONLY public.p USING btree (a)',
+            unique: false,
+            columns: [1],
+            valid
+          });
 
-        expect(changes.filter((c) => c.type === 'index-changed' && c.index === 'p_a')).toEqual([
+        expect<unknown>(
+          changes.filter((c) => c.type === 'index-changed' && c.after.name === 'p_a')
+        ).toEqual([
           {
             type: 'index-changed',
             table: { namespace: 'public', name: 'p' },
-            index: 'p_a',
-            fields: ['valid'],
-            definition: { before: printed, after: printed }
+            before: parentIndex(false),
+            after: parentIndex(true),
+            fields: ['valid']
           }
         ]);
+        // The same index, kept: one oid before and after
+        expect(changedOids(changes).map(([before, after]) => before === after)).toEqual([true]);
       });
 
       test('reports the index change of a failed concurrent build as an addition that is not valid', async () => {

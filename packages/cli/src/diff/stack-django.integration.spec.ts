@@ -82,6 +82,10 @@ const WIDTH_CHECK_STORED =
 const ENDS_AFTER_STORED =
   '{OPEXPR :opno 1324 :opfuncid 1157 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 0 :args ({VAR :varno 1 :varattno 4 :vartype 1184 :vartypmod -1 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 4 } {VAR :varno 1 :varattno 3 :vartype 1184 :vartypmod -1 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 3 }) }';
 
+// The stored form of the check `ends_at >= starts_at`, as the migration writes it
+const ENDS_AT_OR_AFTER_STORED =
+  '{OPEXPR :opno 1325 :opfuncid 1156 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 0 :args ({VAR :varno 1 :varattno 4 :vartype 1184 :vartypmod -1 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 4 } {VAR :varno 1 :varattno 3 :vartype 1184 :vartypmod -1 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 3 }) }';
+
 // The stored form of the check `died_on >= born_on` on museum_maker
 const DIED_AFTER_BORN_STORED =
   '{OPEXPR :opno 1098 :opfuncid 1090 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 0 :args ({VAR :varno 1 :varattno 5 :vartype 1082 :vartypmod -1 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 5 } {VAR :varno 1 :varattno 4 :vartype 1082 :vartypmod -1 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 4 }) }';
@@ -133,7 +137,7 @@ function djangoKey(key: {
 // The migration told by PostgreSQL's ids, in the diff's order (the enum types first, then by the
 // later name of the table); a table renamed keeps its columns, constraints and indexes, and a
 // constraint or an index dropped and made again as it was is no change, while one made again
-// under its name with other words is a removal and an addition
+// under its name with other words is one change that holds it before and after
 const MIGRATION_BY_IDS = [
   {
     type: 'enum-label-added',
@@ -281,14 +285,23 @@ const MIGRATION_BY_IDS = [
   {
     type: 'index-changed',
     table: ARTIFACT,
-    index: 'artifact_display_idx',
-    fields: ['columns'],
-    definition: {
-      before:
+    before: wholeIndex({
+      name: 'artifact_display_idx',
+      definition:
         'CREATE INDEX artifact_display_idx ON public.museum_artifact USING btree (title) WHERE is_on_display',
-      after:
-        'CREATE INDEX artifact_display_idx ON public.museum_artifact USING btree (title, created_at) WHERE is_on_display'
-    }
+      unique: false,
+      columns: [3],
+      predicateStored: DISPLAY_PREDICATE_STORED
+    }),
+    after: wholeIndex({
+      name: 'artifact_display_idx',
+      definition:
+        'CREATE INDEX artifact_display_idx ON public.museum_artifact USING btree (title, created_at) WHERE is_on_display',
+      unique: false,
+      columns: [3, 14],
+      predicateStored: DISPLAY_PREDICATE_STORED
+    }),
+    fields: ['columns']
   },
   {
     type: 'index-added',
@@ -438,12 +451,21 @@ const MIGRATION_BY_IDS = [
   {
     type: 'constraint-changed',
     table: EXHIBITION,
-    constraint: 'museum_exhibition_ends_after_starts',
-    fields: ['check'],
-    definition: {
-      before: 'CHECK ((ends_at > starts_at))',
-      after: 'CHECK ((ends_at >= starts_at))'
-    }
+    before: wholeConstraint({
+      name: 'museum_exhibition_ends_after_starts',
+      kind: 'check',
+      definition: 'CHECK ((ends_at > starts_at))',
+      columns: [4, 3],
+      checkStored: ENDS_AFTER_STORED
+    }),
+    after: wholeConstraint({
+      name: 'museum_exhibition_ends_after_starts',
+      kind: 'check',
+      definition: 'CHECK ((ends_at >= starts_at))',
+      columns: [4, 3],
+      checkStored: ENDS_AT_OR_AFTER_STORED
+    }),
+    fields: ['check']
   },
   {
     type: 'constraint-added',
@@ -618,14 +640,23 @@ const MIGRATION_BY_IDS = [
   {
     type: 'index-changed',
     table: LOAN,
-    index: 'museum_loan_one_open_loan',
-    fields: ['columns'],
-    definition: {
-      before:
+    before: wholeIndex({
+      name: 'museum_loan_one_open_loan',
+      definition:
         'CREATE UNIQUE INDEX museum_loan_one_open_loan ON public.museum_loan USING btree (artifact_id) WHERE (NOT returned)',
-      after:
-        'CREATE UNIQUE INDEX museum_loan_one_open_loan ON public.museum_loan USING btree (artifact_id, institution_id) WHERE (NOT returned)'
-    }
+      unique: true,
+      columns: [6],
+      predicateStored: OPEN_LOAN_PREDICATE_STORED
+    }),
+    after: wholeIndex({
+      name: 'museum_loan_one_open_loan',
+      definition:
+        'CREATE UNIQUE INDEX museum_loan_one_open_loan ON public.museum_loan USING btree (artifact_id, institution_id) WHERE (NOT returned)',
+      unique: true,
+      columns: [6, 7],
+      predicateStored: OPEN_LOAN_PREDICATE_STORED
+    }),
+    fields: ['columns']
   },
   {
     type: 'constraint-removed',
@@ -802,14 +833,23 @@ const MIGRATION_BY_NAME = [
   {
     type: 'index-changed',
     table: ARTIFACT,
-    index: 'artifact_display_idx',
-    fields: ['definition'],
-    definition: {
-      before:
+    before: wholeIndex({
+      name: 'artifact_display_idx',
+      definition:
         'CREATE INDEX artifact_display_idx ON public.museum_artifact USING btree (title) WHERE is_on_display',
-      after:
-        'CREATE INDEX artifact_display_idx ON public.museum_artifact USING btree (title, created_at) WHERE is_on_display'
-    }
+      unique: false,
+      columns: [3],
+      predicateStored: DISPLAY_PREDICATE_STORED
+    }),
+    after: wholeIndex({
+      name: 'artifact_display_idx',
+      definition:
+        'CREATE INDEX artifact_display_idx ON public.museum_artifact USING btree (title, created_at) WHERE is_on_display',
+      unique: false,
+      columns: [3, 14],
+      predicateStored: DISPLAY_PREDICATE_STORED
+    }),
+    fields: ['definition']
   },
   {
     type: 'index-added',
@@ -941,9 +981,21 @@ const MIGRATION_BY_NAME = [
   {
     type: 'constraint-changed',
     table: EXHIBITION,
-    constraint: 'museum_exhibition_ends_after_starts',
-    fields: ['definition'],
-    definition: { before: 'CHECK ((ends_at > starts_at))', after: 'CHECK ((ends_at >= starts_at))' }
+    before: wholeConstraint({
+      name: 'museum_exhibition_ends_after_starts',
+      kind: 'check',
+      definition: 'CHECK ((ends_at > starts_at))',
+      columns: [4, 3],
+      checkStored: ENDS_AFTER_STORED
+    }),
+    after: wholeConstraint({
+      name: 'museum_exhibition_ends_after_starts',
+      kind: 'check',
+      definition: 'CHECK ((ends_at >= starts_at))',
+      columns: [4, 3],
+      checkStored: ENDS_AT_OR_AFTER_STORED
+    }),
+    fields: ['definition']
   },
   {
     type: 'constraint-added',
@@ -1098,14 +1150,23 @@ const MIGRATION_BY_NAME = [
   {
     type: 'index-changed',
     table: LOAN,
-    index: 'museum_loan_one_open_loan',
-    fields: ['definition'],
-    definition: {
-      before:
+    before: wholeIndex({
+      name: 'museum_loan_one_open_loan',
+      definition:
         'CREATE UNIQUE INDEX museum_loan_one_open_loan ON public.museum_loan USING btree (artifact_id) WHERE (NOT returned)',
-      after:
-        'CREATE UNIQUE INDEX museum_loan_one_open_loan ON public.museum_loan USING btree (artifact_id, institution_id) WHERE (NOT returned)'
-    }
+      unique: true,
+      columns: [6],
+      predicateStored: OPEN_LOAN_PREDICATE_STORED
+    }),
+    after: wholeIndex({
+      name: 'museum_loan_one_open_loan',
+      definition:
+        'CREATE UNIQUE INDEX museum_loan_one_open_loan ON public.museum_loan USING btree (artifact_id, institution_id) WHERE (NOT returned)',
+      unique: true,
+      columns: [6, 7],
+      predicateStored: OPEN_LOAN_PREDICATE_STORED
+    }),
+    fields: ['definition']
   },
   { type: 'table-removed', table: MAKER, tableKind: 'table' },
   { type: 'table-removed', table: MAKER_COLLECTIONS, tableKind: 'table' },

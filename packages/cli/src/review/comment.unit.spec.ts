@@ -430,9 +430,9 @@ describe('commentOf', () => {
         {
           type: 'constraint-changed',
           table: hostileTable,
-          constraint: hostile,
-          fields: ['definition', 'deferrable'],
-          definition: { before: hostile, after: hostile + 'x' }
+          before: constraint(hostile, hostile),
+          after: constraint(hostile, hostile + 'x', { deferrable: true }),
+          fields: ['definition', 'deferrable']
         },
         { type: 'index-added', table: hostileTable, index: indexOf(hostile, hostile) },
         { type: 'index-removed', table: hostileTable, index: indexOf(hostile, hostile) },
@@ -446,9 +446,9 @@ describe('commentOf', () => {
         {
           type: 'index-changed',
           table: hostileTable,
-          index: hostile,
-          fields: ['definition'],
-          definition: { before: hostile, after: hostile + 'x' }
+          before: indexOf(hostile, hostile),
+          after: indexOf(hostile, hostile + 'x'),
+          fields: ['definition']
         }
       ];
       const leftOut: SnapshotLeftOut[] = [

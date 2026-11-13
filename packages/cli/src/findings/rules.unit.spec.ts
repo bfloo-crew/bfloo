@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { Change, ColumnFieldChanges, TableName } from '../diff/types.ts';
-import type { SnapshotColumn } from '../snapshot/types.ts';
+import type { SnapshotColumn, SnapshotConstraint, SnapshotIndex } from '../snapshot/types.ts';
 import { findingsOf } from './rules.ts';
 import type { Finding, FindingFacts, TableFinding, TableFindingCode } from './types.ts';
 
@@ -29,6 +29,44 @@ function column(name: string, type = 'integer'): SnapshotColumn {
     collationOid: 0,
     defaultStored: null,
     generatedStored: null
+  };
+}
+
+// An index named `d` with the given printed definition and the fields a test doesn't care about at
+// their plain values
+function indexWith(definition: string): SnapshotIndex {
+  return {
+    oid: 2,
+    name: 'd',
+    definition,
+    method: 'btree',
+    unique: false,
+    columns: [1],
+    includes: [],
+    expressionsStored: null,
+    predicateStored: null,
+    nullsNotDistinct: false,
+    valid: true,
+    options: null
+  };
+}
+
+// A check constraint named `c` with the given printed definition and the fields a test doesn't
+// care about at their plain values
+function constraintWith(definition: string): SnapshotConstraint {
+  return {
+    oid: 1,
+    name: 'c',
+    kind: 'check',
+    definition,
+    columns: [1],
+    deferrable: false,
+    deferred: false,
+    validated: true,
+    references: null,
+    checkStored: null,
+    noInherit: false,
+    backingIndexOid: null
   };
 }
 
@@ -536,11 +574,18 @@ describe('findingsOf', () => {
       { type: 'constraint-renamed', table: at('users'), oid: 1, before: 'a', after: 'b' },
       { type: 'index-renamed', table: at('users'), oid: 2, before: 'c', after: 'd' },
       {
+        type: 'constraint-changed',
+        table: at('users'),
+        before: constraintWith('CHECK (a > 0)'),
+        after: constraintWith('CHECK (a > 1)'),
+        fields: ['definition']
+      },
+      {
         type: 'index-changed',
         table: at('users'),
-        index: 'd',
-        fields: ['definition'],
-        definition: { before: 'x', after: 'y' }
+        before: indexWith('x'),
+        after: indexWith('y'),
+        fields: ['definition']
       }
     ];
 

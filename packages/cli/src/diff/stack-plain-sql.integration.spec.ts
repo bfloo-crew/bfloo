@@ -205,8 +205,8 @@ async function changesOfStatement(statement: string) {
 
 // The migration told by PostgreSQL's ids, in the diff's order (the enum changes first, then by the
 // later name of the table); a table added, moved or renamed keeps its own parts out of the list,
-// a constraint or an index dropped and made again under its name with other words is a removal and
-// an addition, and the no-change traps of the SQL (an index and a foreign key made again
+// a constraint or an index dropped and made again under its name with other words is one change
+// that holds it before and after, and the no-change traps of the SQL (an index and a foreign key made again
 // unchanged, a default set to its value, a view, a function and a comment replaced) tell nothing
 const MIGRATION_BY_IDS = [
   {
@@ -261,12 +261,26 @@ const MIGRATION_BY_IDS = [
   {
     type: 'constraint-changed',
     table: BILLING_INVOICES,
-    constraint: 'invoices_customer_id_fkey',
-    fields: ['validated'],
-    definition: {
-      before: 'FOREIGN KEY (customer_id) REFERENCES public.customers(id) NOT VALID',
-      after: 'FOREIGN KEY (customer_id) REFERENCES public.accounts(id)'
-    }
+    before: wholeForeignKey({
+      name: 'invoices_customer_id_fkey',
+      definition: 'FOREIGN KEY (customer_id) REFERENCES public.customers(id) NOT VALID',
+      columns: [3],
+      to: CUSTOMERS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action',
+      validated: false
+    }),
+    after: wholeForeignKey({
+      name: 'invoices_customer_id_fkey',
+      definition: 'FOREIGN KEY (customer_id) REFERENCES public.accounts(id)',
+      columns: [3],
+      to: ACCOUNTS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action'
+    }),
+    fields: ['validated']
   },
   {
     type: 'constraint-renamed',
@@ -292,14 +306,23 @@ const MIGRATION_BY_IDS = [
   {
     type: 'index-changed',
     table: ADDRESSES,
-    index: 'addresses_postcode_idx',
-    fields: ['options'],
-    definition: {
-      before:
+    before: wholeIndex({
+      name: 'addresses_postcode_idx',
+      definition:
         "CREATE INDEX addresses_postcode_idx ON public.addresses USING btree (postcode) WITH (fillfactor='70')",
-      after:
-        "CREATE INDEX addresses_postcode_idx ON public.addresses USING btree (postcode) WITH (fillfactor='90')"
-    }
+      unique: false,
+      columns: [5],
+      options: ['fillfactor=70']
+    }),
+    after: wholeIndex({
+      name: 'addresses_postcode_idx',
+      definition:
+        "CREATE INDEX addresses_postcode_idx ON public.addresses USING btree (postcode) WITH (fillfactor='90')",
+      unique: false,
+      columns: [5],
+      options: ['fillfactor=90']
+    }),
+    fields: ['options']
   },
   { type: 'table-removed', table: AUDIT_ENTRIES, tableKind: 'table' },
   { type: 'table-added', table: AUDIT_ENTRIES, tableKind: 'partitioned' },
@@ -336,9 +359,19 @@ const MIGRATION_BY_IDS = [
   {
     type: 'constraint-changed',
     table: DISCOUNTS,
-    constraint: 'discounts_pkey',
-    fields: ['columns'],
-    definition: { before: 'PRIMARY KEY (code)', after: 'PRIMARY KEY (code, slot)' }
+    before: wholeConstraint({
+      name: 'discounts_pkey',
+      kind: 'primary-key',
+      definition: 'PRIMARY KEY (code)',
+      columns: [1]
+    }),
+    after: wholeConstraint({
+      name: 'discounts_pkey',
+      kind: 'primary-key',
+      definition: 'PRIMARY KEY (code, slot)',
+      columns: [1, 3]
+    }),
+    fields: ['columns']
   },
   { type: 'column-added', table: DRIVERS, column: wholeTextColumn(11, 'home_depot', false) },
   {
@@ -388,24 +421,47 @@ const MIGRATION_BY_IDS = [
   {
     type: 'constraint-changed',
     table: PARCELS,
-    constraint: 'parcels_declared_value_check',
-    fields: ['validated'],
-    definition: {
-      before: 'CHECK ((declared_value >= (0)::numeric)) NOT VALID',
-      after: 'CHECK ((declared_value >= (0)::numeric))'
-    }
+    before: wholeConstraint({
+      name: 'parcels_declared_value_check',
+      kind: 'check',
+      definition: 'CHECK ((declared_value >= (0)::numeric)) NOT VALID',
+      columns: [11],
+      validated: false,
+      checkStored: DECLARED_VALUE_CHECK_STORED
+    }),
+    after: wholeConstraint({
+      name: 'parcels_declared_value_check',
+      kind: 'check',
+      definition: 'CHECK ((declared_value >= (0)::numeric))',
+      columns: [11],
+      checkStored: DECLARED_VALUE_CHECK_STORED
+    }),
+    fields: ['validated']
   },
   {
     type: 'constraint-changed',
     table: PARCELS,
-    constraint: 'parcels_origin_id_fkey',
-    fields: ['onDelete'],
-    definition: {
-      before:
+    before: wholeForeignKey({
+      name: 'parcels_origin_id_fkey',
+      definition:
         'FOREIGN KEY (origin_id) REFERENCES public.addresses(id) ON UPDATE RESTRICT ON DELETE RESTRICT',
-      after:
-        'FOREIGN KEY (origin_id) REFERENCES public.addresses(id) ON UPDATE RESTRICT ON DELETE SET NULL'
-    }
+      columns: [4],
+      to: ADDRESSES,
+      toColumns: [1],
+      onUpdate: 'restrict',
+      onDelete: 'restrict'
+    }),
+    after: wholeForeignKey({
+      name: 'parcels_origin_id_fkey',
+      definition:
+        'FOREIGN KEY (origin_id) REFERENCES public.addresses(id) ON UPDATE RESTRICT ON DELETE SET NULL',
+      columns: [4],
+      to: ADDRESSES,
+      toColumns: [1],
+      onUpdate: 'restrict',
+      onDelete: 'set null'
+    }),
+    fields: ['onDelete']
   },
   {
     type: 'index-removed',
@@ -429,14 +485,21 @@ const MIGRATION_BY_IDS = [
   {
     type: 'index-changed',
     table: PARCELS,
-    index: 'parcels_status_created_idx',
-    fields: ['columns'],
-    definition: {
-      before:
+    before: wholeIndex({
+      name: 'parcels_status_created_idx',
+      definition:
         'CREATE INDEX parcels_status_created_idx ON public.parcels USING btree (status, created_at)',
-      after:
-        'CREATE INDEX parcels_status_created_idx ON public.parcels USING btree (status, weight_g)'
-    }
+      unique: false,
+      columns: [8, 20]
+    }),
+    after: wholeIndex({
+      name: 'parcels_status_created_idx',
+      definition:
+        'CREATE INDEX parcels_status_created_idx ON public.parcels USING btree (status, weight_g)',
+      unique: false,
+      columns: [8, 10]
+    }),
+    fields: ['columns']
   },
   {
     type: 'column-changed',
@@ -491,14 +554,29 @@ const MIGRATION_BY_IDS = [
   {
     type: 'constraint-changed',
     table: STOPS,
-    constraint: 'stops_route_id_fkey',
-    fields: ['deferrable', 'deferred'],
-    definition: {
-      before:
+    before: wholeForeignKey({
+      name: 'stops_route_id_fkey',
+      definition:
         'FOREIGN KEY (route_id) REFERENCES public.routes(id) ON UPDATE CASCADE ON DELETE CASCADE',
-      after:
-        'FOREIGN KEY (route_id) REFERENCES public.routes(id) ON UPDATE CASCADE ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED'
-    }
+      columns: [1],
+      to: ROUTES,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'cascade'
+    }),
+    after: wholeForeignKey({
+      name: 'stops_route_id_fkey',
+      definition:
+        'FOREIGN KEY (route_id) REFERENCES public.routes(id) ON UPDATE CASCADE ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED',
+      columns: [1],
+      to: ROUTES,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'cascade',
+      deferrable: true,
+      deferred: true
+    }),
+    fields: ['deferrable', 'deferred']
   },
   {
     type: 'index-added',
@@ -616,12 +694,26 @@ const MIGRATION_BY_NAME = [
   {
     type: 'constraint-changed',
     table: BILLING_INVOICES,
-    constraint: 'invoices_customer_id_fkey',
-    fields: ['definition', 'validated'],
-    definition: {
-      before: 'FOREIGN KEY (customer_id) REFERENCES public.customers(id) NOT VALID',
-      after: 'FOREIGN KEY (customer_id) REFERENCES public.accounts(id)'
-    }
+    before: wholeForeignKey({
+      name: 'invoices_customer_id_fkey',
+      definition: 'FOREIGN KEY (customer_id) REFERENCES public.customers(id) NOT VALID',
+      columns: [3],
+      to: CUSTOMERS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action',
+      validated: false
+    }),
+    after: wholeForeignKey({
+      name: 'invoices_customer_id_fkey',
+      definition: 'FOREIGN KEY (customer_id) REFERENCES public.accounts(id)',
+      columns: [3],
+      to: ACCOUNTS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action'
+    }),
+    fields: ['definition', 'validated']
   },
   {
     type: 'constraint-added',
@@ -682,34 +774,63 @@ const MIGRATION_BY_NAME = [
   {
     type: 'constraint-changed',
     table: ADDRESSES,
-    constraint: 'addresses_customer_id_fkey',
-    fields: ['definition'],
-    definition: {
-      before: 'FOREIGN KEY (customer_id) REFERENCES public.customers(id) ON DELETE CASCADE',
-      after: 'FOREIGN KEY (customer_id) REFERENCES public.accounts(id) ON DELETE CASCADE'
-    }
+    before: wholeForeignKey({
+      name: 'addresses_customer_id_fkey',
+      definition: 'FOREIGN KEY (customer_id) REFERENCES public.customers(id) ON DELETE CASCADE',
+      columns: [2],
+      to: CUSTOMERS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'cascade'
+    }),
+    after: wholeForeignKey({
+      name: 'addresses_customer_id_fkey',
+      definition: 'FOREIGN KEY (customer_id) REFERENCES public.accounts(id) ON DELETE CASCADE',
+      columns: [2],
+      to: ACCOUNTS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'cascade'
+    }),
+    fields: ['definition']
   },
   {
     type: 'constraint-changed',
     table: ADDRESSES,
-    constraint: 'addresses_customer_id_line2_key',
-    fields: ['definition'],
-    definition: {
-      before: 'UNIQUE NULLS NOT DISTINCT (customer_id, line2)',
-      after: 'UNIQUE NULLS NOT DISTINCT (customer_id, unit)'
-    }
+    before: wholeConstraint({
+      name: 'addresses_customer_id_line2_key',
+      kind: 'unique',
+      definition: 'UNIQUE NULLS NOT DISTINCT (customer_id, line2)',
+      columns: [2, 4]
+    }),
+    after: wholeConstraint({
+      name: 'addresses_customer_id_line2_key',
+      kind: 'unique',
+      definition: 'UNIQUE NULLS NOT DISTINCT (customer_id, unit)',
+      columns: [2, 4]
+    }),
+    fields: ['definition']
   },
   {
     type: 'index-changed',
     table: ADDRESSES,
-    index: 'addresses_postcode_idx',
-    fields: ['definition'],
-    definition: {
-      before:
+    before: wholeIndex({
+      name: 'addresses_postcode_idx',
+      definition:
         "CREATE INDEX addresses_postcode_idx ON public.addresses USING btree (postcode) WITH (fillfactor='70')",
-      after:
-        "CREATE INDEX addresses_postcode_idx ON public.addresses USING btree (postcode) WITH (fillfactor='90')"
-    }
+      unique: false,
+      columns: [5],
+      options: ['fillfactor=70']
+    }),
+    after: wholeIndex({
+      name: 'addresses_postcode_idx',
+      definition:
+        "CREATE INDEX addresses_postcode_idx ON public.addresses USING btree (postcode) WITH (fillfactor='90')",
+      unique: false,
+      columns: [5],
+      options: ['fillfactor=90']
+    }),
+    fields: ['definition']
   },
   {
     type: 'table-kind-changed',
@@ -719,9 +840,19 @@ const MIGRATION_BY_NAME = [
   {
     type: 'constraint-changed',
     table: AUDIT_ENTRIES,
-    constraint: 'audit_entries_pkey',
-    fields: ['definition'],
-    definition: { before: 'PRIMARY KEY (id)', after: 'PRIMARY KEY (id, at)' }
+    before: wholeConstraint({
+      name: 'audit_entries_pkey',
+      kind: 'primary-key',
+      definition: 'PRIMARY KEY (id)',
+      columns: [1]
+    }),
+    after: wholeConstraint({
+      name: 'audit_entries_pkey',
+      kind: 'primary-key',
+      definition: 'PRIMARY KEY (id, at)',
+      columns: [1, 3]
+    }),
+    fields: ['definition']
   },
   { type: 'table-added', table: AUDIT_ENTRIES_2026, tableKind: 'table' },
   { type: 'table-removed', table: CUSTOMERS, tableKind: 'table' },
@@ -757,9 +888,19 @@ const MIGRATION_BY_NAME = [
   {
     type: 'constraint-changed',
     table: DISCOUNTS,
-    constraint: 'discounts_pkey',
-    fields: ['definition'],
-    definition: { before: 'PRIMARY KEY (code)', after: 'PRIMARY KEY (code, slot)' }
+    before: wholeConstraint({
+      name: 'discounts_pkey',
+      kind: 'primary-key',
+      definition: 'PRIMARY KEY (code)',
+      columns: [1]
+    }),
+    after: wholeConstraint({
+      name: 'discounts_pkey',
+      kind: 'primary-key',
+      definition: 'PRIMARY KEY (code, slot)',
+      columns: [1, 3]
+    }),
+    fields: ['definition']
   },
   { type: 'column-added', table: DRIVERS, column: wholeTextColumn(11, 'home_depot', false) },
   {
@@ -792,12 +933,25 @@ const MIGRATION_BY_NAME = [
   {
     type: 'constraint-changed',
     table: NOTIFICATIONS,
-    constraint: 'notifications_customer_id_fkey',
-    fields: ['definition'],
-    definition: {
-      before: 'FOREIGN KEY (customer_id) REFERENCES public.customers(id) ON DELETE CASCADE',
-      after: 'FOREIGN KEY (customer_id) REFERENCES public.accounts(id) ON DELETE CASCADE'
-    }
+    before: wholeForeignKey({
+      name: 'notifications_customer_id_fkey',
+      definition: 'FOREIGN KEY (customer_id) REFERENCES public.customers(id) ON DELETE CASCADE',
+      columns: [2],
+      to: CUSTOMERS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'cascade'
+    }),
+    after: wholeForeignKey({
+      name: 'notifications_customer_id_fkey',
+      definition: 'FOREIGN KEY (customer_id) REFERENCES public.accounts(id) ON DELETE CASCADE',
+      columns: [2],
+      to: ACCOUNTS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'cascade'
+    }),
+    fields: ['definition']
   },
   {
     type: 'column-changed',
@@ -831,34 +985,70 @@ const MIGRATION_BY_NAME = [
   {
     type: 'constraint-changed',
     table: PARCELS,
-    constraint: 'parcels_customer_id_fkey',
-    fields: ['definition'],
-    definition: {
-      before: 'FOREIGN KEY (customer_id) REFERENCES public.customers(id)',
-      after: 'FOREIGN KEY (customer_id) REFERENCES public.accounts(id)'
-    }
+    before: wholeForeignKey({
+      name: 'parcels_customer_id_fkey',
+      definition: 'FOREIGN KEY (customer_id) REFERENCES public.customers(id)',
+      columns: [3],
+      to: CUSTOMERS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action'
+    }),
+    after: wholeForeignKey({
+      name: 'parcels_customer_id_fkey',
+      definition: 'FOREIGN KEY (customer_id) REFERENCES public.accounts(id)',
+      columns: [3],
+      to: ACCOUNTS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action'
+    }),
+    fields: ['definition']
   },
   {
     type: 'constraint-changed',
     table: PARCELS,
-    constraint: 'parcels_declared_value_check',
-    fields: ['definition', 'validated'],
-    definition: {
-      before: 'CHECK ((declared_value >= (0)::numeric)) NOT VALID',
-      after: 'CHECK ((declared_value >= (0)::numeric))'
-    }
+    before: wholeConstraint({
+      name: 'parcels_declared_value_check',
+      kind: 'check',
+      definition: 'CHECK ((declared_value >= (0)::numeric)) NOT VALID',
+      columns: [11],
+      validated: false,
+      checkStored: DECLARED_VALUE_CHECK_STORED
+    }),
+    after: wholeConstraint({
+      name: 'parcels_declared_value_check',
+      kind: 'check',
+      definition: 'CHECK ((declared_value >= (0)::numeric))',
+      columns: [11],
+      checkStored: DECLARED_VALUE_CHECK_STORED
+    }),
+    fields: ['definition', 'validated']
   },
   {
     type: 'constraint-changed',
     table: PARCELS,
-    constraint: 'parcels_origin_id_fkey',
-    fields: ['definition'],
-    definition: {
-      before:
+    before: wholeForeignKey({
+      name: 'parcels_origin_id_fkey',
+      definition:
         'FOREIGN KEY (origin_id) REFERENCES public.addresses(id) ON UPDATE RESTRICT ON DELETE RESTRICT',
-      after:
-        'FOREIGN KEY (origin_id) REFERENCES public.addresses(id) ON UPDATE RESTRICT ON DELETE SET NULL'
-    }
+      columns: [4],
+      to: ADDRESSES,
+      toColumns: [1],
+      onUpdate: 'restrict',
+      onDelete: 'restrict'
+    }),
+    after: wholeForeignKey({
+      name: 'parcels_origin_id_fkey',
+      definition:
+        'FOREIGN KEY (origin_id) REFERENCES public.addresses(id) ON UPDATE RESTRICT ON DELETE SET NULL',
+      columns: [4],
+      to: ADDRESSES,
+      toColumns: [1],
+      onUpdate: 'restrict',
+      onDelete: 'set null'
+    }),
+    fields: ['definition']
   },
   {
     type: 'index-removed',
@@ -899,14 +1089,21 @@ const MIGRATION_BY_NAME = [
   {
     type: 'index-changed',
     table: PARCELS,
-    index: 'parcels_status_created_idx',
-    fields: ['definition'],
-    definition: {
-      before:
+    before: wholeIndex({
+      name: 'parcels_status_created_idx',
+      definition:
         'CREATE INDEX parcels_status_created_idx ON public.parcels USING btree (status, created_at)',
-      after:
-        'CREATE INDEX parcels_status_created_idx ON public.parcels USING btree (status, weight_g)'
-    }
+      unique: false,
+      columns: [8, 20]
+    }),
+    after: wholeIndex({
+      name: 'parcels_status_created_idx',
+      definition:
+        'CREATE INDEX parcels_status_created_idx ON public.parcels USING btree (status, weight_g)',
+      unique: false,
+      columns: [8, 10]
+    }),
+    fields: ['definition']
   },
   {
     type: 'column-changed',
@@ -961,14 +1158,29 @@ const MIGRATION_BY_NAME = [
   {
     type: 'constraint-changed',
     table: STOPS,
-    constraint: 'stops_route_id_fkey',
-    fields: ['definition', 'deferrable', 'deferred'],
-    definition: {
-      before:
+    before: wholeForeignKey({
+      name: 'stops_route_id_fkey',
+      definition:
         'FOREIGN KEY (route_id) REFERENCES public.routes(id) ON UPDATE CASCADE ON DELETE CASCADE',
-      after:
-        'FOREIGN KEY (route_id) REFERENCES public.routes(id) ON UPDATE CASCADE ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED'
-    }
+      columns: [1],
+      to: ROUTES,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'cascade'
+    }),
+    after: wholeForeignKey({
+      name: 'stops_route_id_fkey',
+      definition:
+        'FOREIGN KEY (route_id) REFERENCES public.routes(id) ON UPDATE CASCADE ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED',
+      columns: [1],
+      to: ROUTES,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'cascade',
+      deferrable: true,
+      deferred: true
+    }),
+    fields: ['definition', 'deferrable', 'deferred']
   },
   {
     type: 'index-added',
@@ -1732,16 +1944,26 @@ describePostgres('the plain SQL stack', () => {
         'alter table parcels validate constraint parcels_declared_value_check'
       );
 
-      expect(changes).toEqual([
+      expect<unknown>(changes).toEqual([
         {
           type: 'constraint-changed',
           table: PARCELS,
-          constraint: 'parcels_declared_value_check',
-          fields: ['validated'],
-          definition: {
-            before: 'CHECK ((declared_value >= (0)::numeric)) NOT VALID',
-            after: 'CHECK ((declared_value >= (0)::numeric))'
-          }
+          before: wholeConstraint({
+            name: 'parcels_declared_value_check',
+            kind: 'check',
+            definition: 'CHECK ((declared_value >= (0)::numeric)) NOT VALID',
+            columns: [11],
+            validated: false,
+            checkStored: DECLARED_VALUE_CHECK_STORED
+          }),
+          after: wholeConstraint({
+            name: 'parcels_declared_value_check',
+            kind: 'check',
+            definition: 'CHECK ((declared_value >= (0)::numeric))',
+            columns: [11],
+            checkStored: DECLARED_VALUE_CHECK_STORED
+          }),
+          fields: ['validated']
         }
       ]);
     });
@@ -1751,18 +1973,33 @@ describePostgres('the plain SQL stack', () => {
         'alter table stops alter constraint stops_route_id_fkey deferrable initially deferred'
       );
 
-      expect(changes).toEqual([
+      expect<unknown>(changes).toEqual([
         {
           type: 'constraint-changed',
           table: STOPS,
-          constraint: 'stops_route_id_fkey',
-          fields: ['deferrable', 'deferred'],
-          definition: {
-            before:
+          before: wholeForeignKey({
+            name: 'stops_route_id_fkey',
+            definition:
               'FOREIGN KEY (route_id) REFERENCES public.routes(id) ON UPDATE CASCADE ON DELETE CASCADE',
-            after:
-              'FOREIGN KEY (route_id) REFERENCES public.routes(id) ON UPDATE CASCADE ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED'
-          }
+            columns: [1],
+            to: ROUTES,
+            toColumns: [1],
+            onUpdate: 'cascade',
+            onDelete: 'cascade'
+          }),
+          after: wholeForeignKey({
+            name: 'stops_route_id_fkey',
+            definition:
+              'FOREIGN KEY (route_id) REFERENCES public.routes(id) ON UPDATE CASCADE ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED',
+            columns: [1],
+            to: ROUTES,
+            toColumns: [1],
+            onUpdate: 'cascade',
+            onDelete: 'cascade',
+            deferrable: true,
+            deferred: true
+          }),
+          fields: ['deferrable', 'deferred']
         }
       ]);
     });

@@ -279,12 +279,15 @@ export const CHANGES: Record<Change['type'], Change> = {
   'constraint-changed': {
     type: 'constraint-changed',
     table: at('pet'),
-    constraint: 'pet_clinic_fkey',
-    fields: ['onDelete', 'definition', 'deferrable'],
-    definition: {
-      before: 'FOREIGN KEY (clinic_id) REFERENCES clinic(id)',
-      after: 'FOREIGN KEY (clinic_id) REFERENCES clinic(id) ON DELETE CASCADE DEFERRABLE'
-    }
+    before: constraint('pet_clinic_fkey', 'FOREIGN KEY (clinic_id) REFERENCES clinic(id)', {
+      kind: 'foreign-key'
+    }),
+    after: constraint(
+      'pet_clinic_fkey',
+      'FOREIGN KEY (clinic_id) REFERENCES clinic(id) ON DELETE CASCADE DEFERRABLE',
+      { kind: 'foreign-key', deferrable: true }
+    ),
+    fields: ['onDelete', 'definition', 'deferrable']
   },
   'index-added': {
     type: 'index-added',
@@ -313,12 +316,16 @@ export const CHANGES: Record<Change['type'], Change> = {
   'index-changed': {
     type: 'index-changed',
     table: at('pet'),
-    index: 'pet_species_idx',
-    fields: ['columns', 'definition'],
-    definition: {
-      before: 'CREATE INDEX pet_species_idx ON public.pet USING btree (species)',
-      after: 'CREATE INDEX pet_species_idx ON public.pet USING btree (species, name)'
-    }
+    before: indexOf(
+      'pet_species_idx',
+      'CREATE INDEX pet_species_idx ON public.pet USING btree (species)'
+    ),
+    after: indexOf(
+      'pet_species_idx',
+      'CREATE INDEX pet_species_idx ON public.pet USING btree (species, name)',
+      { columns: [1, 2] }
+    ),
+    fields: ['columns', 'definition']
   }
 };
 

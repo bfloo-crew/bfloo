@@ -276,12 +276,24 @@ export interface ConstraintChanged {
   type: 'constraint-changed';
   /** The table, by its later name. */
   table: TableName;
-  /** The constraint, by its later name. */
-  constraint: string;
+  /**
+   * The constraint in the earlier snapshot, with every field. For a kept constraint it has the
+   * oid of `after`; for one made again under its name, another; across two databases it is the
+   * earlier database's. Its name is the earlier name when the same object was also renamed; that
+   * rename is told by its own `constraint-renamed` change. Across two databases only `fields`,
+   * the printed `definition` and the flags are comparable; the oids, attnums, `backingIndexOid`
+   * and stored forms belong to their own database, so `before.oid` and `after.oid` differing
+   * there is no change.
+   */
+  before: SnapshotConstraint;
+  /**
+   * The constraint in the later snapshot, with every field; its name is the constraint's name (the
+   * later one after a rename), and its kind, columns and reference tell what the change risks.
+   * The same holds across two databases as for `before`.
+   */
+  after: SnapshotConstraint;
   /** The fields that differ; at least one. */
   fields: ConstraintField[];
-  /** The printed definition before and after, which is what a person is shown. */
-  definition: Before<string>;
 }
 
 /**
@@ -356,12 +368,22 @@ export interface IndexChanged {
   type: 'index-changed';
   /** The table, by its later name. */
   table: TableName;
-  /** The index, by its later name. */
-  index: string;
+  /**
+   * The index in the earlier snapshot, with every field. For a kept index it has the oid of
+   * `after`; for one made again under its name, another; across two databases it is the earlier
+   * database's. Its name is the earlier name when the same object was also renamed; that rename
+   * is told by its own `index-renamed` change. Across two databases only `fields`, the printed
+   * `definition` and the flags are comparable; the oids, attnums and stored forms belong to their
+   * own database, so `before.oid` and `after.oid` differing there is no change.
+   */
+  before: SnapshotIndex;
+  /**
+   * The index in the later snapshot, with every field; its name is the index's name (the later
+   * one after a rename). The same holds across two databases as for `before`.
+   */
+  after: SnapshotIndex;
   /** The fields that differ; at least one. */
   fields: IndexField[];
-  /** The printed definition before and after, which is what a person is shown. */
-  definition: Before<string>;
 }
 
 /** An enum type as a person names it: its schema and its name. */

@@ -99,11 +99,26 @@ const TITLE_LOWER_STORED =
 const TITLE_LOWER_TRIMMED_STORED =
   '{RELABELTYPE :arg {FUNCEXPR :funcid 870 :funcresulttype 25 :funcretset false :funcvariadic false :funcformat 0 :funccollid 100 :inputcollid 100 :args ({FUNCEXPR :funcid 885 :funcresulttype 25 :funcretset false :funcvariadic false :funcformat 0 :funccollid 100 :inputcollid 100 :args ({RELABELTYPE :arg {VAR :varno 1 :varattno 2 :vartype 1043 :vartypmod -1 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 2 } :resulttype 25 :resulttypmod -1 :resultcollid 100 :relabelformat 2 }) }) } :resulttype 1043 :resulttypmod -1 :resultcollid 100 :relabelformat 2 }';
 
+// The stored condition of index_books_on_isbn at the base, `isbn IS NOT NULL`, on the same terms
+const ISBN_PRESENT_STORED =
+  '{NULLTEST :arg {VAR :varno 1 :varattno 3 :vartype 1043 :vartypmod 17 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 3 } :nulltesttype 1 :argisrow false }';
+
+// The stored condition of index_books_on_isbn after the migration, `isbn IS NOT NULL AND isbn <>
+// ''`: the empty text holds the byte 16, below 128
+const ISBN_NOT_EMPTY_STORED =
+  '{BOOLEXPR :boolop and :args ({NULLTEST :arg {VAR :varno 1 :varattno 3 :vartype 1043 :vartypmod 17 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 3 } :nulltesttype 1 :argisrow false } {OPEXPR :opno 531 :opfuncid 157 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 100 :args ({RELABELTYPE :arg {VAR :varno 1 :varattno 3 :vartype 1043 :vartypmod 17 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 3 } :resulttype 25 :resulttypmod -1 :resultcollid 100 :relabelformat 2 } {CONST :consttype 25 :consttypmod -1 :constcollid 100 :constlen -1 :constbyval false :constisnull false  :constvalue 4 [ 16 0 0 0 ]}) }) }';
+
 // The stored form of the check `amount < 1000` (NOT VALID) on public.fines, as
 // storedConstraintFact says it: the constant 1000 holds the byte 232, which PostgreSQL prints
 // signed on x86-64 and unsigned on arm64, so a byte may carry a minus sign
 const AMOUNT_LIMIT_CHECK_STORED = expect.stringMatching(
   /^\{OPEXPR :opno 1754 :opfuncid 1722 .* :constvalue 4 \[( -?\d+)+ \]\}\) \}\) \} \| none$/
+);
+
+// The same stored form of that check, as a constraint holds it in `checkStored`: without the
+// ` | none` that storedConstraintFact adds, and on the same terms
+const AMOUNT_LIMIT_EXPRESSION_STORED = expect.stringMatching(
+  /^\{OPEXPR :opno 1754 :opfuncid 1722 .* :constvalue 4 \[( -?\d+)+ \]\}\) \}\) \}$/
 );
 
 // The stored form of the default nextval of a bigserial id, as storedColumnFact says it: it holds
@@ -136,10 +151,9 @@ function storedColumnFact(table: SnapshotTable, item: string) {
 // The migration told by PostgreSQL's ids, in the diff's order (the enum changes first, then by
 // the later name of the table, a removed table by its earlier one); a table moved, renamed or
 // added keeps its own parts out of the list, a column renamed is told from one dropped and
-// added, and a constraint or an index dropped and made again under its name with other words is a
-// removal and an addition, as it is a new object (so are a generated column made again and an index
-// rebuilt with other included columns or another condition, as PostgreSQL changes none in place);
-// a collation and a foreign key's deferrability are changed in place and told as fields. Nothing is
+// added, and a constraint or an index dropped and made again under its name with other words is one
+// change that holds it before and after (a generated column made again is a removal and an
+// addition, as PostgreSQL changes none in place); a collation and a foreign key's deferrability are changed in place and told as fields. Nothing is
 // told for the index dropped and made
 // again unchanged, the foreign key dropped and added again unchanged, the default set to the value
 // it has, the index of copies.barcode that its type change rebuilt, or the column holds.state moved
@@ -259,14 +273,23 @@ const MIGRATION_BY_IDS = [
   {
     type: 'index-changed',
     table: BOOKS,
-    index: 'index_books_on_isbn',
-    fields: ['predicate'],
-    definition: {
-      before:
+    before: wholeIndex({
+      name: 'index_books_on_isbn',
+      definition:
         'CREATE UNIQUE INDEX index_books_on_isbn ON public.books USING btree (isbn) WHERE (isbn IS NOT NULL)',
-      after:
-        "CREATE UNIQUE INDEX index_books_on_isbn ON public.books USING btree (isbn) WHERE ((isbn IS NOT NULL) AND ((isbn)::text <> ''::text))"
-    }
+      unique: true,
+      columns: [3],
+      predicateStored: ISBN_PRESENT_STORED
+    }),
+    after: wholeIndex({
+      name: 'index_books_on_isbn',
+      definition:
+        "CREATE UNIQUE INDEX index_books_on_isbn ON public.books USING btree (isbn) WHERE ((isbn IS NOT NULL) AND ((isbn)::text <> ''::text))",
+      unique: true,
+      columns: [3],
+      predicateStored: ISBN_NOT_EMPTY_STORED
+    }),
+    fields: ['predicate']
   },
   {
     type: 'index-removed',
@@ -391,32 +414,69 @@ const MIGRATION_BY_IDS = [
   {
     type: 'constraint-changed',
     table: FINES,
-    constraint: 'chk_rails_5d7b1c9e02',
-    fields: ['validated'],
-    definition: {
-      before: 'CHECK ((amount < (1000)::numeric)) NOT VALID',
-      after: 'CHECK ((amount < (1000)::numeric))'
-    }
+    before: wholeConstraint({
+      name: 'chk_rails_5d7b1c9e02',
+      kind: 'check',
+      definition: 'CHECK ((amount < (1000)::numeric)) NOT VALID',
+      columns: [4],
+      validated: false,
+      checkStored: AMOUNT_LIMIT_EXPRESSION_STORED
+    }),
+    after: wholeConstraint({
+      name: 'chk_rails_5d7b1c9e02',
+      kind: 'check',
+      definition: 'CHECK ((amount < (1000)::numeric))',
+      columns: [4],
+      checkStored: AMOUNT_LIMIT_EXPRESSION_STORED
+    }),
+    fields: ['validated']
   },
   {
     type: 'constraint-changed',
     table: FINES,
-    constraint: 'fk_rails_708192a3b4',
-    fields: ['validated'],
-    definition: {
-      before: 'FOREIGN KEY (loan_id) REFERENCES public.loans(id) NOT VALID',
-      after: 'FOREIGN KEY (loan_id) REFERENCES public.loans(id)'
-    }
+    before: wholeForeignKey({
+      name: 'fk_rails_708192a3b4',
+      definition: 'FOREIGN KEY (loan_id) REFERENCES public.loans(id) NOT VALID',
+      columns: [2],
+      to: LOANS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action',
+      validated: false
+    }),
+    after: wholeForeignKey({
+      name: 'fk_rails_708192a3b4',
+      definition: 'FOREIGN KEY (loan_id) REFERENCES public.loans(id)',
+      columns: [2],
+      to: LOANS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action'
+    }),
+    fields: ['validated']
   },
   {
     type: 'constraint-changed',
     table: HOLDS,
-    constraint: 'fk_rails_5e6f708192',
-    fields: ['onDelete'],
-    definition: {
-      before: 'FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE',
-      after: 'FOREIGN KEY (member_id) REFERENCES public.patrons(id) ON DELETE RESTRICT'
-    }
+    before: wholeForeignKey({
+      name: 'fk_rails_5e6f708192',
+      definition: 'FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE',
+      columns: [2],
+      to: MEMBERS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'cascade'
+    }),
+    after: wholeForeignKey({
+      name: 'fk_rails_5e6f708192',
+      definition: 'FOREIGN KEY (member_id) REFERENCES public.patrons(id) ON DELETE RESTRICT',
+      columns: [2],
+      to: PATRONS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'restrict'
+    }),
+    fields: ['onDelete']
   },
   {
     type: 'index-added',
@@ -483,26 +543,42 @@ const MIGRATION_BY_IDS = [
   {
     type: 'index-changed',
     table: LOANS,
-    index: 'index_loans_on_copy_id',
-    fields: ['includes'],
-    definition: {
-      before:
+    before: wholeIndex({
+      name: 'index_loans_on_copy_id',
+      definition:
         'CREATE INDEX index_loans_on_copy_id ON public.loans USING btree (copy_id) INCLUDE (due_on)',
-      after:
-        'CREATE INDEX index_loans_on_copy_id ON public.loans USING btree (copy_id) INCLUDE (due_on, status)'
-    }
+      unique: false,
+      columns: [3],
+      includes: [6]
+    }),
+    after: wholeIndex({
+      name: 'index_loans_on_copy_id',
+      definition:
+        'CREATE INDEX index_loans_on_copy_id ON public.loans USING btree (copy_id) INCLUDE (due_on, status)',
+      unique: false,
+      columns: [3],
+      includes: [6, 4]
+    }),
+    fields: ['includes']
   },
   {
     type: 'index-changed',
     table: LOANS,
-    index: 'index_loans_on_member_id_and_status',
-    fields: ['columns'],
-    definition: {
-      before:
+    before: wholeIndex({
+      name: 'index_loans_on_member_id_and_status',
+      definition:
         'CREATE INDEX index_loans_on_member_id_and_status ON public.loans USING btree (member_id, status)',
-      after:
-        'CREATE INDEX index_loans_on_member_id_and_status ON public.loans USING btree (member_id, status, due_on)'
-    }
+      unique: false,
+      columns: [2, 4]
+    }),
+    after: wholeIndex({
+      name: 'index_loans_on_member_id_and_status',
+      definition:
+        'CREATE INDEX index_loans_on_member_id_and_status ON public.loans USING btree (member_id, status, due_on)',
+      unique: false,
+      columns: [2, 4, 6]
+    }),
+    fields: ['columns']
   },
   { type: 'table-renamed', before: MEMBERS, after: PATRONS },
   {
@@ -536,12 +612,28 @@ const MIGRATION_BY_IDS = [
   {
     type: 'constraint-changed',
     table: SIGN_UPS,
-    constraint: 'fk_rails_a3b4c5d6e7',
-    fields: ['deferrable', 'deferred'],
-    definition: {
-      before: 'FOREIGN KEY (event_id) REFERENCES public.events(id) DEFERRABLE INITIALLY DEFERRED',
-      after: 'FOREIGN KEY (event_id) REFERENCES public.events(id)'
-    }
+    before: wholeForeignKey({
+      name: 'fk_rails_a3b4c5d6e7',
+      definition:
+        'FOREIGN KEY (event_id) REFERENCES public.events(id) DEFERRABLE INITIALLY DEFERRED',
+      columns: [1],
+      to: EVENTS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action',
+      deferrable: true,
+      deferred: true
+    }),
+    after: wholeForeignKey({
+      name: 'fk_rails_a3b4c5d6e7',
+      definition: 'FOREIGN KEY (event_id) REFERENCES public.events(id)',
+      columns: [1],
+      to: EVENTS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action'
+    }),
+    fields: ['deferrable', 'deferred']
   },
   {
     type: 'constraint-removed',
@@ -559,12 +651,19 @@ const MIGRATION_BY_IDS = [
   {
     type: 'constraint-changed',
     table: SIGN_UPS,
-    constraint: 'sign_ups_pkey',
-    fields: ['columns'],
-    definition: {
-      before: 'PRIMARY KEY (event_id, member_id)',
-      after: 'PRIMARY KEY (event_id, member_id, registered_at)'
-    }
+    before: wholeConstraint({
+      name: 'sign_ups_pkey',
+      kind: 'primary-key',
+      definition: 'PRIMARY KEY (event_id, member_id)',
+      columns: [1, 2]
+    }),
+    after: wholeConstraint({
+      name: 'sign_ups_pkey',
+      kind: 'primary-key',
+      definition: 'PRIMARY KEY (event_id, member_id, registered_at)',
+      columns: [1, 2, 3]
+    }),
+    fields: ['columns']
   },
   {
     type: 'index-added',
@@ -716,14 +815,23 @@ const MIGRATION_BY_NAME = [
   {
     type: 'index-changed',
     table: BOOKS,
-    index: 'index_books_on_isbn',
-    fields: ['definition'],
-    definition: {
-      before:
+    before: wholeIndex({
+      name: 'index_books_on_isbn',
+      definition:
         'CREATE UNIQUE INDEX index_books_on_isbn ON public.books USING btree (isbn) WHERE (isbn IS NOT NULL)',
-      after:
-        "CREATE UNIQUE INDEX index_books_on_isbn ON public.books USING btree (isbn) WHERE ((isbn IS NOT NULL) AND ((isbn)::text <> ''::text))"
-    }
+      unique: true,
+      columns: [3],
+      predicateStored: ISBN_PRESENT_STORED
+    }),
+    after: wholeIndex({
+      name: 'index_books_on_isbn',
+      definition:
+        "CREATE UNIQUE INDEX index_books_on_isbn ON public.books USING btree (isbn) WHERE ((isbn IS NOT NULL) AND ((isbn)::text <> ''::text))",
+      unique: true,
+      columns: [3],
+      predicateStored: ISBN_NOT_EMPTY_STORED
+    }),
+    fields: ['definition']
   },
   {
     type: 'index-removed',
@@ -873,42 +981,92 @@ const MIGRATION_BY_NAME = [
   {
     type: 'constraint-changed',
     table: FINES,
-    constraint: 'chk_rails_5d7b1c9e02',
-    fields: ['definition', 'validated'],
-    definition: {
-      before: 'CHECK ((amount < (1000)::numeric)) NOT VALID',
-      after: 'CHECK ((amount < (1000)::numeric))'
-    }
+    before: wholeConstraint({
+      name: 'chk_rails_5d7b1c9e02',
+      kind: 'check',
+      definition: 'CHECK ((amount < (1000)::numeric)) NOT VALID',
+      columns: [4],
+      validated: false,
+      checkStored: AMOUNT_LIMIT_EXPRESSION_STORED
+    }),
+    after: wholeConstraint({
+      name: 'chk_rails_5d7b1c9e02',
+      kind: 'check',
+      definition: 'CHECK ((amount < (1000)::numeric))',
+      columns: [4],
+      checkStored: AMOUNT_LIMIT_EXPRESSION_STORED
+    }),
+    fields: ['definition', 'validated']
   },
   {
     type: 'constraint-changed',
     table: FINES,
-    constraint: 'fk_rails_708192a3b4',
-    fields: ['definition', 'validated'],
-    definition: {
-      before: 'FOREIGN KEY (loan_id) REFERENCES public.loans(id) NOT VALID',
-      after: 'FOREIGN KEY (loan_id) REFERENCES public.loans(id)'
-    }
+    before: wholeForeignKey({
+      name: 'fk_rails_708192a3b4',
+      definition: 'FOREIGN KEY (loan_id) REFERENCES public.loans(id) NOT VALID',
+      columns: [2],
+      to: LOANS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action',
+      validated: false
+    }),
+    after: wholeForeignKey({
+      name: 'fk_rails_708192a3b4',
+      definition: 'FOREIGN KEY (loan_id) REFERENCES public.loans(id)',
+      columns: [2],
+      to: LOANS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action'
+    }),
+    fields: ['definition', 'validated']
   },
   {
     type: 'constraint-changed',
     table: FINES,
-    constraint: 'fk_rails_8192a3b4c5',
-    fields: ['definition'],
-    definition: {
-      before: 'FOREIGN KEY (member_card) REFERENCES public.members(card_number)',
-      after: 'FOREIGN KEY (member_card) REFERENCES public.patrons(card_number)'
-    }
+    before: wholeForeignKey({
+      name: 'fk_rails_8192a3b4c5',
+      definition: 'FOREIGN KEY (member_card) REFERENCES public.members(card_number)',
+      columns: [3],
+      to: MEMBERS,
+      toColumns: [3],
+      onUpdate: 'no action',
+      onDelete: 'no action'
+    }),
+    after: wholeForeignKey({
+      name: 'fk_rails_8192a3b4c5',
+      definition: 'FOREIGN KEY (member_card) REFERENCES public.patrons(card_number)',
+      columns: [3],
+      to: PATRONS,
+      toColumns: [3],
+      onUpdate: 'no action',
+      onDelete: 'no action'
+    }),
+    fields: ['definition']
   },
   {
     type: 'constraint-changed',
     table: HOLDS,
-    constraint: 'fk_rails_5e6f708192',
-    fields: ['definition'],
-    definition: {
-      before: 'FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE',
-      after: 'FOREIGN KEY (member_id) REFERENCES public.patrons(id) ON DELETE RESTRICT'
-    }
+    before: wholeForeignKey({
+      name: 'fk_rails_5e6f708192',
+      definition: 'FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE',
+      columns: [2],
+      to: MEMBERS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'cascade'
+    }),
+    after: wholeForeignKey({
+      name: 'fk_rails_5e6f708192',
+      definition: 'FOREIGN KEY (member_id) REFERENCES public.patrons(id) ON DELETE RESTRICT',
+      columns: [2],
+      to: PATRONS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'restrict'
+    }),
+    fields: ['definition']
   },
   {
     type: 'index-added',
@@ -952,12 +1110,25 @@ const MIGRATION_BY_NAME = [
   {
     type: 'constraint-changed',
     table: LOANS,
-    constraint: 'fk_rails_3d0c2a9f1b',
-    fields: ['definition'],
-    definition: {
-      before: 'FOREIGN KEY (member_id) REFERENCES public.members(id)',
-      after: 'FOREIGN KEY (member_id) REFERENCES public.patrons(id)'
-    }
+    before: wholeForeignKey({
+      name: 'fk_rails_3d0c2a9f1b',
+      definition: 'FOREIGN KEY (member_id) REFERENCES public.members(id)',
+      columns: [2],
+      to: MEMBERS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action'
+    }),
+    after: wholeForeignKey({
+      name: 'fk_rails_3d0c2a9f1b',
+      definition: 'FOREIGN KEY (member_id) REFERENCES public.patrons(id)',
+      columns: [2],
+      to: PATRONS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action'
+    }),
+    fields: ['definition']
   },
   {
     type: 'constraint-added',
@@ -985,26 +1156,42 @@ const MIGRATION_BY_NAME = [
   {
     type: 'index-changed',
     table: LOANS,
-    index: 'index_loans_on_copy_id',
-    fields: ['definition'],
-    definition: {
-      before:
+    before: wholeIndex({
+      name: 'index_loans_on_copy_id',
+      definition:
         'CREATE INDEX index_loans_on_copy_id ON public.loans USING btree (copy_id) INCLUDE (due_on)',
-      after:
-        'CREATE INDEX index_loans_on_copy_id ON public.loans USING btree (copy_id) INCLUDE (due_on, status)'
-    }
+      unique: false,
+      columns: [3],
+      includes: [6]
+    }),
+    after: wholeIndex({
+      name: 'index_loans_on_copy_id',
+      definition:
+        'CREATE INDEX index_loans_on_copy_id ON public.loans USING btree (copy_id) INCLUDE (due_on, status)',
+      unique: false,
+      columns: [3],
+      includes: [6, 4]
+    }),
+    fields: ['definition']
   },
   {
     type: 'index-changed',
     table: LOANS,
-    index: 'index_loans_on_member_id_and_status',
-    fields: ['definition'],
-    definition: {
-      before:
+    before: wholeIndex({
+      name: 'index_loans_on_member_id_and_status',
+      definition:
         'CREATE INDEX index_loans_on_member_id_and_status ON public.loans USING btree (member_id, status)',
-      after:
-        'CREATE INDEX index_loans_on_member_id_and_status ON public.loans USING btree (member_id, status, due_on)'
-    }
+      unique: false,
+      columns: [2, 4]
+    }),
+    after: wholeIndex({
+      name: 'index_loans_on_member_id_and_status',
+      definition:
+        'CREATE INDEX index_loans_on_member_id_and_status ON public.loans USING btree (member_id, status, due_on)',
+      unique: false,
+      columns: [2, 4, 6]
+    }),
+    fields: ['definition']
   },
   { type: 'table-removed', table: MEMBERS, tableKind: 'table' },
   { type: 'table-removed', table: NOTICES, tableKind: 'table' },
@@ -1013,12 +1200,28 @@ const MIGRATION_BY_NAME = [
   {
     type: 'constraint-changed',
     table: SIGN_UPS,
-    constraint: 'fk_rails_a3b4c5d6e7',
-    fields: ['definition', 'deferrable', 'deferred'],
-    definition: {
-      before: 'FOREIGN KEY (event_id) REFERENCES public.events(id) DEFERRABLE INITIALLY DEFERRED',
-      after: 'FOREIGN KEY (event_id) REFERENCES public.events(id)'
-    }
+    before: wholeForeignKey({
+      name: 'fk_rails_a3b4c5d6e7',
+      definition:
+        'FOREIGN KEY (event_id) REFERENCES public.events(id) DEFERRABLE INITIALLY DEFERRED',
+      columns: [1],
+      to: EVENTS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action',
+      deferrable: true,
+      deferred: true
+    }),
+    after: wholeForeignKey({
+      name: 'fk_rails_a3b4c5d6e7',
+      definition: 'FOREIGN KEY (event_id) REFERENCES public.events(id)',
+      columns: [1],
+      to: EVENTS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action'
+    }),
+    fields: ['definition', 'deferrable', 'deferred']
   },
   {
     type: 'constraint-removed',
@@ -1036,12 +1239,19 @@ const MIGRATION_BY_NAME = [
   {
     type: 'constraint-changed',
     table: SIGN_UPS,
-    constraint: 'sign_ups_pkey',
-    fields: ['definition'],
-    definition: {
-      before: 'PRIMARY KEY (event_id, member_id)',
-      after: 'PRIMARY KEY (event_id, member_id, registered_at)'
-    }
+    before: wholeConstraint({
+      name: 'sign_ups_pkey',
+      kind: 'primary-key',
+      definition: 'PRIMARY KEY (event_id, member_id)',
+      columns: [1, 2]
+    }),
+    after: wholeConstraint({
+      name: 'sign_ups_pkey',
+      kind: 'primary-key',
+      definition: 'PRIMARY KEY (event_id, member_id, registered_at)',
+      columns: [1, 2, 3]
+    }),
+    fields: ['definition']
   },
   {
     type: 'index-added',

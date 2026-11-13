@@ -23,6 +23,7 @@ import {
   storedConstraintFact,
   storedIndexFact,
   wholeColumn,
+  wholeConstraint,
   wholeForeignKey,
   wholeIndex,
   wholeTextColumn
@@ -74,8 +75,8 @@ const BASE_PRICE_CHECK_STORED =
 
 // The migration told by PostgreSQL's ids, in the diff's order (by the later name of the table,
 // the enum changes first); a table moved, renamed or added keeps its own parts out of the list,
-// and a constraint or an index dropped and made again under its name with other words is a
-// removal and an addition, as it is a new object
+// and a constraint or an index dropped and made again under its name with other words is one
+// change that holds it before and after, with an oid each
 const MIGRATION_BY_IDS = [
   {
     type: 'enum-renamed',
@@ -192,24 +193,46 @@ const MIGRATION_BY_IDS = [
   {
     type: 'constraint-changed',
     table: PET,
-    constraint: 'Pet_clinicId_fkey',
-    fields: ['onDelete'],
-    definition: {
-      before:
+    before: wholeForeignKey({
+      name: 'Pet_clinicId_fkey',
+      definition:
         'FOREIGN KEY ("clinicId") REFERENCES public."Clinic"(id) ON UPDATE CASCADE ON DELETE RESTRICT',
-      after:
-        'FOREIGN KEY ("clinicId") REFERENCES public."Clinic"(id) ON UPDATE CASCADE ON DELETE CASCADE'
-    }
+      columns: [3],
+      to: CLINIC,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'restrict'
+    }),
+    after: wholeForeignKey({
+      name: 'Pet_clinicId_fkey',
+      definition:
+        'FOREIGN KEY ("clinicId") REFERENCES public."Clinic"(id) ON UPDATE CASCADE ON DELETE CASCADE',
+      columns: [3],
+      to: CLINIC,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'cascade'
+    }),
+    fields: ['onDelete']
   },
   {
     type: 'index-changed',
     table: PET,
-    index: 'Pet_ownerId_name_idx',
-    fields: ['columns'],
-    definition: {
-      before: 'CREATE INDEX "Pet_ownerId_name_idx" ON public."Pet" USING btree ("ownerId", name)',
-      after: 'CREATE INDEX "Pet_ownerId_name_idx" ON public."Pet" USING btree ("ownerId", species)'
-    }
+    before: wholeIndex({
+      name: 'Pet_ownerId_name_idx',
+      definition:
+        'CREATE INDEX "Pet_ownerId_name_idx" ON public."Pet" USING btree ("ownerId", name)',
+      unique: false,
+      columns: [2, 5]
+    }),
+    after: wholeIndex({
+      name: 'Pet_ownerId_name_idx',
+      definition:
+        'CREATE INDEX "Pet_ownerId_name_idx" ON public."Pet" USING btree ("ownerId", species)',
+      unique: false,
+      columns: [2, 6]
+    }),
+    fields: ['columns']
   },
   {
     type: 'index-added',
@@ -297,9 +320,19 @@ const MIGRATION_BY_IDS = [
   {
     type: 'constraint-changed',
     table: SUPPLY_ITEM,
-    constraint: 'supply_item_pkey',
-    fields: ['columns'],
-    definition: { before: 'PRIMARY KEY (id)', after: 'PRIMARY KEY ("clinicId", id)' }
+    before: wholeConstraint({
+      name: 'supply_item_pkey',
+      kind: 'primary-key',
+      definition: 'PRIMARY KEY (id)',
+      columns: [1]
+    }),
+    after: wholeConstraint({
+      name: 'supply_item_pkey',
+      kind: 'primary-key',
+      definition: 'PRIMARY KEY ("clinicId", id)',
+      columns: [2, 1]
+    }),
+    fields: ['columns']
   }
 ];
 
@@ -353,14 +386,27 @@ const MIGRATION_BY_NAME = [
   {
     type: 'constraint-changed',
     table: INVOICE,
-    constraint: 'Invoice_ownerId_fkey',
-    fields: ['definition'],
-    definition: {
-      before:
+    before: wholeForeignKey({
+      name: 'Invoice_ownerId_fkey',
+      definition:
         'FOREIGN KEY ("ownerId") REFERENCES public."Owner"(id) ON UPDATE CASCADE ON DELETE RESTRICT',
-      after:
-        'FOREIGN KEY ("ownerId") REFERENCES public."Client"(id) ON UPDATE CASCADE ON DELETE RESTRICT'
-    }
+      columns: [2],
+      to: OWNER,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'restrict'
+    }),
+    after: wholeForeignKey({
+      name: 'Invoice_ownerId_fkey',
+      definition:
+        'FOREIGN KEY ("ownerId") REFERENCES public."Client"(id) ON UPDATE CASCADE ON DELETE RESTRICT',
+      columns: [2],
+      to: CLIENT,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'restrict'
+    }),
+    fields: ['definition']
   },
   {
     type: 'column-added',
@@ -379,14 +425,27 @@ const MIGRATION_BY_NAME = [
   {
     type: 'constraint-changed',
     table: PAYMENT,
-    constraint: 'Payment_ownerId_fkey',
-    fields: ['definition'],
-    definition: {
-      before:
+    before: wholeForeignKey({
+      name: 'Payment_ownerId_fkey',
+      definition:
         'FOREIGN KEY ("ownerId") REFERENCES public."Owner"(id) ON UPDATE CASCADE ON DELETE RESTRICT',
-      after:
-        'FOREIGN KEY ("ownerId") REFERENCES public."Client"(id) ON UPDATE CASCADE ON DELETE RESTRICT'
-    }
+      columns: [3],
+      to: OWNER,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'restrict'
+    }),
+    after: wholeForeignKey({
+      name: 'Payment_ownerId_fkey',
+      definition:
+        'FOREIGN KEY ("ownerId") REFERENCES public."Client"(id) ON UPDATE CASCADE ON DELETE RESTRICT',
+      columns: [3],
+      to: CLIENT,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'restrict'
+    }),
+    fields: ['definition']
   },
   {
     type: 'column-changed',
@@ -477,36 +536,71 @@ const MIGRATION_BY_NAME = [
   {
     type: 'constraint-changed',
     table: PET,
-    constraint: 'Pet_clinicId_fkey',
-    fields: ['definition'],
-    definition: {
-      before:
+    before: wholeForeignKey({
+      name: 'Pet_clinicId_fkey',
+      definition:
         'FOREIGN KEY ("clinicId") REFERENCES public."Clinic"(id) ON UPDATE CASCADE ON DELETE RESTRICT',
-      after:
-        'FOREIGN KEY ("clinicId") REFERENCES public."Clinic"(id) ON UPDATE CASCADE ON DELETE CASCADE'
-    }
+      columns: [3],
+      to: CLINIC,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'restrict'
+    }),
+    after: wholeForeignKey({
+      name: 'Pet_clinicId_fkey',
+      definition:
+        'FOREIGN KEY ("clinicId") REFERENCES public."Clinic"(id) ON UPDATE CASCADE ON DELETE CASCADE',
+      columns: [3],
+      to: CLINIC,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'cascade'
+    }),
+    fields: ['definition']
   },
   {
     type: 'constraint-changed',
     table: PET,
-    constraint: 'Pet_ownerId_fkey',
-    fields: ['definition'],
-    definition: {
-      before:
+    before: wholeForeignKey({
+      name: 'Pet_ownerId_fkey',
+      definition:
         'FOREIGN KEY ("ownerId") REFERENCES public."Owner"(id) ON UPDATE CASCADE ON DELETE RESTRICT',
-      after:
-        'FOREIGN KEY ("ownerId") REFERENCES public."Client"(id) ON UPDATE CASCADE ON DELETE RESTRICT'
-    }
+      columns: [2],
+      to: OWNER,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'restrict'
+    }),
+    after: wholeForeignKey({
+      name: 'Pet_ownerId_fkey',
+      definition:
+        'FOREIGN KEY ("ownerId") REFERENCES public."Client"(id) ON UPDATE CASCADE ON DELETE RESTRICT',
+      columns: [2],
+      to: CLIENT,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'restrict'
+    }),
+    fields: ['definition']
   },
   {
     type: 'index-changed',
     table: PET,
-    index: 'Pet_ownerId_name_idx',
-    fields: ['definition'],
-    definition: {
-      before: 'CREATE INDEX "Pet_ownerId_name_idx" ON public."Pet" USING btree ("ownerId", name)',
-      after: 'CREATE INDEX "Pet_ownerId_name_idx" ON public."Pet" USING btree ("ownerId", species)'
-    }
+    before: wholeIndex({
+      name: 'Pet_ownerId_name_idx',
+      definition:
+        'CREATE INDEX "Pet_ownerId_name_idx" ON public."Pet" USING btree ("ownerId", name)',
+      unique: false,
+      columns: [2, 5]
+    }),
+    after: wholeIndex({
+      name: 'Pet_ownerId_name_idx',
+      definition:
+        'CREATE INDEX "Pet_ownerId_name_idx" ON public."Pet" USING btree ("ownerId", species)',
+      unique: false,
+      columns: [2, 6]
+    }),
+    fields: ['definition']
   },
   {
     type: 'index-added',
@@ -630,9 +724,19 @@ const MIGRATION_BY_NAME = [
   {
     type: 'constraint-changed',
     table: SUPPLY_ITEM,
-    constraint: 'supply_item_pkey',
-    fields: ['definition'],
-    definition: { before: 'PRIMARY KEY (id)', after: 'PRIMARY KEY ("clinicId", id)' }
+    before: wholeConstraint({
+      name: 'supply_item_pkey',
+      kind: 'primary-key',
+      definition: 'PRIMARY KEY (id)',
+      columns: [1]
+    }),
+    after: wholeConstraint({
+      name: 'supply_item_pkey',
+      kind: 'primary-key',
+      definition: 'PRIMARY KEY ("clinicId", id)',
+      columns: [2, 1]
+    }),
+    fields: ['definition']
   }
 ];
 

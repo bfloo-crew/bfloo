@@ -60,17 +60,17 @@ function sameMadeAgain(before: SnapshotIndex, after: SnapshotIndex): boolean {
 }
 
 // What an index removed and added again under its name comes to: nothing if it is the same one,
-// else one change of it with both printed definitions. The fields are those that differ as
-// stored, or `definition` when only the printed form tells (a column made DESC).
+// else one change of it holding both. The fields are those that differ as stored, or
+// `definition` when only the printed form tells (a column made DESC).
 function madeAgain(table: TableName, before: SnapshotIndex, after: SnapshotIndex): Change | null {
   if (sameMadeAgain(before, after)) return null;
   const fields = fieldsChanged(before, after, true);
   return {
     type: 'index-changed',
     table,
-    index: after.name,
-    fields: fields.length > 0 ? fields : ['definition'],
-    definition: { before: before.definition, after: after.definition }
+    before,
+    after,
+    fields: fields.length > 0 ? fields : ['definition']
   };
 }
 
@@ -87,7 +87,8 @@ function madeAgain(table: TableName, before: SnapshotIndex, after: SnapshotIndex
  * and they are compared as printed. In one database, a removal and an addition of the same name
  * are one index made again with a new oid (ALTER COLUMN ... TYPE does): both are dropped if the
  * printed definition, method, uniqueness and validity are equal, else replaced by one
- * `index-changed` with the printed definitions before and after.
+ * `index-changed` that holds the index as it was and as it is, with an oid each. A kept index's
+ * change holds both of one oid, and across two databases one from each.
  * @param adopted - The oids of the indexes that back the table's added constraints. In one
  * database, a removed index with one of these oids is left out: `ADD CONSTRAINT ... USING INDEX`
  * adopts the index, which the snapshot then leaves out, so the constraint's addition tells the
@@ -132,11 +133,8 @@ export function diffIndexes(
     // Same index, other fields: one change listing them
     const fields = fieldsChanged(old, index, sameDatabase);
     if (fields.length > 0) {
-      const definition = { before: old.definition, after: index.definition };
-      placed.push({
-        name,
-        change: { type: 'index-changed', table, index: name, fields, definition }
-      });
+      const changed: Change = { type: 'index-changed', table, before: old, after: index, fields };
+      placed.push({ name, change: changed });
     }
   }
 

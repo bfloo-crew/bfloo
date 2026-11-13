@@ -3,8 +3,8 @@
 import { describe, expect, test } from 'bun:test';
 
 import { diffSnapshots } from '../diff/compare.ts';
-import type { Change } from '../diff/types.ts';
-import type { Snapshot } from '../snapshot/types.ts';
+import type { Change, ConstraintField } from '../diff/types.ts';
+import type { Snapshot, SnapshotConstraint, SnapshotIndex } from '../snapshot/types.ts';
 import { changeLine } from './change-words.ts';
 import { at, CHANGES, column, constraint, enumAt, indexOf } from './review.fixtures.ts';
 
@@ -56,7 +56,7 @@ const ROWS: [Change['type'], string][] = [
   ['constraint-renamed', 'Constraint `pet_fk` on `pet` is renamed to `pet_clinic_fkey`.'],
   [
     'constraint-changed',
-    'Constraint `pet_clinic_fkey` on `pet` changes: definition changes from `FOREIGN KEY (clinic_id) REFERENCES clinic(id)` to `FOREIGN KEY (clinic_id) REFERENCES clinic(id) ON DELETE CASCADE DEFERRABLE`; deferrable changes.'
+    'Foreign key `pet_clinic_fkey` on `pet` changes: definition changes from `FOREIGN KEY (clinic_id) REFERENCES clinic(id)` to `FOREIGN KEY (clinic_id) REFERENCES clinic(id) ON DELETE CASCADE DEFERRABLE`; it becomes deferrable.'
   ],
   [
     'index-added',
@@ -158,54 +158,136 @@ describe('changeLine', () => {
     ]);
   });
 
-  // A constraint changed whose printed definition is the same before and after
-  const SAME_PRINTED = {
-    type: 'constraint-changed',
-    table: at('pet'),
-    constraint: 'c',
-    definition: { before: 'D', after: 'D' }
-  } as const;
+  // A unique constraint `c` of `pet` changed, whose printed definition is the same before and
+  // after: the earlier one and the later one are given the parts that differ
+  function samePrinted(
+    fields: ConstraintField[],
+    before: Partial<SnapshotConstraint> = {},
+    after: Partial<SnapshotConstraint> = {}
+  ): Change {
+    return {
+      type: 'constraint-changed',
+      table: at('pet'),
+      before: constraint('c', 'D', before),
+      after: constraint('c', 'D', after),
+      fields
+    };
+  }
 
-  test('names each changed flag of a constraint, not the stored fields beside them', () => {
+  test('names the way each changed flag of a constraint moved, not the stored fields beside it', () => {
     expect(
-      changeLine({
-        ...SAME_PRINTED,
-        fields: ['deferrable', 'deferred', 'validated', 'columns']
-      })
+      changeLine(
+        samePrinted(
+          ['deferrable', 'deferred', 'validated', 'columns'],
+          {},
+          { deferrable: true, deferred: true, validated: false }
+        )
+      )
     ).toBe(
-      'Constraint `c` on `pet` changes: deferrable changes; initially deferred changes; validated changes.'
+      'Unique constraint `c` on `pet` changes: it becomes deferrable; it becomes initially deferred; it becomes NOT VALID.'
     );
   });
 
   test.each([
     {
+      flag: 'validated, false to true',
+      field: 'validated',
+      before: { validated: false },
+      after: {},
+      line: 'Unique constraint `c` on `pet` changes: it is validated.'
+    },
+    {
+      flag: 'validated, true to false',
+      field: 'validated',
+      before: {},
+      after: { validated: false },
+      line: 'Unique constraint `c` on `pet` changes: it becomes NOT VALID.'
+    },
+    {
+      flag: 'deferrable, false to true',
+      field: 'deferrable',
+      before: {},
+      after: { deferrable: true },
+      line: 'Unique constraint `c` on `pet` changes: it becomes deferrable.'
+    },
+    {
+      flag: 'deferrable, true to false',
+      field: 'deferrable',
+      before: { deferrable: true },
+      after: {},
+      line: 'Unique constraint `c` on `pet` changes: it is no longer deferrable.'
+    },
+    {
+      flag: 'deferred, false to true',
+      field: 'deferred',
+      before: {},
+      after: { deferred: true },
+      line: 'Unique constraint `c` on `pet` changes: it becomes initially deferred.'
+    },
+    {
+      flag: 'deferred, true to false',
+      field: 'deferred',
+      before: { deferred: true },
+      after: {},
+      line: 'Unique constraint `c` on `pet` changes: it becomes initially immediate.'
+    }
+  ] as const)('tells the flag $flag', ({ field, before, after, line }) => {
+    expect(changeLine(samePrinted([field], before, after))).toBe(line);
+  });
+
+  test('tells a constraint by its kind, a flag after the definition', () => {
+    const lines = (['primary-key', 'unique', 'foreign-key', 'check', 'exclusion'] as const).map(
+      (kind) =>
+        changeLine({
+          type: 'constraint-changed',
+          table: at('pet'),
+          before: constraint('c', 'D', { kind }),
+          after: constraint('c', 'E', { kind, validated: false }),
+          fields: ['definition', 'validated']
+        })
+    );
+
+    expect(lines).toEqual([
+      'Primary key `c` on `pet` changes: definition changes from `D` to `E`; it becomes NOT VALID.',
+      'Unique constraint `c` on `pet` changes: definition changes from `D` to `E`; it becomes NOT VALID.',
+      'Foreign key `c` on `pet` changes: definition changes from `D` to `E`; it becomes NOT VALID.',
+      'Check constraint `c` on `pet` changes: definition changes from `D` to `E`; it becomes NOT VALID.',
+      'Exclusion constraint `c` on `pet` changes: definition changes from `D` to `E`; it becomes NOT VALID.'
+    ]);
+  });
+
+  test.each([
+    {
       field: 'references',
-      line: 'Constraint `c` on `pet` changes: the table or column it points at is another one of the same name.'
+      line: 'Unique constraint `c` on `pet` changes: the table or column it points at is another one of the same name.'
     },
     {
       field: 'columns',
-      line: 'Constraint `c` on `pet` changes: a column it covers is another one of the same name.'
+      line: 'Unique constraint `c` on `pet` changes: a column it covers is another one of the same name.'
     },
     {
       field: 'onUpdate',
-      line: 'Constraint `c` on `pet` changes: its ON UPDATE action changes.'
+      line: 'Unique constraint `c` on `pet` changes: its ON UPDATE action changes.'
     },
     {
       field: 'onDelete',
-      line: 'Constraint `c` on `pet` changes: its ON DELETE action changes.'
+      line: 'Unique constraint `c` on `pet` changes: its ON DELETE action changes.'
     },
-    { field: 'match', line: 'Constraint `c` on `pet` changes: its match type changes.' },
-    { field: 'check', line: 'Constraint `c` on `pet` changes: its check expression changes.' }
+    { field: 'match', line: 'Unique constraint `c` on `pet` changes: its match type changes.' },
+    {
+      field: 'check',
+      line: 'Unique constraint `c` on `pet` changes: its check expression changes.'
+    }
   ] as const)(
     'names the cause of a constraint whose $field differs under the same printed definition',
     ({ field, line }) => {
-      expect(changeLine({ ...SAME_PRINTED, fields: [field] })).toBe(line);
+      expect(changeLine(samePrinted([field]))).toBe(line);
     }
   );
 
   test('tells more than one stored cause of a constraint in the order it is written', () => {
-    expect(changeLine({ ...SAME_PRINTED, fields: ['references', 'columns'] })).toBe(
-      'Constraint `c` on `pet` changes: a column it covers is another one of the same name; the table or column it points at is another one of the same name.'
+    expect(changeLine(samePrinted(['references', 'columns']))).toBe(
+      'Unique constraint `c` on `pet` changes: a column it covers is another one of the same name; the table or column it points at is another one of the same name.'
     );
   });
 
@@ -248,13 +330,229 @@ describe('changeLine', () => {
     const changes = diffSnapshots(withKey(7, 50), withKey(8, 51), { sameDatabase: true });
 
     expect(changes.map(changeLine)).toEqual([
-      'Constraint `fk` on `pet` changes: the table or column it points at is another one of the same name.'
+      'Foreign key `fk` on `pet` changes: the table or column it points at is another one of the same name.'
+    ]);
+  });
+
+  // A snapshot of the table `pet` with the constraints and indexes given
+  function petWith(constraints: SnapshotConstraint[], indexes: SnapshotIndex[]): Snapshot {
+    return {
+      tables: [
+        {
+          oid: 1,
+          namespace: 'public',
+          name: 'pet',
+          kind: 'table',
+          partitionOf: null,
+          columns: [column('a')],
+          constraints,
+          indexes,
+          clonedConstraints: [],
+          clonedIndexes: []
+        }
+      ],
+      enums: [],
+      leftOut: []
+    };
+  }
+
+  test('tells a NOT VALID foreign key validated, from the diff of two snapshots', () => {
+    const notValid = constraint('fk', 'FOREIGN KEY (a) REFERENCES t(id) NOT VALID', {
+      oid: 7,
+      kind: 'foreign-key',
+      validated: false
+    });
+    const validated = constraint('fk', 'FOREIGN KEY (a) REFERENCES t(id)', {
+      oid: 7,
+      kind: 'foreign-key'
+    });
+
+    const changes = diffSnapshots(petWith([notValid], []), petWith([validated], []), {
+      sameDatabase: true
+    });
+
+    expect(changes.map(changeLine)).toEqual([
+      'Foreign key `fk` on `pet` changes: it is validated.'
+    ]);
+  });
+
+  test('tells a unique constraint made again DEFERRABLE, from the diff of two snapshots', () => {
+    const plain = constraint('u', 'UNIQUE (a)', { oid: 7 });
+    const deferrable = constraint('u', 'UNIQUE (a) DEFERRABLE', { oid: 8, deferrable: true });
+
+    const changes = diffSnapshots(petWith([plain], []), petWith([deferrable], []), {
+      sameDatabase: true
+    });
+
+    expect(changes.map(changeLine)).toEqual([
+      'Unique constraint `u` on `pet` changes: it becomes deferrable.'
+    ]);
+  });
+
+  // The flag-only changes of a constraint and an index whose printed definitions differ because
+  // they print the flag, each told by its flag words alone
+  test.each([
+    {
+      flag: 'validated, false to true',
+      field: 'validated',
+      before: ['FOREIGN KEY (a) REFERENCES t(id) NOT VALID', { validated: false }],
+      after: ['FOREIGN KEY (a) REFERENCES t(id)', {}],
+      line: 'Unique constraint `c` on `pet` changes: it is validated.'
+    },
+    {
+      flag: 'validated, true to false',
+      field: 'validated',
+      before: ['FOREIGN KEY (a) REFERENCES t(id)', {}],
+      after: ['FOREIGN KEY (a) REFERENCES t(id) NOT VALID', { validated: false }],
+      line: 'Unique constraint `c` on `pet` changes: it becomes NOT VALID.'
+    },
+    {
+      flag: 'deferrable, false to true',
+      field: 'deferrable',
+      before: ['UNIQUE (a)', {}],
+      after: ['UNIQUE (a) DEFERRABLE', { deferrable: true }],
+      line: 'Unique constraint `c` on `pet` changes: it becomes deferrable.'
+    },
+    {
+      flag: 'deferrable, true to false',
+      field: 'deferrable',
+      before: ['UNIQUE (a) DEFERRABLE', { deferrable: true }],
+      after: ['UNIQUE (a)', {}],
+      line: 'Unique constraint `c` on `pet` changes: it is no longer deferrable.'
+    },
+    {
+      flag: 'deferred, false to true',
+      field: 'deferred',
+      before: ['UNIQUE (a) DEFERRABLE', { deferrable: true }],
+      after: ['UNIQUE (a) DEFERRABLE INITIALLY DEFERRED', { deferrable: true, deferred: true }],
+      line: 'Unique constraint `c` on `pet` changes: it becomes initially deferred.'
+    },
+    {
+      flag: 'deferred, true to false',
+      field: 'deferred',
+      before: ['UNIQUE (a) DEFERRABLE INITIALLY DEFERRED', { deferrable: true, deferred: true }],
+      after: ['UNIQUE (a) DEFERRABLE', { deferrable: true }],
+      line: 'Unique constraint `c` on `pet` changes: it becomes initially immediate.'
+    }
+  ] as const)(
+    'tells the flag $flag of a constraint without the definition, which only prints it',
+    ({ field, before, after, line }) => {
+      // Only the flag is a field that differs: the printed definitions differ by the flag's words
+      const change: Change = {
+        type: 'constraint-changed',
+        table: at('pet'),
+        before: constraint('c', before[0], before[1]),
+        after: constraint('c', after[0], after[1]),
+        fields: [field]
+      };
+
+      expect(changeLine(change)).toBe(line);
+    }
+  );
+
+  test('tells an index renamed and made INVALID in one migration by the flag words alone', () => {
+    const valid = indexOf('old_i', 'CREATE INDEX old_i ON public.pet USING btree (a)', {
+      oid: 7
+    });
+    const invalid = indexOf('new_i', 'CREATE INDEX new_i ON public.pet USING btree (a)', {
+      oid: 7,
+      valid: false
+    });
+
+    expect(
+      changeLine({
+        type: 'index-changed',
+        table: at('pet'),
+        before: valid,
+        after: invalid,
+        fields: ['valid']
+      })
+    ).toBe('Index `new_i` on `pet` changes: it becomes INVALID.');
+  });
+
+  test('tells the definition and then the flag when a field that is no flag differs too', () => {
+    expect(
+      changeLine({
+        type: 'constraint-changed',
+        table: at('pet'),
+        before: constraint('c', 'UNIQUE (a)', { columns: [1] }),
+        after: constraint('c', 'UNIQUE (b) DEFERRABLE', { columns: [2], deferrable: true }),
+        fields: ['columns', 'deferrable']
+      })
+    ).toBe(
+      'Unique constraint `c` on `pet` changes: definition changes from `UNIQUE (a)` to `UNIQUE (b) DEFERRABLE`; it becomes deferrable.'
+    );
+  });
+
+  test('tells a constraint NOT VALID on one of two databases by the definition and the flag', () => {
+    const notValid = constraint('fk', 'FOREIGN KEY (a) REFERENCES t(id) NOT VALID', {
+      oid: 7,
+      kind: 'foreign-key',
+      validated: false
+    });
+    const validated = constraint('fk', 'FOREIGN KEY (a) REFERENCES t(id)', {
+      oid: 70,
+      kind: 'foreign-key'
+    });
+
+    const changes = diffSnapshots(petWith([validated], []), petWith([notValid], []), {
+      sameDatabase: false
+    });
+
+    expect(changes.map(changeLine)).toEqual([
+      'Foreign key `fk` on `pet` changes: definition changes from `FOREIGN KEY (a) REFERENCES t(id)` to `FOREIGN KEY (a) REFERENCES t(id) NOT VALID`; it becomes NOT VALID.'
+    ]);
+  });
+
+  test('tells an index made again that comes back INVALID, from the diff of two snapshots', () => {
+    const valid = indexOf('i', 'CREATE INDEX i ON public.pet USING btree (a)', { oid: 7 });
+    const invalid = indexOf('i', 'CREATE INDEX i ON public.pet USING btree (a)', {
+      oid: 8,
+      valid: false
+    });
+
+    const changes = diffSnapshots(petWith([], [valid]), petWith([], [invalid]), {
+      sameDatabase: true
+    });
+
+    expect(changes.map(changeLine)).toEqual(['Index `i` on `pet` changes: it becomes INVALID.']);
+  });
+
+  test('tells a kept index that goes INVALID, from the diff of two snapshots', () => {
+    const valid = indexOf('i', 'CREATE INDEX i ON public.pet USING btree (a)', { oid: 7 });
+    const invalid = indexOf('i', 'CREATE INDEX i ON public.pet USING btree (a)', {
+      oid: 7,
+      valid: false
+    });
+
+    const changes = diffSnapshots(petWith([], [valid]), petWith([], [invalid]), {
+      sameDatabase: true
+    });
+
+    expect(changes.map(changeLine)).toEqual(['Index `i` on `pet` changes: it becomes INVALID.']);
+  });
+
+  test('names a constraint and an index renamed and changed by the later name, from the diff', () => {
+    const oldKey = constraint('old_u', 'UNIQUE (a)', { oid: 7 });
+    const newKey = constraint('new_u', 'UNIQUE (a)', { oid: 7, deferrable: true });
+    const oldIndex = indexOf('old_i', 'D', { oid: 8 });
+    const newIndex = indexOf('new_i', 'D', { oid: 8, valid: false });
+
+    const changes = diffSnapshots(petWith([oldKey], [oldIndex]), petWith([newKey], [newIndex]), {
+      sameDatabase: true
+    });
+
+    expect(changes.map(changeLine)).toEqual([
+      'Constraint `old_u` on `pet` is renamed to `new_u`.',
+      'Unique constraint `new_u` on `pet` changes: it becomes deferrable.',
+      'Index `old_i` on `pet` is renamed to `new_i`.',
+      'Index `new_i` on `pet` changes: it becomes INVALID.'
     ]);
   });
 
   test('tells the bare stored form of a constraint when no field has a cause to name', () => {
-    expect(changeLine({ ...SAME_PRINTED, fields: ['definition'] })).toBe(
-      'Constraint `c` on `pet` changes: its stored form changes.'
+    expect(changeLine(samePrinted(['definition']))).toBe(
+      'Unique constraint `c` on `pet` changes: its stored form changes.'
     );
   });
 
@@ -270,20 +568,34 @@ describe('changeLine', () => {
       changeLine({
         type: 'index-changed',
         table: at('pet'),
-        index: 'i',
-        fields: ['valid'],
-        definition: { before: 'D', after: 'D' }
+        before: indexOf('i', 'D'),
+        after: indexOf('i', 'D', { valid: false }),
+        fields: ['valid']
       })
-    ).toBe('Index `i` on `pet` changes: validity changes.');
+    ).toBe('Index `i` on `pet` changes: it becomes INVALID.');
     expect(
       changeLine({
         type: 'index-changed',
         table: at('pet'),
-        index: 'i',
-        fields: ['options'],
-        definition: { before: 'D', after: 'D' }
+        before: indexOf('i', 'D'),
+        after: indexOf('i', 'D', { options: ['fillfactor=70'] }),
+        fields: ['options']
       })
     ).toBe('Index `i` on `pet` changes: its stored form changes.');
+  });
+
+  test('tells an index made valid, and a unique index changed, with the definition first', () => {
+    expect(
+      changeLine({
+        type: 'index-changed',
+        table: at('pet'),
+        before: indexOf('i', 'D', { unique: true, valid: false }),
+        after: indexOf('i', 'E', { unique: true }),
+        fields: ['definition', 'valid']
+      })
+    ).toBe(
+      'Unique index `i` on `pet` changes: definition changes from `D` to `E`; it becomes valid.'
+    );
   });
 
   test('tells an index added or removed that PostgreSQL holds invalid as INVALID', () => {
@@ -314,6 +626,7 @@ describe('changeLine', () => {
   test('keeps a hostile name of an enum type, label, constraint or index in a code span', () => {
     const hostile = 'a`b\n# @x';
     const span = '``a`b\\n# @x``';
+    const span2 = '``a`b\\n# @xx``';
     const status = enumAt(hostile);
     const lines = [
       changeLine({ type: 'enum-added', enumType: status, labels: [hostile] }),
@@ -341,11 +654,18 @@ describe('changeLine', () => {
         index: indexOf(hostile, hostile)
       }),
       changeLine({
+        type: 'constraint-changed',
+        table: at(hostile),
+        before: constraint(hostile, hostile),
+        after: constraint(hostile, `${hostile}x`, { deferrable: true }),
+        fields: ['definition', 'deferrable']
+      }),
+      changeLine({
         type: 'index-changed',
         table: at(hostile),
-        index: hostile,
-        fields: ['valid'],
-        definition: { before: hostile, after: hostile }
+        before: indexOf(hostile, hostile),
+        after: indexOf(hostile, `${hostile}x`, { valid: false }),
+        fields: ['definition', 'valid']
       })
     ];
 
@@ -355,7 +675,34 @@ describe('changeLine', () => {
       `Constraint ${span} on ${span} is renamed to ${span}.`,
       `Unique constraint ${span} on ${span} is added: ${span}.`,
       `Index ${span} on ${span} is added: ${span}.`,
-      `Index ${span} on ${span} changes: validity changes.`
+      `Unique constraint ${span} on ${span} changes: definition changes from ${span} to ${span2}; it becomes deferrable.`,
+      `Index ${span} on ${span} changes: definition changes from ${span} to ${span2}; it becomes INVALID.`
+    ]);
+  });
+
+  // A change made after a rename holds the earlier name in `before`; the line names the object by
+  // the later name in `after`
+  test('names a renamed and changed constraint or index by its later name', () => {
+    const lines = [
+      changeLine({
+        type: 'constraint-changed',
+        table: at('pet'),
+        before: constraint('old', 'D'),
+        after: constraint('new', 'D', { deferrable: true }),
+        fields: ['deferrable']
+      }),
+      changeLine({
+        type: 'index-changed',
+        table: at('pet'),
+        before: indexOf('old', 'D'),
+        after: indexOf('new', 'D', { valid: false }),
+        fields: ['valid']
+      })
+    ];
+
+    expect(lines).toEqual([
+      'Unique constraint `new` on `pet` changes: it becomes deferrable.',
+      'Index `new` on `pet` changes: it becomes INVALID.'
     ]);
   });
 

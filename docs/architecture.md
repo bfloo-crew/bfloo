@@ -190,7 +190,8 @@ this list: a change that adds, moves or removes a file updates it.
   removed, renamed, moved or of another kind, a partition attached, detached or with other
   bounds, a column added,
   removed, renamed or changed, a constraint added, removed, renamed or changed, an index added,
-  removed, renamed or changed),
+  removed, renamed or changed; a constraint or an index changed holds the whole object before and
+  after (two oids for one made again under its name), and the fields that differ),
   `columns.ts` (one table's columns
   compared, matched by attnum or by name, a type, default, expression or collation told changed by
   its stored form in one database and by its printed text across two), `constraints.ts` (one
@@ -239,7 +240,9 @@ this list: a change that adds, moves or removes a file updates it.
   the record built, both left-out lists merged), `inline-code.ts` (what a team wrote, in a code
   span nothing can break out of), `names.ts` (a table, column or enum type as the comment names it,
   without `public.`), `finding-words.ts` (a sentence for every finding code), `change-words.ts` (a
-  line for every type of change, constraints, indexes and enum types included), `comment.ts` (`commentOf`: the Markdown of the pull request comment, with
+  line for every type of change, constraints, indexes and enum types included; a changed
+  constraint or index is named by its kind, and each flag that differs says which way it moved),
+  `comment.ts` (`commentOf`: the Markdown of the pull request comment, with
   its marker first), `gate-record.ts` (`gateRecordOf`: the review record's fields plus the
   gate's environment, the target's drift, the danger findings `--accept-danger` let through, and
   its own outcome, `blocked` or `passed`; the review record's format is unchanged, so its format
