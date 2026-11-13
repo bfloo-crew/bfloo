@@ -15,6 +15,81 @@ function addedSentence(kind: string, facts: Record<string, string> = {}): string
 // finding is at most two short sentences, so ten of them fit a pull request comment
 const LONGEST_SENTENCE = 260;
 
+// The sentence of `constraint-made-again` for a constraint of the given kind, under the later name
+// `y` and the earlier one given (`y` for one name, a note; another, a warning), on the ordinary
+// table `users`
+function madeAgainSentence(kind: string, before: string): string {
+  const facts = {
+    kind,
+    beforeName: before,
+    afterName: 'y',
+    referencesNamespace: 'audit',
+    referencesName: 'teams'
+  };
+  const severity = before === 'y' ? 'note' : 'warning';
+  return findingSentence(foundConstraint('constraint-made-again', severity, facts, 'y'));
+}
+
+// What a constraint made again under one name says of the wait, by kind: a condition, as the
+// snapshots cannot tell a drop and an add from PostgreSQL making it again by itself
+const MADE_AGAIN_ONE_NAME: [string, string, string][] = [
+  [
+    'foreign-key',
+    'Foreign key',
+    'writes to `users` and `audit.teams` wait while its rows are checked again.'
+  ],
+  [
+    'check',
+    'Check constraint',
+    'reads and writes of `users` wait while its rows are checked again.'
+  ],
+  [
+    'primary-key',
+    'Primary key',
+    'reads and writes of `users` wait while its index is built again.'
+  ],
+  [
+    'unique',
+    'Unique constraint',
+    'reads and writes of `users` wait while its index is built again.'
+  ],
+  [
+    'exclusion',
+    'Exclusion constraint',
+    'reads and writes of `users` wait while its index is built again.'
+  ]
+];
+
+// Each kind made again: its noun in the sentence and what the sentence says after its first part,
+// which is what waits
+const MADE_AGAIN_KINDS: [string, string, string][] = [
+  [
+    'foreign-key',
+    'Foreign key',
+    'Unless it was added NOT VALID and validated after, writes to `users` and `audit.teams` wait while its rows are checked again.'
+  ],
+  [
+    'check',
+    'Check constraint',
+    'Unless it was added NOT VALID and validated after, reads and writes of `users` wait while its rows are checked again.'
+  ],
+  [
+    'primary-key',
+    'Primary key',
+    'Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built again.'
+  ],
+  [
+    'unique',
+    'Unique constraint',
+    'Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built again.'
+  ],
+  [
+    'exclusion',
+    'Exclusion constraint',
+    'Reads and writes of `users` wait while its index is built again.'
+  ]
+];
+
 // Each finding code's fixture and the sentence it is told as
 const ROWS: [FindingCode, string][] = [
   ['table-dropped', '`users` is dropped: its data is lost.'],
@@ -109,6 +184,10 @@ const ROWS: [FindingCode, string][] = [
     'Unique constraint `c` on `users` becomes DEFERRABLE: it can be checked at commit, and INSERT ... ON CONFLICT DO UPDATE, or one naming it, fails.'
   ],
   [
+    'constraint-made-again',
+    'Unique constraint `c` on `users`, before `b`, is dropped and added again under a new name, the same rule. Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built again.'
+  ],
+  [
     'constraint-removed',
     'Foreign key `c` on `users` is removed: the database no longer enforces it.'
   ],
@@ -188,9 +267,29 @@ describe('findingSentence', () => {
         )
       )
     ];
-    const sentences = [...ROWS.map(([code]) => findingSentence(FINDINGS[code])), ...variants];
+    const again = MADE_AGAIN_KINDS.flatMap(([kind]) => [
+      madeAgainSentence(kind, 'y'),
+      madeAgainSentence(kind, 'x')
+    ]);
+    const sentences = [
+      ...ROWS.map(([code]) => findingSentence(FINDINGS[code])),
+      ...variants,
+      ...again
+    ];
 
     expect(sentences.filter((sentence) => sentence.length > LONGEST_SENTENCE)).toEqual([]);
+  });
+
+  test.each(MADE_AGAIN_ONE_NAME)('tells a %s made again under its name', (kind, noun, wait) => {
+    expect(madeAgainSentence(kind, 'y')).toBe(
+      `${noun} \`y\` on \`users\` is made again, the same rule. If the migration dropped and added it, ${wait}`
+    );
+  });
+
+  test.each(MADE_AGAIN_KINDS)('tells a %s made again under a new name', (kind, noun, wait) => {
+    expect(madeAgainSentence(kind, 'x')).toBe(
+      `${noun} \`y\` on \`users\`, before \`x\`, is dropped and added again under a new name, the same rule. ${wait}`
+    );
   });
 
   test('names a table in another schema with it, and one in public without', () => {

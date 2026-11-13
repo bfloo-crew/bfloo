@@ -8,7 +8,7 @@ import { type DatabaseConnection, describePostgres, freshDatabase } from '@bfloo
 
 import { plain } from '../lib/utils/words.ts';
 import { readSnapshot } from '../snapshot/read.ts';
-import type { Snapshot, SnapshotColumn } from '../snapshot/types.ts';
+import type { ConstraintKind, Snapshot, SnapshotColumn } from '../snapshot/types.ts';
 import { settingsOf } from '../test/postgres.fixtures.ts';
 import { wholeConstraint, wholeForeignKey, wholeIndex } from '../test/stacks.fixtures.ts';
 import { diffSnapshots } from './compare.ts';
@@ -90,6 +90,25 @@ function addedOidsDiffer(changes: Change[]) {
     change.type === 'constraint-added' ? [change.constraint.oid] : []
   );
   return new Set(oids).size === oids.length;
+}
+
+// The change that tells the constraint `before` of the table `table` made again as `after` (the
+// same name when none is given), of the given kind; each side has an oid of its own
+function madeAgain(table: string, kind: ConstraintKind, before: string, after = before) {
+  return {
+    type: 'constraint-made-again' as const,
+    table: { namespace: 'public', name: table },
+    before: expect.objectContaining({ oid: expect.any(Number), name: before, kind }),
+    after: expect.objectContaining({ oid: expect.any(Number), name: after, kind })
+  };
+}
+
+// Whether the two sides of each constraint made again in a diff hold different oids; a change of
+// any other kind gives none
+function madeAgainOidsDiffer(changes: Change[]) {
+  return changes.flatMap((change) =>
+    change.type === 'constraint-made-again' ? [change.before.oid !== change.after.oid] : []
+  );
 }
 
 // The fields each constraint change of a diff names; a change of any other kind gives none
@@ -642,7 +661,7 @@ describePostgres("the run's server", () => {
 
       // Prisma writes this around a model rename: the foreign key is dropped, the table it
       // points at renamed, and the key added again, printed with the new name
-      test('reports only the table rename when a foreign key is dropped and added again around a rename of the table it points at', async () => {
+      test('reports the table rename and the foreign key made again when it is dropped and added again around a rename of the table it points at', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query(`CREATE TABLE a (id int PRIMARY KEY);
           CREATE TABLE b (a_id int CONSTRAINT b_a_id_fkey REFERENCES a (id))`);
@@ -655,18 +674,21 @@ describePostgres("the run's server", () => {
           ALTER TABLE b ADD CONSTRAINT b_a_id_fkey FOREIGN KEY (a_id) REFERENCES c (id)`
         );
 
+        // Tables are told in name order: `b`, whose key is made again, then `c`, the renamed `a`
         expect(changes).toEqual([
+          madeAgain('b', 'foreign-key', 'b_a_id_fkey'),
           {
             type: 'table-renamed',
             before: { namespace: 'public', name: 'a' },
             after: { namespace: 'public', name: 'c' }
           }
         ]);
+        expect(madeAgainOidsDiffer(changes)).toEqual([true]);
       });
 
       // Django writes this around a model rename: its generated name holds the names of the table
       // it points at, so the key is added again under another name
-      test('reports the table rename and a rename of the foreign key dropped and added again under another name', async () => {
+      test('reports the table rename and the foreign key made again when it is dropped and added again under another name', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query(`CREATE TABLE a (id int PRIMARY KEY);
           CREATE TABLE b (a_id int CONSTRAINT b_a_id_fk_a_id REFERENCES a (id))`);
@@ -679,24 +701,19 @@ describePostgres("the run's server", () => {
           ALTER TABLE b ADD CONSTRAINT b_a_id_fk_c_id FOREIGN KEY (a_id) REFERENCES c (id)`
         );
 
-        // Tables are told in name order: `b`, whose key is renamed, then `c`, the renamed `a`
+        // Tables are told in name order: `b`, whose key is made again, then `c`, the renamed `a`
         expect(changes).toEqual([
-          {
-            type: 'constraint-renamed',
-            table: { namespace: 'public', name: 'b' },
-            oid: expect.any(Number),
-            before: 'b_a_id_fk_a_id',
-            after: 'b_a_id_fk_c_id'
-          },
+          madeAgain('b', 'foreign-key', 'b_a_id_fk_a_id', 'b_a_id_fk_c_id'),
           {
             type: 'table-renamed',
             before: { namespace: 'public', name: 'a' },
             after: { namespace: 'public', name: 'c' }
           }
         ]);
+        expect(madeAgainOidsDiffer(changes)).toEqual([true]);
       });
 
-      test('reports a rename of a unique constraint dropped and added again under another name', async () => {
+      test('reports a unique constraint dropped and added again under another name as made again', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query(`CREATE TABLE t (a int, CONSTRAINT u_old UNIQUE (a))`);
 
@@ -706,18 +723,11 @@ describePostgres("the run's server", () => {
           `ALTER TABLE t DROP CONSTRAINT u_old; ALTER TABLE t ADD CONSTRAINT u_new UNIQUE (a)`
         );
 
-        expect(changes).toEqual([
-          {
-            type: 'constraint-renamed',
-            table: { namespace: 'public', name: 't' },
-            oid: expect.any(Number),
-            before: 'u_old',
-            after: 'u_new'
-          }
-        ]);
+        expect(changes).toEqual([madeAgain('t', 'unique', 'u_old', 'u_new')]);
+        expect(madeAgainOidsDiffer(changes)).toEqual([true]);
       });
 
-      test('reports a rename of a primary key dropped and added again under another name', async () => {
+      test('reports a primary key dropped and added again under another name as made again', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query(`CREATE TABLE t (a int, CONSTRAINT pk_old PRIMARY KEY (a))`);
 
@@ -727,18 +737,10 @@ describePostgres("the run's server", () => {
           `ALTER TABLE t DROP CONSTRAINT pk_old; ALTER TABLE t ADD CONSTRAINT pk_new PRIMARY KEY (a)`
         );
 
-        expect(changes).toEqual([
-          {
-            type: 'constraint-renamed',
-            table: { namespace: 'public', name: 't' },
-            oid: expect.any(Number),
-            before: 'pk_old',
-            after: 'pk_new'
-          }
-        ]);
+        expect(changes).toEqual([madeAgain('t', 'primary-key', 'pk_old', 'pk_new')]);
       });
 
-      test('reports a rename of an exclusion constraint dropped and added again under another name', async () => {
+      test('reports an exclusion constraint dropped and added again under another name as made again', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query(`CREATE TABLE t (a int, CONSTRAINT x_old EXCLUDE USING btree (a WITH =))`);
 
@@ -749,18 +751,10 @@ describePostgres("the run's server", () => {
            ALTER TABLE t ADD CONSTRAINT x_new EXCLUDE USING btree (a WITH =)`
         );
 
-        expect(changes).toEqual([
-          {
-            type: 'constraint-renamed',
-            table: { namespace: 'public', name: 't' },
-            oid: expect.any(Number),
-            before: 'x_old',
-            after: 'x_new'
-          }
-        ]);
+        expect(changes).toEqual([madeAgain('t', 'exclusion', 'x_old', 'x_new')]);
       });
 
-      test('reports a rename of a check dropped and added again under another name', async () => {
+      test('reports a check dropped and added again under another name as made again', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query(`CREATE TABLE t (a int, CONSTRAINT ck_old CHECK (a > 0))`);
 
@@ -770,15 +764,7 @@ describePostgres("the run's server", () => {
           `ALTER TABLE t DROP CONSTRAINT ck_old; ALTER TABLE t ADD CONSTRAINT ck_new CHECK (a > 0)`
         );
 
-        expect(changes).toEqual([
-          {
-            type: 'constraint-renamed',
-            table: { namespace: 'public', name: 't' },
-            oid: expect.any(Number),
-            before: 'ck_old',
-            after: 'ck_new'
-          }
-        ]);
+        expect(changes).toEqual([madeAgain('t', 'check', 'ck_old', 'ck_new')]);
       });
 
       test('reports a removal and an addition when a foreign key is dropped and one to another table added under another name', async () => {
@@ -800,7 +786,7 @@ describePostgres("the run's server", () => {
         ]);
       });
 
-      test('reports only the column rename when a foreign key is dropped and added again around a rename of a column it points at', async () => {
+      test('reports the column rename and the foreign key made again when it is dropped and added again around a rename of a column it points at', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query(`CREATE TABLE a (id int PRIMARY KEY);
           CREATE TABLE b (a_id int CONSTRAINT b_a_id_fkey REFERENCES a (id))`);
@@ -813,6 +799,8 @@ describePostgres("the run's server", () => {
           ALTER TABLE b ADD CONSTRAINT b_a_id_fkey FOREIGN KEY (a_id) REFERENCES a (ident)`
         );
 
+        // Tables are told in name order: `a`, whose column is renamed, then `b`, whose key is made
+        // again
         expect(changes).toEqual([
           {
             type: 'column-renamed',
@@ -820,7 +808,8 @@ describePostgres("the run's server", () => {
             attnum: 1,
             before: 'id',
             after: 'ident'
-          }
+          },
+          madeAgain('b', 'foreign-key', 'b_a_id_fkey')
         ]);
       });
 
@@ -971,7 +960,7 @@ describePostgres("the run's server", () => {
         ]);
       });
 
-      test('reports no change for a constraint dropped and added again unchanged', async () => {
+      test('reports each constraint dropped and added again unchanged as made again, in name order', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query(SETUP);
 
@@ -984,11 +973,16 @@ describePostgres("the run's server", () => {
             ADD CONSTRAINT ck CHECK (a > 0)`
         );
 
-        expect(changes).toEqual([]);
+        expect(changes).toEqual([
+          madeAgain('t', 'check', 'ck'),
+          madeAgain('t', 'foreign-key', 'fk'),
+          madeAgain('t', 'unique', 'u')
+        ]);
+        expect(madeAgainOidsDiffer(changes)).toEqual([true, true, true]);
       });
 
       // A primary key's backing index goes and comes with it, and the snapshot leaves that out
-      test('reports no change for a primary key and an exclusion dropped and added again unchanged', async () => {
+      test('reports a primary key and an exclusion dropped and added again unchanged as made again', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query(
           'CREATE TABLE t (id int, a int, CONSTRAINT pk PRIMARY KEY (id), CONSTRAINT ex EXCLUDE (a WITH =))'
@@ -1001,7 +995,10 @@ describePostgres("the run's server", () => {
           ALTER TABLE t ADD CONSTRAINT pk PRIMARY KEY (id), ADD CONSTRAINT ex EXCLUDE (a WITH =)`
         );
 
-        expect(changes).toEqual([]);
+        expect(changes).toEqual([
+          madeAgain('t', 'exclusion', 'ex'),
+          madeAgain('t', 'primary-key', 'pk')
+        ]);
       });
 
       // The stored form of a check says nothing of NO INHERIT, which the snapshot holds apart
@@ -1082,7 +1079,7 @@ describePostgres("the run's server", () => {
 
       // A known limit (as of 2026-11-13): the storage options of a key's index are in neither the
       // constraint's printed definition nor the snapshot, so they are not told. Postponed.
-      test('reports no change when a unique key is made again with a fillfactor', async () => {
+      test('reports a unique key made again with a fillfactor as made again, the same rule', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query('CREATE TABLE t (a int, CONSTRAINT u UNIQUE (a))');
 
@@ -1093,7 +1090,7 @@ describePostgres("the run's server", () => {
           ALTER TABLE t ADD CONSTRAINT u UNIQUE (a) WITH (fillfactor = 70)`
         );
 
-        expect(changes).toEqual([]);
+        expect(changes).toEqual([madeAgain('t', 'unique', 'u')]);
       });
 
       // The check is rebuilt for the new collation: the column's own change tells the cause
@@ -1107,6 +1104,21 @@ describePostgres("the run's server", () => {
           sql,
           connection,
           'ALTER TABLE t ALTER COLUMN b TYPE text COLLATE "C"'
+        );
+
+        expect(changes.map((change) => change.type)).toEqual(['column-changed']);
+      });
+
+      // Only the type modifier moves: PostgreSQL rebuilds the unique key, which keeps its name and
+      // printed text, so the column's own change tells the cause and the key's none
+      test('reports only the column change when a column under a unique key changes its type modifier', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a varchar(10), CONSTRAINT u UNIQUE (a))');
+
+        const changes = await migrate(
+          sql,
+          connection,
+          'ALTER TABLE t ALTER COLUMN a TYPE varchar(20)'
         );
 
         expect(changes.map((change) => change.type)).toEqual(['column-changed']);
@@ -1334,6 +1346,57 @@ describePostgres("the run's server", () => {
         expect(constraintMoves(changes)).toEqual([['column-changed']]);
       });
 
+      // PostgreSQL also rebuilds a foreign key when the column it points at is retyped, so the key
+      // gets a new oid under its name; the column's change tells the cause, and the key's none
+      test('reports no constraint on a foreign key whose referenced column is retyped', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`${SETUP}`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          'ALTER TABLE parent ALTER COLUMN id TYPE bigint'
+        );
+
+        expect(constraintMoves(changes)).toEqual([['column-changed']]);
+      });
+
+      test('reports one foreign key made again when it is dropped and added again under its name', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(SETUP);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE t DROP CONSTRAINT fk;
+          ALTER TABLE t ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES parent (id)`
+        );
+
+        expect(changes).toEqual([madeAgain('t', 'foreign-key', 'fk')]);
+        expect(madeAgainOidsDiffer(changes)).toEqual([true]);
+      });
+
+      // PostgreSQL gives every constraint on a column a new oid, under its name, when the column is
+      // set to the type it has (Rails' `change_column` writes this), though nothing is dropped or
+      // added and no row is checked and no index built. The stored type does not change, so the
+      // retyped exemption does not apply, and the two snapshots hold the same name, the same rule
+      // and a new oid, as for a real drop and add: so each constraint is one made again, and the
+      // finding for it under one name is a note that names the wait as a condition
+      test('reports each constraint on a column set to the type it has as made again, in name order', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE p (id int PRIMARY KEY);
+          CREATE TABLE t (a int REFERENCES p (id), CONSTRAINT u UNIQUE (a), CONSTRAINT ck CHECK (a > 0))`);
+
+        const changes = await migrate(sql, connection, 'ALTER TABLE t ALTER COLUMN a TYPE int');
+
+        expect(changes).toEqual([
+          madeAgain('t', 'check', 'ck'),
+          madeAgain('t', 'foreign-key', 't_a_fkey'),
+          madeAgain('t', 'unique', 'u')
+        ]);
+        expect(madeAgainOidsDiffer(changes)).toEqual([true, true, true]);
+      });
+
       // The clones PostgreSQL makes on partitions of a key or a foreign key are no constraint of
       // anyone's; a check is also added to each partition, which is a table of its own
       test('adds the check to a partitioned table and to each partition, but no clone of a key', async () => {
@@ -1434,8 +1497,8 @@ describePostgres("the run's server", () => {
       });
 
       // The unique constraint is dropped and the index that was already there takes its place under
-      // another name: one rename, and the index, adopted, is not removed
-      test('reports one rename when a constraint is dropped and another adopts a plain index', async () => {
+      // another name: one constraint made again, and the index, adopted, is not removed
+      test('reports one constraint made again when a constraint is dropped and another adopts a plain index', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query(`CREATE TABLE t (a int, CONSTRAINT u_old UNIQUE (a));
           CREATE UNIQUE INDEX idx ON t (a)`);
@@ -1447,18 +1510,10 @@ describePostgres("the run's server", () => {
            ALTER TABLE t ADD CONSTRAINT u_new UNIQUE USING INDEX idx`
         );
 
-        expect(changes).toEqual([
-          {
-            type: 'constraint-renamed',
-            table: { namespace: 'public', name: 't' },
-            oid: expect.any(Number),
-            before: 'u_old',
-            after: 'u_new'
-          }
-        ]);
+        expect(changes).toEqual([madeAgain('t', 'unique', 'u_old', 'u_new')]);
       });
 
-      test('reports nothing when a constraint is dropped and made again under its name on a plain index', async () => {
+      test('reports one constraint made again when a constraint is dropped and made again under its name on a plain index', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query(`CREATE TABLE t (a int, CONSTRAINT u UNIQUE (a));
           CREATE UNIQUE INDEX idx ON t (a)`);
@@ -1470,7 +1525,7 @@ describePostgres("the run's server", () => {
            ALTER TABLE t ADD CONSTRAINT u UNIQUE USING INDEX idx`
         );
 
-        expect(changes).toEqual([]);
+        expect(changes).toEqual([madeAgain('t', 'unique', 'u')]);
       });
 
       test('reports only the primary key when it adopts an index made before', async () => {

@@ -44,6 +44,7 @@ export type ConstraintFindingCode =
   | 'constraint-not-valid'
   | 'constraint-replaced'
   | 'constraint-deferral-changed'
+  | 'constraint-made-again'
   | 'constraint-removed';
 
 /** What a finding about an index is about, as a stable kebab-case code. */
@@ -111,7 +112,10 @@ export interface ConstraintFinding extends FindingBase {
   code: ConstraintFindingCode;
   /** The table, by its later name. */
   table: TableName;
-  /** The constraint's name (its later name for one renamed or changed, its earlier if removed). */
+  /**
+   * The constraint's name (its later name for one renamed, made again or changed, its earlier if
+   * removed).
+   */
   constraint: string;
 }
 

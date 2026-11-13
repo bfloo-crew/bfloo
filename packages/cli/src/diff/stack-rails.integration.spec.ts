@@ -151,13 +151,13 @@ function storedColumnFact(table: SnapshotTable, item: string) {
 // The migration told by PostgreSQL's ids, in the diff's order (the enum changes first, then by
 // the later name of the table, a removed table by its earlier one); a table moved, renamed or
 // added keeps its own parts out of the list, a column renamed is told from one dropped and
-// added, and a constraint or an index dropped and made again under its name with other words is one
-// change that holds it before and after (a generated column made again is a removal and an
-// addition, as PostgreSQL changes none in place); a collation and a foreign key's deferrability are changed in place and told as fields. Nothing is
-// told for the index dropped and made
-// again unchanged, the foreign key dropped and added again unchanged, the default set to the value
-// it has, the index of copies.barcode that its type change rebuilt, or the column holds.state moved
-// to the made-again enum type
+// added, a constraint dropped and added again as the same rule is one `constraint-made-again`, and
+// a constraint or an index dropped and made again under its name with other words is one change
+// that holds it before and after (a generated column made again is a removal and an addition, as
+// PostgreSQL changes none in place); a collation and a foreign key's deferrability are changed in
+// place and told as fields. Nothing is told for the index dropped and made again unchanged, the
+// default set to the value it has, the index of copies.barcode that its type change rebuilt, or the
+// column holds.state moved to the made-again enum type
 const MIGRATION_BY_IDS = [
   {
     type: 'enum-renamed',
@@ -344,6 +344,30 @@ const MIGRATION_BY_IDS = [
     table: COPIES,
     column: 'loan_days',
     fields: { default: { before: null, after: '21' } }
+  },
+  // By hand in the migration: a foreign key dropped and added again as it was, which checked its
+  // rows again all the same
+  {
+    type: 'constraint-made-again',
+    table: COPIES,
+    before: wholeForeignKey({
+      name: 'fk_rails_2b3c4d5e6f',
+      definition: 'FOREIGN KEY (book_id) REFERENCES public.books(id)',
+      columns: [2],
+      to: BOOKS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action'
+    }),
+    after: wholeForeignKey({
+      name: 'fk_rails_2b3c4d5e6f',
+      definition: 'FOREIGN KEY (book_id) REFERENCES public.books(id)',
+      columns: [2],
+      to: BOOKS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action'
+    })
   },
   {
     type: 'constraint-removed',
@@ -1798,7 +1822,7 @@ describePostgres('the Rails stack', () => {
 
       // Typed as unknown so the expected list may hold matchers where a field is an oid
       expect<unknown>(changes).toEqual(MIGRATION_BY_IDS);
-      expect(changes).toHaveLength(51);
+      expect(changes).toHaveLength(52);
     });
 
     test('is told by name across a database at the base and one with the migration run', async () => {

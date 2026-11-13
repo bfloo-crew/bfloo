@@ -50,6 +50,63 @@ function onNewColumnsEffect(finding: ConstraintFinding): string {
   return `two rows can share a value only if the migration fills them first. Unless it was added from an index built CONCURRENTLY, reads and writes of ${table} wait while its index is built.`;
 }
 
+// The sentence of a constraint made again as the same rule: the migration cannot fail on a row,
+// but PostgreSQL checks the rows or builds the index again while the table waits. Under two names
+// the migration surely dropped and added it, and the sentence says the earlier name. Under one
+// the snapshots cannot tell that from PostgreSQL making it again by itself when a column it
+// covers is set to the type it has, with no wait (as of 2026-11-13): the wait is a condition
+function madeAgain(finding: ConstraintFinding): string {
+  const was = fact(finding, 'beforeName');
+  return was === finding.constraint ? madeAgainUnderOneName(finding) : madeAgainRenamed(finding);
+}
+
+// The sentence of a constraint made again under one name: what is known, then the wait as a
+// condition, by kind
+function madeAgainUnderOneName(finding: ConstraintFinding): string {
+  const table = tableCode(finding.table);
+  const first = `${subject(finding)} is made again, the same rule. If the migration dropped and added it,`;
+  switch (fact(finding, 'kind')) {
+    case 'foreign-key': {
+      // The table the key points at, which waits beside the key's own table
+      const referenced = {
+        namespace: fact(finding, 'referencesNamespace'),
+        name: fact(finding, 'referencesName')
+      };
+      return `${first} writes to ${table} and ${tableCode(referenced)} wait while its rows are checked again.`;
+    }
+    case 'check':
+      return `${first} reads and writes of ${table} wait while its rows are checked again.`;
+    default:
+      return `${first} reads and writes of ${table} wait while its index is built again.`;
+  }
+}
+
+// The sentence of a constraint dropped and added again under a new name, as the same rule
+function madeAgainRenamed(finding: ConstraintFinding): string {
+  // 1. What happened
+  const was = fact(finding, 'beforeName');
+  const first = `${subject(finding)}, before ${inlineCode(was)}, is dropped and added again under a new name, the same rule.`;
+
+  // 2. What waits, by kind, as a condition: bfloo sees only the two snapshots
+  const table = tableCode(finding.table);
+  switch (fact(finding, 'kind')) {
+    case 'foreign-key': {
+      // The table the key points at, which waits beside the key's own table
+      const referenced = {
+        namespace: fact(finding, 'referencesNamespace'),
+        name: fact(finding, 'referencesName')
+      };
+      return `${first} Unless it was added NOT VALID and validated after, writes to ${table} and ${tableCode(referenced)} wait while its rows are checked again.`;
+    }
+    case 'check':
+      return `${first} Unless it was added NOT VALID and validated after, reads and writes of ${table} wait while its rows are checked again.`;
+    case 'exclusion':
+      return `${first} Reads and writes of ${table} wait while its index is built again.`;
+    default:
+      return `${first} Unless it was added from an index built CONCURRENTLY, reads and writes of ${table} wait while its index is built again.`;
+  }
+}
+
 // The sentence of a constraint replaced by another rule. It shows the definition before and after;
 // where those print the same (a column or table made again under its name) it names the cause the
 // change's line names. A rule that is NOT VALID checks no row already there
@@ -122,6 +179,7 @@ const CONSTRAINT_SENTENCES: Record<ConstraintFindingCode, (finding: ConstraintFi
       `${subject(finding)} is validated: the migration fails if a row breaks it.`,
     'constraint-not-valid': (finding) =>
       `${subject(finding)} becomes NOT VALID: the rows already there are no longer known to hold it.`,
+    'constraint-made-again': madeAgain,
     'constraint-replaced': replaced,
     'constraint-deferral-changed': deferralChanged,
     'constraint-removed': (finding) =>

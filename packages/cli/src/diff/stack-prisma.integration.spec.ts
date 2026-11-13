@@ -75,8 +75,9 @@ const BASE_PRICE_CHECK_STORED =
 
 // The migration told by PostgreSQL's ids, in the diff's order (by the later name of the table,
 // the enum changes first); a table moved, renamed or added keeps its own parts out of the list,
-// and a constraint or an index dropped and made again under its name with other words is one
-// change that holds it before and after, with an oid each
+// a constraint dropped and added again as the same rule is one `constraint-made-again`, and a
+// constraint or an index dropped and made again under its name with other words is one change that
+// holds it before and after, with an oid each
 const MIGRATION_BY_IDS = [
   {
     type: 'enum-renamed',
@@ -142,6 +143,32 @@ const MIGRATION_BY_IDS = [
     table: APPOINTMENT,
     column: 'durationMinutes',
     fields: { type: { before: 'integer', after: 'bigint' } }
+  },
+  // By hand in the migration: a foreign key dropped and added again as it was, which checked its
+  // rows again all the same
+  {
+    type: 'constraint-made-again',
+    table: APPOINTMENT,
+    before: wholeForeignKey({
+      name: 'Appointment_petId_fkey',
+      definition:
+        'FOREIGN KEY ("petId") REFERENCES public."Pet"(id) ON UPDATE CASCADE ON DELETE CASCADE',
+      columns: [2],
+      to: PET,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'cascade'
+    }),
+    after: wholeForeignKey({
+      name: 'Appointment_petId_fkey',
+      definition:
+        'FOREIGN KEY ("petId") REFERENCES public."Pet"(id) ON UPDATE CASCADE ON DELETE CASCADE',
+      columns: [2],
+      to: PET,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'cascade'
+    })
   },
   {
     type: 'index-removed',

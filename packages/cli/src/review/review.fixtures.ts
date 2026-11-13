@@ -232,6 +232,13 @@ export const FINDINGS: Record<FindingCode, Finding> = {
     validated: true,
     fields: 'check,definition'
   }),
+  'constraint-made-again': foundConstraint('constraint-made-again', 'warning', {
+    kind: 'unique',
+    beforeName: 'b',
+    afterName: 'c',
+    referencesNamespace: null,
+    referencesName: null
+  }),
   'constraint-removed': foundConstraint('constraint-removed', 'warning', {
     kind: 'foreign-key',
     definition: 'FOREIGN KEY (team_id) REFERENCES teams(id)'
@@ -392,6 +399,16 @@ export const CHANGES: Record<Change['type'], Change> = {
     oid: 3,
     before: 'pet_fk',
     after: 'pet_clinic_fkey'
+  },
+  'constraint-made-again': {
+    type: 'constraint-made-again',
+    table: at('pet'),
+    before: constraint('pet_fk', 'FOREIGN KEY (clinic_id) REFERENCES clinic(id)', {
+      kind: 'foreign-key'
+    }),
+    after: constraint('pet_clinic_fkey', 'FOREIGN KEY (clinic_id) REFERENCES clinic(id)', {
+      kind: 'foreign-key'
+    })
   },
   'constraint-changed': {
     type: 'constraint-changed',

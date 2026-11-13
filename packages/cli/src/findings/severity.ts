@@ -3,8 +3,9 @@
 import type { FindingCode, FindingSeverity } from './types.ts';
 
 // The severity of each code that has one whatever its facts: a type change's depends on what
-// PostgreSQL does, so `type-changed` is not here, and a constraint or index replaced depends on
-// whether a rule is enforced before or after (`replacedSeverity`). A table or column dropped, a
+// PostgreSQL does, so `type-changed` is not here, a constraint or index replaced depends on
+// whether a rule is enforced before or after (`replacedSeverity`), and a constraint made again on
+// whether its name changed (`madeAgainSeverity`). A table or column dropped, a
 // column replaced, a NOT NULL added and an enum label removed lose data or fail on a row; a rename
 // (of a table, a column, an enum type or a label) or a move to another schema leaves code that
 // still runs reading the old name; the rest changes behaviour without a risk to the data. No
@@ -70,4 +71,18 @@ export function severityOf(code: FindingCode): FindingSeverity {
  */
 export function replacedSeverity(enforced: boolean): FindingSeverity {
   return enforced ? 'warning' : 'note';
+}
+
+/**
+ * The severity of a `constraint-made-again` finding. Under two names the migration surely dropped
+ * and added the constraint, so PostgreSQL checked its rows again or built its index again and the
+ * table waited. Under one name the snapshots cannot tell that from PostgreSQL making the
+ * constraint again by itself when a column it covers is set to the type it has, which waits for
+ * nothing (as of 2026-11-13), so only what may be is told.
+ *
+ * @param renamed - Whether the constraint's name after differs from its name before.
+ * @returns `warning` when the names differ, else `note`.
+ */
+export function madeAgainSeverity(renamed: boolean): FindingSeverity {
+  return renamed ? 'warning' : 'note';
 }

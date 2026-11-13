@@ -6,6 +6,7 @@ import type {
   ColumnFieldChanges,
   ConstraintChanged,
   ConstraintField,
+  ConstraintMadeAgain,
   IndexChanged,
   IndexField
 } from '../diff/types.ts';
@@ -47,6 +48,17 @@ function constraintLine(
     !constraint.validated && change.type === 'constraint-added' ? ' as NOT VALID' : '';
   const name = inlineCode(constraint.name);
   return `${noun} ${name} on ${tableCode(change.table)} is ${verb}${notValid}: ${inlineCode(constraint.definition)}.`;
+}
+
+// The line of a constraint made again as the same rule: its kind, name and table. Under two names
+// it was dropped and added again, as the new name says; under one, the snapshots cannot tell that
+// from PostgreSQL making it again by itself, so the line says only "made again"
+function constraintMadeAgainLine(change: ConstraintMadeAgain): string {
+  const { before, after } = change;
+  const noun = constraintNoun(after.kind);
+  const subject = `${noun} ${inlineCode(before.name)} on ${tableCode(change.table)}`;
+  if (before.name === after.name) return `${subject} is made again, the same rule.`;
+  return `${subject} is dropped and added again as ${inlineCode(after.name)}, the same rule.`;
 }
 
 // The line of a changed constraint: its kind, the definition before and after where it differs
@@ -223,6 +235,8 @@ export function changeLine(change: Change): string {
       return constraintLine(change);
     case 'constraint-renamed':
       return `Constraint ${inlineCode(change.before)} on ${tableCode(change.table)} is renamed to ${inlineCode(change.after)}.`;
+    case 'constraint-made-again':
+      return constraintMadeAgainLine(change);
     case 'constraint-changed':
       return constraintChanged(change);
     case 'index-added':

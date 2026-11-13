@@ -111,8 +111,9 @@ const EMAIL_LOWER_STORED =
 // The migration told by PostgreSQL's ids, in the diff's order (by the later name of the table, the
 // enum changes first); an added table keeps its columns, constraints and indexes out of the list,
 // while a moved or renamed table lists only the changes made to its own parts (its unchanged parts
-// are not told as removed and added); a constraint or an index dropped and made again under its
-// name with other words is one change that holds it before and after; the type wall_kind,
+// are not told as removed and added); a constraint dropped and added again as the same rule is one
+// `constraint-made-again`; a constraint or an index dropped and made again under its name with
+// other words is one change that holds it before and after; the type wall_kind,
 // made again under its name without a label, is told as that label removed
 const MIGRATION_BY_IDS = [
   {
@@ -174,6 +175,24 @@ const MIGRATION_BY_IDS = [
     table: BILLING_PLANS,
     column: 'id',
     fields: { identity: { before: 'always', after: 'by default' } }
+  },
+  // By hand in the migration: a unique constraint dropped and added again as it was, which built
+  // its index again all the same
+  {
+    type: 'constraint-made-again',
+    table: BILLING_PLANS,
+    before: wholeConstraint({
+      name: 'membership_plans_name_unique',
+      kind: 'unique',
+      definition: 'UNIQUE (name)',
+      columns: [2]
+    }),
+    after: wholeConstraint({
+      name: 'membership_plans_name_unique',
+      kind: 'unique',
+      definition: 'UNIQUE (name)',
+      columns: [2]
+    })
   },
   {
     type: 'column-added',
@@ -239,6 +258,30 @@ const MIGRATION_BY_IDS = [
       kind: 'unique',
       definition: 'UNIQUE (title, starts_at)',
       columns: [2, 5]
+    })
+  },
+  // By hand in the migration: a foreign key dropped and added again as it was, which checked its
+  // rows again all the same
+  {
+    type: 'constraint-made-again',
+    table: CLASSES,
+    before: wholeForeignKey({
+      name: 'classes_wall_id_walls_id_fk',
+      definition: 'FOREIGN KEY (wall_id) REFERENCES public.walls(id)',
+      columns: [4],
+      to: WALLS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action'
+    }),
+    after: wholeForeignKey({
+      name: 'classes_wall_id_walls_id_fk',
+      definition: 'FOREIGN KEY (wall_id) REFERENCES public.walls(id)',
+      columns: [4],
+      to: WALLS,
+      toColumns: [1],
+      onUpdate: 'no action',
+      onDelete: 'no action'
     })
   },
   { type: 'table-renamed', before: MEMBERS, after: CLIMBERS },

@@ -178,7 +178,7 @@ describe('commentOf', () => {
     const comment = commentOf(recordOf({ changes: Object.values(CHANGES) }));
 
     expect(comment).toContain(
-      '<details>\n<summary>All changes (28)</summary>\n\n- Table `users` is added.'
+      '<details>\n<summary>All changes (29)</summary>\n\n- Table `users` is added.'
     );
     expect(comment).toContain('- Table `users` is renamed to `people`.\n');
     expect(comment.split('<details>').length - 1).toBe(1);

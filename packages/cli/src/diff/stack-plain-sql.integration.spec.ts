@@ -205,9 +205,10 @@ async function changesOfStatement(statement: string) {
 
 // The migration told by PostgreSQL's ids, in the diff's order (the enum changes first, then by the
 // later name of the table); a table added, moved or renamed keeps its own parts out of the list,
-// a constraint or an index dropped and made again under its name with other words is one change
-// that holds it before and after, and the no-change traps of the SQL (an index and a foreign key made again
-// unchanged, a default set to its value, a view, a function and a comment replaced) tell nothing
+// a constraint dropped and added again as the same rule is one `constraint-made-again`, a
+// constraint or an index dropped and made again under its name with other words is one change that
+// holds it before and after, and the no-change traps of the SQL (an index made again unchanged, a
+// default set to its value, a view, a function and a comment replaced) tell nothing
 const MIGRATION_BY_IDS = [
   {
     type: 'enum-moved',
@@ -540,6 +541,34 @@ const MIGRATION_BY_IDS = [
     table: STOPS,
     column: 'planned_arrival',
     fields: { notNull: { before: false, after: true } }
+  },
+  // By hand in the migration: a foreign key dropped and added again as it was, which checked its
+  // rows again all the same
+  {
+    type: 'constraint-made-again',
+    table: STOPS,
+    before: wholeForeignKey({
+      name: 'stops_address_id_fkey',
+      definition:
+        'FOREIGN KEY (address_id) REFERENCES public.addresses(id) MATCH FULL ON UPDATE CASCADE',
+      columns: [3],
+      to: ADDRESSES,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'no action',
+      match: 'full'
+    }),
+    after: wholeForeignKey({
+      name: 'stops_address_id_fkey',
+      definition:
+        'FOREIGN KEY (address_id) REFERENCES public.addresses(id) MATCH FULL ON UPDATE CASCADE',
+      columns: [3],
+      to: ADDRESSES,
+      toColumns: [1],
+      onUpdate: 'cascade',
+      onDelete: 'no action',
+      match: 'full'
+    })
   },
   {
     type: 'constraint-added',

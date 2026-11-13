@@ -1,5 +1,5 @@
 // The changes between the constraints of one table in two snapshots: which are added, removed,
-// renamed, or kept with other fields
+// renamed, made again as the same rule, or kept with other fields
 
 import type { SnapshotConstraint } from '../snapshot/types.ts';
 import { sameNumbers, sameNumberSet } from './numbers.ts';
@@ -75,7 +75,8 @@ function fieldsChanged(
 // storage options and tablespace are in neither form, so one made again with other ones is no
 // change; (2) one of those made again around a rename of a column it covers prints another
 // definition and is told as changed, as the snapshot does not hold what would decide it (INCLUDE,
-// NULLS NOT DISTINCT, an exclusion's operators).
+// NULLS NOT DISTINCT, an exclusion's operators); (3) a key made again from an index with another
+// operator class or collation prints the same definition and counts as the same rule.
 function sameMadeAgain(before: SnapshotConstraint, after: SnapshotConstraint): boolean {
   // The flags and NO INHERIT, stored for every kind (false but for a check)
   if (
@@ -100,16 +101,49 @@ function sameMadeAgain(before: SnapshotConstraint, after: SnapshotConstraint): b
   return before.definition === after.definition;
 }
 
-// What a constraint removed and added again under its name, of one kind, comes to: nothing if it is
-// the same one, else one change of it. A person may have rewritten it in the same migration, which
-// the diff cannot tell, so a difference is shown with both printed forms; the fields are those
-// that differ as stored, or `definition` when only the printed form tells (NULLS NOT DISTINCT).
+// Whether PostgreSQL made a constraint again by itself because a column's stored type changed:
+// `ALTER COLUMN ... TYPE` gives every constraint on the column a new oid, and a foreign key also
+// when a column it points at is retyped. `retyped` holds the retyped columns' attnums by their
+// table's oid, so a column of another table with the same attnum does not count. The attnums of
+// both constraints are asked, as a column renamed or one of a key made again may sit in either
+function retypedUnder(
+  before: SnapshotConstraint,
+  after: SnapshotConstraint,
+  tableOid: number,
+  retyped: Map<number, Set<number>>
+): boolean {
+  // 1. The columns the constraint covers, in its own table
+  const own = retyped.get(tableOid);
+  if (own !== undefined && [...before.columns, ...after.columns].some((a) => own.has(a))) {
+    return true;
+  }
+
+  // 2. For a foreign key, the columns it points at, in the table it points at
+  const references = after.references;
+  if (references === null) return false;
+  const target = retyped.get(references.tableOid);
+  return target !== undefined && references.columns.some((attnum) => target.has(attnum));
+}
+
+// What a constraint removed and added again under its name, of one kind, comes to. The same rule:
+// nothing if PostgreSQL made it again for a retyped column (the column's own change tells it), else
+// one `constraint-made-again`. Another rule: one `constraint-changed`. A person may have rewritten
+// it in the same migration, which the diff cannot tell, so a difference is shown with both printed
+// forms; the fields are those that differ as stored, or `definition` when only the printed form
+// tells (NULLS NOT DISTINCT). As of 2026-11-13: PostgreSQL also makes a constraint again under its
+// name when a column it covers is set again to the type it has (`ALTER COLUMN ... TYPE` with the
+// same type, which Rails' `change_column` writes), without checking rows or building an index;
+// the two snapshots cannot tell that from a drop and an add, so the change says "made again" and
+// its finding is a note that names the wait as a condition.
 function madeAgain(
   table: TableName,
   before: SnapshotConstraint,
-  after: SnapshotConstraint
+  after: SnapshotConstraint,
+  byType: boolean
 ): Change | null {
-  if (sameMadeAgain(before, after)) return null;
+  if (sameMadeAgain(before, after)) {
+    return byType ? null : { type: 'constraint-made-again', table, before, after };
+  }
   const fields = fieldsChanged(before, after, true);
   return {
     type: 'constraint-changed',
@@ -123,10 +157,8 @@ function madeAgain(
 // The pairs of a removed and an added constraint of one kind that are the same rule under two
 // names. Removed ones go in name order, each taking the first added one in name order that is
 // the same rule and not yet taken; the added ones are bucketed by kind, so a removed one is only
-// compared with those of its own kind. Known limit (as of 2026-11-13): such a pair was dropped
-// and added, so PostgreSQL checked its rows or built its index again, which a rename in place
-// does not do; the change is told as a rename all the same, and no finding says so yet
-function pairRenamed(
+// compared with those of its own kind
+function pairUnderTwoNames(
   removed: SnapshotConstraint[],
   added: SnapshotConstraint[]
 ): [SnapshotConstraint, SnapshotConstraint][] {
@@ -151,36 +183,41 @@ function pairRenamed(
 
 /**
  * The changes between a table's constraints in two snapshots, ordered by name in byte order: a
- * kept constraint, or one removed and added again under another name, by its later name; a
- * removed one by its earlier.
+ * kept constraint, or one removed and added again, by its later name; a removed one by its
+ * earlier.
  *
  * @param table - The table, by its later name, which every change carries.
+ * @param tableOid - The table's oid, to find its retyped columns in `retyped` (unused across two
+ * databases).
  * @param before - The table's constraints in the earlier snapshot.
  * @param after - The table's constraints in the later snapshot.
  * @param sameDatabase - Whether both snapshots were read from one database: constraints are then
- * matched by oid, so a renamed one is told from one dropped and added again (a removal and an
- * addition), and compared as PostgreSQL stores them; otherwise matched by name, none is renamed,
- * and they are compared as printed. In one database, a removal and an addition of the same name
- * and kind are one constraint made again with a new oid (ALTER COLUMN ... TYPE does, and so does a
- * drop and an add around a rename of the table it points at): both are dropped if it is the same
- * (equal flags and NO INHERIT; a foreign key by its stored columns and reference, a check by its
- * printed or its stored form, any other kind by its printed definition), else replaced by one
- * `constraint-changed` that holds the constraint as it was and as it is. A kept constraint's
- * change holds both of one oid; across two databases, one from each. A removal and an addition of
- * one name but two kinds stay. Of the removals and additions left, one of each of one kind that are
- * the same rule (the test above for equal flags, NO INHERIT and the rest) under two names are one
- * constraint made again under another name, told as one `constraint-renamed` at the later name
- * with the added one's oid, as Django does to a foreign key whose table was renamed. Each
- * removal pairs with at most one addition and the other way round; with several candidates, the
- * first in name order (byte order) on each side. Two that are not the same rule stay a removal
- * and an addition.
+ * matched by oid, so a renamed one (one oid, another name: `constraint-renamed`) is told from one
+ * dropped and added again, and compared as PostgreSQL stores them; otherwise matched by name, none
+ * is renamed, and they are compared as printed. In one database, a removal and an addition of the
+ * same name and kind are one constraint made again with a new oid (a drop and an add does, and so
+ * does ALTER COLUMN ... TYPE): if it is the same rule (equal flags and NO INHERIT; a foreign key by
+ * its stored columns and reference, a check by its printed or its stored form, any other kind by
+ * its printed definition) it is one `constraint-made-again`, but nothing when PostgreSQL made it
+ * again for a retyped column (`retyped`); else it is one `constraint-changed` that holds the
+ * constraint as it was and as it is. A kept constraint's change holds both of one oid; across two
+ * databases, one from each. A removal and an addition of one name but two kinds stay. Of the
+ * removals and additions left, one of each of one kind that are the same rule under two names are
+ * one `constraint-made-again` at the later name, as Django does to a foreign key whose table was
+ * renamed, whatever the columns did. Each removal pairs with at most one addition and the other
+ * way round; with several candidates, the first in name order (byte order) on each side. Two that
+ * are not the same rule stay a removal and an addition.
+ * @param retyped - The columns of kept tables whose stored type, modifier or collation changed
+ * between the snapshots, as their attnums by the oid of their table; empty across two databases.
  * @returns The changes; none for identical constraints.
  */
 export function diffConstraints(
   table: TableName,
+  tableOid: number,
   before: SnapshotConstraint[],
   after: SnapshotConstraint[],
-  sameDatabase: boolean
+  sameDatabase: boolean,
+  retyped: Map<number, Set<number>>
 ): Change[] {
   // 1. The earlier constraints by the key that identifies one across the two snapshots
   const keyOf = (constraint: SnapshotConstraint) =>
@@ -246,43 +283,39 @@ export function diffConstraints(
       if (item.change.type !== 'constraint-added') continue;
       const old = removed.get(item.name);
       if (old === undefined || old.kind !== item.change.constraint.kind) continue;
-      again.set(item.name, madeAgain(table, old, item.change.constraint));
+      const now = item.change.constraint;
+      again.set(item.name, madeAgain(table, old, now, retypedUnder(old, now, tableOid, retyped)));
     }
   }
 
   // 5. In one database, of the removals and additions left, those of one kind that are the same
-  // rule under two names: one constraint made again under another name, told as a rename at its
-  // later name
+  // rule under two names: one constraint made again under another name, at its later name
   const pairs = sameDatabase
-    ? pairRenamed(
+    ? pairUnderTwoNames(
         [...removed.values()].filter((constraint) => !again.has(constraint.name)),
         placed.flatMap(({ name, change }) =>
           change.type === 'constraint-added' && !again.has(name) ? [change.constraint] : []
         )
       )
     : [];
-  const renamedFrom = new Set(pairs.map(([old]) => old.name));
-  const renamedTo = new Set(pairs.map(([, now]) => now.name));
+  const pairedFrom = new Set(pairs.map(([old]) => old.name));
+  const pairedTo = new Set(pairs.map(([, now]) => now.name));
 
   // 6. Those pairs' removals and additions out, their changes in; in name order, where a stable
   // sort keeps a rename before its field changes
   const settled = placed.filter(({ name, change }) => {
-    if (change.type === 'constraint-added') return !again.has(name) && !renamedTo.has(name);
-    if (change.type === 'constraint-removed') return !again.has(name) && !renamedFrom.has(name);
+    if (change.type === 'constraint-added') return !again.has(name) && !pairedTo.has(name);
+    if (change.type === 'constraint-removed') return !again.has(name) && !pairedFrom.has(name);
     return true;
   });
   for (const [name, change] of again) {
     if (change !== null) settled.push({ name, change });
   }
   for (const [old, now] of pairs) {
-    const renamed: Change = {
-      type: 'constraint-renamed',
-      table,
-      oid: now.oid,
-      before: old.name,
-      after: now.name
-    };
-    settled.push({ name: now.name, change: renamed });
+    settled.push({
+      name: now.name,
+      change: { type: 'constraint-made-again', table, before: old, after: now }
+    });
   }
   settled.sort((a, b) => byBytes(a.name, b.name));
   return settled.map((item) => item.change);

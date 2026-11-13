@@ -1,14 +1,14 @@
-// `severityOf` and `replacedSeverity`: the severity of every finding code, held in one table here
+// `severityOf`, `replacedSeverity` and `madeAgainSeverity`: the severity of every finding code, held in one table here
 // so a code added without a row in `severity.ts` is caught
 
 import { describe, expect, test } from 'bun:test';
 
 import { FINDING_CODES } from './codes.fixtures.ts';
-import { replacedSeverity, severityOf } from './severity.ts';
+import { madeAgainSeverity, replacedSeverity, severityOf } from './severity.ts';
 import type { FindingCode, FindingSeverity } from './types.ts';
 
 // What each code's severity must be. A `Record` over every code, so a code added to the findings
-// without a row here is a type error. The three codes whose severity comes from their facts are
+// without a row here is a type error. The four codes whose severity comes from their facts are
 // `own-rule`: `severityOf` knows none for them and answers `note`
 const EXPECTED: Record<FindingCode, FindingSeverity | 'own-rule'> = {
   'table-dropped': 'danger',
@@ -40,6 +40,7 @@ const EXPECTED: Record<FindingCode, FindingSeverity | 'own-rule'> = {
   'constraint-not-valid': 'note',
   'constraint-replaced': 'own-rule',
   'constraint-deferral-changed': 'note',
+  'constraint-made-again': 'own-rule',
   'constraint-removed': 'warning',
   'unique-index-added': 'warning',
   'index-added': 'note',
@@ -82,5 +83,12 @@ describe('replacedSeverity', () => {
   test('is a warning for a rule that is enforced, and a note for one that is not', () => {
     expect(replacedSeverity(true)).toBe('warning');
     expect(replacedSeverity(false)).toBe('note');
+  });
+});
+
+describe('madeAgainSeverity', () => {
+  test('is a warning for a constraint whose name changed, and a note for one under its name', () => {
+    expect(madeAgainSeverity(true)).toBe('warning');
+    expect(madeAgainSeverity(false)).toBe('note');
   });
 });

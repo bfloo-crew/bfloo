@@ -89,13 +89,50 @@ function withoutClones<T extends { oid: number; name: string }>(
   return entries.filter((entry) => !keys.has(keyOf(entry)));
 }
 
+// The columns of tables kept in both snapshots of one database whose stored type, type modifier or
+// collation changed, as their attnums by their table's oid: PostgreSQL makes every constraint on
+// such a column again, and a foreign key that points at it, which no constraint change tells. A
+// column of a table dropped and created again is another table's (another oid), so it is not here.
+// Empty across two databases, whose oids mean nothing to each other
+function retypedColumns(
+  before: Snapshot,
+  after: Snapshot,
+  same: boolean
+): Map<number, Set<number>> {
+  const retyped = new Map<number, Set<number>>();
+  if (!same) return retyped;
+
+  // Each kept table's columns by attnum, compared with the earlier table's
+  const earlier = new Map(before.tables.map((table) => [table.oid, table]));
+  for (const table of after.tables) {
+    const old = earlier.get(table.oid);
+    if (old === undefined) continue;
+    const was = new Map(old.columns.map((column) => [column.attnum, column]));
+    const attnums = new Set<number>();
+    for (const column of table.columns) {
+      const prior = was.get(column.attnum);
+      if (
+        prior !== undefined &&
+        (prior.typeOid !== column.typeOid ||
+          prior.typeModifier !== column.typeModifier ||
+          prior.collationOid !== column.collationOid)
+      ) {
+        attnums.add(column.attnum);
+      }
+    }
+    if (attnums.size > 0) retyped.set(table.oid, attnums);
+  }
+  return retyped;
+}
+
 // The changes of a table kept in both snapshots: its name, its kind, its parent, then its columns,
 // constraints and indexes
 function keptChanges(
   before: SnapshotTable,
   after: SnapshotTable,
   same: boolean,
-  madeAgain: Map<number, number>
+  madeAgain: Map<number, number>,
+  retyped: Map<number, Set<number>>
 ): Change[] {
   const changes: Change[] = [];
   const to = nameOf(after);
@@ -133,7 +170,14 @@ function keptChanges(
   // backs), told as added, renamed or made again, as a pair under two names has no addition.
   // Safe: such an index is in no later `indexes`, and a kept constraint's was in no earlier one,
   // so the only earlier index it matches is one a constraint adopted
-  const constraints = diffConstraints(to, constraintsBefore, constraintsAfter, same);
+  const constraints = diffConstraints(
+    to,
+    after.oid,
+    constraintsBefore,
+    constraintsAfter,
+    same,
+    retyped
+  );
   const adopted = new Set<number>();
   for (const constraint of constraintsAfter) {
     if (constraint.backingIndexOid !== null) adopted.add(constraint.backingIndexOid);
@@ -181,13 +225,16 @@ export function diffSnapshots(
   // 1. The enum types made again under their name, which the enum types and the columns share
   const madeAgain = pairMadeAgain(before.enums, after.enums, same);
 
-  // 2. The earlier tables by the key that identifies a table across the two snapshots; a schema
+  // 2. The retyped columns of kept tables, which the constraints made again by them need
+  const retyped = retypedColumns(before, after, same);
+
+  // 3. The earlier tables by the key that identifies a table across the two snapshots; a schema
   // name holds no NUL, so the joined key is unambiguous
   const keyOf = (table: SnapshotTable) =>
     same ? String(table.oid) : `${table.namespace}\u0000${table.name}`;
   const earlier = new Map(before.tables.map((table) => [keyOf(table), table]));
 
-  // 3. Each later table: added, or matched with its earlier self
+  // 4. Each later table: added, or matched with its earlier self
   const groups: Group[] = [];
   const kept = new Set<string>();
   for (const table of after.tables) {
@@ -201,22 +248,22 @@ export function diffSnapshots(
     }
     // Matched by key: it is kept, and its own changes and its columns are compared
     kept.add(keyOf(table));
-    groups.push({ ...at, changes: keptChanges(old, table, same, madeAgain) });
+    groups.push({ ...at, changes: keptChanges(old, table, same, madeAgain, retyped) });
   }
 
-  // 4. Each earlier table no later one matched is removed
+  // 5. Each earlier table no later one matched is removed
   for (const table of before.tables) {
     if (kept.has(keyOf(table))) continue;
     const removed: Change = { type: 'table-removed', table: nameOf(table), tableKind: table.kind };
     groups.push({ namespace: table.namespace, name: table.name, phase: 0, changes: [removed] });
   }
 
-  // 5. In schema, then name order, removed before kept on a tie
+  // 6. In schema, then name order, removed before kept on a tie
   groups.sort(
     (a, b) => byBytes(a.namespace, b.namespace) || byBytes(a.name, b.name) || a.phase - b.phase
   );
   const tableChanges = groups.flatMap((group) => group.changes);
 
-  // 6. The enum types' changes first, as a type is made before a column uses it
+  // 7. The enum types' changes first, as a type is made before a column uses it
   return [...diffEnums(before.enums, after.enums, same, madeAgain), ...tableChanges];
 }

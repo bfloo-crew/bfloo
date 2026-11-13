@@ -205,8 +205,9 @@ export interface ColumnChanged {
  * A constraint the later snapshot's table has and the earlier one's lacks. In one database, not
  * one made again under its name with a new oid, unless it became a constraint of another kind:
  * a removal and an addition of one name and kind are dropped if it is the same one, else replaced
- * by a `ConstraintChanged`; nor one made again under another name as the same rule, which is one
- * `ConstraintRenamed` (see `diffConstraints`).
+ * by a `ConstraintChanged`, or told as a `ConstraintMadeAgain` if it is the same rule; nor one
+ * made again under another name as the same rule, which is one `ConstraintMadeAgain` too (see
+ * `diffConstraints`).
  */
 export interface ConstraintAdded {
   /** The change's kind. */
@@ -220,7 +221,7 @@ export interface ConstraintAdded {
 /**
  * A constraint the earlier snapshot's table has and the later one's lacks. In one database, not
  * one made again under its name with a new oid, nor one made again under another name as the same
- * rule, which is one `ConstraintRenamed` (see `diffConstraints`): see `ConstraintAdded`.
+ * rule, which is one `ConstraintMadeAgain` (see `diffConstraints`): see `ConstraintAdded`.
  */
 export interface ConstraintRemoved {
   /** The change's kind. */
@@ -232,24 +233,48 @@ export interface ConstraintRemoved {
 }
 
 /**
- * A constraint under another name (same table); in one database only. Either one kept (one oid in
- * both snapshots), or one removed and added again under another name as the same rule, as
- * Django does to a foreign key whose table was renamed (see `diffConstraints`).
+ * A constraint kept under another name (same table, one oid); in one database only. A constraint
+ * dropped and added again under another name as the same rule is no rename: it is a
+ * `ConstraintMadeAgain` (see `diffConstraints`).
  */
 export interface ConstraintRenamed {
   /** The change's kind. */
   type: 'constraint-renamed';
   /** The table, by its later name. */
   table: TableName;
-  /**
-   * The constraint's oid: the one both snapshots give a kept constraint, the later one's if made
-   * again.
-   */
+  /** The constraint's oid, the one both snapshots give it. */
   oid: number;
   /** The constraint's name before. */
   before: string;
   /** The constraint's name after. */
   after: string;
+}
+
+/**
+ * A constraint made again as the same rule, under its name or another; in one database only.
+ * Dropped and added again, PostgreSQL checks a foreign key's or a check's rows again and builds a
+ * key's index again, and the table waits meanwhile; Django does it to every foreign key that
+ * points at a renamed model, Prisma around a model rename. It is not told when PostgreSQL itself
+ * made the constraint again because a column it covers, or a foreign key's referenced column,
+ * changed its type, modifier or collation: that column's own change tells it (see
+ * `diffConstraints`).
+ *
+ * As of 2026-11-13: PostgreSQL also makes a constraint again under its name when a column it
+ * covers is set again to the type it has (`ALTER COLUMN ... TYPE` with the same type, which
+ * Rails' `change_column` writes), without checking rows or building an index. The two snapshots
+ * cannot tell that from a drop and an add under one name, so the change says "made again" and
+ * its finding is a note that names the wait as a condition. Under two names it is always a drop
+ * and an add, and its finding is a warning.
+ */
+export interface ConstraintMadeAgain {
+  /** The change's kind. */
+  type: 'constraint-made-again';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The constraint as it was, with its own oid; its name is the earlier one. */
+  before: SnapshotConstraint;
+  /** The constraint as it is, with its own oid; its name is the later one, equal or not. */
+  after: SnapshotConstraint;
 }
 
 /**
@@ -533,6 +558,7 @@ export type Change =
   | ConstraintAdded
   | ConstraintRemoved
   | ConstraintRenamed
+  | ConstraintMadeAgain
   | ConstraintChanged
   | IndexAdded
   | IndexRemoved

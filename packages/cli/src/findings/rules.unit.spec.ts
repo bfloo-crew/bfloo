@@ -964,7 +964,7 @@ describe('findingsOf', () => {
     });
   });
 
-  describe('a constraint removed or renamed', () => {
+  describe('a constraint removed, renamed or made again', () => {
     test('a renamed one is no finding: the rename stays in the list of changes', () => {
       const change: Change = {
         type: 'constraint-renamed',
@@ -977,24 +977,10 @@ describe('findingsOf', () => {
       expect(findingsOf([change])).toEqual([]);
     });
 
-    // A constraint dropped and added again under another name as the same rule (Django's foreign
-    // key after a table rename) is told as this one rename, so it gives neither the removal's
-    // warning nor the addition's
-    test('one made again under another name, told as renamed, is no finding either', () => {
-      const change: Change = {
-        type: 'constraint-renamed',
-        table: at('users'),
-        oid: 8,
-        before: 'fk_museum_maker_id',
-        after: 'fk_museum_artist_id'
-      };
-
-      expect(findingsOf([change])).toEqual([]);
-    });
-
     // The diff of two snapshots, not a hand-built change: a foreign key made again under another
-    // name as the same rule reaches the findings as a rename, so it gives none
-    test('a foreign key the diff tells made again under another name gives no finding', () => {
+    // name as the same rule reaches the findings as one made-again change and one finding, not a
+    // removal's warning and an addition's
+    test('a foreign key the diff tells made again under another name gives one finding', () => {
       // A snapshot of `users` whose one constraint is a foreign key under the name given
       const snapshotWith = (oid: number, name: string): Snapshot => ({
         tables: [
@@ -1035,8 +1021,128 @@ describe('findingsOf', () => {
         sameDatabase: true
       });
 
-      expect(changes.map((change) => change.type)).toEqual(['constraint-renamed']);
-      expect(findingsOf(changes)).toEqual([]);
+      expect(changes.map((change) => change.type)).toEqual(['constraint-made-again']);
+      expect(findingsOf(changes)).toMatchObject([
+        {
+          code: 'constraint-made-again',
+          severity: 'warning',
+          constraint: 'fk_new',
+          facts: { beforeName: 'fk_old', afterName: 'fk_new' }
+        }
+      ]);
+    });
+
+    describe('a constraint made again', () => {
+      // A constraint dropped and added again, as the diff tells it, of the given kind and fields
+      const again = (
+        kind: SnapshotConstraint['kind'],
+        parts: Partial<SnapshotConstraint> = {},
+        before = 'k'
+      ): Change => ({
+        type: 'constraint-made-again',
+        table: at('users'),
+        before: constraintWith('B', { oid: 1, name: before, kind, ...parts }),
+        after: constraintWith('B', { oid: 2, name: 'k', kind, ...parts })
+      });
+
+      test.each(['primary-key', 'unique', 'foreign-key', 'check', 'exclusion'] as const)(
+        'a validated %s is a warning with the kind and both names as facts',
+        (kind) => {
+          const change = again(kind, {}, 'old');
+
+          expect(findingsOf([change])).toEqual([
+            {
+              code: 'constraint-made-again',
+              severity: 'warning',
+              table: at('users'),
+              constraint: 'k',
+              changes: [change],
+              facts: {
+                kind,
+                beforeName: 'old',
+                afterName: 'k',
+                referencesNamespace: null,
+                referencesName: null
+              }
+            }
+          ]);
+        }
+      );
+
+      // Under one name the migration may have dropped and added it or PostgreSQL may have made it
+      // again by itself (a column set to the type it has), so only a note
+      test.each(['primary-key', 'unique', 'foreign-key', 'check', 'exclusion'] as const)(
+        'a validated %s made again under its name is a note, not a warning',
+        (kind) => {
+          const change = again(kind);
+
+          expect(findingsOf([change])).toEqual([
+            {
+              code: 'constraint-made-again',
+              severity: 'note',
+              table: at('users'),
+              constraint: 'k',
+              changes: [change],
+              facts: {
+                kind,
+                beforeName: 'k',
+                afterName: 'k',
+                referencesNamespace: null,
+                referencesName: null
+              }
+            }
+          ]);
+        }
+      );
+
+      test('a foreign key carries the schema and name of the table it points at', () => {
+        const references: ConstraintReference = {
+          tableOid: 5,
+          namespace: 'audit',
+          name: 'teams',
+          columns: [1],
+          onUpdate: 'no action',
+          onDelete: 'no action',
+          onDeleteColumns: [],
+          match: 'simple'
+        };
+
+        expect(findingsOf([again('foreign-key', { references })])).toMatchObject([
+          { facts: { referencesNamespace: 'audit', referencesName: 'teams' } }
+        ]);
+      });
+
+      test.each(['foreign-key', 'check'] as const)(
+        'a %s that is NOT VALID is no finding, under one name or two',
+        (kind) => {
+          expect(findingsOf([again(kind, { validated: false })])).toEqual([]);
+          expect(findingsOf([again(kind, { validated: false }, 'old')])).toEqual([]);
+        }
+      );
+
+      test.each(['primary-key', 'unique', 'exclusion'] as const)(
+        'a %s builds its index again whatever its validity',
+        (kind) => {
+          expect(findingsOf([again(kind, { validated: false })])).toMatchObject([
+            { code: 'constraint-made-again' }
+          ]);
+        }
+      );
+
+      // `isDroppedWith` asks for removals only, so a constraint made again over a column the diff
+      // drops is not taken for one PostgreSQL dropped with it
+      test('is told though a column it covers is dropped in the same diff', () => {
+        const dropped: Change = {
+          type: 'column-removed',
+          table: at('users'),
+          column: column('mail')
+        };
+
+        expect(findingsOf([dropped, again('unique')]).map((found) => found.code)).toEqual([
+          'column-dropped',
+          'constraint-made-again'
+        ]);
+      });
     });
 
     test('a removed one is a warning, whatever its kind', () => {

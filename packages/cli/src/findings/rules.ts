@@ -198,6 +198,7 @@ function findingsOfChange(
     case 'constraint-added':
     case 'constraint-removed':
     case 'constraint-renamed':
+    case 'constraint-made-again':
     case 'constraint-changed':
       return constraintFindingsOf(change, unfilled);
     case 'index-added':
@@ -241,10 +242,10 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * kind, a column added (unless it replaces a removed one, or is that NOT NULL one), NOT NULL
  * removed, a default added or changed, a collation change, an identity or generation changed from
  * one kind to another, an enum type added or removed, a label added, a constraint or an index
- * renamed, a constraint changed in none of the rule, validity or deferral, an index changed in
- * only its storage options or made valid again, or a NOT VALID foreign key added over columns the
- * same diff adds with no default, identity or expression (every row holds NULL there, which it
- * passes). A validated foreign key or unique constraint, or a unique index, over only such
+ * renamed, a NOT VALID foreign key or check made again, a constraint changed in none of the rule,
+ * validity or deferral, an index changed in only its storage options or made valid again, or a
+ * NOT VALID foreign key added over columns the same diff adds with no default, identity or
+ * expression (every row holds NULL there, which it passes). A validated foreign key or unique constraint, or a unique index, over only such
  * columns is a note, as PostgreSQL still scans the table or builds the index; a unique key that
  * counts NULLs as equal is not exempt at all. That exemption assumes the migration does not fill
  * the column before adding the key, which the diff cannot see (as of 2026-11-13). Nor does a
@@ -280,6 +281,7 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * | `constraint-added-not-valid` | note | `kind`, `definition` |
  * | `constraint-validated` | warning | `kind`, `definition` |
  * | `constraint-not-valid` | note | `kind`, `definition` |
+ * | `constraint-made-again` | warning or note | `kind`, `beforeName`, `afterName`, `referencesNamespace`, `referencesName` |
  * | `constraint-removed` | warning | `kind`, `definition` |
  * | `constraint-replaced` | warning or note | `kind`, `before`, `after`, `validated`, `fields` |
  * | `constraint-deferral-changed` | note | `kind`, `before`, `after`, and four flags (below) |
@@ -295,7 +297,11 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * comma separated. The four flags of `constraint-deferral-changed` are `deferrableBefore`,
  * `deferrableAfter`, `deferredBefore` and `deferredAfter`, each `true` or `false`.
  * `constraint-replaced` is a warning when the new constraint is validated;
- * `index-replaced` when the old or new index is unique.
+ * `index-replaced` when the old or new index is unique. `constraint-made-again` is a warning
+ * when the constraint's name changed (it was dropped and added), else a note, as PostgreSQL also
+ * makes a constraint again under its name, with no wait, when a column it covers is set to the
+ * type it has, which the snapshots cannot tell from a drop and an add (as of 2026-11-13); see
+ * `madeAgainSeverity`.
  *
  * A constraint finding (`ConstraintFinding`) has the `table` and `constraint` name, an index
  * finding (`IndexFinding`) the `table` and `index` name; a partition's is a `TableFinding` with a

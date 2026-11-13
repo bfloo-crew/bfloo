@@ -135,9 +135,10 @@ function djangoKey(key: {
 }
 
 // The migration told by PostgreSQL's ids, in the diff's order (the enum types first, then by the
-// later name of the table); a table renamed keeps its columns, constraints and indexes, and a
-// constraint or an index dropped and made again as it was is no change, while one made again
-// under its name with other words is one change that holds it before and after
+// later name of the table); a table renamed keeps its columns, constraints and indexes, an index
+// dropped and made again as it was is no change, a constraint dropped and added again as the same
+// rule is one `constraint-made-again`, and an index or a constraint made again under its name with
+// other words is one change that holds it before and after
 const MIGRATION_BY_IDS = [
   {
     type: 'enum-label-added',
@@ -237,13 +238,27 @@ const MIGRATION_BY_IDS = [
     })
   },
   // Django's generated name holds the table it points at, so the key made again after the
-  // table's rename has another name and is the same rule: one rename, at its later name
+  // table's rename has another name and is the same rule: one constraint made again, at its later
+  // name, which checked its rows again
   {
-    type: 'constraint-renamed',
+    type: 'constraint-made-again',
     table: ARTIFACT,
-    oid: OID,
-    before: 'museum_artifact_maker_id_a37b5e18_fk_museum_maker_id',
-    after: 'museum_artifact_maker_id_a37b5e18_fk_museum_artist_id'
+    before: djangoKey({
+      name: 'museum_artifact_maker_id_a37b5e18_fk_museum_maker_id',
+      definition:
+        'FOREIGN KEY (maker_id) REFERENCES public.museum_maker(id) DEFERRABLE INITIALLY DEFERRED',
+      columns: [21],
+      to: MAKER,
+      toColumns: [1]
+    }),
+    after: djangoKey({
+      name: 'museum_artifact_maker_id_a37b5e18_fk_museum_artist_id',
+      definition:
+        'FOREIGN KEY (maker_id) REFERENCES public.museum_artist(id) DEFERRABLE INITIALLY DEFERRED',
+      columns: [21],
+      to: ARTIST,
+      toColumns: [1]
+    })
   },
   {
     type: 'constraint-removed',
@@ -348,18 +363,44 @@ const MIGRATION_BY_IDS = [
     after: 'artist_id'
   },
   {
-    type: 'constraint-renamed',
+    type: 'constraint-made-again',
     table: ARTIST_COLLECTIONS,
-    oid: OID,
-    before: 'museum_maker_collections_maker_id_5b7d9e03_fk_museum_maker_id',
-    after: 'museum_artist_collec_artist_id_c3f8b1a5_fk_museum_ar'
+    before: djangoKey({
+      name: 'museum_maker_collections_maker_id_5b7d9e03_fk_museum_maker_id',
+      definition:
+        'FOREIGN KEY (maker_id) REFERENCES public.museum_maker(id) DEFERRABLE INITIALLY DEFERRED',
+      columns: [2],
+      to: MAKER,
+      toColumns: [1]
+    }),
+    after: djangoKey({
+      name: 'museum_artist_collec_artist_id_c3f8b1a5_fk_museum_ar',
+      definition:
+        'FOREIGN KEY (artist_id) REFERENCES public.museum_artist(id) DEFERRABLE INITIALLY DEFERRED',
+      columns: [2],
+      to: ARTIST,
+      toColumns: [1]
+    })
   },
   {
-    type: 'constraint-renamed',
+    type: 'constraint-made-again',
     table: COLLECTION,
-    oid: OID,
-    before: 'museum_collection_curator_id_91a6f0b4_fk_museum_maker_id',
-    after: 'museum_collection_curator_id_91a6f0b4_fk_museum_artist_id'
+    before: djangoKey({
+      name: 'museum_collection_curator_id_91a6f0b4_fk_museum_maker_id',
+      definition:
+        'FOREIGN KEY (curator_id) REFERENCES public.museum_maker(id) DEFERRABLE INITIALLY DEFERRED',
+      columns: [9],
+      to: MAKER,
+      toColumns: [1]
+    }),
+    after: djangoKey({
+      name: 'museum_collection_curator_id_91a6f0b4_fk_museum_artist_id',
+      definition:
+        'FOREIGN KEY (curator_id) REFERENCES public.museum_artist(id) DEFERRABLE INITIALLY DEFERRED',
+      columns: [9],
+      to: ARTIST,
+      toColumns: [1]
+    })
   },
   {
     type: 'constraint-removed',
@@ -574,6 +615,28 @@ const MIGRATION_BY_IDS = [
       notNull: true,
       typeOid: OID,
       collationOid: 0
+    })
+  },
+  // By hand in the migration: a foreign key dropped and added again as it was, which checked its
+  // rows again all the same
+  {
+    type: 'constraint-made-again',
+    table: LOAN,
+    before: djangoKey({
+      name: 'museum_loan_artifact_id_93d2a7f5_fk_museum_artifact_id',
+      definition:
+        'FOREIGN KEY (artifact_id) REFERENCES public.museum_artifact(id) DEFERRABLE INITIALLY DEFERRED',
+      columns: [6],
+      to: ARTIFACT,
+      toColumns: [1]
+    }),
+    after: djangoKey({
+      name: 'museum_loan_artifact_id_93d2a7f5_fk_museum_artifact_id',
+      definition:
+        'FOREIGN KEY (artifact_id) REFERENCES public.museum_artifact(id) DEFERRABLE INITIALLY DEFERRED',
+      columns: [6],
+      to: ARTIFACT,
+      toColumns: [1]
     })
   },
   {

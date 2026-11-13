@@ -55,6 +55,10 @@ const ROWS: [Change['type'], string][] = [
   ],
   ['constraint-renamed', 'Constraint `pet_fk` on `pet` is renamed to `pet_clinic_fkey`.'],
   [
+    'constraint-made-again',
+    'Foreign key `pet_fk` on `pet` is dropped and added again as `pet_clinic_fkey`, the same rule.'
+  ],
+  [
     'constraint-changed',
     'Foreign key `pet_clinic_fkey` on `pet` changes: definition changes from `FOREIGN KEY (clinic_id) REFERENCES clinic(id)` to `FOREIGN KEY (clinic_id) REFERENCES clinic(id) ON DELETE CASCADE DEFERRABLE`; it becomes deferrable.'
   ],
@@ -609,6 +613,61 @@ describe('changeLine', () => {
     );
   });
 
+  test.each([
+    ['primary-key', 'Primary key'],
+    ['unique', 'Unique constraint'],
+    ['foreign-key', 'Foreign key'],
+    ['check', 'Check constraint'],
+    ['exclusion', 'Exclusion constraint']
+  ] as const)(
+    'tells a %s made again under its name by its noun, as made again and not as dropped',
+    (kind, noun) => {
+      const line = changeLine({
+        type: 'constraint-made-again',
+        table: at('t'),
+        before: constraint('x', 'D', { kind, oid: 1 }),
+        after: constraint('x', 'D', { kind, oid: 2 })
+      });
+
+      expect(line).toBe(`${noun} \`x\` on \`t\` is made again, the same rule.`);
+    }
+  );
+
+  test('tells a foreign key and a unique constraint made again under their name, literally', () => {
+    const lines = [
+      changeLine({
+        type: 'constraint-made-again',
+        table: at('t'),
+        before: constraint('x', 'D', { kind: 'foreign-key', oid: 1 }),
+        after: constraint('x', 'D', { kind: 'foreign-key', oid: 2 })
+      }),
+      changeLine({
+        type: 'constraint-made-again',
+        table: at('t'),
+        before: constraint('u', 'D', { kind: 'unique', oid: 1 }),
+        after: constraint('u', 'D', { kind: 'unique', oid: 2 })
+      })
+    ];
+
+    expect(lines).toEqual([
+      'Foreign key `x` on `t` is made again, the same rule.',
+      'Unique constraint `u` on `t` is made again, the same rule.'
+    ]);
+  });
+
+  test('tells a unique constraint made again under two names as dropped and added again', () => {
+    const line = changeLine({
+      type: 'constraint-made-again',
+      table: at('t'),
+      before: constraint('u', 'D', { kind: 'unique', oid: 1 }),
+      after: constraint('v', 'D', { kind: 'unique', oid: 2 })
+    });
+
+    expect(line).toBe(
+      'Unique constraint `u` on `t` is dropped and added again as `v`, the same rule.'
+    );
+  });
+
   test('says NOT VALID for a constraint added, not for one removed, whose definition has it', () => {
     const notValid = constraint('fk', 'FOREIGN KEY (p) REFERENCES p(id) NOT VALID', {
       kind: 'foreign-key',
@@ -649,6 +708,12 @@ describe('changeLine', () => {
         constraint: constraint(hostile, hostile)
       }),
       changeLine({
+        type: 'constraint-made-again',
+        table: at(hostile),
+        before: constraint(hostile, hostile),
+        after: constraint(hostile, hostile, { oid: 2 })
+      }),
+      changeLine({
         type: 'index-added',
         table: at(hostile),
         index: indexOf(hostile, hostile)
@@ -674,6 +739,7 @@ describe('changeLine', () => {
       `Label ${span} is removed from enum type ${span}.`,
       `Constraint ${span} on ${span} is renamed to ${span}.`,
       `Unique constraint ${span} on ${span} is added: ${span}.`,
+      `Unique constraint ${span} on ${span} is made again, the same rule.`,
       `Index ${span} on ${span} is added: ${span}.`,
       `Unique constraint ${span} on ${span} changes: definition changes from ${span} to ${span2}; it becomes deferrable.`,
       `Index ${span} on ${span} changes: definition changes from ${span} to ${span2}; it becomes INVALID.`

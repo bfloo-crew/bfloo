@@ -40,7 +40,7 @@ src/
 ├── snapshot/        one database's structure, read from its catalogs with PostgreSQL's ids
 ├── replay/          a team's migrate command run at a base and a head commit on one throwaway
 │                    database, a snapshot read after each
-├── diff/            two snapshots compared: enum types, tables, columns, constraints and indexes added, removed, renamed, changed
+├── diff/            two snapshots compared: enum types, tables, columns, constraints and indexes added, removed, renamed, made again, changed
 ├── findings/        a diff's destructive and risky steps told: data lost, a deploy that can fail
 ├── review/          a run's record (changes, findings, outcome) and the pull request comment; the
 │                    gate's record (drift, what was accepted, blocked or passed)
@@ -189,18 +189,24 @@ this list: a change that adds, moves or removes a file updates it.
   moved, an enum label added, removed, renamed, or the kept labels reordered, a table added,
   removed, renamed, moved or of another kind, a partition attached, detached or with other
   bounds, a column added,
-  removed, renamed or changed, a constraint added, removed, renamed or changed, an index added,
-  removed, renamed or changed; a constraint or an index changed holds the whole object before and
-  after (two oids for one made again under its name), and the fields that differ),
+  removed, renamed or changed, a constraint added, removed, renamed, made again or changed, an
+  index added, removed, renamed or changed; a constraint made again, or a constraint or an index
+  changed, holds the whole object before and after (two oids for one made again under its name),
+  and, for a change, the fields that differ),
   `columns.ts` (one table's columns
   compared, matched by attnum or by name, a type, default, expression or collation told changed by
   its stored form in one database and by its printed text across two), `constraints.ts` (one
   table's constraints compared, matched by oid or by name, a field told changed by its stored form
   in one database and by the printed definition across two; one dropped and added again under its
-  name, as `ALTER COLUMN ... TYPE` or a Prisma model rename does, is no change when it is the same
-  one, else one change of it; one dropped and added again under another name as the same rule, as
-  Django does to a foreign key after a table rename, is told as one rename, each removal pairing
-  with the first addition of the same rule in name order), `indexes.ts` (one table's indexes
+  name, as a drop and an add, `ALTER COLUMN ... TYPE` (also with the type the column has, which
+  Rails' `change_column` writes) or a Prisma model rename does, is one
+  `constraint-made-again` when it is the same rule (nothing when PostgreSQL made it again for a
+  retyped column, or for a retyped column a foreign key points at, which the column's own change
+  tells), else one `constraint-changed`; one dropped and added again under another name as the
+  same rule, as Django does to a foreign key after a table rename, is one `constraint-made-again`
+  too, each removal pairing with the first addition of the same rule in name order; a rename in
+  place (the same oid under another name) stays `constraint-renamed`. `compare.ts` passes the
+  retyped columns down, their attnums by table oid), `indexes.ts` (one table's indexes
   compared the same way; one dropped and created again under its name is no change when it is the
   same one, else one change of it), `enums.ts` (the enum types compared, matched by oid
   or by schema and name, their labels by label oid or by text; one change kind per event, as a
@@ -234,8 +240,14 @@ this list: a change that adds, moves or removes a file updates it.
   (the columns a diff adds with nothing to fill them, which a new foreign key or unique key over
   only them cannot be broken by, assuming the migration does not fill them first, which the diff
   cannot see, as of 2026-11-13), `dropped-with.ts` (the constraints and indexes PostgreSQL drops
-  with a column or table the same diff drops, which tell no finding), `constraint-rules.ts` (a constraint added, removed,
-  validated, made NOT VALID, changed in when it is checked or replaced; a rename is no finding), `index-rules.ts` (an index added, removed, made INVALID
+  with a column or table the same diff drops, which tell no finding), `constraint-rules.ts` (a constraint added,
+  removed, validated, made NOT VALID, changed in when it is checked or replaced, or made again as
+  the same rule (a warning under two names, for the wait a drop and an add causes: PostgreSQL
+  checks its rows or builds its index again; a note under one name, which may be PostgreSQL
+  making it again by itself with no wait, as a column set to the type it has does, and says the
+  wait as a condition; none for a NOT VALID foreign key or check); a rename in place is no
+  finding),
+  `index-rules.ts` (an index added, removed, made INVALID
   or replaced), `rules.ts` (`findingsOf`: a table or column dropped, a column replaced, a NOT NULL
   added (on an existing column, or on a column added with no default to fill it), a type changed,
   a rename or a move to another schema, identity or generation added or removed, a default taken
@@ -257,7 +269,9 @@ this list: a change that adds, moves or removes a file updates it.
   index findings' sentences are in `constraint-finding-words.ts` and `index-finding-words.ts`, and
   the finding's facts are read by `finding-facts.ts`), `change-words.ts` (a
   line for every type of change, constraints, indexes and enum types included; a changed
-  constraint or index is named by its kind, and each flag that differs says which way it moved),
+  constraint or index is named by its kind, and each flag that differs says which way it moved; a
+  constraint made again says so, and says dropped and added again, with its new name, only
+  under two names),
   `constraint-words.ts` (a constraint kind as a noun, and why a constraint's stored form differs,
   which both a change's line and a finding's sentence tell), `shown-definition.ts` (a definition
   or a partition bound, cut to `DEFINITION_MAX_CHARS` for a finding's sentence), `comment.ts` (`commentOf`: the Markdown of the pull request comment, with

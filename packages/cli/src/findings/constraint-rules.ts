@@ -1,17 +1,19 @@
 // The findings of the constraint changes of tables kept in both snapshots: a constraint added,
-// removed, validated, made NOT VALID, changed in when it is checked, or replaced by another rule
+// removed, validated, made NOT VALID, changed in when it is checked, made again as the same rule,
+// or replaced by another rule
 
 import type {
   Change,
   ConstraintAdded,
   ConstraintChanged,
   ConstraintField,
+  ConstraintMadeAgain,
   ConstraintRemoved,
   ConstraintRenamed,
   TableName
 } from '../diff/types.ts';
 import { isOnlyNewColumns } from './new-columns.ts';
-import { replacedSeverity, severityOf } from './severity.ts';
+import { madeAgainSeverity, replacedSeverity, severityOf } from './severity.ts';
 import type { ConstraintFinding, ConstraintFindingCode, FindingFacts } from './types.ts';
 
 // The fields of a constraint whose change is a new rule: the rows already there may break it. The
@@ -90,6 +92,30 @@ function removedFinding(change: ConstraintRemoved): ConstraintFinding {
   return constraintFinding('constraint-removed', change.table, name, change, facts);
 }
 
+// The finding of a constraint made again as the same rule. Under two names it was dropped and
+// added, so PostgreSQL checked a foreign key's or a check's rows again or built a key's index
+// again, and the table waited: a warning. Under one name PostgreSQL may have made it again by
+// itself, with no wait (a column set to the type it has), which the snapshots cannot tell: a note
+// (`madeAgainSeverity`). None for one that is NOT VALID, which checks no row. The facts hold the
+// earlier and the later name
+function madeAgainFindings(change: ConstraintMadeAgain): ConstraintFinding[] {
+  const { table, before, after } = change;
+  const { kind, references } = after;
+  // A foreign key or a check that is NOT VALID checks no row; a key or exclusion builds its index
+  const checksRows = kind === 'foreign-key' || kind === 'check';
+  if (checksRows && !after.validated) return [];
+  const facts = {
+    kind,
+    beforeName: before.name,
+    afterName: after.name,
+    referencesNamespace: references?.namespace ?? null,
+    referencesName: references?.name ?? null
+  };
+  // The severity from whether the name changed
+  const severity = madeAgainSeverity(before.name !== after.name);
+  return [constraintFinding('constraint-made-again', table, after.name, change, facts, severity)];
+}
+
 // The findings of a constraint changed: a new rule, else its validity told by how it moved, and
 // beside it a note when `deferrable` or `deferred` moved
 function changedFindings(change: ConstraintChanged): ConstraintFinding[] {
@@ -134,15 +160,21 @@ function changedFindings(change: ConstraintChanged): ConstraintFinding[] {
 /**
  * The findings of one constraint change.
  *
- * @param change - The change: a constraint added, removed, renamed or changed.
+ * @param change - The change: a constraint added, removed, renamed, made again or changed.
  * @param unfilled - The columns the diff adds with nothing to fill them, from
  *   `newUnfilledColumns`.
  * @returns The findings of the change; empty when it is none (a rename, a NOT VALID foreign key
- *   over only new unfilled columns, or a flag the rules do not tell). A change that moves both
- *   `validated` and `deferrable` or `deferred` has two.
+ *   or check made again, a NOT VALID foreign key over only new unfilled columns, or a flag the
+ *   rules do not tell). A change that moves both `validated` and `deferrable` or `deferred` has
+ *   two.
  */
 export function constraintFindingsOf(
-  change: ConstraintAdded | ConstraintRemoved | ConstraintRenamed | ConstraintChanged,
+  change:
+    | ConstraintAdded
+    | ConstraintRemoved
+    | ConstraintRenamed
+    | ConstraintMadeAgain
+    | ConstraintChanged,
   unfilled: Set<string>
 ): ConstraintFinding[] {
   switch (change.type) {
@@ -151,9 +183,10 @@ export function constraintFindingsOf(
     case 'constraint-removed':
       return [removedFinding(change)];
     case 'constraint-renamed':
-      // A rename is in the list of changes only: a model rename renames the keys, whose names
-      // nobody writes by hand (as of 2026-11-13)
+      // A rename in place is in the list of changes only: it takes no lock worth a finding
       return [];
+    case 'constraint-made-again':
+      return madeAgainFindings(change);
     case 'constraint-changed':
       return changedFindings(change);
   }
