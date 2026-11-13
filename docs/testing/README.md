@@ -27,7 +27,9 @@ all three built as of 2026-10-20; a bare `bfloo` checks the project's `bfloo/con
   - the Bun version against `packageManager`, and the lockfile against every `package.json`
     (`bun run verify`);
   - the credential check run over every file in the repository, so the repository passes its own
-    rule (`no-secrets.integration.spec.ts`).
+    rule (`no-secrets.integration.spec.ts`);
+  - every GitHub Actions file against the workflow-safety rules
+    (`workflow-safety.integration.spec.ts`).
 
   Others join when what they guard exists: the editors' JSON Schema against the config's zod
   schema, and the config reference against the schema. The file `bfloo init` writes is held to

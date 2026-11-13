@@ -37,7 +37,12 @@ word is: paths cyan, variables purple, commands and config keys bold (`output/te
 rest is shared tooling: `packages/eslint-config`, `packages/typescript-config`,
 `packages/test-harness` (what every package's tests run with, and the playground script,
 `bun run playground`) and `packages/verify`, which runs every check and holds the specs of the
-scripts in `.husky/checks`. `CONTRIBUTING.md` covers setup, the checks and the sign-off.
+scripts in `.husky/checks`, and the workflow-safety rules (pinned third-party actions, no script
+injection) that every GitHub Actions file passes. The GitHub Action (as of 2026-11-12) is the root
+`action.yml`, self-tested by `.github/workflows/action.yml` and documented in
+`docs/github-action.md`: it runs `bfloo review` on a pull request on a throwaway PostgreSQL, writes
+the job summary and one PR comment kept up to date, and fails the check on danger.
+`CONTRIBUTING.md` covers setup, the checks and the sign-off.
 
 ## Commands
 
@@ -110,6 +115,8 @@ scripts in `.husky/checks`. `CONTRIBUTING.md` covers setup, the checks and the s
 - The user docs: `docs/config.md` tells every option of `bfloo/config.yaml`, and every CLI
   message about the file links to it. A change to the config's schema, its rules, how a connection
   is made from it, or how variables and `.env` files are read updates the page in the same commit.
+  `docs/github-action.md` tells the Action's inputs, outputs and failures: a change to `bfloo
+review`'s options, exit codes or outputs, or to `action.yml`, updates it in the same commit.
 - Names under a package's `src/` are kebab-case, folders and files alike (`client-config.ts`),
   each named for its one topic or operation: never `helpers`, `misc`, `common`, `shared` or
   `core`. `lib` is only `src/lib`, the code that knows nothing of the product, and `utils` only

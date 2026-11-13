@@ -231,6 +231,13 @@ this list: a change that adds, moves or removes a file updates it.
   version stays). It sits after `findings` in the flow: replay the migrations, read a snapshot,
   compare, tell the risky steps, then record the run and render the comment from the record (as
   of 2026-11-12). The version of bfloo is an input, as `program` is not imported.
+- **The GitHub Action** (as of 2026-11-12), outside `packages/cli/src`: `action.yml` at the root
+  (a composite action: build bfloo, start a throwaway PostgreSQL, run `bfloo review`, write the
+  job summary, keep one PR comment up to date, remove the database, fail the job on danger),
+  self-tested by `.github/workflows/action.yml` and documented in `docs/github-action.md`.
+  `packages/verify` holds it to the workflow-safety rules (`workflow-safety.ts`: pinned actions,
+  no script injection; every GitHub Actions file passes them) and runs its shell steps under
+  bash with stand-ins (`action.integration.spec.ts`).
 - **`lib/command.ts`**: a shell command run in a folder with a given environment, its combined
   output kept to the last bytes, the command and its children stopped at a time limit, when an
   `AbortSignal` aborts and when bfloo ends; a process that leaves the group is abandoned, not
