@@ -91,6 +91,12 @@ export interface ConstraintReference {
   onUpdate: ReferentialAction;
   /** What happens to this table's rows when a referenced row is deleted (`ON DELETE`). */
   onDelete: ReferentialAction;
+  /**
+   * The attnums of the columns `ON DELETE SET NULL (...)` or `SET DEFAULT (...)` acts on
+   * (`confdelsetcols`, PostgreSQL 15 and later), as PostgreSQL stores them; empty when the action
+   * names no columns. The list is a set: a comparison does not read its order.
+   */
+  onDeleteColumns: number[];
   /** How a null in a composite key is matched (`MATCH`). */
   match: MatchType;
 }
@@ -135,6 +141,12 @@ export interface SnapshotConstraint {
    * other kind. Compares only within one database.
    */
   checkStored: string | null;
+  /**
+   * Whether a check is NO INHERIT (`connoinherit`), so `INHERITS` children and partitions do not
+   * get it; false for every other kind (PostgreSQL sets the column for them by its own rules,
+   * which say nothing a person wrote).
+   */
+  noInherit: boolean;
   /**
    * The `oid` of the index that backs a primary key, unique or exclusion constraint
    * (`conindid`); `null` for any other kind, a foreign key's `conindid` being the referenced

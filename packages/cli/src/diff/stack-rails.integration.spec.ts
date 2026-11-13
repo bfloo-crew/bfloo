@@ -99,15 +99,6 @@ const TITLE_LOWER_STORED =
 const TITLE_LOWER_TRIMMED_STORED =
   '{RELABELTYPE :arg {FUNCEXPR :funcid 870 :funcresulttype 25 :funcretset false :funcvariadic false :funcformat 0 :funccollid 100 :inputcollid 100 :args ({FUNCEXPR :funcid 885 :funcresulttype 25 :funcretset false :funcvariadic false :funcformat 0 :funccollid 100 :inputcollid 100 :args ({RELABELTYPE :arg {VAR :varno 1 :varattno 2 :vartype 1043 :vartypmod -1 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 2 } :resulttype 25 :resulttypmod -1 :resultcollid 100 :relabelformat 2 }) }) } :resulttype 1043 :resulttypmod -1 :resultcollid 100 :relabelformat 2 }';
 
-// The stored condition of index_books_on_isbn at the base, `isbn IS NOT NULL`, on the same terms
-const ISBN_PRESENT_STORED =
-  '{NULLTEST :arg {VAR :varno 1 :varattno 3 :vartype 1043 :vartypmod 17 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 3 } :nulltesttype 1 :argisrow false }';
-
-// The stored condition of index_books_on_isbn after the migration, `isbn IS NOT NULL AND isbn <>
-// ''`: the empty text holds the byte 16, below 128
-const ISBN_NOT_EMPTY_STORED =
-  '{BOOLEXPR :boolop and :args ({NULLTEST :arg {VAR :varno 1 :varattno 3 :vartype 1043 :vartypmod 17 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 3 } :nulltesttype 1 :argisrow false } {OPEXPR :opno 531 :opfuncid 157 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 100 :args ({RELABELTYPE :arg {VAR :varno 1 :varattno 3 :vartype 1043 :vartypmod 17 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 3 } :resulttype 25 :resulttypmod -1 :resultcollid 100 :relabelformat 2 } {CONST :consttype 25 :consttypmod -1 :constcollid 100 :constlen -1 :constbyval false :constisnull false  :constvalue 4 [ 16 0 0 0 ]}) }) }';
-
 // The stored form of the check `amount < 1000` (NOT VALID) on public.fines, as
 // storedConstraintFact says it: the constant 1000 holds the byte 232, which PostgreSQL prints
 // signed on x86-64 and unsigned on arm64, so a byte may carry a minus sign
@@ -266,28 +257,16 @@ const MIGRATION_BY_IDS = [
     })
   },
   {
-    type: 'index-added',
+    type: 'index-changed',
     table: BOOKS,
-    index: wholeIndex({
-      name: 'index_books_on_isbn',
-      definition:
-        "CREATE UNIQUE INDEX index_books_on_isbn ON public.books USING btree (isbn) WHERE ((isbn IS NOT NULL) AND ((isbn)::text <> ''::text))",
-      unique: true,
-      columns: [3],
-      predicateStored: ISBN_NOT_EMPTY_STORED
-    })
-  },
-  {
-    type: 'index-removed',
-    table: BOOKS,
-    index: wholeIndex({
-      name: 'index_books_on_isbn',
-      definition:
+    index: 'index_books_on_isbn',
+    fields: ['predicate'],
+    definition: {
+      before:
         'CREATE UNIQUE INDEX index_books_on_isbn ON public.books USING btree (isbn) WHERE (isbn IS NOT NULL)',
-      unique: true,
-      columns: [3],
-      predicateStored: ISBN_PRESENT_STORED
-    })
+      after:
+        "CREATE UNIQUE INDEX index_books_on_isbn ON public.books USING btree (isbn) WHERE ((isbn IS NOT NULL) AND ((isbn)::text <> ''::text))"
+    }
   },
   {
     type: 'index-removed',
@@ -430,30 +409,14 @@ const MIGRATION_BY_IDS = [
     }
   },
   {
-    type: 'constraint-added',
+    type: 'constraint-changed',
     table: HOLDS,
-    constraint: wholeForeignKey({
-      name: 'fk_rails_5e6f708192',
-      definition: 'FOREIGN KEY (member_id) REFERENCES public.patrons(id) ON DELETE RESTRICT',
-      columns: [2],
-      to: PATRONS,
-      toColumns: [1],
-      onUpdate: 'no action',
-      onDelete: 'restrict'
-    })
-  },
-  {
-    type: 'constraint-removed',
-    table: HOLDS,
-    constraint: wholeForeignKey({
-      name: 'fk_rails_5e6f708192',
-      definition: 'FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE',
-      columns: [2],
-      to: MEMBERS,
-      toColumns: [1],
-      onUpdate: 'no action',
-      onDelete: 'cascade'
-    })
+    constraint: 'fk_rails_5e6f708192',
+    fields: ['onDelete'],
+    definition: {
+      before: 'FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE',
+      after: 'FOREIGN KEY (member_id) REFERENCES public.patrons(id) ON DELETE RESTRICT'
+    }
   },
   {
     type: 'index-added',
@@ -518,50 +481,28 @@ const MIGRATION_BY_IDS = [
     })
   },
   {
-    type: 'index-added',
+    type: 'index-changed',
     table: LOANS,
-    index: wholeIndex({
-      name: 'index_loans_on_copy_id',
-      definition:
-        'CREATE INDEX index_loans_on_copy_id ON public.loans USING btree (copy_id) INCLUDE (due_on, status)',
-      unique: false,
-      columns: [3],
-      includes: [6, 4]
-    })
-  },
-  {
-    type: 'index-removed',
-    table: LOANS,
-    index: wholeIndex({
-      name: 'index_loans_on_copy_id',
-      definition:
+    index: 'index_loans_on_copy_id',
+    fields: ['includes'],
+    definition: {
+      before:
         'CREATE INDEX index_loans_on_copy_id ON public.loans USING btree (copy_id) INCLUDE (due_on)',
-      unique: false,
-      columns: [3],
-      includes: [6]
-    })
+      after:
+        'CREATE INDEX index_loans_on_copy_id ON public.loans USING btree (copy_id) INCLUDE (due_on, status)'
+    }
   },
   {
-    type: 'index-added',
+    type: 'index-changed',
     table: LOANS,
-    index: wholeIndex({
-      name: 'index_loans_on_member_id_and_status',
-      definition:
-        'CREATE INDEX index_loans_on_member_id_and_status ON public.loans USING btree (member_id, status, due_on)',
-      unique: false,
-      columns: [2, 4, 6]
-    })
-  },
-  {
-    type: 'index-removed',
-    table: LOANS,
-    index: wholeIndex({
-      name: 'index_loans_on_member_id_and_status',
-      definition:
+    index: 'index_loans_on_member_id_and_status',
+    fields: ['columns'],
+    definition: {
+      before:
         'CREATE INDEX index_loans_on_member_id_and_status ON public.loans USING btree (member_id, status)',
-      unique: false,
-      columns: [2, 4]
-    })
+      after:
+        'CREATE INDEX index_loans_on_member_id_and_status ON public.loans USING btree (member_id, status, due_on)'
+    }
   },
   { type: 'table-renamed', before: MEMBERS, after: PATRONS },
   {
@@ -616,24 +557,14 @@ const MIGRATION_BY_IDS = [
     })
   },
   {
-    type: 'constraint-added',
+    type: 'constraint-changed',
     table: SIGN_UPS,
-    constraint: wholeConstraint({
-      name: 'sign_ups_pkey',
-      kind: 'primary-key',
-      definition: 'PRIMARY KEY (event_id, member_id, registered_at)',
-      columns: [1, 2, 3]
-    })
-  },
-  {
-    type: 'constraint-removed',
-    table: SIGN_UPS,
-    constraint: wholeConstraint({
-      name: 'sign_ups_pkey',
-      kind: 'primary-key',
-      definition: 'PRIMARY KEY (event_id, member_id)',
-      columns: [1, 2]
-    })
+    constraint: 'sign_ups_pkey',
+    fields: ['columns'],
+    definition: {
+      before: 'PRIMARY KEY (event_id, member_id)',
+      after: 'PRIMARY KEY (event_id, member_id, registered_at)'
+    }
   },
   {
     type: 'index-added',
@@ -1657,7 +1588,7 @@ describePostgres('the Rails stack', () => {
 
       // Typed as unknown so the expected list may hold matchers where a field is an oid
       expect<unknown>(changes).toEqual(MIGRATION_BY_IDS);
-      expect(changes).toHaveLength(56);
+      expect(changes).toHaveLength(51);
     });
 
     test('is told by name across a database at the base and one with the migration run', async () => {

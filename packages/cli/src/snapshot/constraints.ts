@@ -57,6 +57,7 @@ function referenceOf(row: ConstraintRow): ConstraintReference | null {
     columns: (row.ref_columns ?? []).map(Number),
     onUpdate: wordOf(ACTIONS, row.on_update, 'ON UPDATE action'),
     onDelete: wordOf(ACTIONS, row.on_delete, 'ON DELETE action'),
+    onDeleteColumns: (row.on_delete_columns ?? []).map(Number),
     match: wordOf(MATCHES, row.match_type, 'match type')
   };
 }
@@ -80,6 +81,7 @@ export function constraintOf(row: ConstraintRow): SnapshotConstraint {
     validated: row.validated,
     references: referenceOf(row),
     checkStored: row.check_stored,
+    noInherit: row.no_inherit,
     // Converted only when there is one: pg may type the oid as a string
     backingIndexOid: row.backing_index_oid === null ? null : Number(row.backing_index_oid)
   };

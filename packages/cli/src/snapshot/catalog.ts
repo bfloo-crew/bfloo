@@ -157,10 +157,17 @@ export interface ConstraintRow {
   on_update: string | null;
   /** `confdeltype`, one letter; null for a constraint that is not a foreign key. */
   on_delete: string | null;
+  /**
+   * `confdelsetcols` as pg types an array of `smallint`: the columns of `ON DELETE SET NULL (...)`
+   * or `SET DEFAULT (...)`; null when the action names none.
+   */
+  on_delete_columns: number[] | null;
   /** `confmatchtype`, one letter; null for a constraint that is not a foreign key. */
   match_type: string | null;
   /** A check's stored form; null for any other constraint. */
   check_stored: string | null;
+  /** Whether a check is NO INHERIT (`connoinherit`); false for any other constraint. */
+  no_inherit: boolean;
   /**
    * `conindid` of a primary key, unique or exclusion constraint, a number to pg: the index that
    * backs it. Null for any other constraint, whose `conindid` is 0 or, for a foreign key, the
@@ -173,7 +180,8 @@ export interface ConstraintRow {
  * Every constraint of every covered table (primary key, unique, foreign key, check and exclusion;
  * NOT NULL is not kept in `pg_constraint` by PostgreSQL 16), by table and then name in byte
  * order, each printed by `pg_get_constraintdef` and also by what is stored: its columns, the
- * foreign key's table, columns and actions, and a check's expression. The per-partition clones
+ * foreign key's table, columns and actions, and a check's expression and whether it is NO INHERIT.
+ * The per-partition clones
  * PostgreSQL makes of a constraint a person wrote (`conparentid` set) are left out (as of
  * 2026-11-12): a partition's copy of its parent's primary key, unique key or foreign key, and the
  * foreign key a referencing table gets for each partition of the table it points at. So adding a
@@ -186,8 +194,10 @@ export const CONSTRAINTS = `SELECT k.conrelid AS table_oid, k.oid, k.conname AS 
   k.condeferrable AS deferrable, k.condeferred AS deferred, k.convalidated AS validated,
   k.confrelid AS ref_oid, fn.nspname AS ref_namespace, fc.relname AS ref_name,
   k.confkey AS ref_columns, NULLIF(k.confupdtype, ' ') AS on_update,
-  NULLIF(k.confdeltype, ' ') AS on_delete, NULLIF(k.confmatchtype, ' ') AS match_type,
+  NULLIF(k.confdeltype, ' ') AS on_delete, k.confdelsetcols AS on_delete_columns,
+  NULLIF(k.confmatchtype, ' ') AS match_type,
   CASE WHEN k.contype = 'c' THEN ${stored('k.conbin')} END AS check_stored,
+  (k.contype = 'c' AND k.connoinherit) AS no_inherit,
   CASE WHEN k.contype IN ('p', 'u', 'x') THEN k.conindid END AS backing_index_oid
 FROM pg_constraint k
 JOIN pg_class c ON c.oid = k.conrelid

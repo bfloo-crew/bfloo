@@ -26,8 +26,10 @@ function row(rest: Partial<ConstraintRow> = {}): ConstraintRow {
     ref_columns: null,
     on_update: null,
     on_delete: null,
+    on_delete_columns: null,
     match_type: null,
     check_stored: null,
+    no_inherit: false,
     backing_index_oid: 9,
     ...rest
   };
@@ -102,9 +104,20 @@ describe('constraintOf', () => {
         columns: [4, 3],
         onUpdate: 'no action',
         onDelete: 'no action',
+        onDeleteColumns: [],
         match: 'simple'
       }
     });
+  });
+
+  test('gives a foreign key the columns of its ON DELETE action, in order, or none', () => {
+    const named = constraintOf(foreignKeyRow({ on_delete_columns: [3, 2] }));
+    const unnamed = constraintOf(foreignKeyRow({ on_delete_columns: null }));
+
+    expect([named.references?.onDeleteColumns, unnamed.references?.onDeleteColumns]).toEqual([
+      [3, 2],
+      []
+    ]);
   });
 
   test('gives no reference to a row of another type, even with the reference fields filled', () => {
@@ -150,7 +163,7 @@ describe('constraintOf', () => {
     ]);
   });
 
-  test('carries the name, the printed definition, the flags and a check’s stored form', () => {
+  test('carries the name, the printed definition, the flags, a check’s stored form and NO INHERIT', () => {
     const read = constraintOf(
       row({
         name: 'ck',
@@ -160,6 +173,7 @@ describe('constraintOf', () => {
         deferred: true,
         validated: false,
         check_stored: '{OPEXPR}',
+        no_inherit: true,
         backing_index_oid: null
       })
     );
@@ -175,6 +189,7 @@ describe('constraintOf', () => {
       validated: false,
       references: null,
       checkStored: '{OPEXPR}',
+      noInherit: true,
       backingIndexOid: null
     });
   });

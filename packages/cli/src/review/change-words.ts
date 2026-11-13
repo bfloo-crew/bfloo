@@ -5,6 +5,7 @@ import type {
   ColumnChanged,
   ColumnFieldChanges,
   ConstraintChanged,
+  ConstraintField,
   IndexChanged
 } from '../diff/types.ts';
 import type { ConstraintKind, SnapshotColumn, TableKind } from '../snapshot/types.ts';
@@ -20,9 +21,21 @@ const CONSTRAINT_NOUNS = new Map<ConstraintKind, string>([
   ['exclusion', 'Exclusion constraint']
 ]);
 
-// What a changed constraint or index is told as when only what PostgreSQL stores about it differs,
-// with the printed definition and every flag the same
+// What a changed constraint or index is told as when only what PostgreSQL stores about it differs
+// and no cause can be named, with the printed definition and every flag the same
 const STORED_CHANGE = 'its stored form changes';
+
+// The cause of a constraint's stored field differing while its printed definition is the same, in
+// the order a constraint is written: a table or column made again under its name moves the oids
+// and attnums the stored form holds, and the other fields name their own change
+const STORED_CAUSES = new Map<ConstraintField, string>([
+  ['columns', 'a column it covers is another one of the same name'],
+  ['references', 'the table or column it points at is another one of the same name'],
+  ['onUpdate', 'its ON UPDATE action changes'],
+  ['onDelete', 'its ON DELETE action changes'],
+  ['match', 'its match type changes'],
+  ['check', 'its check expression changes']
+]);
 
 // Labels as a list of code spans: `a`, `b`; none says so
 function labelList(labels: string[]): string {
@@ -59,6 +72,12 @@ function constraintChanged(change: ConstraintChanged): string {
   if (change.fields.includes('deferrable')) parts.push('deferrable changes');
   if (change.fields.includes('deferred')) parts.push('initially deferred changes');
   if (change.fields.includes('validated')) parts.push('validated changes');
+  // With nothing printed to show, the cause of each stored field that differs, or the bare words
+  if (parts.length === 0) {
+    for (const [field, cause] of STORED_CAUSES) {
+      if (change.fields.includes(field)) parts.push(cause);
+    }
+  }
   const told = parts.length > 0 ? parts.join('; ') : STORED_CHANGE;
   return `Constraint ${inlineCode(change.constraint)} on ${tableCode(change.table)} changes: ${told}.`;
 }

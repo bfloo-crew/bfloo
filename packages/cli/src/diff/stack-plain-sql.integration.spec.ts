@@ -325,24 +325,11 @@ const MIGRATION_BY_IDS = [
     fields: { identity: { before: null, after: 'by default' } }
   },
   {
-    type: 'constraint-added',
+    type: 'constraint-changed',
     table: DISCOUNTS,
-    constraint: wholeConstraint({
-      name: 'discounts_pkey',
-      kind: 'primary-key',
-      definition: 'PRIMARY KEY (code, slot)',
-      columns: [1, 3]
-    })
-  },
-  {
-    type: 'constraint-removed',
-    table: DISCOUNTS,
-    constraint: wholeConstraint({
-      name: 'discounts_pkey',
-      kind: 'primary-key',
-      definition: 'PRIMARY KEY (code)',
-      columns: [1]
-    })
+    constraint: 'discounts_pkey',
+    fields: ['columns'],
+    definition: { before: 'PRIMARY KEY (code)', after: 'PRIMARY KEY (code, slot)' }
   },
   { type: 'column-added', table: DRIVERS, column: wholeTextColumn(11, 'home_depot', false) },
   {
@@ -400,32 +387,16 @@ const MIGRATION_BY_IDS = [
     }
   },
   {
-    type: 'constraint-added',
+    type: 'constraint-changed',
     table: PARCELS,
-    constraint: wholeForeignKey({
-      name: 'parcels_origin_id_fkey',
-      definition:
-        'FOREIGN KEY (origin_id) REFERENCES public.addresses(id) ON UPDATE RESTRICT ON DELETE SET NULL',
-      columns: [4],
-      to: ADDRESSES,
-      toColumns: [1],
-      onUpdate: 'restrict',
-      onDelete: 'set null'
-    })
-  },
-  {
-    type: 'constraint-removed',
-    table: PARCELS,
-    constraint: wholeForeignKey({
-      name: 'parcels_origin_id_fkey',
-      definition:
+    constraint: 'parcels_origin_id_fkey',
+    fields: ['onDelete'],
+    definition: {
+      before:
         'FOREIGN KEY (origin_id) REFERENCES public.addresses(id) ON UPDATE RESTRICT ON DELETE RESTRICT',
-      columns: [4],
-      to: ADDRESSES,
-      toColumns: [1],
-      onUpdate: 'restrict',
-      onDelete: 'restrict'
-    })
+      after:
+        'FOREIGN KEY (origin_id) REFERENCES public.addresses(id) ON UPDATE RESTRICT ON DELETE SET NULL'
+    }
   },
   {
     type: 'index-removed',
@@ -447,26 +418,16 @@ const MIGRATION_BY_IDS = [
     after: 'parcels_fragile_created_idx'
   },
   {
-    type: 'index-added',
+    type: 'index-changed',
     table: PARCELS,
-    index: wholeIndex({
-      name: 'parcels_status_created_idx',
-      definition:
-        'CREATE INDEX parcels_status_created_idx ON public.parcels USING btree (status, weight_g)',
-      unique: false,
-      columns: [8, 10]
-    })
-  },
-  {
-    type: 'index-removed',
-    table: PARCELS,
-    index: wholeIndex({
-      name: 'parcels_status_created_idx',
-      definition:
+    index: 'parcels_status_created_idx',
+    fields: ['columns'],
+    definition: {
+      before:
         'CREATE INDEX parcels_status_created_idx ON public.parcels USING btree (status, created_at)',
-      unique: false,
-      columns: [8, 20]
-    })
+      after:
+        'CREATE INDEX parcels_status_created_idx ON public.parcels USING btree (status, weight_g)'
+    }
   },
   {
     type: 'column-changed',

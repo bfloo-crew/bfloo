@@ -2,7 +2,9 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { diffSnapshots } from '../diff/compare.ts';
 import type { Change } from '../diff/types.ts';
+import type { Snapshot } from '../snapshot/types.ts';
 import { changeLine } from './change-words.ts';
 import { at, CHANGES, column, constraint, enumAt, indexOf } from './review.fixtures.ts';
 
@@ -144,20 +146,99 @@ describe('changeLine', () => {
     ]);
   });
 
-  test('names each changed flag of a constraint, and the stored form when nothing else differs', () => {
-    const base = {
-      type: 'constraint-changed',
-      table: at('pet'),
-      constraint: 'c',
-      definition: { before: 'D', after: 'D' }
-    } as const;
+  // A constraint changed whose printed definition is the same before and after
+  const SAME_PRINTED = {
+    type: 'constraint-changed',
+    table: at('pet'),
+    constraint: 'c',
+    definition: { before: 'D', after: 'D' }
+  } as const;
 
+  test('names each changed flag of a constraint, not the stored fields beside them', () => {
     expect(
-      changeLine({ ...base, fields: ['deferrable', 'deferred', 'validated', 'columns'] })
+      changeLine({
+        ...SAME_PRINTED,
+        fields: ['deferrable', 'deferred', 'validated', 'columns']
+      })
     ).toBe(
       'Constraint `c` on `pet` changes: deferrable changes; initially deferred changes; validated changes.'
     );
-    expect(changeLine({ ...base, fields: ['columns'] })).toBe(
+  });
+
+  test.each([
+    {
+      field: 'references',
+      line: 'Constraint `c` on `pet` changes: the table or column it points at is another one of the same name.'
+    },
+    {
+      field: 'columns',
+      line: 'Constraint `c` on `pet` changes: a column it covers is another one of the same name.'
+    },
+    {
+      field: 'onUpdate',
+      line: 'Constraint `c` on `pet` changes: its ON UPDATE action changes.'
+    },
+    {
+      field: 'onDelete',
+      line: 'Constraint `c` on `pet` changes: its ON DELETE action changes.'
+    },
+    { field: 'match', line: 'Constraint `c` on `pet` changes: its match type changes.' },
+    { field: 'check', line: 'Constraint `c` on `pet` changes: its check expression changes.' }
+  ] as const)(
+    'names the cause of a constraint whose $field differs under the same printed definition',
+    ({ field, line }) => {
+      expect(changeLine({ ...SAME_PRINTED, fields: [field] })).toBe(line);
+    }
+  );
+
+  test('tells more than one stored cause of a constraint in the order it is written', () => {
+    expect(changeLine({ ...SAME_PRINTED, fields: ['references', 'columns'] })).toBe(
+      'Constraint `c` on `pet` changes: a column it covers is another one of the same name; the table or column it points at is another one of the same name.'
+    );
+  });
+
+  test('tells a foreign key made again to a table made again from the diff of two snapshots', () => {
+    // A snapshot of the table `pet` with a foreign key of the oid given, to the table `pointsAt`
+    const withKey = (keyOid: number, pointsAt: number): Snapshot => ({
+      tables: [
+        {
+          oid: 1,
+          namespace: 'public',
+          name: 'pet',
+          kind: 'table',
+          columns: [column('clinic_id')],
+          constraints: [
+            constraint('fk', 'FOREIGN KEY (clinic_id) REFERENCES public.clinic(id)', {
+              oid: keyOid,
+              kind: 'foreign-key',
+              references: {
+                tableOid: pointsAt,
+                namespace: 'public',
+                name: 'clinic',
+                columns: [1],
+                onUpdate: 'no action',
+                onDelete: 'no action',
+                onDeleteColumns: [],
+                match: 'simple'
+              }
+            })
+          ],
+          indexes: []
+        }
+      ],
+      enums: [],
+      leftOut: []
+    });
+
+    const changes = diffSnapshots(withKey(7, 50), withKey(8, 51), { sameDatabase: true });
+
+    expect(changes.map(changeLine)).toEqual([
+      'Constraint `fk` on `pet` changes: the table or column it points at is another one of the same name.'
+    ]);
+  });
+
+  test('tells the bare stored form of a constraint when no field has a cause to name', () => {
+    expect(changeLine({ ...SAME_PRINTED, fields: ['definition'] })).toBe(
       'Constraint `c` on `pet` changes: its stored form changes.'
     );
   });

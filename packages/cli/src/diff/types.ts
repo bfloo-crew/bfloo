@@ -156,8 +156,9 @@ export interface ColumnChanged {
 
 /**
  * A constraint the later snapshot's table has and the earlier one's lacks. In one database, not
- * one that only got a new oid: a removal and an addition of the same name, definition, kind and
- * flags are dropped.
+ * one made again under its name with a new oid, unless it became a constraint of another kind:
+ * a removal and an addition of one name and kind are dropped if it is the same one, else replaced
+ * by a `ConstraintChanged` (see `diffConstraints`).
  */
 export interface ConstraintAdded {
   /** The change's kind. */
@@ -170,7 +171,7 @@ export interface ConstraintAdded {
 
 /**
  * A constraint the earlier snapshot's table has and the later one's lacks. In one database, not
- * one that only got a new oid: see `ConstraintAdded`.
+ * one made again under its name with a new oid: see `ConstraintAdded`.
  */
 export interface ConstraintRemoved {
   /** The change's kind. */
@@ -197,9 +198,10 @@ export interface ConstraintRenamed {
 
 /**
  * The fields of a constraint that can differ: its covered `columns`, the foreign key's
- * `references` (the table and its columns), `onUpdate`, `onDelete` and `match`, `deferrable`,
- * `deferred`, `validated`, a check's stored form (`check`), and its printed `definition`, which
- * counts only across two databases.
+ * `references` (the table and its columns), `onUpdate`, `onDelete` (with the columns of
+ * `ON DELETE SET NULL (...)`) and `match`, `deferrable`, `deferred`, `validated`, a check's stored
+ * form (`check`), and its printed `definition`, which counts across two databases, and in one for
+ * a constraint made again whose stored fields show no difference (NULLS NOT DISTINCT).
  */
 export type ConstraintField =
   | 'columns'
@@ -217,7 +219,10 @@ export type ConstraintField =
  * A kept constraint whose fields changed: one change for the constraint. Within one database a
  * field counts when what PostgreSQL stores for it differs, so a definition that was reprinted
  * because a column it uses was renamed is no change; across two, when the printed definition,
- * `deferrable`, `deferred` or `validated` differ.
+ * `deferrable`, `deferred` or `validated` differ. Also, in one database, the one change of a
+ * constraint dropped and added again under its name with a new oid that is not the same one (a
+ * check rebuilt for a retyped column, which cannot be told from one rewritten, is shown with both
+ * printed forms).
  */
 export interface ConstraintChanged {
   /** The change's kind. */
@@ -234,8 +239,8 @@ export interface ConstraintChanged {
 
 /**
  * An index the later snapshot's table has and the earlier one's lacks. In one database, not one
- * that only got a new oid: a removal and an addition of the same name, definition, method,
- * uniqueness and validity are dropped.
+ * made again under its name with a new oid: a removal and an addition of one name are dropped if
+ * it is the same one, else replaced by an `IndexChanged` (see `diffIndexes`).
  */
 export interface IndexAdded {
   /** The change's kind. */
@@ -248,7 +253,7 @@ export interface IndexAdded {
 
 /**
  * An index the earlier snapshot's table has and the later one's lacks. In one database, not one
- * that only got a new oid: see `IndexAdded`.
+ * made again under its name with a new oid: see `IndexAdded`.
  */
 export interface IndexRemoved {
   /** The change's kind. */
@@ -276,8 +281,9 @@ export interface IndexRenamed {
 /**
  * The fields of an index that can differ: its access `method`, `unique`, its key `columns`, its
  * `includes`, its `expressions`, its `predicate` (the `WHERE` condition), `nullsNotDistinct`,
- * `valid`, its storage `options` (`WITH (...)`), and its printed `definition`, which counts only
- * across two databases.
+ * `valid`, its storage `options` (`WITH (...)`), and its printed `definition`, which counts across
+ * two databases, and in one for an index made again whose stored fields show no difference (a
+ * column made DESC).
  */
 export type IndexField =
   | 'method'
@@ -294,7 +300,9 @@ export type IndexField =
 /**
  * A kept index whose fields changed: one change for the index. Within one database a field counts
  * when what PostgreSQL stores for it differs, so a definition reprinted because a column it uses
- * was renamed is no change; across two, when the printed definition or the validity differ.
+ * was renamed is no change; across two, when the printed definition or the validity differ. Also,
+ * in one database, the one change of an index dropped and created again under its name with a
+ * new oid that is not the same one.
  */
 export interface IndexChanged {
   /** The change's kind. */

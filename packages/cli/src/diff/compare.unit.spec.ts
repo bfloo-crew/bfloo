@@ -18,7 +18,7 @@ import type {
 import { diffColumns } from './columns.ts';
 import { diffSnapshots } from './compare.ts';
 import { diffEnums, pairMadeAgain } from './enums.ts';
-import type { Change } from './types.ts';
+import type { Change, ConstraintField, IndexField } from './types.ts';
 
 // The oids a test column's printed types stand for; any other type gets a fixed oid of its own
 const TYPE_OIDS = new Map([
@@ -76,6 +76,7 @@ function constraint(
     validated: true,
     references: null,
     checkStored: null,
+    noInherit: false,
     backingIndexOid: null,
     ...rest
   };
@@ -99,6 +100,7 @@ function foreignKey(
       columns: [1],
       onUpdate: 'no action',
       onDelete: 'no action',
+      onDeleteColumns: [],
       match: 'simple',
       ...reference
     }
@@ -118,6 +120,17 @@ function check(oid: number, name: string, stored: string, rest: Partial<Snapshot
 // The fields each constraint change of a diff names, in the diff's order
 function fieldsOf(changes: Change[]) {
   return changes.map((change) => (change.type === 'constraint-changed' ? change.fields : []));
+}
+
+// The type of each change of a diff and the name of the constraint it adds, removes or changes;
+// a rename or any other change gives its type alone
+function constraintNames(changes: Change[]) {
+  return changes.map((change) => {
+    if (change.type === 'constraint-added' || change.type === 'constraint-removed') {
+      return [change.type, change.constraint.name];
+    }
+    return change.type === 'constraint-changed' ? [change.type, change.constraint] : [change.type];
+  });
 }
 
 // A btree index on the columns given, printed as PostgreSQL prints it, unless the test sets other
@@ -1015,13 +1028,262 @@ describe('diffSnapshots', () => {
         expect(diffSnapshots(before, after, same)).toEqual([]);
       });
 
-      test('keeps a removal and an addition when the same name has another definition', () => {
+      test('tells a constraint made again with another definition as one change of it', () => {
         const removed = constraint(7, 'u', [1]);
         const added = constraint(8, 'u', [1, 2]);
 
         expect(diffSnapshots(withConstraints(removed), withConstraints(added), same)).toEqual([
+          {
+            type: 'constraint-changed',
+            table: users,
+            constraint: 'u',
+            fields: ['columns'],
+            definition: { before: 'UNIQUE (1)', after: 'UNIQUE (1, 2)' }
+          }
+        ]);
+      });
+
+      // One constraint of each kind, by the oid it is given and the fields the test sets
+      const MADE_AGAIN_KINDS: {
+        kind: string;
+        make: (oid: number, rest?: Partial<SnapshotConstraint>) => SnapshotConstraint;
+      }[] = [
+        {
+          kind: 'primary key',
+          make: (oid, rest) => constraint(oid, 'k', [1], { kind: 'primary-key', ...rest })
+        },
+        { kind: 'unique', make: (oid, rest) => constraint(oid, 'k', [1], rest) },
+        { kind: 'foreign key', make: (oid, rest) => ({ ...foreignKey(oid, 'k', [1]), ...rest }) },
+        { kind: 'check', make: (oid, rest) => check(oid, 'k', '{A}', rest) },
+        {
+          kind: 'exclusion',
+          make: (oid, rest) => constraint(oid, 'k', [1], { kind: 'exclusion', ...rest })
+        }
+      ];
+
+      test.each(MADE_AGAIN_KINDS)(
+        'gives no change for a $kind constraint made again unchanged',
+        ({ make }) => {
+          expect(diffSnapshots(withConstraints(make(7)), withConstraints(make(8)), same)).toEqual(
+            []
+          );
+        }
+      );
+
+      test.each(MADE_AGAIN_KINDS)(
+        'tells deferrable of a $kind constraint made again as its own field',
+        ({ make }) => {
+          const after = withConstraints(make(8, { deferrable: true }));
+
+          expect(fieldsOf(diffSnapshots(withConstraints(make(7)), after, same))).toEqual([
+            ['deferrable']
+          ]);
+        }
+      );
+
+      test.each(MADE_AGAIN_KINDS)(
+        'tells deferred of a $kind constraint made again as its own field',
+        ({ make }) => {
+          const after = withConstraints(make(8, { deferred: true }));
+
+          expect(fieldsOf(diffSnapshots(withConstraints(make(7)), after, same))).toEqual([
+            ['deferred']
+          ]);
+        }
+      );
+
+      test.each(MADE_AGAIN_KINDS)(
+        'tells validated of a $kind constraint made again as its own field',
+        ({ make }) => {
+          const after = withConstraints(make(8, { validated: false }));
+
+          expect(fieldsOf(diffSnapshots(withConstraints(make(7)), after, same))).toEqual([
+            ['validated']
+          ]);
+        }
+      );
+
+      test('gives no change for a foreign key made again after the table it points at was renamed', () => {
+        const before = withConstraints(foreignKey(7, 'fk', [1]));
+        const after = withConstraints({
+          ...foreignKey(8, 'fk', [1]),
+          definition: 'FOREIGN KEY (1) REFERENCES other.renamed(id)'
+        });
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test.each<{
+        change: string;
+        reference: Partial<ConstraintReference>;
+        field: ConstraintField;
+      }>([
+        { change: 'another table', reference: { tableOid: 51 }, field: 'references' },
+        { change: 'other columns', reference: { columns: [2] }, field: 'references' },
+        { change: 'another update action', reference: { onUpdate: 'cascade' }, field: 'onUpdate' },
+        { change: 'another delete action', reference: { onDelete: 'set null' }, field: 'onDelete' },
+        { change: 'another match type', reference: { match: 'full' }, field: 'match' }
+      ])(
+        'tells a foreign key made again with $change as a change of $field',
+        ({ reference, field }) => {
+          const before = withConstraints(foreignKey(7, 'fk', [1]));
+          const after = withConstraints(foreignKey(8, 'fk', [1], reference));
+
+          expect(fieldsOf(diffSnapshots(before, after, same))).toEqual([[field]]);
+        }
+      );
+
+      test('gives no change for ON DELETE SET NULL (a, b) against SET NULL (b, a)', () => {
+        const before = withConstraints(
+          foreignKey(7, 'fk', [1, 2], { onDelete: 'set null', onDeleteColumns: [1, 2] })
+        );
+        const after = withConstraints(
+          foreignKey(7, 'fk', [1, 2], { onDelete: 'set null', onDeleteColumns: [2, 1] })
+        );
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('gives no change for a foreign key made again with ON DELETE SET NULL columns reordered', () => {
+        const before = withConstraints(
+          foreignKey(7, 'fk', [1, 2], { onDelete: 'set null', onDeleteColumns: [1, 2] })
+        );
+        const after = withConstraints(
+          foreignKey(8, 'fk', [1, 2], { onDelete: 'set null', onDeleteColumns: [2, 1] })
+        );
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('tells the columns of a foreign key’s ON DELETE SET NULL (...) changed as its delete action', () => {
+        const before = withConstraints(foreignKey(7, 'fk', [1, 2], { onDelete: 'set null' }));
+        const after = withConstraints(
+          foreignKey(8, 'fk', [1, 2], { onDelete: 'set null', onDeleteColumns: [2] })
+        );
+
+        expect(fieldsOf(diffSnapshots(before, after, same))).toEqual([['onDelete']]);
+      });
+
+      test('tells a foreign key made again over other columns as a change of the columns', () => {
+        const before = withConstraints(foreignKey(7, 'fk', [1]));
+        const after = withConstraints(foreignKey(8, 'fk', [2]));
+
+        expect(fieldsOf(diffSnapshots(before, after, same))).toEqual([['columns']]);
+      });
+
+      test('gives no change for a check made again whose printed form is equal', () => {
+        const before = withConstraints(check(7, 'c', '{A}'));
+        const after = withConstraints(check(8, 'c', '{B}'));
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('gives no change for a check made again whose stored form is equal', () => {
+        const before = withConstraints(check(7, 'c', '{A}'));
+        const after = withConstraints(check(8, 'c', '{A}', { definition: 'CHECK ((b <> 0))' }));
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      // The stored form says nothing of NO INHERIT, which is a field of its own
+      test('tells a check made again that differs only in noInherit as a change of its definition', () => {
+        const before = withConstraints(check(7, 'c', '{A}'));
+        const after = withConstraints(check(8, 'c', '{A}', { noInherit: true }));
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          {
+            type: 'constraint-changed',
+            table: users,
+            constraint: 'c',
+            fields: ['definition'],
+            definition: { before: 'CHECK ((a > 0))', after: 'CHECK ((a > 0))' }
+          }
+        ]);
+      });
+
+      test('gives no change for a check made again NO INHERIT both times with an equal stored form', () => {
+        const before = withConstraints(check(7, 'c', '{A}', { noInherit: true }));
+        const after = withConstraints(
+          check(8, 'c', '{A}', { noInherit: true, definition: 'CHECK ((b <> 0)) NO INHERIT' })
+        );
+
+        expect(diffSnapshots(before, after, same)).toEqual([]);
+      });
+
+      test('tells a check made again with neither form equal as one change, with both printed', () => {
+        const before = withConstraints(check(7, 'c', '{A}'));
+        const after = withConstraints(check(8, 'c', '{B}', { definition: 'CHECK ((a > 1))' }));
+
+        expect(diffSnapshots(before, after, same)).toEqual([
+          {
+            type: 'constraint-changed',
+            table: users,
+            constraint: 'c',
+            fields: ['check'],
+            definition: { before: 'CHECK ((a > 0))', after: 'CHECK ((a > 1))' }
+          }
+        ]);
+      });
+
+      test.each([{ kind: 'primary-key' }, { kind: 'unique' }, { kind: 'exclusion' }] as const)(
+        'gives no change for a $kind constraint made again with other columns but the same printed form',
+        ({ kind }) => {
+          const before = withConstraints(constraint(7, 'k', [1], { kind }));
+          const after = withConstraints(
+            constraint(8, 'k', [2], { kind, definition: 'UNIQUE (1)' })
+          );
+
+          expect(diffSnapshots(before, after, same)).toEqual([]);
+        }
+      );
+
+      test.each([{ kind: 'primary-key' }, { kind: 'unique' }, { kind: 'exclusion' }] as const)(
+        'tells a $kind constraint made again with another printed form as a change of its definition',
+        ({ kind }) => {
+          const before = withConstraints(constraint(7, 'k', [1], { kind }));
+          const after = withConstraints(
+            constraint(9, 'k', [1], { kind, definition: 'UNIQUE (1) NULLS NOT DISTINCT' })
+          );
+
+          expect(fieldsOf(diffSnapshots(before, after, same))).toEqual([['definition']]);
+        }
+      );
+
+      test('tells a key made again with its columns and its printed definition changed by the columns', () => {
+        const before = withConstraints(constraint(7, 'k', [1]));
+        const after = withConstraints(constraint(8, 'k', [2], { definition: 'UNIQUE (2)' }));
+
+        expect(fieldsOf(diffSnapshots(before, after, same))).toEqual([['columns']]);
+      });
+
+      test('keeps a removal and an addition when the same name is made again as another kind', () => {
+        const removed = constraint(7, 'k', [1]);
+        const added = constraint(8, 'k', [1], { kind: 'primary-key' });
+
+        expect(diffSnapshots(withConstraints(removed), withConstraints(added), same)).toEqual([
           { type: 'constraint-added', table: users, constraint: added },
           { type: 'constraint-removed', table: users, constraint: removed }
+        ]);
+      });
+
+      test('orders a constraint made again among the others by its name, a rename before its change', () => {
+        const before = withConstraints(
+          constraint(1, 'old', [1]),
+          constraint(2, 'm', [1]),
+          constraint(3, 'z', [1])
+        );
+        const after = withConstraints(
+          constraint(1, 'new', [1], { deferrable: true }),
+          constraint(4, 'm', [1, 2]),
+          constraint(5, 'b', [1])
+        );
+
+        expect(constraintNames(diffSnapshots(before, after, same))).toEqual([
+          ['constraint-added', 'b'],
+          ['constraint-changed', 'm'],
+          ['constraint-renamed'],
+          ['constraint-changed', 'new'],
+          ['constraint-removed', 'z']
         ]);
       });
 
@@ -1151,13 +1413,18 @@ describe('diffSnapshots', () => {
         ]);
       });
 
-      test('tells a constraint dropped and added under its name with other flags as a removal and an addition', () => {
+      test('tells a constraint dropped and added under its name with other flags as one change', () => {
         const dropped = constraint(7, 'u', [1]);
         const added = constraint(8, 'u', [1], { deferrable: true });
 
         expect(diffSnapshots(withConstraints(dropped), withConstraints(added), same)).toEqual([
-          { type: 'constraint-added', table: users, constraint: added },
-          { type: 'constraint-removed', table: users, constraint: dropped }
+          {
+            type: 'constraint-changed',
+            table: users,
+            constraint: 'u',
+            fields: ['deferrable'],
+            definition: { before: 'UNIQUE (1)', after: 'UNIQUE (1)' }
+          }
         ]);
       });
 
@@ -1322,20 +1589,56 @@ describe('diffSnapshots', () => {
         expect(diffSnapshots(before, after, same)).toEqual([]);
       });
 
-      test('keeps a removal and an addition of the same name that differ in one field', () => {
+      test.each<{ rest: Partial<SnapshotIndex>; fields: IndexField[] }>([
+        {
+          rest: { definition: 'CREATE INDEX i ON public.users USING btree (1 DESC)' },
+          fields: ['definition']
+        },
+        { rest: { method: 'hash' }, fields: ['method'] },
+        { rest: { unique: true }, fields: ['unique'] },
+        { rest: { valid: false }, fields: ['valid'] },
+        {
+          rest: { columns: [2], definition: 'CREATE INDEX i ON public.users USING btree (2)' },
+          fields: ['columns']
+        }
+      ])(
+        'tells an index made again with $fields differing as one change of it',
+        ({ rest, fields }) => {
+          const before = withIndexes(index(7, 'i', [1]));
+          const after = withIndexes(index(70, 'i', [1], rest));
+
+          expect(indexFields(diffSnapshots(before, after, same))).toEqual([fields]);
+        }
+      );
+
+      test('orders an index made again among the others by its name', () => {
+        const before = withIndexes(index(1, 'm', [1]), index(2, 'z', [1]));
+        const after = withIndexes(index(3, 'm', [2]), index(4, 'b', [1]));
+
+        // b is added, m made again, z removed: that is their order by name
+        expect(diffSnapshots(before, after, same).map((change) => change.type)).toEqual([
+          'index-added',
+          'index-changed',
+          'index-removed'
+        ]);
+      });
+
+      test('gives the printed definitions before and after of an index made again', () => {
         const before = withIndexes(index(7, 'i', [1]));
-        const differing: Partial<SnapshotIndex>[] = [
-          { definition: 'CREATE INDEX i ON public.users USING btree (2)' },
-          { method: 'hash' },
-          { unique: true },
-          { valid: false }
-        ];
+        const after = withIndexes(index(70, 'i', [2]));
 
-        const kept = differing.map((rest) =>
-          diffSnapshots(before, withIndexes(index(70, 'i', [1], rest)), same).map((c) => c.type)
-        );
-
-        expect(kept).toEqual(Array(4).fill(['index-added', 'index-removed']));
+        expect(diffSnapshots(before, after, same)).toEqual([
+          {
+            type: 'index-changed',
+            table: users,
+            index: 'i',
+            fields: ['columns'],
+            definition: {
+              before: 'CREATE INDEX i ON public.users USING btree (1)',
+              after: 'CREATE INDEX i ON public.users USING btree (2)'
+            }
+          }
+        ]);
       });
 
       test('drops only the pair of the same name, not another change in the table', () => {
@@ -1944,6 +2247,30 @@ describe('diffSnapshots', () => {
         });
 
         expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['definition']]);
+      });
+
+      // Matched by name, a pair of the same name is never a removal and an addition, whatever the
+      // kind
+      test('tells a kind changed under one name across two databases by the printed definition', () => {
+        const unique = constraint(7, 'k', [1]);
+        const primary = constraint(8, 'k', [1], {
+          kind: 'primary-key',
+          definition: 'PRIMARY KEY (1)'
+        });
+
+        expect(
+          fieldsOf(diffSnapshots(withConstraints(unique), withConstraints(primary), apart))
+        ).toEqual([['definition']]);
+      });
+
+      // A stored difference alone (a foreign key made again to another table) is none
+      test('ignores a stored difference across two databases (a foreign key pointing elsewhere)', () => {
+        const pointingAt = foreignKey(7, 'fk', [1]);
+        const pointingElsewhere = foreignKey(8, 'fk', [1], { tableOid: 51 });
+
+        expect(
+          diffSnapshots(withConstraints(pointingAt), withConstraints(pointingElsewhere), apart)
+        ).toEqual([]);
       });
 
       test('orders constraints by name in byte order', () => {

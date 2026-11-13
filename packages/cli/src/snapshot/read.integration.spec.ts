@@ -106,7 +106,7 @@ function aGreaterThan0(n: number): string {
 }
 
 // A constraint with the fields a test doesn't care about at their plain values: not deferrable,
-// validated, with no reference and no stored check, and any number for its oid and, for a primary
+// validated, with no reference, no stored check and not NO INHERIT, and any number for its oid and, for a primary
 // key, unique or exclusion constraint, for its backing index's
 function constraint(
   name: string,
@@ -126,6 +126,7 @@ function constraint(
     validated: true,
     references: null,
     checkStored: null,
+    noInherit: false,
     backingIndexOid: ['primary-key', 'unique', 'exclusion'].includes(kind)
       ? expect.any(Number)
       : null,
@@ -654,6 +655,7 @@ describePostgres("the run's server", () => {
                 columns: [2, 1],
                 onUpdate: 'set null',
                 onDelete: 'cascade',
+                onDeleteColumns: [],
                 match: 'full'
               }
             }
@@ -682,6 +684,47 @@ describePostgres("the run's server", () => {
           ['f1', 'restrict', 'set default', 'simple'],
           ['f2', 'no action', 'no action', 'simple'],
           ['f3', 'no action', 'no action', 'simple']
+        ]);
+      });
+
+      test('reads the columns of ON DELETE SET NULL (...) and SET DEFAULT (...), none for a plain action or a non-key', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE p (x int, y int, PRIMARY KEY (x, y));
+          CREATE TABLE t (a int, b int, c int, CONSTRAINT u UNIQUE (c),
+            CONSTRAINT dflt FOREIGN KEY (a, b) REFERENCES p ON DELETE SET DEFAULT (b),
+            CONSTRAINT named FOREIGN KEY (a, b) REFERENCES p ON DELETE SET NULL (b),
+            CONSTRAINT plain FOREIGN KEY (a, b) REFERENCES p ON DELETE SET NULL)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(
+          tableNamed(snapshot, 't').constraints.map((c) => [
+            c.name,
+            c.references?.onDeleteColumns ?? null
+          ])
+        ).toEqual([
+          ['dflt', [2]],
+          ['named', [2]],
+          ['plain', []],
+          ['u', null]
+        ]);
+      });
+
+      test('reads NO INHERIT of a check, false for a plain check, a primary key and a foreign key', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE p (x int PRIMARY KEY);
+          CREATE TABLE t (a int, CONSTRAINT pk PRIMARY KEY (a),
+            CONSTRAINT fk FOREIGN KEY (a) REFERENCES p,
+            CONSTRAINT plain CHECK (a > 0),
+            CONSTRAINT noinh CHECK (a > 1) NO INHERIT)`);
+
+        const snapshot = await snapshotOf(connection);
+
+        expect(tableNamed(snapshot, 't').constraints.map((c) => [c.name, c.noInherit])).toEqual([
+          ['fk', false],
+          ['noinh', true],
+          ['pk', false],
+          ['plain', false]
         ]);
       });
 

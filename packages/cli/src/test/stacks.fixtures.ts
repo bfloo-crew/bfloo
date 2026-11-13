@@ -430,6 +430,7 @@ export function wholeForeignKey(key: {
   toColumns: number[];
   onUpdate: string;
   onDelete: string;
+  onDeleteColumns?: number[];
   deferrable?: boolean;
   deferred?: boolean;
   validated?: boolean;
@@ -451,9 +452,11 @@ export function wholeForeignKey(key: {
       columns: key.toColumns,
       onUpdate: key.onUpdate,
       onDelete: key.onDelete,
+      onDeleteColumns: key.onDeleteColumns ?? [],
       match: key.match ?? 'simple'
     },
     checkStored: null,
+    noInherit: false,
     backingIndexOid: null
   };
 }
@@ -497,7 +500,7 @@ export function wholeIndex(index: {
 /**
  * Builds a constraint that is not a foreign key as the snapshot holds it, with every field. What
  * `constraint` leaves out is a plain one's: not deferrable, not deferred, validated, no stored
- * check, and a backing index (`OID`) for a primary key, unique or exclusion constraint.
+ * check, not NO INHERIT, and a backing index (`OID`) for a primary key, unique or exclusion constraint.
  *
  * @param constraint - The constraint's words and the fields that differ from a plain one's.
  * @returns The whole constraint, to compare with `toEqual`.
@@ -511,6 +514,7 @@ export function wholeConstraint(constraint: {
   deferred?: boolean;
   validated?: boolean;
   checkStored?: unknown;
+  noInherit?: boolean;
   backingIndexOid?: unknown;
 }) {
   return {
@@ -524,6 +528,7 @@ export function wholeConstraint(constraint: {
     validated: constraint.validated ?? true,
     references: null,
     checkStored: constraint.checkStored ?? null,
+    noInherit: constraint.noInherit ?? false,
     backingIndexOid: constraint.backingIndexOid ?? (constraint.kind === 'check' ? null : OID)
   };
 }

@@ -2,7 +2,7 @@
 // renamed, or kept with other fields
 
 import type { SnapshotConstraint } from '../snapshot/types.ts';
-import { sameNumbers } from './numbers.ts';
+import { sameNumbers, sameNumberSet } from './numbers.ts';
 import { byBytes } from './order.ts';
 import type { Change, ConstraintField, TableName } from './types.ts';
 
@@ -31,7 +31,11 @@ function referenceFieldsChanged(
     fields.push('references');
   }
   if (old.onUpdate !== now.onUpdate) fields.push('onUpdate');
-  if (old.onDelete !== now.onDelete) fields.push('onDelete');
+  // The columns of `ON DELETE SET NULL (...)` are part of the delete action, and a set: their
+  // order means nothing
+  if (old.onDelete !== now.onDelete || !sameNumberSet(old.onDeleteColumns, now.onDeleteColumns)) {
+    fields.push('onDelete');
+  }
   if (old.match !== now.match) fields.push('match');
   return fields;
 }
@@ -63,16 +67,57 @@ function fieldsChanged(
   return fields;
 }
 
-// Whether a removed and an added constraint are one for a reviewer: the same printed definition,
-// kind, deferrable, deferred and validated (their names are already equal)
-function sameConstraint(before: SnapshotConstraint, after: SnapshotConstraint): boolean {
-  return (
-    before.definition === after.definition &&
-    before.kind === after.kind &&
-    before.deferrable === after.deferrable &&
-    before.deferred === after.deferred &&
-    before.validated === after.validated
-  );
+// Whether a constraint removed and added again under its name, of one kind, is the same one: equal
+// flags and NO INHERIT, then by kind. A foreign key by its stored columns and reference; a check by
+// its printed or its stored form (either equal: a type's oid moving changes only the stored one, a
+// retyped column's rebuilt check only the printed one); any other kind by its printed definition.
+// Known limits (as of 2026-11-13): (1) a primary key, unique or exclusion constraint's index
+// storage options and tablespace are in neither form, so one made again with other ones is no
+// change; (2) one of those made again around a rename of a column it covers prints another
+// definition and is told as changed, as the snapshot does not hold what would decide it (INCLUDE,
+// NULLS NOT DISTINCT, an exclusion's operators).
+function sameMadeAgain(before: SnapshotConstraint, after: SnapshotConstraint): boolean {
+  // The flags and NO INHERIT, stored for every kind (false but for a check)
+  if (
+    before.deferrable !== after.deferrable ||
+    before.deferred !== after.deferred ||
+    before.validated !== after.validated ||
+    before.noInherit !== after.noInherit
+  ) {
+    return false;
+  }
+
+  // The rest, by kind
+  if (before.kind === 'foreign-key') {
+    return (
+      sameNumbers(before.columns, after.columns) &&
+      referenceFieldsChanged(before, after).length === 0
+    );
+  }
+  if (before.kind === 'check') {
+    return before.definition === after.definition || before.checkStored === after.checkStored;
+  }
+  return before.definition === after.definition;
+}
+
+// What a constraint removed and added again under its name, of one kind, comes to: nothing if it is
+// the same one, else one change of it. A person may have rewritten it in the same migration, which
+// the diff cannot tell, so a difference is shown with both printed forms; the fields are those
+// that differ as stored, or `definition` when only the printed form tells (NULLS NOT DISTINCT).
+function madeAgain(
+  table: TableName,
+  before: SnapshotConstraint,
+  after: SnapshotConstraint
+): Change | null {
+  if (sameMadeAgain(before, after)) return null;
+  const fields = fieldsChanged(before, after, true);
+  return {
+    type: 'constraint-changed',
+    table,
+    constraint: after.name,
+    fields: fields.length > 0 ? fields : ['definition'],
+    definition: { before: before.definition, after: after.definition }
+  };
 }
 
 /**
@@ -86,8 +131,12 @@ function sameConstraint(before: SnapshotConstraint, after: SnapshotConstraint): 
  * matched by oid, so a renamed one is told from one dropped and added again (a removal and an
  * addition), and compared as PostgreSQL stores them; otherwise matched by name, none is renamed,
  * and they are compared as printed. In one database, a removal and an addition of the same name
- * with an equal printed definition, kind, deferrable, deferred and validated are dropped, as one
- * constraint that got a new oid (ALTER COLUMN ... TYPE does); one that differs in any stays.
+ * and kind are one constraint made again with a new oid (ALTER COLUMN ... TYPE does, and so does a
+ * drop and an add around a rename of the table it points at): both are dropped if it is the same
+ * (equal flags and NO INHERIT; a foreign key by its stored columns and reference, a check by its
+ * printed or its stored form, any other kind by its printed definition), else replaced by one
+ * `constraint-changed` with the printed definitions before and after. A removal and an addition
+ * of one name but two kinds stay.
  * @returns The changes; none for identical constraints.
  */
 export function diffConstraints(
@@ -147,31 +196,34 @@ export function diffConstraints(
     });
   }
 
-  // 4. In one database, a removal and an addition of the same name and the same constraint are
-  // one constraint that got a new oid, as ALTER COLUMN ... TYPE gives every constraint on the
-  // column (as of 2026-11-12): for a reviewer it is unchanged, and the column's own change tells
-  // the cause. Both are dropped; a pair that differs in any field stays a removal and an addition.
-  // One pass over the changes, with the removals found by name in the map
-  const unchanged = new Set<string>();
+  // 4. In one database, a removal and an addition of the same name and kind are one constraint
+  // made again with a new oid, as ALTER COLUMN ... TYPE gives every constraint on the column (as of
+  // 2026-11-12): each pair comes to nothing or to one change (null for nothing). One pass over the
+  // additions, with the removals found by name in the map; a pair of two kinds stays as it is
+  // TODO(diff): pair a removed and an added constraint of other names that are the same as stored
+  // (Django names a foreign key it makes again anew; as of 2026-11-13)
+  const again = new Map<string, Change | null>();
   if (sameDatabase) {
     for (const item of placed) {
       if (item.change.type !== 'constraint-added') continue;
       const old = removed.get(item.name);
-      if (old !== undefined && sameConstraint(old, item.change.constraint)) {
-        unchanged.add(item.name);
-      }
+      if (old === undefined || old.kind !== item.change.constraint.kind) continue;
+      again.set(item.name, madeAgain(table, old, item.change.constraint));
     }
   }
 
-  // 5. In name order; a stable sort keeps a rename before its field changes
-  placed.sort((a, b) => byBytes(a.name, b.name));
-  return placed
-    .filter(
-      (item) =>
-        !(
-          unchanged.has(item.name) &&
-          (item.change.type === 'constraint-added' || item.change.type === 'constraint-removed')
-        )
-    )
-    .map((item) => item.change);
+  // 5. Those pairs' removals and additions out, their changes in; in name order, where a stable
+  // sort keeps a rename before its field changes
+  const settled = placed.filter(
+    (item) =>
+      !(
+        again.has(item.name) &&
+        (item.change.type === 'constraint-added' || item.change.type === 'constraint-removed')
+      )
+  );
+  for (const [name, change] of again) {
+    if (change !== null) settled.push({ name, change });
+  }
+  settled.sort((a, b) => byBytes(a.name, b.name));
+  return settled.map((item) => item.change);
 }

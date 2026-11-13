@@ -190,54 +190,26 @@ const MIGRATION_BY_IDS = [
     })
   },
   {
-    type: 'constraint-added',
+    type: 'constraint-changed',
     table: PET,
-    constraint: wholeForeignKey({
-      name: 'Pet_clinicId_fkey',
-      definition:
-        'FOREIGN KEY ("clinicId") REFERENCES public."Clinic"(id) ON UPDATE CASCADE ON DELETE CASCADE',
-      columns: [3],
-      to: CLINIC,
-      toColumns: [1],
-      onUpdate: 'cascade',
-      onDelete: 'cascade'
-    })
-  },
-  {
-    type: 'constraint-removed',
-    table: PET,
-    constraint: wholeForeignKey({
-      name: 'Pet_clinicId_fkey',
-      definition:
+    constraint: 'Pet_clinicId_fkey',
+    fields: ['onDelete'],
+    definition: {
+      before:
         'FOREIGN KEY ("clinicId") REFERENCES public."Clinic"(id) ON UPDATE CASCADE ON DELETE RESTRICT',
-      columns: [3],
-      to: CLINIC,
-      toColumns: [1],
-      onUpdate: 'cascade',
-      onDelete: 'restrict'
-    })
+      after:
+        'FOREIGN KEY ("clinicId") REFERENCES public."Clinic"(id) ON UPDATE CASCADE ON DELETE CASCADE'
+    }
   },
   {
-    type: 'index-added',
+    type: 'index-changed',
     table: PET,
-    index: wholeIndex({
-      name: 'Pet_ownerId_name_idx',
-      definition:
-        'CREATE INDEX "Pet_ownerId_name_idx" ON public."Pet" USING btree ("ownerId", species)',
-      unique: false,
-      columns: [2, 6]
-    })
-  },
-  {
-    type: 'index-removed',
-    table: PET,
-    index: wholeIndex({
-      name: 'Pet_ownerId_name_idx',
-      definition:
-        'CREATE INDEX "Pet_ownerId_name_idx" ON public."Pet" USING btree ("ownerId", name)',
-      unique: false,
-      columns: [2, 5]
-    })
+    index: 'Pet_ownerId_name_idx',
+    fields: ['columns'],
+    definition: {
+      before: 'CREATE INDEX "Pet_ownerId_name_idx" ON public."Pet" USING btree ("ownerId", name)',
+      after: 'CREATE INDEX "Pet_ownerId_name_idx" ON public."Pet" USING btree ("ownerId", species)'
+    }
   },
   {
     type: 'index-added',
@@ -310,6 +282,7 @@ const MIGRATION_BY_IDS = [
       validated: true,
       references: null,
       checkStored: BASE_PRICE_CHECK_STORED,
+      noInherit: false,
       backingIndexOid: null
     }
   },
@@ -322,38 +295,11 @@ const MIGRATION_BY_IDS = [
   },
   { type: 'table-added', table: VACCINATION, tableKind: 'table' },
   {
-    type: 'constraint-added',
+    type: 'constraint-changed',
     table: SUPPLY_ITEM,
-    constraint: {
-      oid: OID,
-      name: 'supply_item_pkey',
-      kind: 'primary-key',
-      definition: 'PRIMARY KEY ("clinicId", id)',
-      columns: [2, 1],
-      deferrable: false,
-      deferred: false,
-      validated: true,
-      references: null,
-      checkStored: null,
-      backingIndexOid: OID
-    }
-  },
-  {
-    type: 'constraint-removed',
-    table: SUPPLY_ITEM,
-    constraint: {
-      oid: OID,
-      name: 'supply_item_pkey',
-      kind: 'primary-key',
-      definition: 'PRIMARY KEY (id)',
-      columns: [1],
-      deferrable: false,
-      deferred: false,
-      validated: true,
-      references: null,
-      checkStored: null,
-      backingIndexOid: OID
-    }
+    constraint: 'supply_item_pkey',
+    fields: ['columns'],
+    definition: { before: 'PRIMARY KEY (id)', after: 'PRIMARY KEY ("clinicId", id)' }
   }
 ];
 
@@ -654,6 +600,7 @@ const MIGRATION_BY_NAME = [
       validated: true,
       references: null,
       checkStored: BASE_PRICE_CHECK_STORED,
+      noInherit: false,
       backingIndexOid: null
     }
   },

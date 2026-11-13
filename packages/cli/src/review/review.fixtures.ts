@@ -61,6 +61,7 @@ export function constraint(
     validated: true,
     references: null,
     checkStored: null,
+    noInherit: false,
     backingIndexOid: null,
     ...parts
   };

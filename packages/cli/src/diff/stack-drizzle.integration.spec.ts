@@ -72,10 +72,6 @@ const ATTEMPT_DEFAULT_STORED =
 const LIMIT_POSITIVE_STORED =
   '{OPEXPR :opno 521 :opfuncid 147 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 0 :args ({VAR :varno 1 :varattno 6 :vartype 23 :vartypmod -1 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 6 } {CONST :consttype 23 :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true :constisnull false  :constvalue 4 [ 0 0 0 0 0 0 0 0 ]}) }';
 
-// The stored form of the check "limit" >= 4 on public.classes, which replaces it
-const LIMIT_AT_LEAST_FOUR_STORED =
-  '{OPEXPR :opno 525 :opfuncid 150 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 0 :args ({VAR :varno 1 :varattno 6 :vartype 23 :vartypmod -1 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 6 } {CONST :consttype 23 :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true :constisnull false  :constvalue 4 [ 4 0 0 0 0 0 0 0 ]}) }';
-
 // The stored form of the check "visits_left" >= 0 on public.passes
 const VISITS_LEFT_STORED =
   '{OPEXPR :opno 525 :opfuncid 150 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 0 :args ({VAR :varno 1 :varattno 5 :vartype 23 :vartypmod -1 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 5 } {CONST :consttype 23 :consttypmod -1 :constcollid 0 :constlen 4 :constbyval true :constisnull false  :constvalue 4 [ 0 0 0 0 0 0 0 0 ]}) }';
@@ -190,24 +186,14 @@ const MIGRATION_BY_IDS = [
     })
   },
   {
-    type: 'constraint-added',
+    type: 'constraint-changed',
     table: ASCENTS,
-    constraint: wholeConstraint({
-      name: 'ascents_pk',
-      kind: 'primary-key',
-      definition: 'PRIMARY KEY (visit_id, route_id, attempt)',
-      columns: [1, 2, 5]
-    })
-  },
-  {
-    type: 'constraint-removed',
-    table: ASCENTS,
-    constraint: wholeConstraint({
-      name: 'ascents_pk',
-      kind: 'primary-key',
-      definition: 'PRIMARY KEY (visit_id, route_id)',
-      columns: [1, 2]
-    })
+    constraint: 'ascents_pk',
+    fields: ['columns'],
+    definition: {
+      before: 'PRIMARY KEY (visit_id, route_id)',
+      after: 'PRIMARY KEY (visit_id, route_id, attempt)'
+    }
   },
   {
     type: 'column-changed',
@@ -216,26 +202,11 @@ const MIGRATION_BY_IDS = [
     fields: { default: { before: '12', after: '16' } }
   },
   {
-    type: 'constraint-added',
+    type: 'constraint-changed',
     table: CLASSES,
-    constraint: wholeConstraint({
-      name: 'classes_limit_check',
-      kind: 'check',
-      definition: 'CHECK (("limit" >= 4))',
-      columns: [6],
-      checkStored: LIMIT_AT_LEAST_FOUR_STORED
-    })
-  },
-  {
-    type: 'constraint-removed',
-    table: CLASSES,
-    constraint: wholeConstraint({
-      name: 'classes_limit_check',
-      kind: 'check',
-      definition: 'CHECK (("limit" > 0))',
-      columns: [6],
-      checkStored: LIMIT_POSITIVE_STORED
-    })
+    constraint: 'classes_limit_check',
+    fields: ['check'],
+    definition: { before: 'CHECK (("limit" > 0))', after: 'CHECK (("limit" >= 4))' }
   },
   {
     type: 'constraint-added',
@@ -278,28 +249,14 @@ const MIGRATION_BY_IDS = [
     fields: { type: { before: 'bigint', after: 'integer' } }
   },
   {
-    type: 'index-added',
+    type: 'index-changed',
     table: GEAR,
-    index: wholeIndex({
-      name: 'gear_name_include_idx',
-      definition:
-        'CREATE INDEX gear_name_include_idx ON public.gear USING btree (name) INCLUDE (serial)',
-      unique: false,
-      columns: [2],
-      includes: [4]
-    })
-  },
-  {
-    type: 'index-removed',
-    table: GEAR,
-    index: wholeIndex({
-      name: 'gear_name_include_idx',
-      definition:
-        'CREATE INDEX gear_name_include_idx ON public.gear USING btree (name) INCLUDE (size)',
-      unique: false,
-      columns: [2],
-      includes: [3]
-    })
+    index: 'gear_name_include_idx',
+    fields: ['includes'],
+    definition: {
+      before: 'CREATE INDEX gear_name_include_idx ON public.gear USING btree (name) INCLUDE (size)',
+      after: 'CREATE INDEX gear_name_include_idx ON public.gear USING btree (name) INCLUDE (serial)'
+    }
   },
   {
     type: 'index-added',
@@ -400,31 +357,15 @@ const MIGRATION_BY_IDS = [
     after: 'routes_wall_id_name_key'
   },
   {
-    type: 'constraint-added',
+    type: 'constraint-changed',
     table: ROUTES,
-    constraint: wholeForeignKey({
-      name: 'routes_wall_id_walls_id_fk',
-      definition:
-        'FOREIGN KEY (wall_id) REFERENCES public.walls(id) ON UPDATE CASCADE ON DELETE RESTRICT',
-      columns: [2],
-      to: WALLS,
-      toColumns: [1],
-      onUpdate: 'cascade',
-      onDelete: 'restrict'
-    })
-  },
-  {
-    type: 'constraint-removed',
-    table: ROUTES,
-    constraint: wholeForeignKey({
-      name: 'routes_wall_id_walls_id_fk',
-      definition: 'FOREIGN KEY (wall_id) REFERENCES public.walls(id) ON DELETE CASCADE',
-      columns: [2],
-      to: WALLS,
-      toColumns: [1],
-      onUpdate: 'no action',
-      onDelete: 'cascade'
-    })
+    constraint: 'routes_wall_id_walls_id_fk',
+    fields: ['onUpdate', 'onDelete'],
+    definition: {
+      before: 'FOREIGN KEY (wall_id) REFERENCES public.walls(id) ON DELETE CASCADE',
+      after:
+        'FOREIGN KEY (wall_id) REFERENCES public.walls(id) ON UPDATE CASCADE ON DELETE RESTRICT'
+    }
   },
   {
     type: 'index-removed',
@@ -437,26 +378,15 @@ const MIGRATION_BY_IDS = [
     })
   },
   {
-    type: 'index-added',
+    type: 'index-changed',
     table: ROUTES,
-    index: wholeIndex({
-      name: 'routes_wall_id_status_idx',
-      definition:
-        'CREATE INDEX routes_wall_id_status_idx ON public.routes USING btree (wall_id, grade)',
-      unique: false,
-      columns: [2, 5]
-    })
-  },
-  {
-    type: 'index-removed',
-    table: ROUTES,
-    index: wholeIndex({
-      name: 'routes_wall_id_status_idx',
-      definition:
+    index: 'routes_wall_id_status_idx',
+    fields: ['columns'],
+    definition: {
+      before:
         'CREATE INDEX routes_wall_id_status_idx ON public.routes USING btree (wall_id, status)',
-      unique: false,
-      columns: [2, 6]
-    })
+      after: 'CREATE INDEX routes_wall_id_status_idx ON public.routes USING btree (wall_id, grade)'
+    }
   },
   { type: 'table-added', table: SHOE_FITTINGS, tableKind: 'table' },
   {
@@ -501,27 +431,16 @@ const MIGRATION_BY_IDS = [
     })
   },
   {
-    type: 'index-added',
+    type: 'index-changed',
     table: VISITS,
-    index: wholeIndex({
-      name: 'visits_member_id_pass_id_unique_idx',
-      definition:
-        'CREATE UNIQUE INDEX visits_member_id_pass_id_unique_idx ON public.visits USING btree (member_id, pass_id)',
-      unique: true,
-      columns: [2, 3]
-    })
-  },
-  {
-    type: 'index-removed',
-    table: VISITS,
-    index: wholeIndex({
-      name: 'visits_member_id_pass_id_unique_idx',
-      definition:
+    index: 'visits_member_id_pass_id_unique_idx',
+    fields: ['nullsNotDistinct'],
+    definition: {
+      before:
         'CREATE UNIQUE INDEX visits_member_id_pass_id_unique_idx ON public.visits USING btree (member_id, pass_id) NULLS NOT DISTINCT',
-      unique: true,
-      columns: [2, 3],
-      nullsNotDistinct: true
-    })
+      after:
+        'CREATE UNIQUE INDEX visits_member_id_pass_id_unique_idx ON public.visits USING btree (member_id, pass_id)'
+    }
   },
   {
     type: 'column-changed',

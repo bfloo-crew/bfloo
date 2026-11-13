@@ -45,15 +45,33 @@ function fieldsChanged(
   return fields;
 }
 
-// Whether a removed and an added index are one for a reviewer: the same printed definition,
-// method, uniqueness and validity (their names are already equal)
-function sameIndex(before: SnapshotIndex, after: SnapshotIndex): boolean {
+// Whether an index removed and added again under its name is the same one: the same printed
+// definition, method, uniqueness and validity. Known limit (as of 2026-11-13): an index made again
+// around a rename of its table or of a column it covers prints another definition and is told as
+// changed, as the snapshot does not hold each column's order, operator class and collation, which
+// would decide it.
+function sameMadeAgain(before: SnapshotIndex, after: SnapshotIndex): boolean {
   return (
     before.definition === after.definition &&
     before.method === after.method &&
     before.unique === after.unique &&
     before.valid === after.valid
   );
+}
+
+// What an index removed and added again under its name comes to: nothing if it is the same one,
+// else one change of it with both printed definitions. The fields are those that differ as
+// stored, or `definition` when only the printed form tells (a column made DESC).
+function madeAgain(table: TableName, before: SnapshotIndex, after: SnapshotIndex): Change | null {
+  if (sameMadeAgain(before, after)) return null;
+  const fields = fieldsChanged(before, after, true);
+  return {
+    type: 'index-changed',
+    table,
+    index: after.name,
+    fields: fields.length > 0 ? fields : ['definition'],
+    definition: { before: before.definition, after: after.definition }
+  };
 }
 
 /**
@@ -67,8 +85,9 @@ function sameIndex(before: SnapshotIndex, after: SnapshotIndex): boolean {
  * matched by oid, so a renamed one is told from one dropped and created again (a removal and an
  * addition), and compared as PostgreSQL stores them; otherwise matched by name, none is renamed,
  * and they are compared as printed. In one database, a removal and an addition of the same name
- * with an equal printed definition, method, uniqueness and validity are dropped, as one index that
- * got a new oid (ALTER COLUMN ... TYPE does); one that differs in any stays.
+ * are one index made again with a new oid (ALTER COLUMN ... TYPE does): both are dropped if the
+ * printed definition, method, uniqueness and validity are equal, else replaced by one
+ * `index-changed` with the printed definitions before and after.
  * @param adopted - The oids of the indexes that back the table's added constraints. In one
  * database, a removed index with one of these oids is left out: `ADD CONSTRAINT ... USING INDEX`
  * adopts the index, which the snapshot then leaves out, so the constraint's addition tells the
@@ -130,29 +149,31 @@ export function diffIndexes(
     placed.push({ name: index.name, change: { type: 'index-removed', table, index } });
   }
 
-  // 4. In one database, a removal and an addition of the same name and the same index are one
-  // index that got a new oid, as ALTER COLUMN ... TYPE gives every index on the column (as of
-  // 2026-11-12): for a reviewer it is unchanged, and the column's own change tells the cause. Both
-  // are dropped; a pair that differs in any field stays a removal and an addition. One pass over
-  // the changes, with the removals found by name in the map
-  const unchanged = new Set<string>();
+  // 4. In one database, a removal and an addition of the same name are one index made again with
+  // a new oid, as ALTER COLUMN ... TYPE gives every index on the column (as of 2026-11-12): each
+  // pair comes to nothing or to one change (null for nothing). One pass over the additions, with
+  // the removals found by name in the map
+  const again = new Map<string, Change | null>();
   if (sameDatabase) {
     for (const item of placed) {
       if (item.change.type !== 'index-added') continue;
       const old = removed.get(item.name);
-      if (old !== undefined && sameIndex(old, item.change.index)) unchanged.add(item.name);
+      if (old !== undefined) again.set(item.name, madeAgain(table, old, item.change.index));
     }
   }
 
-  // 5. In name order; a stable sort keeps a rename before its field changes
-  placed.sort((a, b) => byBytes(a.name, b.name));
-  return placed
-    .filter(
-      (item) =>
-        !(
-          unchanged.has(item.name) &&
-          (item.change.type === 'index-added' || item.change.type === 'index-removed')
-        )
-    )
-    .map((item) => item.change);
+  // 5. Those pairs' removals and additions out, their changes in; in name order, where a stable
+  // sort keeps a rename before its field changes
+  const settled = placed.filter(
+    (item) =>
+      !(
+        again.has(item.name) &&
+        (item.change.type === 'index-added' || item.change.type === 'index-removed')
+      )
+  );
+  for (const [name, change] of again) {
+    if (change !== null) settled.push({ name, change });
+  }
+  settled.sort((a, b) => byBytes(a.name, b.name));
+  return settled.map((item) => item.change);
 }
