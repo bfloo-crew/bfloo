@@ -11,9 +11,9 @@ function addedSentence(kind: string, facts: Record<string, string> = {}): string
   return findingSentence(foundConstraint('constraint-added', 'warning', { kind, ...facts }, 'x'));
 }
 
-// The words after the safer way to add a unique key or primary key, for a partitioned table
-const PARTITIONED_INDEX =
-  '(on a partitioned table, build the index on each partition CONCURRENTLY and attach them; CONCURRENTLY is refused on the parent)';
+// The longest a sentence may be, in characters, for names and definitions of ordinary length: a
+// finding is at most two short sentences, so ten of them fit a pull request comment
+const LONGEST_SENTENCE = 260;
 
 // Each finding code's fixture and the sentence it is told as
 const ROWS: [FindingCode, string][] = [
@@ -74,7 +74,7 @@ const ROWS: [FindingCode, string][] = [
   ],
   [
     'partition-attached',
-    '`events_2026` is attached to `events` as a partition `FOR VALUES FROM (1) TO (10)`: the migration fails if a row of `events_2026` does not fit (and, if `events` has a default partition that holds a row that belongs to the new bounds, it fails too: that partition is scanned as well), and `events_2026` is locked while its rows are checked unless a check constraint already proves they fit. Safer: add a CHECK constraint that proves the bound first, then attach.'
+    '`events_2026` is attached to `events` as a partition `FOR VALUES FROM (1) TO (10)`: the migration fails if a row of `events_2026` does not fit, and `events_2026` is locked while its rows are checked unless a check constraint already proves they fit.'
   ],
   [
     'partition-bound-changed',
@@ -82,15 +82,19 @@ const ROWS: [FindingCode, string][] = [
   ],
   [
     'constraint-added',
-    `Unique constraint \`c\` on \`users\` is added: the migration fails if two rows share a value. Unless an existing unique index is used (ADD CONSTRAINT ... USING INDEX), reads and writes of the table wait while its index is built; building it CONCURRENTLY first avoids that. Safer: CREATE UNIQUE INDEX CONCURRENTLY, then ADD CONSTRAINT ... UNIQUE USING INDEX ${PARTITIONED_INDEX}.`
+    'Unique constraint `c` on `users` is added: the migration fails if two rows share a value. Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built.'
+  ],
+  [
+    'constraint-added-on-new-columns',
+    'Foreign key `c` on `users` is added over only new columns: a row can break it only if the migration fills them first. Unless it was added NOT VALID and validated after, writes to both tables wait while `users` is scanned.'
   ],
   [
     'constraint-added-not-valid',
-    'Check constraint `c` on `users` is added NOT VALID: new rows are checked, the rows already there are not until it is validated.'
+    'Check constraint `c` on `users` is added NOT VALID: inserts and updates are checked, the rows already there are not until it is validated.'
   ],
   [
     'constraint-validated',
-    'Check constraint `c` on `users` is validated: the migration fails if a row breaks it. With VALIDATE CONSTRAINT, reads and writes go on while the rows are checked; if it was dropped and added again validated, writes wait.'
+    'Check constraint `c` on `users` is validated: the migration fails if a row breaks it.'
   ],
   [
     'constraint-not-valid',
@@ -98,19 +102,19 @@ const ROWS: [FindingCode, string][] = [
   ],
   [
     'constraint-replaced',
-    'Check constraint `c` on `users` changes from `CHECK ((age > 0))` to `CHECK ((age > 18))`: the migration fails if a row breaks the new rule. Safer: add the new rule NOT VALID, then VALIDATE CONSTRAINT.'
+    'Check constraint `c` on `users` changes from `CHECK ((age > 0))` to `CHECK ((age > 18))`: the migration fails if a row breaks the new rule.'
+  ],
+  [
+    'constraint-deferral-changed',
+    'Unique constraint `c` on `users` becomes DEFERRABLE: it can be checked at commit, and INSERT ... ON CONFLICT DO UPDATE, or one naming it, fails.'
   ],
   [
     'constraint-removed',
     'Foreign key `c` on `users` is removed: the database no longer enforces it.'
   ],
   [
-    'constraint-renamed',
-    'Constraint `old_name` on `users` is renamed to `c`: SQL that names it, such as ON CONFLICT ON CONSTRAINT, fails.'
-  ],
-  [
     'unique-index-added',
-    'Unique index `i` on `users` is added: the migration fails if two rows share a value. Unless it is built CONCURRENTLY, writes to `users` wait while it is built. Safer: CREATE UNIQUE INDEX CONCURRENTLY, after checking for duplicates.'
+    'Unique index `i` on `users` is added: the migration fails if two rows share a value. Unless it is built CONCURRENTLY, writes to `users` wait while it is built.'
   ],
   [
     'index-added',
@@ -118,7 +122,7 @@ const ROWS: [FindingCode, string][] = [
   ],
   [
     'index-invalid',
-    "Index `i` on `users` is INVALID: queries do not use it and it may be incomplete. Drop it and build it again; an index made ON ONLY a partitioned table stays INVALID until the partitions' indexes are attached."
+    "Index `i` on `users` is INVALID: queries do not use it. If a CONCURRENTLY build failed, drop it and build it again; if it is a partitioned table's ON ONLY index, attach an index for every partition."
   ],
   [
     'unique-index-removed',
@@ -127,7 +131,11 @@ const ROWS: [FindingCode, string][] = [
   ['index-removed', 'Index `i` on `users` is removed: queries that used it may get slower.'],
   [
     'index-replaced',
-    'Index `i` on `users` changes from `CREATE INDEX i ON public.users USING btree (email)` to `CREATE INDEX i ON public.users USING btree (name)`: unless it is built CONCURRENTLY, writes to `users` wait while it is built, and queries that used the old one may be slower until then.'
+    'Index `i` on `users` changes from `CREATE INDEX i ON public.users USING btree (email)` to `CREATE INDEX i ON public.users USING btree (name)`: unless it is built CONCURRENTLY, writes to `users` wait while it is built.'
+  ],
+  [
+    'enum-labels-reordered',
+    'The labels of enum type `status` change order: comparisons and ORDER BY on it follow the new order.'
   ]
 ];
 
@@ -138,6 +146,51 @@ describe('findingSentence', () => {
 
   test('has words for exactly the codes the fixtures hold, so none is left without', () => {
     expect(ROWS.map(([code]): string => code).sort()).toEqual(Object.keys(FINDINGS).sort());
+  });
+
+  test('holds every sentence of every code to the limit, so none grows back into a paragraph', () => {
+    // Every kind of constraint added, and a foreign key and a unique key over only new columns
+    const kinds = ['primary-key', 'unique', 'foreign-key', 'check', 'exclusion'];
+    const references = { referencesNamespace: 'audit', referencesName: 'teams' };
+    const variants = [
+      ...kinds.map((kind) => addedSentence(kind, references)),
+      ...['foreign-key', 'unique'].map((kind) =>
+        findingSentence(foundConstraint('constraint-added-on-new-columns', 'note', { kind }, 'x'))
+      ),
+      ...[
+        {
+          deferrableBefore: false,
+          deferredBefore: false,
+          deferrableAfter: true,
+          deferredAfter: false
+        },
+        {
+          deferrableBefore: true,
+          deferredBefore: false,
+          deferrableAfter: false,
+          deferredAfter: false
+        },
+        {
+          deferrableBefore: true,
+          deferredBefore: false,
+          deferrableAfter: true,
+          deferredAfter: true
+        },
+        {
+          deferrableBefore: true,
+          deferredBefore: true,
+          deferrableAfter: true,
+          deferredAfter: false
+        }
+      ].map((flags) =>
+        findingSentence(
+          foundConstraint('constraint-deferral-changed', 'note', { kind: 'foreign-key', ...flags })
+        )
+      )
+    ];
+    const sentences = [...ROWS.map(([code]) => findingSentence(FINDINGS[code])), ...variants];
+
+    expect(sentences.filter((sentence) => sentence.length > LONGEST_SENTENCE)).toEqual([]);
   });
 
   test('names a table in another schema with it, and one in public without', () => {
@@ -348,15 +401,15 @@ describe('findingSentence', () => {
   });
 
   describe('a constraint added', () => {
-    test('tells a primary key, with the NULL scan the columns may need', () => {
+    test('tells a primary key', () => {
       expect(addedSentence('primary-key')).toBe(
-        `Primary key \`x\` on \`users\` is added: the migration fails if a row holds NULL in it or two rows share a value. Unless an existing unique index is used (ADD CONSTRAINT ... USING INDEX), reads and writes of the table wait while its index is built and, unless the columns are already NOT NULL, while it is scanned for NULL; building the index CONCURRENTLY first avoids the first wait. Safer: where a column is not yet NOT NULL, ADD CONSTRAINT ... CHECK (col IS NOT NULL) NOT VALID, VALIDATE CONSTRAINT, SET NOT NULL (which skips the scan once a valid CHECK proves it), then drop the CHECK; then CREATE UNIQUE INDEX CONCURRENTLY, then ADD CONSTRAINT ... PRIMARY KEY USING INDEX ${PARTITIONED_INDEX}.`
+        'Primary key `x` on `users` is added: the migration fails if a row holds NULL or two rows share a value. Reads and writes of `users` wait while its index is built (unless built CONCURRENTLY) and while it is scanned for NULLs (unless already NOT NULL).'
       );
     });
 
     test('tells a unique constraint', () => {
       expect(addedSentence('unique')).toBe(
-        `Unique constraint \`x\` on \`users\` is added: the migration fails if two rows share a value. Unless an existing unique index is used (ADD CONSTRAINT ... USING INDEX), reads and writes of the table wait while its index is built; building it CONCURRENTLY first avoids that. Safer: CREATE UNIQUE INDEX CONCURRENTLY, then ADD CONSTRAINT ... UNIQUE USING INDEX ${PARTITIONED_INDEX}.`
+        'Unique constraint `x` on `users` is added: the migration fails if two rows share a value. Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built.'
       );
     });
 
@@ -367,19 +420,19 @@ describe('findingSentence', () => {
       });
 
       expect(sentence).toBe(
-        'Foreign key `x` on `users` is added: the migration fails if a row points at no row of `audit.teams`. Unless it was added NOT VALID and validated in this pull request, writes to both tables wait while the rows are checked. Safer: add it NOT VALID, then VALIDATE CONSTRAINT (PostgreSQL 16 does not allow NOT VALID for a foreign key on a partitioned table).'
+        'Foreign key `x` on `users` is added: the migration fails if a row points at no row of `audit.teams`. Unless it was added NOT VALID and validated after, writes to both tables wait while the rows are checked.'
       );
     });
 
     test('tells a check constraint', () => {
       expect(addedSentence('check')).toBe(
-        'Check constraint `x` on `users` is added: the migration fails if a row breaks it. Unless it was added NOT VALID and validated in this pull request, reads and writes of the table wait while the rows are checked. Safer: add it NOT VALID, then VALIDATE CONSTRAINT.'
+        'Check constraint `x` on `users` is added: the migration fails if a row breaks it. Unless it was added NOT VALID and validated after, reads and writes of `users` wait while the rows are checked.'
       );
     });
 
     test('tells an exclusion constraint', () => {
       expect(addedSentence('exclusion')).toBe(
-        'Exclusion constraint `x` on `users` is added: the migration fails if two rows conflict, and reads and writes of the table wait while its index is built.'
+        'Exclusion constraint `x` on `users` is added: the migration fails if two rows conflict, and reads and writes of `users` wait while its index is built.'
       );
     });
 
@@ -387,6 +440,153 @@ describe('findingSentence', () => {
       expect(addedSentence('trigger')).toBe(
         'Constraint `x` on `users` is added: the migration fails if a row breaks it.'
       );
+    });
+  });
+
+  describe('a constraint added over only new columns', () => {
+    test('tells a unique constraint, with the wait for its index', () => {
+      const finding = foundConstraint(
+        'constraint-added-on-new-columns',
+        'note',
+        { kind: 'unique' },
+        'x'
+      );
+
+      expect(findingSentence(finding)).toBe(
+        'Unique constraint `x` on `users` is added over only new columns: two rows can share a value only if the migration fills them first. Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built.'
+      );
+    });
+
+    test('tells a foreign key, with the scan of the table', () => {
+      const finding = foundConstraint(
+        'constraint-added-on-new-columns',
+        'note',
+        { kind: 'foreign-key', referencesNamespace: 'public', referencesName: 'teams' },
+        'x'
+      );
+
+      expect(findingSentence(finding)).toBe(
+        'Foreign key `x` on `users` is added over only new columns: a row can break it only if the migration fills them first. Unless it was added NOT VALID and validated after, writes to both tables wait while `users` is scanned.'
+      );
+    });
+  });
+
+  describe('a constraint whose deferral changes', () => {
+    // The deferral finding of a constraint of a kind, with the flags before and after
+    const deferral = (
+      kind: string,
+      flags: [
+        deferrableBefore: boolean,
+        deferredBefore: boolean,
+        deferrableAfter: boolean,
+        deferredAfter: boolean
+      ]
+    ): string => {
+      const [deferrableBefore, deferredBefore, deferrableAfter, deferredAfter] = flags;
+      return findingSentence(
+        foundConstraint('constraint-deferral-changed', 'note', {
+          kind,
+          before: 'B',
+          after: 'A',
+          deferrableBefore,
+          deferrableAfter,
+          deferredBefore,
+          deferredAfter
+        })
+      );
+    };
+
+    test.each(['unique', 'primary-key', 'exclusion'].map((kind) => ({ kind })))(
+      'tells a $kind made deferrable as losing INSERT ... ON CONFLICT DO UPDATE',
+      ({ kind }) => {
+        expect(deferral(kind, [false, false, true, false])).toEndWith(
+          'becomes DEFERRABLE: it can be checked at commit, and INSERT ... ON CONFLICT DO UPDATE, or one naming it, fails.'
+        );
+      }
+    );
+
+    test('tells a foreign key made deferrable with no word of ON CONFLICT', () => {
+      expect(deferral('foreign-key', [false, false, true, true])).toBe(
+        'Foreign key `c` on `users` becomes DEFERRABLE: it can be checked at commit, not at each statement.'
+      );
+    });
+
+    test('tells a constraint no longer deferrable as checked at the statement', () => {
+      expect(deferral('unique', [true, false, false, false])).toBe(
+        'Unique constraint `c` on `users` is no longer deferrable: a transaction that relied on checking it at commit fails at the statement.'
+      );
+    });
+
+    test('tells a constraint made initially deferred as checked at commit', () => {
+      expect(deferral('unique', [true, false, true, true])).toBe(
+        'Unique constraint `c` on `users` is now checked at commit, not at each statement: a violation shows up at commit.'
+      );
+    });
+
+    test('tells a constraint made initially immediate as checked at each statement', () => {
+      expect(deferral('foreign-key', [true, true, true, false])).toBe(
+        'Foreign key `c` on `users` is now checked at each statement, not at commit: a transaction that relied on the later check fails at the statement.'
+      );
+    });
+
+    test('shows both printed definitions for a record that holds no flags', () => {
+      const finding = foundConstraint('constraint-deferral-changed', 'note', {
+        kind: 'unique',
+        before: 'UNIQUE (a) DEFERRABLE',
+        after: 'UNIQUE (a) DEFERRABLE INITIALLY DEFERRED'
+      });
+
+      expect(findingSentence(finding)).toBe(
+        'Unique constraint `c` on `users` changes when it is checked, from `UNIQUE (a) DEFERRABLE` to `UNIQUE (a) DEFERRABLE INITIALLY DEFERRED`.'
+      );
+    });
+  });
+
+  describe('a partition with a very long bound', () => {
+    // A list bound with far more values than a sentence can carry
+    const long = `FOR VALUES IN (${'1, '.repeat(400)}1)`;
+    const events = at('events_2026');
+    const parent = { parentNamespace: 'public', parentName: 'events' };
+
+    test('cuts the bound of an attached partition, in the sentence but not in the facts', () => {
+      const finding = found(
+        'partition-attached',
+        'warning',
+        null,
+        { ...parent, bound: long },
+        events
+      );
+      const sentence = findingSentence(finding);
+
+      expect(sentence).toContain(`\`${long.slice(0, 300)}…\``);
+      expect(sentence.length).toBeLessThan(900);
+      expect(finding.facts.bound).toBe(long);
+    });
+
+    test('cuts both bounds of a partition whose bounds change', () => {
+      const finding = found(
+        'partition-bound-changed',
+        'warning',
+        null,
+        { ...parent, before: long, after: `${long} ` },
+        events
+      );
+      const sentence = findingSentence(finding);
+
+      expect(sentence.match(/…`/g)).toHaveLength(2);
+      expect(sentence.length).toBeLessThan(1000);
+    });
+  });
+
+  describe('an index added', () => {
+    test('is told as a unique index when its fact says it is unique, and as an index else', () => {
+      const unique = foundIndex('index-added', 'note', { unique: true });
+      const plain = foundIndex('index-added', 'note', { unique: false });
+      const old = foundIndex('index-added', 'note', {});
+
+      expect(findingSentence(unique)).toStartWith('Unique index `i` on `users` is added:');
+      expect(findingSentence(plain)).toStartWith('Index `i` on `users` is added:');
+      expect(findingSentence(old)).toStartWith('Index `i` on `users` is added:');
     });
   });
 
@@ -408,7 +608,7 @@ describe('findingSentence', () => {
       );
 
       expect(findingSentence(finding)).toBe(
-        'Check constraint `c` on `users` changes from `CHECK ((a > 0))` to `CHECK ((a > 1))`: the migration fails if a row breaks the new rule. Safer: add the new rule NOT VALID, then VALIDATE CONSTRAINT.'
+        'Check constraint `c` on `users` changes from `CHECK ((a > 0))` to `CHECK ((a > 1))`: the migration fails if a row breaks the new rule.'
       );
     });
 
@@ -432,7 +632,7 @@ describe('findingSentence', () => {
       );
 
       expect(findingSentence(finding)).toBe(
-        'Check constraint `c` on `users` changes, because its check expression changes: the migration fails if a row breaks the new rule. Safer: add the new rule NOT VALID, then VALIDATE CONSTRAINT.'
+        'Check constraint `c` on `users` changes, because its check expression changes: the migration fails if a row breaks the new rule.'
       );
     });
 
@@ -444,26 +644,39 @@ describe('findingSentence', () => {
       );
 
       expect(findingSentence(finding)).toBe(
-        'Check constraint `c` on `users` changes, because a column it covers is another one of the same name; the table or column it points at is another one of the same name: the migration fails if a row breaks the new rule. Safer: add the new rule NOT VALID, then VALIDATE CONSTRAINT.'
+        'Check constraint `c` on `users` changes, because a column it covers is another one of the same name; the table or column it points at is another one of the same name: the migration fails if a row breaks the new rule.'
       );
     });
 
-    test('gives the safer way for a foreign key, and none for a primary key', () => {
-      const foreign = foundConstraint('constraint-replaced', 'warning', {
-        ...facts(true, 'FOREIGN KEY (a) REFERENCES t(id)'),
-        kind: 'foreign-key'
-      });
-      const primary = foundConstraint('constraint-replaced', 'warning', {
-        ...facts(true, 'PRIMARY KEY (b)'),
-        kind: 'primary-key'
+    // Each kind with the rule it changes to, and the sentence it is told as, which holds no recipe
+    const KINDS = [
+      {
+        kind: 'check',
+        after: 'CHECK ((a > 1))',
+        sentence:
+          'Check constraint `c` on `users` changes from `CHECK ((a > 0))` to `CHECK ((a > 1))`: the migration fails if a row breaks the new rule.'
+      },
+      {
+        kind: 'foreign-key',
+        after: 'FOREIGN KEY (b) REFERENCES t(id)',
+        sentence:
+          'Foreign key `c` on `users` changes from `CHECK ((a > 0))` to `FOREIGN KEY (b) REFERENCES t(id)`: the migration fails if a row breaks the new rule.'
+      },
+      {
+        kind: 'primary-key',
+        after: 'PRIMARY KEY (b)',
+        sentence:
+          'Primary key `c` on `users` changes from `CHECK ((a > 0))` to `PRIMARY KEY (b)`: the migration fails if a row breaks the new rule.'
+      }
+    ];
+
+    test.each(KINDS)('tells a $kind with no recipe', ({ kind, after, sentence }) => {
+      const finding = foundConstraint('constraint-replaced', 'warning', {
+        ...facts(true, after),
+        kind
       });
 
-      expect(findingSentence(foreign)).toEndWith(
-        'Safer: add the new rule NOT VALID, then VALIDATE CONSTRAINT.'
-      );
-      expect(findingSentence(primary)).toEndWith(
-        'the migration fails if a row breaks the new rule.'
-      );
+      expect(findingSentence(finding)).toBe(sentence);
     });
 
     test('cuts a definition above the cap, in the sentence but not in the facts', () => {
@@ -492,7 +705,7 @@ describe('findingSentence', () => {
         'Check constraint `c` on `users` changes, because its ON DELETE action changes, and it is NOT VALID: the rows already there are not checked against the new rule.'
       );
       expect(findingSentence(bare)).toBe(
-        'Check constraint `c` on `users` changes, because its stored form changes: the migration fails if a row breaks the new rule. Safer: add the new rule NOT VALID, then VALIDATE CONSTRAINT.'
+        'Check constraint `c` on `users` changes, because its stored form changes: the migration fails if a row breaks the new rule.'
       );
     });
   });
@@ -522,7 +735,7 @@ describe('findingSentence', () => {
       });
 
       expect(findingSentence(finding)).toBe(
-        'Index `i` on `users` changes, because its stored form changes: unless it is built CONCURRENTLY, writes to `users` wait while it is built, and queries that used the old one may be slower until then.'
+        'Index `i` on `users` changes, because its stored form changes: unless it is built CONCURRENTLY, writes to `users` wait while it is built.'
       );
     });
 
@@ -551,7 +764,7 @@ describe('findingSentence', () => {
       });
 
       expect(findingSentence(finding)).toBe(
-        'Unique index `i` on `users` changes from `CREATE UNIQUE INDEX i ON public.users USING btree (a)` to `CREATE INDEX i ON public.users USING btree (a)`: the database no longer refuses two rows that share a value.'
+        'Unique index `i` on `users` changes from `CREATE UNIQUE INDEX i ON public.users USING btree (a)` to `CREATE INDEX i ON public.users USING btree (a)`: the database no longer refuses rows that share a value.'
       );
     });
 
@@ -579,21 +792,12 @@ describe('findingSentence', () => {
       at('my table', 'we.ird')
     );
     const index = foundIndex('index-removed', 'note', {}, 'i.d', at('events', 'audit'));
-    const renamed = foundConstraint(
-      'constraint-renamed',
-      'note',
-      { before: 'a`b', after: 'c' },
-      'c'
-    );
 
     expect(findingSentence(constraint)).toBe(
       'Check constraint ``a`b`` on `"we.ird".my table` is removed: the database no longer enforces it.'
     );
     expect(findingSentence(index)).toBe(
       'Index `i.d` on `audit.events` is removed: queries that used it may get slower.'
-    );
-    expect(findingSentence(renamed)).toBe(
-      'Constraint ``a`b`` on `users` is renamed to `c`: SQL that names it, such as ON CONFLICT ON CONSTRAINT, fails.'
     );
   });
 

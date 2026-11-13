@@ -31,15 +31,18 @@ function indexFinding(
 
 // The finding of an index added: INVALID is the one that matters; a unique index warns, unless it
 // is over only columns the diff adds with nothing to fill them (every row holds NULL there, and
-// NULL passes, unless the index counts NULLs as equal); any other is a note. The exemption assumes
-// the migration does not fill the column before adding the index, which the diff cannot see (as
-// of 2026-11-13)
+// NULL passes, unless the index counts NULLs as equal), when it is a note like any other index,
+// as PostgreSQL builds it all the same. The exemption assumes the migration does not fill the
+// column before adding the index, which the diff cannot see (as of 2026-11-13)
 function addedFindings(change: IndexAdded, unfilled: Set<string>): IndexFinding[] {
   const { table, index } = change;
   const facts = { definition: index.definition };
   if (!index.valid) return [indexFinding('index-invalid', table, index.name, change, facts)];
-  if (!index.unique) return [indexFinding('index-added', table, index.name, change, facts)];
-  if (!index.nullsNotDistinct && isOnlyNewColumns(unfilled, table, index.columns)) return [];
+  const noteFacts = { ...facts, unique: index.unique };
+  if (!index.unique) return [indexFinding('index-added', table, index.name, change, noteFacts)];
+  if (!index.nullsNotDistinct && isOnlyNewColumns(unfilled, table, index.columns)) {
+    return [indexFinding('index-added', table, index.name, change, noteFacts)];
+  }
   return [indexFinding('unique-index-added', table, index.name, change, facts)];
 }
 

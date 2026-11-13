@@ -224,19 +224,20 @@ this list: a change that adds, moves or removes a file updates it.
   warning or note, the changes it comes from, the facts behind it; a `TableFinding` has the table
   and column, an `EnumFinding` the enum type and neither of those, a `ConstraintFinding` the
   table and the constraint, an `IndexFinding` the table and the index),
-  `severity.ts` (the one table of every code's severity, and the two that depend on a fact: a
+  `codes.fixtures.ts` (test only: every code as a list at run time, for the check that the
+  severity table has a row for each), `severity.ts` (the one table of every code's severity, and the two that depend on a fact: a
   constraint replaced by a validated one, an index replaced by a unique one),
   `type-changes.ts` (what PostgreSQL 16 does when a column's type changes: whether it rewrites the
   table and whether it can fail on a row, for the pairs measured, else unknown), `new-columns.ts`
   (the columns a diff adds with nothing to fill them, which a new foreign key or unique key over
   only them cannot be broken by, assuming the migration does not fill them first, which the diff
   cannot see, as of 2026-11-13), `dropped-with.ts` (the constraints and indexes PostgreSQL drops
-  with a column or table the same diff drops, which tell no finding), `constraint-rules.ts` (a constraint added, removed, renamed,
-  validated, made NOT VALID or replaced), `index-rules.ts` (an index added, removed, made INVALID
+  with a column or table the same diff drops, which tell no finding), `constraint-rules.ts` (a constraint added, removed,
+  validated, made NOT VALID, changed in when it is checked or replaced; a rename is no finding), `index-rules.ts` (an index added, removed, made INVALID
   or replaced), `rules.ts` (`findingsOf`: a table or column dropped, a column replaced, a NOT NULL
   added (on an existing column, or on a column added with no default to fill it), a type changed,
   a rename or a move to another schema, identity or generation added or removed, a default taken
-  away; an enum label removed or renamed, an enum type renamed or moved; a
+  away; an enum label removed or renamed, an enum type renamed or moved, labels reordered; a
   partition attached, detached or with other bounds; the constraint and index rules above. None of
   the constraint, index or partition findings is a danger, as of 2026-11-13). It sits after `diff`
   in the flow: replay
@@ -257,7 +258,7 @@ this list: a change that adds, moves or removes a file updates it.
   constraint or index is named by its kind, and each flag that differs says which way it moved),
   `constraint-words.ts` (a constraint kind as a noun, and why a constraint's stored form differs,
   which both a change's line and a finding's sentence tell), `shown-definition.ts` (a definition
-  cut to `DEFINITION_MAX_CHARS` for a finding's sentence), `comment.ts` (`commentOf`: the Markdown of the pull request comment, with
+  or a partition bound, cut to `DEFINITION_MAX_CHARS` for a finding's sentence), `comment.ts` (`commentOf`: the Markdown of the pull request comment, with
   its marker first), `gate-record.ts` (`gateRecordOf`: the review record's fields plus the
   gate's environment, the target's drift, the danger findings `--accept-danger` let through, and
   its own outcome, `blocked` or `passed`; the review record's format is unchanged, so its format

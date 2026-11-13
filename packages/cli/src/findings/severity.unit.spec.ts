@@ -3,6 +3,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { FINDING_CODES } from './codes.fixtures.ts';
 import { replacedSeverity, severityOf } from './severity.ts';
 import type { FindingCode, FindingSeverity } from './types.ts';
 
@@ -31,13 +32,15 @@ const EXPECTED: Record<FindingCode, FindingSeverity | 'own-rule'> = {
   'enum-moved': 'warning',
   'enum-label-removed': 'danger',
   'enum-label-renamed': 'warning',
+  'enum-labels-reordered': 'note',
   'constraint-added': 'warning',
+  'constraint-added-on-new-columns': 'note',
   'constraint-added-not-valid': 'note',
   'constraint-validated': 'warning',
   'constraint-not-valid': 'note',
   'constraint-replaced': 'own-rule',
+  'constraint-deferral-changed': 'note',
   'constraint-removed': 'warning',
-  'constraint-renamed': 'note',
   'unique-index-added': 'warning',
   'index-added': 'note',
   'index-invalid': 'warning',
@@ -64,6 +67,14 @@ function rowsOf(): [FindingCode, FindingSeverity][] {
 describe('severityOf', () => {
   test.each(rowsOf())('tells the severity of %s', (code, expected) => {
     expect(severityOf(code)).toBe(expected);
+  });
+});
+
+describe('FINDING_CODES', () => {
+  test('lists exactly the codes this table holds', () => {
+    const codes: string[] = [...FINDING_CODES];
+
+    expect(codes.sort()).toEqual(Object.keys(EXPECTED).sort());
   });
 });
 

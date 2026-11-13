@@ -32,6 +32,9 @@ export const BLOCK_RESERVE_CHARS = 250;
  */
 export const DEFINITION_MAX_CHARS = 300;
 
+// TODO(docs): a page that tells every finding code and the safe way to write each step, linked
+// from where findings are shown; it waits for the owner (as of 2026-11-13)
+
 /** The severities from the gravest to the lightest: the order the comment tells findings in. */
 export const SEVERITIES: FindingSeverity[] = ['danger', 'warning', 'note'];
 

@@ -35,9 +35,9 @@ function replaced(finding: IndexFinding): string {
   const noun = unique || wasUnique ? 'Unique index' : 'Index';
   let effect: string;
   if (unique) effect = 'the migration fails if two rows share a value under the new one';
-  else if (wasUnique) effect = 'the database no longer refuses two rows that share a value';
+  else if (wasUnique) effect = 'the database no longer refuses rows that share a value';
   else {
-    effect = `unless it is built CONCURRENTLY, writes to ${tableCode(finding.table)} wait while it is built, and queries that used the old one may be slower until then`;
+    effect = `unless it is built CONCURRENTLY, writes to ${tableCode(finding.table)} wait while it is built`;
   }
   return `${noun} ${subject(finding)} changes${told}: ${effect}.`;
 }
@@ -45,11 +45,11 @@ function replaced(finding: IndexFinding): string {
 // The sentences of the findings about an index, one function per code, held as the constraints' are
 const INDEX_SENTENCES: Record<IndexFindingCode, (finding: IndexFinding) => string> = {
   'unique-index-added': (finding) =>
-    `Unique index ${subject(finding)} is added: the migration fails if two rows share a value. Unless it is built CONCURRENTLY, writes to ${tableCode(finding.table)} wait while it is built. Safer: CREATE UNIQUE INDEX CONCURRENTLY, after checking for duplicates.`,
+    `Unique index ${subject(finding)} is added: the migration fails if two rows share a value. Unless it is built CONCURRENTLY, writes to ${tableCode(finding.table)} wait while it is built.`,
   'index-added': (finding) =>
-    `Index ${subject(finding)} is added: unless it is built CONCURRENTLY, writes to ${tableCode(finding.table)} wait while it is built.`,
+    `${finding.facts.unique === true ? 'Unique index' : 'Index'} ${subject(finding)} is added: unless it is built CONCURRENTLY, writes to ${tableCode(finding.table)} wait while it is built.`,
   'index-invalid': (finding) =>
-    `Index ${subject(finding)} is INVALID: queries do not use it and it may be incomplete. Drop it and build it again; an index made ON ONLY a partitioned table stays INVALID until the partitions' indexes are attached.`,
+    `Index ${subject(finding)} is INVALID: queries do not use it. If a CONCURRENTLY build failed, drop it and build it again; if it is a partitioned table's ON ONLY index, attach an index for every partition.`,
   'unique-index-removed': (finding) =>
     `Unique index ${subject(finding)} is removed: the database no longer refuses rows that share a value.`,
   'index-removed': (finding) =>

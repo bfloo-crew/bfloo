@@ -497,7 +497,7 @@ describePostgres("the run's server", () => {
           '### Warnings',
           '',
           '- Unique constraint `clinic_name_key` on `clinic` is removed: the database no longer enforces it.',
-          '- Foreign key `pet_clinic_id_fkey` on `pet` is added: the migration fails if a row points at no row of `clinic`. Unless it was added NOT VALID and validated in this pull request, writes to both tables wait while the rows are checked. Safer: add it NOT VALID, then VALIDATE CONSTRAINT (PostgreSQL 16 does not allow NOT VALID for a foreign key on a partitioned table).',
+          '- Foreign key `pet_clinic_id_fkey` on `pet` is added: the migration fails if a row points at no row of `clinic`. Unless it was added NOT VALID and validated after, writes to both tables wait while the rows are checked.',
           '',
           '### Notes',
           '',
@@ -529,14 +529,15 @@ describePostgres("the run's server", () => {
 
   describe('bfloo review, a unique key and a foreign key', () => {
     // The pull request's migration: a unique constraint over an existing column, and a foreign key
-    // over a column the same migration adds (every row holds NULL there, which the key passes)
+    // over a column the same migration adds (every row holds NULL there, which the key passes,
+    // but PostgreSQL still scans the table)
     const MIGRATION = [
       'ALTER TABLE users ADD CONSTRAINT users_email_key UNIQUE (email);',
       'CREATE TABLE teams (id integer PRIMARY KEY);',
       'ALTER TABLE users ADD COLUMN team_id integer REFERENCES teams (id);'
     ].join('\n');
 
-    test('warns of the unique constraint, says nothing of the foreign key, and passes', async () => {
+    test('warns of the unique constraint, notes the foreign key over a new column, and passes', async () => {
       const { connection } = await freshDatabase();
       const repo = changingWith(MIGRATION);
       const comment = join(tempFolder(), 'comment.md');
@@ -546,11 +547,13 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(0);
       expect(written).toContain('## bfloo review: passed');
-      expect(written).toContain('Findings: danger: 0, warning: 1, note: 0.');
+      expect(written).toContain('Findings: danger: 0, warning: 1, note: 1.');
       expect(written).toContain(
-        '- Unique constraint `users_email_key` on `users` is added: the migration fails if two rows share a value. Unless an existing unique index is used (ADD CONSTRAINT ... USING INDEX), reads and writes of the table wait while its index is built; building it CONCURRENTLY first avoids that. Safer: CREATE UNIQUE INDEX CONCURRENTLY, then ADD CONSTRAINT ... UNIQUE USING INDEX (on a partitioned table, build the index on each partition CONCURRENTLY and attach them; CONCURRENTLY is refused on the parent).'
+        '- Unique constraint `users_email_key` on `users` is added: the migration fails if two rows share a value. Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built.'
       );
-      expect(written).not.toContain('Foreign key `users_team_id_fkey` on `users` is added: the');
+      expect(written).toContain(
+        '- Foreign key `users_team_id_fkey` on `users` is added over only new columns: a row can break it only if the migration fills them first. Unless it was added NOT VALID and validated after, writes to both tables wait while `users` is scanned.'
+      );
     });
 
     test('tells a unique index as a unique index, and a plain one as a note', async () => {
@@ -584,6 +587,16 @@ describePostgres("the run's server", () => {
           severity: 'warning',
           constraint: 'users_email_key',
           facts: { kind: 'unique', definition: 'UNIQUE (email)' }
+        },
+        {
+          code: 'constraint-added-on-new-columns',
+          severity: 'note',
+          constraint: 'users_team_id_fkey',
+          facts: {
+            kind: 'foreign-key',
+            referencesNamespace: 'public',
+            referencesName: 'teams'
+          }
         }
       ]);
     });

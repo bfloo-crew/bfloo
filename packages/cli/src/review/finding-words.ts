@@ -10,8 +10,8 @@ import type {
 import { constraintFindingSentence } from './constraint-finding-words.ts';
 import { fact, factCode } from './finding-facts.ts';
 import { indexFindingSentence } from './index-finding-words.ts';
-import { inlineCode } from './inline-code.ts';
 import { columnCode, enumCode, tableCode } from './names.ts';
+import { shownDefinition } from './shown-definition.ts';
 
 // The finding's column in a code span with its table; a finding about the table is the table
 function subject(finding: TableFinding): string {
@@ -130,9 +130,9 @@ const TABLE_SENTENCES: Record<TableFindingCode, (finding: TableFinding) => strin
   'partition-detached': (finding) =>
     `${subject(finding)} is detached from ${parentCode(finding)}: its rows stay in ${subject(finding)} and are no longer in ${parentCode(finding)}.`,
   'partition-attached': (finding) =>
-    `${subject(finding)} is attached to ${parentCode(finding)} as a partition ${inlineCode(fact(finding, 'bound'))}: the migration fails if a row of ${subject(finding)} does not fit (and, if ${parentCode(finding)} has a default partition that holds a row that belongs to the new bounds, it fails too: that partition is scanned as well), and ${subject(finding)} is locked while its rows are checked unless a check constraint already proves they fit. Safer: add a CHECK constraint that proves the bound first, then attach.`,
+    `${subject(finding)} is attached to ${parentCode(finding)} as a partition ${shownDefinition(fact(finding, 'bound'))}: the migration fails if a row of ${subject(finding)} does not fit, and ${subject(finding)} is locked while its rows are checked unless a check constraint already proves they fit.`,
   'partition-bound-changed': (finding) =>
-    `${subject(finding)}, a partition of ${parentCode(finding)}, changes its bounds from ${factCode(finding, 'before')} to ${factCode(finding, 'after')}: the migration fails if a row of ${subject(finding)} does not fit the new bounds.`
+    `${subject(finding)}, a partition of ${parentCode(finding)}, changes its bounds from ${shownDefinition(fact(finding, 'before'))} to ${shownDefinition(fact(finding, 'after'))}: the migration fails if a row of ${subject(finding)} does not fit the new bounds.`
 };
 
 // The sentences of the findings about an enum type, one function per code, held as the table's are
@@ -148,7 +148,9 @@ const ENUM_SENTENCES: Record<EnumFindingCode, (finding: EnumFinding) => string> 
   'enum-label-removed': (finding) =>
     `Label ${factCode(finding, 'label')} is removed from enum type ${enumCode(finding.enumType)}: the migration fails if any row still holds it.`,
   'enum-label-renamed': (finding) =>
-    `Label ${factCode(finding, 'before')} of enum type ${enumCode(finding.enumType)} is renamed to ${factCode(finding, 'after')}: code that still writes the old label fails.`
+    `Label ${factCode(finding, 'before')} of enum type ${enumCode(finding.enumType)} is renamed to ${factCode(finding, 'after')}: code that still writes the old label fails.`,
+  'enum-labels-reordered': (finding) =>
+    `The labels of enum type ${enumCode(finding.enumType)} change order: comparisons and ORDER BY on it follow the new order.`
 };
 
 /**

@@ -176,6 +176,8 @@ function findingsOfChange(
           after: change.after
         })
       ];
+    case 'enum-labels-reordered':
+      return [enumFinding('enum-labels-reordered', change.enumType, change)];
     case 'partition-detached':
       return [finding('partition-detached', change.table, null, [change], parentFacts(change))];
     case 'partition-attached':
@@ -204,8 +206,8 @@ function findingsOfChange(
     case 'index-changed':
       return indexFindingsOf(change, unfilled);
     default:
-      // A table or enum type added or removed, an enum label added or the labels reordered, and a
-      // table of another kind: no risk to a deploy of their own (as of 2026-11-13)
+      // A table or enum type added or removed, an enum label added, and a table of another kind:
+      // no risk to a deploy of their own (as of 2026-11-13)
       return [];
   }
 }
@@ -234,19 +236,21 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * under the same name in the same table are one `column-replaced` finding at the removal's place,
  * as in one database that is a column dropped and added again. A column added NOT NULL with no
  * default, identity or expression to fill it is a `not-null-added` finding, as it fails on a
- * table with rows. The four `enum-` codes are about an enum type, not a table: their finding has
+ * table with rows. The five `enum-` codes are about an enum type, not a table: their finding has
  * an `enumType` and no `table` or `column`. No finding comes of a table added, or changed in
  * kind, a column added (unless it replaces a removed one, or is that NOT NULL one), NOT NULL
  * removed, a default added or changed, a collation change, an identity or generation changed from
- * one kind to another, an enum type added or removed, a label added, the labels reordered, a
- * constraint change of only `deferrable` or `deferred`, an index renamed, an index changed in only
- * its storage options or made valid again, or a foreign key, unique constraint or unique index
- * added over columns the same diff adds with no default, identity or expression (every row holds
- * NULL there, which both pass; a unique key that counts NULLs as equal is not exempt). That
- * exemption assumes the migration does not fill the column before adding the key, which the diff
- * cannot see (as of 2026-11-13). Nor does a constraint or index removed together with a column or
- * table it covers, or a foreign key removed with the table or column it points at: PostgreSQL
- * drops it with them (a replaced column's are told with it; `isDroppedWith` says what is missed).
+ * one kind to another, an enum type added or removed, a label added, a constraint or an index
+ * renamed, a constraint changed in none of the rule, validity or deferral, an index changed in
+ * only its storage options or made valid again, or a NOT VALID foreign key added over columns the
+ * same diff adds with no default, identity or expression (every row holds NULL there, which it
+ * passes). A validated foreign key or unique constraint, or a unique index, over only such
+ * columns is a note, as PostgreSQL still scans the table or builds the index; a unique key that
+ * counts NULLs as equal is not exempt at all. That exemption assumes the migration does not fill
+ * the column before adding the key, which the diff cannot see (as of 2026-11-13). Nor does a
+ * constraint or index removed together with a column or table it covers, or a foreign key
+ * removed with the table or column it points at: PostgreSQL drops it with them (a replaced
+ * column's are told with it; `isDroppedWith` says what is missed).
  *
  * **Findings** (no constraint, index or partition finding is a `danger` yet, as of 2026-11-13; the
  * severities are in `severity.ts`):
@@ -268,17 +272,19 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * | `partition-attached` | warning | the parent's, and the `bound` |
  * | `partition-bound-changed` | warning | the parent's, and the `before` and `after` bounds |
  * | `enum-label-removed` | danger | the `label` |
+ * | `enum-labels-reordered` | note | none |
  * | `enum-renamed`, `enum-label-renamed` | warning | `before` and `after` names |
  * | `enum-moved` | warning | as `table-moved` |
  * | `constraint-added` | warning | `kind`, `definition`, `referencesNamespace`, `referencesName` |
+ * | `constraint-added-on-new-columns` | note | as `constraint-added` |
  * | `constraint-added-not-valid` | note | `kind`, `definition` |
  * | `constraint-validated` | warning | `kind`, `definition` |
  * | `constraint-not-valid` | note | `kind`, `definition` |
  * | `constraint-removed` | warning | `kind`, `definition` |
  * | `constraint-replaced` | warning or note | `kind`, `before`, `after`, `validated`, `fields` |
- * | `constraint-renamed` | note | `before` and `after` names |
+ * | `constraint-deferral-changed` | note | `kind`, `before`, `after`, and four flags (below) |
  * | `unique-index-added` | warning | the `definition` |
- * | `index-added` | note | the `definition` |
+ * | `index-added` | note | the `definition`, and whether the index is `unique` |
  * | `index-invalid` | warning | the `definition` |
  * | `unique-index-removed` | warning | the `definition` |
  * | `index-removed` | note | the `definition` |
@@ -286,7 +292,9 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  *
  * `rewrites` and `canLoseData` are `null` for `type-changed-unknown`, `referencesNamespace` and
  * `referencesName` for a constraint that is not a foreign key. `fields` are the changed fields,
- * comma separated. `constraint-replaced` is a warning when the new constraint is validated;
+ * comma separated. The four flags of `constraint-deferral-changed` are `deferrableBefore`,
+ * `deferrableAfter`, `deferredBefore` and `deferredAfter`, each `true` or `false`.
+ * `constraint-replaced` is a warning when the new constraint is validated;
  * `index-replaced` when the old or new index is unique.
  *
  * A constraint finding (`ConstraintFinding`) has the `table` and `constraint` name, an index

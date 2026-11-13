@@ -236,9 +236,20 @@ export const FINDINGS: Record<FindingCode, Finding> = {
     kind: 'foreign-key',
     definition: 'FOREIGN KEY (team_id) REFERENCES teams(id)'
   }),
-  'constraint-renamed': foundConstraint('constraint-renamed', 'note', {
-    before: 'old_name',
-    after: 'c'
+  'constraint-added-on-new-columns': foundConstraint('constraint-added-on-new-columns', 'note', {
+    kind: 'foreign-key',
+    definition: 'FOREIGN KEY (team_id) REFERENCES teams(id)',
+    referencesNamespace: 'public',
+    referencesName: 'teams'
+  }),
+  'constraint-deferral-changed': foundConstraint('constraint-deferral-changed', 'note', {
+    kind: 'unique',
+    before: 'UNIQUE (email)',
+    after: 'UNIQUE (email) DEFERRABLE',
+    deferrableBefore: false,
+    deferrableAfter: true,
+    deferredBefore: false,
+    deferredAfter: false
   }),
   'unique-index-added': foundIndex('unique-index-added', 'warning', {
     definition: 'CREATE UNIQUE INDEX i ON public.users USING btree (email)'
@@ -278,7 +289,8 @@ export const FINDINGS: Record<FindingCode, Finding> = {
   'enum-label-renamed': foundEnum('enum-label-renamed', 'warning', {
     before: 'Flea bite',
     after: 'Flea bites'
-  })
+  }),
+  'enum-labels-reordered': foundEnum('enum-labels-reordered', 'note')
 };
 
 /** One change of every type: the specs hold each type's line to it. */

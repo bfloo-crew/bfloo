@@ -29,17 +29,22 @@ export type TableFindingCode =
 
 /** What a finding about an enum type is about, as a stable kebab-case code. */
 export type EnumFindingCode =
-  'enum-renamed' | 'enum-moved' | 'enum-label-removed' | 'enum-label-renamed';
+  | 'enum-renamed'
+  | 'enum-moved'
+  | 'enum-label-removed'
+  | 'enum-label-renamed'
+  | 'enum-labels-reordered';
 
 /** What a finding about a constraint is about, as a stable kebab-case code. */
 export type ConstraintFindingCode =
   | 'constraint-added'
+  | 'constraint-added-on-new-columns'
   | 'constraint-added-not-valid'
   | 'constraint-validated'
   | 'constraint-not-valid'
   | 'constraint-replaced'
-  | 'constraint-removed'
-  | 'constraint-renamed';
+  | 'constraint-deferral-changed'
+  | 'constraint-removed';
 
 /** What a finding about an index is about, as a stable kebab-case code. */
 export type IndexFindingCode =
