@@ -89,10 +89,10 @@ function madeAgain(table: TableName, before: SnapshotIndex, after: SnapshotIndex
  * printed definition, method, uniqueness and validity are equal, else replaced by one
  * `index-changed` that holds the index as it was and as it is, with an oid each. A kept index's
  * change holds both of one oid, and across two databases one from each.
- * @param adopted - The oids of the indexes that back the table's added constraints. In one
- * database, a removed index with one of these oids is left out: `ADD CONSTRAINT ... USING INDEX`
- * adopts the index, which the snapshot then leaves out, so the constraint's addition tells the
- * change (as of 2026-11-12). Ignored across two databases.
+ * @param adopted - The oids of the indexes that back the table's constraints in the later
+ * snapshot. In one database, a removed index with one of these oids is left out: `ADD CONSTRAINT
+ * ... USING INDEX` adopts the index, which the snapshot then leaves out, so the constraint's
+ * change (its addition, or a rename or remaking) tells it (as of 2026-11-13). Ignored across two databases.
  * @returns The changes; none for identical indexes.
  */
 export function diffIndexes(
@@ -138,7 +138,7 @@ export function diffIndexes(
     }
   }
 
-  // 3. Each earlier index no later one matched is removed, unless a new constraint adopted it
+  // 3. Each earlier index no later one matched is removed, unless a constraint adopted it
   const removed = new Map<string, SnapshotIndex>();
   for (const index of before) {
     if (kept.has(keyOf(index))) continue;

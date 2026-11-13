@@ -664,6 +664,142 @@ describePostgres("the run's server", () => {
         ]);
       });
 
+      // Django writes this around a model rename: its generated name holds the names of the table
+      // it points at, so the key is added again under another name
+      test('reports the table rename and a rename of the foreign key dropped and added again under another name', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE a (id int PRIMARY KEY);
+          CREATE TABLE b (a_id int CONSTRAINT b_a_id_fk_a_id REFERENCES a (id))`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE b DROP CONSTRAINT b_a_id_fk_a_id;
+          ALTER TABLE a RENAME TO c;
+          ALTER TABLE b ADD CONSTRAINT b_a_id_fk_c_id FOREIGN KEY (a_id) REFERENCES c (id)`
+        );
+
+        // Tables are told in name order: `b`, whose key is renamed, then `c`, the renamed `a`
+        expect(changes).toEqual([
+          {
+            type: 'constraint-renamed',
+            table: { namespace: 'public', name: 'b' },
+            oid: expect.any(Number),
+            before: 'b_a_id_fk_a_id',
+            after: 'b_a_id_fk_c_id'
+          },
+          {
+            type: 'table-renamed',
+            before: { namespace: 'public', name: 'a' },
+            after: { namespace: 'public', name: 'c' }
+          }
+        ]);
+      });
+
+      test('reports a rename of a unique constraint dropped and added again under another name', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, CONSTRAINT u_old UNIQUE (a))`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE t DROP CONSTRAINT u_old; ALTER TABLE t ADD CONSTRAINT u_new UNIQUE (a)`
+        );
+
+        expect(changes).toEqual([
+          {
+            type: 'constraint-renamed',
+            table: { namespace: 'public', name: 't' },
+            oid: expect.any(Number),
+            before: 'u_old',
+            after: 'u_new'
+          }
+        ]);
+      });
+
+      test('reports a rename of a primary key dropped and added again under another name', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, CONSTRAINT pk_old PRIMARY KEY (a))`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE t DROP CONSTRAINT pk_old; ALTER TABLE t ADD CONSTRAINT pk_new PRIMARY KEY (a)`
+        );
+
+        expect(changes).toEqual([
+          {
+            type: 'constraint-renamed',
+            table: { namespace: 'public', name: 't' },
+            oid: expect.any(Number),
+            before: 'pk_old',
+            after: 'pk_new'
+          }
+        ]);
+      });
+
+      test('reports a rename of an exclusion constraint dropped and added again under another name', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, CONSTRAINT x_old EXCLUDE USING btree (a WITH =))`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE t DROP CONSTRAINT x_old;
+           ALTER TABLE t ADD CONSTRAINT x_new EXCLUDE USING btree (a WITH =)`
+        );
+
+        expect(changes).toEqual([
+          {
+            type: 'constraint-renamed',
+            table: { namespace: 'public', name: 't' },
+            oid: expect.any(Number),
+            before: 'x_old',
+            after: 'x_new'
+          }
+        ]);
+      });
+
+      test('reports a rename of a check dropped and added again under another name', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, CONSTRAINT ck_old CHECK (a > 0))`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE t DROP CONSTRAINT ck_old; ALTER TABLE t ADD CONSTRAINT ck_new CHECK (a > 0)`
+        );
+
+        expect(changes).toEqual([
+          {
+            type: 'constraint-renamed',
+            table: { namespace: 'public', name: 't' },
+            oid: expect.any(Number),
+            before: 'ck_old',
+            after: 'ck_new'
+          }
+        ]);
+      });
+
+      test('reports a removal and an addition when a foreign key is dropped and one to another table added under another name', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE a (id int PRIMARY KEY);
+          CREATE TABLE c (id int PRIMARY KEY);
+          CREATE TABLE b (a_id int CONSTRAINT fk_old REFERENCES a (id))`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE b DROP CONSTRAINT fk_old;
+          ALTER TABLE b ADD CONSTRAINT fk_new FOREIGN KEY (a_id) REFERENCES c (id)`
+        );
+
+        expect(constraintMoves(changes)).toEqual([
+          ['constraint-added', 'b', 'fk_new'],
+          ['constraint-removed', 'b', 'fk_old']
+        ]);
+      });
+
       test('reports only the column rename when a foreign key is dropped and added again around a rename of a column it points at', async () => {
         const { connection, sql } = await freshDatabase();
         await sql.query(`CREATE TABLE a (id int PRIMARY KEY);
@@ -1295,6 +1431,46 @@ describePostgres("the run's server", () => {
         );
 
         expect(namesAndKinds(changes)).toEqual([['t_a_key', 'unique']]);
+      });
+
+      // The unique constraint is dropped and the index that was already there takes its place under
+      // another name: one rename, and the index, adopted, is not removed
+      test('reports one rename when a constraint is dropped and another adopts a plain index', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, CONSTRAINT u_old UNIQUE (a));
+          CREATE UNIQUE INDEX idx ON t (a)`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE t DROP CONSTRAINT u_old;
+           ALTER TABLE t ADD CONSTRAINT u_new UNIQUE USING INDEX idx`
+        );
+
+        expect(changes).toEqual([
+          {
+            type: 'constraint-renamed',
+            table: { namespace: 'public', name: 't' },
+            oid: expect.any(Number),
+            before: 'u_old',
+            after: 'u_new'
+          }
+        ]);
+      });
+
+      test('reports nothing when a constraint is dropped and made again under its name on a plain index', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, CONSTRAINT u UNIQUE (a));
+          CREATE UNIQUE INDEX idx ON t (a)`);
+
+        const changes = await migrate(
+          sql,
+          connection,
+          `ALTER TABLE t DROP CONSTRAINT u;
+           ALTER TABLE t ADD CONSTRAINT u UNIQUE USING INDEX idx`
+        );
+
+        expect(changes).toEqual([]);
       });
 
       test('reports only the primary key when it adopts an index made before', async () => {

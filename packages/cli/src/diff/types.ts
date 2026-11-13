@@ -205,7 +205,8 @@ export interface ColumnChanged {
  * A constraint the later snapshot's table has and the earlier one's lacks. In one database, not
  * one made again under its name with a new oid, unless it became a constraint of another kind:
  * a removal and an addition of one name and kind are dropped if it is the same one, else replaced
- * by a `ConstraintChanged` (see `diffConstraints`).
+ * by a `ConstraintChanged`; nor one made again under another name as the same rule, which is one
+ * `ConstraintRenamed` (see `diffConstraints`).
  */
 export interface ConstraintAdded {
   /** The change's kind. */
@@ -218,7 +219,8 @@ export interface ConstraintAdded {
 
 /**
  * A constraint the earlier snapshot's table has and the later one's lacks. In one database, not
- * one made again under its name with a new oid: see `ConstraintAdded`.
+ * one made again under its name with a new oid, nor one made again under another name as the same
+ * rule, which is one `ConstraintRenamed` (see `diffConstraints`): see `ConstraintAdded`.
  */
 export interface ConstraintRemoved {
   /** The change's kind. */
@@ -229,13 +231,20 @@ export interface ConstraintRemoved {
   constraint: SnapshotConstraint;
 }
 
-/** A constraint kept under another name (same table, same oid); in one database only. */
+/**
+ * A constraint under another name (same table); in one database only. Either one kept (one oid in
+ * both snapshots), or one removed and added again under another name as the same rule, as
+ * Django does to a foreign key whose table was renamed (see `diffConstraints`).
+ */
 export interface ConstraintRenamed {
   /** The change's kind. */
   type: 'constraint-renamed';
   /** The table, by its later name. */
   table: TableName;
-  /** The constraint's oid, the same in both snapshots. */
+  /**
+   * The constraint's oid: the one both snapshots give a kept constraint, the later one's if made
+   * again.
+   */
   oid: number;
   /** The constraint's name before. */
   before: string;

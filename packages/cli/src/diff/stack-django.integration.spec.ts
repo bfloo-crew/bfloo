@@ -236,29 +236,14 @@ const MIGRATION_BY_IDS = [
       checkStored: COPIES_CHECK_STORED
     })
   },
+  // Django's generated name holds the table it points at, so the key made again after the
+  // table's rename has another name and is the same rule: one rename, at its later name
   {
-    type: 'constraint-added',
+    type: 'constraint-renamed',
     table: ARTIFACT,
-    constraint: djangoKey({
-      name: 'museum_artifact_maker_id_a37b5e18_fk_museum_artist_id',
-      definition:
-        'FOREIGN KEY (maker_id) REFERENCES public.museum_artist(id) DEFERRABLE INITIALLY DEFERRED',
-      columns: [21],
-      to: ARTIST,
-      toColumns: [1]
-    })
-  },
-  {
-    type: 'constraint-removed',
-    table: ARTIFACT,
-    constraint: djangoKey({
-      name: 'museum_artifact_maker_id_a37b5e18_fk_museum_maker_id',
-      definition:
-        'FOREIGN KEY (maker_id) REFERENCES public.museum_maker(id) DEFERRABLE INITIALLY DEFERRED',
-      columns: [21],
-      to: MAKER,
-      toColumns: [1]
-    })
+    oid: OID,
+    before: 'museum_artifact_maker_id_a37b5e18_fk_museum_maker_id',
+    after: 'museum_artifact_maker_id_a37b5e18_fk_museum_artist_id'
   },
   {
     type: 'constraint-removed',
@@ -363,52 +348,18 @@ const MIGRATION_BY_IDS = [
     after: 'artist_id'
   },
   {
-    type: 'constraint-added',
+    type: 'constraint-renamed',
     table: ARTIST_COLLECTIONS,
-    constraint: djangoKey({
-      name: 'museum_artist_collec_artist_id_c3f8b1a5_fk_museum_ar',
-      definition:
-        'FOREIGN KEY (artist_id) REFERENCES public.museum_artist(id) DEFERRABLE INITIALLY DEFERRED',
-      columns: [2],
-      to: ARTIST,
-      toColumns: [1]
-    })
+    oid: OID,
+    before: 'museum_maker_collections_maker_id_5b7d9e03_fk_museum_maker_id',
+    after: 'museum_artist_collec_artist_id_c3f8b1a5_fk_museum_ar'
   },
   {
-    type: 'constraint-removed',
-    table: ARTIST_COLLECTIONS,
-    constraint: djangoKey({
-      name: 'museum_maker_collections_maker_id_5b7d9e03_fk_museum_maker_id',
-      definition:
-        'FOREIGN KEY (maker_id) REFERENCES public.museum_maker(id) DEFERRABLE INITIALLY DEFERRED',
-      columns: [2],
-      to: MAKER,
-      toColumns: [1]
-    })
-  },
-  {
-    type: 'constraint-added',
+    type: 'constraint-renamed',
     table: COLLECTION,
-    constraint: djangoKey({
-      name: 'museum_collection_curator_id_91a6f0b4_fk_museum_artist_id',
-      definition:
-        'FOREIGN KEY (curator_id) REFERENCES public.museum_artist(id) DEFERRABLE INITIALLY DEFERRED',
-      columns: [9],
-      to: ARTIST,
-      toColumns: [1]
-    })
-  },
-  {
-    type: 'constraint-removed',
-    table: COLLECTION,
-    constraint: djangoKey({
-      name: 'museum_collection_curator_id_91a6f0b4_fk_museum_maker_id',
-      definition:
-        'FOREIGN KEY (curator_id) REFERENCES public.museum_maker(id) DEFERRABLE INITIALLY DEFERRED',
-      columns: [9],
-      to: MAKER,
-      toColumns: [1]
-    })
+    oid: OID,
+    before: 'museum_collection_curator_id_91a6f0b4_fk_museum_maker_id',
+    after: 'museum_collection_curator_id_91a6f0b4_fk_museum_artist_id'
   },
   {
     type: 'constraint-removed',

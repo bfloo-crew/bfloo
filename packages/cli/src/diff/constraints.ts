@@ -120,9 +120,39 @@ function madeAgain(
   };
 }
 
+// The pairs of a removed and an added constraint of one kind that are the same rule under two
+// names. Removed ones go in name order, each taking the first added one in name order that is
+// the same rule and not yet taken; the added ones are bucketed by kind, so a removed one is only
+// compared with those of its own kind. Known limit (as of 2026-11-13): such a pair was dropped
+// and added, so PostgreSQL checked its rows or built its index again, which a rename in place
+// does not do; the change is told as a rename all the same, and no finding says so yet
+function pairRenamed(
+  removed: SnapshotConstraint[],
+  added: SnapshotConstraint[]
+): [SnapshotConstraint, SnapshotConstraint][] {
+  // 1. The added constraints by kind, each bucket in name order
+  const byKind = new Map<string, SnapshotConstraint[]>();
+  for (const constraint of [...added].sort((a, b) => byBytes(a.name, b.name))) {
+    byKind.set(constraint.kind, [...(byKind.get(constraint.kind) ?? []), constraint]);
+  }
+
+  // 2. Each removed constraint, in name order, takes the first that is the same rule
+  const pairs: [SnapshotConstraint, SnapshotConstraint][] = [];
+  for (const old of [...removed].sort((a, b) => byBytes(a.name, b.name))) {
+    const candidates = byKind.get(old.kind) ?? [];
+    const at = candidates.findIndex((candidate) => sameMadeAgain(old, candidate));
+    const match = candidates[at];
+    if (match === undefined) continue;
+    candidates.splice(at, 1);
+    pairs.push([old, match]);
+  }
+  return pairs;
+}
+
 /**
  * The changes between a table's constraints in two snapshots, ordered by name in byte order: a
- * kept constraint by its later name, a removed one by its earlier.
+ * kept constraint, or one removed and added again under another name, by its later name; a
+ * removed one by its earlier.
  *
  * @param table - The table, by its later name, which every change carries.
  * @param before - The table's constraints in the earlier snapshot.
@@ -137,7 +167,13 @@ function madeAgain(
  * printed or its stored form, any other kind by its printed definition), else replaced by one
  * `constraint-changed` that holds the constraint as it was and as it is. A kept constraint's
  * change holds both of one oid; across two databases, one from each. A removal and an addition of
- * one name but two kinds stay.
+ * one name but two kinds stay. Of the removals and additions left, one of each of one kind that are
+ * the same rule (the test above for equal flags, NO INHERIT and the rest) under two names are one
+ * constraint made again under another name, told as one `constraint-renamed` at the later name
+ * with the added one's oid, as Django does to a foreign key whose table was renamed. Each
+ * removal pairs with at most one addition and the other way round; with several candidates, the
+ * first in name order (byte order) on each side. Two that are not the same rule stay a removal
+ * and an addition.
  * @returns The changes; none for identical constraints.
  */
 export function diffConstraints(
@@ -204,8 +240,6 @@ export function diffConstraints(
   // made again with a new oid, as ALTER COLUMN ... TYPE gives every constraint on the column (as of
   // 2026-11-12): each pair comes to nothing or to one change (null for nothing). One pass over the
   // additions, with the removals found by name in the map; a pair of two kinds stays as it is
-  // TODO(diff): pair a removed and an added constraint of other names that are the same as stored
-  // (Django names a foreign key it makes again anew; as of 2026-11-13)
   const again = new Map<string, Change | null>();
   if (sameDatabase) {
     for (const item of placed) {
@@ -216,17 +250,39 @@ export function diffConstraints(
     }
   }
 
-  // 5. Those pairs' removals and additions out, their changes in; in name order, where a stable
-  // sort keeps a rename before its field changes
-  const settled = placed.filter(
-    (item) =>
-      !(
-        again.has(item.name) &&
-        (item.change.type === 'constraint-added' || item.change.type === 'constraint-removed')
+  // 5. In one database, of the removals and additions left, those of one kind that are the same
+  // rule under two names: one constraint made again under another name, told as a rename at its
+  // later name
+  const pairs = sameDatabase
+    ? pairRenamed(
+        [...removed.values()].filter((constraint) => !again.has(constraint.name)),
+        placed.flatMap(({ name, change }) =>
+          change.type === 'constraint-added' && !again.has(name) ? [change.constraint] : []
+        )
       )
-  );
+    : [];
+  const renamedFrom = new Set(pairs.map(([old]) => old.name));
+  const renamedTo = new Set(pairs.map(([, now]) => now.name));
+
+  // 6. Those pairs' removals and additions out, their changes in; in name order, where a stable
+  // sort keeps a rename before its field changes
+  const settled = placed.filter(({ name, change }) => {
+    if (change.type === 'constraint-added') return !again.has(name) && !renamedTo.has(name);
+    if (change.type === 'constraint-removed') return !again.has(name) && !renamedFrom.has(name);
+    return true;
+  });
   for (const [name, change] of again) {
     if (change !== null) settled.push({ name, change });
+  }
+  for (const [old, now] of pairs) {
+    const renamed: Change = {
+      type: 'constraint-renamed',
+      table,
+      oid: now.oid,
+      before: old.name,
+      after: now.name
+    };
+    settled.push({ name: now.name, change: renamed });
   }
   settled.sort((a, b) => byBytes(a.name, b.name));
   return settled.map((item) => item.change);

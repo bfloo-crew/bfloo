@@ -171,6 +171,11 @@ function indexFields(changes: Change[]) {
   return changes.map((change) => (change.type === 'index-changed' ? change.fields : []));
 }
 
+// The name of each index a diff tells as removed, in the diff's order
+function removedIndexNames(changes: Change[]) {
+  return changes.flatMap((change) => (change.type === 'index-removed' ? [change.index.name] : []));
+}
+
 // A snapshot of a table `users` with one column and the indexes given
 function withIndexes(...indexes: SnapshotIndex[]): Snapshot {
   return snapshot(table(1, 'users', [column(1, 'id')], { indexes }));
@@ -1596,7 +1601,7 @@ describe('diffSnapshots', () => {
         const after = withConstraints(
           constraint(1, 'new', [1], { deferrable: true }),
           constraint(4, 'm', [1, 2]),
-          constraint(5, 'b', [1])
+          constraint(5, 'b', [3])
         );
 
         expect(constraintNames(diffSnapshots(before, after, same))).toEqual([
@@ -1605,6 +1610,214 @@ describe('diffSnapshots', () => {
           ['constraint-renamed'],
           ['constraint-changed', 'new'],
           ['constraint-removed', 'z']
+        ]);
+      });
+
+      // The change that tells `from` made again as `to`, whose oid it carries
+      function renamedAgain(from: SnapshotConstraint, to: SnapshotConstraint): Change {
+        return {
+          type: 'constraint-renamed',
+          table: users,
+          oid: to.oid,
+          before: from.name,
+          after: to.name
+        };
+      }
+
+      test.each(MADE_AGAIN_KINDS)(
+        'tells a $kind constraint dropped and added under another name as one rename',
+        ({ make }) => {
+          const removed = make(7, { name: 'old' });
+          const added = make(8, { name: 'new' });
+
+          expect(diffSnapshots(withConstraints(removed), withConstraints(added), same)).toEqual([
+            renamedAgain(removed, added)
+          ]);
+        }
+      );
+
+      test('tells a foreign key made again under another name around a renamed table as a rename', () => {
+        const removed = foreignKey(7, 'fk_old', [1]);
+        // The same stored reference, printed with the new table name
+        const added = {
+          ...foreignKey(8, 'fk_new', [1]),
+          definition: 'FOREIGN KEY (1) REFERENCES other.renamed(id)'
+        };
+
+        expect(diffSnapshots(withConstraints(removed), withConstraints(added), same)).toEqual([
+          renamedAgain(removed, added)
+        ]);
+      });
+
+      test.each([
+        { flag: 'deferrable', rest: { deferrable: true } },
+        { flag: 'deferred', rest: { deferred: true } },
+        { flag: 'validated', rest: { validated: false } },
+        { flag: 'NO INHERIT', rest: { noInherit: true } }
+      ])('keeps a removal and an addition of one rule with another $flag', ({ rest }) => {
+        const removed = check(7, 'old', '{A}');
+        const added = check(8, 'new', '{A}', rest);
+
+        expect(diffSnapshots(withConstraints(removed), withConstraints(added), same)).toEqual([
+          { type: 'constraint-added', table: users, constraint: added },
+          { type: 'constraint-removed', table: users, constraint: removed }
+        ]);
+      });
+
+      test('keeps a removal and an addition of two rules', () => {
+        const removed = constraint(7, 'old', [1]);
+        const added = constraint(8, 'new', [2]);
+        const pointing = foreignKey(9, 'to_other', [1], { tableOid: 51 });
+
+        expect(
+          constraintNames(diffSnapshots(withConstraints(removed), withConstraints(added), same))
+        ).toEqual([
+          ['constraint-added', 'new'],
+          ['constraint-removed', 'old']
+        ]);
+        expect(
+          constraintNames(
+            diffSnapshots(
+              withConstraints(foreignKey(7, 'fk', [1])),
+              withConstraints(pointing),
+              same
+            )
+          )
+        ).toEqual([
+          ['constraint-removed', 'fk'],
+          ['constraint-added', 'to_other']
+        ]);
+      });
+
+      test('pairs a removal with the first of several additions of its rule in name order', () => {
+        const removed = constraint(7, 'old', [1]);
+        const first = constraint(8, 'a_new', [1]);
+        const second = constraint(9, 'b_new', [1]);
+
+        expect(
+          diffSnapshots(withConstraints(removed), withConstraints(second, first), same)
+        ).toEqual([
+          renamedAgain(removed, first),
+          { type: 'constraint-added', table: users, constraint: second }
+        ]);
+      });
+
+      test('pairs an addition with the first of several removals of its rule in name order', () => {
+        const first = constraint(7, 'a_old', [1]);
+        const second = constraint(8, 'b_old', [1]);
+        const added = constraint(9, 'new', [1]);
+
+        expect(diffSnapshots(withConstraints(second, first), withConstraints(added), same)).toEqual(
+          [
+            { type: 'constraint-removed', table: users, constraint: second },
+            renamedAgain(first, added)
+          ]
+        );
+      });
+
+      test('pairs two removals with two additions by their rules', () => {
+        const one = constraint(1, 'one', [1]);
+        const two = constraint(2, 'two', [2]);
+        const uno = constraint(3, 'uno', [1]);
+        const dos = constraint(4, 'dos', [2]);
+
+        expect(diffSnapshots(withConstraints(one, two), withConstraints(uno, dos), same)).toEqual([
+          renamedAgain(two, dos),
+          renamedAgain(one, uno)
+        ]);
+      });
+
+      test('orders a rename made again at its later name among the other changes', () => {
+        const before = withConstraints(constraint(1, 'm_old', [1]), constraint(2, 'z', [1, 2]));
+        // `mm` sorts between the earlier name and the later one, so the rename's place shows
+        const after = withConstraints(
+          constraint(3, 'b_added', [3]),
+          constraint(4, 'n_new', [1]),
+          constraint(5, 'mm', [4]),
+          constraint(6, 'z', [1, 2, 3])
+        );
+
+        expect(constraintNames(diffSnapshots(before, after, same))).toEqual([
+          ['constraint-added', 'b_added'],
+          ['constraint-added', 'mm'],
+          ['constraint-renamed'],
+          ['constraint-changed', 'z']
+        ]);
+      });
+
+      // Pins the bucketing by kind in `pairRenamed`: the same columns, printed definition and flags
+      // under two names and two kinds are not one rule
+      test.each(['exclusion', 'primary-key'] as const)(
+        'keeps a removal of a unique constraint and an addition of a %s one under another name',
+        (kind) => {
+          const removed = constraint(7, 'old', [1]);
+          const added = constraint(8, 'new', [1], { kind });
+
+          expect(
+            constraintNames(diffSnapshots(withConstraints(removed), withConstraints(added), same))
+          ).toEqual([
+            ['constraint-added', 'new'],
+            ['constraint-removed', 'old']
+          ]);
+        }
+      );
+
+      // A check is the same rule when either its stored form or its printed one is equal, as
+      // when it is made again under its name
+      test.each([
+        {
+          name: 'the stored form equal and the printed one not (a column renamed)',
+          removed: check(7, 'old', '{A}'),
+          added: check(8, 'new', '{A}', { definition: 'CHECK ((x > 0))' })
+        },
+        {
+          name: 'the printed form equal and the stored one not',
+          removed: check(7, 'old', '{A}'),
+          added: check(8, 'new', '{B}')
+        }
+      ])('tells a check under another name with $name as one rename', ({ removed, added }) => {
+        expect(diffSnapshots(withConstraints(removed), withConstraints(added), same)).toEqual([
+          renamedAgain(removed, added)
+        ]);
+      });
+
+      test('keeps a removal and an addition of a check under two names with neither form equal', () => {
+        const removed = check(7, 'old', '{A}');
+        const added = check(8, 'new', '{B}', { definition: 'CHECK ((x > 0))' });
+
+        expect(diffSnapshots(withConstraints(removed), withConstraints(added), same)).toEqual([
+          { type: 'constraint-added', table: users, constraint: added },
+          { type: 'constraint-removed', table: users, constraint: removed }
+        ]);
+      });
+
+      test('leaves a constraint made again under its name out of the pairing, when it is the same', () => {
+        const old = constraint(2, 'old', [1]);
+        const added = constraint(4, 'new', [1]);
+        const before = withConstraints(constraint(1, 'k', [1]), old);
+        const after = withConstraints(constraint(3, 'k', [1]), added);
+
+        expect(diffSnapshots(before, after, same)).toEqual([renamedAgain(old, added)]);
+      });
+
+      // `k` is made again with other columns, so it cannot take the rename that `old` has
+      test('leaves a constraint made again under its name out of the pairing, when it changed', () => {
+        const earlier = constraint(1, 'k', [1]);
+        const later = constraint(3, 'k', [1, 2]);
+        const old = constraint(2, 'old', [1]);
+        const added = constraint(4, 'new', [1]);
+
+        expect(
+          diffSnapshots(withConstraints(earlier, old), withConstraints(later, added), same)
+        ).toEqual([
+          {
+            type: 'constraint-changed',
+            table: users,
+            before: earlier,
+            after: later,
+            fields: ['columns']
+          },
+          renamedAgain(old, added)
         ]);
       });
 
@@ -1784,7 +1997,7 @@ describe('diffSnapshots', () => {
         );
         const after = snapshot(
           table(1, 'users', [column(1, 'id'), column(2, 'x')], {
-            constraints: [constraint(2, 'M_new', [1]), constraint(3, 'b_added', [1])]
+            constraints: [constraint(2, 'M_new', [1]), constraint(3, 'b_added', [2])]
           })
         );
 
@@ -1994,6 +2207,33 @@ describe('diffSnapshots', () => {
         );
 
         expect(diffSnapshots(before, after, same).map((c) => c.type)).toEqual(['constraint-added']);
+      });
+
+      // The later constraint backed by the earlier index 7 may be added, renamed by its oid, or
+      // the same rule made again under another name: the index is left out in each, and the
+      // earlier index 8, which no later constraint backs, is told as removed
+      test.each([
+        { how: 'added', earlier: [], later: constraint(5, 'k', [1], { backingIndexOid: 7 }) },
+        {
+          how: 'renamed by its oid',
+          earlier: [constraint(5, 'old', [1])],
+          later: constraint(5, 'k', [1], { backingIndexOid: 7 })
+        },
+        {
+          how: 'made again under another name',
+          earlier: [constraint(4, 'old', [1])],
+          later: constraint(5, 'k', [1], { backingIndexOid: 7 })
+        }
+      ])('leaves out an index whose oid backs a constraint $how', ({ earlier, later }) => {
+        const before = snapshot(
+          table(1, 'users', [column(1, 'id')], {
+            constraints: earlier,
+            indexes: [index(7, 'i', [1]), index(8, 'j', [1])]
+          })
+        );
+        const after = snapshot(table(1, 'users', [column(1, 'id')], { constraints: [later] }));
+
+        expect(removedIndexNames(diffSnapshots(before, after, same))).toEqual(['j']);
       });
 
       test('keeps an index removed whose oid backs no constraint added', () => {
@@ -2520,6 +2760,16 @@ describe('diffSnapshots', () => {
         expect(diffSnapshots(before, after, apart).map((c) => c.type)).toEqual([
           'constraint-added',
           'constraint-removed'
+        ]);
+      });
+
+      test('keeps a removal and an addition of one rule under two names, with two oids', () => {
+        const removed = constraint(7, 'old', [1]);
+        const added = constraint(8, 'new', [1]);
+
+        expect(diffSnapshots(withConstraints(removed), withConstraints(added), apart)).toEqual([
+          { type: 'constraint-added', table: users, constraint: added },
+          { type: 'constraint-removed', table: users, constraint: removed }
         ]);
       });
 

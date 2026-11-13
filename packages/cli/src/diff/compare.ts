@@ -129,13 +129,14 @@ function keptChanges(
   const indexesAfter = withoutClones(after.indexes, clonedIndexes, same);
 
   // 5. Its constraints first, as the indexes they adopt are needed to compare the indexes: the
-  // oid of the index backing each added constraint (null for a kind no index backs)
+  // oid of the index backing each constraint of the later snapshot (null for a kind no index
+  // backs), told as added, renamed or made again, as a pair under two names has no addition.
+  // Safe: such an index is in no later `indexes`, and a kept constraint's was in no earlier one,
+  // so the only earlier index it matches is one a constraint adopted
   const constraints = diffConstraints(to, constraintsBefore, constraintsAfter, same);
   const adopted = new Set<number>();
-  for (const change of constraints) {
-    if (change.type === 'constraint-added' && change.constraint.backingIndexOid !== null) {
-      adopted.add(change.constraint.backingIndexOid);
-    }
+  for (const constraint of constraintsAfter) {
+    if (constraint.backingIndexOid !== null) adopted.add(constraint.backingIndexOid);
   }
 
   // 6. Its columns, then its constraints, then its indexes

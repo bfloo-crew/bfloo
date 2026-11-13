@@ -1,8 +1,10 @@
-// `findingsOf` on hand-built changes: every rule, the pairing of a replaced column, the order of
-// the findings, what is no finding, and several changes at once
+// `findingsOf` on hand-built changes (and, for a constraint made again under another name, on the
+// changes of two snapshots): every rule, the pairing of a replaced column, the order of the
+// findings, what is no finding, and several changes at once
 
 import { describe, expect, test } from 'bun:test';
 
+import { diffSnapshots } from '../diff/compare.ts';
 import type {
   Change,
   ColumnAdded,
@@ -13,6 +15,7 @@ import type {
 } from '../diff/types.ts';
 import type {
   ConstraintReference,
+  Snapshot,
   SnapshotColumn,
   SnapshotConstraint,
   SnapshotIndex
@@ -972,6 +975,68 @@ describe('findingsOf', () => {
       };
 
       expect(findingsOf([change])).toEqual([]);
+    });
+
+    // A constraint dropped and added again under another name as the same rule (Django's foreign
+    // key after a table rename) is told as this one rename, so it gives neither the removal's
+    // warning nor the addition's
+    test('one made again under another name, told as renamed, is no finding either', () => {
+      const change: Change = {
+        type: 'constraint-renamed',
+        table: at('users'),
+        oid: 8,
+        before: 'fk_museum_maker_id',
+        after: 'fk_museum_artist_id'
+      };
+
+      expect(findingsOf([change])).toEqual([]);
+    });
+
+    // The diff of two snapshots, not a hand-built change: a foreign key made again under another
+    // name as the same rule reaches the findings as a rename, so it gives none
+    test('a foreign key the diff tells made again under another name gives no finding', () => {
+      // A snapshot of `users` whose one constraint is a foreign key under the name given
+      const snapshotWith = (oid: number, name: string): Snapshot => ({
+        tables: [
+          {
+            oid: 1,
+            namespace: 'public',
+            name: 'users',
+            kind: 'table',
+            partitionOf: null,
+            columns: [column('id')],
+            constraints: [
+              constraintWith('FOREIGN KEY (id) REFERENCES public.parent(id)', {
+                oid,
+                name,
+                kind: 'foreign-key',
+                references: {
+                  tableOid: 50,
+                  namespace: 'public',
+                  name: 'parent',
+                  columns: [1],
+                  onUpdate: 'no action',
+                  onDelete: 'no action',
+                  onDeleteColumns: [],
+                  match: 'simple'
+                }
+              })
+            ],
+            indexes: [],
+            clonedConstraints: [],
+            clonedIndexes: []
+          }
+        ],
+        enums: [],
+        leftOut: []
+      });
+
+      const changes = diffSnapshots(snapshotWith(7, 'fk_old'), snapshotWith(8, 'fk_new'), {
+        sameDatabase: true
+      });
+
+      expect(changes.map((change) => change.type)).toEqual(['constraint-renamed']);
+      expect(findingsOf(changes)).toEqual([]);
     });
 
     test('a removed one is a warning, whatever its kind', () => {

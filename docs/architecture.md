@@ -198,9 +198,11 @@ this list: a change that adds, moves or removes a file updates it.
   table's constraints compared, matched by oid or by name, a field told changed by its stored form
   in one database and by the printed definition across two; one dropped and added again under its
   name, as `ALTER COLUMN ... TYPE` or a Prisma model rename does, is no change when it is the same
-  one, else one change of it), `indexes.ts` (one table's indexes compared the same way; one
-  dropped and created again under its name is no change when it is the same one, else one change
-  of it), `enums.ts` (the enum types compared, matched by oid
+  one, else one change of it; one dropped and added again under another name as the same rule, as
+  Django does to a foreign key after a table rename, is told as one rename, each removal pairing
+  with the first addition of the same rule in name order), `indexes.ts` (one table's indexes
+  compared the same way; one dropped and created again under its name is no change when it is the
+  same one, else one change of it), `enums.ts` (the enum types compared, matched by oid
   or by schema and name, their labels by label oid or by text; one change kind per event, as a
   label added, renamed, removed or reordered each means something else to a reviewer. In one
   database a type dropped and made again under its name, as Prisma removes a label, is one kept
