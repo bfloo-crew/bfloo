@@ -130,11 +130,13 @@ function retypedUnder(
 // one `constraint-made-again`. Another rule: one `constraint-changed`. A person may have rewritten
 // it in the same migration, which the diff cannot tell, so a difference is shown with both printed
 // forms; the fields are those that differ as stored, or `definition` when only the printed form
-// tells (NULLS NOT DISTINCT). As of 2026-11-13: PostgreSQL also makes a constraint again under its
-// name when a column it covers is set again to the type it has (`ALTER COLUMN ... TYPE` with the
-// same type, which Rails' `change_column` writes), without checking rows or building an index;
-// the two snapshots cannot tell that from a drop and an add, so the change says "made again" and
-// its finding is a note that names the wait as a condition.
+// tells (NULLS NOT DISTINCT). A check made again for a retyped column, with only its stored form
+// moved, is marked `retyped`: PostgreSQL re-parses a check for the column's new type, so it was
+// probably not edited, which the diff cannot prove. As of 2026-11-13: PostgreSQL also makes a
+// constraint again under its name when a column it covers is set again to the type it has
+// (`ALTER COLUMN ... TYPE` with the same type, which Rails' `change_column` writes), without
+// checking rows or building an index; the two snapshots cannot tell that from a drop and an add,
+// so the change says "made again" and its finding is a note that names the wait as a condition.
 function madeAgain(
   table: TableName,
   before: SnapshotConstraint,
@@ -145,12 +147,20 @@ function madeAgain(
     return byType ? null : { type: 'constraint-made-again', table, before, after };
   }
   const fields = fieldsChanged(before, after, true);
+  // Whether PostgreSQL probably re-wrote this check for its column's new type: its stored form is
+  // the only difference, NO INHERIT included, which `fields` does not list
+  const isRetyped =
+    byType &&
+    before.kind === 'check' &&
+    fields.join() === 'check' &&
+    before.noInherit === after.noInherit;
   return {
     type: 'constraint-changed',
     table,
     before,
     after,
-    fields: fields.length > 0 ? fields : ['definition']
+    fields: fields.length > 0 ? fields : ['definition'],
+    ...(isRetyped ? { retyped: true as const } : {})
   };
 }
 
@@ -200,13 +210,14 @@ function pairUnderTwoNames(
  * its stored columns and reference, a check by its printed or its stored form, any other kind by
  * its printed definition) it is one `constraint-made-again`, but nothing when PostgreSQL made it
  * again for a retyped column (`retyped`); else it is one `constraint-changed` that holds the
- * constraint as it was and as it is. A kept constraint's change holds both of one oid; across two
- * databases, one from each. A removal and an addition of one name but two kinds stay. Of the
- * removals and additions left, one of each of one kind that are the same rule under two names are
- * one `constraint-made-again` at the later name, as Django does to a foreign key whose table was
- * renamed, whatever the columns did. Each removal pairs with at most one addition and the other
- * way round; with several candidates, the first in name order (byte order) on each side. Two that
- * are not the same rule stay a removal and an addition.
+ * constraint as it was and as it is, marked `retyped` when it is a check made again for a retyped
+ * column and only its stored form differs. A kept constraint's change holds both of one oid;
+ * across two databases, one from each. A removal and an addition of one name but two kinds stay.
+ * Of the removals and additions left, one of each of one kind that are the same rule under two
+ * names are one `constraint-made-again` at the later name, as Django does to a foreign key whose
+ * table was renamed, whatever the columns did. Each removal pairs with at most one addition and
+ * the other way round; with several candidates, the first in name order (byte order) on each
+ * side. Two that are not the same rule stay a removal and an addition.
  * @param retyped - The columns of kept tables whose stored type, modifier or collation changed
  * between the snapshots, as their attnums by the oid of their table; empty across two databases.
  * @returns The changes; none for identical constraints.

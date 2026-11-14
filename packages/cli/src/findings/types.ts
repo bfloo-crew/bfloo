@@ -43,6 +43,7 @@ export type ConstraintFindingCode =
   | 'constraint-validated'
   | 'constraint-not-valid'
   | 'constraint-replaced'
+  | 'constraint-retyped'
   | 'constraint-deferral-changed'
   | 'constraint-made-again'
   | 'constraint-removed';

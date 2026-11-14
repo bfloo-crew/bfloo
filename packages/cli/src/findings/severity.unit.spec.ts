@@ -39,6 +39,7 @@ const EXPECTED: Record<FindingCode, FindingSeverity | 'own-rule'> = {
   'constraint-validated': 'warning',
   'constraint-not-valid': 'note',
   'constraint-replaced': 'own-rule',
+  'constraint-retyped': 'note',
   'constraint-deferral-changed': 'note',
   'constraint-made-again': 'own-rule',
   'constraint-removed': 'warning',

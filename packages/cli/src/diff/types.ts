@@ -303,7 +303,7 @@ export type ConstraintField =
  * `deferrable`, `deferred` or `validated` differ. Also, in one database, the one change of a
  * constraint dropped and added again under its name with a new oid that is not the same one (a
  * check rebuilt for a retyped column, which cannot be told from one rewritten, is shown with both
- * printed forms).
+ * printed forms, and marked `retyped` when only its stored form differs).
  */
 export interface ConstraintChanged {
   /** The change's kind. */
@@ -328,6 +328,13 @@ export interface ConstraintChanged {
   after: SnapshotConstraint;
   /** The fields that differ; at least one. */
   fields: ConstraintField[];
+  /**
+   * Present, and `true`, only for a check that PostgreSQL made again because its column's type
+   * changed and whose only difference is its stored form (`fields` is exactly `['check']`): the
+   * check is likely untouched and re-written for the new type, though the diff cannot prove the
+   * migration did not also edit it. Absent in every other case.
+   */
+  retyped?: true;
 }
 
 /**

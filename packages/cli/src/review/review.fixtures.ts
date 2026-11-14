@@ -232,6 +232,11 @@ export const FINDINGS: Record<FindingCode, Finding> = {
     validated: true,
     fields: 'check,definition'
   }),
+  'constraint-retyped': foundConstraint('constraint-retyped', 'note', {
+    kind: 'check',
+    before: 'CHECK ((age >= (0)::numeric))',
+    after: 'CHECK (((age)::numeric >= (0)::numeric))'
+  }),
   'constraint-made-again': foundConstraint('constraint-made-again', 'warning', {
     kind: 'unique',
     beforeName: 'b',

@@ -1257,7 +1257,8 @@ describePostgres("the run's server", () => {
               columns: [2],
               checkStored: B_NOT_EMPTY_TEXT_STORED
             }),
-            fields: ['check']
+            fields: ['check'],
+            retyped: true
           }
         ]);
       });

@@ -130,6 +130,14 @@ function replaced(finding: ConstraintFinding): string {
   return `${subject(finding)} changes, because ${cause}${notValid}: ${effect}.`;
 }
 
+// The sentence of a check PostgreSQL re-wrote for its column's new type: the two printed forms, and
+// that bfloo cannot tell whether the migration also edited it (as of 2026-11-14)
+function retyped(finding: ConstraintFinding): string {
+  const before = shownDefinition(fact(finding, 'before'));
+  const after = shownDefinition(fact(finding, 'after'));
+  return `${subject(finding)} changes from ${before} to ${after}: PostgreSQL re-writes a check when its column's type changes. bfloo cannot tell whether the migration edited it too.`;
+}
+
 // The sentence of a constraint whose deferral changed, from the flags before and after, as
 // PostgreSQL treats them: only a unique, primary key or exclusion constraint can be the arbiter of
 // INSERT ... ON CONFLICT, which refuses a deferrable one in a DO UPDATE or when it names the
@@ -181,6 +189,7 @@ const CONSTRAINT_SENTENCES: Record<ConstraintFindingCode, (finding: ConstraintFi
       `${subject(finding)} becomes NOT VALID: the rows already there are no longer known to hold it.`,
     'constraint-made-again': madeAgain,
     'constraint-replaced': replaced,
+    'constraint-retyped': retyped,
     'constraint-deferral-changed': deferralChanged,
     'constraint-removed': (finding) =>
       `${subject(finding)} is removed: the database no longer enforces it.`
