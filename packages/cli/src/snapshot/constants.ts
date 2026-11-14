@@ -71,9 +71,9 @@ export const BFLOO_NAMESPACE = 'bfloo';
  * `migrations` or `schema_migrations_backup` stays. A name is matched in any namespace, as the
  * tools put theirs in the schema a team chooses (Prisma's `?schema=`, Drizzle's
  * `migrationsSchema`); they are names no team would give its own table. By tool: Prisma
- * (`_prisma_migrations`); Drizzle (`__drizzle_migrations`); Rails (`schema_migrations`,
- * `ar_internal_metadata`; the first is also golang-migrate's, dbmate's and Ecto's); Django
- * (`django_migrations`); Flyway
+ * (`_prisma_migrations`); Drizzle (`__drizzle_migrations`); Rails (`ar_internal_metadata`);
+ * Rails, golang-migrate, dbmate and Ecto, which share one name, so the entry's `tool` names all
+ * four (`schema_migrations`, as of 2026-11-14); Django (`django_migrations`); Flyway
  * (`flyway_schema_history`); Liquibase (`databasechangelog`, `databasechangeloglock`); Knex
  * (`knex_migrations`, `knex_migrations_lock`); Kysely (`kysely_migration`,
  * `kysely_migration_lock`); goose (`goose_db_version`); Alembic (`alembic_version`); Sequelize
@@ -82,7 +82,7 @@ export const BFLOO_NAMESPACE = 'bfloo';
 export const BOOKKEEPING_TABLES: readonly BookkeepingTable[] = [
   { tool: 'Prisma', name: '_prisma_migrations' },
   { tool: 'Drizzle', name: '__drizzle_migrations' },
-  { tool: 'Rails', name: 'schema_migrations' },
+  { tool: 'Rails, golang-migrate, dbmate and Ecto', name: 'schema_migrations' },
   { tool: 'Rails', name: 'ar_internal_metadata' },
   { tool: 'Django', name: 'django_migrations' },
   { tool: 'Flyway', name: 'flyway_schema_history' },

@@ -108,7 +108,8 @@ function leftOutLine(item: SnapshotLeftOut): string {
     case 'extension':
       return `- ${table}: created by the extension ${inlineCode(item.extension)}.`;
     case 'bookkeeping':
-      return `- ${table}: kept by ${inlineCode(item.tool)} to track its migrations.`;
+      // `tool` is one string, naming every tool that shares the table's name
+      return `- ${table}: named as a migration tool's own table (${inlineCode(item.tool)}).`;
   }
 }
 

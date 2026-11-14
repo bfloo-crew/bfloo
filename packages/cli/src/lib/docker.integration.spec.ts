@@ -48,7 +48,8 @@ describe('runDocker, with a fake docker and no daemon', () => {
   test.each([
     'error during connect: something',
     'Is the docker daemon running?',
-    'docker daemon is not running'
+    'docker daemon is not running',
+    'failed to connect to the docker API at unix:///x; check if the path is correct and if the daemon is running'
   ])('reads %p, with a failed exit, as a daemon that is down', async (said) => {
     const docker = fakeDocker(`echo "${said}" >&2; exit 1`);
 

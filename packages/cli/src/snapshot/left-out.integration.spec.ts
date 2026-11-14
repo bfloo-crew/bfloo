@@ -78,7 +78,7 @@ describePostgres("the run's server", () => {
         ['knex_migrations_lock', 'Knex'],
         ['kysely_migration', 'Kysely'],
         ['kysely_migration_lock', 'Kysely'],
-        ['schema_migrations', 'Rails']
+        ['schema_migrations', 'Rails, golang-migrate, dbmate and Ecto']
       ].map(([name = '', tool = '']): SnapshotLeftOut => {
         return { namespace: 'public', name, why: 'bookkeeping', tool };
       });
@@ -94,8 +94,9 @@ describePostgres("the run's server", () => {
 
     test('matches a bookkeeping name in whichever schema a tool is told to use', async () => {
       const { connection, sql } = await freshDatabase();
-      // The names no team would use are left out in any schema: Rails' in a schema of its own,
-      // Prisma's in the one its connection names, Drizzle's in the one of its migrationsSchema
+      // The names no team would use are left out in any schema: the one name Rails, golang-migrate,
+      // dbmate and Ecto share, in a schema of its own, Prisma's in the one its connection names,
+      // Drizzle's in the one of its migrationsSchema
       await sql.query(`CREATE SCHEMA app;
         CREATE SCHEMA drizzle;
         CREATE SCHEMA foo;
@@ -110,7 +111,12 @@ describePostgres("the run's server", () => {
 
       expect(snapshot.tables).toEqual([]);
       expect(snapshot.leftOut).toEqual([
-        { namespace: 'app', name: 'schema_migrations', why: 'bookkeeping', tool: 'Rails' },
+        {
+          namespace: 'app',
+          name: 'schema_migrations',
+          why: 'bookkeeping',
+          tool: 'Rails, golang-migrate, dbmate and Ecto'
+        },
         { namespace: 'drizzle', name: '__drizzle_migrations', why: 'bookkeeping', tool: 'Drizzle' },
         { namespace: 'foo', name: '__drizzle_migrations', why: 'bookkeeping', tool: 'Drizzle' },
         { namespace: 'foo', name: '_prisma_migrations', why: 'bookkeeping', tool: 'Prisma' },

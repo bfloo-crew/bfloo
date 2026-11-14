@@ -38,7 +38,12 @@ describePostgres("the run's server", () => {
 
       expect(snapshot.tables.map((table) => table.name)).toEqual(['users']);
       expect(snapshot.leftOut).toEqual([
-        { namespace: 'public', name: 'schema_migrations', why: 'bookkeeping', tool: 'Rails' }
+        {
+          namespace: 'public',
+          name: 'schema_migrations',
+          why: 'bookkeeping',
+          tool: 'Rails, golang-migrate, dbmate and Ecto'
+        }
       ]);
     });
 

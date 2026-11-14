@@ -11,7 +11,8 @@ import { describePostgres, freshDatabase } from '@bfloo/test-harness';
 import { typeChangeFacts } from './type-changes.ts';
 
 // One type change to measure: the types, a row that fits both, a row that fits only the first (if
-// any), and the statement's USING clause where the types have no cast
+// any; for a pair the rules say always fits, the largest value that should still fit, so the edge
+// is measured), and the statement's USING clause where the types have no cast
 interface Measured {
   before: string;
   after: string;
@@ -48,7 +49,20 @@ const MEASURED: [Measured, Outcome][] = [
   [row('numeric(10,2)', 'numeric(12,4)', '1.5'), 'fits'],
   [row('numeric(10,2)', 'numeric(8,2)', '1.5', '1234567.89'), '22003'],
   [row('numeric(10,2)', 'numeric(10,1)', '1.5', '1.25'), 'rounded'],
-  [row('numeric', 'numeric(10,2)', '1.5', '1.255'), 'rounded']
+  [row('numeric', 'numeric(10,2)', '1.5', '1.255'), 'rounded'],
+  [row('numeric(10,2)', 'smallint', '1', '1.25'), 'rounded'],
+  [row('numeric(10,2)', 'integer', '1', '1.25'), 'rounded'],
+  [row('numeric(10,2)', 'bigint', '1', '1.25'), 'rounded'],
+  [row('numeric(10,2)', 'smallint', '1', '1234567.89'), '22003'],
+  [row('numeric(10,0)', 'integer', '1', '3000000000'), '22003'],
+  [row('numeric(19,0)', 'bigint', '1', '9223372036854775808'), '22003'],
+  [row('numeric', 'integer', '1', '1.5'), 'rounded'],
+  [row('numeric(4,0)', 'smallint', '1', '9999'), 'fits'],
+  [row('numeric(5,0)', 'smallint', '1', '99999'), '22003'],
+  [row('numeric(9,0)', 'integer', '1', '999999999'), 'fits'],
+  [row('numeric(10,0)', 'integer', '1', '9999999999'), '22003'],
+  [row('numeric(18,0)', 'bigint', '1', '999999999999999999'), 'fits'],
+  [row('numeric(5,0)', 'bigint', '1', '99999'), 'fits']
 ];
 
 // A type change to measure

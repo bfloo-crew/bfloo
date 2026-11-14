@@ -99,7 +99,7 @@ describe('gateRecordOf', () => {
       namespace: 'public',
       name: 'schema_migrations',
       why: 'bookkeeping',
-      tool: 'Rails'
+      tool: 'Rails, golang-migrate, dbmate and Ecto'
     };
     const fromHead: SnapshotLeftOut = {
       namespace: 'audit',

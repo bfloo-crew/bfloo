@@ -10,7 +10,7 @@ const KEEP = 16_000;
 
 // What docker's client says when it can't reach the daemon, whichever the platform or context
 const NO_DAEMON =
-  /cannot connect to the docker daemon|error during connect|is the docker daemon running|docker daemon is not running/i;
+  /cannot connect to the docker daemon|error during connect|is the docker daemon running|docker daemon is not running|failed to connect to the docker api/i;
 
 /** What docker is given besides its arguments. */
 export interface DockerOptions {

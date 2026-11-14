@@ -221,8 +221,29 @@ describe('commentOf', () => {
 
     expect(comment).toContain('<summary>Left out (3)</summary>');
     expect(comment).toContain("- `bfloo.runs`: bfloo's own table.");
-    expect(comment).toContain('- `_prisma_migrations`: kept by `Prisma` to track its migrations.');
+    expect(comment).toContain(
+      "- `_prisma_migrations`: named as a migration tool's own table (`Prisma`)."
+    );
     expect(comment).toContain('- `spatial_ref_sys`: created by the extension `postgis`.');
+  });
+
+  test('names every tool that shares a left-out table name', () => {
+    const comment = commentOf(
+      recordOf({
+        baseLeftOut: [
+          {
+            namespace: 'public',
+            name: 'schema_migrations',
+            why: 'bookkeeping',
+            tool: 'Rails, golang-migrate, dbmate and Ecto'
+          }
+        ]
+      })
+    );
+
+    expect(comment).toContain(
+      "- `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`)."
+    );
   });
 
   test('never tells a record with findings and no changes as no changes', () => {

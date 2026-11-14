@@ -1,5 +1,6 @@
 // The words for each finding code: one plain sentence for a developer reviewing the pull request
 
+import { numericToIntegerLoss } from '../findings/type-changes.ts';
 import type {
   EnumFinding,
   EnumFindingCode,
@@ -40,8 +41,20 @@ function numericDigits(type: string): { whole: number; scale: number } | undefin
 
 // What a type change that can lose data does to a value. A numeric type that loses scale rounds its
 // values, and one that holds fewer whole-number digits (or a type bfloo can't read digits from)
-// fails the migration on a value that does not fit; a change that does neither says the latter
+// fails the migration on a value that does not fit; a change that does neither says the latter. A
+// numeric type made `smallint`, `integer` or `bigint` says each of the two only when it applies
+// (`numericToIntegerLoss`)
 function dataEffects(before: string, after: string): string[] {
+  // 1. A numeric type made an integer type
+  const loss = numericToIntegerLoss(before, after);
+  if (loss !== null) {
+    const effects: string[] = [];
+    if (loss.rounds) effects.push('values are rounded');
+    if (loss.overflows) effects.push('the migration fails if a value does not fit');
+    return effects;
+  }
+
+  // 2. Any other change
   const was = numericDigits(before);
   const now = numericDigits(after);
   const effects: string[] = [];
@@ -68,11 +81,13 @@ function typeChanged(finding: TableFinding): string {
     effects.push('PostgreSQL rewrites the table under a full lock');
   }
 
-  // 3. The sentence
+  // 3. The sentence: three parts read "A, B, and C", two "A, and B", one as it is
   const effect =
-    effects.length > 0
-      ? effects.join(', and ')
-      : 'PostgreSQL changes it without rewriting the table';
+    effects.length === 0
+      ? 'PostgreSQL changes it without rewriting the table'
+      : effects.length < 3
+        ? effects.join(', and ')
+        : `${effects.slice(0, -1).join(', ')}, and ${effects.slice(-1).join('')}`;
   return `${subject(finding)} changes from ${factCode(finding, 'before')} to ${factCode(finding, 'after')}: ${effect}.`;
 }
 
