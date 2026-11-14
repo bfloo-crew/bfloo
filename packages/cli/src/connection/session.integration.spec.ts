@@ -5,7 +5,6 @@
 import { describe, expect, onTestFinished, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { Client } from 'pg';
 
@@ -19,29 +18,12 @@ import {
 } from '@bfloo/test-harness';
 
 import { asKey, asPath, plain, say } from '../lib/utils/words.ts';
+import { closedPort, settingsOf } from '../test/postgres.fixtures.ts';
 import { explain } from './explain.ts';
 import { openConnection } from './open.ts';
 import { readOnly, readServer } from './session.ts';
 import type { Settings } from './settings.ts';
 import type { TlsSettings } from './tls.ts';
-
-// The settings of a test's database, as the superuser, with the TLS given: none unless asked
-function settingsOf(
-  connection: DatabaseConnection,
-  tls: TlsSettings = { mode: 'disable', chosen: false },
-  login: { user?: string; password?: string } = {}
-): Settings {
-  return {
-    host: connection.host,
-    port: connection.port,
-    database: connection.database,
-    user: login.user ?? connection.user,
-    password: login.password ?? connection.password,
-    tls,
-    channelBinding: 'prefer',
-    ignored: []
-  };
-}
 
 // The server's authority written to a file of the test's own, as a project's `ca_file` would be
 function authorityFile(connection: DatabaseConnection): string {
@@ -115,6 +97,54 @@ describePostgres("the run's server", () => {
         after: [{ n: 1 }],
         rows: [{ n: 0 }]
       });
+    });
+
+    // Another session drops a table and adds a column between two reads of one transaction; read
+    // committed would show the second read the new state, a structure that never existed
+    test('gives every query one moment of the database', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query('CREATE TABLE dropped (n int); CREATE TABLE widened (n int)');
+      // The tables with their columns, as one text
+      const structure = `SELECT string_agg(c.relname || '.' || a.attname, ',' ORDER BY c.relname, a.attnum) AS s
+        FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'`;
+
+      const seen = await withConnection(connection, (client) =>
+        readOnly(client, async (session) => {
+          const before = await session.query<{ s: string }>(structure);
+          await sql.query('DROP TABLE dropped; ALTER TABLE widened ADD COLUMN extra int');
+          const after = await session.query<{ s: string }>(structure);
+          return { before: before.rows[0]?.s, after: after.rows[0]?.s };
+        })
+      );
+
+      expect({
+        ...seen,
+        now: (await sql.query<{ s: string }>(structure)).rows[0]?.s
+      }).toEqual({
+        before: 'dropped.n,widened.n',
+        after: 'dropped.n,widened.n',
+        now: 'widened.n,widened.extra'
+      });
+    });
+
+    // The server's own limit on each statement is set for the transaction only: inside it the
+    // limit is bfloo's, and after it the session has its own again
+    test('holds each statement to the time limit inside the transaction only', async () => {
+      const { connection } = await freshDatabase();
+
+      const seen = await withConnection(connection, async (client) => {
+        const limit = "SELECT current_setting('statement_timeout') AS t";
+        const before = await client.query<{ t: string }>(limit);
+        const inside = await readOnly(client, async (session) => {
+          const shown = await session.query<{ t: string }>(limit);
+          return shown.rows[0]?.t;
+        });
+        const after = await client.query<{ t: string }>(limit);
+        return { before: before.rows[0]?.t, inside, after: after.rows[0]?.t };
+      });
+
+      expect(seen).toEqual({ before: '0', inside: '10s', after: '0' });
     });
 
     // The harness's own connection ends the session halfway, as an administrator would; the server
@@ -294,18 +324,6 @@ describePostgres(
   },
   { tls: true }
 );
-
-// A port the system gave a listener, closed before it is given back, so nothing listens there
-async function closedPort(): Promise<number> {
-  const listener = createServer();
-  await new Promise<void>((done) => listener.listen(0, '127.0.0.1', done));
-  const address = listener.address();
-  await new Promise<void>((done) => listener.close(() => done()));
-  if (typeof address !== 'object' || address === null) {
-    throw new Error('The listener had no TCP address.');
-  }
-  return address.port;
-}
 
 // What needs no server of the run's: a stand-in, or a port nothing listens on
 describe("readServer, without the run's server", () => {

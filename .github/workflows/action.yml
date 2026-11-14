@@ -1,0 +1,179 @@
+# Tries the Action (action.yml at the root) on a small repository built in the run: a base commit
+# with a users table, and a head commit that renames one column and drops another. The Action must
+# fail on the dropped column, and its record must hold both findings. Runs when the Action, this
+# file or the review command changes, and on demand. It posts no comment (`comment: 'false'`), so
+# it needs no write permission. One job, no matrix, to stay cheap while the repository is private (as of 2026-11-12).
+name: Action
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - action.yml
+      - .github/workflows/action.yml
+      - packages/cli/src/commands/review/**
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: action-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  self-test:
+    name: Action self-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The project the Action reviews: refs `base` and `head`, and migrations/*.sql applied in
+      # name order by the repository's own test migrator (it reads DATABASE_URL)
+      - name: Build the fixture repository
+        id: fixture
+        run: |
+          set -euo pipefail
+          # 1. An empty repository of its own, outside the checkout
+          fixture="$RUNNER_TEMP/fixture"
+          git init --quiet --initial-branch main "$fixture"
+          cd "$fixture"
+          git config user.name fixture
+          git config user.email fixture@example.com
+          mkdir migrations
+
+          # 2. The base: a users table
+          cat > migrations/001.sql <<'SQL'
+          CREATE TABLE users (
+            id integer PRIMARY KEY,
+            email text NOT NULL,
+            nickname text,
+            full_name text
+          );
+          SQL
+          git add -A
+          git commit --quiet --message base
+          git tag base
+
+          # 3. The head: one column renamed, another dropped
+          cat > migrations/002.sql <<'SQL'
+          ALTER TABLE users RENAME COLUMN full_name TO name;
+          ALTER TABLE users DROP COLUMN nickname;
+          SQL
+          git add -A
+          git commit --quiet --message head
+          git tag head
+
+          # 4. A head that only adds a column, tagged `pass`: nothing dangerous
+          git checkout --quiet -b pass base
+          echo 'ALTER TABLE users ADD COLUMN age integer;' > migrations/002.sql
+          git add -A
+          git commit --quiet --message pass
+          git tag pass
+
+          # 5. A head whose migration fails, tagged `broken`: no review can be made
+          git checkout --quiet -b broken base
+          echo 'SELECT 1/0;' > migrations/002.sql
+          git add -A
+          git commit --quiet --message broken
+          git tag broken
+
+          # 6. Where it is, for the next steps
+          echo "path=$fixture" >> "$GITHUB_OUTPUT"
+
+      # continue-on-error: the Action is meant to fail here, and the next step checks that it did
+      - name: Review the fixture
+        id: review
+        uses: ./
+        continue-on-error: true
+        with:
+          migrate: bun ${{ github.workspace }}/packages/cli/src/test/migrator.fixtures.ts
+          working-directory: ${{ steps.fixture.outputs.path }}
+          base: base
+          head: head
+          comment: 'false'
+
+      - name: The Action failed on the dropped column, and recorded both findings
+        env:
+          STEP_OUTCOME: ${{ steps.review.outcome }}
+          OUTCOME: ${{ steps.review.outputs.outcome }}
+          RECORD: ${{ steps.review.outputs.record }}
+        run: |
+          set -euo pipefail
+          # 1. The step failed, and said so
+          test "$STEP_OUTCOME" = failure
+          test "$OUTCOME" = failed
+
+          # 2. The record exists and holds the rename (a warning) and the drop (a danger)
+          test -s "$RECORD"
+          jq -e '[.findings[].code] | sort == ["column-dropped", "column-renamed"]' "$RECORD"
+          jq -e '.outcome == "failed" and .counts.danger == 1' "$RECORD"
+
+      # continue-on-error for the three runs after it too: each is checked by the step after it
+      - name: Review a head that only adds a column
+        id: passing
+        uses: ./
+        continue-on-error: true
+        with:
+          migrate: bun ${{ github.workspace }}/packages/cli/src/test/migrator.fixtures.ts
+          working-directory: ${{ steps.fixture.outputs.path }}
+          base: base
+          head: pass
+          comment: 'false'
+
+      - name: The Action passed, and recorded it
+        env:
+          STEP_OUTCOME: ${{ steps.passing.outcome }}
+          OUTCOME: ${{ steps.passing.outputs.outcome }}
+          RECORD: ${{ steps.passing.outputs.record }}
+        run: |
+          set -euo pipefail
+          test "$STEP_OUTCOME" = success
+          test "$OUTCOME" = passed
+          jq -e '.outcome == "passed"' "$RECORD"
+
+      - name: Review a head whose migration fails
+        id: broken
+        uses: ./
+        continue-on-error: true
+        with:
+          migrate: bun ${{ github.workspace }}/packages/cli/src/test/migrator.fixtures.ts
+          working-directory: ${{ steps.fixture.outputs.path }}
+          base: base
+          head: broken
+          comment: 'false'
+
+      - name: The Action failed and wrote no record
+        env:
+          STEP_OUTCOME: ${{ steps.broken.outcome }}
+          OUTCOME: ${{ steps.broken.outputs.outcome }}
+          RECORD: ${{ steps.broken.outputs.record }}
+        run: |
+          set -euo pipefail
+          test "$STEP_OUTCOME" = failure
+          test "$OUTCOME" = failed
+          test -z "$RECORD"
+
+      - name: Review with a time limit of 0
+        id: bad-option
+        uses: ./
+        continue-on-error: true
+        with:
+          migrate: bun ${{ github.workspace }}/packages/cli/src/test/migrator.fixtures.ts
+          working-directory: ${{ steps.fixture.outputs.path }}
+          base: base
+          head: pass
+          time-limit: '0'
+          comment: 'false'
+
+      - name: The Action failed on the bad option, and every container is gone
+        env:
+          STEP_OUTCOME: ${{ steps.bad-option.outcome }}
+        run: |
+          set -euo pipefail
+          test "$STEP_OUTCOME" = failure
+          test -z "$(docker ps --all --quiet --filter name=bfloo-replay-)"

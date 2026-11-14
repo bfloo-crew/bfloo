@@ -1,24 +1,51 @@
 # Working in this repository
 
-A Bun workspace for the `bfloo` CLI. As of 2026-10-22 it holds `packages/cli`, compiled into one
+A Bun workspace for the `bfloo` CLI. As of 2026-11-12 it holds `packages/cli`, compiled into one
 `bfloo` binary. It answers `--help` and `--version`, checks the project's `bfloo/config.yaml` when
-run bare (`packages/cli/src/project` finds it, `src/config` reads it), and has three commands, each
+run bare (`packages/cli/src/project` finds it, `src/config` reads it), and has five commands, each
 as text or, with `--json`, as JSON: `bfloo init`, which writes a project's first config from the
 database address it already sets, never a value, and keeps its `.env` files out of git
 (`packages/cli/src/commands/init`), asking on a terminal what it can't guess; `bfloo env`, which
 shows where each variable the config reads comes from (`packages/cli/src/commands/env`, reading
 `src/variables`); and `bfloo ping`, which connects to each database read-only and says whether
 it can be reached, safely, on PostgreSQL 16 (`packages/cli/src/commands/ping`, through
-`src/connection`), a spinner on stderr while it connects. `packages/terminal`
-(`@bfloo/terminal`), bundled into the binary and shared with the tooling, holds what a stream can
-show (colour, how many colours, motion, width), the looks text is painted in, text made safe for
-a terminal and wrapped to its width, that spinner, and the questions a command asks a person at a
-terminal. Every command's text marks what a word is: paths cyan, variables purple, commands and
-config keys bold (`output/terminal.ts`). The rest is shared tooling: `packages/eslint-config`,
-`packages/typescript-config`, `packages/test-harness` (what every package's tests run with, and
-the playground script, `bun run playground`) and `packages/verify`, which runs every check and
-holds the specs of the scripts in `.husky/checks`. `CONTRIBUTING.md` covers setup, the checks and
-the sign-off.
+`src/connection`), a spinner on stderr while it connects; and `bfloo review`, which replays a pull
+request's migrations at its base and head on a throwaway database (the address in
+`BFLOO_REPLAY_DATABASE_URL`, or, when none is given, a PostgreSQL bfloo starts with Docker itself
+and removes after, from `--postgres-image`) and writes what they did as a PR comment and a review
+record (`packages/cli/src/commands/review`, through `src/replay`, `src/diff`, `src/findings` and
+`src/review`), needing no config; and `bfloo gate`, which in a deploy pipeline replays on the same
+kind of throwaway database (started with Docker when no address is given), reads the target
+database read-only, blocks when it differs from what the deployed commit makes or a danger
+finding isn't accepted (`packages/cli/src/commands/gate`, sharing `packages/cli/src/pipeline`
+with `review`, which starts the throwaway database in `pipeline/throwaway.ts` through
+`src/lib/docker.ts`). `packages/cli/src/snapshot` reads a database's tables, columns,
+constraints, indexes and enum types, with PostgreSQL's ids, for the gate, leaving out the built-in
+list every comparison leaves out (bfloo's namespace, extensions' tables and enum types, the
+migration tools' bookkeeping tables) and recording the tables; it reads at one moment (repeatable
+read, read only) and pins the session settings that change how PostgreSQL prints
+(`snapshot/constants.ts`). `packages/cli/src/diff` compares two
+snapshots, telling a rename from a drop by PostgreSQL's ids. `packages/cli/src/findings` tells a pull request's
+destructive and risky steps from the diff's changes (about a table or column, an enum type, a
+constraint or an index; a constraint, index or partition change is a warning or a note, never a
+danger, as of 2026-11-13). `packages/cli/src/review` builds the
+review record and the PR comment from it, telling every change, constraints, indexes and enum
+types included, and gate's drift in the same words. `packages/cli/src/replay` runs a team's migrate command at a
+pull request's base and head on a throwaway database and reads a snapshot after each.
+`packages/terminal` (`@bfloo/terminal`), bundled into the binary
+and shared with the tooling, holds what a stream can show (colour, how many colours, motion,
+width), the looks text is painted in, text made safe for a terminal and wrapped to its width, that
+spinner, and the questions a command asks a person at a terminal. Every command's text marks what a
+word is: paths cyan, variables purple, commands and config keys bold (`output/terminal.ts`). The
+rest is shared tooling: `packages/eslint-config`, `packages/typescript-config`,
+`packages/test-harness` (what every package's tests run with, and the playground script,
+`bun run playground`) and `packages/verify`, which runs every check and holds the specs of the
+scripts in `.husky/checks`, and the workflow-safety rules (pinned third-party actions, no script
+injection) that every GitHub Actions file passes. The GitHub Action (as of 2026-11-12) is the root
+`action.yml`, self-tested by `.github/workflows/action.yml` and documented in
+`docs/github-action.md`: it runs `bfloo review` on a pull request on a throwaway PostgreSQL, writes
+the job summary and one PR comment kept up to date, and fails the check on danger.
+`CONTRIBUTING.md` covers setup, the checks and the sign-off.
 
 ## Commands
 
@@ -91,6 +118,8 @@ the sign-off.
 - The user docs: `docs/config.md` tells every option of `bfloo/config.yaml`, and every CLI
   message about the file links to it. A change to the config's schema, its rules, how a connection
   is made from it, or how variables and `.env` files are read updates the page in the same commit.
+  `docs/github-action.md` tells the Action's inputs, outputs and failures: a change to `bfloo
+review`'s options, exit codes or outputs, or to `action.yml`, updates it in the same commit.
 - Names under a package's `src/` are kebab-case, folders and files alike (`client-config.ts`),
   each named for its one topic or operation: never `helpers`, `misc`, `common`, `shared` or
   `core`. `lib` is only `src/lib`, the code that knows nothing of the product, and `utils` only

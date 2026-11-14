@@ -75,9 +75,21 @@ export function versionProblem(server: ServerFacts, settings: Settings): string 
 }
 
 /**
- * Runs work in a transaction that can change nothing, then rolls it back: `BEGIN READ ONLY`, with
- * `SET LOCAL statement_timeout`, so each statement in it is also held to {@link TIME_LIMIT} by the
- * server itself. A write in the work is refused by the server (`25006`).
+ * Runs work in a transaction that can change nothing, then rolls it back:
+ * `BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`, with `SET LOCAL
+ * statement_timeout`, so each statement in it is also held to {@link TIME_LIMIT} by the server
+ * itself. A write in the work is refused by the server (`25006`).
+ *
+ * Repeatable read gives every query in the work one snapshot of the database, taken at the first,
+ * so a change another session commits meanwhile is not seen by the next query (a plain `READ ONLY`
+ * transaction is read committed, and each query would see the database as it is when it starts).
+ * That is what a read made of several queries needs (`readSnapshotIn`); `readServer` asks one
+ * query and is unaffected. On a primary a read-only transaction at this level is never refused
+ * for a conflict with another session's work (no serialization failure); on a hot standby, WAL
+ * replay can cancel it (`40001`, "canceling statement due to conflict with recovery") after
+ * `max_standby_streaming_delay`, and the read then fails like any other failed statement. It
+ * takes no lock on a team's tables, so it can't make a busy database wait; a read holds only the
+ * shared lock any query takes on what it reads (as of 2026-11-13).
  *
  * When a statement fails, the transaction is rolled back before the failure is thrown, the
  * connection left usable; except after pg's own time limit, when a `ROLLBACK` would wait as long
@@ -94,8 +106,9 @@ export async function readOnly<Result>(
   client: Client,
   work: (client: Client) => Promise<Result>
 ): Promise<Result> {
-  // 1. The transaction, and the server's own time limit on each statement in it
-  await client.query('BEGIN READ ONLY');
+  // 1. The transaction, one snapshot for all its queries, and the server's own time limit on each
+  // statement in it
+  await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
   let result: Result;
   try {
     await client.query(`SET LOCAL statement_timeout = ${TIME_LIMIT}`);

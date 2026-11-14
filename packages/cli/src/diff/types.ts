@@ -1,0 +1,566 @@
+// The shape of a diff: the changes between two snapshots' enum types, tables, columns, constraints
+// and indexes, told apart by PostgreSQL's ids where both were read from one database. Plain data
+// only (strings, numbers, booleans, null, arrays and objects), as the changes go into a review
+// record
+
+import type {
+  IdentityKind,
+  SnapshotColumn,
+  SnapshotConstraint,
+  SnapshotIndex,
+  TableKind
+} from '../snapshot/types.ts';
+
+/** A table as a person names it: its schema and its name. */
+export interface TableName {
+  /** The name of the schema the table is in. */
+  namespace: string;
+  /** The table's name. */
+  name: string;
+}
+
+/**
+ * A field's value before a change and after it.
+ *
+ * @typeParam T - The field's type.
+ */
+export interface Before<T> {
+  /** The value in the earlier snapshot. */
+  before: T;
+  /** The value in the later snapshot. */
+  after: T;
+}
+
+/** A table the later snapshot has and the earlier one lacks. */
+export interface TableAdded {
+  /** The change's kind. */
+  type: 'table-added';
+  /** The new table. */
+  table: TableName;
+  /** Whether it is a plain or a partitioned table. */
+  tableKind: TableKind;
+}
+
+/** A table the earlier snapshot has and the later one lacks. */
+export interface TableRemoved {
+  /** The change's kind. */
+  type: 'table-removed';
+  /** The table that is gone, by the name it had. */
+  table: TableName;
+  /** Whether it was a plain or a partitioned table. */
+  tableKind: TableKind;
+}
+
+/** A table kept under another name in the same schema (same oid). */
+export interface TableRenamed {
+  /** The change's kind. */
+  type: 'table-renamed';
+  /** The table's name before. */
+  before: TableName;
+  /** The table's name after; the same schema. */
+  after: TableName;
+}
+
+/**
+ * A table kept in another schema (same oid). A table moved and renamed at once is this one change:
+ * its two names differ in both fields.
+ */
+export interface TableMoved {
+  /** The change's kind. */
+  type: 'table-moved';
+  /** The table's name before. */
+  before: TableName;
+  /** The table's name after. */
+  after: TableName;
+}
+
+/**
+ * A table that is plain in one snapshot and partitioned in the other. It comes only from a
+ * comparison by schema and name: PostgreSQL has no ALTER between plain and partitioned, and a
+ * partitioned table gets a new oid, so within one database it is a removal and an addition.
+ */
+export interface TableKindChanged {
+  /** The change's kind. */
+  type: 'table-kind-changed';
+  /** The table, by its later name. */
+  table: TableName;
+  /** Its kind before and after. */
+  tableKind: Before<TableKind>;
+}
+
+/**
+ * A table that became a partition of a partitioned table (`ATTACH PARTITION`) in the later
+ * snapshot. The copies of the parent's keys and indexes PostgreSQL then keeps on it are not told
+ * as constraints or indexes added.
+ */
+export interface PartitionAttached {
+  /** The change's kind. */
+  type: 'partition-attached';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The partitioned table it is now a partition of, by its name in the later snapshot. */
+  parent: TableName;
+  /** The bounds it is attached with, as PostgreSQL prints them (`FOR VALUES FROM (1) TO (10)`). */
+  bound: string;
+}
+
+/**
+ * A partition that stays a partition of the same parent but covers other bounds in the later
+ * snapshot, as when it is detached and attached again with other bounds, or moved to the
+ * `DEFAULT` partition. A partition that changes its parent is told as detached and attached
+ * instead.
+ */
+export interface PartitionBoundChanged {
+  /** The change's kind. */
+  type: 'partition-bound-changed';
+  /** The partition, by its later name. */
+  table: TableName;
+  /** The partitioned table it is a partition of, by its name in the later snapshot. */
+  parent: TableName;
+  /** The bounds, as PostgreSQL prints them, before and after. */
+  bound: Before<string>;
+}
+
+/**
+ * A table that stopped being a partition (`DETACH PARTITION`) in the later snapshot. The copies
+ * of the parent's keys and indexes it kept become its own, and are not told as constraints or
+ * indexes added.
+ */
+export interface PartitionDetached {
+  /** The change's kind. */
+  type: 'partition-detached';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The partitioned table it was a partition of, by its name in the earlier snapshot. */
+  parent: TableName;
+}
+
+/** A column the later snapshot's table has and the earlier one's lacks. */
+export interface ColumnAdded {
+  /** The change's kind. */
+  type: 'column-added';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The new column, with every field. */
+  column: SnapshotColumn;
+}
+
+/** A column the earlier snapshot's table has and the later one's lacks. */
+export interface ColumnRemoved {
+  /** The change's kind. */
+  type: 'column-removed';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The column that is gone, with every field it had. */
+  column: SnapshotColumn;
+}
+
+/** A column kept under another name (same table, same attnum). */
+export interface ColumnRenamed {
+  /** The change's kind. */
+  type: 'column-renamed';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The column's attnum, the same in both snapshots. */
+  attnum: number;
+  /** The column's name before. */
+  before: string;
+  /** The column's name after. */
+  after: string;
+}
+
+/**
+ * The fields of a column that differ, each with its value before and after, as printed: within
+ * one database a field is listed only when what PostgreSQL stores for it differs, so a printed
+ * text that changed because another object was renamed is not a change.
+ */
+export interface ColumnFieldChanges {
+  /** The type, as `format_type` writes it. */
+  type?: Before<string>;
+  /** Whether the column refuses null. */
+  notNull?: Before<boolean>;
+  /** The default expression. */
+  default?: Before<string | null>;
+  /** How the column is an identity column. */
+  identity?: Before<IdentityKind | null>;
+  /** The generated column's expression. */
+  generated?: Before<string | null>;
+  /** The collation, where it differs from the type's default. */
+  collation?: Before<string | null>;
+}
+
+/** A kept column whose fields changed: one change for the column, with every changed field. */
+export interface ColumnChanged {
+  /** The change's kind. */
+  type: 'column-changed';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The column, by its later name. */
+  column: string;
+  /** The fields that differ; at least one. */
+  fields: ColumnFieldChanges;
+}
+
+/**
+ * A constraint the later snapshot's table has and the earlier one's lacks. In one database, not
+ * one made again under its name with a new oid, unless it became a constraint of another kind:
+ * a removal and an addition of one name and kind are dropped if it is the same one, else replaced
+ * by a `ConstraintChanged`, or told as a `ConstraintMadeAgain` if it is the same rule; nor one
+ * made again under another name as the same rule, which is one `ConstraintMadeAgain` too (see
+ * `diffConstraints`).
+ */
+export interface ConstraintAdded {
+  /** The change's kind. */
+  type: 'constraint-added';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The new constraint, with every field. */
+  constraint: SnapshotConstraint;
+}
+
+/**
+ * A constraint the earlier snapshot's table has and the later one's lacks. In one database, not
+ * one made again under its name with a new oid, nor one made again under another name as the same
+ * rule, which is one `ConstraintMadeAgain` (see `diffConstraints`): see `ConstraintAdded`.
+ */
+export interface ConstraintRemoved {
+  /** The change's kind. */
+  type: 'constraint-removed';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The constraint that is gone, with every field it had. */
+  constraint: SnapshotConstraint;
+}
+
+/**
+ * A constraint kept under another name (same table, one oid); in one database only. A constraint
+ * dropped and added again under another name as the same rule is no rename: it is a
+ * `ConstraintMadeAgain` (see `diffConstraints`).
+ */
+export interface ConstraintRenamed {
+  /** The change's kind. */
+  type: 'constraint-renamed';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The constraint's oid, the one both snapshots give it. */
+  oid: number;
+  /** The constraint's name before. */
+  before: string;
+  /** The constraint's name after. */
+  after: string;
+}
+
+/**
+ * A constraint made again as the same rule, under its name or another; in one database only.
+ * Dropped and added again, PostgreSQL checks a foreign key's or a check's rows again and builds a
+ * key's index again, and the table waits meanwhile; Django does it to every foreign key that
+ * points at a renamed model, Prisma around a model rename. It is not told when PostgreSQL itself
+ * made the constraint again because a column it covers, or a foreign key's referenced column,
+ * changed its type, modifier or collation: that column's own change tells it (see
+ * `diffConstraints`).
+ *
+ * As of 2026-11-13: PostgreSQL also makes a constraint again under its name when a column it
+ * covers is set again to the type it has (`ALTER COLUMN ... TYPE` with the same type, which
+ * Rails' `change_column` writes), without checking rows or building an index. The two snapshots
+ * cannot tell that from a drop and an add under one name, so the change says "made again" and
+ * its finding is a note that names the wait as a condition. Under two names it is always a drop
+ * and an add, and its finding is a warning.
+ */
+export interface ConstraintMadeAgain {
+  /** The change's kind. */
+  type: 'constraint-made-again';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The constraint as it was, with its own oid; its name is the earlier one. */
+  before: SnapshotConstraint;
+  /** The constraint as it is, with its own oid; its name is the later one, equal or not. */
+  after: SnapshotConstraint;
+}
+
+/**
+ * The fields of a constraint that can differ: its covered `columns`, the foreign key's
+ * `references` (the table and its columns), `onUpdate`, `onDelete` (with the columns of
+ * `ON DELETE SET NULL (...)`) and `match`, `deferrable`, `deferred`, `validated`, a check's stored
+ * form (`check`), and its printed `definition`, which counts across two databases, and in one for
+ * a constraint made again whose stored fields show no difference (NULLS NOT DISTINCT).
+ */
+export type ConstraintField =
+  | 'columns'
+  | 'references'
+  | 'onUpdate'
+  | 'onDelete'
+  | 'match'
+  | 'deferrable'
+  | 'deferred'
+  | 'validated'
+  | 'check'
+  | 'definition';
+
+/**
+ * A kept constraint whose fields changed: one change for the constraint. Within one database a
+ * field counts when what PostgreSQL stores for it differs, so a definition that was reprinted
+ * because a column it uses was renamed is no change; across two, when the printed definition,
+ * `deferrable`, `deferred` or `validated` differ. Also, in one database, the one change of a
+ * constraint dropped and added again under its name with a new oid that is not the same one (a
+ * check rebuilt for a retyped column, which cannot be told from one rewritten, is shown with both
+ * printed forms).
+ */
+export interface ConstraintChanged {
+  /** The change's kind. */
+  type: 'constraint-changed';
+  /** The table, by its later name. */
+  table: TableName;
+  /**
+   * The constraint in the earlier snapshot, with every field. For a kept constraint it has the
+   * oid of `after`; for one made again under its name, another; across two databases it is the
+   * earlier database's. Its name is the earlier name when the same object was also renamed; that
+   * rename is told by its own `constraint-renamed` change. Across two databases only `fields`,
+   * the printed `definition` and the flags are comparable; the oids, attnums, `backingIndexOid`
+   * and stored forms belong to their own database, so `before.oid` and `after.oid` differing
+   * there is no change.
+   */
+  before: SnapshotConstraint;
+  /**
+   * The constraint in the later snapshot, with every field; its name is the constraint's name (the
+   * later one after a rename), and its kind, columns and reference tell what the change risks.
+   * The same holds across two databases as for `before`.
+   */
+  after: SnapshotConstraint;
+  /** The fields that differ; at least one. */
+  fields: ConstraintField[];
+}
+
+/**
+ * An index the later snapshot's table has and the earlier one's lacks. In one database, not one
+ * made again under its name with a new oid: a removal and an addition of one name are dropped if
+ * it is the same one, else replaced by an `IndexChanged` (see `diffIndexes`).
+ */
+export interface IndexAdded {
+  /** The change's kind. */
+  type: 'index-added';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The new index, with every field. */
+  index: SnapshotIndex;
+}
+
+/**
+ * An index the earlier snapshot's table has and the later one's lacks. In one database, not one
+ * made again under its name with a new oid: see `IndexAdded`.
+ */
+export interface IndexRemoved {
+  /** The change's kind. */
+  type: 'index-removed';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The index that is gone, with every field it had. */
+  index: SnapshotIndex;
+}
+
+/** An index kept under another name (same table, same oid); in one database only. */
+export interface IndexRenamed {
+  /** The change's kind. */
+  type: 'index-renamed';
+  /** The table, by its later name. */
+  table: TableName;
+  /** The index's oid, the same in both snapshots. */
+  oid: number;
+  /** The index's name before. */
+  before: string;
+  /** The index's name after. */
+  after: string;
+}
+
+/**
+ * The fields of an index that can differ: its access `method`, `unique`, its key `columns`, its
+ * `includes`, its `expressions`, its `predicate` (the `WHERE` condition), `nullsNotDistinct`,
+ * `valid`, its storage `options` (`WITH (...)`), and its printed `definition`, which counts across
+ * two databases, and in one for an index made again whose stored fields show no difference (a
+ * column made DESC).
+ */
+export type IndexField =
+  | 'method'
+  | 'unique'
+  | 'columns'
+  | 'includes'
+  | 'expressions'
+  | 'predicate'
+  | 'nullsNotDistinct'
+  | 'options'
+  | 'valid'
+  | 'definition';
+
+/**
+ * A kept index whose fields changed: one change for the index. Within one database a field counts
+ * when what PostgreSQL stores for it differs, so a definition reprinted because a column it uses
+ * was renamed is no change; across two, when the printed definition or the validity differ. Also,
+ * in one database, the one change of an index dropped and created again under its name with a
+ * new oid that is not the same one.
+ */
+export interface IndexChanged {
+  /** The change's kind. */
+  type: 'index-changed';
+  /** The table, by its later name. */
+  table: TableName;
+  /**
+   * The index in the earlier snapshot, with every field. For a kept index it has the oid of
+   * `after`; for one made again under its name, another; across two databases it is the earlier
+   * database's. Its name is the earlier name when the same object was also renamed; that rename
+   * is told by its own `index-renamed` change. Across two databases only `fields`, the printed
+   * `definition` and the flags are comparable; the oids, attnums and stored forms belong to their
+   * own database, so `before.oid` and `after.oid` differing there is no change.
+   */
+  before: SnapshotIndex;
+  /**
+   * The index in the later snapshot, with every field; its name is the index's name (the later
+   * one after a rename). The same holds across two databases as for `before`.
+   */
+  after: SnapshotIndex;
+  /** The fields that differ; at least one. */
+  fields: IndexField[];
+}
+
+/** An enum type as a person names it: its schema and its name. */
+export interface EnumName {
+  /** The name of the schema the type is in. */
+  namespace: string;
+  /** The type's name. */
+  name: string;
+}
+
+/** An enum type the later snapshot has and the earlier one lacks. */
+export interface EnumAdded {
+  /** The change's kind. */
+  type: 'enum-added';
+  /** The new type. */
+  enumType: EnumName;
+  /** Its labels in their order. */
+  labels: string[];
+}
+
+/** An enum type the earlier snapshot has and the later one lacks. */
+export interface EnumRemoved {
+  /** The change's kind. */
+  type: 'enum-removed';
+  /** The type that is gone, by the name it had. */
+  enumType: EnumName;
+  /** The labels it had, in their order. */
+  labels: string[];
+}
+
+/** An enum type kept under another name in the same schema (same oid); in one database only. */
+export interface EnumRenamed {
+  /** The change's kind. */
+  type: 'enum-renamed';
+  /** The type's name before. */
+  before: EnumName;
+  /** The type's name after; the same schema. */
+  after: EnumName;
+}
+
+/**
+ * An enum type kept in another schema (same oid); in one database only. A type moved and renamed
+ * at once is this one change: its two names differ in both fields.
+ */
+export interface EnumMoved {
+  /** The change's kind. */
+  type: 'enum-moved';
+  /** The type's name before. */
+  before: EnumName;
+  /** The type's name after. */
+  after: EnumName;
+}
+
+/**
+ * A label the later snapshot's enum type has and the earlier one's lacks (`ALTER TYPE ... ADD
+ * VALUE ... BEFORE | AFTER`). The enum changes are one kind per event, not one 'enum-changed' with
+ * a list: a label added, renamed, removed or reordered each means something else to a reviewer
+ * (an added label is safe, a renamed one breaks every query that names it), so a rule reads the
+ * kind, as it reads a column's `type` and not a field list.
+ */
+export interface EnumLabelAdded {
+  /** The change's kind. */
+  type: 'enum-label-added';
+  /** The type, by its later name. */
+  enumType: EnumName;
+  /** The new label. */
+  label: string;
+  /** Its place among the later labels, counted from 0. */
+  index: number;
+  /** The label just before it in the later type; null when it comes first. */
+  precededBy: string | null;
+}
+
+/** A label the earlier snapshot's enum type has and the later one's lacks. */
+export interface EnumLabelRemoved {
+  /** The change's kind. */
+  type: 'enum-label-removed';
+  /** The type, by its later name. */
+  enumType: EnumName;
+  /** The label that is gone. */
+  label: string;
+  /** The place it had among the earlier labels, counted from 0. */
+  index: number;
+}
+
+/**
+ * A label kept under other text (same label oid, `ALTER TYPE ... RENAME VALUE`); in one database
+ * only.
+ */
+export interface EnumLabelRenamed {
+  /** The change's kind. */
+  type: 'enum-label-renamed';
+  /** The type, by its later name. */
+  enumType: EnumName;
+  /** The label's oid, the same in both snapshots. */
+  oid: number;
+  /** The label's text before. */
+  before: string;
+  /** The label's text after. */
+  after: string;
+}
+
+/**
+ * Labels kept in both snapshots that stand in another order. It lists only the kept labels, each
+ * side in its own order, so an added or a removed label is not also a reorder.
+ */
+export interface EnumLabelsReordered {
+  /** The change's kind. */
+  type: 'enum-labels-reordered';
+  /** The type, by its later name. */
+  enumType: EnumName;
+  /** The kept labels as the earlier snapshot orders and words them, and as the later one does. */
+  labels: Before<string[]>;
+}
+
+/** One difference between two snapshots. */
+export type Change =
+  | EnumAdded
+  | EnumRemoved
+  | EnumRenamed
+  | EnumMoved
+  | EnumLabelAdded
+  | EnumLabelRemoved
+  | EnumLabelRenamed
+  | EnumLabelsReordered
+  | TableAdded
+  | TableRemoved
+  | TableRenamed
+  | TableMoved
+  | TableKindChanged
+  | PartitionAttached
+  | PartitionBoundChanged
+  | PartitionDetached
+  | ColumnAdded
+  | ColumnRemoved
+  | ColumnRenamed
+  | ColumnChanged
+  | ConstraintAdded
+  | ConstraintRemoved
+  | ConstraintRenamed
+  | ConstraintMadeAgain
+  | ConstraintChanged
+  | IndexAdded
+  | IndexRemoved
+  | IndexRenamed
+  | IndexChanged;

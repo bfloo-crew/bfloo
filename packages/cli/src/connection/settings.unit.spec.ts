@@ -1,11 +1,18 @@
 // `connectionSettings`: a URL and parts made into the same settings, their TLS decided, and every
 // problem naming its variable, never a value; `unsetVariables`, what keeps a connection from being
-// set up; and `placeOf`, where a server is in a message
+// set up; `sameDatabase`, whether two settings name one database; and `placeOf`, where a server is
+// in a message
 
 import { describe, expect, test } from 'bun:test';
 
 import { asKey, asVariable, say } from '../lib/utils/words.ts';
-import { connectionSettings, placeOf, type Settings, unsetVariables } from './settings.ts';
+import {
+  connectionSettings,
+  placeOf,
+  sameDatabase,
+  type Settings,
+  unsetVariables
+} from './settings.ts';
 
 // The project's folder, which a relative file is found from
 const ROOT = '/work/app';
@@ -427,6 +434,23 @@ describe('unsetVariables', () => {
     expect(
       unsetVariables({ url: { env: 'DATABASE_URL' } }, values({ DATABASE_URL: 'postgres://x/y' }))
     ).toEqual([]);
+  });
+});
+
+describe('sameDatabase', () => {
+  // A database on a host
+  const here = { host: 'db.example.com', port: 5432, database: 'app' };
+
+  test('is true for the same host, port and database, the host in any case', () => {
+    expect(sameDatabase(here, { ...here, host: 'DB.example.com' })).toBe(true);
+  });
+
+  test.each([
+    { name: 'host', other: { ...here, host: 'other.example.com' } },
+    { name: 'port', other: { ...here, port: 5433 } },
+    { name: 'database', other: { ...here, database: 'App' } }
+  ])('is false when the $name differs', ({ other }) => {
+    expect(sameDatabase(here, other)).toBe(false);
   });
 });
 

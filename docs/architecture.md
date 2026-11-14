@@ -37,8 +37,22 @@ src/
 ├── variables/       where each { env: NAME } comes from: the shell, then .env files; and a first
 │                    config's connection guessed from them
 ├── connection/      one database: url, settings, TLS, a read-only session, failures in words
+├── snapshot/        one database's structure, read from its catalogs with PostgreSQL's ids
+├── replay/          a team's migrate command run at a base and a head commit on one throwaway
+│                    database, a snapshot read after each
+├── diff/            two snapshots compared: enum types, tables, columns, constraints and indexes added, removed, renamed, made again, changed
+├── findings/        a diff's destructive and risky steps told: data lost, a deploy that can fail
+├── review/          a run's record (changes, findings, outcome) and the pull request comment; the
+│                    gate's record (drift, what was accepted, blocked or passed)
+├── pipeline/        what `bfloo review` and `bfloo gate` share: options, repository, throwaway
+│                    database (given, or started with Docker), commits, the replay shown, refusals,
+│                    files written
 ├── lib/
-│   ├── git.ts       what git says of a file: in a repository, tracked, ignored and by which rule
+│   ├── command.ts   a shell command run with a time limit and bounded output, children stopped
+│   ├── docker.ts    the docker command run with an argument list, never a shell: its output kept,
+│   │                a time limit, Docker's absence and its stopped daemon told apart
+│   ├── git.ts       what git says: a folder's repository, a ref's commit, where two commits branched apart, a file tracked or ignored
+│   ├── worktree.ts  commits checked out as worktrees in a temporary folder, removed after
 │   ├── postgres.ts  what PostgreSQL and libpq define: TLS modes, channel binding, the port
 │   ├── problems.ts  the one shape every reader reports a problem in
 │   ├── yaml/        YAML 1.2 with places, refusing what isn't plain; and written, with comments
@@ -60,6 +74,43 @@ this list: a change that adds, moves or removes a file updates it.
   per command: `command.ts` (its run) and `report.ts` (what it shows, pure). A command that asks
   holds its questions too, as `init` does: `constants.ts` (its defaults), `types.ts` (the plan its
   files share), `questions.ts` (the questions, given `ask`), then `report.ts` and `command.ts`.
+  `review/` holds `constants.ts` (how many findings the text lists), `options.ts` (the options
+  checked, pure, on top of `pipeline`'s), `report.ts` (the text of a review and the exit code of
+  its record) and `command.ts` (`bfloo review`: the repository, the throwaway database and the two
+  commits found through `pipeline`, their merge base, where the replay starts, then `diff`,
+  `findings` and `review` in turn, the files written). It needs no config.
+  `gate/` holds `constants.ts` (how many changes and findings the text lists), `options.ts` (the
+  options checked, pure, on top of `pipeline`'s: `--env`, `--accept-danger`, `--record`),
+  `target.ts` (the one database of the environment `--env` names: its settings made as `bfloo ping`
+  makes them, and its structure read through `connection` and `snapshot` in a read-only
+  transaction), `report.ts` (the text of a gate, in `review`'s words for changes and findings, and
+  the exit code of its record) and `command.ts` (`bfloo gate`: the config's target, the repository,
+  the throwaway database and the two commits through `pipeline`, the replay from the base commit
+  itself, the target read, the drift compared by name, the findings of base to head, the record).
+  It needs a config for its target, and never writes to it: the replay's environment holds none of
+  the variables the target's connection reads, `target.ts` naming them (a `.env` file a tool reads
+  itself can't be stripped, so production addresses stay out of the deploy job's checkout; as of
+  2026-11-12). The two are the commands that write
+  files of the person's choosing (`--comment`, `--record`), so `commands` may use `node:fs` and
+  `node:path` (as of 2026-11-12). A command's folder is its own: what two commands share is in
+  `pipeline`.
+- **`pipeline`**: `constants.ts` (the variable the throwaway database's address is read from, the
+  defaults of the options left out, the time limit's bounds, the label, image and time limits of
+  the throwaway PostgreSQL bfloo starts), `options.ts` (the options both commands take, declared
+  once for the help and checked: the head, the team's commands, the time limit, the image),
+  `repository.ts` (the git repository, the throwaway database's settings from its variable, or
+  that none is given, the commit each ref names, where the head branched off), `containers.ts`
+  (pure: what bfloo reads of docker's answers, which labelled containers an earlier run left, the
+  port Docker picked, the arguments of `docker run`), `throwaway.ts` (starts the throwaway
+  PostgreSQL with Docker when no address is given: sweeps the containers labelled
+  `bfloo.throwaway` whose bfloo process is gone, starts one with a random password given through
+  docker's environment and its port published on `127.0.0.1` alone, waits until it answers, and
+  hands back a way to remove it; Docker missing or stopped is a problem naming both ways out),
+  `replaying.ts` (the database given or started, `replayMigrations` with the spinner a person
+  watches, and the started container removed after on every path), `refusal.ts` (a run that could not be made, as text or `--json`),
+  `write.ts` (a file written, or why not). It sits between `commands` and `replay` and `connection`
+  (as of 2026-11-12), so `bfloo review` and `bfloo gate`, which never import each other, run the
+  same steps up to the diff.
 - **`output`**: `types.ts` (the text, each styled span marked by what it is, and the outcome),
   `constants.ts` (how much is shown), `layout.ts` (where a line's continuation lines start, and a
   line never wrapped: `hung`, `columnLine`, `verbatim`), `problem-list.ts` (a file's problems laid
@@ -85,9 +136,174 @@ this list: a change that adds, moves or removes a file updates it.
 - **`connection`**: `url.ts` (an address taken apart), `tls.ts` (every decision about encryption),
   `settings.ts` (a config's connection made into settings), `client-config.ts` (the settings as
   `pg`'s options), `open.ts` (the certificate authority's file read, the connection opened),
-  `session.ts` (what the server says of itself, read in a transaction that changes nothing, and
-  whether bfloo works with its version), `explain.ts` (a failure in a person's words),
+  `session.ts` (what the server says of itself, read in a transaction that changes nothing and
+  sees the database at one moment: repeatable read and read only, as of 2026-11-13; and whether
+  bfloo works with its version), `explain.ts` (a failure in a person's words),
   `constants.ts` (the time limit, the name, the local hosts, the PostgreSQL bfloo works with).
+- **`snapshot`**: `types.ts` (the snapshot's shape: tables, columns, constraints, indexes and enum
+  types as plain data, each with the ids PostgreSQL gives it, which tell a rename from a drop, and
+  each column's type, collation, default and expression, each constraint's columns, reference and
+  check, and each index's columns, expressions and condition, also as PostgreSQL stores them, which
+  a printed text does not keep when another object is renamed),
+  `catalog.ts` (the six set-based queries over the catalogs, and the rows they answer with),
+  `constraints.ts` (a constraint row made into the snapshot's constraint), `indexes.ts` (an index
+  row made into the snapshot's index), `enums.ts` (the enum rows, one per label, made into the
+  snapshot's enum types), `constants.ts` (bfloo's namespace, the
+  migration tools' bookkeeping tables and the session settings the read pins, `PRINT_SETTINGS`),
+  `left-out.ts` (which table is left out and why),
+  `read.ts` (the snapshot read in a session already open, read-only and at one moment, which it
+  checks with the server first and refuses otherwise, with `search_path` and the settings of
+  `PRINT_SETTINGS` pinned so the role's, the database's and the server's do not change the text;
+  and from settings on a connection opened and ended there). What a change committed during the
+  read can still do is in `readSnapshotIn`'s doc. The snapshot leaves out the built-in list every comparison
+  leaves out (bfloo's namespace, the tables and enum types extensions created, the migration
+  tools' bookkeeping tables) and records the tables in `leftOut` (as of 2026-11-12). An index that
+  a primary key, a unique or an exclusion constraint made is left out, as the constraint tells it
+  (the constraint keeps the oid of that index, so a diff within one database tells an index
+  adopted by `ADD CONSTRAINT ... USING INDEX` from one dropped),
+  and so is a partition's attached copy of its parent's index, which is read once on the table
+  that declares it (as of 2026-11-12). Those copies, and the constraints PostgreSQL keeps as
+  copies of another table's, are not described: each table's oids and names of them are read apart
+  (`clonedConstraints`, `clonedIndexes`) and it names the partitioned table it is a partition of
+  (`partitionOf`, with the partition's bounds as PostgreSQL prints them), so a diff tells a
+  partition attached, detached or with other bounds, not the copies that became a table's own or
+  the other way (as of 2026-11-13). A partition whose `DETACH PARTITION ... CONCURRENTLY` is half
+  done (`inhdetachpending`) counts as detached. It sits after `connection`
+  in the flow: the gate will read a snapshot of the base and of the head (as of 2026-11-12).
+- **`replay`**: `constants.ts` (the variable the address goes in, the output kept and shown, the
+  variables left out), `types.ts` (what a replay is given and gives back), `environment.ts` (the
+  environment the team's commands run in, and the address and password blanked out of their
+  output), `step.ts` (one command run in a checkout, and a failure said with the end of its
+  output), `replay.ts` (`replayMigrations`: the database checked to hold no tables, the base and
+  head checked out, the team's install and migrate commands run at each, a snapshot read after
+  each; a schema, type, view or function the database holds besides is not looked for). It sits
+  after `snapshot` and before `diff` in the flow: the gate replays the pull request's migrations on
+  one throwaway database, at the base and then the head, so only the head's new migrations run on
+  the second pass, and compares the two snapshots with `sameDatabase` true; `bfloo review` and
+  `bfloo gate` call it, through `pipeline` (as of 2026-11-12). An `AbortSignal` in its input stops
+  the running command and ends the replay with its checkouts removed. The two commands pass no
+  signal (a `TODO(review)` in `pipeline/replaying.ts`): a signal ends bfloo through `main.ts`
+  (only once a progress has started, so not under `--json`), and `lib/command.ts` stops the
+  running children as the process ends.
+- **`diff`**: `types.ts` (the changes as plain data: an enum type added, removed, renamed or
+  moved, an enum label added, removed, renamed, or the kept labels reordered, a table added,
+  removed, renamed, moved or of another kind, a partition attached, detached or with other
+  bounds, a column added,
+  removed, renamed or changed, a constraint added, removed, renamed, made again or changed, an
+  index added, removed, renamed or changed; a constraint made again, or a constraint or an index
+  changed, holds the whole object before and after (two oids for one made again under its name),
+  and, for a change, the fields that differ),
+  `columns.ts` (one table's columns
+  compared, matched by attnum or by name, a type, default, expression or collation told changed by
+  its stored form in one database and by its printed text across two), `constraints.ts` (one
+  table's constraints compared, matched by oid or by name, a field told changed by its stored form
+  in one database and by the printed definition across two; one dropped and added again under its
+  name, as a drop and an add, `ALTER COLUMN ... TYPE` (also with the type the column has, which
+  Rails' `change_column` writes) or a Prisma model rename does, is one
+  `constraint-made-again` when it is the same rule (nothing when PostgreSQL made it again for a
+  retyped column, or for a retyped column a foreign key points at, which the column's own change
+  tells), else one `constraint-changed`; one dropped and added again under another name as the
+  same rule, as Django does to a foreign key after a table rename, is one `constraint-made-again`
+  too, each removal pairing with the first addition of the same rule in name order; a rename in
+  place (the same oid under another name) stays `constraint-renamed`. `compare.ts` passes the
+  retyped columns down, their attnums by table oid), `indexes.ts` (one table's indexes
+  compared the same way; one dropped and created again under its name is no change when it is the
+  same one, else one change of it), `enums.ts` (the enum types compared, matched by oid
+  or by schema and name, their labels by label oid or by text; one change kind per event, as a
+  label added, renamed, removed or reordered each means something else to a reviewer. In one
+  database a type dropped and made again under its name, as Prisma removes a label, is one kept
+  type, its labels compared by text, and the columns moved to it, or to its array type, have not
+  changed their type: a snapshot's enum type carries the oid of its array type for that),
+  `numbers.ts` (two lists of attnums told the same, as a list or as a set), `strings.ts` (two
+  lists of strings, as an index's storage options, told the same), `compare.ts` (two snapshots
+  compared: tables matched by oid or by schema and name, the changes in a fixed order: the enum
+  types' first, as a type is made before a column uses it, then each table's own, including the
+  partition it leaves and the one it joins, or its bounds, its columns, its constraints and its indexes; the
+  clones of either snapshot are left out of the constraints and indexes compared), `order.ts` (the
+  byte order names are sorted in). It sits after `replay` in the flow:
+  the gate reads a snapshot at the base and at the head, then compares them; with both read from
+  one database the ids tell a rename from a drop (as of 2026-11-12). Beside them,
+  `stack-prisma.integration.spec.ts`, `stack-drizzle.integration.spec.ts`,
+  `stack-rails.integration.spec.ts`, `stack-django.integration.spec.ts` and
+  `stack-plain-sql.integration.spec.ts` each hold the snapshot and the diff to a schema written the
+  way one tool writes it (Prisma Migrate, Drizzle Kit, Active Record, Django's `sqlmigrate`, plain
+  SQL migration files; a stack test, `docs/testing/integration.md`).
+- **`findings`**: `types.ts` (a finding as plain data: a stable code, a severity of danger,
+  warning or note, the changes it comes from, the facts behind it; a `TableFinding` has the table
+  and column, an `EnumFinding` the enum type and neither of those, a `ConstraintFinding` the
+  table and the constraint, an `IndexFinding` the table and the index),
+  `codes.fixtures.ts` (test only: every code as a list at run time, for the check that the
+  severity table has a row for each), `severity.ts` (the one table of every code's severity, and the two that depend on a fact: a
+  constraint replaced by a validated one, an index replaced by a unique one),
+  `type-changes.ts` (what PostgreSQL 16 does when a column's type changes: whether it rewrites the
+  table and whether it can fail on a row, for the pairs measured, else unknown), `new-columns.ts`
+  (the columns a diff adds with nothing to fill them, which a new foreign key or unique key over
+  only them cannot be broken by, assuming the migration does not fill them first, which the diff
+  cannot see, as of 2026-11-13), `dropped-with.ts` (the constraints and indexes PostgreSQL drops
+  with a column or table the same diff drops, which tell no finding), `constraint-rules.ts` (a constraint added,
+  removed, validated, made NOT VALID, changed in when it is checked or replaced, or made again as
+  the same rule (a warning under two names, for the wait a drop and an add causes: PostgreSQL
+  checks its rows or builds its index again; a note under one name, which may be PostgreSQL
+  making it again by itself with no wait, as a column set to the type it has does, and says the
+  wait as a condition; none for a NOT VALID foreign key or check); a rename in place is no
+  finding),
+  `index-rules.ts` (an index added, removed, made INVALID
+  or replaced), `rules.ts` (`findingsOf`: a table or column dropped, a column replaced, a NOT NULL
+  added (on an existing column, or on a column added with no default to fill it), a type changed,
+  a rename or a move to another schema, identity or generation added or removed, a default taken
+  away; an enum label removed or renamed, an enum type renamed or moved, labels reordered; a
+  partition attached, detached or with other bounds; the constraint and index rules above. None of
+  the constraint, index or partition findings is a danger, as of 2026-11-13). It sits after `diff`
+  in the flow: replay
+  the migrations, read a snapshot, compare, then tell the destructive and risky steps (as of
+  2026-11-12).
+- **`review`**: `constants.ts` (the record's format version, the comment's marker, the order
+  severities are told in, the severities that fail the check, the longest definition a sentence
+  shows), `types.ts` (the review record as
+  plain data, JSON underneath: the pull request's base and head, the changes, the findings, what
+  the snapshots left out, the counts per severity and the outcome; the gate's input, record and
+  outcome: `GateInput`, `GateRecord`, `GateOutcome`), `record.ts` (`reviewRecordOf`:
+  the record built, both left-out lists merged), `inline-code.ts` (what a team wrote, in a code
+  span nothing can break out of), `names.ts` (a table, column or enum type as the comment names it,
+  without `public.`), `finding-words.ts` (a sentence for every finding code; the constraint and
+  index findings' sentences are in `constraint-finding-words.ts` and `index-finding-words.ts`, and
+  the finding's facts are read by `finding-facts.ts`), `change-words.ts` (a
+  line for every type of change, constraints, indexes and enum types included; a changed
+  constraint or index is named by its kind, and each flag that differs says which way it moved; a
+  constraint made again says so, and says dropped and added again, with its new name, only
+  under two names),
+  `constraint-words.ts` (a constraint kind as a noun, and why a constraint's stored form differs,
+  which both a change's line and a finding's sentence tell), `shown-definition.ts` (a definition
+  or a partition bound, cut to `DEFINITION_MAX_CHARS` for a finding's sentence), `comment.ts` (`commentOf`: the Markdown of the pull request comment, with
+  its marker first), `gate-record.ts` (`gateRecordOf`: the review record's fields plus the
+  gate's environment, the target's drift, the danger findings `--accept-danger` let through, and
+  its own outcome, `blocked` or `passed`; the review record's format is unchanged, so its format
+  version stays). It sits after `findings` in the flow: replay the migrations, read a snapshot,
+  compare, tell the risky steps, then record the run and render the comment from the record (as
+  of 2026-11-12). The version of bfloo is an input, as `program` is not imported.
+- **The GitHub Action** (as of 2026-11-12), outside `packages/cli/src`: `action.yml` at the root
+  (a composite action: build bfloo, start a throwaway PostgreSQL, run `bfloo review`, write the
+  job summary, keep one PR comment up to date, remove the database, fail the job on danger),
+  self-tested by `.github/workflows/action.yml` and documented in `docs/github-action.md`.
+  `packages/verify` holds it to the workflow-safety rules (`workflow-safety.ts`: pinned actions,
+  no script injection; every GitHub Actions file passes them) and runs its shell steps under
+  bash with stand-ins (`action.integration.spec.ts`).
+- **`lib/command.ts`**: a shell command run in a folder with a given environment, its combined
+  output kept to the last bytes, the command and its children stopped at a time limit, when an
+  `AbortSignal` aborts and when bfloo ends; a process that leaves the group is abandoned, not
+  stopped. **`lib/worktree.ts`**: commits checked out as git worktrees in a temporary folder
+  (`worktrees-…`) for the length of one piece of work, and removed after it whatever happened; git
+  is run through `lib/git.ts`. **`lib/docker.ts`**: `docker` run as a program with an argument
+  list (no shell, so no argument is read as anything else), its output kept to the end, stopped at
+  a time limit, and told apart when there is no `docker` on the PATH or its daemon isn't running;
+  a secret goes in the environment (`--env NAME`), never in an argument, which the list of
+  processes shows (as of 2026-11-12).
+- **`test`**, test only: the fixtures shared across folders, such as `postgres.fixtures.ts` (a test
+  database's settings) and `stacks.fixtures.ts` (what every stack's spec shares: a stack's SQL read
+  as text, and a listing of what a database holds, made from the catalog and from a snapshot). A
+  stack's two SQL files, its schema at a pull request's base and its migration, are in
+  `test/stacks/<tool>/` (folders `prisma/`, `drizzle/`, `rails/`, `django/` and `plain-sql/`, each
+  with `base.sql` and `migration.sql`, as of 2026-11-12).
 - **`lib/yaml`**: `constants.ts` (the depth limit), `refusals.ts` (what is never read), `keys.ts`
   (where each key is written), `read.ts` (the reading), `write.ts` (a value as text, with
   comments).
@@ -102,20 +318,29 @@ this list: a change that adds, moves or removes a file updates it.
 The table is in `packages/cli/eslint.config.js`, and `bfloo/area-imports` holds it. `import type`
 keeps to the areas, but is free of the modules column.
 
-| Area                           | May import                                                         | Runtime modules                         |
-| ------------------------------ | ------------------------------------------------------------------ | --------------------------------------- |
-| `lib/utils`, `lib/postgres.ts` | nothing                                                            |                                         |
-| `lib/problems.ts`              | lib/utils                                                          |                                         |
-| `lib/yaml`                     | lib/problems.ts, lib/utils                                         | `yaml`                                  |
-| `lib/git.ts`                   | lib/utils                                                          | `node:child_process`, `node:path`       |
-| `output`                       | lib/problems.ts, lib/utils                                         | `@bfloo/terminal`                       |
-| `config`                       | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils              | `zod`                                   |
-| `project`                      | config, lib/problems.ts, lib/git.ts, lib/utils                     | `node:fs`, `node:path`                  |
-| `variables`                    | config, project, lib/postgres.ts, lib/utils                        | `node:fs`, `node:util`                  |
-| `connection`                   | config, project, lib/postgres.ts, lib/utils                        | `node:fs`, `node:tls`, `pg`             |
-| `program`                      | project, output, lib/utils                                         | `node:util`, `node:path`                |
-| `commands`                     | program, project, variables, connection, config, output, lib/utils | `@bfloo/terminal`                       |
-| `main.ts`                      | program, commands, output, lib/utils                               | the `process` global, `@bfloo/terminal` |
+| Area                           | May import                                                                                                                         | Runtime modules                                       |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `lib/utils`, `lib/postgres.ts` | nothing                                                                                                                            |                                                       |
+| `lib/problems.ts`              | lib/utils                                                                                                                          |                                                       |
+| `lib/yaml`                     | lib/problems.ts, lib/utils                                                                                                         | `yaml`                                                |
+| `lib/git.ts`                   | lib/utils                                                                                                                          | `node:child_process`, `node:path`                     |
+| `lib/command.ts`               | nothing                                                                                                                            | `node:child_process`, `node:process`                  |
+| `lib/docker.ts`                | nothing                                                                                                                            | `node:child_process`                                  |
+| `lib/worktree.ts`              | lib/git.ts                                                                                                                         | `node:fs`, `node:os`, `node:path`                     |
+| `output`                       | lib/problems.ts, lib/utils                                                                                                         | `@bfloo/terminal`                                     |
+| `config`                       | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils                                                                              | `zod`                                                 |
+| `project`                      | config, lib/problems.ts, lib/git.ts, lib/utils                                                                                     | `node:fs`, `node:path`                                |
+| `variables`                    | config, project, lib/postgres.ts, lib/utils                                                                                        | `node:fs`, `node:util`                                |
+| `connection`                   | config, project, lib/postgres.ts, lib/utils                                                                                        | `node:fs`, `node:tls`, `pg`                           |
+| `snapshot`                     | connection, lib/utils                                                                                                              |                                                       |
+| `replay`                       | snapshot, connection, lib/command.ts, lib/worktree.ts, lib/utils                                                                   |                                                       |
+| `diff`                         | snapshot                                                                                                                           |                                                       |
+| `findings`                     | diff                                                                                                                               |                                                       |
+| `review`                       | diff, findings, snapshot                                                                                                           |                                                       |
+| `program`                      | project, output, lib/utils                                                                                                         | `node:util`, `node:path`                              |
+| `pipeline`                     | program, connection, replay, output, lib/docker.ts, lib/git.ts, lib/utils                                                          | `node:crypto`, `node:fs`, `node:path`, `node:process` |
+| `commands`                     | program, project, variables, connection, config, snapshot, replay, diff, findings, review, pipeline, output, lib/git.ts, lib/utils | `@bfloo/terminal`, `node:fs`, `node:path`             |
+| `main.ts`                      | program, commands, output, lib/utils                                                                                               | the `process` global, `@bfloo/terminal`               |
 
 - `@bfloo/terminal` is the workspace's own package for what a stream can show (colour, motion,
   width), text made safe for a terminal and wrapped to its width, the spinner, and questions. A
@@ -129,8 +354,9 @@ keeps to the areas, but is free of the modules column.
 - Command folders never import each other: what two share moves up into an area.
 - `program` never imports `commands`: `main.ts` hands it `COMMANDS`.
 - Only `main.ts` reads `process` or `Bun`; every other area is given what it needs.
-- Only `lib/git.ts` starts another program (`node:child_process`): git, with the environment its
-  caller gives it.
+- Only `lib/git.ts`, `lib/docker.ts` and `lib/command.ts` start another program
+  (`node:child_process`): git, with the environment its caller gives it, docker for the throwaway
+  database, and the team's own commands, with an environment built for them.
 - Below `program`, an area returns values and messages, never styled `Text`: a message is text,
   or words with its paths, variables, commands and keys marked (`Words`); `output`, `program` and
   the commands lay out what is printed.

@@ -1,0 +1,88 @@
+// A constraint row of the catalog made into the snapshot's constraint: PostgreSQL's one-letter
+// codes turned into words, its numbers into numbers
+
+import type { ConstraintRow } from './catalog.ts';
+import type {
+  ConstraintKind,
+  ConstraintReference,
+  MatchType,
+  ReferentialAction,
+  SnapshotConstraint
+} from './types.ts';
+
+// The kind each `contype` letter stands for; the query selects only these five
+const KINDS = new Map<string, ConstraintKind>([
+  ['p', 'primary-key'],
+  ['u', 'unique'],
+  ['f', 'foreign-key'],
+  ['c', 'check'],
+  ['x', 'exclusion']
+]);
+
+// The action each `confupdtype` and `confdeltype` letter stands for
+const ACTIONS = new Map<string, ReferentialAction>([
+  ['a', 'no action'],
+  ['r', 'restrict'],
+  ['c', 'cascade'],
+  ['n', 'set null'],
+  ['d', 'set default']
+]);
+
+// The match type each `confmatchtype` letter stands for
+const MATCHES = new Map<string, MatchType>([
+  ['s', 'simple'],
+  ['f', 'full'],
+  ['p', 'partial']
+]);
+
+// What a catalog letter stands for in a table of them; a letter outside it is a bug, as PostgreSQL
+// writes no other
+function wordOf<T>(words: Map<string, T>, letter: string | null, what: string): T {
+  const word = letter === null ? undefined : words.get(letter);
+  if (word === undefined) {
+    throw new Error(`PostgreSQL gave an unknown ${what}: ${String(letter)}`);
+  }
+  return word;
+}
+
+// A foreign key's reference, or null for a constraint that is not one
+function referenceOf(row: ConstraintRow): ConstraintReference | null {
+  if (row.contype !== 'f' || row.ref_namespace === null || row.ref_name === null) {
+    return null;
+  }
+  return {
+    tableOid: Number(row.ref_oid),
+    namespace: row.ref_namespace,
+    name: row.ref_name,
+    columns: (row.ref_columns ?? []).map(Number),
+    onUpdate: wordOf(ACTIONS, row.on_update, 'ON UPDATE action'),
+    onDelete: wordOf(ACTIONS, row.on_delete, 'ON DELETE action'),
+    onDeleteColumns: (row.on_delete_columns ?? []).map(Number),
+    match: wordOf(MATCHES, row.match_type, 'match type')
+  };
+}
+
+/**
+ * A constraint row as the snapshot holds it, its numbers converted explicitly as pg may type them.
+ *
+ * @param row - A row of the constraints query (`CONSTRAINTS`).
+ * @returns The constraint.
+ * @throws {Error} When the row holds a code PostgreSQL does not write.
+ */
+export function constraintOf(row: ConstraintRow): SnapshotConstraint {
+  return {
+    oid: Number(row.oid),
+    name: row.name,
+    kind: wordOf(KINDS, row.contype, 'constraint type'),
+    definition: row.definition,
+    columns: (row.columns ?? []).map(Number),
+    deferrable: row.deferrable,
+    deferred: row.deferred,
+    validated: row.validated,
+    references: referenceOf(row),
+    checkStored: row.check_stored,
+    noInherit: row.no_inherit,
+    // Converted only when there is one: pg may type the oid as a string
+    backingIndexOid: row.backing_index_oid === null ? null : Number(row.backing_index_oid)
+  };
+}

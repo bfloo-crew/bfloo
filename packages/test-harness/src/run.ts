@@ -1,19 +1,23 @@
 #!/usr/bin/env -S bun --no-env-file
 // Test only: the test script, `bfloo-test`, that every package's `test` script runs
 // (docs/testing/README.md, "Commands"). It runs in the package's folder:
-// 1. in a package with binary specs, it builds the binary once, with the package's own `build`;
+// 1. in a package with binary specs, it builds the binary once, with the package's own `build`,
+//    then runs it once with `--version`, its output not shown, so the first launch of a freshly
+//    built binary (the slow one) isn't a test's. That run has a generous limit of its own, not a
+//    test's, and a binary that doesn't start ends the run;
 // 2. in a package whose specs call describePostgres, it starts one PostgreSQL 16 container for the
 //    run, after removing the ones crashed runs left behind, with TLS from certificates this
 //    machine's openssl makes for the run. Without Docker, those suites are skipped locally, and
 //    listed after the run; without openssl, so are the suites that ask for TLS; in CI, the run
 //    fails instead;
-// 3. it runs `bun test` with every spec file in a fresh process state, no `.env` file read, no
-//    libpq `PG*` variable, and the harness's setup, passing on the person's arguments, then
-//    removes the container, also when the run fails or is stopped, and exits with `bun test`'s
-//    code. A container that stopped before PostgreSQL answered has its last lines shown first;
+// 3. it runs `bun test` with every spec file in a fresh process state, a time limit of 20 seconds a
+//    test, no `.env` file read, no libpq `PG*` variable, and the harness's setup, passing on the
+//    person's arguments, then removes the container, also when the run fails or is stopped, and
+//    exits with `bun test`'s code. A container that stopped before PostgreSQL answered has its
+//    last lines shown first;
 // 4. it lists the suites it skipped, and notes them for verify's Tests line.
-// Exit codes: 0 every test passed; 1 a test failed, or the build or PostgreSQL did; 128 and the
-// signal's number when one stopped the run; another, `bun test`'s own.
+// Exit codes: 0 every test passed; 1 a test failed, or the build, the built binary's start or
+// PostgreSQL did; 128 and the signal's number when one stopped the run; another, `bun test`'s own.
 //
 // The first line turns off Bun's own `.env` loading for this script: without it, Bun would read
 // the folder's `.env` into this process, and the environment handed to `bun test` would carry it
@@ -91,6 +95,30 @@ async function runForwarding(command: string[], env: Record<string, string | und
   return exitCode;
 }
 
+// How long the built binary's first run may take, in milliseconds: generous, as the first launch of
+// a freshly built binary is the slow one, and only there to end a hang (as of 2026-11-12)
+const WARM_UP_LIMIT = 60_000;
+
+// Runs the built binary once with `--version`, its output not shown, and says whether it started
+// and exited with 0 within the limit
+async function binaryStarts(binary: string, env: Record<string, string | undefined>) {
+  // Runs it; a program that can't be launched counts as one that did not start
+  try {
+    const child = Bun.spawn([binary, '--version'], {
+      cwd: process.cwd(),
+      env,
+      stdio: ['ignore', 'ignore', 'ignore'],
+      timeout: WARM_UP_LIMIT,
+      killSignal: 'SIGKILL'
+    });
+
+    // Starting means exit code 0, not a kill by the limit or another signal
+    return (await child.exited) === 0;
+  } catch {
+    return false;
+  }
+}
+
 // The package's folder, where the script runs
 const folder = process.cwd();
 
@@ -102,15 +130,21 @@ const env: Record<string, string | undefined> = {
   [HARNESS_VARIABLE]: '1'
 };
 
-// 1. A package with binary specs: the binary built once, with the package's own build, and named
-// for the specs; a failed build ends the run
+// 1. A package with binary specs: the binary built once, with the package's own build, run once so
+// no test pays for its slow first launch, and named for the specs; a failed build, or a binary
+// that doesn't start, ends the run
 if (findBinarySpecs(folder).length > 0) {
   const built = await runForwarding([process.execPath, 'run', 'build'], env);
   if (built !== 0) {
     console.error('The build failed, so the binary specs have no binary to run.');
     process.exit(built > 128 ? built : 1);
   }
-  env[BINARY_VARIABLE] = binaryPath(folder, process.platform);
+  const binary = binaryPath(folder, process.platform);
+  if (!(await binaryStarts(binary, env))) {
+    console.error("The built binary didn't start, so the binary specs have no binary to run.");
+    process.exit(1);
+  }
+  env[BINARY_VARIABLE] = binary;
 }
 
 // The run's name, which labels its container; set once the script starts PostgreSQL

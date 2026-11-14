@@ -79,6 +79,9 @@ Every spec file runs with the test harness's setup (`@bfloo/test-harness`):
 - **a fresh process state per file:** the package's test script runs `bun test --isolate`, so one
   file's globals, environment, working folder, spies, fake timers and module state never reach
   another. Without it, Bun runs every file in one shared process, and they all leak;
+- **20 seconds a test:** the script passes `--timeout=20000`, above the 15 seconds a program a test
+  runs may take, so a hang fails with the program's own message; a test that needs longer passes
+  its own limit as its last argument;
 - **no `.env` files:** `bun test` would read the folder's `.env` and `.env.test` into
   `process.env` by itself; the script turns that off;
 - **a test that runs no `expect` fails**, so a test can't pass by asserting nothing;

@@ -55,6 +55,26 @@ export function placeOf({ host, port }: { host: string; port: number }): string 
 }
 
 /**
+ * Tells whether two sets of settings name the same database: the same host (a name compared
+ * without regard to case), port and database name. Only a best effort: two spellings of one server
+ * (`localhost` and `127.0.0.1`, or a DNS alias) look different here.
+ *
+ * @param first - One database's settings.
+ * @param second - The other's.
+ * @returns Whether host, port and database are all equal.
+ */
+export function sameDatabase(
+  first: Pick<Settings, 'host' | 'port' | 'database'>,
+  second: Pick<Settings, 'host' | 'port' | 'database'>
+): boolean {
+  return (
+    first.host.toLowerCase() === second.host.toLowerCase() &&
+    first.port === second.port &&
+    first.database === second.database
+  );
+}
+
+/**
  * Lists the variables a connection reads that have no value among those given: what keeps it from
  * being set up on this machine.
  *

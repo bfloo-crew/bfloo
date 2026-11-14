@@ -38,6 +38,28 @@ answer different questions ([the overview](README.md#the-kinds-of-test)):
   dropped halfway: each said plainly, within its time limit ([Outages](#outages)).
 - **git:** the checks in `.husky/checks`, run in throwaway repositories, as `packages/verify`'s
   specs do.
+- **Processes:** the commands bfloo runs for a team (`lib/command.ts`) are real shell commands in a
+  real folder: how each ends, the environment it gets, the output kept, and a time limit that
+  stops the command with its children. A test that starts a process is an integration test even
+  for a lib file, as [unit.md](unit.md#what-a-unit-test-may-touch) keeps child processes out of
+  unit tests.
+- **The replay** (`replay/`, as of 2026-11-12): a small migrator in `src/test/` stands in for a
+  team's own tool, run against `freshDatabase()` in a repository made with `createRepo()`. The
+  migrator, and each command a test writes (`pwd >> "$WHERE"`), records the folder it runs in in
+  the file `$WHERE` names; each test then looks for what the replay left behind (those folders and
+  their temporary folder, worktrees git still lists), and a refusal test shows nothing ran by that
+  file not existing. Each problem the replay gives is compared whole.
+
+- **The throwaway database bfloo starts with Docker** (`lib/docker.ts` and `pipeline/throwaway.ts`,
+  as of 2026-11-12): the specs run in `describePostgres`, so they need Docker as every PostgreSQL
+  spec does, and start the harness's pinned image (`PINNED_IMAGE`, read from
+  `packages/test-harness/postgres.Dockerfile` by `src/test/docker.fixtures.ts`) so they pull none
+  of their own. Each test removes the container it started, and looks for what is left with
+  `throwawayContainers()` (those labelled `bfloo.throwaway`); a command's migrate command writes
+  down what a person could see while the database runs (the containers, `docker inspect`'s image
+  and command, the address the tool was given). The password is checked against what docker
+  shows of the container's command and against everything the command printed or wrote; Docker's
+  absence is a `PATH` with git alone.
 
 ## Where tests live and run
 
@@ -142,6 +164,67 @@ The rules of [unit.md](unit.md#writing-a-test) hold. On top of them:
   session could stop the write. Match the code: a bare "it threw" would also pass on a missing
   grant (`42501`) or a typo in the table's name.
 
+## Stack schemas
+
+A **stack test** holds the snapshot and the diff to a schema as a migration tool writes it, since
+teams' schemas are long and written by tools, not by hand in a test. A stack is one tool, and there
+are five (as of 2026-11-12), each an invented app with what its schema adds that the others lack:
+
+- **Prisma** (Prisma Migrate, `prisma/`): a veterinary clinic. Quoted mixed-case names, text ids,
+  a `billing` schema, enums whose labels hold spaces and symbols, and Prisma's own bookkeeping
+  table.
+- **Drizzle** (Drizzle Kit, `drizzle/`): a climbing gym. Statements split at `statement-breakpoint`
+  comments, enums in two schemas, identity and generated columns, `NULLS NOT DISTINCT` indexes, an
+  `INCLUDE` index, and the migrator's bookkeeping schema.
+- **Rails** (Active Record, `rails/`): a public library. `bigserial` keys, `NOT VALID` checks and
+  foreign keys, deferrable keys, an exclusion constraint, a column collation, a generated column,
+  and a table in a second schema.
+- **Django** (`manage.py sqlmigrate`, `django/`): a museum. A transaction around the file, identity
+  keys, deferrable initially deferred foreign keys, unique constraints that treat nulls as equal,
+  trigram indexes, an exclusion constraint, a user-made collation, and a table in a second
+  schema.
+- **Plain SQL** (Flyway, dbmate, golang-migrate, goose; `plain-sql/`): a parcel delivery service.
+  Partitioned tables with their partitions, a mix of index methods (hash, GiST, BRIN, GIN), a
+  domain, a view, a function and a trigger the snapshot does not read, quoted reserved-word
+  names, and a sequence of its own.
+
+- **Where it lives.** Two SQL files in `src/test/stacks/<tool>/`: `base.sql`, the database a pull
+  request's base has, and `migration.sql`, the pull request's migration on it. Their spec is
+  `src/diff/stack-<tool>.integration.spec.ts`, and what every stack's spec shares is
+  `src/test/stacks.fixtures.ts`: a stack's SQL read as text and run in a fresh database, its
+  snapshot, a listing of what a database holds, from the catalog (with queries of its own) and
+  from a snapshot, the facts of its columns, constraints, indexes and enums said as strings, and
+  builders of the whole column, foreign key, index and other constraint a diff names.
+- **Written for bfloo's tests, never copied.** The schema is an app of our own (the Prisma stack's
+  is a veterinary clinic), in the tool's style: the statements, names and types the tool leaves in
+  a database. It copies or renames no real project's schema, whatever its licence. What
+  the tool would not write, and teams add by hand, carries a `-- by hand:` comment. Each file
+  opens with a `--` comment saying it is test only.
+- **Applied as the tool applies it:** a file's whole text as one query through the harness's
+  `sql`, so a migration is one multi-statement query. Where the tool differs: Prisma's and
+  Django's files carry the `BEGIN;` and `COMMIT;` the tool writes, so a transaction holds them;
+  Drizzle's keep their `--> statement-breakpoint` markers, which are comments to PostgreSQL, where
+  `drizzle-kit migrate` sends each statement on its own; Rails' statements are the ones its
+  migrations send, in order; plain SQL runs as the migration file is written.
+- **The tests every stack's spec has**, each on fresh databases:
+  1. the snapshot holds what the catalog holds (the listings equal, the tables as a literal list,
+     and literal counts, so neither side can be short);
+  2. what the tool writes is read as PostgreSQL holds it: exact facts for columns, keys, uniques,
+     foreign keys, indexes and enums;
+  3. the tool's bookkeeping table is left out, and said so;
+  4. a database read twice shows no change, at the base and after the migration;
+  5. two databases made from the same SQL show no difference (`sameDatabase: false`);
+  6. the migration told exactly by PostgreSQL's ids (one database, one literal list, its length
+     pinned), with the changes that must tell nothing in the SQL (an index or a foreign key
+     dropped and made again unchanged, a default set to the value it has);
+  7. the same migration told by name across two databases, its own literal list.
+- **When the snapshot or the diff answers wrongly or noisily,** the stack test is not changed to
+  fit: the statement comes out of the SQL and the fault is reported with the smallest SQL that
+  shows it, to be fixed in the product. A test never pins a wrong answer.
+- **To add a stack:** copy the folder and spec of the nearest tool, write `base.sql` and `migration.sql` in the
+  tool's style, and change the expectations to what the SQL does, checking each against its
+  statement.
+
 ## Outages
 
 The CLI's work includes telling a person why it can't connect, so each way of failing gets a test,
@@ -209,16 +292,20 @@ The CLI tested whole, as it ships.
 
 - **The binary, built once per run.** In a package with binary specs, the test script builds
   `bfloo` with `packages/cli/scripts/build.ts` before the first spec file, exactly as a release is
-  built, and gives the specs its path. A bare `bun test` has no binary, and the helpers fail with a message
-  naming the script to run.
+  built, runs it once with `--version` (the first launch of a fresh binary is the slow one, so no
+  test pays for it; a binary that doesn't start ends the run), and gives the specs its path. A bare
+  `bun test` has no binary, and the helpers fail with a message naming the script to run.
 - **Run as a person runs it.** `runBfloo(args, { cwd, env, stdin, timeout })` from the harness runs
   the binary and returns `{ exitCode, signal, stdout, stderr }`:
   - **`cwd`** is a folder the test was given ([Every test starts from empty](#every-test-starts-from-empty));
   - **`env`** is exactly what the test passes, plus `PATH`: nothing from the developer's shell or
     `.env` reaches the binary, and `NODE_ENV=test` doesn't either;
   - **`stdin`** is text fed to the binary, as a pipe would; left out, it gets none;
-  - **`timeout`** is how long it may run, a few seconds unless the test says otherwise; a binary
-    still running then is killed, and the test fails saying so;
+  - **`timeout`** is how long it may run, 15 seconds unless the test says otherwise (the limit
+    stops a hang, it doesn't measure speed, so a busy machine doesn't fail a test); a binary still
+    running then is killed, and the test fails saying so. The test script gives every test 20
+    seconds, so the binary's message comes before Bun's; a test that sets a `timeout` above 15
+    seconds sets its own test limit above it too;
   - **`signal`** in the result is the signal that ended it, or `null` when it exited by itself;
   - stdout is not a terminal, so the output has no colour, as when piped.
 - **A run `runBfloo` can't set up**, such as a pipe whose reader is gone before `bfloo` writes,

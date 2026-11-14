@@ -22,9 +22,11 @@ const HELP = [
   'Usage: bfloo <command> [options]',
   '',
   'Commands:',
-  '  init  Start a project: its config, from the database address it already sets',
-  "  env   Show where the config's variables come from, never their values",
-  '  ping  Check that each database the config lists can be reached, safely',
+  '  init    Start a project: its config, from the database address it already sets',
+  "  env     Show where the config's variables come from, never their values",
+  '  ping    Check that each database the config lists can be reached, safely',
+  "  review  Replays a pull request's migrations and reviews what they do",
+  '  gate    Blocks a deploy to a database that has drifted, or a dangerous change',
   '',
   'Options:',
   '  -h, --help     Show this help',
@@ -131,6 +133,18 @@ describe('the compiled bfloo', () => {
       signal: null,
       stdout: '',
       stderr: "Unknown command 'chekc'.\nRun 'bfloo --help' to see the commands.\n"
+    });
+  });
+
+  test('refuses a review given no base and no migrate command on stderr, with exit code 2', async () => {
+    const run = await runBfloo(['review'], { cwd: tempFolder() });
+
+    expect(run).toEqual({
+      exitCode: 2,
+      signal: null,
+      stdout: '',
+      stderr:
+        "--base is needed: the pull request's base, a branch or a commit.\n--migrate is needed: the command that runs your migrations.\n"
     });
   });
 });

@@ -1,0 +1,316 @@
+# The bfloo GitHub Action: on a pull request it replays the team's migrations on a throwaway
+# PostgreSQL at the pull request's base and head commits, compares the database's structure after
+# each, and comments what the migrations do. It fails the job when one of them loses data or can
+# fail a deploy, so a required check holds the pull request back (docs/github-action.md).
+#
+# A composite action: its steps run in the calling job, on the runner. Two rules hold throughout.
+# Every third-party action is pinned by its full commit hash with the version beside it, as
+# .github/workflows/ci.yml does (held by packages/verify's workflow-safety rules). And no input or event
+# value is written into a script: each reaches the shell only through `env:`, so text from a pull
+# request (a branch name, a migrate command) is data and never code (GitHub's guidance on script
+# injection).
+name: 'Bfloo review'
+description: >-
+  Replays a pull request's migrations on a throwaway PostgreSQL, compares the database before and
+  after, and comments on the pull request what they drop, rename or risk.
+author: 'Bfloo'
+
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+inputs:
+  migrate:
+    description: >-
+      The command that runs your migrations, run in a shell in a checkout of each commit (for
+      example `npx prisma migrate deploy`). It is your own code, and runs with the job's
+      permissions.
+    required: true
+  install:
+    description: >-
+      A command to run first in each checkout, such as `npm ci`. Left out, nothing is installed.
+    required: false
+    default: ''
+  url-variable:
+    description: The variable your migration tool reads the database address from.
+    required: false
+    default: 'DATABASE_URL'
+  time-limit:
+    description: Minutes each command (install, migrate) may run, a whole number from 1 to 35791.
+    required: false
+    default: '10'
+  base:
+    description: The pull request's base commit. Its history must be fetched (fetch-depth 0).
+    required: false
+    default: ${{ github.event.pull_request.base.sha }}
+  head:
+    description: The pull request's head commit.
+    required: false
+    default: ${{ github.event.pull_request.head.sha }}
+  working-directory:
+    description: The folder holding your repository, where bfloo runs.
+    required: false
+    default: ${{ github.workspace }}
+  comment:
+    description: >-
+      `true` to post the review as a comment on the pull request, or update the one it posted
+      before. Any other value posts nothing; the job summary is always written.
+    required: false
+    default: 'true'
+  postgres-image:
+    description: >-
+      The PostgreSQL 16 image the throwaway database runs, pinned by digest. Unused when
+      BFLOO_REPLAY_DATABASE_URL is already set in the job's environment (for example by a service
+      container).
+    required: false
+    default: 'postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea'
+  github-token:
+    description: 'The token that posts the comment; it needs `pull-requests: write`.'
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  outcome:
+    description: '`passed`, or `failed` when a migration is dangerous or the review could not be made.'
+    value: ${{ steps.finish.outputs.outcome }}
+  record:
+    description: The path of the review record, a JSON file; empty when no record was written.
+    value: ${{ steps.finish.outputs.record }}
+
+runs:
+  using: composite
+  steps:
+    # The Bun version package.json's packageManager pins, which the build below needs
+    - name: Read the Bun version bfloo is built with
+      id: bun-version
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        # 1. The version after `bun@` in the packageManager field
+        version="$(sed -n 's/.*"packageManager": *"bun@\([^"]*\)".*/\1/p' "$ACTION_PATH/package.json")"
+        if [ -z "$version" ]; then
+          echo "::error::The action's package.json pins no Bun version in packageManager."
+          exit 1
+        fi
+        # 2. Handed to the next step
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: ${{ steps.bun-version.outputs.version }}
+
+    # bfloo is built from the action's own checkout, so the version in `uses:` is the code that runs
+    - name: Build bfloo
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        HUSKY: '0' # no git hooks on a runner
+      run: |
+        set -euo pipefail
+        cd "$ACTION_PATH"
+        bun install --frozen-lockfile
+        bun run build
+        test -x packages/cli/dist/bfloo
+
+    # An address already in the job's environment is the team's own database service: left alone
+    - name: Start a throwaway PostgreSQL
+      id: database
+      shell: bash
+      env:
+        POSTGRES_IMAGE: ${{ inputs.postgres-image }}
+      run: |
+        set -euo pipefail
+        # 1. Nothing to start when the job already provides the address
+        if [ -n "${BFLOO_REPLAY_DATABASE_URL:-}" ]; then
+          echo "BFLOO_REPLAY_DATABASE_URL is set: the review uses that database."
+          echo "container=" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        # 2. A password of the run's own, masked in the log before anything can print it
+        password="$(openssl rand -hex 24)"
+        echo "::add-mask::$password"
+        container="bfloo-replay-$(openssl rand -hex 6)"
+        echo "container=$container" >> "$GITHUB_OUTPUT"
+
+        # 3. The server, its port published on the loopback address only. The password reaches
+        # docker through the environment, not the command line
+        export POSTGRES_PASSWORD="$password"
+        docker run --detach --name "$container" \
+          --publish 127.0.0.1::5432 \
+          --env POSTGRES_PASSWORD \
+          "$POSTGRES_IMAGE" > /dev/null
+
+        # 4. Wait until it accepts connections over TCP (the image's setup server listens on a
+        # socket only), at most a minute
+        ready=false
+        for _ in $(seq 1 60); do
+          if docker exec "$container" pg_isready --host 127.0.0.1 --username postgres > /dev/null 2>&1; then
+            ready=true
+            break
+          fi
+          sleep 1
+        done
+        if [ "$ready" != true ]; then
+          echo "::error::The throwaway PostgreSQL did not accept connections within a minute."
+          docker logs "$container" 2>&1 | tail -n 20
+          exit 1
+        fi
+
+        # 5. The address for the next steps; the host port is the one docker chose
+        port="$(docker port "$container" 5432/tcp | head -n 1)"
+        port="${port##*:}"
+        echo "BFLOO_REPLAY_DATABASE_URL=postgresql://postgres:${password}@127.0.0.1:${port}/postgres" >> "$GITHUB_ENV"
+
+    - name: Review the migrations
+      id: review
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        MIGRATE: ${{ inputs.migrate }}
+        INSTALL: ${{ inputs.install }}
+        URL_VARIABLE: ${{ inputs.url-variable }}
+        TIME_LIMIT: ${{ inputs.time-limit }}
+        BASE: ${{ inputs.base }}
+        HEAD: ${{ inputs.head }}
+        WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        MARKER: '<!-- bfloo:review -->'
+      run: |
+        set -euo pipefail
+        # 1. Where the comment and the record go, a folder of the run's own
+        out="$(mktemp -d "$RUNNER_TEMP/bfloo-review.XXXXXX")"
+        echo "comment=$out/comment.md" >> "$GITHUB_OUTPUT"
+        echo "record=$out/record.json" >> "$GITHUB_OUTPUT"
+
+        # 2. The arguments; an option left empty is left out
+        args=(review --migrate "$MIGRATE" --time-limit "$TIME_LIMIT"
+          --comment "$out/comment.md" --record "$out/record.json")
+        if [ -n "$BASE" ]; then args+=(--base "$BASE"); fi
+        if [ -n "$HEAD" ]; then args+=(--head "$HEAD"); fi
+        if [ -n "$INSTALL" ]; then args+=(--install "$INSTALL"); fi
+        if [ -n "$URL_VARIABLE" ]; then args+=(--url-variable "$URL_VARIABLE"); fi
+
+        # 3. The run, its exit code kept so the steps after it still run: 0 passed, 1 failed or
+        # a problem, 2 a bad option. What it says on stderr goes to a file first, then to the log
+        cd "$WORKING_DIRECTORY"
+        code=0
+        "$ACTION_PATH/packages/cli/dist/bfloo" "${args[@]}" 2> "$out/problem.txt" || code=$?
+        cat "$out/problem.txt" >&2
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+
+        # 4. A review that failed before it wrote its comment gets one saying why, starting with
+        # the marker so it replaces an earlier run's comment (a stale "passed"). The last lines of
+        # stderr go in a code block, with backticks removed so the text can't end it
+        if [ "$code" -ne 0 ] && [ ! -s "$out/comment.md" ]; then
+          {
+            echo "$MARKER"
+            echo "## Bfloo could not review this pull request"
+            echo
+            echo '```text'
+            tail -n 20 "$out/problem.txt" | cut -c 1-500 | tr -d '`'
+            echo '```'
+          } > "$out/comment.md"
+        fi
+
+    - name: Write the job summary
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        COMMENT_FILE: ${{ steps.review.outputs.comment }}
+      run: |
+        set -euo pipefail
+        # The comment's Markdown, when the review got far enough to write it
+        if [ -n "$COMMENT_FILE" ] && [ -s "$COMMENT_FILE" ]; then
+          cat "$COMMENT_FILE" >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    - name: Comment on the pull request
+      if: ${{ !cancelled() && inputs.comment == 'true' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        COMMENT_FILE: ${{ steps.review.outputs.comment }}
+        EVENT_NAME: ${{ github.event_name }}
+        REPOSITORY: ${{ github.repository }}
+        HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        PULL_NUMBER: ${{ github.event.pull_request.number }}
+        MARKER: '<!-- bfloo:review -->'
+      run: |
+        set -euo pipefail
+        # 1. Only a pull request of this repository: a fork's token can't write
+        if [ "$EVENT_NAME" != pull_request ]; then
+          echo "Not a pull request event: no comment posted."
+          exit 0
+        fi
+        if [ "$HEAD_REPOSITORY" != "$REPOSITORY" ]; then
+          echo "Pull request from a fork: its token can't write a comment, so none is posted. The review is in the job summary." >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        if [ -z "$COMMENT_FILE" ] || [ ! -s "$COMMENT_FILE" ]; then
+          echo "The review wrote no comment: nothing to post." >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+
+        # 2. The body as the JSON GitHub takes, read from a file so no text reaches a command line
+        body="$(dirname "$COMMENT_FILE")/body.json"
+        jq --raw-input --slurp '{body: .}' < "$COMMENT_FILE" > "$body"
+
+        # 3. The comment an earlier run posted, found by the marker it starts with, in all the
+        # pages read as one list. A refusal to read (a token without pull-requests access) is a
+        # warning too, and ends the step
+        if ! existing="$(gh api --paginate "repos/$REPOSITORY/issues/$PULL_NUMBER/comments" \
+          | jq -rs --arg marker "$MARKER" \
+            '[.[][] | select(.body | startswith($marker)) | .id] | first // empty')"; then
+          echo "::warning::bfloo could not read the pull request's comments (does the job have pull-requests: write?). The review is in the job summary."
+          exit 0
+        fi
+
+        # 4. Updated if there is one, else created. A refusal (a read-only token) is a warning:
+        # the check's verdict is the exit code, not the comment
+        if [ -n "$existing" ]; then
+          post=(gh api --method PATCH "repos/$REPOSITORY/issues/comments/$existing" --input "$body")
+        else
+          post=(gh api --method POST "repos/$REPOSITORY/issues/$PULL_NUMBER/comments" --input "$body")
+        fi
+        if ! "${post[@]}" > /dev/null; then
+          echo "::warning::bfloo could not post its comment (does the job have pull-requests: write?). The review is in the job summary."
+        fi
+
+    - name: Remove the throwaway PostgreSQL
+      if: ${{ always() && steps.database.outputs.container != '' }}
+      shell: bash
+      env:
+        CONTAINER: ${{ steps.database.outputs.container }}
+      run: |
+        # 1. The container, gone
+        docker rm --force --volumes "$CONTAINER" > /dev/null || true
+
+        # 2. Its address, emptied: left in the job's environment it would make a second use of the
+        # Action in this job believe a database is provided, and show the password to later steps
+        echo "BFLOO_REPLAY_DATABASE_URL=" >> "$GITHUB_ENV"
+
+    # The last step: the outputs, then bfloo's own exit code, so a danger fails the job
+    - name: Report the outcome
+      id: finish
+      if: ${{ always() }}
+      shell: bash
+      env:
+        RECORD_FILE: ${{ steps.review.outputs.record }}
+        EXIT_CODE: ${{ steps.review.outputs.exit-code }}
+      run: |
+        set -euo pipefail
+        # 1. The outcome: the record's, when one was written, else a failure (nothing was reviewed)
+        outcome=failed
+        record=
+        if [ -n "$RECORD_FILE" ] && [ -s "$RECORD_FILE" ]; then
+          record="$RECORD_FILE"
+          if [ "$(jq -r '.outcome' "$RECORD_FILE")" = passed ]; then outcome=passed; fi
+        fi
+        echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
+        echo "record=$record" >> "$GITHUB_OUTPUT"
+
+        # 2. The job fails with bfloo's exit code; a step that never ran (build or database failed)
+        # has no code and fails with 1
+        exit "${EXIT_CODE:-1}"

@@ -1,0 +1,80 @@
+// `optionsOf` of `bfloo gate`, read whole: what is needed, every problem at once in the order of
+// the call, the defaults, and the switch
+
+import { describe, expect, test } from 'bun:test';
+
+import { plain } from '../../lib/utils/words.ts';
+import { type GateOptions, optionsOf } from './options.ts';
+
+// The least a call needs
+const NEEDED = { env: 'production', base: 'v1', migrate: 'bun run migrate' };
+
+// The text of every problem of a call, or the options when it has none
+function checked(values: Record<string, string | boolean>): GateOptions | string[] {
+  const options = optionsOf(values);
+  return 'problems' in options ? options.problems.map(plain) : options;
+}
+
+describe('optionsOf', () => {
+  test('takes the least a call needs, with the defaults', () => {
+    expect(checked(NEEDED)).toEqual({
+      environment: 'production',
+      base: 'v1',
+      head: 'HEAD',
+      migrate: 'bun run migrate',
+      timeLimit: 600_000,
+      postgresImage: 'postgres:16',
+      acceptDanger: false
+    });
+  });
+
+  test('takes every option as given', () => {
+    expect(
+      checked({
+        ...NEEDED,
+        head: 'v2',
+        install: 'npm ci',
+        'url-variable': 'APP_DB',
+        'time-limit': '3',
+        'postgres-image': 'postgis/postgis:16-3.4',
+        'accept-danger': true,
+        record: 'out/record.json'
+      })
+    ).toEqual({
+      environment: 'production',
+      base: 'v1',
+      head: 'v2',
+      migrate: 'bun run migrate',
+      install: 'npm ci',
+      urlVariable: 'APP_DB',
+      timeLimit: 180_000,
+      postgresImage: 'postgis/postgis:16-3.4',
+      acceptDanger: true,
+      record: 'out/record.json'
+    });
+  });
+
+  test('says every option left out or bad at once, --env first', () => {
+    expect(checked({ 'time-limit': 'x' })).toEqual([
+      '--env is needed: the environment in the config whose database is the target.',
+      '--base is needed: the commit already deployed to the target.',
+      '--migrate is needed: the command that runs your migrations.',
+      '--time-limit is a whole number of minutes from 1 to 35791.'
+    ]);
+  });
+
+  test('reads an empty --postgres-image, or one given with no text, as left out', () => {
+    expect(checked({ ...NEEDED, 'postgres-image': '' })).toMatchObject({
+      postgresImage: 'postgres:16'
+    });
+    expect(checked({ ...NEEDED, 'postgres-image': true })).toMatchObject({
+      postgresImage: 'postgres:16'
+    });
+  });
+
+  test('reads an empty --env as left out', () => {
+    expect(checked({ ...NEEDED, env: '' })).toEqual([
+      '--env is needed: the environment in the config whose database is the target.'
+    ]);
+  });
+});

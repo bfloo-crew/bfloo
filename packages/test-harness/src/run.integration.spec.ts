@@ -310,8 +310,10 @@ describePostgres('the test script, in a package whose specs use PostgreSQL, with
         { mode: 0o755 }
       );
       const folder = project({ 'src/a.integration.spec.ts': postgresSpec() });
-      const started = performance.now();
 
+      // Held to testScript's 15 seconds, half the 30 the script waits for a server that never
+      // answers: a run that waited it out fails there, however busy the machine, so no clock is
+      // read here
       const run = await testScript(folder, [], {
         ...dockerEnvironment(),
         PATH: `${bin}:${plain}`
@@ -323,7 +325,6 @@ describePostgres('the test script, in a package whose specs use PostgreSQL, with
         "PostgreSQL didn't start, so its specs can't run. Its container stopped before it answered.\nIts container's last lines:\n"
       );
       expect(run.stderr).toContain('unrecognized configuration parameter "no_such_setting"');
-      expect(performance.now() - started).toBeLessThan(15_000);
       expect(containersOf(name)).toBe('');
     },
     SLOW
@@ -420,6 +421,59 @@ describe('the test script, in a package with binary specs', () => {
 
       expect(run.exitCode).toBe(0);
       expect(readFileSync(join(folder, 'builds.log'), 'utf8')).toBe('built\n');
+    },
+    SLOW
+  );
+
+  test(
+    'runs the built binary once before the specs, so none of them is its first launch',
+    async () => {
+      const folder = project({
+        'package.json':
+          '{ "name": "fixture", "private": true, "scripts": { "build": "sh build.sh" } }\n',
+        'build.sh': 'mkdir -p dist\ncp stand-in.sh dist/bfloo\nchmod +x dist/bfloo\n',
+        'stand-in.sh':
+          '#!/bin/sh\necho "$*" >> "$(dirname "$0")/../launches.log"\necho "bfloo $*"\n',
+        // A spec that copies down the launches the binary had when the specs began
+        'src/a.binary.spec.ts':
+          "import { expect, test } from 'bun:test';\n" +
+          "import { copyFileSync } from 'node:fs';\n" +
+          "test('sees the launches', () => { copyFileSync('launches.log', 'seen.log'); expect(true).toBe(true); });\n"
+      });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(0);
+      expect(readFileSync(join(folder, 'seen.log'), 'utf8')).toBe('--version\n');
+      expect(readFileSync(join(folder, 'launches.log'), 'utf8')).toBe('--version\n');
+    },
+    SLOW
+  );
+
+  // A binary that exits with a code, and one that can't be launched at all
+  test.each([
+    {
+      case: 'exits with a code',
+      build: "printf '#!/bin/sh\\nexit 4\\n' > dist/bfloo\nchmod +x dist/bfloo\n"
+    },
+    { case: "can't be launched", build: "echo 'not a program' > dist/bfloo\n" }
+  ])(
+    'stops before the specs when the built binary $case',
+    async ({ build }) => {
+      const folder = project({
+        'package.json':
+          '{ "name": "fixture", "private": true, "scripts": { "build": "sh build.sh" } }\n',
+        'build.sh': `mkdir -p dist\n${build}`,
+        'src/a.binary.spec.ts': markingSpec('binary')
+      });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toContain(
+        "The built binary didn't start, so the binary specs have no binary to run."
+      );
+      expect(existsSync(join(folder, 'binary.ran'))).toBe(false);
     },
     SLOW
   );

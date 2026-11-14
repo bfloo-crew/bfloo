@@ -11,6 +11,13 @@ export const HARNESS_FOLDER = join(import.meta.dirname, '..', '..');
 /** The file that names the PostgreSQL image the specs run against, pinned by digest. */
 export const POSTGRES_DOCKERFILE = join(HARNESS_FOLDER, 'postgres.Dockerfile');
 
+/**
+ * How long a test may run before Bun fails it, in milliseconds (as of 2026-11-12): above the 15
+ * seconds a program a test runs may take (`RunOptions.timeout`), with room to spare, so a program
+ * that hangs fails with its own message before Bun's.
+ */
+export const TEST_TIME_LIMIT = 20_000;
+
 /** The label on every PostgreSQL container the test script starts, its value the run's name. */
 export const RUN_LABEL = 'bfloo-test.run';
 
@@ -22,8 +29,9 @@ export const PLAYGROUND_LABEL = 'bfloo-playground.name';
 
 /**
  * Builds the `bun test` command the test script runs: every spec file in a fresh process state
- * (`--isolate`), no `.env` file read, the harness's settings and its setup for every file, then the
- * arguments the person passed, such as a spec's path or `--test-name-pattern`.
+ * (`--isolate`), {@link TEST_TIME_LIMIT} for every test, no `.env` file read, the harness's
+ * settings and its setup for every file, then the arguments the person passed, such as a spec's
+ * path or `--test-name-pattern`.
  *
  * @param bun - The Bun executable to run.
  * @param args - The arguments the person passed to the test script.
@@ -37,6 +45,8 @@ export function testCommand(bun: string, args: readonly string[]): string[] {
     // (as of 2026-10-17)
     `--config=${join(HARNESS_FOLDER, 'bunfig.toml')}`,
     '--isolate',
+    // The `--timeout=` flag: a `timeout` under `[test]` in bunfig.toml isn't read (Bun 1.4.4)
+    `--timeout=${TEST_TIME_LIMIT}`,
     '--no-env-file',
     '--preload',
     join(HARNESS_FOLDER, 'src', 'setup.ts'),

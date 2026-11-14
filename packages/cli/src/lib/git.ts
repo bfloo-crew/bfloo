@@ -1,6 +1,8 @@
 // What git says of a file: whether its folder is in a repository, whether the file is tracked, and
-// which rule ignores it, if any. git is run as a program, as the person has it installed; this is
-// the one home of `node:child_process`
+// which rule ignores it, if any; and of commits: the one a ref names, and where two branched
+// apart. git is run as a program, as the person has it installed, through
+// `runGit`, which `lib/worktree.ts` uses too; with `lib/command.ts` it is a home of
+// `node:child_process`
 
 import { spawnSync } from 'node:child_process';
 import { basename, isAbsolute } from 'node:path';
@@ -133,8 +135,125 @@ export function gitPath(
   return rule === undefined || rule.pattern.startsWith('!') ? found : { ...found, ignoredBy: rule };
 }
 
-// Runs git in a folder, in English; `undefined` when git isn't installed
-function runGit(
+/**
+ * What git says of a folder's repository, by `found`: `no_git`, `outside` and `unreadable` as in
+ * {@link GitPath}, or `root`, the repository's root.
+ */
+export type GitRoot =
+  | {
+      /** git isn't installed: no `git` on the `PATH`. */
+      found: 'no_git';
+    }
+  | {
+      /** The folder isn't inside a repository's working tree. */
+      found: 'outside';
+    }
+  | {
+      /** git couldn't answer, as for {@link GitPath}'s `unreadable`. */
+      found: 'unreadable';
+      /** What git said, its first line. */
+      message: string;
+    }
+  | {
+      /** The folder is inside a repository. */
+      found: 'root';
+      /** The repository's root, absolute. */
+      root: string;
+    };
+
+/**
+ * Finds the root of the repository a folder is in.
+ *
+ * @param folder - The folder to ask from, which exists.
+ * @param env - The environment git runs with: the person's own.
+ * @returns What git says ({@link GitRoot}).
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function gitRoot(
+  folder: string,
+  env: Readonly<Record<string, string | undefined>>
+): GitRoot {
+  // 1. git missing, the folder outside any repository, and any other failure each said
+  const top = runGit(folder, ['rev-parse', '--show-toplevel'], env);
+  if (top === undefined) {
+    return { found: 'no_git' };
+  }
+  if (top.status !== 0) {
+    return top.stderr.includes(OUTSIDE)
+      ? { found: 'outside' }
+      : { found: 'unreadable', message: firstLine(top.stderr) };
+  }
+
+  // 2. The root, losing only the line break git ends it with, as a folder's name may end with a
+  // space
+  return { found: 'root', root: top.stdout.replace(/\n$/, '') };
+}
+
+/**
+ * Resolves a ref to the full hash of the commit it names.
+ *
+ * @param folder - A folder of the repository, which exists.
+ * @param ref - A branch, tag, hash or other revision. One that starts with `-` names no commit, as
+ * git would read it as an option.
+ * @param env - The environment git runs with: the person's own.
+ * @returns The commit's hash; `undefined` when the ref names no commit, or git can't answer.
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function commitOf(
+  folder: string,
+  ref: string,
+  env: Readonly<Record<string, string | undefined>>
+): string | undefined {
+  // 1. A ref read as an option, or not a commit, has no hash
+  if (ref.startsWith('-')) {
+    return undefined;
+  }
+  const found = runGit(folder, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], env);
+
+  // 2. The hash git printed
+  return found !== undefined && found.status === 0 ? found.stdout.trim() : undefined;
+}
+
+/**
+ * Finds the merge base of two commits: the newest commit both come from, where one branch left
+ * the other.
+ *
+ * @param folder - A folder of the repository, which exists.
+ * @param first - One commit's hash, or another ref git reads as a commit.
+ * @param second - The other commit's hash, or another ref.
+ * @param env - The environment git runs with: the person's own.
+ * @returns The merge base's full hash; `undefined` when the two share no history the repository
+ * holds (a shallow clone lacks it), or git can't answer.
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function mergeBaseOf(
+  folder: string,
+  first: string,
+  second: string,
+  env: Readonly<Record<string, string | undefined>>
+): string | undefined {
+  // 1. Two refs read as options have no base, as in `commitOf`
+  if (first.startsWith('-') || second.startsWith('-')) {
+    return undefined;
+  }
+  const found = runGit(folder, ['merge-base', first, second], env);
+
+  // 2. The hash git printed: a failure (status 1) is no common ancestor
+  return found !== undefined && found.status === 0 ? found.stdout.trim() : undefined;
+}
+
+/**
+ * Runs git in a folder, in English, as the person has it installed: with their environment less
+ * the variables that would send it to another repository, and with no limit on what it prints.
+ *
+ * @param folder - The folder to run in, which exists.
+ * @param args - git's arguments.
+ * @param env - The environment git runs with: the person's own, so their settings apply.
+ * @param input - Text for git's standard input; left out for none.
+ * @returns How git ended and what it printed; `undefined` when git isn't installed.
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function runGit(
   folder: string,
   args: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
@@ -175,7 +294,12 @@ function ruleOf(output: string): IgnoreRule | undefined {
   return { source, line: Number(line), pattern, shared };
 }
 
-// The first line of what git said, without its `fatal: ` or `error: ` prefix
-function firstLine(text: string): string {
+/**
+ * The first line of what git said, without its `fatal: ` or `error: ` prefix.
+ *
+ * @param text - What git printed on standard error.
+ * @returns The line, trimmed; empty for no text.
+ */
+export function firstLine(text: string): string {
   return (text.split('\n')[0] ?? '').replace(/^(fatal|error): /, '').trim();
 }

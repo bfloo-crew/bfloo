@@ -1,0 +1,347 @@
+// The Action's shell steps (action.yml), each run for real under bash with stand-ins for what
+// they call (docker, gh, openssl and bfloo itself): what a step prints, writes to the job's files
+// and exits with, and the `if` that decides whether a step runs. A workflow can't run locally, so
+// this holds the steps' behaviour; the self-test workflow holds the Action as a whole
+
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { ROOT } from './test/checks.ts';
+
+// What a step needs to run: its script and its `if`
+interface Step {
+  run: string;
+  condition: string;
+}
+
+// What one run of a step left behind
+interface StepRun {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  /** The `key=value` lines the step appended to $GITHUB_OUTPUT. */
+  outputs: string;
+  /** The lines the step appended to $GITHUB_ENV. */
+  environment: string;
+  /** What the stand-ins were called with, one call per line. */
+  calls: string;
+}
+
+// Whether a value is an object with keys, so its fields can be read
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// The step of action.yml with this name, its script and its `if`
+function stepNamed(name: string): Step {
+  // 1. The steps of the composite action
+  const action: unknown = Bun.YAML.parse(readFileSync(join(ROOT, 'action.yml'), 'utf8'));
+  const steps = isRecord(action) && isRecord(action.runs) ? action.runs.steps : undefined;
+  if (!Array.isArray(steps)) throw new Error('action.yml has no steps');
+
+  // 2. The one with the name
+  for (const step of steps) {
+    if (isRecord(step) && step.name === name && typeof step.run === 'string') {
+      return { run: step.run, condition: typeof step.if === 'string' ? step.if : '' };
+    }
+  }
+  throw new Error(`action.yml has no step named "${name}"`);
+}
+
+// A script for a stand-in, written executable into the folder the steps find it in
+function stub(folder: string, name: string, body: string): void {
+  const path = join(folder, name);
+  writeFileSync(path, `#!/bin/bash\n${body}\n`);
+  chmodSync(path, 0o755);
+}
+
+// The folder of one test: the stand-ins in `bin`, the job's files, and a record of their calls
+let work = '';
+
+beforeEach(() => {
+  // 1. The folder, and the stand-ins every step may call
+  work = mkdtempSync(join(tmpdir(), 'bfloo-action-spec-'));
+  const bin = join(work, 'bin');
+  mkdirSync(bin);
+
+  // 2. docker: logs its call; `port` answers with the host port docker chose
+  stub(
+    bin,
+    'docker',
+    'echo "docker $*" >> "$STUB_LOG"\nif [ "$1" = port ]; then echo "127.0.0.1:49153"; fi'
+  );
+
+  // 3. openssl: a random value that shows how long it was asked to be
+  stub(bin, 'openssl', 'echo "pw-$3"');
+
+  // 4. gh: logs its call; a write succeeds; a read is refused, or answers with the pages given
+  stub(
+    bin,
+    'gh',
+    [
+      'echo "gh $*" >> "$STUB_LOG"',
+      'case "$*" in *--method*) exit 0 ;; esac',
+      'if [ "${STUB_GET:-}" = denied ]; then',
+      '  echo "HTTP 403: Resource not accessible by integration" >&2',
+      '  exit 1',
+      'fi',
+      'printf "%s" "${STUB_PAGES:-[]}"'
+    ].join('\n')
+  );
+});
+
+afterEach(() => {
+  rmSync(work, { recursive: true, force: true });
+});
+
+// Runs a step's script under bash with the variables given and the stand-ins first on the PATH
+function runStep(step: Step, env: Record<string, string>): StepRun {
+  // 1. The job's files, empty
+  const files = {
+    GITHUB_OUTPUT: join(work, 'output'),
+    GITHUB_ENV: join(work, 'env'),
+    GITHUB_STEP_SUMMARY: join(work, 'summary'),
+    STUB_LOG: join(work, 'calls')
+  };
+  for (const path of Object.values(files)) writeFileSync(path, '');
+
+  // 2. The run, with only the variables given (the step's `env:` is the test's to state)
+  const result = Bun.spawnSync(['bash', '-c', step.run], {
+    cwd: work,
+    env: {
+      PATH: `${join(work, 'bin')}:${process.env.PATH ?? ''}`,
+      RUNNER_TEMP: work,
+      ...files,
+      ...env
+    }
+  });
+
+  // 3. What it said and left
+  return {
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+    outputs: readFileSync(files.GITHUB_OUTPUT, 'utf8'),
+    environment: readFileSync(files.GITHUB_ENV, 'utf8'),
+    calls: readFileSync(files.STUB_LOG, 'utf8')
+  };
+}
+
+// The marker every comment of bfloo starts with
+const MARKER = '<!-- bfloo:review -->';
+
+describe('Start a throwaway PostgreSQL', () => {
+  const step = stepNamed('Start a throwaway PostgreSQL');
+
+  test('masks the password, keeps it off the command line and hands on the address', () => {
+    const run = runStep(step, { POSTGRES_IMAGE: 'postgres:16' });
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain('::add-mask::pw-24');
+    expect(run.calls).not.toContain('pw-24');
+    expect(run.outputs).toBe('container=bfloo-replay-pw-6\n');
+    expect(run.environment).toBe(
+      'BFLOO_REPLAY_DATABASE_URL=postgresql://postgres:pw-24@127.0.0.1:49153/postgres\n'
+    );
+  });
+
+  test('starts nothing when the job already provides a database', () => {
+    const run = runStep(step, {
+      POSTGRES_IMAGE: 'postgres:16',
+      BFLOO_REPLAY_DATABASE_URL: 'postgresql://own'
+    });
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toBe('');
+    expect(run.outputs).toBe('container=\n');
+  });
+
+  test('treats an address emptied by an earlier use as none', () => {
+    const run = runStep(step, { POSTGRES_IMAGE: 'postgres:16', BFLOO_REPLAY_DATABASE_URL: '' });
+
+    expect(run.outputs).toBe('container=bfloo-replay-pw-6\n');
+  });
+});
+
+describe('Remove the throwaway PostgreSQL', () => {
+  const step = stepNamed('Remove the throwaway PostgreSQL');
+
+  test('removes the container and empties the address the job keeps', () => {
+    const run = runStep(step, { CONTAINER: 'bfloo-replay-x' });
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toBe('docker rm --force --volumes bfloo-replay-x\n');
+    expect(run.environment).toBe('BFLOO_REPLAY_DATABASE_URL=\n');
+  });
+
+  // Whether a step runs is GitHub's to decide from its `if`, so the text is what can be held
+  test('runs after a failure, and only when a container was started', () => {
+    expect(step.condition).toContain('always()');
+    expect(step.condition).toContain("steps.database.outputs.container != ''");
+  });
+});
+
+describe('Review the migrations', () => {
+  const step = stepNamed('Review the migrations');
+
+  // The variables the step declares, with bfloo (a stand-in) in the action's folder
+  function reviewEnv(bfloo: string): Record<string, string> {
+    const dist = join(work, 'action', 'packages', 'cli', 'dist');
+    mkdirSync(dist, { recursive: true });
+    stub(dist, 'bfloo', bfloo);
+    return {
+      ACTION_PATH: join(work, 'action'),
+      MIGRATE: 'migrate',
+      INSTALL: '',
+      URL_VARIABLE: 'DATABASE_URL',
+      TIME_LIMIT: '10',
+      BASE: 'base',
+      HEAD: 'head',
+      WORKING_DIRECTORY: work,
+      MARKER
+    };
+  }
+
+  // The comment file the run named in its outputs; empty when nothing wrote it
+  function commentOf(run: StepRun): string {
+    const line = run.outputs.split('\n').find((entry) => entry.startsWith('comment='));
+    const path = line?.slice('comment='.length) ?? '';
+    return existsSync(path) ? readFileSync(path, 'utf8') : '';
+  }
+
+  test('writes the reason into the comment when the review could not be made', () => {
+    const run = runStep(step, reviewEnv("echo 'base `deadbeef` names no commit' >&2\nexit 1"));
+    const comment = commentOf(run);
+
+    expect(run.exitCode).toBe(0);
+    expect(run.outputs).toContain('exit-code=1\n');
+    expect(comment.startsWith(`${MARKER}\n## Bfloo could not review this pull request\n`)).toBe(
+      true
+    );
+    expect(comment).toContain('base deadbeef names no commit');
+    expect(comment).not.toContain('`deadbeef`');
+  });
+
+  test('leaves the comment bfloo wrote when a migration is dangerous', () => {
+    const run = runStep(
+      step,
+      reviewEnv(
+        [
+          'while [ $# -gt 0 ]; do',
+          '  if [ "$1" = --comment ]; then printf "%s\\nreal\\n" "$MARKER" > "$2"; fi',
+          '  shift',
+          'done',
+          'exit 1'
+        ].join('\n')
+      )
+    );
+
+    expect(run.outputs).toContain('exit-code=1\n');
+    expect(commentOf(run)).toBe(`${MARKER}\nreal\n`);
+  });
+
+  test('writes no comment when the review passed without one', () => {
+    const run = runStep(step, reviewEnv('exit 0'));
+
+    expect(run.outputs).toContain('exit-code=0\n');
+    expect(commentOf(run)).toBe('');
+  });
+});
+
+describe('Comment on the pull request', () => {
+  const step = stepNamed('Comment on the pull request');
+
+  // The variables the step declares, for a pull request of this repository with a comment
+  function commentEnv(overrides: Record<string, string> = {}): Record<string, string> {
+    const file = join(work, 'comment.md');
+    writeFileSync(file, `${MARKER}\nbody\n`);
+    return {
+      GH_TOKEN: 'token',
+      COMMENT_FILE: file,
+      EVENT_NAME: 'pull_request',
+      REPOSITORY: 'o/r',
+      HEAD_REPOSITORY: 'o/r',
+      PULL_NUMBER: '7',
+      MARKER,
+      ...overrides
+    };
+  }
+
+  test('only warns when the comments can not be read, and posts nothing', () => {
+    const run = runStep(step, commentEnv({ STUB_GET: 'denied' }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain('::warning::bfloo could not read');
+    expect(run.calls).not.toContain('--method');
+  });
+
+  test('updates the comment an earlier run posted, found on a later page', () => {
+    const pages =
+      JSON.stringify([{ id: 1, body: 'other' }]) +
+      JSON.stringify([
+        { id: 150, body: `${MARKER}\nold` },
+        { id: 151, body: `${MARKER}\nolder` }
+      ]);
+    const run = runStep(step, commentEnv({ STUB_PAGES: pages }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toContain('gh api --method PATCH repos/o/r/issues/comments/150 --input');
+    expect(run.calls).not.toContain('POST');
+  });
+
+  test('creates the comment when no earlier run posted one', () => {
+    const run = runStep(step, commentEnv({ STUB_PAGES: '[{"id":1,"body":"other"}]' }));
+
+    expect(run.calls).toContain('gh api --method POST repos/o/r/issues/7/comments --input');
+    expect(run.calls).not.toContain('PATCH');
+  });
+
+  test('posts nothing for a pull request from a fork', () => {
+    const run = runStep(step, commentEnv({ HEAD_REPOSITORY: 'fork/r' }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toBe('');
+  });
+
+  test('posts nothing outside a pull request', () => {
+    const run = runStep(step, commentEnv({ EVENT_NAME: 'push' }));
+
+    expect(run.calls).toBe('');
+  });
+});
+
+describe('Report the outcome', () => {
+  const step = stepNamed('Report the outcome');
+
+  test.each(['1', '2'])('fails the job with the exit code of bfloo, %s', (code) => {
+    const run = runStep(step, { RECORD_FILE: '', EXIT_CODE: code });
+
+    expect(run.exitCode).toBe(Number(code));
+    expect(run.outputs).toBe('outcome=failed\nrecord=\n');
+  });
+
+  test('fails with 1 when the review step never ran', () => {
+    const run = runStep(step, { RECORD_FILE: '' });
+
+    expect(run.exitCode).toBe(1);
+  });
+
+  test('passes with a record whose outcome is passed', () => {
+    const record = join(work, 'record.json');
+    writeFileSync(record, '{"outcome":"passed"}');
+    const run = runStep(step, { RECORD_FILE: record, EXIT_CODE: '0' });
+
+    expect(run.exitCode).toBe(0);
+    expect(run.outputs).toBe(`outcome=passed\nrecord=${record}\n`);
+  });
+});

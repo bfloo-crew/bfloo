@@ -1,0 +1,1214 @@
+// `bfloo gate` against the run's PostgreSQL 16, real git repositories with a `bfloo/config.yaml`
+// in them, and a small migrator standing in for the team's tool: a deploy that passes, drift that
+// blocks, a danger that blocks and that `--accept-danger` lets through (drift never), the problems
+// with their exit codes, `--json` and `--record`, a target that is only read (its catalog
+// unchanged, a role with read rights alone able to run the gate), and the addresses kept out of
+// everything printed
+
+import { describe, expect, onTestFinished, test } from 'bun:test';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { Client } from 'pg';
+
+import {
+  createRepo,
+  type DatabaseConnection,
+  describePostgres,
+  freshDatabase,
+  git,
+  gitEnvironment,
+  runProcess,
+  tempFolder,
+  type TestDatabase
+} from '@bfloo/test-harness';
+
+import { render } from '../../output/terminal.ts';
+import { run } from '../../program/run.ts';
+import { VERSION } from '../../program/version.ts';
+import { closedPort } from '../../test/postgres.fixtures.ts';
+import { recordedProgress } from '../../test/progress.fixtures.ts';
+import { COMMANDS } from '../registry.ts';
+
+// The test migrator's file, by its absolute path
+const MIGRATOR = join(import.meta.dirname, '../../test/migrator.fixtures.ts');
+
+// The command that runs the test migrator, with the bun that runs the tests
+const MIGRATE = `"${process.execPath}" "${MIGRATOR}"`;
+
+// The first migration of the projects below: users with an id and an email
+const USERS = 'CREATE TABLE users (id integer PRIMARY KEY, email text NOT NULL);';
+
+// The project's config: production reaches its one database by a variable, and `both` lists two
+const CONFIG = [
+  'databases:',
+  '  main: { file: main.yaml }',
+  '  analytics: { file: analytics.yaml }',
+  'environments:',
+  '  production:',
+  '    connections:',
+  '      main: { url: { env: PRODUCTION_DATABASE_URL } }',
+  '  both:',
+  '    connections:',
+  '      main: { url: { env: PRODUCTION_DATABASE_URL } }',
+  '      analytics: { url: { env: ANALYTICS_DATABASE_URL } }',
+  ''
+].join('\n');
+
+// A project's files by path: migrations and the like
+type Files = Readonly<Record<string, string>>;
+
+// Writes files into a folder
+function writeFiles(folder: string, files: Files): void {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(folder, path)), { recursive: true });
+    writeFileSync(join(folder, path), text);
+  }
+}
+
+// Writes files into a repository and commits them
+function commitFiles(repo: string, files: Files): void {
+  writeFiles(repo, files);
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'commit');
+}
+
+// The address of a test's database, as a person's CI would set it
+function urlOf(connection: DatabaseConnection, login?: { user: string; password: string }): string {
+  const { user, password, host, port, database } = connection;
+  return `postgresql://${login?.user ?? user}:${encodeURIComponent(login?.password ?? password)}@${host}:${port}/${database}`;
+}
+
+// A deploy to production: a repository whose `main~1` holds the base files (the deployed commit)
+// and `main` the head files laid over them, the throwaway database, and the target, which holds
+// what the base's migrations make because the migrator ran them on it
+async function deploy(base: Files, head: Files, config = CONFIG) {
+  // 1. The repository, the config committed with the base
+  const repo = createRepo();
+  commitFiles(repo, { 'bfloo/config.yaml': config, ...base });
+  commitFiles(repo, head);
+
+  // 2. The two databases, and the base's migrations run on the target as the team's tool would
+  const throwaway = await freshDatabase();
+  const target = await freshDatabase();
+  const folder = tempFolder();
+  writeFiles(folder, base);
+  const ran = await runProcess([process.execPath, MIGRATOR], {
+    cwd: folder,
+    env: { DATABASE_URL: urlOf(target.connection) },
+    timeout: 30_000
+  });
+  if (ran.exitCode !== 0) {
+    throw new Error(`The target's migrations failed: ${ran.stderr}`);
+  }
+
+  // 3. What a run is given: git's environment and both addresses
+  const shell = {
+    ...gitEnvironment(),
+    BFLOO_REPLAY_DATABASE_URL: urlOf(throwaway.connection),
+    PRODUCTION_DATABASE_URL: urlOf(target.connection)
+  };
+  return { repo, shell, throwaway, target };
+}
+
+// A deploy that only adds a table
+function addingATable() {
+  return deploy(
+    { 'migrations/001.sql': USERS },
+    { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+  );
+}
+
+// A deploy that drops a column
+function droppingAColumn() {
+  return deploy(
+    { 'migrations/001.sql': USERS },
+    { 'migrations/002.sql': 'ALTER TABLE users DROP COLUMN email;' }
+  );
+}
+
+// `bfloo gate` with its arguments in a folder, with the shell given, as a person reads its outcome
+async function gate(args: string[], cwd: string, shell: Record<string, string>) {
+  const outcome = await run(['gate', ...args], COMMANDS, { cwd, shell });
+  return {
+    exitCode: outcome.exitCode,
+    stdout: render(outcome.stdout, 0),
+    stderr: render(outcome.stderr, 0)
+  };
+}
+
+// A gate that is refused, with `--record` given: its outcome, and whether the record was written
+async function refusedGate(args: string[], cwd: string, shell: Record<string, string>) {
+  const record = join(tempFolder(), 'record.json');
+  const outcome = await gate([...args, '--record', record], cwd, shell);
+  return { ...outcome, wrote: existsSync(record) };
+}
+
+// The arguments of a gate of production from `main~1` to `main` by this migrate command, with
+// more after them
+function argsWith(migrate: string, ...more: string[]): string[] {
+  return [
+    '--env',
+    'production',
+    '--base',
+    'main~1',
+    '--head',
+    'main',
+    '--migrate',
+    migrate,
+    ...more
+  ];
+}
+
+// The arguments of a gate of production from `main~1` to `main` by the test migrator, with more
+// after them
+function argsOf(...more: string[]): string[] {
+  return argsWith(MIGRATE, ...more);
+}
+
+// The shell of a run given another empty throwaway database, as a replay leaves its own with
+// tables, and that database's connection to look for its address in what was printed
+async function withEmptyThrowaway(shell: Record<string, string>) {
+  const next = await freshDatabase();
+  return {
+    connection: next.connection,
+    shell: { ...shell, BFLOO_REPLAY_DATABASE_URL: urlOf(next.connection) }
+  };
+}
+
+// The first seven characters of the commit a ref names in a repository, as the text shows it
+function shortOf(repo: string, ref: string): string {
+  return git(repo, 'rev-parse', ref).trim().slice(0, 7);
+}
+
+// The full hash of the commit a ref names in a repository
+function commitOf(repo: string, ref: string): string {
+  return git(repo, 'rev-parse', ref).trim();
+}
+
+// Text lines as a stream holds them: each ended by a line break
+function linesOf(...lines: string[]): string {
+  return `${lines.join('\n')}\n`;
+}
+
+// What the target's catalog holds that a write would change: its relations, columns, schemas,
+// roles and settings, as one text
+async function catalogOf(target: TestDatabase): Promise<string> {
+  const { rows } = await target.sql.query<{ catalog: string }>(
+    `SELECT concat_ws(E'\\n',
+       (SELECT string_agg(concat_ws(',', oid, relname, relnamespace, relkind, relnatts), ';' ORDER BY oid) FROM pg_class),
+       (SELECT string_agg(concat_ws(',', attrelid, attnum, attname, atttypid, attnotnull), ';' ORDER BY attrelid, attnum) FROM pg_attribute),
+       (SELECT string_agg(concat_ws(',', oid, nspname), ';' ORDER BY oid) FROM pg_namespace),
+       (SELECT string_agg(concat_ws(',', oid, rolname), ';' ORDER BY oid) FROM pg_roles),
+       (SELECT string_agg(concat_ws(',', objoid, description), ';' ORDER BY objoid) FROM pg_description)
+     ) AS catalog`
+  );
+  return rows[0]?.catalog ?? '';
+}
+
+// Expects text that a run printed to hold no address of the databases and no password
+function expectNoAddress(printed: string, ...databases: DatabaseConnection[]): void {
+  for (const connection of databases) {
+    expect(printed).not.toContain(connection.password);
+    expect(printed).not.toContain(urlOf(connection));
+  }
+}
+
+// A login role of the test's own that can only read: it may connect and read every table; dropped
+// when the test ends, after the test's databases, as roles outlive a database
+async function readOnlyRole(connection: DatabaseConnection, sql: Client) {
+  // The role, with a password made for it
+  const user = `reader_${randomUUID().replaceAll('-', '')}`;
+  const password = randomUUID();
+  await sql.query(
+    `CREATE ROLE "${user}" LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE`
+  );
+  await sql.query(`GRANT pg_read_all_data TO "${user}"`);
+
+  // Dropped once its database is gone
+  onTestFinished(async () => {
+    const client = new Client({ ...connection, database: 'postgres' });
+    client.on('error', () => {});
+    try {
+      await client.connect();
+      await client.query(`DROP ROLE "${user}"`);
+    } finally {
+      await client.end();
+    }
+  });
+  return { user, password };
+}
+
+describePostgres("the run's server", () => {
+  describe('bfloo gate, a deploy that goes through', () => {
+    test('passes safe changes on a target that is what the base deploys, writing the record', async () => {
+      const { repo, shell } = await addingATable();
+      const record = join(tempFolder(), 'record.json');
+
+      const outcome = await gate(argsOf('--record', record), repo, shell);
+
+      expect(outcome).toEqual({
+        exitCode: 0,
+        stdout: linesOf(
+          'bfloo gate: passed',
+          'Nothing blocks this deploy.',
+          `Checked the production database against main~1 (${shortOf(repo, 'main~1')}), deploying main (${shortOf(repo, 'main')}).`,
+          'Drift: 0. Changes: 1. Findings: danger 0, warning 0, note 0.',
+          '',
+          'No destructive or risky steps found.',
+          '',
+          `Wrote the record to ${record}.`
+        ),
+        stderr: ''
+      });
+
+      const written = JSON.parse(readFileSync(record, 'utf8'));
+
+      expect(written).toEqual({
+        formatVersion: 1,
+        bflooVersion: VERSION,
+        base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
+        head: { ref: 'main', commit: commitOf(repo, 'main') },
+        environment: 'production',
+        changes: written.changes,
+        findings: [],
+        leftOut: [
+          { namespace: 'public', name: 'schema_migrations', why: 'bookkeeping', tool: 'Rails' }
+        ],
+        counts: { danger: 0, warning: 0, note: 0 },
+        drift: [],
+        accepted: [],
+        outcome: 'passed'
+      });
+      expect(written.changes).toMatchObject([{ type: 'table-added' }]);
+    });
+
+    // The target's database sets a time zone and a date style the throwaway's does not; its
+    // timestamptz default is printed otherwise unless the read pins them, and would read as drift
+    test('passes a target equal to the base though its database prints dates otherwise', async () => {
+      const { repo, shell, target } = await deploy(
+        {
+          'migrations/001.sql': `${USERS}
+            CREATE TABLE events (id integer PRIMARY KEY,
+              at timestamptz DEFAULT '2026-01-01 00:00:00+00', gap interval DEFAULT '1 day 2 hours');`
+        },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+      );
+      await target.sql.query(`ALTER DATABASE "${target.connection.database}"
+        SET timezone = 'America/New_York'`);
+      await target.sql.query(`ALTER DATABASE "${target.connection.database}"
+        SET datestyle = 'SQL, DMY'`);
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome).toEqual({
+        exitCode: 0,
+        stdout: linesOf(
+          'bfloo gate: passed',
+          'Nothing blocks this deploy.',
+          `Checked the production database against main~1 (${shortOf(repo, 'main~1')}), deploying main (${shortOf(repo, 'main')}).`,
+          'Drift: 0. Changes: 1. Findings: danger 0, warning 0, note 0.',
+          '',
+          'No destructive or risky steps found.'
+        ),
+        stderr: ''
+      });
+    });
+
+    // The settings the dates test does not set: the target's database prints an interval, a bytea,
+    // a backslash, a name and a 17-digit float otherwise; each would read as drift unless pinned
+    test('passes a target equal to the base though its database prints values otherwise', async () => {
+      const { repo, shell, target } = await deploy(
+        {
+          'migrations/001.sql': `${USERS}
+            CREATE TABLE "Mixed Case" (id integer PRIMARY KEY, gap interval DEFAULT '1 day 2 hours',
+              raw bytea DEFAULT '\\xdeadbeef01', slash text DEFAULT E'a\\\\b',
+              f float8 DEFAULT '0.30000000000000004'::float8,
+              CONSTRAINT "Positive" CHECK (f < '0.30000000000000004'::float8));`
+        },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+      );
+      const database = `"${target.connection.database}"`;
+      await target.sql.query(`ALTER DATABASE ${database} SET intervalstyle = 'iso_8601';
+        ALTER DATABASE ${database} SET bytea_output = 'escape';
+        ALTER DATABASE ${database} SET quote_all_identifiers = on;
+        ALTER DATABASE ${database} SET standard_conforming_strings = off;
+        ALTER DATABASE ${database} SET extra_float_digits = 0`);
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome).toMatchObject({ exitCode: 0, stderr: '' });
+      expect(outcome.stdout).toContain('Drift: 0.');
+    });
+
+    test('takes HEAD as the head when --head is left out', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await gate(
+        ['--env', 'production', '--base', 'main~1', '--migrate', MIGRATE, '--json'],
+        repo,
+        shell
+      );
+
+      expect(JSON.parse(outcome.stdout).head).toEqual({
+        ref: 'HEAD',
+        commit: commitOf(repo, 'HEAD')
+      });
+    });
+
+    test('replays from the commit named by --base, not from where the head branched off', async () => {
+      // `topic` branched off `main` after 001 and never merged `main` back; `main` moved on to
+      // 002, which the target holds: the merge base of the two (001) is not the base given
+      const repo = createRepo();
+      commitFiles(repo, { 'bfloo/config.yaml': CONFIG, 'migrations/001.sql': USERS });
+      git(repo, 'switch', '-q', '-c', 'topic');
+      commitFiles(repo, { 'migrations/003.sql': 'CREATE INDEX users_email_idx ON users (email);' });
+      git(repo, 'switch', '-q', 'main');
+      commitFiles(repo, { 'migrations/002.sql': 'ALTER TABLE users ADD COLUMN nick text;' });
+      git(repo, 'switch', '-q', 'topic');
+      const throwaway = await freshDatabase();
+      const target = await freshDatabase();
+      const folder = tempFolder();
+      writeFiles(folder, {
+        'migrations/001.sql': USERS,
+        'migrations/002.sql': 'ALTER TABLE users ADD COLUMN nick text;'
+      });
+      const ran = await runProcess([process.execPath, MIGRATOR], {
+        cwd: folder,
+        env: { DATABASE_URL: urlOf(target.connection) },
+        timeout: 30_000
+      });
+
+      expect(ran.exitCode).toBe(0);
+
+      const shell = {
+        ...gitEnvironment(),
+        BFLOO_REPLAY_DATABASE_URL: urlOf(throwaway.connection),
+        PRODUCTION_DATABASE_URL: urlOf(target.connection)
+      };
+
+      const outcome = await gate(
+        [
+          '--env',
+          'production',
+          '--base',
+          'main',
+          '--head',
+          'topic',
+          '--migrate',
+          MIGRATE,
+          '--json'
+        ],
+        repo,
+        shell
+      );
+      const printed = JSON.parse(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(printed.drift).toEqual([]);
+      expect(printed.base.commit).toBe(commitOf(repo, 'main'));
+    });
+  });
+
+  describe('bfloo gate, a deploy that is blocked', () => {
+    test('blocks when the target has a column the base does not, listing the drift', async () => {
+      const { repo, shell, target } = await addingATable();
+      await target.sql.query('ALTER TABLE users ADD COLUMN nick text');
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout).toBe(
+        linesOf(
+          'bfloo gate: blocked',
+          'Blocked: the target differs from what main~1 deploys. Nothing lets drift through; put the target right, or deploy what it holds.',
+          `Checked the production database against main~1 (${shortOf(repo, 'main~1')}), deploying main (${shortOf(repo, 'main')}).`,
+          'Drift: 1. Changes: 1. Findings: danger 0, warning 0, note 0.',
+          '',
+          'The target differs from what main~1 deploys:',
+          '  Column `users.nick` is added (`text`).',
+          '',
+          'No destructive or risky steps found.'
+        )
+      );
+    });
+
+    test('blocks when the target lacks a table the base makes', async () => {
+      const { repo, shell, target } = await addingATable();
+      await target.sql.query('DROP TABLE users');
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+      const printed = JSON.parse(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(printed.outcome).toBe('blocked');
+      expect(printed.drift).toMatchObject([{ type: 'table-removed', table: { name: 'users' } }]);
+    });
+
+    test('blocks a danger finding, saying how to let it through', async () => {
+      const { repo, shell } = await droppingAColumn();
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout).toStartWith(
+        linesOf(
+          'bfloo gate: blocked',
+          'Blocked: 1 danger finding. --accept-danger, set only in a job a person approved, lets them through.',
+          `Checked the production database against main~1 (${shortOf(repo, 'main~1')}), deploying main (${shortOf(repo, 'main')}).`,
+          'Drift: 0. Changes: 1. Findings: danger 1, warning 0, note 0.',
+          ''
+        )
+      );
+      expect(outcome.stdout).toContain('danger: ');
+      expect(outcome.stdout).toContain('`users.email`');
+    });
+
+    test('blocks a head that removes an enum label, as a danger, and counts it', async () => {
+      const { repo, shell } = await deploy(
+        {
+          'migrations/001.sql': `${USERS}\nCREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');`
+        },
+        {
+          // PostgreSQL cannot drop a label in place: the type is made again without one
+          'migrations/002.sql': "DROP TYPE mood;\nCREATE TYPE mood AS ENUM ('sad', 'ok');"
+        }
+      );
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+      const printed = JSON.parse(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(printed.outcome).toBe('blocked');
+      expect(printed.drift).toEqual([]);
+      expect(printed.counts).toEqual({ danger: 1, warning: 0, note: 0 });
+      expect(printed.findings).toMatchObject([
+        {
+          code: 'enum-label-removed',
+          severity: 'danger',
+          enumType: { namespace: 'public', name: 'mood' },
+          facts: { label: 'happy' }
+        }
+      ]);
+    });
+
+    test('lets the same danger through with --accept-danger, saying what was accepted', async () => {
+      const { repo, shell } = await droppingAColumn();
+      const record = join(tempFolder(), 'record.json');
+
+      const outcome = await gate(argsOf('--accept-danger', '--record', record), repo, shell);
+      const written = JSON.parse(readFileSync(record, 'utf8'));
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout).toStartWith('bfloo gate: passed\nNothing blocks this deploy.\n');
+      expect(outcome.stdout).toContain('danger (accepted): ');
+      expect(outcome.stdout).toContain(
+        '--accept-danger let 1 danger finding through; the approval of the job that set it stands for them.'
+      );
+      expect(written.outcome).toBe('passed');
+      expect(written.counts.danger).toBe(1);
+      expect(written.accepted).toMatchObject([{ code: 'column-dropped', severity: 'danger' }]);
+    });
+
+    test('never lets drift through with --accept-danger', async () => {
+      const { repo, shell, target } = await droppingAColumn();
+      await target.sql.query('ALTER TABLE users ADD COLUMN nick text');
+
+      const outcome = await gate(argsOf('--accept-danger', '--json'), repo, shell);
+      const printed = JSON.parse(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(printed.outcome).toBe('blocked');
+      expect(printed.drift).toMatchObject([{ type: 'column-added' }]);
+      expect(printed.accepted).toMatchObject([{ code: 'column-dropped' }]);
+    });
+
+    test('prints the record as one line of JSON with --json, with the same exit code', async () => {
+      const { repo, shell } = await droppingAColumn();
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+      const printed = JSON.parse(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout.trimEnd().split('\n')).toHaveLength(1);
+      expect(printed).toEqual({
+        formatVersion: 1,
+        bflooVersion: VERSION,
+        base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
+        head: { ref: 'main', commit: commitOf(repo, 'main') },
+        environment: 'production',
+        changes: printed.changes,
+        findings: printed.findings,
+        leftOut: printed.leftOut,
+        counts: { danger: 1, warning: 0, note: 0 },
+        drift: [],
+        accepted: [],
+        outcome: 'blocked'
+      });
+      expect(printed.findings).toMatchObject([{ code: 'column-dropped', severity: 'danger' }]);
+    });
+
+    test('says a record that cannot be written after printing the gate, ending with 1', async () => {
+      const { repo, shell } = await addingATable();
+      const record = join(tempFolder(), 'missing', 'record.json');
+
+      const outcome = await gate(argsOf('--record', record), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toStartWith('bfloo gate: passed\n');
+      expect(outcome.stderr).toContain(`Couldn't write ${record}`);
+    });
+  });
+
+  describe('bfloo gate, a call that cannot be answered', () => {
+    test('refuses a call without --env, --base and --migrate with exit code 2', async () => {
+      const outcome = await gate([], tempFolder(), {});
+
+      expect(outcome).toEqual({
+        exitCode: 2,
+        stdout: '',
+        stderr: linesOf(
+          '--env is needed: the environment in the config whose database is the target.',
+          '--base is needed: the commit already deployed to the target.',
+          '--migrate is needed: the command that runs your migrations.'
+        )
+      });
+    });
+
+    test('says a bad option as JSON with --json, ending with 2', async () => {
+      const outcome = await gate(['--json', '--time-limit', 'x'], tempFolder(), {});
+
+      expect(outcome.exitCode).toBe(2);
+      expect(
+        JSON.parse(outcome.stdout).problems.map((problem: { kind: string }) => problem.kind)
+      ).toEqual(['invalid_option', 'invalid_option', 'invalid_option', 'invalid_option']);
+    });
+
+    test('says there is no project where there is no config, ending with 1', async () => {
+      const outcome = await gate(argsOf(), tempFolder(), {});
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toBe('');
+      expect(outcome.stderr).toContain('No Bfloo project here');
+    });
+
+    test('says an environment the config does not have, ending with 2', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await gate(
+        ['--env', 'prodution', '--base', 'main~1', '--migrate', MIGRATE],
+        repo,
+        shell
+      );
+
+      expect(outcome.exitCode).toBe(2);
+      expect(outcome.stdout).toBe('');
+      expect(outcome.stderr).toContain("environment 'prodution'");
+      expect(outcome.stderr).toContain('production');
+    });
+
+    test('says the target is not set up when its variable has no value', async () => {
+      const { repo, shell } = await addingATable();
+      const { PRODUCTION_DATABASE_URL: _unset, ...without } = shell;
+
+      const outcome = await gate(argsOf('--json'), repo, without);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(JSON.parse(outcome.stdout).problems).toMatchObject([
+        { kind: 'target_failed', message: expect.stringContaining('PRODUCTION_DATABASE_URL isn') }
+      ]);
+    });
+
+    test('refuses an environment with several databases, as the gate checks one', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await gate(
+        ['--env', 'both', '--base', 'main~1', '--migrate', MIGRATE],
+        repo,
+        shell
+      );
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toBe('');
+      expect(outcome.stderr).toBe(
+        "The environment 'both' lists 2 databases (main and analytics): the gate checks one database per run.\n"
+      );
+    });
+
+    test('says a target that cannot be reached, without its address, ending with 1', async () => {
+      const { repo, shell, throwaway } = await addingATable();
+      const unreachable = `postgresql://app:hunter2secret@127.0.0.1:${await closedPort()}/prod`;
+
+      const outcome = await gate(argsOf(), repo, {
+        ...shell,
+        PRODUCTION_DATABASE_URL: unreachable
+      });
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toBe('');
+      expect(outcome.stderr).toContain('127.0.0.1');
+      expect(outcome.stderr + outcome.stdout).not.toContain('hunter2secret');
+      expect(outcome.stderr + outcome.stdout).not.toContain(unreachable);
+
+      expectNoAddress(outcome.stderr, throwaway.connection);
+    });
+
+    test('says a target that cannot be reached as a target_failed problem with --json', async () => {
+      const { repo, shell } = await addingATable();
+      const unreachable = `postgresql://app:hunter2secret@127.0.0.1:${await closedPort()}/prod`;
+
+      const outcome = await gate(argsOf('--json'), repo, {
+        ...shell,
+        PRODUCTION_DATABASE_URL: unreachable
+      });
+
+      expect(outcome.exitCode).toBe(1);
+      expect(JSON.parse(outcome.stdout).problems).toMatchObject([{ kind: 'target_failed' }]);
+      expect(outcome.stdout).not.toContain('hunter2secret');
+    });
+
+    test('says a base that names no commit, ending with 1', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await gate(
+        ['--env', 'production', '--base', 'nowhere', '--migrate', MIGRATE],
+        repo,
+        shell
+      );
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toContain("'nowhere' names no commit in this repository.");
+    });
+  });
+
+  describe('bfloo gate, on the target', () => {
+    test('leaves the target as it was: nothing in its catalog changes', async () => {
+      const { repo, shell, target } = await droppingAColumn();
+      const before = await catalogOf(target);
+
+      await gate(argsOf(), repo, shell);
+      await gate(argsOf('--accept-danger'), repo, (await withEmptyThrowaway(shell)).shell);
+      const after = await catalogOf(target);
+
+      expect(before).toContain('users');
+      expect(after).toBe(before);
+    });
+
+    test('runs with a role that has read rights alone', async () => {
+      const { repo, shell, target } = await addingATable();
+      const login = await readOnlyRole(target.connection, target.sql);
+
+      const outcome = await gate(argsOf('--json'), repo, {
+        ...shell,
+        PRODUCTION_DATABASE_URL: urlOf(target.connection, login)
+      });
+
+      expect(outcome.stderr).toBe('');
+      expect(outcome.exitCode).toBe(0);
+      expect(JSON.parse(outcome.stdout).outcome).toBe('passed');
+    });
+
+    test("gives the team's commands none of the variables the target's connection reads", async () => {
+      // The target is read from TARGET_DB_URL; a migrate command writes its environment to a file
+      const config = CONFIG.replaceAll('PRODUCTION_DATABASE_URL', 'TARGET_DB_URL');
+      const { repo, shell, target } = await deploy(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' },
+        config
+      );
+      const before = await catalogOf(target);
+      const seen = join(tempFolder(), 'environment.txt');
+
+      // The shell holds the target's address only under the name the config reads
+      const { PRODUCTION_DATABASE_URL: _unused, ...others } = shell;
+      const outcome = await gate(argsWith(`env > "${seen}" && ${MIGRATE}`, '--json'), repo, {
+        ...others,
+        TARGET_DB_URL: urlOf(target.connection)
+      });
+      const environment = readFileSync(seen, 'utf8');
+
+      // (The throwaway shares the server's role and password with the target, so the target is
+      // looked for by its address and its database's name)
+      expect(outcome.exitCode).toBe(0);
+      expect(environment).toContain('DATABASE_URL=');
+      expect(environment).not.toContain('TARGET_DB_URL');
+      expect(environment).not.toContain(target.connection.database);
+      expect(environment).not.toContain(urlOf(target.connection));
+      expect(await catalogOf(target)).toBe(before);
+    });
+
+    test("never runs the head's migrations on the target", async () => {
+      // They run on the throwaway: the target holds no table of the head's after the gate
+      const { repo, shell, target } = await addingATable();
+
+      await gate(argsOf(), repo, shell);
+      const { rows } = await target.sql.query<{ name: string }>(
+        "SELECT relname AS name FROM pg_class WHERE relname = 'posts'"
+      );
+
+      expect(rows).toEqual([]);
+    });
+  });
+
+  describe('bfloo gate, drift told by name', () => {
+    test('tells a column renamed on the target as one removed and one added, never a rename', async () => {
+      const { repo, shell, target } = await addingATable();
+      await target.sql.query('ALTER TABLE users RENAME COLUMN email TO mail');
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+      const printed = JSON.parse(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(printed.outcome).toBe('blocked');
+      expect(printed.drift).toHaveLength(2);
+      expect(printed.drift).toContainEqual(
+        expect.objectContaining({
+          type: 'column-removed',
+          column: expect.objectContaining({ name: 'email' })
+        })
+      );
+      expect(printed.drift).toContainEqual(
+        expect.objectContaining({
+          type: 'column-added',
+          column: expect.objectContaining({ name: 'mail' })
+        })
+      );
+    });
+
+    test('tells a table renamed on the target as one removed and one added, never a rename', async () => {
+      const { repo, shell, target } = await addingATable();
+      await target.sql.query('ALTER TABLE users RENAME TO people');
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+      const types = JSON.parse(outcome.stdout).drift.map((change: { type: string }) => change.type);
+
+      expect(types.toSorted()).toEqual(['table-added', 'table-removed']);
+    });
+
+    test('passes a head that only warns: a table renamed is shown and never blocks', async () => {
+      const { repo, shell } = await deploy(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': 'ALTER TABLE users RENAME TO people;' }
+      );
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+      const printed = JSON.parse(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(printed.outcome).toBe('passed');
+      expect(printed.counts).toMatchObject({ danger: 0 });
+      expect(printed.counts.warning).toBeGreaterThan(0);
+    });
+
+    test('gives no drift for a sequence default named after the table before it was renamed', async () => {
+      // The base creates `orders` directly (orders_id_seq); the target made it as `old_orders` and
+      // renamed it, which leaves its default on old_orders_id_seq
+      const { repo, shell, target } = await deploy(
+        { 'migrations/001.sql': 'CREATE TABLE orders (id bigserial);' },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+      );
+      await target.sql.query('DROP TABLE orders');
+      await target.sql.query('CREATE TABLE old_orders (id bigserial)');
+      await target.sql.query('ALTER TABLE old_orders RENAME TO orders');
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+      const printed = JSON.parse(outcome.stdout);
+
+      expect(printed.drift).toEqual([]);
+      expect(outcome.exitCode).toBe(0);
+    });
+
+    test('lists the tables the target leaves out in the record, and gives no drift for them', async () => {
+      const { repo, shell, target } = await addingATable();
+      await target.sql.query('CREATE TABLE _prisma_migrations (id text PRIMARY KEY)');
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+      const printed = JSON.parse(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(printed.drift).toEqual([]);
+      expect(printed.leftOut).toContainEqual({
+        namespace: 'public',
+        name: '_prisma_migrations',
+        why: 'bookkeeping',
+        tool: 'Prisma'
+      });
+    });
+  });
+
+  describe('bfloo gate, drift in indexes, constraints and enum types', () => {
+    // The text of a blocked gate whose only drift is the given line, over a head that adds `posts`
+    function blockedBy(repo: string, line: string): string {
+      return linesOf(
+        'bfloo gate: blocked',
+        'Blocked: the target differs from what main~1 deploys. Nothing lets drift through; put the target right, or deploy what it holds.',
+        `Checked the production database against main~1 (${shortOf(repo, 'main~1')}), deploying main (${shortOf(repo, 'main')}).`,
+        'Drift: 1. Changes: 1. Findings: danger 0, warning 0, note 0.',
+        '',
+        'The target differs from what main~1 deploys:',
+        `  ${line}`,
+        '',
+        'No destructive or risky steps found.'
+      );
+    }
+
+    // A deploy whose base makes the given SQL after `users`, and whose head adds `posts`
+    function baseWith(sql: string) {
+      return deploy(
+        { 'migrations/001.sql': `${USERS}\n${sql}` },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+      );
+    }
+
+    test('blocks a target that lacks an index the commit makes, telling it', async () => {
+      const { repo, shell, target } = await baseWith(
+        'CREATE INDEX users_email_idx ON users (email);'
+      );
+      await target.sql.query('DROP INDEX users_email_idx');
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout).toBe(
+        blockedBy(
+          repo,
+          'Index `users_email_idx` on `users` is removed: `CREATE INDEX users_email_idx ON public.users USING btree (email)`.'
+        )
+      );
+    });
+
+    test('blocks a target with a constraint the commit does not make, telling it', async () => {
+      const { repo, shell, target } = await baseWith('');
+      await target.sql.query('ALTER TABLE users ADD CONSTRAINT users_email_key UNIQUE (email)');
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout).toBe(
+        blockedBy(
+          repo,
+          'Unique constraint `users_email_key` on `users` is added: `UNIQUE (email)`.'
+        )
+      );
+    });
+
+    test('blocks a target whose enum type lacks a label the commit makes, telling it', async () => {
+      const { repo, shell, target } = await baseWith(
+        "CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');"
+      );
+      // PostgreSQL cannot drop a label in place: the type is made again without one
+      await target.sql.query('DROP TYPE mood');
+      await target.sql.query("CREATE TYPE mood AS ENUM ('sad', 'ok')");
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout).toBe(
+        blockedBy(repo, 'Label `happy` is removed from enum type `mood`.')
+      );
+    });
+  });
+
+  describe('bfloo gate, a throwaway that is not to be used', () => {
+    test('refuses the target as the throwaway when it is empty, writing nothing to it', async () => {
+      const { repo, shell } = await addingATable();
+      const empty = await freshDatabase();
+      const same = {
+        ...shell,
+        BFLOO_REPLAY_DATABASE_URL: urlOf(empty.connection),
+        PRODUCTION_DATABASE_URL: urlOf(empty.connection)
+      };
+      const before = await catalogOf(empty);
+
+      const outcome = await refusedGate(argsOf(), repo, same);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toBe('');
+      expect(outcome.stderr).toBe(
+        linesOf(
+          'BFLOO_REPLAY_DATABASE_URL names the target database: the replay runs migrations, so it needs a separate empty throwaway database.'
+        )
+      );
+      expect(outcome.wrote).toBe(false);
+      expect(await catalogOf(empty)).toBe(before);
+
+      expectNoAddress(outcome.stderr, empty.connection);
+    });
+
+    test('refuses the target as the throwaway as a no_database problem with --json', async () => {
+      const { repo, shell, target } = await addingATable();
+      const same = { ...shell, BFLOO_REPLAY_DATABASE_URL: shell.PRODUCTION_DATABASE_URL ?? '' };
+
+      const outcome = await gate(argsOf('--json'), repo, same);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(JSON.parse(outcome.stdout)).toEqual({
+        problems: [
+          {
+            kind: 'no_database',
+            message: expect.stringContaining('names the target database')
+          }
+        ]
+      });
+
+      expectNoAddress(outcome.stdout, target.connection);
+    });
+
+    test('says a throwaway that is not empty as a replay_failed problem, in text and in JSON', async () => {
+      const { repo, shell } = await addingATable();
+      const next = await freshDatabase();
+      await next.sql.query('CREATE TABLE someone_elses (id integer)');
+      const shellWith = { ...shell, BFLOO_REPLAY_DATABASE_URL: urlOf(next.connection) };
+
+      const text = await refusedGate(argsOf(), repo, shellWith);
+      const asJson = await gate(argsOf('--json'), repo, shellWith);
+
+      expect(text.exitCode).toBe(1);
+      expect(text.stderr).toContain('the database must be empty');
+      expect(text.wrote).toBe(false);
+      expect(JSON.parse(asJson.stdout)).toEqual({
+        problems: [
+          { kind: 'replay_failed', message: expect.stringContaining('the database must be empty') }
+        ]
+      });
+
+      expectNoAddress(text.stderr + asJson.stdout, next.connection);
+    });
+
+    test('says a migrate command that fails as a replay_failed problem, writing no record', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await refusedGate(argsWith('exit 3'), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toBe('');
+      expect(outcome.stderr).not.toBe('');
+      expect(outcome.wrote).toBe(false);
+    });
+
+    test.each([
+      { case: 'not an address', value: 'secret-pw not a url', said: 'BFLOO_REPLAY_DATABASE_URL' },
+      {
+        case: 'TLS that checks nothing on a remote server',
+        value: 'postgresql://app:hunter2secret@db.example.com:5432/prod?sslmode=require',
+        said: 'asks for TLS that checks nothing'
+      }
+    ])('says a throwaway address that is $case, without its value', async ({ value, said }) => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await refusedGate(argsOf(), repo, {
+        ...shell,
+        BFLOO_REPLAY_DATABASE_URL: value
+      });
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toBe('');
+      expect(outcome.stderr).toContain(said);
+      expect(outcome.stderr).not.toContain('hunter2secret');
+      expect(outcome.stderr).not.toContain('secret-pw');
+      expect(outcome.wrote).toBe(false);
+    });
+  });
+
+  describe('bfloo gate, its other problems', () => {
+    test('says a head that names no commit, ending with 1 and writing nothing', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await refusedGate(
+        ['--env', 'production', '--base', 'main~1', '--head', 'nowhere', '--migrate', MIGRATE],
+        repo,
+        shell
+      );
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toBe('');
+      expect(outcome.stderr).toContain("'nowhere' names no commit in this repository.");
+      expect(outcome.wrote).toBe(false);
+    });
+
+    test('says a folder with a config outside a git repository is in none', async () => {
+      const { shell } = await addingATable();
+      const folder = tempFolder();
+      writeFiles(folder, { 'bfloo/config.yaml': CONFIG });
+
+      const outcome = await refusedGate(argsOf(), folder, shell);
+
+      expect(outcome).toEqual({
+        exitCode: 1,
+        stdout: '',
+        stderr: linesOf(`bfloo gate runs inside a git repository, and ${folder} is in none.`),
+        wrote: false
+      });
+    });
+
+    test('says the target first when it is not set and there is no repository either', async () => {
+      const { shell } = await addingATable();
+      const { PRODUCTION_DATABASE_URL: _unset, ...without } = shell;
+      const folder = tempFolder();
+      writeFiles(folder, { 'bfloo/config.yaml': CONFIG });
+      const shown = recordedProgress();
+
+      const outcome = await run(['gate', ...argsOf()], COMMANDS, {
+        cwd: folder,
+        shell: without,
+        progress: shown.start
+      });
+
+      expect(outcome.exitCode).toBe(1);
+      expect(render(outcome.stderr, 0)).toContain('PRODUCTION_DATABASE_URL isn');
+      expect(render(outcome.stderr, 0)).not.toContain('git repository');
+      expect(shown.events).toEqual([]);
+    });
+
+    test('says a config with problems, ending with 1 and writing nothing', async () => {
+      const { shell } = await addingATable();
+      const folder = tempFolder();
+      writeFiles(folder, { 'bfloo/config.yaml': 'databases: 3\n' });
+
+      const outcome = await refusedGate(argsOf(), folder, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toBe('');
+      expect(outcome.stderr).not.toBe('');
+      expect(outcome.wrote).toBe(false);
+    });
+
+    test('says a target that cannot be reached, writing no record', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await refusedGate(argsOf(), repo, {
+        ...shell,
+        PRODUCTION_DATABASE_URL: `postgresql://app:hunter2secret@127.0.0.1:${await closedPort()}/prod`
+      });
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.wrote).toBe(false);
+    });
+
+    test('says a record that cannot be written as a write_failed problem with --json', async () => {
+      const { repo, shell } = await addingATable();
+      const missing = join(tempFolder(), 'no-such-folder', 'record.json');
+
+      const outcome = await gate(argsOf('--json', '--record', missing), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stderr).toBe('');
+      expect(JSON.parse(outcome.stdout)).toEqual({
+        problems: [
+          { kind: 'write_failed', message: `Couldn't write ${missing}: nothing is at that path.` }
+        ]
+      });
+    });
+  });
+
+  describe('bfloo gate, the options that reach the replay', () => {
+    test('runs the install command before the migrate command in each checkout', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await gate(
+        argsWith(`test -f installed && ${MIGRATE}`, '--install', 'touch installed', '--json'),
+        repo,
+        shell
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(JSON.parse(outcome.stdout).outcome).toBe('passed');
+    });
+
+    test('gives the tool the variable --url-variable names', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await gate(
+        argsWith(`${MIGRATE} APP_DB`, '--url-variable', 'APP_DB', '--json'),
+        repo,
+        shell
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(JSON.parse(outcome.stdout).outcome).toBe('passed');
+    });
+  });
+
+  describe('bfloo gate, its progress', () => {
+    test('shows one transient task while replaying, ended as it went', async () => {
+      const { repo, shell } = await addingATable();
+      const shown = recordedProgress();
+
+      await run(['gate', ...argsOf()], COMMANDS, { cwd: repo, shell, progress: shown.start });
+
+      expect(shown.events).toEqual([
+        'start transient',
+        'task Replaying the migrations…',
+        'succeed Replayed the migrations',
+        'finish'
+      ]);
+    });
+
+    test('fails the task when the replay stops', async () => {
+      const { repo, shell } = await addingATable();
+      const shown = recordedProgress();
+
+      await run(['gate', ...argsOf('--install', 'exit 1')], COMMANDS, {
+        cwd: repo,
+        shell,
+        progress: shown.start
+      });
+
+      expect(shown.events.slice(-2)).toEqual(['fail The replay stopped', 'finish']);
+    });
+
+    test('starts none with --json, whose line is for a program', async () => {
+      const { repo, shell } = await addingATable();
+      const shown = recordedProgress();
+
+      await run(['gate', ...argsOf('--json')], COMMANDS, {
+        cwd: repo,
+        shell,
+        progress: shown.start
+      });
+
+      expect(shown.events).toEqual([]);
+    });
+
+    test('starts none when the target is refused before the replay', async () => {
+      const { repo, shell } = await addingATable();
+      const { PRODUCTION_DATABASE_URL: _unset, ...without } = shell;
+      const shown = recordedProgress();
+
+      await run(['gate', ...argsOf()], COMMANDS, {
+        cwd: repo,
+        shell: without,
+        progress: shown.start
+      });
+
+      expect(shown.events).toEqual([]);
+    });
+  });
+
+  describe('bfloo gate, what it prints', () => {
+    test('shows the address of neither database, nor a password, whatever happens', async () => {
+      const { repo, shell, throwaway, target } = await droppingAColumn();
+      const printing = await gate(argsOf('--json'), repo, shell);
+      const next = await withEmptyThrowaway(shell);
+      const failing = await gate(argsWith('echo "$DATABASE_URL"; exit 3'), repo, next.shell);
+
+      expectNoAddress(
+        [printing.stdout, printing.stderr, failing.stdout, failing.stderr].join('\n'),
+        throwaway.connection,
+        next.connection,
+        target.connection
+      );
+
+      expect(failing.exitCode).toBe(1);
+      expect(failing.stderr).toContain('***');
+    });
+  });
+});

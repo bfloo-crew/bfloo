@@ -30,15 +30,16 @@ export interface RunOptions {
   /** Text fed to its standard input, as a pipe would. Left out: none, the input closed. */
   stdin?: string;
   /**
-   * How long it may run, in milliseconds. Left out: 3 seconds, so the limit and the quarter of a
-   * second its output may take to arrive stay under a test's own 5, and the run fails with its own
-   * message.
+   * How long it may run, in milliseconds. Left out: 15 seconds, so the limit and the quarter of a
+   * second its output may take to arrive stay under a test's own 20, and the run fails with its
+   * own message. The limit stops a hang, not a slow start: it is generous so a busy machine
+   * doesn't fail a test (as of 2026-11-12).
    */
   timeout?: number;
 }
 
 // How long a program may run when the call gives no limit, in milliseconds (`RunOptions.timeout`)
-const DEFAULT_TIMEOUT = 3_000;
+const DEFAULT_TIMEOUT = 15_000;
 
 // How long a program's output may keep arriving after it ended. A child it started can hold the
 // output open long after (seen: a `sleep` outliving the shell that ran it kept a run waiting
