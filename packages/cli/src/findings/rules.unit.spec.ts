@@ -820,13 +820,15 @@ describe('findingsOf', () => {
     const constraintChanged = (
       fields: ConstraintField[],
       after: Partial<SnapshotConstraint> = {},
-      before: Partial<SnapshotConstraint> = {}
+      before: Partial<SnapshotConstraint> = {},
+      retyped = false
     ): Change => ({
       type: 'constraint-changed',
       table: at('users'),
       before: constraintWith('B', before),
       after: constraintWith('A', after),
-      fields
+      fields,
+      ...(retyped ? { retyped: true as const } : {})
     });
 
     test.each([
@@ -856,6 +858,30 @@ describe('findingsOf', () => {
         expect(findingsOf([unchecked]).map((found) => found.severity)).toEqual(['note']);
       }
     );
+
+    test.each([true, false])(
+      'a change marked retyped is one constraint-retyped note when validated is %o',
+      (validated) => {
+        const change = constraintChanged(['check'], { validated }, {}, true);
+
+        expect(findingsOf([change])).toEqual([
+          {
+            code: 'constraint-retyped',
+            severity: 'note',
+            table: at('users'),
+            constraint: 'c',
+            changes: [change],
+            facts: { kind: 'check', before: 'B', after: 'A' }
+          }
+        ]);
+      }
+    );
+
+    test('a change of only the check, not marked retyped, is still a replaced finding', () => {
+      const change = constraintChanged(['check']);
+
+      expect(findingsOf([change]).map((found) => found.code)).toEqual(['constraint-replaced']);
+    });
 
     test('a rule and a flag together are one replaced finding', () => {
       const change = constraintChanged(['check', 'validated', 'deferrable']);

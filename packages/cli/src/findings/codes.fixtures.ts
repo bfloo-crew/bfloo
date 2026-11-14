@@ -34,6 +34,7 @@ const CODES: Record<FindingCode, true> = {
   'constraint-validated': true,
   'constraint-not-valid': true,
   'constraint-replaced': true,
+  'constraint-retyped': true,
   'constraint-deferral-changed': true,
   'constraint-made-again': true,
   'constraint-removed': true,

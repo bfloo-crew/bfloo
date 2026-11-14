@@ -202,7 +202,9 @@ this list: a change that adds, moves or removes a file updates it.
   Rails' `change_column` writes) or a Prisma model rename does, is one
   `constraint-made-again` when it is the same rule (nothing when PostgreSQL made it again for a
   retyped column, or for a retyped column a foreign key points at, which the column's own change
-  tells), else one `constraint-changed`; one dropped and added again under another name as the
+  tells), else one `constraint-changed` (marked `retyped` for a check made again for a retyped
+  column whose only difference is its stored form, which PostgreSQL re-parses for the new type);
+  one dropped and added again under another name as the
   same rule, as Django does to a foreign key after a table rename, is one `constraint-made-again`
   too, each removal pairing with the first addition of the same rule in name order; a rename in
   place (the same oid under another name) stays `constraint-renamed`. `compare.ts` passes the
@@ -245,7 +247,8 @@ this list: a change that adds, moves or removes a file updates it.
   the same rule (a warning under two names, for the wait a drop and an add causes: PostgreSQL
   checks its rows or builds its index again; a note under one name, which may be PostgreSQL
   making it again by itself with no wait, as a column set to the type it has does, and says the
-  wait as a condition; none for a NOT VALID foreign key or check); a rename in place is no
+  wait as a condition; none for a NOT VALID foreign key or check); a change marked `retyped` is a
+  `constraint-retyped` note of its own, not a replaced rule; a rename in place is no
   finding),
   `index-rules.ts` (an index added, removed, made INVALID
   or replaced), `rules.ts` (`findingsOf`: a table or column dropped, a column replaced, a NOT NULL

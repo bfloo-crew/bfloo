@@ -1,6 +1,6 @@
 // The findings of the constraint changes of tables kept in both snapshots: a constraint added,
 // removed, validated, made NOT VALID, changed in when it is checked, made again as the same rule,
-// or replaced by another rule
+// replaced by another rule, or a check PostgreSQL re-wrote for its column's new type
 
 import type {
   Change,
@@ -116,11 +116,19 @@ function madeAgainFindings(change: ConstraintMadeAgain): ConstraintFinding[] {
   return [constraintFinding('constraint-made-again', table, after.name, change, facts, severity)];
 }
 
-// The findings of a constraint changed: a new rule, else its validity told by how it moved, and
-// beside it a note when `deferrable` or `deferred` moved
+// The findings of a constraint changed: one note for a check PostgreSQL re-wrote for its column's
+// new type (marked `retyped`), else a new rule, else its validity told by how it moved, and beside
+// it a note when `deferrable` or `deferred` moved
 function changedFindings(change: ConstraintChanged): ConstraintFinding[] {
   const { table, before, after, fields } = change;
   const { kind, name, definition } = after;
+
+  // A check PostgreSQL re-wrote for its column's new type: one note with both forms, as the diff
+  // cannot tell whether the migration also edited it
+  if (change.retyped === true) {
+    const facts = { kind, before: before.definition, after: definition };
+    return [constraintFinding('constraint-retyped', table, name, change, facts)];
+  }
 
   // A new rule: the severity depends on whether it is checked against the rows already there
   if (fields.some((field) => RULE_FIELDS.has(field))) {

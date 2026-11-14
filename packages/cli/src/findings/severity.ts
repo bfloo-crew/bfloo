@@ -5,13 +5,14 @@ import type { FindingCode, FindingSeverity } from './types.ts';
 // The severity of each code that has one whatever its facts: a type change's depends on what
 // PostgreSQL does, so `type-changed` is not here, a constraint or index replaced depends on
 // whether a rule is enforced before or after (`replacedSeverity`), and a constraint made again on
-// whether its name changed (`madeAgainSeverity`). A table or column dropped, a
-// column replaced, a NOT NULL added and an enum label removed lose data or fail on a row; a rename
-// (of a table, a column, an enum type or a label) or a move to another schema leaves code that
-// still runs reading the old name; the rest changes behaviour without a risk to the data. No
-// constraint, index or partition change is a danger (as of 2026-11-13): a `warning` can fail on
-// the rows a table holds, make a busy table wait, or take away a rule the database enforced; a
-// `note` is worth a look and no risk to a deploy
+// whether its name changed (`madeAgainSeverity`); a check PostgreSQL re-wrote for its column's new
+// type is a note whether validated or not (`constraint-retyped`, as of 2026-11-14). A table or
+// column dropped, a column replaced, a NOT NULL added and an enum label removed lose data or fail
+// on a row; a rename (of a table, a column, an enum type or a label) or a move to another schema
+// leaves code that still runs reading the old name; the rest changes behaviour without a risk to
+// the data. No constraint, index or partition change is a danger (as of 2026-11-13): a `warning`
+// can fail on the rows a table holds, make a busy table wait, or take away a rule the database
+// enforced; a `note` is worth a look and no risk to a deploy
 const SEVERITY = new Map<FindingCode, FindingSeverity>([
   ['enum-label-removed', 'danger'],
   ['enum-renamed', 'warning'],
@@ -39,6 +40,7 @@ const SEVERITY = new Map<FindingCode, FindingSeverity>([
   ['constraint-added-not-valid', 'note'],
   ['constraint-validated', 'warning'],
   ['constraint-not-valid', 'note'],
+  ['constraint-retyped', 'note'],
   ['constraint-deferral-changed', 'note'],
   ['constraint-removed', 'warning'],
   ['unique-index-added', 'warning'],

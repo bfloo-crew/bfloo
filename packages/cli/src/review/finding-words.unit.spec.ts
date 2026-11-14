@@ -180,6 +180,10 @@ const ROWS: [FindingCode, string][] = [
     'Check constraint `c` on `users` changes from `CHECK ((age > 0))` to `CHECK ((age > 18))`: the migration fails if a row breaks the new rule.'
   ],
   [
+    'constraint-retyped',
+    "Check constraint `c` on `users` changes from `CHECK ((age >= (0)::numeric))` to `CHECK (((age)::numeric >= (0)::numeric))`: PostgreSQL re-writes a check when its column's type changes. bfloo cannot tell whether the migration edited it too."
+  ],
+  [
     'constraint-deferral-changed',
     'Unique constraint `c` on `users` becomes DEFERRABLE: it can be checked at commit, and INSERT ... ON CONFLICT DO UPDATE, or one naming it, fails.'
   ],
@@ -849,6 +853,37 @@ describe('findingSentence', () => {
       expect(findingSentence(bare)).toBe(
         'Check constraint `c` on `users` changes, because its stored form changes: the migration fails if a row breaks the new rule.'
       );
+    });
+  });
+
+  describe('a check PostgreSQL re-wrote for its column type', () => {
+    // The facts of a retyped check, with the later form given
+    const facts = (after: string) => ({
+      kind: 'check',
+      before: 'CHECK ((total >= (0)::numeric))',
+      after
+    });
+
+    test('says both forms and that bfloo cannot tell whether the migration edited it', () => {
+      const finding = foundConstraint(
+        'constraint-retyped',
+        'note',
+        facts('CHECK (((total)::numeric >= (0)::numeric))')
+      );
+
+      expect(findingSentence(finding)).toBe(
+        "Check constraint `c` on `users` changes from `CHECK ((total >= (0)::numeric))` to `CHECK (((total)::numeric >= (0)::numeric))`: PostgreSQL re-writes a check when its column's type changes. bfloo cannot tell whether the migration edited it too."
+      );
+    });
+
+    test('cuts a definition above the cap, in the sentence but not in the facts', () => {
+      const long = `CHECK ((a IN (${'1, '.repeat(200)}1)))`;
+      const finding = foundConstraint('constraint-retyped', 'note', facts(long));
+      const sentence = findingSentence(finding);
+
+      expect(sentence).toContain(`\`${long.slice(0, 300)}…\``);
+      expect(sentence.length).toBeLessThan(900);
+      expect(finding.facts.after).toBe(long);
     });
   });
 

@@ -284,6 +284,7 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * | `constraint-made-again` | warning or note | `kind`, `beforeName`, `afterName`, `referencesNamespace`, `referencesName` |
  * | `constraint-removed` | warning | `kind`, `definition` |
  * | `constraint-replaced` | warning or note | `kind`, `before`, `after`, `validated`, `fields` |
+ * | `constraint-retyped` | note | `kind`, `before`, `after` |
  * | `constraint-deferral-changed` | note | `kind`, `before`, `after`, and four flags (below) |
  * | `unique-index-added` | warning | the `definition` |
  * | `index-added` | note | the `definition`, and whether the index is `unique` |
@@ -296,11 +297,14 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * `referencesName` for a constraint that is not a foreign key. `fields` are the changed fields,
  * comma separated. The four flags of `constraint-deferral-changed` are `deferrableBefore`,
  * `deferrableAfter`, `deferredBefore` and `deferredAfter`, each `true` or `false`.
- * `constraint-replaced` is a warning when the new constraint is validated;
- * `index-replaced` when the old or new index is unique. `constraint-made-again` is a warning
- * when the constraint's name changed (it was dropped and added), else a note, as PostgreSQL also
- * makes a constraint again under its name, with no wait, when a column it covers is set to the
- * type it has, which the snapshots cannot tell from a drop and an add (as of 2026-11-13); see
+ * `constraint-replaced` is a warning when the new constraint is validated, but not for a check
+ * the diff marks `retyped` (made again for its column's new type, only its stored form
+ * changed): PostgreSQL re-writes such a check itself, as far as the diff can tell, so that is one
+ * `constraint-retyped` note, validated or not, and no `constraint-replaced`. `index-replaced` is
+ * a warning when the old or new index is unique. `constraint-made-again` is a warning when the
+ * constraint's name changed (it was dropped and added), else a note, as PostgreSQL also makes a
+ * constraint again under its name, with no wait, when a column it covers is set to the type it
+ * has, which the snapshots cannot tell from a drop and an add (as of 2026-11-13); see
  * `madeAgainSeverity`.
  *
  * A constraint finding (`ConstraintFinding`) has the `table` and `constraint` name, an index

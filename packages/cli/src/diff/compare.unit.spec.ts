@@ -1906,6 +1906,119 @@ describe('diffSnapshots', () => {
         }
       );
 
+      test('marks a check made again for a retyped column whose only difference is its stored form', () => {
+        const removed = check(7, 'c', '{A}');
+        const added = check(8, 'c', '{B}', { definition: 'CHECK ((a > 1))' });
+        const [before, after] = retyped(removed, added, {
+          oid: 1,
+          attnum: 1,
+          rest: { typeOid: 20 }
+        });
+
+        expect(constraintChanges(diffSnapshots(before, after, same))).toEqual([
+          {
+            type: 'constraint-changed',
+            table: users,
+            before: removed,
+            after: added,
+            fields: ['check'],
+            retyped: true
+          }
+        ]);
+      });
+
+      test('does not mark a retyped check when a flag differs beside its stored form', () => {
+        const removed = check(7, 'c', '{A}');
+        const added = check(8, 'c', '{B}', { definition: 'CHECK ((a > 1))', validated: false });
+        const [before, after] = retyped(removed, added, {
+          oid: 1,
+          attnum: 1,
+          rest: { typeOid: 20 }
+        });
+
+        const found = constraintChanges(diffSnapshots(before, after, same));
+
+        expect(fieldsOf(found)).toEqual([['check', 'validated']]);
+        expect(found[0]).not.toHaveProperty('retyped');
+      });
+
+      test('does not mark a retyped check whose NO INHERIT differs beside its stored form', () => {
+        const removed = check(7, 'c', '{A}');
+        const added = check(8, 'c', '{B}', { definition: 'CHECK ((a > 1))', noInherit: true });
+        const [before, after] = retyped(removed, added, {
+          oid: 1,
+          attnum: 1,
+          rest: { typeOid: 20 }
+        });
+
+        const found = constraintChanges(diffSnapshots(before, after, same));
+
+        expect(fieldsOf(found)).toEqual([['check']]);
+        expect(found[0]).not.toHaveProperty('retyped');
+      });
+
+      test.each([
+        { what: 'only the second of two columns', rest: { typeOid: 20 } },
+        {
+          what: 'the second of two columns, which was also renamed',
+          rest: { typeOid: 20, name: 'b2' }
+        }
+      ])('marks a check over two columns when $what changed type', ({ rest }) => {
+        const removed = constraint(7, 'c', [1, 2], {
+          kind: 'check',
+          definition: 'CHECK ((a < b))',
+          checkStored: '{A}'
+        });
+        const added = constraint(8, 'c', [1, 2], {
+          kind: 'check',
+          definition: 'CHECK ((a < b2))',
+          checkStored: '{B}'
+        });
+        const [before, after] = retyped(removed, added, {
+          oid: 1,
+          attnum: 2,
+          rest
+        });
+
+        const found = constraintChanges(diffSnapshots(before, after, same));
+
+        expect(found.map((change) => change.type)).toEqual(['constraint-changed']);
+        expect(found[0]).toHaveProperty('retyped', true);
+      });
+
+      test('does not mark a foreign key or a unique constraint made again for a retyped column', () => {
+        const kinds = [
+          [foreignKey(7, 'fk', [1]), foreignKey(8, 'fk', [1], { onDelete: 'cascade' })],
+          [constraint(7, 'k', [1]), constraint(8, 'k', [1], { deferrable: true })]
+        ];
+
+        const found = kinds.map(([removed, added]) => {
+          const [before, after] = retyped(removed, added, {
+            oid: 1,
+            attnum: 1,
+            rest: { typeOid: 20 }
+          });
+          return constraintChanges(diffSnapshots(before, after, same));
+        });
+
+        expect(found.map((changes) => changes.map((change) => change.type))).toEqual([
+          ['constraint-changed'],
+          ['constraint-changed']
+        ]);
+        expect(found.flat().map((change) => 'retyped' in change)).toEqual([false, false]);
+      });
+
+      test('does not mark a check whose stored form differs when no column changed type', () => {
+        const removed = check(7, 'c', '{A}');
+        const added = check(8, 'c', '{B}', { definition: 'CHECK ((a > 1))' });
+        const [before, after] = retyped(removed, added, { oid: 1, attnum: 1, rest: {} });
+
+        const found = constraintChanges(diffSnapshots(before, after, same));
+
+        expect(fieldsOf(found)).toEqual([['check']]);
+        expect(found[0]).not.toHaveProperty('retyped');
+      });
+
       test('tells a constraint made again when only a column of another table with its attnum changed', () => {
         const removed = constraint(7, 'k', [1]);
         const added = constraint(8, 'k', [1]);
