@@ -1,6 +1,6 @@
 // What PostgreSQL does when a column's type changes: whether it rewrites the table, and whether it
 // can fail on, or alter, a row that exists. Only the cases measured against PostgreSQL 16 are
-// known; any other pair is unknown (as of 2026-11-12)
+// known; any other pair is unknown (as of 2026-11-14)
 
 /** What `ALTER COLUMN … TYPE` does for one pair of types; `null` for what is not known. */
 export interface TypeChangeFacts {
@@ -28,7 +28,8 @@ type Parsed = { kind: 'characters'; of: Characters } | { kind: 'numeric'; of: Nu
 // `type-changes.integration.spec.ts`: a wider integer type rewrites and fits every value; a
 // narrower one rewrites and fails on a value out of range (22003); an integer made text rewrites
 // and fits; text made an integer rewrites and fails on text that is no number (22P02); `real` made
-// `double precision` rewrites and fits
+// `double precision` rewrites and fits. A numeric type made an integer type is not in this table:
+// its loss depends on the digits (`numericToIntegerLoss`)
 const FIXED = new Map<string, TypeChangeFacts>([
   ['smallint>integer', { rewrites: true, canLoseData: false }],
   ['smallint>bigint', { rewrites: true, canLoseData: false }],
@@ -40,6 +41,45 @@ const FIXED = new Map<string, TypeChangeFacts>([
   ['text>integer', { rewrites: true, canLoseData: true }],
   ['real>double precision', { rewrites: true, canLoseData: false }]
 ]);
+
+// The whole-number digits that every value of an integer type holds, so a numeric column with no
+// more whole digits than this always fits it: 4 for `smallint` (up to 32767), 9 for `integer` (up
+// to 2147483647) and 18 for `bigint` (up to 9223372036854775807)
+const INTEGER_DIGITS = new Map<string, number>([
+  ['smallint', 4],
+  ['integer', 9],
+  ['bigint', 18]
+]);
+
+/**
+ * What a change from a `numeric` type to `smallint`, `integer` or `bigint` can do to a value
+ * (measured against PostgreSQL 16, which always rewrites the table for it): it rounds a value that
+ * has decimals, and fails (22003) on a value out of the integer type's range. A `NaN`, which any
+ * numeric column can hold, is not counted: PostgreSQL refuses to make `NaN` an integer, so the
+ * change fails on a row that holds it (as of 2026-11-14).
+ *
+ * @param before - The type before, as `format_type` writes it.
+ * @param after - The type after, the same way.
+ * @returns Whether a value is rounded and whether one can fail to fit, or `null` when the pair is
+ * not a numeric type changed to one of the three integer types.
+ */
+export function numericToIntegerLoss(
+  before: string,
+  after: string
+): { rounds: boolean; overflows: boolean } | null {
+  // 1. The pair: a numeric type, and an integer type with a known number of digits
+  const fits = INTEGER_DIGITS.get(after);
+  const from = parse(before);
+  if (fits === undefined || from?.kind !== 'numeric') return null;
+
+  // 2. A bare `numeric` holds any value, so a row can have decimals and be out of range; with a
+  // precision, decimals are the scale and the whole digits are what is left of it
+  if (from.of === null) return { rounds: true, overflows: true };
+  return {
+    rounds: from.of.scale > 0,
+    overflows: from.of.precision - from.of.scale > fits
+  };
+}
 
 // A number from a regular expression's group, or null when the group did not match
 function numberOf(text: string | undefined): number | null {
@@ -111,6 +151,10 @@ export function typeChangeFacts(before: string, after: string): TypeChangeFacts 
     return numericChange(from.of, to.of);
   }
 
-  // 3. Anything else is not known
+  // 3. A numeric type made an integer type: always a rewrite, and a loss by `numericToIntegerLoss`
+  const loss = numericToIntegerLoss(before, after);
+  if (loss !== null) return { rewrites: true, canLoseData: loss.rounds || loss.overflows };
+
+  // 4. Anything else is not known
   return { rewrites: null, canLoseData: null };
 }

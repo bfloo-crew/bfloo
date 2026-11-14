@@ -273,7 +273,12 @@ describePostgres("the run's server", () => {
         changes: written.changes,
         findings: [],
         leftOut: [
-          { namespace: 'public', name: 'schema_migrations', why: 'bookkeeping', tool: 'Rails' }
+          {
+            namespace: 'public',
+            name: 'schema_migrations',
+            why: 'bookkeeping',
+            tool: 'Rails, golang-migrate, dbmate and Ecto'
+          }
         ],
         counts: { danger: 0, warning: 0, note: 0 },
         drift: [],

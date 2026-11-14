@@ -355,7 +355,10 @@ export interface LeftOutExtension {
 export interface LeftOutBookkeeping {
   /** The reason: a migration tool keeps the table. */
   why: 'bookkeeping';
-  /** The tool, as a person knows it (`Prisma`, `Rails`). */
+  /**
+   * The tool, as a person knows it (`Prisma`), or every tool that shares the table's name
+   * (`Rails, golang-migrate, dbmate and Ecto`, for `schema_migrations`), in one string.
+   */
   tool: string;
 }
 
@@ -372,7 +375,10 @@ export type SnapshotLeftOut = LeftOutPlace & LeftOutWhy;
 
 /** One migration tool's bookkeeping table, matched exactly by name, in any namespace. */
 export interface BookkeepingTable {
-  /** The tool that keeps the table, as a person knows it. */
+  /**
+   * The tool that keeps the table, as a person knows it; every tool that shares the name, if
+   * several.
+   */
   tool: string;
   /** The table's name. */
   name: string;

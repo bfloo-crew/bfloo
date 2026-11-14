@@ -1710,7 +1710,12 @@ describePostgres('the Rails stack', () => {
       expect(snapshot.tables.map((table) => table.name)).not.toContain('ar_internal_metadata');
       expect(snapshot.leftOut).toEqual([
         { namespace: 'public', name: 'ar_internal_metadata', why: 'bookkeeping', tool: 'Rails' },
-        { namespace: 'public', name: 'schema_migrations', why: 'bookkeeping', tool: 'Rails' }
+        {
+          namespace: 'public',
+          name: 'schema_migrations',
+          why: 'bookkeeping',
+          tool: 'Rails, golang-migrate, dbmate and Ecto'
+        }
       ]);
     });
   });

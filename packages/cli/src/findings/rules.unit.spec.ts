@@ -383,6 +383,17 @@ describe('findingsOf', () => {
       expect(typeFinding('numeric(10,2)', 'numeric(8,2)').severity).toBe('danger');
       expect(typeFinding('numeric(10,2)', 'numeric(10,1)').severity).toBe('danger');
       expect(typeFinding('text', 'integer').severity).toBe('danger');
+      expect(typeFinding('numeric(10,2)', 'integer')).toEqual({
+        code: 'type-changed',
+        severity: 'danger'
+      });
+    });
+
+    test('of a numeric type that always fits an integer type is a warning', () => {
+      expect(typeFinding('numeric(5,0)', 'bigint')).toEqual({
+        code: 'type-changed',
+        severity: 'warning'
+      });
     });
 
     test('that is not in a measured list is a danger of its own code', () => {

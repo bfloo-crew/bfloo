@@ -33,7 +33,8 @@ const files = readdirSync(folder)
   .filter((name) => name.endsWith('.sql'))
   .sort();
 
-// The connection, and the table that records what was applied (a name Rails keeps its own in)
+// The connection, and the table that records what was applied (a name Rails, golang-migrate,
+// dbmate and Ecto each give theirs)
 const client = new Client({ connectionString: url });
 try {
   await client.connect();

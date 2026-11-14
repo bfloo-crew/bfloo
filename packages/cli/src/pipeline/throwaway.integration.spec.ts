@@ -250,6 +250,18 @@ const SHORT = { start: 400, port: 300, ready: 500 };
 const LISTS_MINE = `case "$*" in *label=bfloo.throwaway=*) printf 'leftover1\\t${process.pid}\\n';; esac`;
 
 describe('startThrowaway, with a fake docker and no daemon', () => {
+  test("says the daemon isn't running when docker says it failed to connect to its API", async () => {
+    const docker = fakeDocker(
+      'echo "failed to connect to the docker API at unix:///x; check if the path is correct and if the daemon is running" >&2; exit 1'
+    );
+
+    const problem = await problemOf(docker.shell, 'some:image', SHORT);
+
+    expect(problem).toBe(
+      "BFLOO_REPLAY_DATABASE_URL isn't set, so bfloo starts a throwaway PostgreSQL with Docker, and the Docker daemon isn't running. Either set BFLOO_REPLAY_DATABASE_URL to the address of an empty PostgreSQL database, or install or start Docker."
+    );
+  });
+
   test("says a start that printed nothing couldn't start, after asking for this process's containers", async () => {
     const docker = fakeDocker('case "$1" in run) exit 0;; esac');
 

@@ -422,6 +422,49 @@ describe('findingSentence', () => {
     );
   });
 
+  test.each([
+    [
+      'numeric(10,2)',
+      'integer',
+      'danger',
+      'values are rounded, and PostgreSQL rewrites the table under a full lock'
+    ],
+    [
+      'numeric(10,2)',
+      'smallint',
+      'danger',
+      'values are rounded, the migration fails if a value does not fit, and PostgreSQL rewrites the table under a full lock'
+    ],
+    [
+      'numeric(5,0)',
+      'smallint',
+      'danger',
+      'the migration fails if a value does not fit, and PostgreSQL rewrites the table under a full lock'
+    ],
+    [
+      'numeric',
+      'integer',
+      'danger',
+      'values are rounded, the migration fails if a value does not fit, and PostgreSQL rewrites the table under a full lock'
+    ],
+    ['numeric(5,0)', 'bigint', 'warning', 'PostgreSQL rewrites the table under a full lock']
+  ] as const)(
+    'tells a numeric type made %s to %s by what it does to a row',
+    (before, after, severity, effect) => {
+      const finding = found(
+        'type-changed',
+        severity,
+        'total',
+        { before, after, rewrites: true, canLoseData: severity === 'danger' },
+        at('orders')
+      );
+
+      expect(findingSentence(finding)).toBe(
+        `\`orders.total\` changes from \`${before}\` to \`${after}\`: ${effect}.`
+      );
+    }
+  );
+
   test('does not take a missing rewrite fact for a rewrite', () => {
     const finding = found('type-changed', 'note', 'name', { before: 'text', after: 'varchar' });
 

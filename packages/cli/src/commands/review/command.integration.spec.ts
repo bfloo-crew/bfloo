@@ -194,7 +194,7 @@ describePostgres("the run's server", () => {
             namespace: 'public',
             name: 'schema_migrations',
             why: 'bookkeeping',
-            tool: 'Rails'
+            tool: 'Rails, golang-migrate, dbmate and Ecto'
           }
         ],
         counts: { danger: 0, warning: 0, note: 0 },
@@ -519,7 +519,7 @@ describePostgres("the run's server", () => {
           '',
           'bfloo did not compare these tables.',
           '',
-          '- `schema_migrations`: kept by `Rails` to track its migrations.',
+          "- `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`).",
           '',
           '</details>'
         )

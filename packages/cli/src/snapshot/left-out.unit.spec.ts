@@ -21,9 +21,13 @@ describe('leftOutWhy', () => {
   test('leaves out a bookkeeping name in any schema, naming the tool', () => {
     expect(leftOutWhy('public', 'schema_migrations', null)).toEqual({
       why: 'bookkeeping',
-      tool: 'Rails'
+      tool: 'Rails, golang-migrate, dbmate and Ecto'
     });
     expect(leftOutWhy('app', 'schema_migrations', null)).toEqual({
+      why: 'bookkeeping',
+      tool: 'Rails, golang-migrate, dbmate and Ecto'
+    });
+    expect(leftOutWhy('public', 'ar_internal_metadata', null)).toEqual({
       why: 'bookkeeping',
       tool: 'Rails'
     });
