@@ -7,10 +7,11 @@ import type { z } from 'zod';
 import type { Config_Schema } from '../../config/schema/file.ts';
 import { variablesIn } from '../../config/schema/values.ts';
 import { readServer, versionProblem } from '../../connection/session.ts';
-import { connectionSettings, type Settings, unsetVariables } from '../../connection/settings.ts';
+import type { Settings } from '../../connection/settings.ts';
 import { asKey, asVariable, joinedWords, say, type Words } from '../../lib/utils/words.ts';
 import { readSnapshot } from '../../snapshot/read.ts';
 import type { Snapshot } from '../../snapshot/types.ts';
+import { connectionSettings, unsetVariables } from '../../variables/connection-settings.ts';
 import { readEnvFiles } from '../../variables/env-files.ts';
 import { envFilesOf, resolveEnvironment } from '../../variables/resolve.ts';
 

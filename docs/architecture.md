@@ -35,7 +35,7 @@ src/
 ├── project/         the project on disk: its config found upward and loaded, targets chosen; a
 │                    new one started, its first config written, its .gitignore given lines
 ├── variables/       where each { env: NAME } comes from: the shell, then .env files; and a first
-│                    config's connection guessed from them
+│                    config's connection guessed from them; a connection made into settings
 ├── connection/      one database: url, settings, TLS, a read-only session, failures in words
 ├── snapshot/        one database's structure, read from its catalogs with PostgreSQL's ids
 ├── replay/          a team's migrate command run at a base and a head commit on one throwaway
@@ -133,9 +133,12 @@ this list: a change that adds, moves or removes a file updates it.
 - **`variables`**: `constants.ts` (the `.env` files a guess looks in, and the names it looks
   for), `env-files.ts` (the `.env` files a config lists, read with the line of each value),
   `resolve.ts` (where each variable's value comes from, the shell first), `guess.ts` (a first
-  config's connection guessed from the variables a project already sets, by name only).
+  config's connection guessed from the variables a project already sets, by name only),
+  `connection-settings.ts` (a config's connection made into the settings a database is reached
+  with, its variables filled in, as of 2026-11-18).
 - **`connection`**: `url.ts` (an address taken apart), `tls.ts` (every decision about encryption),
-  `settings.ts` (a config's connection made into settings), `client-config.ts` (the settings as
+  `settings.ts` (the settings a database is reached with, where its server is and whether two
+  name one database; no config in it, as of 2026-11-18), `client-config.ts` (the settings as
   `pg`'s options), `open.ts` (the certificate authority's file read, the connection opened),
   `session.ts` (what the server says of itself, read in a transaction that changes nothing and
   sees the database at one moment: repeatable read and read only, as of 2026-11-13; and whether
@@ -338,15 +341,15 @@ keeps to the areas, but is free of the modules column.
 | `output`                       | lib/problems.ts, lib/utils                                                                                                         | `@bfloo/terminal`                                     |
 | `config`                       | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils                                                                              | `zod`                                                 |
 | `project`                      | config, lib/problems.ts, lib/git.ts, lib/utils                                                                                     | `node:fs`, `node:path`                                |
-| `variables`                    | config, project, lib/postgres.ts, lib/utils                                                                                        | `node:fs`, `node:util`                                |
-| `connection`                   | config, project, lib/postgres.ts, lib/utils                                                                                        | `node:fs`, `node:tls`, `pg`                           |
+| `variables`                    | config, project, connection, lib/postgres.ts, lib/utils                                                                            | `node:fs`, `node:util`                                |
+| `connection`                   | lib/postgres.ts, lib/utils                                                                                                         | `node:fs`, `node:tls`, `pg`                           |
 | `snapshot`                     | connection, lib/utils                                                                                                              |                                                       |
 | `replay`                       | snapshot, connection, lib/command.ts, lib/worktree.ts, lib/utils                                                                   |                                                       |
 | `diff`                         | snapshot                                                                                                                           |                                                       |
 | `findings`                     | diff                                                                                                                               |                                                       |
 | `review`                       | diff, findings, snapshot                                                                                                           |                                                       |
 | `program`                      | project, output, lib/utils                                                                                                         | `node:util`, `node:path`                              |
-| `pipeline`                     | program, connection, replay, output, lib/docker.ts, lib/git.ts, lib/utils                                                          | `node:crypto`, `node:fs`, `node:path`, `node:process` |
+| `pipeline`                     | program, variables, connection, replay, output, lib/docker.ts, lib/git.ts, lib/utils                                               | `node:crypto`, `node:fs`, `node:path`, `node:process` |
 | `commands`                     | program, project, variables, connection, config, snapshot, replay, diff, findings, review, pipeline, output, lib/git.ts, lib/utils | `@bfloo/terminal`, `node:fs`, `node:path`             |
 | `main.ts`                      | program, commands, output, lib/utils                                                                                               | the `process` global, `@bfloo/terminal`               |
 

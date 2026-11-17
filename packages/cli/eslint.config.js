@@ -39,6 +39,7 @@ export default [
       // What `bfloo review` and `bfloo gate` share, as commands never import each other
       pipeline: [
         'program',
+        'variables',
         'connection',
         'replay',
         'output',
@@ -53,8 +54,8 @@ export default [
       findings: ['diff'],
       // The version of bfloo is an input, as the version sits in `program`, not imported here
       review: ['diff', 'findings', 'snapshot'],
-      connection: ['config', 'project', 'lib/postgres.ts', 'lib/utils'],
-      variables: ['config', 'project', 'lib/postgres.ts', 'lib/utils'],
+      connection: ['lib/postgres.ts', 'lib/utils'],
+      variables: ['config', 'project', 'connection', 'lib/postgres.ts', 'lib/utils'],
       project: ['config', 'lib/problems.ts', 'lib/git.ts', 'lib/utils'],
       config: ['lib/yaml', 'lib/problems.ts', 'lib/postgres.ts', 'lib/utils'],
       output: ['lib/problems.ts', 'lib/utils'],

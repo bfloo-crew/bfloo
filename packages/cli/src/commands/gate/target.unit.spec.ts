@@ -9,8 +9,8 @@ import { join } from 'node:path';
 
 import { tempFolder } from '@bfloo/test-harness';
 
-import { connectionSettings } from '../../connection/settings.ts';
 import { plain } from '../../lib/utils/words.ts';
+import { connectionSettings } from '../../variables/connection-settings.ts';
 import { targetSettingsOf } from './target.ts';
 
 // A config whose `production` reaches its databases by the variables given, with `.env` listed
