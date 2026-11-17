@@ -3,7 +3,6 @@
 // (`renderPing`)
 
 import { readServer, versionProblem } from '../../connection/session.ts';
-import { connectionSettings, unsetVariables } from '../../connection/settings.ts';
 import { unverified } from '../../connection/tls.ts';
 import { plain } from '../../lib/utils/words.ts';
 import { json } from '../../output/json.ts';
@@ -14,6 +13,7 @@ import { unknownTarget } from '../../program/unknown-target.ts';
 import { withoutConfig } from '../../program/without-config.ts';
 import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
+import { connectionSettings, unsetVariables } from '../../variables/connection-settings.ts';
 import { readEnvFiles } from '../../variables/env-files.ts';
 import { envFilesOf, resolveEnvironment } from '../../variables/resolve.ts';
 import {
