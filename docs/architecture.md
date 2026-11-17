@@ -83,8 +83,9 @@ this list: a change that adds, moves or removes a file updates it.
   options checked, pure, on top of `pipeline`'s: `--env`, `--accept-danger`, `--record`),
   `target.ts` (the one database of the environment `--env` names: its settings made as `bfloo ping`
   makes them, and its structure read through `connection` and `snapshot` in a read-only
-  transaction), `report.ts` (the text of a gate, in `review`'s words for changes and findings, and
-  the exit code of its record) and `command.ts` (`bfloo gate`: the config's target, the repository,
+  transaction), `report.ts` (the text of a gate, in `review`'s `drift-words.ts` for the drift
+  and its words for findings, and the exit code of its record) and `command.ts` (`bfloo gate`:
+  the config's target, the repository,
   the throwaway database and the two commits through `pipeline`, the replay from the base commit
   itself, the target read, the drift compared by name, the findings of base to head, the record).
   It needs a config for its target, and never writes to it: the replay's environment holds none of
@@ -274,7 +275,11 @@ this list: a change that adds, moves or removes a file updates it.
   line for every type of change, constraints, indexes and enum types included; a changed
   constraint or index is named by its kind, and each flag that differs says which way it moved; a
   constraint made again says so, and says dropped and added again, with its new name, only
-  under two names),
+  under two names), `drift-words.ts` (a line for every type of change as the gate's drift, which
+  runs from what the base makes to the target across two databases: tables, columns and enum types
+  are told as what only the target has, what it lacks and where it differs from what is expected;
+  constraints, indexes and partitions stay in `change-words.ts`'s words until the
+  `TODO(drift-words)` there is done, as of 2026-11-17),
   `constraint-words.ts` (a constraint kind as a noun, and why a constraint's stored form differs,
   which both a change's line and a finding's sentence tell), `shown-definition.ts` (a definition
   or a partition bound, cut to `DEFINITION_MAX_CHARS` for a finding's sentence), `comment.ts` (`commentOf`: the Markdown of the pull request comment, with

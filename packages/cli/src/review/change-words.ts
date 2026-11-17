@@ -1,4 +1,5 @@
-// The words for each type of change: one line each, for the comment's list of every change
+// The words for each type of change: one line each, for the comment's list of every change, in
+// the words of a change made to one database (the gate's drift has its own: `drift-words.ts`)
 
 import type {
   Change,
@@ -24,8 +25,13 @@ const CONSTRAINT_FLAGS = new Set<ConstraintField>(['deferrable', 'deferred', 'va
 // renamed in the same migration, prints another definition and has changed nothing else
 const INDEX_FLAGS = new Set<IndexField>(['valid']);
 
-// Labels as a list of code spans: `a`, `b`; none says so
-function labelList(labels: string[]): string {
+/**
+ * Tells labels as a list of code spans, `a`, `b`; none says so.
+ *
+ * @param labels - The labels, in order.
+ * @returns The list as text.
+ */
+export function labelList(labels: string[]): string {
   return labels.length === 0 ? 'no labels' : labels.map(inlineCode).join(', ');
 }
 
@@ -114,13 +120,24 @@ function indexChanged(change: IndexChanged): string {
   return `${noun} ${inlineCode(after.name)} on ${tableCode(change.table)} changes: ${told}.`;
 }
 
-// A table kind as a noun: `table` and `partitioned` are the snapshot's words, not a person's
-function kindNoun(kind: TableKind): string {
+/**
+ * Tells a table kind as a noun: `table` and `partitioned` are the snapshot's words, not a person's.
+ *
+ * @param kind - The table kind.
+ * @returns `Table` or `Partitioned table`.
+ */
+export function kindNoun(kind: TableKind): string {
   return kind === 'partitioned' ? 'Partitioned table' : 'Table';
 }
 
-// A table kind as a phrase after "a": the plain table the snapshot calls `table`, or partitioned
-function kindPhrase(kind: TableKind): string {
+/**
+ * Tells a table kind as a phrase after "a": the plain table the snapshot calls `table`, or
+ * partitioned.
+ *
+ * @param kind - The table kind.
+ * @returns `plain table` or `partitioned table`.
+ */
+export function kindPhrase(kind: TableKind): string {
   return kind === 'partitioned' ? 'partitioned table' : 'plain table';
 }
 
@@ -164,8 +181,14 @@ function columnChanged(change: ColumnChanged): string {
   return `Column ${name} changes: ${fieldParts(change.fields).join('; ')}.`;
 }
 
-// What a column added shows of it: its type, NOT NULL and default, in brackets
-function columnTraits(column: SnapshotColumn): string {
+/**
+ * Tells what a column shown whole says of it: its type, NOT NULL and default, as the text that
+ * goes in brackets.
+ *
+ * @param column - The column.
+ * @returns The traits, joined by commas.
+ */
+export function columnTraits(column: SnapshotColumn): string {
   const traits = [inlineCode(column.type)];
   if (column.notNull) traits.push('NOT NULL');
   if (column.default !== null) traits.push(`default ${inlineCode(column.default)}`);

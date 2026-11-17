@@ -1,11 +1,12 @@
 // What `bfloo gate` shows, pure: the outcome and why, what was checked, the drift of the target in
-// the words of `review`'s changes, the findings in the words of `review`, what `--accept-danger`
-// let through, then where the record was written. The unit spec checks it whole
+// the words of a comparison of two databases (`review`'s `driftLine`), the findings in the words of
+// `review`, what `--accept-danger` let through, then where the record was written. The unit spec
+// checks it whole
 
 import { asKey, asPath, say } from '../../lib/utils/words.ts';
 import type { ExitCode, Line, Text } from '../../output/types.ts';
-import { changeLine } from '../../review/change-words.ts';
 import { SEVERITIES } from '../../review/constants.ts';
+import { driftLine } from '../../review/drift-words.ts';
 import { findingSentence } from '../../review/finding-words.ts';
 import type { GateRecord, ReviewRevision } from '../../review/types.ts';
 import { SHOWN_DRIFT, SHOWN_FINDINGS } from './constants.ts';
@@ -48,11 +49,12 @@ function reasonLines(record: GateRecord): Line[] {
 
 /**
  * Renders what a gate found as a person reads it in a terminal: the outcome and why, the target's
- * environment and the two commits, the counts, the drift as `Column ... is added.` lines (the
- * first {@link SHOWN_DRIFT}, the rest counted) under `The target differs from what <base>
- * deploys:`, each finding as `severity: sentence` (the first {@link SHOWN_FINDINGS}, the rest
- * counted; an accepted danger marked as such), what `--accept-danger` let through said plainly,
- * and where the record was written.
+ * environment and the two commits, the counts, the drift as one line for each difference, such as
+ * `Column ... exists only on the target (`text`).`, `Table ... is missing on the target.` or
+ * `Column ... differs: ...` (the first {@link SHOWN_DRIFT}, the rest counted) under `The target
+ * differs from what <base> deploys:`, each finding as `severity: sentence` (the first
+ * {@link SHOWN_FINDINGS}, the rest counted; an accepted danger marked as such), what
+ * `--accept-danger` let through said plainly, and where the record was written.
  *
  * @param record - The gate record.
  * @param written - The path the record was written to; left out when it was not.
@@ -74,11 +76,11 @@ export function renderGate(record: GateRecord, written?: string): Text {
   if (record.drift.length > 0) {
     lines.push([`The target differs from what ${record.base.ref} deploys:`]);
     for (const change of record.drift.slice(0, SHOWN_DRIFT)) {
-      lines.push([`  ${changeLine(change)}`]);
+      lines.push([`  ${driftLine(change)}`]);
     }
     const moreDrift = record.drift.length - SHOWN_DRIFT;
     if (moreDrift > 0) {
-      lines.push([`  And ${moreDrift} more ${moreDrift === 1 ? 'change' : 'changes'}.`]);
+      lines.push([`  And ${moreDrift} more ${moreDrift === 1 ? 'difference' : 'differences'}.`]);
     }
     lines.push([]);
   }

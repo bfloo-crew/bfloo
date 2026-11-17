@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { render } from '../../output/terminal.ts';
-import { changeLine } from '../../review/change-words.ts';
+import { driftLine } from '../../review/drift-words.ts';
 import { findingSentence } from '../../review/finding-words.ts';
 import { at, CHANGES, FINDINGS, gateRecordWith, indexOf } from '../../review/review.fixtures.ts';
 import { SHOWN_DRIFT, SHOWN_FINDINGS } from './constants.ts';
@@ -38,7 +38,7 @@ describe('renderGate', () => {
     expect(exitCodeOf(record)).toBe(0);
   });
 
-  test('lists drift in the words of the changes, and says no switch lets it through', () => {
+  test('lists drift in the words of a comparison, and says no switch lets it through', () => {
     const record = gateRecordWith({ drift: [CHANGES['column-added']] });
 
     expect(shown(record)).toBe(
@@ -49,11 +49,15 @@ describe('renderGate', () => {
         'Drift: 1. Changes: 0. Findings: danger 0, warning 0, note 0.',
         '',
         'The target differs from what main deploys:',
-        `  ${changeLine(CHANGES['column-added'])}`,
+        `  ${driftLine(CHANGES['column-added'])}`,
         '',
         'No schema changes.',
         ''
       ].join('\n')
+    );
+    // The line itself, so the words are held apart from the function that builds them
+    expect(shown(record)).toContain(
+      '  Column `users.age` exists only on the target (`integer`, NOT NULL, default `0`).'
     );
     expect(exitCodeOf(record)).toBe(1);
   });
@@ -173,7 +177,7 @@ describe('renderGate', () => {
         'Drift: 1. Changes: 0. Findings: danger 1, warning 0, note 0.',
         '',
         'The target differs from what main deploys:',
-        `  ${changeLine(CHANGES['table-removed'])}`,
+        `  ${driftLine(CHANGES['table-removed'])}`,
         '',
         `danger (accepted): ${findingSentence(FINDINGS['column-dropped'])}`,
         '',
@@ -195,7 +199,7 @@ describe('renderGate', () => {
       findings: Array.from({ length: SHOWN_FINDINGS + 2 }, () => FINDINGS['table-renamed'])
     });
 
-    expect(shown(record)).toContain('  And 1 more change.');
+    expect(shown(record)).toContain('  And 1 more difference.');
     expect(shown(record)).toContain('And 2 more findings.');
   });
 

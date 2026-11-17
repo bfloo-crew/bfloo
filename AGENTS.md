@@ -30,7 +30,9 @@ destructive and risky steps from the diff's changes (about a table or column, an
 constraint or an index; a constraint, index or partition change is a warning or a note, never a
 danger, as of 2026-11-13). `packages/cli/src/review` builds the
 review record and the PR comment from it, telling every change, constraints, indexes and enum
-types included, and gate's drift in the same words. `packages/cli/src/replay` runs a team's migrate command at a
+types included, and gate's drift in words of a comparison of two databases for tables, columns
+and enum types (`drift-words.ts`), and in a change's words for the rest (as of 2026-11-17).
+`packages/cli/src/replay` runs a team's migrate command at a
 pull request's base and head on a throwaway database and reads a snapshot after each.
 `packages/terminal` (`@bfloo/terminal`), bundled into the binary
 and shared with the tooling, holds what a stream can show (colour, how many colours, motion,

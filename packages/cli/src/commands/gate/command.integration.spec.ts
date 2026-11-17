@@ -432,7 +432,7 @@ describePostgres("the run's server", () => {
           'Drift: 1. Changes: 1. Findings: danger 0, warning 0, note 0.',
           '',
           'The target differs from what main~1 deploys:',
-          '  Column `users.nick` is added (`text`).',
+          '  Column `users.nick` exists only on the target (`text`).',
           '',
           'No destructive or risky steps found.'
         )
@@ -916,7 +916,7 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(1);
       expect(outcome.stderr).toBe('');
       expect(outcome.stdout).toBe(
-        blockedBy(repo, 'Label `happy` is removed from enum type `mood`.')
+        blockedBy(repo, 'Label `happy` of enum type `mood` is missing on the target.')
       );
     });
   });
