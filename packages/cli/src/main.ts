@@ -41,9 +41,7 @@ for (const name of Object.keys(process.env).filter((key) => key.startsWith('PG')
 // exit code 1, which says a check failed
 for (const stream of [process.stdout, process.stderr]) {
   stream.on('error', (error) => {
-    if (errorCode(error) !== 'EPIPE') {
-      throw error;
-    }
+    if (errorCode(error) !== 'EPIPE') throw error;
   });
 }
 
@@ -53,9 +51,7 @@ const shown = new Set<Progress>();
 
 // Stops every progress started, a running task shown stopped and the cursor given back
 const stopProgress = () => {
-  for (const made of shown) {
-    made.stop();
-  }
+  for (const made of shown) made.stop();
 };
 
 // 4. The questions a command may ask, only where a person can answer them: stdin and stderr both
