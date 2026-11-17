@@ -62,9 +62,14 @@ jobs:
 
       # Each check below still answers when one before it failed, so one run shows every problem
 
+      # One advisory is left out (as of 2026-11-18): GHSA-fc5q-39xc-vjpf, picomatch's slow match on a
+      # crafted pattern. No fixed picomatch exists yet (every version to 4.0.7, the newest, is
+      # named), and here it only reads this repository's own patterns, in lint-staged and
+      # typescript-eslint, never in the bfloo binary. Take the --ignore out with the update to a
+      # fixed picomatch
       - name: No known high or critical vulnerability
         if: ${{ !cancelled() }}
-        run: bun audit --audit-level=high
+        run: bun audit --audit-level=high --ignore=GHSA-fc5q-39xc-vjpf
 
       # bunfig.toml holds a local install to it, but Dependabot regenerates bun.lock without
       # bunfig.toml, so the packages a bumped version pulls in could be minutes old
