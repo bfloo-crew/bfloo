@@ -12,6 +12,7 @@ import { parseUrl } from '../connection/url.ts';
 import { DEFAULT_PORT } from '../lib/postgres.ts';
 import { asKey, asVariable, say, type Words } from '../lib/utils/words.ts';
 import { projectPath } from '../project/find.ts';
+import { CONFIG_NAMES, CONNECTION_LIMITS } from './constants.ts';
 
 /**
  * Lists the variables a connection reads that have no value among those given: what keeps it from
@@ -107,7 +108,9 @@ export function connectionSettings(
           ...(tls?.server_name === undefined ? {} : { serverName: read(tls.server_name) })
         },
         channelBinding: 'prefer',
-        ignored: []
+        ignored: [],
+        limits: CONNECTION_LIMITS,
+        names: CONFIG_NAMES
       }
     },
     allowed
@@ -168,7 +171,7 @@ function fromUrl(
   }
 
   // 3. The settings, binding the channel when the server offers it, unless the address says
-  // otherwise, as libpq does
+  // otherwise, as libpq does; the CLI's time limits and the config's key names with them
   return {
     settings: {
       url: variable,
@@ -179,7 +182,9 @@ function fromUrl(
       ...(url.password === undefined ? {} : { password: url.password }),
       tls,
       channelBinding: url.channelBinding ?? 'prefer',
-      ignored: url.ignored
+      ignored: url.ignored,
+      limits: CONNECTION_LIMITS,
+      names: CONFIG_NAMES
     }
   };
 }

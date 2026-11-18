@@ -7,6 +7,7 @@ import type { DatabaseConnection } from '@bfloo/test-harness';
 
 import type { Settings } from '../connection/settings.ts';
 import type { TlsSettings } from '../connection/tls.ts';
+import { CONNECTION_LIMITS } from '../variables/constants.ts';
 
 /**
  * The settings of a test's database, as the superuser unless a login is given.
@@ -14,7 +15,8 @@ import type { TlsSettings } from '../connection/tls.ts';
  * @param connection - The test's database, from `freshDatabase`.
  * @param tls - The TLS to use; none unless asked.
  * @param login - A user and password in place of the superuser's.
- * @returns The settings, with the channel binding at `prefer` and nothing ignored.
+ * @returns The settings, with the channel binding at `prefer`, nothing ignored, the CLI's time
+ * limits and no names.
  */
 export function settingsOf(
   connection: DatabaseConnection,
@@ -29,7 +31,8 @@ export function settingsOf(
     password: login.password ?? connection.password,
     tls,
     channelBinding: 'prefer',
-    ignored: []
+    ignored: [],
+    limits: CONNECTION_LIMITS
   };
 }
 

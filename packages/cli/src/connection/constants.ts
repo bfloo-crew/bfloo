@@ -1,9 +1,9 @@
-// The settings of a connection to a database: how long it may take, the name it gives itself, the
-// code bfloo's own refusal carries, the hosts whose TLS doesn't matter, as nothing between can
-// listen in, and the PostgreSQL bfloo works with
+// The settings of a connection to a database: the name it gives itself, the code bfloo's own
+// refusal carries, the hosts whose TLS doesn't matter, as nothing between can listen in, the
+// neutral words messages fall back on for a setting's parts when a program gives no names, and the
+// largest time limit PostgreSQL takes
 
-/** How long connecting may take, and each query, in milliseconds (10 000: ten seconds). */
-export const TIME_LIMIT = 10_000;
+import type { Names } from './settings.ts';
 
 /** The name a connection gives itself to the server, as `application_name`. */
 export const APPLICATION_NAME = 'bfloo';
@@ -20,8 +20,19 @@ export const NO_PASSWORD = 'BFLOO_NO_PASSWORD';
 export const LOCAL_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '::1']);
 
 /**
- * The PostgreSQL major version bfloo works with: a server running another is refused, as what
- * bfloo reads from it can't be trusted there. Bfloo's choice, not PostgreSQL's (16 alone, as of
- * 2026-10-19).
+ * The words messages use for the settings' parts when `Settings.names` is left out: plain, as they
+ * name no program's own keys.
  */
-export const SUPPORTED_MAJOR = 16;
+export const NEUTRAL_NAMES: Names = {
+  tlsMode: ['the TLS mode'],
+  caFile: ["the certificate authority's file"],
+  serverName: ['the server name'],
+  allowUnverified: ['the setting that allows unverified TLS'],
+  password: ['a password']
+};
+
+/**
+ * The largest time limit PostgreSQL takes, in milliseconds: the largest `statement_timeout`, the
+ * largest 32-bit whole number (2^31 - 1), about 24.8 days.
+ */
+export const MAX_STATEMENT_TIMEOUT = 2_147_483_647;

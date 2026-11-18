@@ -131,19 +131,24 @@ this list: a change that adds, moves or removes a file updates it.
   it), `gitignore.ts` (what git says of a project's file, and the `.gitignore` given lines,
   through `lib/git.ts`).
 - **`variables`**: `constants.ts` (the `.env` files a guess looks in, and the names it looks
-  for), `env-files.ts` (the `.env` files a config lists, read with the line of each value),
-  `resolve.ts` (where each variable's value comes from, the shell first), `guess.ts` (a first
-  config's connection guessed from the variables a project already sets, by name only),
+  for; and what the CLI hands the connection area: its time limits, the PostgreSQL versions it
+  works with, and the config's key words for messages), `env-files.ts` (the `.env` files a config
+  lists, read with the line of each value), `resolve.ts` (where each variable's value comes from,
+  the shell first), `guess.ts` (a first config's connection guessed from the variables a project
+  already sets, by name only),
   `connection-settings.ts` (a config's connection made into the settings a database is reached
   with, its variables filled in, as of 2026-11-18).
 - **`connection`**: `url.ts` (an address taken apart), `tls.ts` (every decision about encryption),
   `settings.ts` (the settings a database is reached with, where its server is and whether two
-  name one database; no config in it, as of 2026-11-18), `client-config.ts` (the settings as
+  name one database; no config in it, and it holds the time limits and the words for messages
+  that its program gives, with `namesOf` falling back on the neutral words, as of 2026-11-18),
+  `client-config.ts` (the settings as
   `pg`'s options), `open.ts` (the certificate authority's file read, the connection opened),
   `session.ts` (what the server says of itself, read in a transaction that changes nothing and
   sees the database at one moment: repeatable read and read only, as of 2026-11-13; and whether
-  bfloo works with its version), `explain.ts` (a failure in a person's words),
-  `constants.ts` (the time limit, the name, the local hosts, the PostgreSQL bfloo works with).
+  bfloo works with a version, among the versions it is given), `explain.ts` (a failure in a
+  person's words), `constants.ts` (the name, the local hosts, the neutral words for messages
+  when the settings give none, the largest time limit PostgreSQL takes).
 - **`snapshot`**: `types.ts` (the snapshot's shape: tables, columns, constraints, indexes and enum
   types as plain data, each with the ids PostgreSQL gives it, which tell a rename from a drop, and
   each column's type, collation, default and expression, each constraint's columns, reference and
@@ -380,8 +385,9 @@ keeps to the areas, but is free of the modules column.
 | ------------------------------------------------ | ---------------------------------------------------------------- |
 | libpq's schemes, TLS modes, the default port     | `lib/postgres.ts`                                                |
 | Where TLS is decided                             | `connection/tls.ts`                                              |
-| A connection's time limit, its name, local hosts | `connection/constants.ts`                                        |
-| The PostgreSQL version bfloo works with          | `connection/constants.ts`, checked by `versionProblem`           |
+| A connection's name, local hosts, neutral words  | `connection/constants.ts`                                        |
+| A connection's time limit, config key words      | `variables/constants.ts` (`CONNECTION_LIMITS`, `CONFIG_NAMES`)   |
+| The PostgreSQL version bfloo works with          | `variables/constants.ts`, checked by `versionProblem`            |
 | What `--env` and `--db` cover                    | `project/targets.ts`                                             |
 | Where the config is found, read, and checked     | `project/find.ts`, `project/load.ts`, then `config/read.ts`      |
 | A config message                                 | beside its rule: `config/schema/`, or `config/rules.ts`          |

@@ -246,7 +246,7 @@ export async function readSnapshot(
 
   // 2. The snapshot, a failure said in words, and the connection ended either way
   try {
-    return { snapshot: await readOnly(client, readSnapshotIn) };
+    return { snapshot: await readOnly(client, readSnapshotIn, settings.limits.query) };
   } catch (error) {
     return { problem: explain(error, settings, 'reading') };
   } finally {

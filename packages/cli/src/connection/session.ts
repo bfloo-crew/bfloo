@@ -6,7 +6,7 @@ import type { Client } from 'pg';
 
 import { errorCode } from '../lib/utils/error-code.ts';
 import { say, type Words } from '../lib/utils/words.ts';
-import { SUPPORTED_MAJOR, TIME_LIMIT } from './constants.ts';
+import { MAX_STATEMENT_TIMEOUT } from './constants.ts';
 import { explain } from './explain.ts';
 import { openConnection } from './open.ts';
 import { placeOf, type Settings } from './settings.ts';
@@ -59,26 +59,50 @@ function timedOut(error: unknown): boolean {
   return errorCode(error) === undefined && error instanceof Error && /timeout/i.test(error.message);
 }
 
+/** The PostgreSQL major versions a program works with, the ends included. */
+export interface VersionRange {
+  /** The oldest major version, such as `15`. */
+  from: number;
+  /** The newest major version, such as `18`; the same as `from` for one version alone. */
+  to: number;
+}
+
 /**
- * Says why bfloo won't work with a server, when it runs another PostgreSQL than
- * {@link SUPPORTED_MAJOR}: what bfloo reads from it can't be trusted there.
+ * Says why bfloo won't work with a server, when it runs a PostgreSQL outside the versions given:
+ * what bfloo reads from it can't be trusted there.
  *
  * @param server - What the server said of itself ({@link readServer}).
  * @param settings - How it was reached, for its `host:port` in the message.
+ * @param supported - The major versions bfloo works with ({@link VersionRange}): `from` and `to`
+ * both 16 for 16 alone.
  * @returns The message, such as `db.example.com:5432 runs PostgreSQL 17.2: Bfloo supports
- * PostgreSQL 16.`; `undefined` for a server bfloo works with.
+ * PostgreSQL 16.` (`PostgreSQL 15 to 18` for a range); `undefined` for a server bfloo works with.
  */
-export function versionProblem(server: ServerFacts, settings: Settings): string | undefined {
-  return Math.floor(server.versionNumber / 10_000) === SUPPORTED_MAJOR
-    ? undefined
-    : `${placeOf(settings)} runs PostgreSQL ${server.version}: Bfloo supports PostgreSQL ${SUPPORTED_MAJOR}.`;
+export function versionProblem(
+  server: ServerFacts,
+  settings: Settings,
+  supported: VersionRange
+): string | undefined {
+  // 1. The server's major version, within the range or not
+  const major = Math.floor(server.versionNumber / 10_000);
+  if (major >= supported.from && major <= supported.to) {
+    return undefined;
+  }
+
+  // 2. The refusal, naming the one version supported, or the range
+  const works =
+    supported.from === supported.to
+      ? String(supported.from)
+      : `${supported.from} to ${supported.to}`;
+  return `${placeOf(settings)} runs PostgreSQL ${server.version}: Bfloo supports PostgreSQL ${works}.`;
 }
 
 /**
  * Runs work in a transaction that can change nothing, then rolls it back:
  * `BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`, with `SET LOCAL
- * statement_timeout`, so each statement in it is also held to {@link TIME_LIMIT} by the server
- * itself. A write in the work is refused by the server (`25006`).
+ * statement_timeout`, so the server itself also holds each statement in it to the limit given
+ * (0 sets none: PostgreSQL turns the timeout off). A write in the work is refused by the server
+ * (`25006`).
  *
  * Repeatable read gives every query in the work one snapshot of the database, taken at the first,
  * so a change another session commits meanwhile is not seen by the next query (a plain `READ ONLY`
@@ -99,21 +123,34 @@ export function versionProblem(server: ServerFacts, settings: Settings): string 
  * @typeParam Result - What the work gives.
  * @param client - An open connection, which stays open.
  * @param work - What to do in the transaction, with the same connection.
+ * @param limit - How long each statement may take, in milliseconds, for the server to hold it to
+ * (`Settings.limits.query`); a whole number from 0 to 2147483647, 0 for no limit. The number goes
+ * into the statement as it is, so it is checked first.
  * @returns What the work gave.
+ * @throws {Error} When the limit is not a whole number from 0 to 2147483647: a bug of the caller,
+ * thrown before anything is sent to the server.
  * @throws {unknown} What `pg` throws when a statement fails, the work's own included.
  */
 export async function readOnly<Result>(
   client: Client,
-  work: (client: Client) => Promise<Result>
+  work: (client: Client) => Promise<Result>,
+  limit: number
 ): Promise<Result> {
-  // 1. The transaction, one snapshot for all its queries, and the server's own time limit on each
+  // 1. The limit, checked before it goes into SQL text: a wrong one is a bug of the caller
+  if (!Number.isInteger(limit) || limit < 0 || limit > MAX_STATEMENT_TIMEOUT) {
+    throw new Error(
+      `A statement's time limit is a whole number of milliseconds from 0 to ${MAX_STATEMENT_TIMEOUT}, not ${limit}.`
+    );
+  }
+
+  // 2. The transaction, one snapshot for all its queries, and the server's own time limit on each
   // statement in it
   await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
   let result: Result;
   try {
-    await client.query(`SET LOCAL statement_timeout = ${TIME_LIMIT}`);
+    await client.query(`SET LOCAL statement_timeout = ${limit}`);
 
-    // 2. The work; a failure rolled back before it is thrown, unless pg stopped waiting
+    // 3. The work; a failure rolled back before it is thrown, unless pg stopped waiting
     result = await work(client);
   } catch (error) {
     if (!timedOut(error)) {
@@ -122,7 +159,7 @@ export async function readOnly<Result>(
     throw error;
   }
 
-  // 3. The transaction rolled back, the work done
+  // 4. The transaction rolled back, the work done
   await client.query('ROLLBACK');
   return result;
 }
@@ -135,7 +172,7 @@ export async function readOnly<Result>(
  * A server that answers the question with an error, or with no row, as no PostgreSQL does, is
  * said so in words, apart from a connection that couldn't be made.
  *
- * @param settings - How the database is reached (`connectionSettings`).
+ * @param settings - How the database is reached ({@link Settings}).
  * @returns What the server said; or why it couldn't be asked, in a person's words (`explain`).
  */
 export async function readServer(
@@ -152,10 +189,14 @@ export async function readServer(
   // connection ended either way
   let row: FactsRow | undefined;
   try {
-    row = await readOnly(client, async (session) => {
-      const { rows } = await session.query<FactsRow>(FACTS);
-      return rows[0];
-    });
+    row = await readOnly(
+      client,
+      async (session) => {
+        const { rows } = await session.query<FactsRow>(FACTS);
+        return rows[0];
+      },
+      settings.limits.query
+    );
   } catch (error) {
     return { problem: explain(error, settings, 'reading') };
   } finally {

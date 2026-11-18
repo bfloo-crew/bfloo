@@ -1,12 +1,44 @@
 // How to reach one database: the settings every connection is opened with, a URL and parts alike,
-// where their server is in a message, and whether two sets name one database; a config's
-// connection is made into them by `connectionSettings`, in the `variables` area
+// where their server is in a message, and whether two sets name one database; the program that
+// uses the area makes them, from whatever it is configured by
 
 import type { ChannelBinding } from '../lib/postgres.ts';
+import type { Words } from '../lib/utils/words.ts';
+import { NEUTRAL_NAMES } from './constants.ts';
 import type { TlsSettings } from './tls.ts';
 
 /**
- * How to reach one database, whichever way the config writes it. It holds the password: for
+ * How long a connection may take, each a whole number of milliseconds from 0 to 2147483647. 0
+ * means no limit, as for `pg` and for PostgreSQL's `statement_timeout`. A limit that is not such a
+ * number is a bug of the program that made the settings: `readOnly` throws on a query limit that
+ * isn't one, before it sends anything.
+ */
+export interface Limits {
+  /** How long connecting may take before `pg` gives up. */
+  connect: number;
+  /** How long each query may take, held by `pg` and, in a read-only session, by the server. */
+  query: number;
+}
+
+/**
+ * The words a message uses for what the program that made the settings calls its parts, so a
+ * message says where to put each right in that program's own terms.
+ */
+export interface Names {
+  /** What sets how the connection is encrypted. */
+  tlsMode: Words;
+  /** What names the certificate authority's file. */
+  caFile: Words;
+  /** What sets the name the server's certificate is checked for. */
+  serverName: Words;
+  /** What allows unverified TLS, and its value, as a whole. */
+  allowUnverified: Words;
+  /** What gives the password, as a whole. */
+  password: Words;
+}
+
+/**
+ * How to reach one database, whichever way it is written. It holds the password: for
  * connecting, never for printing.
  */
 export interface Settings {
@@ -34,6 +66,24 @@ export interface Settings {
   channelBinding: ChannelBinding;
   /** The parameters of the address bfloo doesn't use, by name, such as `pgbouncer`. */
   ignored: string[];
+  /** How long connecting and each query may take ({@link Limits}). */
+  limits: Limits;
+  /**
+   * The words messages use for the settings' parts ({@link Names}); left out for the neutral
+   * words of `NEUTRAL_NAMES` (`namesOf`).
+   */
+  names?: Names;
+}
+
+/**
+ * Gives the words messages use for the settings' parts: the program's own (`Settings.names`), or
+ * the neutral ones when it gives none (`NEUTRAL_NAMES`).
+ *
+ * @param settings - How the database is reached.
+ * @returns The words.
+ */
+export function namesOf({ names }: Pick<Settings, 'names'>): Names {
+  return names ?? NEUTRAL_NAMES;
 }
 
 /**

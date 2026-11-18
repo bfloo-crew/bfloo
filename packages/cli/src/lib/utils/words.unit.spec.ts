@@ -1,6 +1,6 @@
 // Words for a person: parts marked as paths, variables, commands and keys; `say` building a
 // sentence from a template, `sentence` from a list, `joinedWords` listing items, `listedKeys`
-// listing keys, and `plain` reading it back as text
+// listing keys, `startingSentence` opening one, and `plain` reading it back as text
 
 import { describe, expect, test } from 'bun:test';
 
@@ -13,7 +13,8 @@ import {
   listedKeys,
   plain,
   say,
-  sentence
+  sentence,
+  startingSentence
 } from './words.ts';
 
 // A variable, marked
@@ -105,6 +106,32 @@ describe('listedKeys', () => {
     }
   ])('lists $keys, each quoted and marked as a key', ({ keys, listed }) => {
     expect(listedKeys(keys)).toEqual(listed);
+  });
+});
+
+describe('startingSentence', () => {
+  test('gives plain first text a capital, the rest of the words as they are', () => {
+    expect(startingSentence(say`the file ${FILE} is missing`)).toEqual([
+      'The file ',
+      FILE,
+      ' is missing'
+    ]);
+  });
+
+  test('leaves a marked first word as written', () => {
+    expect(startingSentence([KEY, ' is missing'])).toEqual([KEY, ' is missing']);
+  });
+
+  test('gives nothing for no words', () => {
+    expect(startingSentence([])).toEqual([]);
+  });
+
+  test('leaves a first word that has a capital already', () => {
+    expect(startingSentence(['The file'])).toEqual(['The file']);
+  });
+
+  test('leaves a first character that is no letter', () => {
+    expect(startingSentence(["'x' is missing"])).toEqual(["'x' is missing"]);
   });
 });
 

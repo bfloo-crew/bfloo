@@ -1,5 +1,10 @@
 // The settings of a guess at a project's connection: the `.env` files it looks in, and the
-// variable names a database's address goes by
+// variable names a database's address goes by; and what the CLI hands the connection area: its
+// time limits, the PostgreSQL it works with, and the config's keys as messages name them
+
+import type { VersionRange } from '../connection/session.ts';
+import type { Limits, Names } from '../connection/settings.ts';
+import { asKey, say } from '../lib/utils/words.ts';
 
 /** The `.env` file of this machine's own values, which frameworks keep out of git. */
 export const LOCAL_ENV_FILE = '.env.local';
@@ -37,3 +42,28 @@ export const PART_NAMES = [
   { host: 'DB_HOST', port: 'DB_PORT', name: 'DB_NAME', user: 'DB_USER', password: 'DB_PASSWORD' },
   { host: 'PGHOST', port: 'PGPORT', name: 'PGDATABASE', user: 'PGUSER', password: 'PGPASSWORD' }
 ];
+
+/** How long the CLI lets connecting and each query take, in milliseconds (10 000: ten seconds). */
+export const CONNECTION_LIMITS: Limits = { connect: 10_000, query: 10_000 };
+
+/**
+ * The PostgreSQL major version bfloo works with: a server running another is refused, as what
+ * bfloo reads from it can't be trusted there. Bfloo's choice, not PostgreSQL's (16 alone, as of
+ * 2026-10-19).
+ */
+export const SUPPORTED_MAJOR = 16;
+
+/** The PostgreSQL major versions the CLI works with, the ends included: `SUPPORTED_MAJOR` alone. */
+export const SUPPORTED_VERSIONS: VersionRange = { from: SUPPORTED_MAJOR, to: SUPPORTED_MAJOR };
+
+/**
+ * The words of `bfloo/config.yaml`'s keys as the connection's messages name them: the keys marked,
+ * `allow_unverified_tls` with its value, and the password's written out.
+ */
+export const CONFIG_NAMES: Names = {
+  tlsMode: [asKey('tls.mode')],
+  caFile: [asKey('tls.ca_file')],
+  serverName: [asKey('tls.server_name')],
+  allowUnverified: say`${asKey('allow_unverified_tls')}: true`,
+  password: ['password: { env: … }']
+};

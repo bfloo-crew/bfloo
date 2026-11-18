@@ -12,6 +12,7 @@ import { asKey, asVariable, joinedWords, say, type Words } from '../../lib/utils
 import { readSnapshot } from '../../snapshot/read.ts';
 import type { Snapshot } from '../../snapshot/types.ts';
 import { connectionSettings, unsetVariables } from '../../variables/connection-settings.ts';
+import { SUPPORTED_VERSIONS } from '../../variables/constants.ts';
 import { readEnvFiles } from '../../variables/env-files.ts';
 import { envFilesOf, resolveEnvironment } from '../../variables/resolve.ts';
 
@@ -89,7 +90,7 @@ export async function readTarget(
   if ('problem' in server) {
     return server;
   }
-  const unsupported = versionProblem(server.server, settings);
+  const unsupported = versionProblem(server.server, settings, SUPPORTED_VERSIONS);
   if (unsupported !== undefined) {
     return { problem: [unsupported] };
   }

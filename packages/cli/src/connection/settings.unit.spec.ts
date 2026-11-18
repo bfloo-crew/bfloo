@@ -1,9 +1,29 @@
-// `sameDatabase`: whether two settings name one database; and `placeOf`, where a server is in a
-// message
+// `sameDatabase`: whether two settings name one database; `placeOf`, where a server is in a
+// message; and `namesOf`, the words for the settings' parts
 
 import { describe, expect, test } from 'bun:test';
 
-import { placeOf, sameDatabase } from './settings.ts';
+import { asKey } from '../lib/utils/words.ts';
+import { NEUTRAL_NAMES } from './constants.ts';
+import { type Names, namesOf, placeOf, sameDatabase } from './settings.ts';
+
+describe('namesOf', () => {
+  test('gives the neutral words when the settings give no names', () => {
+    expect(namesOf({})).toBe(NEUTRAL_NAMES);
+  });
+
+  test('gives the settings own names when they give some', () => {
+    const names: Names = {
+      tlsMode: [asKey('a')],
+      caFile: [asKey('b')],
+      serverName: [asKey('c')],
+      allowUnverified: [asKey('d')],
+      password: [asKey('e')]
+    };
+
+    expect(namesOf({ names })).toBe(names);
+  });
+});
 
 describe('sameDatabase', () => {
   // A database on a host

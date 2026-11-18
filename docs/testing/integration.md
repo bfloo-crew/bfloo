@@ -235,8 +235,9 @@ and each is real and cheap:
 - **Silent:** a server that accepts the connection and never answers, a few lines of
   `Bun.listen`, proves the time limit fires and is reported. A time limit that would make a test
   wait is a parameter where the code takes one, so the test sets it to a fraction of a second.
-  Not yet for `bfloo ping` (as of 2026-10-19): its limits are `TIME_LIMIT`, ten seconds, a
-  constant, which becomes a parameter with the spec that needs it.
+  For `bfloo ping` (as of 2026-11-18) the limits are `CONNECTION_LIMITS`, ten seconds each, in
+  `variables/constants.ts`, and reach the connection area as `Settings.limits`, so a spec can set
+  a fraction of a second.
 - **Dropped:** the harness's own connection ends the ping's session halfway
   (`pg_terminate_backend`).
 - **A stand-in only where the real server can't make the case.** A stand-in plays a server over
