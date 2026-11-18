@@ -5,8 +5,9 @@
 import { checkServerIdentity } from 'node:tls';
 import type { ClientConfig } from 'pg';
 
+import { asVariable, say, type Words } from '@bfloo/words';
+
 import { TLS_MODES, type TlsMode, WEAK_TLS_MODES } from '../lib/postgres.ts';
-import { asVariable, say, type Words } from '../lib/utils/words.ts';
 import { LOCAL_HOSTS } from './constants.ts';
 
 /** How a connection is encrypted. */

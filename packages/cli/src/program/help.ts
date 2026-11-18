@@ -1,7 +1,8 @@
 // The help `bfloo --help` and `bfloo <command> --help` print, written from the commands and
 // options as they are declared, so no command or option can be added without its help
 
-import { asCommand, plain, say, type Word, type Words } from '../lib/utils/words.ts';
+import { asCommand, plain, say, type Word, type Words } from '@bfloo/words';
+
 import { hung } from '../output/layout.ts';
 import type { Line, Text } from '../output/types.ts';
 import { commandOptions, GLOBAL_OPTIONS } from './options.ts';

@@ -5,7 +5,8 @@
 
 import { z } from 'zod';
 
-import { asKey, asPath, say } from '../../lib/utils/words.ts';
+import { asKey, asPath, say } from '@bfloo/words';
+
 import { Config_ConnectionSchema } from './connection.ts';
 import { named, strict } from './mappings.ts';
 import { said } from './said.ts';

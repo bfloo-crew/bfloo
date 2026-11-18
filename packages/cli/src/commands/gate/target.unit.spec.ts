@@ -8,8 +8,8 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { tempFolder } from '@bfloo/test-harness';
+import { plain } from '@bfloo/words';
 
-import { plain } from '../../lib/utils/words.ts';
 import { connectionSettings } from '../../variables/connection-settings.ts';
 import { targetSettingsOf } from './target.ts';
 

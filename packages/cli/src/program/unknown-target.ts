@@ -1,7 +1,8 @@
 // What a command says when `--env` or `--db` names something the config doesn't have: a wrong
 // call, as text or as JSON. One place, so every command that takes them says it the same way
 
-import { plain } from '../lib/utils/words.ts';
+import { plain } from '@bfloo/words';
+
 import { problemsJson } from '../output/json.ts';
 import type { Outcome } from '../output/types.ts';
 import type { UnknownTarget } from '../project/targets.ts';

@@ -5,11 +5,12 @@
 import { readFileSync } from 'node:fs';
 import { Client } from 'pg';
 
-import { errorCode, reason } from '../lib/utils/error-code.ts';
-import { asKey, asPath, asVariable, say, type Words } from '../lib/utils/words.ts';
+import { errorCode, reason } from '@bfloo/error-code';
+import { asPath, asVariable, say, startingSentence, type Words } from '@bfloo/words';
+
 import { clientConfig } from './client-config.ts';
 import { explain } from './explain.ts';
-import type { Settings } from './settings.ts';
+import { namesOf, type Settings } from './settings.ts';
 
 // The certificate authority the settings name, as PEM text, or why it can't be read or holds no
 // certificate, said in the words of the way the connection is written; none named, none read
@@ -20,10 +21,11 @@ function authorityOf(settings: Settings): { ca?: string } | { problem: Words } {
     return {};
   }
 
-  // 2. The file, read whole, or why it can't be
+  // 2. The file, read whole, or why it can't be; the program's name for the file starts the
+  // sentence (`namesOf`: neutral words when it gives none)
   const named =
     settings.url === undefined
-      ? say`${asKey('tls.ca_file')} names ${asPath(caFile)}`
+      ? say`${startingSentence(namesOf(settings).caFile)} names ${asPath(caFile)}`
       : say`${asVariable(settings.url)}'s sslrootcert names ${asPath(caFile)}`;
   let ca: string;
   try {
@@ -48,11 +50,11 @@ function authorityOf(settings: Settings): { ca?: string } | { problem: Words } {
 /**
  * Opens a connection to one database, as its settings say: its certificate authority's file read
  * first, when they name one, and refused when it is missing, can't be read or holds no
- * certificate; then `pg` connected with `clientConfig`'s options (ten seconds to
- * connect, named `bfloo`, no `~/.pgpass`, TLS as the settings decide). Its `error` events are
- * heard, so a server that ends the session can't end bfloo's process; what it does then fails.
+ * certificate; then `pg` connected with `clientConfig`'s options (the settings' time limits, named
+ * `bfloo`, no `~/.pgpass`, TLS as the settings decide). Its `error` events are heard, so a server
+ * that ends the session can't end bfloo's process; what it does then fails.
  *
- * @param settings - How the database is reached (`connectionSettings`).
+ * @param settings - How the database is reached ({@link Settings}).
  * @returns The connection, open, for the caller to end; or why it couldn't be opened, in a
  * person's words (`explain`), with nothing left open.
  */

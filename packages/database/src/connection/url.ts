@@ -2,13 +2,14 @@
 // a URL and a connection written in parts reach a database the same way. Its text never appears
 // in a message: it usually holds the password
 
+import { asVariable, say, type Words } from '@bfloo/words';
+
 import {
   CHANNEL_BINDINGS,
   type ChannelBinding,
   DEFAULT_PORT,
   URL_SCHEMES
 } from '../lib/postgres.ts';
-import { asVariable, say, type Words } from '../lib/utils/words.ts';
 
 /** The parts of a PostgreSQL address. */
 export interface UrlParts {
@@ -30,8 +31,8 @@ export interface UrlParts {
   sslrootcert?: string;
   /** The address's `channel_binding`: `disable`, `prefer` or `require`; left out for none. */
   channelBinding?: ChannelBinding;
-  // TODO(cli): have `bfloo ping` name the parameters it ignores, such as `connect_timeout`,
-  // which docs/config.md says are ignored without a word (as of 2026-10-20)
+  // TODO(cli): have the program that uses this name the parameters it ignores, such as
+  // `connect_timeout`, which are ignored without a word (as of 2026-10-20)
   /** The names of the parameters bfloo doesn't use, such as `pgbouncer`, in order. */
   ignored: string[];
 }

@@ -3,7 +3,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { plain } from '../../lib/utils/words.ts';
+import { plain } from '@bfloo/words';
+
 import { type GateOptions, optionsOf } from './options.ts';
 
 // The least a call needs

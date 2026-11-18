@@ -2,7 +2,8 @@
 // value, then what a person should know about the `.env` files; or the same facts as `--json`
 // data. The unit specs check both whole
 
-import { asPath, asVariable, joinedWords, plain, say, type Words } from '../../lib/utils/words.ts';
+import { asPath, asVariable, joinedWords, plain, say, type Words } from '@bfloo/words';
+
 import { columnLine } from '../../output/layout.ts';
 import type { Line, Text } from '../../output/types.ts';
 import type { EnvFile } from '../../variables/env-files.ts';

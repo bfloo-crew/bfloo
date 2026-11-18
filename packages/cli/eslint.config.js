@@ -19,12 +19,11 @@ export default [
     root: join(import.meta.dirname, 'src'),
     // Each area and the areas it may import: bfloo's first, then lib/'s, which import only lib/
     areas: {
-      'main.ts': ['program', 'commands', 'output', 'lib/utils'],
+      'main.ts': ['program', 'commands', 'output'],
       commands: [
         'program',
         'project',
         'variables',
-        'connection',
         'config',
         'snapshot',
         'replay',
@@ -33,39 +32,27 @@ export default [
         'review',
         'pipeline',
         'output',
-        'lib/git.ts',
-        'lib/utils'
+        'lib/git.ts'
       ],
       // What `bfloo review` and `bfloo gate` share, as commands never import each other
-      pipeline: [
-        'program',
-        'variables',
-        'connection',
-        'replay',
-        'output',
-        'lib/docker.ts',
-        'lib/git.ts',
-        'lib/utils'
-      ],
+      pipeline: ['program', 'variables', 'replay', 'output', 'lib/docker.ts', 'lib/git.ts'],
       program: ['project', 'output', 'lib/utils'],
-      snapshot: ['connection', 'lib/utils'],
-      replay: ['snapshot', 'connection', 'lib/command.ts', 'lib/worktree.ts', 'lib/utils'],
+      snapshot: [],
+      replay: ['snapshot', 'lib/command.ts', 'lib/worktree.ts'],
       diff: ['snapshot'],
       findings: ['diff'],
       // The version of bfloo is an input, as the version sits in `program`, not imported here
       review: ['diff', 'findings', 'snapshot'],
-      connection: ['lib/postgres.ts', 'lib/utils'],
-      variables: ['config', 'project', 'connection', 'lib/postgres.ts', 'lib/utils'],
+      variables: ['config', 'project'],
       project: ['config', 'lib/problems.ts', 'lib/git.ts', 'lib/utils'],
-      config: ['lib/yaml', 'lib/problems.ts', 'lib/postgres.ts', 'lib/utils'],
-      output: ['lib/problems.ts', 'lib/utils'],
+      config: ['lib/yaml', 'lib/problems.ts', 'lib/utils'],
+      output: ['lib/problems.ts'],
       'lib/yaml': ['lib/problems.ts', 'lib/utils'],
-      'lib/git.ts': ['lib/utils'],
+      'lib/git.ts': [],
       'lib/command.ts': [],
       'lib/docker.ts': [],
       'lib/worktree.ts': ['lib/git.ts'],
-      'lib/postgres.ts': [],
-      'lib/problems.ts': ['lib/utils'],
+      'lib/problems.ts': [],
       'lib/utils': []
     },
     // Each command's folder is its own: commands share code through an area, never each other
@@ -74,6 +61,24 @@ export default [
     modules: {
       // The workspace's own: what a stream shows, its looks, safe text, the spinner and questions
       '@bfloo/terminal': ['main.ts', 'output', 'commands'],
+      // The workspace's own: connecting to a database, the settings of one, and what PostgreSQL
+      // defines (TLS modes, schemes, the default port)
+      '@bfloo/database': ['commands', 'config', 'pipeline', 'replay', 'snapshot', 'variables'],
+      // The workspace's own: an error's code, and the system's codes for a file in words
+      '@bfloo/error-code': ['lib/git.ts', 'main.ts', 'pipeline', 'program', 'project', 'variables'],
+      // The workspace's own: a sentence whose paths, variables, commands and keys are marked
+      '@bfloo/words': [
+        'commands',
+        'config',
+        'lib/yaml',
+        'output',
+        'pipeline',
+        'program',
+        'project',
+        'replay',
+        'snapshot',
+        'variables'
+      ],
       // Programs started: git, as the person has it installed (lib/git.ts), docker for the
       // throwaway database (lib/docker.ts), and the team's own commands (lib/command.ts); nothing
       // else starts one
@@ -82,7 +87,7 @@ export default [
       'node:crypto': ['pipeline'],
       // The files `bfloo review` and `bfloo gate` write (--comment, --record) are the commands' own,
       // written through `pipeline`
-      'node:fs': ['project', 'variables', 'connection', 'lib/worktree.ts', 'commands', 'pipeline'],
+      'node:fs': ['project', 'variables', 'lib/worktree.ts', 'commands', 'pipeline'],
       // The temporary folder checkouts are made in
       'node:os': ['lib/worktree.ts'],
       'node:path': ['program', 'project', 'lib/git.ts', 'lib/worktree.ts', 'commands', 'pipeline'],
@@ -90,9 +95,7 @@ export default [
       // and whether another bfloo process runs, for the labels of the throwaway containers; the
       // `process` global stays main.ts's
       'node:process': ['lib/command.ts', 'pipeline'],
-      'node:tls': ['connection'],
       'node:util': ['program', 'variables'],
-      pg: ['connection'],
       yaml: ['lib/yaml'],
       zod: ['config']
     }

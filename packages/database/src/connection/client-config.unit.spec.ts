@@ -16,7 +16,8 @@ const SETTINGS: Settings = {
   password: 'the-password',
   tls: { mode: 'verify-full', chosen: true },
   channelBinding: 'prefer',
-  ignored: []
+  ignored: [],
+  limits: { connect: 3000, query: 5000 }
 };
 
 // What the options give when the server asks for the password, as pg asks
@@ -26,7 +27,7 @@ function askedForPassword(settings: Settings): Promise<string | undefined> {
 }
 
 describe('clientConfig', () => {
-  test('opens a connection that names itself and never waits past ten seconds', () => {
+  test('opens a connection that names itself and never waits past the limits it is given', () => {
     expect(clientConfig(SETTINGS)).toEqual({
       host: 'db.example.com',
       port: 5432,
@@ -34,10 +35,20 @@ describe('clientConfig', () => {
       user: 'app',
       password: 'the-password',
       application_name: 'bfloo',
-      connectionTimeoutMillis: 10_000,
-      query_timeout: 10_000,
+      connectionTimeoutMillis: 3000,
+      query_timeout: 5000,
       enableChannelBinding: true,
       ssl: { rejectUnauthorized: true }
+    });
+  });
+
+  // 0 is pg's own "no limit", so it is passed on as it is
+  test('passes a limit of 0, which is none, on to pg', () => {
+    const config = clientConfig({ ...SETTINGS, limits: { connect: 0, query: 0 } });
+
+    expect({ connect: config.connectionTimeoutMillis, query: config.query_timeout }).toEqual({
+      connect: 0,
+      query: 0
     });
   });
 

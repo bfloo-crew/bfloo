@@ -1,12 +1,17 @@
-// Test only: the settings of a test's database and a closed port, for the specs that reach the
-// run's PostgreSQL (connection/session.integration.spec.ts, snapshot/read.integration.spec.ts)
+// Test only: the settings of a test's database and a closed port, for the specs and test-only
+// files that reach the run's PostgreSQL (connection/session.integration.spec.ts, and other
+// packages' specs and fixtures, which import it as `@bfloo/database/test/postgres.fixtures`)
 
 import { createServer } from 'node:net';
 
 import type { DatabaseConnection } from '@bfloo/test-harness';
 
-import type { Settings } from '../connection/settings.ts';
+import type { Limits, Settings } from '../connection/settings.ts';
 import type { TlsSettings } from '../connection/tls.ts';
+
+// The time limits of a test's connection, in milliseconds: generous for a database on this
+// machine, so no test reaches them; a spec that tests a limit gives its own
+const TEST_LIMITS: Limits = { connect: 10_000, query: 10_000 };
 
 /**
  * The settings of a test's database, as the superuser unless a login is given.
@@ -14,7 +19,8 @@ import type { TlsSettings } from '../connection/tls.ts';
  * @param connection - The test's database, from `freshDatabase`.
  * @param tls - The TLS to use; none unless asked.
  * @param login - A user and password in place of the superuser's.
- * @returns The settings, with the channel binding at `prefer` and nothing ignored.
+ * @returns The settings, with the channel binding at `prefer`, nothing ignored, ten seconds for
+ * connecting and for each query.
  */
 export function settingsOf(
   connection: DatabaseConnection,
@@ -29,7 +35,8 @@ export function settingsOf(
     password: login.password ?? connection.password,
     tls,
     channelBinding: 'prefer',
-    ignored: []
+    ignored: [],
+    limits: TEST_LIMITS
   };
 }
 

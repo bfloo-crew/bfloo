@@ -1,0 +1,34 @@
+{
+  "name": "@bfloo/database",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./connection/constants": "./src/connection/constants.ts",
+    "./connection/explain": "./src/connection/explain.ts",
+    "./connection/open": "./src/connection/open.ts",
+    "./connection/session": "./src/connection/session.ts",
+    "./connection/settings": "./src/connection/settings.ts",
+    "./connection/tls": "./src/connection/tls.ts",
+    "./connection/url": "./src/connection/url.ts",
+    "./lib/postgres": "./src/lib/postgres.ts",
+    "./test/postgres.fixtures": "./src/test/postgres.fixtures.ts"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "bfloo-test"
+  },
+  "dependencies": {
+    "@bfloo/error-code": "workspace:*",
+    "@bfloo/words": "workspace:*",
+    "pg": "catalog:"
+  },
+  "devDependencies": {
+    "@bfloo/eslint-config": "workspace:*",
+    "@bfloo/test-harness": "workspace:*",
+    "@bfloo/typescript-config": "workspace:*",
+    "@types/bun": "catalog:",
+    "@types/pg": "catalog:",
+    "typescript": "catalog:"
+  }
+}

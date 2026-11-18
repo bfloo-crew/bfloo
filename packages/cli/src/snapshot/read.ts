@@ -4,11 +4,12 @@
 
 import type { Client } from 'pg';
 
-import { explain } from '../connection/explain.ts';
-import { openConnection } from '../connection/open.ts';
-import { readOnly } from '../connection/session.ts';
-import type { Settings } from '../connection/settings.ts';
-import { type Words } from '../lib/utils/words.ts';
+import { explain } from '@bfloo/database/connection/explain';
+import { openConnection } from '@bfloo/database/connection/open';
+import { readOnly } from '@bfloo/database/connection/session';
+import type { Settings } from '@bfloo/database/connection/settings';
+import { type Words } from '@bfloo/words';
+
 import {
   type CloneRow,
   CLONES,
@@ -246,7 +247,7 @@ export async function readSnapshot(
 
   // 2. The snapshot, a failure said in words, and the connection ended either way
   try {
-    return { snapshot: await readOnly(client, readSnapshotIn) };
+    return { snapshot: await readOnly(client, readSnapshotIn, settings.limits.query) };
   } catch (error) {
     return { problem: explain(error, settings, 'reading') };
   } finally {

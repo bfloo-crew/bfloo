@@ -3,7 +3,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asKey } from '../utils/words.ts';
+import { asKey } from '@bfloo/words';
+
 import { readYaml } from './read.ts';
 
 // Where readYaml places a path in a text read without a problem; undefined for one with problems

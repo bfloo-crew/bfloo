@@ -4,7 +4,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { plain } from '../../lib/utils/words.ts';
+import { plain } from '@bfloo/words';
+
 import { optionsOf, type ReviewOptions } from './options.ts';
 
 // The folder the options are checked in

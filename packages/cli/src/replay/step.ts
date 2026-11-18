@@ -1,8 +1,9 @@
 // One of the team's commands run in one checkout: its end told as a value, and a failure said in a
 // person's words with the end of its output
 
+import { asCommand, say, sentence, type Words } from '@bfloo/words';
+
 import { runCommand } from '../lib/command.ts';
-import { asCommand, say, sentence, type Words } from '../lib/utils/words.ts';
 import { LINES_SHOWN, OUTPUT_KEPT } from './constants.ts';
 import { blankOut } from './environment.ts';
 import type { Side, StepName } from './types.ts';

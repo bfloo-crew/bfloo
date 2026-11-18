@@ -5,7 +5,8 @@ import { describe, expect, test } from 'bun:test';
 import { X509Certificate } from 'node:crypto';
 import type { PeerCertificate } from 'node:tls';
 
-import { asVariable, say } from '../lib/utils/words.ts';
+import { asVariable, say } from '@bfloo/words';
+
 import { defaultMode, sslOptions, type TlsSettings, unverified, urlTls } from './tls.ts';
 
 // The variable the address is read from, as a problem marks it

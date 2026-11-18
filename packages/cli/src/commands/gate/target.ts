@@ -4,14 +4,16 @@
 
 import type { z } from 'zod';
 
+import { readServer, versionProblem } from '@bfloo/database/connection/session';
+import type { Settings } from '@bfloo/database/connection/settings';
+import { asKey, asVariable, joinedWords, say, type Words } from '@bfloo/words';
+
 import type { Config_Schema } from '../../config/schema/file.ts';
 import { variablesIn } from '../../config/schema/values.ts';
-import { readServer, versionProblem } from '../../connection/session.ts';
-import type { Settings } from '../../connection/settings.ts';
-import { asKey, asVariable, joinedWords, say, type Words } from '../../lib/utils/words.ts';
 import { readSnapshot } from '../../snapshot/read.ts';
 import type { Snapshot } from '../../snapshot/types.ts';
 import { connectionSettings, unsetVariables } from '../../variables/connection-settings.ts';
+import { SUPPORTED_VERSIONS } from '../../variables/constants.ts';
 import { readEnvFiles } from '../../variables/env-files.ts';
 import { envFilesOf, resolveEnvironment } from '../../variables/resolve.ts';
 
@@ -89,7 +91,7 @@ export async function readTarget(
   if ('problem' in server) {
     return server;
   }
-  const unsupported = versionProblem(server.server, settings);
+  const unsupported = versionProblem(server.server, settings, SUPPORTED_VERSIONS);
   if (unsupported !== undefined) {
     return { problem: [unsupported] };
   }

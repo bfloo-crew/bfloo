@@ -4,8 +4,8 @@
 import { describe, expect, test } from 'bun:test';
 
 import { HANG } from '@bfloo/terminal';
+import { asPath, asVariable, say } from '@bfloo/words';
 
-import { asPath, asVariable, say } from '../../lib/utils/words.ts';
 import { render } from '../../output/terminal.ts';
 import type { EnvFile } from '../../variables/env-files.ts';
 import { type EnvironmentReport, envJson, renderEnv } from './report.ts';

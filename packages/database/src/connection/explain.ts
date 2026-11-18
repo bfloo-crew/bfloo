@@ -1,11 +1,13 @@
 // Why a connection failed, in a person's words: what the network, TLS or PostgreSQL said, as
 // what to do about it, in the words of the way the connection is written (a URL's parameters, or
-// the config's keys). The password is never in a message, whatever a library wrote
+// the words the settings give for their parts). The password is never in a message, whatever a
+// library wrote
 
-import { errorCode } from '../lib/utils/error-code.ts';
-import { asKey, asVariable, say, type Words } from '../lib/utils/words.ts';
+import { errorCode } from '@bfloo/error-code';
+import { asVariable, say, type Words } from '@bfloo/words';
+
 import { NO_PASSWORD } from './constants.ts';
-import { placeOf, type Settings } from './settings.ts';
+import { namesOf, placeOf, type Settings } from './settings.ts';
 import { unverified } from './tls.ts';
 
 // What each failure is, by its code: a system's (ECONNREFUSED), TLS's (CERT_HAS_EXPIRED),
@@ -38,8 +40,8 @@ const BY_CODE = new Map<string, (settings: Settings, place: string) => string | 
   ],
   [
     NO_PASSWORD,
-    ({ url }) =>
-      say`The server asks for a password, and ${url === undefined ? 'the connection gives none: add password: { env: … }' : say`${asVariable(url)} gives none`}.`
+    (settings) =>
+      say`The server asks for a password, and ${settings.url === undefined ? say`the connection gives none: add ${namesOf(settings).password}` : say`${asVariable(settings.url)} gives none`}.`
   ],
   ...[
     'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
@@ -48,20 +50,20 @@ const BY_CODE = new Map<string, (settings: Settings, place: string) => string | 
     'DEPTH_ZERO_SELF_SIGNED_CERT'
   ].map((code): [string, (settings: Settings) => Words] => [
     code,
-    ({ url }) =>
+    (settings) =>
       say`The server's certificate isn't signed by an authority trusted here: ${
-        url === undefined
-          ? say`set ${asKey('tls.ca_file')} to the certificate of the authority that signed it.`
-          : say`add sslrootcert= with the certificate of the authority that signed it to ${asVariable(url)}.`
+        settings.url === undefined
+          ? say`set ${namesOf(settings).caFile} to the certificate of the authority that signed it.`
+          : say`add sslrootcert= with the certificate of the authority that signed it to ${asVariable(settings.url)}.`
       }`
   ]),
   [
     'ERR_TLS_CERT_ALTNAME_INVALID',
-    ({ host, tls, url }) =>
-      say`The server's certificate isn't for '${tls.serverName ?? host}': ${
-        url === undefined
-          ? say`set ${asKey('tls.server_name')} to the name it is for.`
-          : say`connect by the name it is for, in ${asVariable(url)}.`
+    (settings) =>
+      say`The server's certificate isn't for '${settings.tls.serverName ?? settings.host}': ${
+        settings.url === undefined
+          ? say`set ${namesOf(settings).serverName} to the name it is for.`
+          : say`connect by the name it is for, in ${asVariable(settings.url)}.`
       }`
   ],
   ['CERT_HAS_EXPIRED', () => "The server's certificate has expired: the server needs a new one."],
@@ -93,7 +95,7 @@ const BY_CODE = new Map<string, (settings: Settings, place: string) => string | 
  * | Anything else                                               | Its message, password hidden |
  *
  * What to change is said in the words of the way the connection is written: `sslmode=` and
- * `sslrootcert=` for a URL, `tls.mode` and `tls.ca_file` for parts. The password is taken out of
+ * `sslrootcert=` for a URL, the settings' `names` for parts. The password is taken out of
  * the error's own message, as written and as an address encodes it; bfloo's own words never hold
  * it.
  *
@@ -137,14 +139,15 @@ export function explain(
   // words of the way the connection is written; pg says so in words only, with no code. TLS off to
   // another machine needs the connection's permission too (`unverified`), so it is said with it
   const { url, tls, host } = settings;
+  const names = namesOf(settings);
   if (/does not support SSL/i.test(message)) {
     const asked = tls.chosen ? 'bfloo asks for TLS by default' : 'the connection asks for TLS';
     const lower =
       url === undefined
-        ? say`set ${asKey('tls.mode')} to 'disable'`
+        ? say`set ${names.tlsMode} to 'disable'`
         : say`add sslmode=disable to ${asVariable(url)}`;
     const allowed = unverified({ mode: 'disable', chosen: false }, host)
-      ? say` and allow it with ${asKey('allow_unverified_tls')}: true`
+      ? say` and allow it with ${names.allowUnverified}`
       : '';
     return say`${place} doesn't encrypt connections, and ${asked}: turn TLS on at the server, or, if the network between is yours, ${lower}${allowed}.`;
   }
@@ -154,7 +157,7 @@ export function explain(
   if (code === '28000' && /no encryption/i.test(message)) {
     const raise =
       url === undefined
-        ? say`set ${asKey('tls.mode')} to 'verify-full'`
+        ? say`set ${names.tlsMode} to 'verify-full'`
         : say`add sslmode=verify-full to ${asVariable(url)}`;
     return say`${place} only takes encrypted connections: ${raise}.`;
   }

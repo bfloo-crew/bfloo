@@ -3,9 +3,6 @@
 // specs check each whole
 
 import { markSlot } from '@bfloo/terminal';
-
-import { CONFIG_DOCS } from '../../config/constants.ts';
-import { SUPPORTED_MAJOR } from '../../connection/constants.ts';
 import {
   asCommand,
   asKey,
@@ -17,10 +14,17 @@ import {
   sentence,
   type Word,
   type Words
-} from '../../lib/utils/words.ts';
+} from '@bfloo/words';
+
+import { CONFIG_DOCS } from '../../config/constants.ts';
 import { columnLine, hung, verbatim } from '../../output/layout.ts';
 import type { Line, Text } from '../../output/types.ts';
-import { ENV_FILE, GUESSED_ENV_FILES, LOCAL_ENV_FILE } from '../../variables/constants.ts';
+import {
+  ENV_FILE,
+  GUESSED_ENV_FILES,
+  LOCAL_ENV_FILE,
+  SUPPORTED_MAJOR
+} from '../../variables/constants.ts';
 import { NEXT_COMMANDS, PLACEHOLDER_ADDRESS } from './constants.ts';
 import type { FileGit, Found, Plan } from './types.ts';
 

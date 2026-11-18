@@ -1,7 +1,8 @@
 // What `bfloo review` and `bfloo gate` say when a run could not be made, pure: the problems as text
 // on stderr or as a `--json` document
 
-import { plain, type Words } from '../lib/utils/words.ts';
+import { plain, type Words } from '@bfloo/words';
+
 import { type JsonProblem, problemsJson } from '../output/json.ts';
 import type { Line, Outcome, Span } from '../output/types.ts';
 import type { Format } from '../program/types.ts';

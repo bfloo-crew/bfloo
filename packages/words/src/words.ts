@@ -136,6 +136,28 @@ export function listedKeys(keys: readonly string[]): Words {
 }
 
 /**
+ * Makes words start a sentence: a first word of plain text gets a capital first letter, and any
+ * other first word is left as it is, as a marked word (a path, a variable, a key, a command) is
+ * shown as written. A first letter that is a capital already, or a first character that is no
+ * letter, stays as it is.
+ *
+ * @param words - The words that open a sentence.
+ * @returns The words, the first of them as above; the same words for none.
+ */
+export function startingSentence(words: Words): Words {
+  // 1. Nothing to capitalise: no words, or a first word that is marked
+  const [first, ...rest] = words;
+  if (typeof first !== 'string') {
+    return words;
+  }
+
+  // 2. The first character (a whole code point) in capitals, the rest as it is; the text joined
+  // back to the other words, which `sentence` does
+  const [letter = ''] = first;
+  return sentence([letter.toUpperCase(), first.slice(letter.length), rest]);
+}
+
+/**
  * Gives a sentence as plain text, its marks dropped: for output a program reads, for a message an
  * `Error` carries, and for a spec that reads the words alone.
  *

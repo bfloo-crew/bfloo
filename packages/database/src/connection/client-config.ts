@@ -1,20 +1,21 @@
-// The settings of one database (`connectionSettings`) as `pg`'s client options: a connection that
-// never hangs, names itself, finds nothing for itself, and is encrypted as `sslOptions` says
+// The settings of one database as `pg`'s client options: a connection that holds the time limits
+// it is given, names itself, finds nothing for itself, and is encrypted as `sslOptions` says
 
 import type { ClientConfig } from 'pg';
 
-import { APPLICATION_NAME, NO_PASSWORD, TIME_LIMIT } from './constants.ts';
+import { APPLICATION_NAME, NO_PASSWORD } from './constants.ts';
 import type { Settings } from './settings.ts';
 import { sslOptions } from './tls.ts';
 
 /**
  * Makes the `pg` client options a database is reached with:
  *
- * - **never hangs:** connecting and each query stop after {@link TIME_LIMIT};
+ * - **never hangs:** connecting and each query stop after the settings' `limits`, unless a limit
+ *   is 0, which is none;
  * - names itself to the server as {@link APPLICATION_NAME}, its `application_name`;
  * - **finds nothing for itself:** with no password in the settings, a server that asks for one
- *   gets an error coded {@link NO_PASSWORD} instead of `~/.pgpass`'s (the `PG*` variables are kept
- *   from `pg` by main.ts);
+ *   gets an error coded {@link NO_PASSWORD} instead of `~/.pgpass`'s (the program that uses this
+ *   keeps the `PG*` variables from `pg`);
  * - binds SCRAM to the TLS connection when the server offers it, unless the settings say `disable`;
  * - encrypts as the TLS mode asks (`sslOptions`).
  *
@@ -27,7 +28,7 @@ import { sslOptions } from './tls.ts';
  * @returns The client options.
  */
 export function clientConfig(settings: Settings, ca?: string): ClientConfig {
-  const { host, port, database, user, password, tls, channelBinding } = settings;
+  const { host, port, database, user, password, tls, channelBinding, limits } = settings;
   return {
     host,
     port,
@@ -35,8 +36,8 @@ export function clientConfig(settings: Settings, ca?: string): ClientConfig {
     user,
     password: password ?? noPassword,
     application_name: APPLICATION_NAME,
-    connectionTimeoutMillis: TIME_LIMIT,
-    query_timeout: TIME_LIMIT,
+    connectionTimeoutMillis: limits.connect,
+    query_timeout: limits.query,
     enableChannelBinding: channelBinding !== 'disable',
     ssl: sslOptions(tls, ca)
   };

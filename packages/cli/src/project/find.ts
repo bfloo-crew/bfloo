@@ -5,8 +5,9 @@
 import { statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-import { errorCode, reason } from '../lib/utils/error-code.ts';
-import { asPath, plain, say, type Words } from '../lib/utils/words.ts';
+import { errorCode, reason } from '@bfloo/error-code';
+import { asPath, plain, say, type Words } from '@bfloo/words';
+
 import { CONFIG_FILE } from './constants.ts';
 
 /**

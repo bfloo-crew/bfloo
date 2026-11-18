@@ -4,9 +4,9 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import { describePostgres, freshDatabase } from '@bfloo/test-harness';
 
-import { settingsOf } from '../test/postgres.fixtures.ts';
 import { readSnapshot } from './read.ts';
 import type { Snapshot, SnapshotLeftOut } from './types.ts';
 

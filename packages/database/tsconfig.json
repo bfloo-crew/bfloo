@@ -1,0 +1,8 @@
+{
+  "extends": "@bfloo/typescript-config/tsconfig.node.json",
+  "compilerOptions": {
+    // The package's specs import bun:test, so Bun's types, which bring Node's along, are loaded
+    "types": ["bun"]
+  },
+  "include": ["src/**/*"]
+}

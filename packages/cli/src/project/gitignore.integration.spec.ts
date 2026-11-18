@@ -7,8 +7,8 @@ import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createRepo, git, gitEnvironment, tempFolder } from '@bfloo/test-harness';
+import { asPath, say } from '@bfloo/words';
 
-import { asPath, say } from '../lib/utils/words.ts';
 import { ignoreFiles, ignoreStatus } from './gitignore.ts';
 
 // A repository whose files hold these texts, by their paths from its root

@@ -3,8 +3,8 @@
 import { describe, expect, test } from 'bun:test';
 
 import { HANG } from '@bfloo/terminal';
+import { asPath, say } from '@bfloo/words';
 
-import { asPath, say } from '../lib/utils/words.ts';
 import { render } from '../output/terminal.ts';
 import { commandHelp, help } from './help.ts';
 import type { Command } from './types.ts';

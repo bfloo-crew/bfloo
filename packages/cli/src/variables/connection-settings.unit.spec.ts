@@ -4,8 +4,12 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import type { Settings } from '../connection/settings.ts';
-import { asKey, asVariable, say } from '../lib/utils/words.ts';
+import { NO_PASSWORD } from '@bfloo/database/connection/constants';
+import { explain } from '@bfloo/database/connection/explain';
+import { openConnection } from '@bfloo/database/connection/open';
+import type { Names, Settings } from '@bfloo/database/connection/settings';
+import { asKey, asPath, asVariable, say } from '@bfloo/words';
+
 import { connectionSettings, unsetVariables } from './connection-settings.ts';
 
 // The project's folder, which a relative file is found from
@@ -16,6 +20,18 @@ const URL_CONNECTION = { url: { env: 'DATABASE_URL' } };
 
 // The variable the address is read from, as a problem marks it
 const URL_VARIABLE = asVariable('DATABASE_URL');
+
+// The time limits every connection of the CLI gets: ten seconds to connect, ten for each query
+const LIMITS = { connect: 10_000, query: 10_000 };
+
+// The words of the config's keys that every connection of the CLI carries for its messages
+const NAMES: Names = {
+  tlsMode: [asKey('tls.mode')],
+  caFile: [asKey('tls.ca_file')],
+  serverName: [asKey('tls.server_name')],
+  allowUnverified: [asKey('allow_unverified_tls'), ': true'],
+  password: ['password: { env: … }']
+};
 
 // The values of `DATABASE_URL`, `DB_PORT` and the rest, none empty
 function values(entries: Record<string, string>): ReadonlyMap<string, string> {
@@ -38,7 +54,9 @@ function urlSettings(host: string, tls: Settings['tls']): { settings: Settings }
       user: 'app',
       tls,
       channelBinding: 'prefer',
-      ignored: []
+      ignored: [],
+      limits: LIMITS,
+      names: NAMES
     }
   };
 }
@@ -122,7 +140,9 @@ describe('connectionSettings', () => {
           password: 'the-password',
           tls: { mode: 'verify-full', chosen: true },
           channelBinding: 'prefer',
-          ignored: []
+          ignored: [],
+          limits: LIMITS,
+          names: NAMES
         }
       });
     });
@@ -157,7 +177,9 @@ describe('connectionSettings', () => {
             serverName: 'db.internal'
           },
           channelBinding: 'prefer',
-          ignored: []
+          ignored: [],
+          limits: LIMITS,
+          names: NAMES
         }
       });
     });
@@ -177,7 +199,9 @@ describe('connectionSettings', () => {
           user: 'app',
           tls: { mode: 'verify-full', chosen: true },
           channelBinding: 'prefer',
-          ignored: []
+          ignored: [],
+          limits: LIMITS,
+          names: NAMES
         }
       });
     });
@@ -225,7 +249,9 @@ describe('connectionSettings', () => {
           user: 'app',
           tls,
           channelBinding: 'prefer',
-          ignored: []
+          ignored: [],
+          limits: LIMITS,
+          names: NAMES
         }
       });
     });
@@ -250,7 +276,9 @@ describe('connectionSettings', () => {
           user: 'app',
           tls: { mode: 'verify-full', chosen: false, caFile: '/etc/ssl/db.pem' },
           channelBinding: 'prefer',
-          ignored: []
+          ignored: [],
+          limits: LIMITS,
+          names: NAMES
         }
       });
     });
@@ -405,6 +433,51 @@ describe('connectionSettings', () => {
           caFile: '/work/app/ca.pem'
         })
       );
+    });
+  });
+});
+
+// What `@bfloo/database` says of the settings `connectionSettings` made, end to end: each
+// message names the config's key as the CLI always has
+describe('the messages of the settings it makes', () => {
+  // A connection in parts to db.example.com, with the extra keys given, read with these values
+  const settingsOf = (extra: Record<string, unknown>, given: Record<string, string> = {}) => {
+    const result = connectionSettings(
+      { host: 'db.example.com', name: 'app', user: 'app', ...extra },
+      values(given),
+      ROOT
+    );
+    if (!('settings' in result)) {
+      throw new Error('The connection was refused.');
+    }
+    return result.settings;
+  };
+
+  // An error as Node, TLS or pg throws it: a message, and a code
+  const failure = (code: string, message = 'what the library said') =>
+    Object.assign(new Error(message), { code });
+
+  test('name tls.ca_file, tls.server_name, tls.mode, allow_unverified_tls and the password', async () => {
+    const unverifiedOff = settingsOf({ tls: { mode: 'disable' }, allow_unverified_tls: true });
+
+    const messages = {
+      password: explain(failure(NO_PASSWORD), settingsOf({})),
+      caFile: explain(failure('SELF_SIGNED_CERT_IN_CHAIN'), settingsOf({})),
+      serverName: explain(failure('ERR_TLS_CERT_ALTNAME_INVALID'), settingsOf({})),
+      noTls: explain(new Error('The server does not support SSL connections'), unverifiedOff),
+      onlyTls: explain(failure('28000', 'no encryption'), unverifiedOff),
+      missingAuthority: await openConnection(settingsOf({ tls: { ca_file: 'certs/none.pem' } }))
+    };
+
+    expect(messages).toEqual({
+      password: say`The server asks for a password, and the connection gives none: add password: { env: … }.`,
+      caFile: say`The server's certificate isn't signed by an authority trusted here: set ${asKey('tls.ca_file')} to the certificate of the authority that signed it.`,
+      serverName: say`The server's certificate isn't for 'db.example.com': set ${asKey('tls.server_name')} to the name it is for.`,
+      noTls: say`db.example.com:5432 doesn't encrypt connections, and the connection asks for TLS: turn TLS on at the server, or, if the network between is yours, set ${asKey('tls.mode')} to 'disable' and allow it with ${asKey('allow_unverified_tls')}: true.`,
+      onlyTls: say`db.example.com:5432 only takes encrypted connections: set ${asKey('tls.mode')} to 'verify-full'.`,
+      missingAuthority: {
+        problem: say`${asKey('tls.ca_file')} names ${asPath('/work/app/certs/none.pem')}, which doesn't exist.`
+      }
     });
   });
 });

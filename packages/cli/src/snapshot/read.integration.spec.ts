@@ -3,23 +3,23 @@
 // is left out, a read that writes nothing and does not depend on the session's settings, and a
 // server that can't be reached or a read that fails
 
-import { describe, expect, onTestFinished, test } from 'bun:test';
+import { describe, expect, onTestFinished, spyOn, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
+import { openConnection } from '@bfloo/database/connection/open';
+import { readOnly } from '@bfloo/database/connection/session';
+import type { Settings } from '@bfloo/database/connection/settings';
+import { closedPort, settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import {
   type DatabaseConnection,
   describePostgres,
   eventually,
   freshDatabase
 } from '@bfloo/test-harness';
+import { plain } from '@bfloo/words';
 
-import { openConnection } from '../connection/open.ts';
-import { readOnly } from '../connection/session.ts';
-import type { Settings } from '../connection/settings.ts';
 import { diffSnapshots } from '../diff/compare.ts';
-import { plain } from '../lib/utils/words.ts';
-import { closedPort, settingsOf } from '../test/postgres.fixtures.ts';
 import { CONSTRAINTS } from './catalog.ts';
 import { PRINT_SETTINGS } from './constants.ts';
 import { readSnapshot, readSnapshotIn } from './read.ts';
@@ -44,6 +44,9 @@ async function snapshotOf(
   }
   return read.snapshot;
 }
+
+// The time limit on each statement of a read-only session, in milliseconds: ten seconds
+const LIMIT = 10_000;
 
 // The words of a read's problem as plain text; undefined for a read that gave a snapshot
 function problemOf(read: Awaited<ReturnType<typeof readSnapshot>>): string | undefined {
@@ -209,6 +212,19 @@ async function loginRole(connection: DatabaseConnection, sql: Client) {
 
 describePostgres("the run's server", () => {
   describe('readSnapshot', () => {
+    // The server is told the settings' query limit, not their connect limit, which differs here
+    test('holds the read to the settings query limit, not the connect limit', async () => {
+      const { connection } = await freshDatabase();
+      const spy = spyOn(Client.prototype, 'query');
+      onTestFinished(() => spy.mockRestore());
+
+      await readSnapshot({ ...settingsOf(connection), limits: { connect: 20_000, query: 3_000 } });
+
+      const statements = spy.mock.calls.map(([statement]) => statement);
+
+      expect(statements).toContain('SET LOCAL statement_timeout = 3000');
+    });
+
     test('gives no tables for an empty database', async () => {
       const { connection } = await freshDatabase();
 
@@ -1833,7 +1849,7 @@ describePostgres("the run's server", () => {
         throw new Error(plain(opened.problem));
       }
       try {
-        return await readOnly(opened.client, work);
+        return await readOnly(opened.client, work, LIMIT);
       } finally {
         await opened.client.end();
       }
@@ -1981,7 +1997,7 @@ describePostgres("the run's server", () => {
     }
 
     // The read in a transaction that `readOnly` starts
-    const readInOwnTransaction = (client: Client) => readOnly(client, readSnapshotIn);
+    const readInOwnTransaction = (client: Client) => readOnly(client, readSnapshotIn, LIMIT);
 
     test('reads in a serializable read-only transaction too', async () => {
       const { connection, sql } = await freshDatabase();
@@ -2050,12 +2066,16 @@ describePostgres("the run's server", () => {
       const { client } = opened;
       try {
         const initial = await sessionSettings(client);
-        await readOnly(client, readSnapshotIn);
+        await readOnly(client, readSnapshotIn, LIMIT);
         const afterRead = await sessionSettings(client);
-        const failure = await readOnly(client, async (session) => {
-          await readSnapshotIn(session);
-          await session.query('SELECT 1/0');
-        }).then(
+        const failure = await readOnly(
+          client,
+          async (session) => {
+            await readSnapshotIn(session);
+            await session.query('SELECT 1/0');
+          },
+          LIMIT
+        ).then(
           () => undefined,
           (error: unknown) => error
         );
@@ -2101,7 +2121,8 @@ describe("readSnapshot, without the run's server", () => {
       password: 'secret',
       tls: { mode: 'disable', chosen: true },
       channelBinding: 'prefer',
-      ignored: []
+      ignored: [],
+      limits: { connect: 10_000, query: 10_000 }
     };
 
     const read = await readSnapshot(settings);

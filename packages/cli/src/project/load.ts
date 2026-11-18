@@ -4,11 +4,12 @@
 import { readFileSync } from 'node:fs';
 import type { z } from 'zod';
 
+import { errorCode, reason } from '@bfloo/error-code';
+import { asPath, say, type Words } from '@bfloo/words';
+
 import { readConfig } from '../config/read.ts';
 import type { Config_Schema } from '../config/schema/file.ts';
 import type { Problem } from '../lib/problems.ts';
-import { errorCode, reason } from '../lib/utils/error-code.ts';
-import { asPath, say, type Words } from '../lib/utils/words.ts';
 import { ConfigSearchError, findConfig, projectFolder } from './find.ts';
 
 /**

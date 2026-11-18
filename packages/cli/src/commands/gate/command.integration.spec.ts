@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Client } from 'pg';
 
+import { closedPort } from '@bfloo/database/test/postgres.fixtures';
 import {
   createRepo,
   type DatabaseConnection,
@@ -26,7 +27,6 @@ import {
 import { render } from '../../output/terminal.ts';
 import { run } from '../../program/run.ts';
 import { VERSION } from '../../program/version.ts';
-import { closedPort } from '../../test/postgres.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 

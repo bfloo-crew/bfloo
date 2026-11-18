@@ -2,7 +2,7 @@
 // of itself with and without TLS, as a superuser or not, a session that can write nothing, and
 // each failure in words: a certificate authority's file, a closed port, a session ended halfway
 
-import { describe, expect, onTestFinished, test } from 'bun:test';
+import { describe, expect, onTestFinished, spyOn, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,14 +16,32 @@ import {
   standInServer,
   tempFolder
 } from '@bfloo/test-harness';
+import { asKey, asPath, plain, say } from '@bfloo/words';
 
-import { asKey, asPath, plain, say } from '../lib/utils/words.ts';
 import { closedPort, settingsOf } from '../test/postgres.fixtures.ts';
 import { explain } from './explain.ts';
 import { openConnection } from './open.ts';
 import { readOnly, readServer } from './session.ts';
-import type { Settings } from './settings.ts';
+import type { Names, Settings } from './settings.ts';
 import type { TlsSettings } from './tls.ts';
+
+// The time limit on each statement of a read-only session, in milliseconds: generous, no test
+// here reaches it
+const LIMIT = 10_000;
+
+// Made-up words for the settings' parts, which `explain` says a fix in
+const NAMES: Names = {
+  tlsMode: [asKey('mode-key')],
+  caFile: [asKey('ca-key')],
+  serverName: [asKey('name-key')],
+  allowUnverified: [asKey('allow-key'), ' = yes'],
+  password: ['password-key']
+};
+
+// The settings given, with the made-up names
+function named(settings: Settings): Settings {
+  return { ...settings, names: NAMES };
+}
 
 // The server's authority written to a file of the test's own, as a project's `ca_file` would be
 function authorityFile(connection: DatabaseConnection): string {
@@ -80,8 +98,10 @@ describePostgres("the run's server", () => {
       await sql.query('CREATE TABLE kept (n int)');
 
       const tried = await withConnection(connection, async (client) => ({
-        refused: await readOnly(client, (session) =>
-          session.query('INSERT INTO kept VALUES (1)')
+        refused: await readOnly(
+          client,
+          (session) => session.query('INSERT INTO kept VALUES (1)'),
+          LIMIT
         ).then(
           () => undefined,
           (error: unknown) => error
@@ -110,12 +130,16 @@ describePostgres("the run's server", () => {
         WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'`;
 
       const seen = await withConnection(connection, (client) =>
-        readOnly(client, async (session) => {
-          const before = await session.query<{ s: string }>(structure);
-          await sql.query('DROP TABLE dropped; ALTER TABLE widened ADD COLUMN extra int');
-          const after = await session.query<{ s: string }>(structure);
-          return { before: before.rows[0]?.s, after: after.rows[0]?.s };
-        })
+        readOnly(
+          client,
+          async (session) => {
+            const before = await session.query<{ s: string }>(structure);
+            await sql.query('DROP TABLE dropped; ALTER TABLE widened ADD COLUMN extra int');
+            const after = await session.query<{ s: string }>(structure);
+            return { before: before.rows[0]?.s, after: after.rows[0]?.s };
+          },
+          LIMIT
+        )
       );
 
       expect({
@@ -129,22 +153,71 @@ describePostgres("the run's server", () => {
     });
 
     // The server's own limit on each statement is set for the transaction only: inside it the
-    // limit is bfloo's, and after it the session has its own again
+    // limit is the one given, and after it the session has its own again
     test('holds each statement to the time limit inside the transaction only', async () => {
       const { connection } = await freshDatabase();
 
       const seen = await withConnection(connection, async (client) => {
         const limit = "SELECT current_setting('statement_timeout') AS t";
         const before = await client.query<{ t: string }>(limit);
-        const inside = await readOnly(client, async (session) => {
-          const shown = await session.query<{ t: string }>(limit);
-          return shown.rows[0]?.t;
-        });
+        const inside = await readOnly(
+          client,
+          async (session) => {
+            const shown = await session.query<{ t: string }>(limit);
+            return shown.rows[0]?.t;
+          },
+          LIMIT
+        );
         const after = await client.query<{ t: string }>(limit);
         return { before: before.rows[0]?.t, inside, after: after.rows[0]?.t };
       });
 
       expect(seen).toEqual({ before: '0', inside: '10s', after: '0' });
+    });
+
+    // A statement that outlasts the limit given is stopped by the server (57014)
+    test('stops a statement that outlasts the limit given', async () => {
+      const { connection } = await freshDatabase();
+
+      const thrown = await withConnection(connection, (client) =>
+        readOnly(client, (session) => session.query('SELECT pg_sleep(0.5)'), 100).then(
+          () => undefined,
+          (error: unknown) => error
+        )
+      );
+
+      expect(thrown).toEqual(expect.objectContaining({ code: '57014' }));
+    });
+
+    // PostgreSQL reads 0 as "no timeout", so a limit of 0 sets none: it shows as 0, and a
+    // statement that takes a while runs to its end
+    test('sets no limit for 0, which PostgreSQL reads as none', async () => {
+      const { connection } = await freshDatabase();
+      const sleep = (session: Client) => session.query('SELECT pg_sleep(0.5)');
+
+      const seen = await withConnection(connection, async (client) => ({
+        shown: await readOnly(
+          client,
+          async (session) =>
+            (await session.query<{ t: string }>("SELECT current_setting('statement_timeout') AS t"))
+              .rows[0]?.t,
+          0
+        ),
+        unlimited: await readOnly(client, async (session) => (await sleep(session)).rowCount, 0)
+      }));
+
+      expect(seen).toEqual({ shown: '0', unlimited: 1 });
+    });
+
+    // The largest limit PostgreSQL takes goes through as it is, as does 0 above
+    test('takes the largest limit PostgreSQL takes', async () => {
+      const { connection } = await freshDatabase();
+
+      const seen = await withConnection(connection, (client) =>
+        readOnly(client, async () => 'ran', 2_147_483_647)
+      );
+
+      expect(seen).toBe('ran');
     });
 
     // The harness's own connection ends the session halfway, as an administrator would; the server
@@ -153,11 +226,15 @@ describePostgres("the run's server", () => {
       const { connection, sql } = await freshDatabase();
 
       const thrown = await withConnection(connection, (client) =>
-        readOnly(client, async (session) => {
-          const { rows } = await session.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
-          await sql.query('SELECT pg_terminate_backend($1)', [rows[0]?.pid]);
-          return session.query('SELECT 1');
-        }).then(
+        readOnly(
+          client,
+          async (session) => {
+            const { rows } = await session.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+            await sql.query('SELECT pg_terminate_backend($1)', [rows[0]?.pid]);
+            return session.query('SELECT 1');
+          },
+          LIMIT
+        ).then(
           () => undefined,
           (error: unknown) => error
         )
@@ -172,12 +249,16 @@ describePostgres("the run's server", () => {
       const { connection } = await freshDatabase();
 
       const read = await withConnection(connection, async (client) => ({
-        only: await readOnly(client, async (session) => {
-          const { rows } = await session.query<{ only: string }>(
-            "SELECT current_setting('transaction_read_only') AS only"
-          );
-          return rows[0]?.only;
-        }),
+        only: await readOnly(
+          client,
+          async (session) => {
+            const { rows } = await session.query<{ only: string }>(
+              "SELECT current_setting('transaction_read_only') AS only"
+            );
+            return rows[0]?.only;
+          },
+          LIMIT
+        ),
         after: (await client.query<{ n: number }>('SELECT 1 AS n')).rows
       }));
 
@@ -186,6 +267,19 @@ describePostgres("the run's server", () => {
   });
 
   describe('readServer', () => {
+    // The server is told the settings' query limit, not their connect limit, which differs here
+    test('holds the read to the settings query limit, not the connect limit', async () => {
+      const { connection } = await freshDatabase();
+      const spy = spyOn(Client.prototype, 'query');
+      onTestFinished(() => spy.mockRestore());
+
+      await readServer({ ...settingsOf(connection), limits: { connect: 20_000, query: 3_000 } });
+
+      const statements = spy.mock.calls.map(([statement]) => statement);
+
+      expect(statements).toContain('SET LOCAL statement_timeout = 3000');
+    });
+
     test('reads the version, the role, the database and no TLS from a server reached without it', async () => {
       const { connection } = await freshDatabase();
 
@@ -265,10 +359,10 @@ describePostgres(
 
       expect(
         await readServer(
-          settingsOf(connection, { mode: 'verify-full', chosen: false, caFile: file })
+          named(settingsOf(connection, { mode: 'verify-full', chosen: false, caFile: file }))
         )
       ).toEqual({
-        problem: say`The server's certificate isn't signed by an authority trusted here: set ${asKey('tls.ca_file')} to the certificate of the authority that signed it.`
+        problem: say`The server's certificate isn't signed by an authority trusted here: set ${asKey('ca-key')} to the certificate of the authority that signed it.`
       });
     });
 
@@ -276,8 +370,8 @@ describePostgres(
       const { connection, sql } = await freshDatabase();
       const role = await loginRole(connection, sql, 'tls_only_');
 
-      expect(await readServer(settingsOf(connection, undefined, role))).toEqual({
-        problem: say`${connection.host}:${String(connection.port)} only takes encrypted connections: set ${asKey('tls.mode')} to 'verify-full'.`
+      expect(await readServer(named(settingsOf(connection, undefined, role)))).toEqual({
+        problem: say`${connection.host}:${String(connection.port)} only takes encrypted connections: set ${asKey('mode-key')} to 'verify-full'.`
       });
     });
 
@@ -315,12 +409,26 @@ describePostgres(
         const caFile = file();
 
         expect(
-          await readServer(settingsOf(connection, { mode: 'verify-full', chosen: false, caFile }))
+          await readServer(
+            named(settingsOf(connection, { mode: 'verify-full', chosen: false, caFile }))
+          )
         ).toEqual({
-          problem: say`${asKey('tls.ca_file')} names ${asPath(caFile)}, which ${said}.`
+          problem: say`${asKey('ca-key')} names ${asPath(caFile)}, which ${said}.`
         });
       }
     );
+
+    // The neutral words start the sentence, so they carry a capital
+    test('says a certificate authority file that is missing in neutral words when no names are given', async () => {
+      const { connection } = await freshDatabase();
+      const caFile = join(tempFolder(), 'none.pem');
+
+      expect(
+        await readServer(settingsOf(connection, { mode: 'verify-full', chosen: false, caFile }))
+      ).toEqual({
+        problem: say`The certificate authority's file names ${asPath(caFile)}, which doesn't exist.`
+      });
+    });
   },
   { tls: true }
 );
@@ -336,14 +444,16 @@ describe("readServer, without the run's server", () => {
     password: 'secret',
     tls,
     channelBinding: 'prefer',
-    ignored: []
+    ignored: [],
+    limits: { connect: 10_000, query: 10_000 },
+    names: NAMES
   });
 
   test('says a server without TLS, asked for it, to turn it on', async () => {
     const server = await standInServer();
 
     expect(await readServer(at(server.port, { mode: 'verify-full', chosen: true }))).toEqual({
-      problem: say`127.0.0.1:${String(server.port)} doesn't encrypt connections, and bfloo asks for TLS by default: turn TLS on at the server, or, if the network between is yours, set ${asKey('tls.mode')} to 'disable'.`
+      problem: say`127.0.0.1:${String(server.port)} doesn't encrypt connections, and bfloo asks for TLS by default: turn TLS on at the server, or, if the network between is yours, set ${asKey('mode-key')} to 'disable'.`
     });
   });
 

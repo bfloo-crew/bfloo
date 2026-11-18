@@ -4,7 +4,8 @@
 
 import { relative } from 'node:path';
 
-import { asCommand, asPath, plain, say } from '../lib/utils/words.ts';
+import { asCommand, asPath, plain, say } from '@bfloo/words';
+
 import { type JsonProblem, problemsJson } from '../output/json.ts';
 import { renderProblems } from '../output/problem-list.ts';
 import type { Outcome } from '../output/types.ts';

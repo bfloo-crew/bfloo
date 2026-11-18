@@ -4,10 +4,10 @@
 // unit test with a scripted `ask`
 
 import { type Answer, chooseQuestion, confirmQuestion, textQuestion } from '@bfloo/terminal';
+import { asPath, say } from '@bfloo/words';
 
 import { nameProblem } from '../../config/schema/mappings.ts';
 import { variableProblem } from '../../config/schema/values.ts';
-import { asPath, say } from '../../lib/utils/words.ts';
 import { lookOf, looks } from '../../output/terminal.ts';
 import type { Context } from '../../program/types.ts';
 import { foundWords, planLines, planNotes } from './report.ts';

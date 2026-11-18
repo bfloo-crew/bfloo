@@ -2,8 +2,9 @@
 // migrations replayed on it, with a spinner for a person while they run, and the database removed
 // after when bfloo started it
 
-import type { Settings } from '../connection/settings.ts';
-import type { Words } from '../lib/utils/words.ts';
+import type { Settings } from '@bfloo/database/connection/settings';
+import type { Words } from '@bfloo/words';
+
 import type { Context, Format } from '../program/types.ts';
 import { replayMigrations } from '../replay/replay.ts';
 import type { Replayed, ReplayInput } from '../replay/types.ts';

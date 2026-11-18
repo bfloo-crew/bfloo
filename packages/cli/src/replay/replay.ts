@@ -2,8 +2,9 @@
 // checkout of the base commit and then of the head commit, a snapshot read after each, so the
 // second run applies only what the pull request added
 
-import { placeOf } from '../connection/settings.ts';
-import { asCommand, say, type Words } from '../lib/utils/words.ts';
+import { placeOf } from '@bfloo/database/connection/settings';
+import { asCommand, say, type Words } from '@bfloo/words';
+
 import type { CheckoutProblem } from '../lib/worktree.ts';
 import { withCheckouts } from '../lib/worktree.ts';
 import { readSnapshot } from '../snapshot/read.ts';

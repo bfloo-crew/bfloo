@@ -16,8 +16,8 @@ import {
 import { join } from 'node:path';
 
 import { createRepo, tempFolder } from '@bfloo/test-harness';
+import { asPath, say } from '@bfloo/words';
 
-import { asPath, say } from '../lib/utils/words.ts';
 import { startPlace, writeNewConfig } from './create.ts';
 
 // A project at `folder`: its bfloo/config.yaml, holding `text`

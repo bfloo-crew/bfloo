@@ -2,9 +2,10 @@
 // on a server bfloo works with. The reading and connecting are done here, around the pure report
 // (`renderPing`)
 
-import { readServer, versionProblem } from '../../connection/session.ts';
-import { unverified } from '../../connection/tls.ts';
-import { plain } from '../../lib/utils/words.ts';
+import { readServer, versionProblem } from '@bfloo/database/connection/session';
+import { unverified } from '@bfloo/database/connection/tls';
+import { plain } from '@bfloo/words';
+
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { formatOf, JSON_OPTION } from '../../program/options.ts';
@@ -14,6 +15,7 @@ import { withoutConfig } from '../../program/without-config.ts';
 import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
 import { connectionSettings, unsetVariables } from '../../variables/connection-settings.ts';
+import { SUPPORTED_VERSIONS } from '../../variables/constants.ts';
 import { readEnvFiles } from '../../variables/env-files.ts';
 import { envFilesOf, resolveEnvironment } from '../../variables/resolve.ts';
 import {
@@ -62,7 +64,7 @@ async function checkOne(
   const { server } = read;
 
   // 4. A server running another PostgreSQL is refused
-  const unsupported = versionProblem(server, settings);
+  const unsupported = versionProblem(server, settings, SUPPORTED_VERSIONS);
   if (unsupported !== undefined) {
     return { database, status: 'failed', kind: 'unsupported_version', message: [unsupported] };
   }

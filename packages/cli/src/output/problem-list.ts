@@ -1,8 +1,9 @@
 // A file's problems as a person reads them in a terminal: each place an editor can jump to, its
 // message and the text that puts it right
 
+import { asKey, asPath, say } from '@bfloo/words';
+
 import type { Problem } from '../lib/problems.ts';
-import { asKey, asPath, say } from '../lib/utils/words.ts';
 import { SHOWN_PROBLEMS } from './constants.ts';
 import { verbatim } from './layout.ts';
 import type { Line, Text } from './types.ts';

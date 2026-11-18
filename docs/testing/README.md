@@ -149,7 +149,8 @@ A test sits beside the code it covers, under `src/`, and its name says which kin
 - **Test-only code** lives in a package's `src/test/` or in a `<name>.fixtures.ts` beside the specs
   that share it, and opens with a `// Test only:` line saying what uses it. Shipped code can't
   import it, nor `bun:test` or `@bfloo/test-harness`: lint refuses all three
-  ([AGENTS.md](../../AGENTS.md)).
+  ([AGENTS.md](../../AGENTS.md)). A package may expose such a file to other packages' specs, in its
+  `exports`: `@bfloo/database/test/postgres.fixtures` is the settings of a test's database.
 - **What every package's tests share** lives in `@bfloo/test-harness`: the test script, the setup
   every spec file gets, and the helpers for temporary folders, PostgreSQL and the binary.
 

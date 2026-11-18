@@ -3,9 +3,10 @@
 
 import { LineCounter, parseDocument, Parser, type YAMLError } from 'yaml';
 
+import { asKey, say } from '@bfloo/words';
+
 import { keyPath, type Position, type Problem } from '../problems.ts';
 import { withFullStop } from '../utils/english.ts';
-import { asKey, say } from '../utils/words.ts';
 import { offsetsOf, scanKeys, type WrittenKey } from './keys.ts';
 import { scanTokens } from './refusals.ts';
 

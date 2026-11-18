@@ -17,8 +17,10 @@
       "name": "@bfloo/cli",
       "version": "0.0.0",
       "dependencies": {
+        "@bfloo/database": "workspace:*",
+        "@bfloo/error-code": "workspace:*",
         "@bfloo/terminal": "workspace:*",
-        "pg": "catalog:",
+        "@bfloo/words": "workspace:*",
         "yaml": "catalog:",
         "zod": "catalog:",
       },
@@ -28,6 +30,34 @@
         "@bfloo/typescript-config": "workspace:*",
         "@types/bun": "catalog:",
         "@types/pg": "catalog:",
+        "pg": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "packages/database": {
+      "name": "@bfloo/database",
+      "version": "0.0.0",
+      "dependencies": {
+        "@bfloo/error-code": "workspace:*",
+        "@bfloo/words": "workspace:*",
+        "pg": "catalog:",
+      },
+      "devDependencies": {
+        "@bfloo/eslint-config": "workspace:*",
+        "@bfloo/test-harness": "workspace:*",
+        "@bfloo/typescript-config": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/pg": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "packages/error-code": {
+      "name": "@bfloo/error-code",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@bfloo/test-harness": "workspace:*",
+        "@bfloo/typescript-config": "workspace:*",
+        "@types/bun": "catalog:",
         "typescript": "catalog:",
       },
     },
@@ -98,6 +128,16 @@
         "typescript": "catalog:",
       },
     },
+    "packages/words": {
+      "name": "@bfloo/words",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@bfloo/test-harness": "workspace:*",
+        "@bfloo/typescript-config": "workspace:*",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
   },
   "trustedDependencies": [],
   "catalog": {
@@ -124,6 +164,10 @@
   "packages": {
     "@bfloo/cli": ["@bfloo/cli@workspace:packages/cli"],
 
+    "@bfloo/database": ["@bfloo/database@workspace:packages/database"],
+
+    "@bfloo/error-code": ["@bfloo/error-code@workspace:packages/error-code"],
+
     "@bfloo/eslint-config": ["@bfloo/eslint-config@workspace:packages/eslint-config"],
 
     "@bfloo/terminal": ["@bfloo/terminal@workspace:packages/terminal"],
@@ -133,6 +177,8 @@
     "@bfloo/typescript-config": ["@bfloo/typescript-config@workspace:packages/typescript-config"],
 
     "@bfloo/verify": ["@bfloo/verify@workspace:packages/verify"],
+
+    "@bfloo/words": ["@bfloo/words@workspace:packages/words"],
 
     "@cacheable/memory": ["@cacheable/memory@2.2.0", "", { "dependencies": { "@cacheable/utils": "^2.5.0", "@keyv/bigmap": "^1.3.1", "hookified": "^1.15.1", "keyv": "^5.6.0" } }, "sha512-CTLKqLItRCEixEAewD3/j9DB3/o96gpTPD4eJ1v+DGOlxZRZncRQkGYqqnAGCscYd6RNeXfGeiuCphsPtqyIfQ=="],
 

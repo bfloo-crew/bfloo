@@ -5,10 +5,12 @@
 import { randomBytes } from 'node:crypto';
 import { kill, pid } from 'node:process';
 
-import { readServer } from '../connection/session.ts';
-import type { Settings } from '../connection/settings.ts';
+import { readServer } from '@bfloo/database/connection/session';
+import type { Settings } from '@bfloo/database/connection/settings';
+import { asCommand, asVariable, say, type Words } from '@bfloo/words';
+
 import { type DockerRun, runDocker } from '../lib/docker.ts';
-import { asCommand, asVariable, say, type Words } from '../lib/utils/words.ts';
+import { CONNECTION_LIMITS } from '../variables/constants.ts';
 import {
   CONTAINER_PORT,
   DATABASE_VARIABLE,
@@ -234,7 +236,8 @@ export async function startThrowaway(
     password,
     tls: { mode: 'disable', chosen: true },
     channelBinding: 'prefer',
-    ignored: []
+    ignored: [],
+    limits: CONNECTION_LIMITS
   };
 
   // 5. The server waited for; one that doesn't answer is said with the end of its log, and the

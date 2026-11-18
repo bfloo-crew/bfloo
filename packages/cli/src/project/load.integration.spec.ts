@@ -5,8 +5,8 @@ import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { tempFolder } from '@bfloo/test-harness';
+import { asKey, asPath, say } from '@bfloo/words';
 
-import { asKey, asPath, say } from '../lib/utils/words.ts';
 import { SOUND } from '../test/config.fixtures.ts';
 import { loadConfig } from './load.ts';
 

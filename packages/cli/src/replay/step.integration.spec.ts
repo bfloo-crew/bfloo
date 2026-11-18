@@ -6,8 +6,8 @@
 import { describe, expect, test } from 'bun:test';
 
 import { tempFolder } from '@bfloo/test-harness';
+import { plain } from '@bfloo/words';
 
-import { plain } from '../lib/utils/words.ts';
 import { OUTPUT_KEPT } from './constants.ts';
 import { runStep, type StepContext } from './step.ts';
 

@@ -3,10 +3,20 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asKey, asVariable, say } from '../lib/utils/words.ts';
+import { asKey, asVariable, say } from '@bfloo/words';
+
 import { NO_PASSWORD } from './constants.ts';
 import { explain } from './explain.ts';
-import type { Settings } from './settings.ts';
+import type { Names, Settings } from './settings.ts';
+
+// The words a program gives for its settings' parts, made up: no real program's keys
+const NAMES: Names = {
+  tlsMode: [asKey('mode-key')],
+  caFile: [asKey('ca-key')],
+  serverName: [asKey('name-key')],
+  allowUnverified: [asKey('allow-key'), ' = yes'],
+  password: ['password-key']
+};
 
 // A connection written in parts
 const PARTS: Settings = {
@@ -17,7 +27,9 @@ const PARTS: Settings = {
   password: 'p@ss word',
   tls: { mode: 'verify-full', chosen: true },
   channelBinding: 'prefer',
-  ignored: []
+  ignored: [],
+  limits: { connect: 10_000, query: 10_000 },
+  names: NAMES
 };
 
 // The same connection, with no password
@@ -28,7 +40,9 @@ const WITHOUT_PASSWORD: Settings = {
   user: 'app',
   tls: { mode: 'verify-full', chosen: true },
   channelBinding: 'prefer',
-  ignored: []
+  ignored: [],
+  limits: { connect: 10_000, query: 10_000 },
+  names: NAMES
 };
 
 // The same connection, from the address DATABASE_URL holds
@@ -116,7 +130,7 @@ describe('explain', () => {
         parts: explain(failure(code), PARTS),
         url: explain(failure(code), FROM_URL)
       }).toEqual({
-        parts: say`The server's certificate isn't signed by an authority trusted here: set ${asKey('tls.ca_file')} to the certificate of the authority that signed it.`,
+        parts: say`The server's certificate isn't signed by an authority trusted here: set ${asKey('ca-key')} to the certificate of the authority that signed it.`,
         url: say`The server's certificate isn't signed by an authority trusted here: add sslrootcert= with the certificate of the authority that signed it to ${URL_VARIABLE}.`
       });
     });
@@ -125,7 +139,7 @@ describe('explain', () => {
       const error = failure('ERR_TLS_CERT_ALTNAME_INVALID');
 
       expect({ parts: explain(error, PARTS), url: explain(error, FROM_URL) }).toEqual({
-        parts: say`The server's certificate isn't for 'db.example.com': set ${asKey('tls.server_name')} to the name it is for.`,
+        parts: say`The server's certificate isn't for 'db.example.com': set ${asKey('name-key')} to the name it is for.`,
         url: say`The server's certificate isn't for 'db.example.com': connect by the name it is for, in ${URL_VARIABLE}.`
       });
     });
@@ -134,7 +148,7 @@ describe('explain', () => {
       const settings = { ...PARTS, tls: { ...PARTS.tls, serverName: 'db.internal' } };
 
       expect(explain(failure('ERR_TLS_CERT_ALTNAME_INVALID'), settings)).toEqual(
-        say`The server's certificate isn't for 'db.internal': set ${asKey('tls.server_name')} to the name it is for.`
+        say`The server's certificate isn't for 'db.internal': set ${asKey('name-key')} to the name it is for.`
       );
     });
 
@@ -142,10 +156,39 @@ describe('explain', () => {
       const error = failure(NO_PASSWORD);
 
       expect({ parts: explain(error, PARTS), url: explain(error, FROM_URL) }).toEqual({
-        parts: [
-          'The server asks for a password, and the connection gives none: add password: { env: … }.'
-        ],
+        parts: ['The server asks for a password, and the connection gives none: add password-key.'],
         url: say`The server asks for a password, and ${URL_VARIABLE} gives none.`
+      });
+    });
+
+    // A program that gives no names gets plain words, which name no key
+    test('says each part in neutral words where the settings give no names', () => {
+      const { names: _, ...bare } = PARTS;
+      const noTls = new Error('The server does not support SSL connections');
+      const settings = { ...bare, tls: { mode: 'disable', chosen: false } } satisfies Settings;
+
+      expect({
+        password: explain(failure(NO_PASSWORD), bare),
+        caFile: explain(failure('SELF_SIGNED_CERT_IN_CHAIN'), bare),
+        serverName: explain(failure('ERR_TLS_CERT_ALTNAME_INVALID'), bare),
+        noTls: explain(noTls, settings),
+        onlyTls: explain(failure('28000', 'no encryption'), bare)
+      }).toEqual({
+        password: [
+          'The server asks for a password, and the connection gives none: add a password.'
+        ],
+        caFile: [
+          "The server's certificate isn't signed by an authority trusted here: set the certificate authority's file to the certificate of the authority that signed it."
+        ],
+        serverName: [
+          "The server's certificate isn't for 'db.example.com': set the server name to the name it is for."
+        ],
+        noTls: [
+          "db.example.com:5432 doesn't encrypt connections, and the connection asks for TLS: turn TLS on at the server, or, if the network between is yours, set the TLS mode to 'disable' and allow it with the setting that allows unverified TLS."
+        ],
+        onlyTls: [
+          "db.example.com:5432 only takes encrypted connections: set the TLS mode to 'verify-full'."
+        ]
       });
     });
 
@@ -153,7 +196,7 @@ describe('explain', () => {
       const error = new Error('The server does not support SSL connections');
 
       expect(explain(error, PARTS)).toEqual(
-        say`db.example.com:5432 doesn't encrypt connections, and bfloo asks for TLS by default: turn TLS on at the server, or, if the network between is yours, set ${asKey('tls.mode')} to 'disable' and allow it with ${asKey('allow_unverified_tls')}: true.`
+        say`db.example.com:5432 doesn't encrypt connections, and bfloo asks for TLS by default: turn TLS on at the server, or, if the network between is yours, set ${asKey('mode-key')} to 'disable' and allow it with ${asKey('allow-key')} = yes.`
       );
     });
 
@@ -166,7 +209,7 @@ describe('explain', () => {
       } satisfies Settings;
 
       expect(explain(error, settings)).toEqual(
-        say`localhost:5432 doesn't encrypt connections, and the connection asks for TLS: turn TLS on at the server, or, if the network between is yours, set ${asKey('tls.mode')} to 'disable'.`
+        say`localhost:5432 doesn't encrypt connections, and the connection asks for TLS: turn TLS on at the server, or, if the network between is yours, set ${asKey('mode-key')} to 'disable'.`
       );
     });
 
@@ -175,7 +218,7 @@ describe('explain', () => {
       const settings = { ...FROM_URL, tls: { mode: 'require', chosen: false } } satisfies Settings;
 
       expect(explain(error, settings)).toEqual(
-        say`db.example.com:5432 doesn't encrypt connections, and the connection asks for TLS: turn TLS on at the server, or, if the network between is yours, add sslmode=disable to ${URL_VARIABLE} and allow it with ${asKey('allow_unverified_tls')}: true.`
+        say`db.example.com:5432 doesn't encrypt connections, and the connection asks for TLS: turn TLS on at the server, or, if the network between is yours, add sslmode=disable to ${URL_VARIABLE} and allow it with ${asKey('allow-key')} = yes.`
       );
     });
 
@@ -186,7 +229,7 @@ describe('explain', () => {
       );
 
       expect({ parts: explain(error, PARTS), url: explain(error, FROM_URL) }).toEqual({
-        parts: say`db.example.com:5432 only takes encrypted connections: set ${asKey('tls.mode')} to 'verify-full'.`,
+        parts: say`db.example.com:5432 only takes encrypted connections: set ${asKey('mode-key')} to 'verify-full'.`,
         url: say`db.example.com:5432 only takes encrypted connections: add sslmode=verify-full to ${URL_VARIABLE}.`
       });
     });

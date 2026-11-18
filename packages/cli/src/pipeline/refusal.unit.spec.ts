@@ -3,7 +3,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asVariable, say } from '../lib/utils/words.ts';
+import { asVariable, say } from '@bfloo/words';
+
 import { render } from '../output/terminal.ts';
 import { refusal } from './refusal.ts';
 
