@@ -7,7 +7,7 @@
 import { spawnSync } from 'node:child_process';
 import { basename, isAbsolute } from 'node:path';
 
-import { errorCode } from './utils/error-code.ts';
+import { errorCode } from '@bfloo/error-code';
 
 // What git says when its search up from the folder finds no repository at all
 const OUTSIDE = 'not a git repository (or any of the parent directories)';

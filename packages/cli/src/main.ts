@@ -3,6 +3,7 @@
 // things shown while a command works are its progress and its questions on stderr, which this
 // file gives it and stops when the run is cut short
 
+import { errorCode } from '@bfloo/error-code';
 import {
   coloursOf,
   type Progress,
@@ -15,7 +16,6 @@ import {
 } from '@bfloo/terminal';
 
 import { COMMANDS } from './commands/registry.ts';
-import { errorCode } from './lib/utils/error-code.ts';
 import { render } from './output/terminal.ts';
 import { crashed } from './program/crash.ts';
 import { run } from './program/run.ts';

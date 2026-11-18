@@ -17,6 +17,7 @@
       "name": "@bfloo/cli",
       "version": "0.0.0",
       "dependencies": {
+        "@bfloo/error-code": "workspace:*",
         "@bfloo/terminal": "workspace:*",
         "@bfloo/words": "workspace:*",
         "pg": "catalog:",
@@ -29,6 +30,16 @@
         "@bfloo/typescript-config": "workspace:*",
         "@types/bun": "catalog:",
         "@types/pg": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "packages/error-code": {
+      "name": "@bfloo/error-code",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@bfloo/test-harness": "workspace:*",
+        "@bfloo/typescript-config": "workspace:*",
+        "@types/bun": "catalog:",
         "typescript": "catalog:",
       },
     },
@@ -134,6 +145,8 @@
   },
   "packages": {
     "@bfloo/cli": ["@bfloo/cli@workspace:packages/cli"],
+
+    "@bfloo/error-code": ["@bfloo/error-code@workspace:packages/error-code"],
 
     "@bfloo/eslint-config": ["@bfloo/eslint-config@workspace:packages/eslint-config"],
 

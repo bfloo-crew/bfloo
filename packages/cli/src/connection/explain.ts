@@ -3,9 +3,9 @@
 // the words the settings give for their parts). The password is never in a message, whatever a
 // library wrote
 
+import { errorCode } from '@bfloo/error-code';
 import { asVariable, say, type Words } from '@bfloo/words';
 
-import { errorCode } from '../lib/utils/error-code.ts';
 import { NO_PASSWORD } from './constants.ts';
 import { namesOf, placeOf, type Settings } from './settings.ts';
 import { unverified } from './tls.ts';

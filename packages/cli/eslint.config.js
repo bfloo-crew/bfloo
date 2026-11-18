@@ -19,7 +19,7 @@ export default [
     root: join(import.meta.dirname, 'src'),
     // Each area and the areas it may import: bfloo's first, then lib/'s, which import only lib/
     areas: {
-      'main.ts': ['program', 'commands', 'output', 'lib/utils'],
+      'main.ts': ['program', 'commands', 'output'],
       commands: [
         'program',
         'project',
@@ -43,8 +43,7 @@ export default [
         'replay',
         'output',
         'lib/docker.ts',
-        'lib/git.ts',
-        'lib/utils'
+        'lib/git.ts'
       ],
       program: ['project', 'output', 'lib/utils'],
       snapshot: ['connection'],
@@ -53,13 +52,13 @@ export default [
       findings: ['diff'],
       // The version of bfloo is an input, as the version sits in `program`, not imported here
       review: ['diff', 'findings', 'snapshot'],
-      connection: ['lib/postgres.ts', 'lib/utils'],
-      variables: ['config', 'project', 'connection', 'lib/postgres.ts', 'lib/utils'],
+      connection: ['lib/postgres.ts'],
+      variables: ['config', 'project', 'connection', 'lib/postgres.ts'],
       project: ['config', 'lib/problems.ts', 'lib/git.ts', 'lib/utils'],
       config: ['lib/yaml', 'lib/problems.ts', 'lib/postgres.ts', 'lib/utils'],
       output: ['lib/problems.ts'],
       'lib/yaml': ['lib/problems.ts', 'lib/utils'],
-      'lib/git.ts': ['lib/utils'],
+      'lib/git.ts': [],
       'lib/command.ts': [],
       'lib/docker.ts': [],
       'lib/worktree.ts': ['lib/git.ts'],
@@ -73,6 +72,16 @@ export default [
     modules: {
       // The workspace's own: what a stream shows, its looks, safe text, the spinner and questions
       '@bfloo/terminal': ['main.ts', 'output', 'commands'],
+      // The workspace's own: an error's code, and the system's codes for a file in words
+      '@bfloo/error-code': [
+        'connection',
+        'lib/git.ts',
+        'main.ts',
+        'pipeline',
+        'program',
+        'project',
+        'variables'
+      ],
       // The workspace's own: a sentence whose paths, variables, commands and keys are marked
       '@bfloo/words': [
         'commands',

@@ -14,9 +14,9 @@ import {
 } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
+import { errorCode, reason } from '@bfloo/error-code';
 import { asPath, say, type Words } from '@bfloo/words';
 
-import { errorCode, reason } from '../lib/utils/error-code.ts';
 import { CONFIG_FILE } from './constants.ts';
 import { ConfigSearchError, findConfig, projectFolder } from './find.ts';
 

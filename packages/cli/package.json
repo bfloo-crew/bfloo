@@ -9,6 +9,7 @@
     "test": "bfloo-test"
   },
   "dependencies": {
+    "@bfloo/error-code": "workspace:*",
     "@bfloo/terminal": "workspace:*",
     "@bfloo/words": "workspace:*",
     "pg": "catalog:",

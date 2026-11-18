@@ -5,9 +5,9 @@
 import { readFileSync } from 'node:fs';
 import { Client } from 'pg';
 
+import { errorCode, reason } from '@bfloo/error-code';
 import { asPath, asVariable, say, startingSentence, type Words } from '@bfloo/words';
 
-import { errorCode, reason } from '../lib/utils/error-code.ts';
 import { clientConfig } from './client-config.ts';
 import { explain } from './explain.ts';
 import { namesOf, type Settings } from './settings.ts';

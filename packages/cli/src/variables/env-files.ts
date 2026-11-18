@@ -4,7 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 
-import { errorCode, reason } from '../lib/utils/error-code.ts';
+import { errorCode, reason } from '@bfloo/error-code';
+
 import { projectPath } from '../project/find.ts';
 
 /** One variable a `.env` file sets: its value, and where and how it is written. */

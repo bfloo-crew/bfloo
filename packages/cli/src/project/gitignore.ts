@@ -5,10 +5,10 @@
 import { appendFileSync, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { errorCode, reason } from '@bfloo/error-code';
 import { asPath, say, type Words } from '@bfloo/words';
 
 import { gitPath } from '../lib/git.ts';
-import { errorCode, reason } from '../lib/utils/error-code.ts';
 
 /**
  * What git says when it can't speak of a file in a repository, by `found`: no git, the project
