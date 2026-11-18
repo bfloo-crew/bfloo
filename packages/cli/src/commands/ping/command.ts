@@ -2,9 +2,10 @@
 // on a server bfloo works with. The reading and connecting are done here, around the pure report
 // (`renderPing`)
 
+import { plain } from '@bfloo/words';
+
 import { readServer, versionProblem } from '../../connection/session.ts';
 import { unverified } from '../../connection/tls.ts';
-import { plain } from '../../lib/utils/words.ts';
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { formatOf, JSON_OPTION } from '../../program/options.ts';

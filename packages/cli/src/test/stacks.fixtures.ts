@@ -9,8 +9,8 @@ import { join } from 'node:path';
 import type { Client } from 'pg';
 
 import { type DatabaseConnection, freshDatabase } from '@bfloo/test-harness';
+import { plain } from '@bfloo/words';
 
-import { plain } from '../lib/utils/words.ts';
 import { readSnapshot } from '../snapshot/read.ts';
 import type { IdentityKind, Snapshot, SnapshotTable } from '../snapshot/types.ts';
 import { settingsOf } from './postgres.fixtures.ts';

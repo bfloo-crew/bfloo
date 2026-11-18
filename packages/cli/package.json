@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@bfloo/terminal": "workspace:*",
+    "@bfloo/words": "workspace:*",
     "pg": "catalog:",
     "yaml": "catalog:",
     "zod": "catalog:"

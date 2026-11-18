@@ -19,10 +19,10 @@ import {
   gitEnvironment,
   tempFolder
 } from '@bfloo/test-harness';
+import { plain, type Words } from '@bfloo/words';
 
 import { placeOf } from '../connection/settings.ts';
 import { diffSnapshots } from '../diff/compare.ts';
-import { plain, type Words } from '../lib/utils/words.ts';
 import { closedPort, settingsOf } from '../test/postgres.fixtures.ts';
 import { replayMigrations } from './replay.ts';
 import type { ReplayInput } from './types.ts';

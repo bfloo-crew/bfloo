@@ -3,7 +3,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asKey, plain, say } from '../lib/utils/words.ts';
+import { asKey, plain, say } from '@bfloo/words';
+
 import { readConfig } from './read.ts';
 
 // Lines 1-2: one database, `main`

@@ -5,10 +5,11 @@
 import { randomBytes } from 'node:crypto';
 import { kill, pid } from 'node:process';
 
+import { asCommand, asVariable, say, type Words } from '@bfloo/words';
+
 import { readServer } from '../connection/session.ts';
 import type { Settings } from '../connection/settings.ts';
 import { type DockerRun, runDocker } from '../lib/docker.ts';
-import { asCommand, asVariable, say, type Words } from '../lib/utils/words.ts';
 import { CONNECTION_LIMITS } from '../variables/constants.ts';
 import {
   CONTAINER_PORT,

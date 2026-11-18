@@ -4,8 +4,9 @@
 
 import type { Client } from 'pg';
 
+import { say, type Words } from '@bfloo/words';
+
 import { errorCode } from '../lib/utils/error-code.ts';
-import { say, type Words } from '../lib/utils/words.ts';
 import { MAX_STATEMENT_TIMEOUT } from './constants.ts';
 import { explain } from './explain.ts';
 import { openConnection } from './open.ts';

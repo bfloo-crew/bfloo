@@ -3,8 +3,9 @@
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { asPath, say, type Words } from '@bfloo/words';
+
 import { errorCode, reason } from '../lib/utils/error-code.ts';
-import { asPath, say, type Words } from '../lib/utils/words.ts';
 
 /**
  * Writes a file, creating or replacing it.

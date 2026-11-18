@@ -2,7 +2,8 @@
 // (`pipelineOptionsOf`), the target's environment, the switch that lets danger through and the
 // record's file. The run (`command.ts`) is given the result
 
-import { asKey, say, type Words } from '../../lib/utils/words.ts';
+import { asKey, say, type Words } from '@bfloo/words';
+
 import { type PipelineOptions, pipelineOptionsOf, textOf } from '../../pipeline/options.ts';
 import type { OptionValues } from '../../program/types.ts';
 

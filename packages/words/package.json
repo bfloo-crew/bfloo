@@ -1,0 +1,19 @@
+{
+  "name": "@bfloo/words",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/words.ts"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "bfloo-test"
+  },
+  "devDependencies": {
+    "@bfloo/test-harness": "workspace:*",
+    "@bfloo/typescript-config": "workspace:*",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

@@ -3,8 +3,7 @@
 // reads it as it is (docs/testing/unit.md, "Output and exit codes")
 
 import type { Ending, LayoutMark } from '@bfloo/terminal';
-
-import type { Meaning } from '../lib/utils/words.ts';
+import type { Meaning } from '@bfloo/words';
 
 /**
  * The code `bfloo` exits with.

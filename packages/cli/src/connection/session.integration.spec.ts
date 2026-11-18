@@ -16,8 +16,8 @@ import {
   standInServer,
   tempFolder
 } from '@bfloo/test-harness';
+import { asKey, asPath, plain, say } from '@bfloo/words';
 
-import { asKey, asPath, plain, say } from '../lib/utils/words.ts';
 import { closedPort, settingsOf } from '../test/postgres.fixtures.ts';
 import { explain } from './explain.ts';
 import { openConnection } from './open.ts';

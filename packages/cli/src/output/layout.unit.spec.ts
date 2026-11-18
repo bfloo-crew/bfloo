@@ -4,8 +4,8 @@
 import { describe, expect, test } from 'bun:test';
 
 import { HANG, VERBATIM } from '@bfloo/terminal';
+import { asVariable } from '@bfloo/words';
 
-import { asVariable } from '../lib/utils/words.ts';
 import { columnLine, hung, verbatim } from './layout.ts';
 import { render } from './terminal.ts';
 

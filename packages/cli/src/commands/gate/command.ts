@@ -5,10 +5,11 @@
 // the record are handled here, around the pure report (`renderGate`) and the checked options
 // (`optionsOf`)
 
+import { asVariable, say, type Words } from '@bfloo/words';
+
 import { sameDatabase } from '../../connection/settings.ts';
 import { diffSnapshots } from '../../diff/compare.ts';
 import { findingsOf } from '../../findings/rules.ts';
-import { asVariable, say, type Words } from '../../lib/utils/words.ts';
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';

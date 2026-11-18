@@ -1,7 +1,8 @@
 // The options `bfloo review` and `bfloo gate` share, declared once for their help and checked once,
 // pure: the head, the team's commands, the time limit and the throwaway database's image
 
-import { asKey, say, type Words } from '../lib/utils/words.ts';
+import { asKey, say, type Words } from '@bfloo/words';
+
 import type { CommandOptions, OptionValues } from '../program/types.ts';
 import {
   DEFAULT_HEAD,

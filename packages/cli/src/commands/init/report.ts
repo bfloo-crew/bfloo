@@ -3,8 +3,6 @@
 // specs check each whole
 
 import { markSlot } from '@bfloo/terminal';
-
-import { CONFIG_DOCS } from '../../config/constants.ts';
 import {
   asCommand,
   asKey,
@@ -16,7 +14,9 @@ import {
   sentence,
   type Word,
   type Words
-} from '../../lib/utils/words.ts';
+} from '@bfloo/words';
+
+import { CONFIG_DOCS } from '../../config/constants.ts';
 import { columnLine, hung, verbatim } from '../../output/layout.ts';
 import type { Line, Text } from '../../output/types.ts';
 import {

@@ -37,13 +37,16 @@ pull request's base and head on a throwaway database and reads a snapshot after 
 `packages/terminal` (`@bfloo/terminal`), bundled into the binary
 and shared with the tooling, holds what a stream can show (colour, how many colours, motion,
 width), the looks text is painted in, text made safe for a terminal and wrapped to its width, that
-spinner, and the questions a command asks a person at a terminal. Every command's text marks what a
-word is: paths cyan, variables purple, commands and config keys bold (`output/terminal.ts`). The
-rest is shared tooling: `packages/eslint-config`, `packages/typescript-config`,
-`packages/test-harness` (what every package's tests run with, and the playground script,
-`bun run playground`) and `packages/verify`, which runs every check and holds the specs of the
-scripts in `.husky/checks`, and the workflow-safety rules (pinned third-party actions, no script
-injection) that every GitHub Actions file passes. The GitHub Action (as of 2026-11-12) is the root
+spinner, and the questions a command asks a person at a terminal. `packages/words`
+(`@bfloo/words`, one file, `words.ts`), bundled into the binary and meant to be shared with other
+programs, holds what marks a word in a sentence as a path, a variable, a command or a key (`say`,
+`asPath`, `plain`). Every command's text marks what a word is: paths cyan, variables purple,
+commands and config keys bold (`output/terminal.ts`). The rest is shared tooling:
+`packages/eslint-config`, `packages/typescript-config`, `packages/test-harness` (what every
+package's tests run with, and the playground script, `bun run playground`) and `packages/verify`,
+which runs every check and holds the specs of the scripts in `.husky/checks`, and the
+workflow-safety rules (pinned third-party actions, no script injection) that every GitHub Actions
+file passes. The GitHub Action (as of 2026-11-12) is the root
 `action.yml`, self-tested by `.github/workflows/action.yml` and documented in
 `docs/github-action.md`: it runs `bfloo review` on a pull request on a throwaway PostgreSQL, writes
 the job summary and one PR comment kept up to date, and fails the check on danger.

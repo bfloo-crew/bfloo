@@ -3,8 +3,9 @@
 
 import type { z } from 'zod';
 
+import type { Words } from '@bfloo/words';
+
 import type { Config_ConnectionSchema } from '../../config/schema/connection.ts';
-import type { Words } from '../../lib/utils/words.ts';
 import type { NoRepository } from '../../project/gitignore.ts';
 import type { FallbackFile, PassedOver, UnreadableFile } from '../../variables/guess.ts';
 

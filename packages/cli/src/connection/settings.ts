@@ -2,8 +2,9 @@
 // where their server is in a message, and whether two sets name one database; the program that
 // uses the area makes them, from whatever it is configured by
 
+import type { Words } from '@bfloo/words';
+
 import type { ChannelBinding } from '../lib/postgres.ts';
-import type { Words } from '../lib/utils/words.ts';
 import { NEUTRAL_NAMES } from './constants.ts';
 import type { TlsSettings } from './tls.ts';
 

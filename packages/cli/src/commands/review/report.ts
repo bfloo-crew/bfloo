@@ -1,7 +1,8 @@
 // What `bfloo review` shows, pure: the outcome, what was compared, the counts and each finding in
 // the words of `review`, then where the files were written. The unit spec checks it whole
 
-import { asPath, say } from '../../lib/utils/words.ts';
+import { asPath, say } from '@bfloo/words';
+
 import type { ExitCode, Line, Text } from '../../output/types.ts';
 import { SEVERITIES } from '../../review/constants.ts';
 import { findingSentence } from '../../review/finding-words.ts';

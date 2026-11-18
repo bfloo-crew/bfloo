@@ -3,9 +3,10 @@
 // record. The repository and the files are handled here, around the pure report (`renderReview`)
 // and the checked options (`optionsOf`)
 
+import type { Words } from '@bfloo/words';
+
 import { diffSnapshots } from '../../diff/compare.ts';
 import { findingsOf } from '../../findings/rules.ts';
-import type { Words } from '../../lib/utils/words.ts';
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { PIPELINE_OPTIONS } from '../../pipeline/options.ts';

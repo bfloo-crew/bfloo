@@ -3,7 +3,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asVariable, say } from '../lib/utils/words.ts';
+import { asVariable, say } from '@bfloo/words';
+
 import { parseUrl, type UrlParts } from './url.ts';
 
 // The variable the address is read from, as a problem marks it

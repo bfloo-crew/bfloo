@@ -4,9 +4,9 @@
 import { describe, expect, test } from 'bun:test';
 
 import { HANG, VERBATIM } from '@bfloo/terminal';
+import { asCommand, asVariable, say } from '@bfloo/words';
 
 import type { ServerFacts } from '../../connection/session.ts';
-import { asCommand, asVariable, say } from '../../lib/utils/words.ts';
 import { render } from '../../output/terminal.ts';
 import {
   type Checked,

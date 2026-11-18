@@ -5,8 +5,8 @@ import { describe, expect, test } from 'bun:test';
 import type { Client } from 'pg';
 
 import { type DatabaseConnection, describePostgres, freshDatabase } from '@bfloo/test-harness';
+import { plain } from '@bfloo/words';
 
-import { plain } from '../lib/utils/words.ts';
 import { readSnapshot } from '../snapshot/read.ts';
 import type { ConstraintKind, Snapshot, SnapshotColumn } from '../snapshot/types.ts';
 import { settingsOf } from '../test/postgres.fixtures.ts';

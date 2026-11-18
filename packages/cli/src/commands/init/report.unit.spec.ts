@@ -6,9 +6,9 @@
 import { describe, expect, test } from 'bun:test';
 
 import { type Ending, HANG, markSlot, VERBATIM } from '@bfloo/terminal';
+import { asCommand, asKey, asPath, asVariable, say } from '@bfloo/words';
 
 import { CONFIG_DOCS } from '../../config/constants.ts';
-import { asCommand, asKey, asPath, asVariable, say } from '../../lib/utils/words.ts';
 import { render } from '../../output/terminal.ts';
 import type { Line, StyledSpan, Text } from '../../output/types.ts';
 import { planWith, planWithNothingFound } from './plan.fixtures.ts';

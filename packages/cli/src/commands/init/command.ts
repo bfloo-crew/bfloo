@@ -2,12 +2,13 @@
 // value: where a project may start, the guess, git asked, the questions on a terminal, the config
 // written whole, its `.env` files kept out of git, and the report, whose words are the report's
 
+import { asPath, plain, say, type Words } from '@bfloo/words';
+
 import { firstConfig } from '../../config/first.ts';
 import { readConfig } from '../../config/read.ts';
 import { nameProblem } from '../../config/schema/mappings.ts';
 import { variablesIn } from '../../config/schema/values.ts';
 import { writeConfig } from '../../config/write.ts';
-import { asPath, plain, say, type Words } from '../../lib/utils/words.ts';
 import { json, type JsonProblem, problemsJson } from '../../output/json.ts';
 import type { ExitCode, Outcome } from '../../output/types.ts';
 import { formatOf, JSON_OPTION } from '../../program/options.ts';

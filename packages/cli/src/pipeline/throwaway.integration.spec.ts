@@ -14,10 +14,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describePostgres, tempFolder } from '@bfloo/test-harness';
+import { plain } from '@bfloo/words';
 
 import { readServer } from '../connection/session.ts';
 import { runDocker } from '../lib/docker.ts';
-import { plain } from '../lib/utils/words.ts';
 import {
   dockerShell,
   fakeDocker,

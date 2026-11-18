@@ -4,11 +4,12 @@
 
 import type { Client } from 'pg';
 
+import { type Words } from '@bfloo/words';
+
 import { explain } from '../connection/explain.ts';
 import { openConnection } from '../connection/open.ts';
 import { readOnly } from '../connection/session.ts';
 import type { Settings } from '../connection/settings.ts';
-import { type Words } from '../lib/utils/words.ts';
 import {
   type CloneRow,
   CLONES,

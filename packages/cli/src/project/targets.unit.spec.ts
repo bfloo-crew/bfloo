@@ -3,8 +3,9 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { asKey, say } from '@bfloo/words';
+
 import { readConfig } from '../config/read.ts';
-import { asKey, say } from '../lib/utils/words.ts';
 import { targetsOf } from './targets.ts';
 
 // A config of two environments: local reaches main and analytics, production main alone

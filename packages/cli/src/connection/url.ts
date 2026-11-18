@@ -2,13 +2,14 @@
 // a URL and a connection written in parts reach a database the same way. Its text never appears
 // in a message: it usually holds the password
 
+import { asVariable, say, type Words } from '@bfloo/words';
+
 import {
   CHANNEL_BINDINGS,
   type ChannelBinding,
   DEFAULT_PORT,
   URL_SCHEMES
 } from '../lib/postgres.ts';
-import { asVariable, say, type Words } from '../lib/utils/words.ts';
 
 /** The parts of a PostgreSQL address. */
 export interface UrlParts {

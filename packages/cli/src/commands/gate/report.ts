@@ -3,7 +3,8 @@
 // `review`, what `--accept-danger` let through, then where the record was written. The unit spec
 // checks it whole
 
-import { asKey, asPath, say } from '../../lib/utils/words.ts';
+import { asKey, asPath, say } from '@bfloo/words';
+
 import type { ExitCode, Line, Text } from '../../output/types.ts';
 import { SEVERITIES } from '../../review/constants.ts';
 import { driftLine } from '../../review/drift-words.ts';

@@ -4,7 +4,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { plain } from '../lib/utils/words.ts';
+import { plain } from '@bfloo/words';
+
 import { throwawayOf } from './repository.ts';
 
 // The text of the problem a read of the variable gave; empty when it gave none

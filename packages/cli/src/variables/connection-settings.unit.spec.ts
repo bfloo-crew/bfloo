@@ -4,11 +4,12 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { asKey, asPath, asVariable, say } from '@bfloo/words';
+
 import { NO_PASSWORD } from '../connection/constants.ts';
 import { explain } from '../connection/explain.ts';
 import { openConnection } from '../connection/open.ts';
 import type { Names, Settings } from '../connection/settings.ts';
-import { asKey, asPath, asVariable, say } from '../lib/utils/words.ts';
 import { connectionSettings, unsetVariables } from './connection-settings.ts';
 
 // The project's folder, which a relative file is found from

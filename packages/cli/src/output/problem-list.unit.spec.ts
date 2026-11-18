@@ -3,8 +3,9 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { asKey, say } from '@bfloo/words';
+
 import type { Problem } from '../lib/problems.ts';
-import { asKey, say } from '../lib/utils/words.ts';
 import { renderProblems } from './problem-list.ts';
 import { render } from './terminal.ts';
 

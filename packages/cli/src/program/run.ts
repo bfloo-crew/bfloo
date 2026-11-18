@@ -4,9 +4,10 @@
 
 import { parseArgs } from 'node:util';
 
+import { asCommand, say, type Words } from '@bfloo/words';
+
 import { withFullStop } from '../lib/utils/english.ts';
 import { errorCode } from '../lib/utils/error-code.ts';
-import { asCommand, say, type Words } from '../lib/utils/words.ts';
 import type { Outcome } from '../output/types.ts';
 import { loadConfig } from '../project/load.ts';
 import { commandHelp, help } from './help.ts';

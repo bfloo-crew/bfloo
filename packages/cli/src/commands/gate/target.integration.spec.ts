@@ -7,9 +7,9 @@
 import { describe, expect, test } from 'bun:test';
 
 import { describePostgres, freshDatabase } from '@bfloo/test-harness';
+import { plain } from '@bfloo/words';
 
 import type { Settings } from '../../connection/settings.ts';
-import { plain } from '../../lib/utils/words.ts';
 import { closedPort, settingsOf } from '../../test/postgres.fixtures.ts';
 import { readTarget } from './target.ts';
 

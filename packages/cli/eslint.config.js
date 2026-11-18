@@ -33,8 +33,7 @@ export default [
         'review',
         'pipeline',
         'output',
-        'lib/git.ts',
-        'lib/utils'
+        'lib/git.ts'
       ],
       // What `bfloo review` and `bfloo gate` share, as commands never import each other
       pipeline: [
@@ -48,8 +47,8 @@ export default [
         'lib/utils'
       ],
       program: ['project', 'output', 'lib/utils'],
-      snapshot: ['connection', 'lib/utils'],
-      replay: ['snapshot', 'connection', 'lib/command.ts', 'lib/worktree.ts', 'lib/utils'],
+      snapshot: ['connection'],
+      replay: ['snapshot', 'connection', 'lib/command.ts', 'lib/worktree.ts'],
       diff: ['snapshot'],
       findings: ['diff'],
       // The version of bfloo is an input, as the version sits in `program`, not imported here
@@ -58,14 +57,14 @@ export default [
       variables: ['config', 'project', 'connection', 'lib/postgres.ts', 'lib/utils'],
       project: ['config', 'lib/problems.ts', 'lib/git.ts', 'lib/utils'],
       config: ['lib/yaml', 'lib/problems.ts', 'lib/postgres.ts', 'lib/utils'],
-      output: ['lib/problems.ts', 'lib/utils'],
+      output: ['lib/problems.ts'],
       'lib/yaml': ['lib/problems.ts', 'lib/utils'],
       'lib/git.ts': ['lib/utils'],
       'lib/command.ts': [],
       'lib/docker.ts': [],
       'lib/worktree.ts': ['lib/git.ts'],
       'lib/postgres.ts': [],
-      'lib/problems.ts': ['lib/utils'],
+      'lib/problems.ts': [],
       'lib/utils': []
     },
     // Each command's folder is its own: commands share code through an area, never each other
@@ -74,6 +73,20 @@ export default [
     modules: {
       // The workspace's own: what a stream shows, its looks, safe text, the spinner and questions
       '@bfloo/terminal': ['main.ts', 'output', 'commands'],
+      // The workspace's own: a sentence whose paths, variables, commands and keys are marked
+      '@bfloo/words': [
+        'commands',
+        'config',
+        'connection',
+        'lib/yaml',
+        'output',
+        'pipeline',
+        'program',
+        'project',
+        'replay',
+        'snapshot',
+        'variables'
+      ],
       // Programs started: git, as the person has it installed (lib/git.ts), docker for the
       // throwaway database (lib/docker.ts), and the team's own commands (lib/command.ts); nothing
       // else starts one

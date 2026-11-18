@@ -4,13 +4,14 @@
 
 import type { z } from 'zod';
 
+import { asKey, asVariable, say, type Words } from '@bfloo/words';
+
 import type { Config_ConnectionSchema } from '../config/schema/connection.ts';
 import { variablesIn } from '../config/schema/values.ts';
 import type { Settings } from '../connection/settings.ts';
 import { defaultMode, unverified, urlTls } from '../connection/tls.ts';
 import { parseUrl } from '../connection/url.ts';
 import { DEFAULT_PORT } from '../lib/postgres.ts';
-import { asKey, asVariable, say, type Words } from '../lib/utils/words.ts';
 import { projectPath } from '../project/find.ts';
 import { CONFIG_NAMES, CONNECTION_LIMITS } from './constants.ts';
 

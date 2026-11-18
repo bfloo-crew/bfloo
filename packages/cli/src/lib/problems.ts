@@ -2,7 +2,7 @@
 // reader reports in this one shape, so every message reads the same and an editor can jump to each
 // from its `file:line:column`
 
-import type { Words } from './utils/words.ts';
+import type { Words } from '@bfloo/words';
 
 /** A place in a file's text: its line and column, each counted from 1. */
 export interface Position {

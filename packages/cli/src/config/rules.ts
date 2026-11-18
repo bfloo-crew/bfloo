@@ -2,9 +2,10 @@
 // another, and every value looked into. They read the file's value as YAML gave it, so they
 // report even where the schema found other problems, and every problem shows at once
 
+import { asKey, listedKeys, say } from '@bfloo/words';
+
 import { keyPath, type Problem } from '../lib/problems.ts';
 import { nearest } from '../lib/utils/nearest.ts';
-import { asKey, listedKeys, say } from '../lib/utils/words.ts';
 import type { YamlFile } from '../lib/yaml/read.ts';
 
 // What a value holding a password is told, by how it holds it (`passwordIn`): an address or a

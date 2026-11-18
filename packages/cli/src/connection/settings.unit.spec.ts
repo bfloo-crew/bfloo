@@ -3,7 +3,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asKey } from '../lib/utils/words.ts';
+import { asKey } from '@bfloo/words';
+
 import { NEUTRAL_NAMES } from './constants.ts';
 import { type Names, namesOf, placeOf, sameDatabase } from './settings.ts';
 

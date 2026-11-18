@@ -13,12 +13,12 @@ import {
   eventually,
   freshDatabase
 } from '@bfloo/test-harness';
+import { plain } from '@bfloo/words';
 
 import { openConnection } from '../connection/open.ts';
 import { readOnly } from '../connection/session.ts';
 import type { Settings } from '../connection/settings.ts';
 import { diffSnapshots } from '../diff/compare.ts';
-import { plain } from '../lib/utils/words.ts';
 import { closedPort, settingsOf } from '../test/postgres.fixtures.ts';
 import { CONSTRAINTS } from './catalog.ts';
 import { PRINT_SETTINGS } from './constants.ts';

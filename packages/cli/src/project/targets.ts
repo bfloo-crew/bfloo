@@ -3,9 +3,10 @@
 
 import type { z } from 'zod';
 
+import { asKey, listedKeys, say, type Words } from '@bfloo/words';
+
 import type { Config_Schema } from '../config/schema/file.ts';
 import { nearest } from '../lib/utils/nearest.ts';
-import { asKey, listedKeys, say, type Words } from '../lib/utils/words.ts';
 
 /** One environment a command covers: its name, and its databases, in the config's order. */
 export interface Target {

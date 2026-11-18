@@ -56,7 +56,7 @@ src/
 │   ├── postgres.ts  what PostgreSQL and libpq define: TLS modes, channel binding, the port
 │   ├── problems.ts  the one shape every reader reports a problem in
 │   ├── yaml/        YAML 1.2 with places, refusing what isn't plain; and written, with comments
-│   └── utils/       english, words, nearest, error codes
+│   └── utils/       english, nearest, error codes
 └── test/            Test only: fixtures shared across folders
 ```
 
@@ -324,39 +324,37 @@ this list: a change that adds, moves or removes a file updates it.
   (where each key is written), `read.ts` (the reading), `write.ts` (a value as text, with
   comments).
 - **`lib/utils`**, one topic a file: `constants.ts` (their settings), `english.ts` (text written as
-  a sentence is), `words.ts` (a sentence whose paths, variables, commands and keys are marked, so a
-  terminal shows each its own way; which messages are built with its `say` is under "Messages"),
-  `nearest.ts` (what a mistyped word meant), `error-code.ts` (an error's code, and a file's in
-  words).
+  a sentence is), `nearest.ts` (what a mistyped word meant), `error-code.ts` (an error's code, and
+  a file's in words).
 
 ## What each area may import
 
 The table is in `packages/cli/eslint.config.js`, and `bfloo/area-imports` holds it. `import type`
 keeps to the areas, but is free of the modules column.
 
-| Area                           | May import                                                                                                                         | Runtime modules                                       |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `lib/utils`, `lib/postgres.ts` | nothing                                                                                                                            |                                                       |
-| `lib/problems.ts`              | lib/utils                                                                                                                          |                                                       |
-| `lib/yaml`                     | lib/problems.ts, lib/utils                                                                                                         | `yaml`                                                |
-| `lib/git.ts`                   | lib/utils                                                                                                                          | `node:child_process`, `node:path`                     |
-| `lib/command.ts`               | nothing                                                                                                                            | `node:child_process`, `node:process`                  |
-| `lib/docker.ts`                | nothing                                                                                                                            | `node:child_process`                                  |
-| `lib/worktree.ts`              | lib/git.ts                                                                                                                         | `node:fs`, `node:os`, `node:path`                     |
-| `output`                       | lib/problems.ts, lib/utils                                                                                                         | `@bfloo/terminal`                                     |
-| `config`                       | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils                                                                              | `zod`                                                 |
-| `project`                      | config, lib/problems.ts, lib/git.ts, lib/utils                                                                                     | `node:fs`, `node:path`                                |
-| `variables`                    | config, project, connection, lib/postgres.ts, lib/utils                                                                            | `node:fs`, `node:util`                                |
-| `connection`                   | lib/postgres.ts, lib/utils                                                                                                         | `node:fs`, `node:tls`, `pg`                           |
-| `snapshot`                     | connection, lib/utils                                                                                                              |                                                       |
-| `replay`                       | snapshot, connection, lib/command.ts, lib/worktree.ts, lib/utils                                                                   |                                                       |
-| `diff`                         | snapshot                                                                                                                           |                                                       |
-| `findings`                     | diff                                                                                                                               |                                                       |
-| `review`                       | diff, findings, snapshot                                                                                                           |                                                       |
-| `program`                      | project, output, lib/utils                                                                                                         | `node:util`, `node:path`                              |
-| `pipeline`                     | program, variables, connection, replay, output, lib/docker.ts, lib/git.ts, lib/utils                                               | `node:crypto`, `node:fs`, `node:path`, `node:process` |
-| `commands`                     | program, project, variables, connection, config, snapshot, replay, diff, findings, review, pipeline, output, lib/git.ts, lib/utils | `@bfloo/terminal`, `node:fs`, `node:path`             |
-| `main.ts`                      | program, commands, output, lib/utils                                                                                               | the `process` global, `@bfloo/terminal`               |
+| Area                           | May import                                                                                                              | Runtime modules                                                       |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `lib/utils`, `lib/postgres.ts` | nothing                                                                                                                 |                                                                       |
+| `lib/problems.ts`              | nothing                                                                                                                 |                                                                       |
+| `lib/yaml`                     | lib/problems.ts, lib/utils                                                                                              | `@bfloo/words`, `yaml`                                                |
+| `lib/git.ts`                   | lib/utils                                                                                                               | `node:child_process`, `node:path`                                     |
+| `lib/command.ts`               | nothing                                                                                                                 | `node:child_process`, `node:process`                                  |
+| `lib/docker.ts`                | nothing                                                                                                                 | `node:child_process`                                                  |
+| `lib/worktree.ts`              | lib/git.ts                                                                                                              | `node:fs`, `node:os`, `node:path`                                     |
+| `output`                       | lib/problems.ts                                                                                                         | `@bfloo/terminal`, `@bfloo/words`                                     |
+| `config`                       | lib/yaml, lib/problems.ts, lib/postgres.ts, lib/utils                                                                   | `@bfloo/words`, `zod`                                                 |
+| `project`                      | config, lib/problems.ts, lib/git.ts, lib/utils                                                                          | `@bfloo/words`, `node:fs`, `node:path`                                |
+| `variables`                    | config, project, connection, lib/postgres.ts, lib/utils                                                                 | `@bfloo/words`, `node:fs`, `node:util`                                |
+| `connection`                   | lib/postgres.ts, lib/utils                                                                                              | `@bfloo/words`, `node:fs`, `node:tls`, `pg`                           |
+| `snapshot`                     | connection                                                                                                              | `@bfloo/words`                                                        |
+| `replay`                       | snapshot, connection, lib/command.ts, lib/worktree.ts                                                                   | `@bfloo/words`                                                        |
+| `diff`                         | snapshot                                                                                                                |                                                                       |
+| `findings`                     | diff                                                                                                                    |                                                                       |
+| `review`                       | diff, findings, snapshot                                                                                                |                                                                       |
+| `program`                      | project, output, lib/utils                                                                                              | `@bfloo/words`, `node:util`, `node:path`                              |
+| `pipeline`                     | program, variables, connection, replay, output, lib/docker.ts, lib/git.ts, lib/utils                                    | `@bfloo/words`, `node:crypto`, `node:fs`, `node:path`, `node:process` |
+| `commands`                     | program, project, variables, connection, config, snapshot, replay, diff, findings, review, pipeline, output, lib/git.ts | `@bfloo/terminal`, `@bfloo/words`, `node:fs`, `node:path`             |
+| `main.ts`                      | program, commands, output, lib/utils                                                                                    | the `process` global, `@bfloo/terminal`                               |
 
 - `@bfloo/terminal` is the workspace's own package for what a stream can show (colour, motion,
   width), text made safe for a terminal and wrapped to its width, the spinner, and questions. A
@@ -367,6 +365,11 @@ keeps to the areas, but is free of the modules column.
   the `ask` its `Context` gives it, only where a person can answer (stdin and stderr terminals,
   outside CI), `main.ts` reading stdin and letting it go as the run ends. A command run with
   `--json` starts no progress and asks nothing.
+- `@bfloo/words` is the workspace's own package for a sentence whose paths, variables, commands and
+  keys are marked (`Words`, `say`, `plain`), so a terminal shows each its own way and any other
+  program reads it plain. It holds no bfloo concept, so the areas that call it at runtime list it in
+  the modules column, and an `import type` of it is free of that column like any other; which
+  messages are built with its `say` is under "Messages".
 - Command folders never import each other: what two share moves up into an area.
 - `program` never imports `commands`: `main.ts` hands it `COMMANDS`.
 - Only `main.ts` reads `process` or `Bun`; every other area is given what it needs.
@@ -381,24 +384,25 @@ keeps to the areas, but is free of the modules column.
 
 ## Where things live
 
-| Looking for                                      | Home                                                             |
-| ------------------------------------------------ | ---------------------------------------------------------------- |
-| libpq's schemes, TLS modes, the default port     | `lib/postgres.ts`                                                |
-| Where TLS is decided                             | `connection/tls.ts`                                              |
-| A connection's name, local hosts, neutral words  | `connection/constants.ts`                                        |
-| A connection's time limit, config key words      | `variables/constants.ts` (`CONNECTION_LIMITS`, `CONFIG_NAMES`)   |
-| The PostgreSQL version bfloo works with          | `variables/constants.ts`, checked by `versionProblem`            |
-| What `--env` and `--db` cover                    | `project/targets.ts`                                             |
-| Where the config is found, read, and checked     | `project/find.ts`, `project/load.ts`, then `config/read.ts`      |
-| A config message                                 | beside its rule: `config/schema/`, or `config/rules.ts`          |
-| How many problems are shown                      | `output/constants.ts`                                            |
-| What an exit code means                          | `output/types.ts`                                                |
-| What a command is                                | `program/types.ts`                                               |
-| An error's code, in words                        | `lib/utils/error-code.ts`                                        |
-| The spinner, colour and safe text                | `@bfloo/terminal` (`packages/terminal`)                          |
-| Where a line's continuation lines start          | `output/layout.ts`, wrapped by `@bfloo/terminal` (`wrap.ts`)     |
-| The look of a path, a variable, a command, a key | `output/terminal.ts` (`LOOK_OF`), marked by `lib/utils/words.ts` |
-| A question, and whether one can be asked         | `@bfloo/terminal`: `questions/`, `wantsQuestions`                |
+| Looking for                                      | Home                                                           |
+| ------------------------------------------------ | -------------------------------------------------------------- |
+| libpq's schemes, TLS modes, the default port     | `lib/postgres.ts`                                              |
+| Where TLS is decided                             | `connection/tls.ts`                                            |
+| A connection's name, local hosts, neutral words  | `connection/constants.ts`                                      |
+| A connection's time limit, config key words      | `variables/constants.ts` (`CONNECTION_LIMITS`, `CONFIG_NAMES`) |
+| The PostgreSQL version bfloo works with          | `variables/constants.ts`, checked by `versionProblem`          |
+| What `--env` and `--db` cover                    | `project/targets.ts`                                           |
+| Where the config is found, read, and checked     | `project/find.ts`, `project/load.ts`, then `config/read.ts`    |
+| A config message                                 | beside its rule: `config/schema/`, or `config/rules.ts`        |
+| How many problems are shown                      | `output/constants.ts`                                          |
+| What an exit code means                          | `output/types.ts`                                              |
+| What a command is                                | `program/types.ts`                                             |
+| An error's code, in words                        | `lib/utils/error-code.ts`                                      |
+| The spinner, colour and safe text                | `@bfloo/terminal` (`packages/terminal`)                        |
+| Where a line's continuation lines start          | `output/layout.ts`, wrapped by `@bfloo/terminal` (`wrap.ts`)   |
+| Marking a path, a variable, a command, a key     | `@bfloo/words` (`packages/words`, `words.ts`)                  |
+| The look of a path, a variable, a command, a key | `output/terminal.ts` (`LOOK_OF`), marked by `@bfloo/words`     |
+| A question, and whether one can be asked         | `@bfloo/terminal`: `questions/`, `wantsQuestions`              |
 
 **Values.** Every named setting of an area (a limit, a default, a name, a code, a list of hosts
 it treats one way) lives in its `constants.ts`, from the first one. Three kinds of value stay where
@@ -419,7 +423,7 @@ where a library's callback or a deep search must carry it out, and is caught and
 value at its area's edge (`ConfigSearchError`, in `loadConfig`). A bug throws.
 
 **Messages.** A message sits beside its rule; there is no `messages.ts`. One that names a path, a
-variable, a command or a key a person reads is `Words`, built with `say` (`lib/utils/words.ts`),
+variable, a command or a key a person reads is `Words`, built with `say` (`@bfloo/words`),
 so the terminal shows each its own way: what connection, project, program and the commands say,
 and every problem a file has (`Problem`), its place a path and its key path a key. zod carries a
 message as text alone, so a schema rule registers its words where it stands (`said`, in
@@ -500,3 +504,13 @@ imports nothing of the workspace; its specs run with the test harness, which use
 the playground's spinner. The two
 packages know of each other that way only: the harness's tests never need the terminal's
 source, and the terminal's source never needs the harness (as of 2026-10-19).
+
+## @bfloo/words
+
+`packages/words`, bundled into the binary, moved out of the CLI's `lib/utils` (as of 2026-11-18) so
+that a second program and a package the connecting code moves to next can use the same words
+without a copy. One file, `words.ts` (a sentence whose paths, variables, commands and keys are
+marked, so a terminal shows each its own way, a program or a log reads it plain), which is the
+package's entry (`exports` is `{ ".": "./src/words.ts" }`), so an import reads `@bfloo/words`: the
+entry is the file that declares what an import needs, and there is no `index.ts` to hold a barrel. Its code imports nothing; its specs run with
+the test harness.

@@ -2,9 +2,10 @@
 // variable names a database's address goes by; and what the CLI hands the connection area: its
 // time limits, the PostgreSQL it works with, and the config's keys as messages name them
 
+import { asKey, say } from '@bfloo/words';
+
 import type { VersionRange } from '../connection/session.ts';
 import type { Limits, Names } from '../connection/settings.ts';
-import { asKey, say } from '../lib/utils/words.ts';
 
 /** The `.env` file of this machine's own values, which frameworks keep out of git. */
 export const LOCAL_ENV_FILE = '.env.local';

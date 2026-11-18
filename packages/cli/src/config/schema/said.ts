@@ -2,7 +2,7 @@
 // registers its words (its keys marked) and the text that puts it right where it stands, and the
 // reader of the config finds both again by the text
 
-import { plain, type Words } from '../../lib/utils/words.ts';
+import { plain, type Words } from '@bfloo/words';
 
 // The words of each message, by its text
 const WORDS = new Map<string, Words>();

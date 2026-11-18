@@ -3,7 +3,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asKey, say } from '../../lib/utils/words.ts';
+import { asKey, say } from '@bfloo/words';
+
 import { fixFor, said, wordsFor } from './said.ts';
 
 describe('said', () => {

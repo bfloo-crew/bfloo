@@ -4,8 +4,9 @@
 
 import { z } from 'zod';
 
+import { asKey, listedKeys, say } from '@bfloo/words';
+
 import { nearest } from '../../lib/utils/nearest.ts';
-import { asKey, listedKeys, say } from '../../lib/utils/words.ts';
 import { said } from './said.ts';
 
 // The rule a name a person picks keeps to

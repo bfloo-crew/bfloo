@@ -3,7 +3,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asKey, asVariable, say } from '../lib/utils/words.ts';
+import { asKey, asVariable, say } from '@bfloo/words';
+
 import { NO_PASSWORD } from './constants.ts';
 import { explain } from './explain.ts';
 import type { Names, Settings } from './settings.ts';

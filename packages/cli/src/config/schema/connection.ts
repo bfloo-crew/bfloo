@@ -3,8 +3,9 @@
 
 import { z } from 'zod';
 
+import { asKey, listedKeys, say } from '@bfloo/words';
+
 import { TLS_MODES, WEAK_TLS_MODES } from '../../lib/postgres.ts';
-import { asKey, listedKeys, say } from '../../lib/utils/words.ts';
 import { strict } from './mappings.ts';
 import { said } from './said.ts';
 import { Config_VariableSchema, secret, text } from './values.ts';

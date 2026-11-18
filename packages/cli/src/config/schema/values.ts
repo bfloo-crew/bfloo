@@ -3,7 +3,8 @@
 
 import { z } from 'zod';
 
-import { asKey, say } from '../../lib/utils/words.ts';
+import { asKey, say } from '@bfloo/words';
+
 import { strict } from './mappings.ts';
 import { said } from './said.ts';
 
