@@ -68,7 +68,7 @@ spec file runs on its own through its package's test script, which sets up what 
 ([the overview](README.md#commands)):
 
 ```sh
-bun run --filter @bfloo/cli test src/connection/session.integration.spec.ts
+bun run --filter @bfloo/database test src/connection/session.integration.spec.ts
 ```
 
 **PostgreSQL.** A spec that needs the server wraps its tests in `describePostgres(…)` from
@@ -236,7 +236,7 @@ and each is real and cheap:
   `Bun.listen`, proves the time limit fires and is reported. A time limit that would make a test
   wait is a parameter where the code takes one, so the test sets it to a fraction of a second.
   For `bfloo ping` (as of 2026-11-18) the limits are `CONNECTION_LIMITS`, ten seconds each, in
-  `variables/constants.ts`, and reach the connection area as `Settings.limits`, so a spec can set
+  `variables/constants.ts`, and reach `@bfloo/database` as `Settings.limits`, so a spec can set
   a fraction of a second.
 - **Dropped:** the harness's own connection ends the ping's session halfway
   (`pg_terminate_backend`).

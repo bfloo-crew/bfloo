@@ -6,8 +6,9 @@
 
 import type { z } from 'zod';
 
+import { DEFAULT_PORT, URL_SCHEMES } from '@bfloo/database/lib/postgres';
+
 import type { Config_ConnectionSchema } from '../config/schema/connection.ts';
-import { DEFAULT_PORT, URL_SCHEMES } from '../lib/postgres.ts';
 import { ENV_FILE, LOCAL_ENV_FILE, OWN_URL_NAME, PART_NAMES, URL_NAMES } from './constants.ts';
 import type { EnvFile } from './env-files.ts';
 
@@ -318,8 +319,8 @@ function addressOf(
   return keyOfAddress(host, read(connection.port) ?? '', name, user);
 }
 
-// A part of an address, percent-decoded; `undefined` when it can't be, as `connection/url.ts`'s
-// reader refuses it too
+// A part of an address, percent-decoded; `undefined` when it can't be, as the
+// address reader of `@bfloo/database` (`parseUrl`) refuses it too
 function decoded(part: string): string | undefined {
   try {
     return decodeURIComponent(part);

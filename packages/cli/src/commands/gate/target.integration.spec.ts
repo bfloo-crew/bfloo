@@ -2,15 +2,15 @@
 // out told, and a port nothing listens on said in words without a password. A server that runs
 // another PostgreSQL than 16 is not tried here: the run has no other server, and the stand-in
 // plays only a connection's first step, so the gate's use of `versionProblem` is held by
-// `connection/session.unit.spec.ts` alone
+// the `@bfloo/database` package's `session.unit.spec.ts` alone
 
 import { describe, expect, test } from 'bun:test';
 
+import type { Settings } from '@bfloo/database/connection/settings';
+import { closedPort, settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import { describePostgres, freshDatabase } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
-import type { Settings } from '../../connection/settings.ts';
-import { closedPort, settingsOf } from '../../test/postgres.fixtures.ts';
 import { readTarget } from './target.ts';
 
 // The snapshot the target gives, or the test fails with why not

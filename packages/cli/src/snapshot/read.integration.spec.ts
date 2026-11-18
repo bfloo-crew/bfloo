@@ -7,6 +7,10 @@ import { describe, expect, onTestFinished, spyOn, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
+import { openConnection } from '@bfloo/database/connection/open';
+import { readOnly } from '@bfloo/database/connection/session';
+import type { Settings } from '@bfloo/database/connection/settings';
+import { closedPort, settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import {
   type DatabaseConnection,
   describePostgres,
@@ -15,11 +19,7 @@ import {
 } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
-import { openConnection } from '../connection/open.ts';
-import { readOnly } from '../connection/session.ts';
-import type { Settings } from '../connection/settings.ts';
 import { diffSnapshots } from '../diff/compare.ts';
-import { closedPort, settingsOf } from '../test/postgres.fixtures.ts';
 import { CONSTRAINTS } from './catalog.ts';
 import { PRINT_SETTINGS } from './constants.ts';
 import { readSnapshot, readSnapshotIn } from './read.ts';

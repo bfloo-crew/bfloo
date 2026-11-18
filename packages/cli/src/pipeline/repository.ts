@@ -2,9 +2,9 @@
 // the throwaway database's settings from its variable (when one is given), the commit each ref names and the point
 // where the head branched off the base. Each gives a value or a problem in a person's words
 
+import type { Settings } from '@bfloo/database/connection/settings';
 import { asCommand, asPath, asVariable, say, type Words } from '@bfloo/words';
 
-import type { Settings } from '../connection/settings.ts';
 import { commitOf, gitRoot, mergeBaseOf } from '../lib/git.ts';
 import { connectionSettings } from '../variables/connection-settings.ts';
 import { DATABASE_VARIABLE } from './constants.ts';

@@ -2,6 +2,9 @@
 // up here, with what the server said or why not, then the outcome in one line; or the same facts
 // as `--json` data. The unit specs check both whole
 
+import type { ServerFacts } from '@bfloo/database/connection/session';
+import { placeOf, type Settings } from '@bfloo/database/connection/settings';
+import type { TlsSettings } from '@bfloo/database/connection/tls';
 import { displayWidth, markSlot, padTo, SLOT_WIDTH } from '@bfloo/terminal';
 import {
   asCommand,
@@ -13,9 +16,6 @@ import {
   type Words
 } from '@bfloo/words';
 
-import type { ServerFacts } from '../../connection/session.ts';
-import { placeOf, type Settings } from '../../connection/settings.ts';
-import type { TlsSettings } from '../../connection/tls.ts';
 import { hung, verbatim } from '../../output/layout.ts';
 import type { Line, Span, Text } from '../../output/types.ts';
 

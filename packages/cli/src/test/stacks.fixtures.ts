@@ -8,12 +8,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Client } from 'pg';
 
+import { settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import { type DatabaseConnection, freshDatabase } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
 import { readSnapshot } from '../snapshot/read.ts';
 import type { IdentityKind, Snapshot, SnapshotTable } from '../snapshot/types.ts';
-import { settingsOf } from './postgres.fixtures.ts';
 
 /**
  * A listing of what a database holds, as sorted lists of plain strings: the same words whether

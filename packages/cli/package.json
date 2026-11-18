@@ -9,10 +9,10 @@
     "test": "bfloo-test"
   },
   "dependencies": {
+    "@bfloo/database": "workspace:*",
     "@bfloo/error-code": "workspace:*",
     "@bfloo/terminal": "workspace:*",
     "@bfloo/words": "workspace:*",
-    "pg": "catalog:",
     "yaml": "catalog:",
     "zod": "catalog:"
   },
@@ -22,6 +22,7 @@
     "@bfloo/typescript-config": "workspace:*",
     "@types/bun": "catalog:",
     "@types/pg": "catalog:",
+    "pg": "catalog:",
     "typescript": "catalog:"
   }
 }

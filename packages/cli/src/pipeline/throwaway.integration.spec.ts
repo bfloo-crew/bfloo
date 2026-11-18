@@ -13,10 +13,10 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { readServer } from '@bfloo/database/connection/session';
 import { describePostgres, tempFolder } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
-import { readServer } from '../connection/session.ts';
 import { runDocker } from '../lib/docker.ts';
 import {
   dockerShell,

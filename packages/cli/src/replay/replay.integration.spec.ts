@@ -9,6 +9,8 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { placeOf } from '@bfloo/database/connection/settings';
+import { closedPort, settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import {
   createRepo,
   type DatabaseConnection,
@@ -21,9 +23,7 @@ import {
 } from '@bfloo/test-harness';
 import { plain, type Words } from '@bfloo/words';
 
-import { placeOf } from '../connection/settings.ts';
 import { diffSnapshots } from '../diff/compare.ts';
-import { closedPort, settingsOf } from '../test/postgres.fixtures.ts';
 import { replayMigrations } from './replay.ts';
 import type { ReplayInput } from './types.ts';
 

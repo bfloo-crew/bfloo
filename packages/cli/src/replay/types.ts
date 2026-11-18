@@ -1,6 +1,7 @@
 // The shape of a replay: what it is given, and what it gives back for the base and the head
 
-import type { Settings } from '../connection/settings.ts';
+import type { Settings } from '@bfloo/database/connection/settings';
+
 import type { Snapshot } from '../snapshot/types.ts';
 
 /** What a replay is given. */

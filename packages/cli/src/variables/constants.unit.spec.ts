@@ -1,10 +1,11 @@
-// What the CLI hands the connection area: the PostgreSQL versions it works with and its time
+// What the CLI hands `@bfloo/database`: the PostgreSQL versions it works with and its time
 // limits, held so that its behaviour and the words of its messages can't change unseen
 
 import { describe, expect, test } from 'bun:test';
 
-import { type ServerFacts, versionProblem } from '../connection/session.ts';
-import type { Settings } from '../connection/settings.ts';
+import { type ServerFacts, versionProblem } from '@bfloo/database/connection/session';
+import type { Settings } from '@bfloo/database/connection/settings';
+
 import { CONNECTION_LIMITS, SUPPORTED_VERSIONS } from './constants.ts';
 
 // A server reached at db.example.com:5432

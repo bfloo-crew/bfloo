@@ -4,12 +4,12 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { NO_PASSWORD } from '@bfloo/database/connection/constants';
+import { explain } from '@bfloo/database/connection/explain';
+import { openConnection } from '@bfloo/database/connection/open';
+import type { Names, Settings } from '@bfloo/database/connection/settings';
 import { asKey, asPath, asVariable, say } from '@bfloo/words';
 
-import { NO_PASSWORD } from '../connection/constants.ts';
-import { explain } from '../connection/explain.ts';
-import { openConnection } from '../connection/open.ts';
-import type { Names, Settings } from '../connection/settings.ts';
 import { connectionSettings, unsetVariables } from './connection-settings.ts';
 
 // The project's folder, which a relative file is found from
@@ -437,7 +437,7 @@ describe('connectionSettings', () => {
   });
 });
 
-// What the connection area says of the settings `connectionSettings` made, end to end: each
+// What `@bfloo/database` says of the settings `connectionSettings` made, end to end: each
 // message names the config's key as the CLI always has
 describe('the messages of the settings it makes', () => {
   // A connection in parts to db.example.com, with the extra keys given, read with these values

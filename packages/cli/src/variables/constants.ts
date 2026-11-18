@@ -1,11 +1,10 @@
 // The settings of a guess at a project's connection: the `.env` files it looks in, and the
-// variable names a database's address goes by; and what the CLI hands the connection area: its
+// variable names a database's address goes by; and what the CLI hands `@bfloo/database`: its
 // time limits, the PostgreSQL it works with, and the config's keys as messages name them
 
+import type { VersionRange } from '@bfloo/database/connection/session';
+import type { Limits, Names } from '@bfloo/database/connection/settings';
 import { asKey, say } from '@bfloo/words';
-
-import type { VersionRange } from '../connection/session.ts';
-import type { Limits, Names } from '../connection/settings.ts';
 
 /** The `.env` file of this machine's own values, which frameworks keep out of git. */
 export const LOCAL_ENV_FILE = '.env.local';

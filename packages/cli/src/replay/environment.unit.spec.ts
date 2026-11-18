@@ -4,7 +4,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { settingsOf } from '../test/postgres.fixtures.ts';
+import { settingsOf } from '@bfloo/database/test/postgres.fixtures';
+
 import { blankOut, commandEnvironment, secretsOf } from './environment.ts';
 import type { ReplayInput } from './types.ts';
 

@@ -9,7 +9,8 @@ database address it already sets, never a value, and keeps its `.env` files out 
 shows where each variable the config reads comes from (`packages/cli/src/commands/env`, reading
 `src/variables`); and `bfloo ping`, which connects to each database read-only and says whether
 it can be reached, safely, on PostgreSQL 16 (`packages/cli/src/commands/ping`, through
-`src/connection`), a spinner on stderr while it connects; and `bfloo review`, which replays a pull
+`@bfloo/database`'s `connection`), a spinner on stderr while it connects; and `bfloo review`,
+which replays a pull
 request's migrations at its base and head on a throwaway database (the address in
 `BFLOO_REPLAY_DATABASE_URL`, or, when none is given, a PostgreSQL bfloo starts with Docker itself
 and removes after, from `--postgres-image`) and writes what they did as a PR comment and a review
@@ -42,7 +43,13 @@ spinner, and the questions a command asks a person at a terminal. `packages/word
 programs, holds what marks a word in a sentence as a path, a variable, a command or a key (`say`,
 `asPath`, `plain`). `packages/error-code` (`@bfloo/error-code`, one file, `error-code.ts`), bundled
 likewise, reads the code an error carries and says the system's codes for a file in words
-(`errorCode`, `reason`). Every command's text marks what a word is: paths cyan, variables purple,
+(`errorCode`, `reason`). `packages/database` (`@bfloo/database`, private, bundled likewise and
+meant to be shared with other programs) holds the connecting code: `src/connection` (an address
+taken apart, the settings a database is reached with, every decision about TLS, a read-only
+session, a failure in words) and `src/lib/postgres.ts` (what PostgreSQL and libpq define); a file
+is imported by its subpath, as `@bfloo/database/connection/session`, and its test-only fixtures
+as `@bfloo/database/test/postgres.fixtures`. Every command's text marks what a word is: paths
+cyan, variables purple,
 commands and config keys bold (`output/terminal.ts`). The rest is shared tooling:
 `packages/eslint-config`, `packages/typescript-config`, `packages/test-harness` (what every
 package's tests run with, and the playground script, `bun run playground`) and `packages/verify`,
@@ -69,8 +76,10 @@ the job summary and one PR comment kept up to date, and fails the check on dange
   harness's script (which the harness runs from its source, as it can't depend on itself), never a
   bare `bun test`: it keeps `.env` files and libpq's `PG*` variables out, runs each spec file in a
   fresh process state with the harness's setup, builds the binary first where binary specs need
-  it, and starts one PostgreSQL 16 container where specs call `describePostgres`, with TLS from
-  certificates the host's `openssl` makes for the run. Without Docker, those suites are skipped locally and listed after
+  it, and starts one PostgreSQL 16 container where specs call `describePostgres` (as a package's
+  own run does: `@bfloo/cli`, `@bfloo/database` and `@bfloo/test-harness` each start one, one
+  after the other), with TLS from certificates the host's `openssl` makes for the run. Without
+  Docker, those suites are skipped locally and listed after
   the run, and so, without openssl, are the ones declared with `{ tls: true }`; in CI, the run
   fails. The image is pinned in `packages/test-harness/postgres.Dockerfile`. Arguments pass
   through: `bun run --filter @bfloo/cli test src/x.unit.spec.ts`.
