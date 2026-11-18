@@ -6,6 +6,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { plain } from '@bfloo/words';
 
+import { DEFAULT_POSTGRES_IMAGE } from '../../pipeline/constants.ts';
 import { optionsOf, type ReviewOptions } from './options.ts';
 
 // The folder the options are checked in
@@ -30,7 +31,7 @@ describe('optionsOf', () => {
       head: 'HEAD',
       migrate: 'bun run migrate',
       timeLimit: 600_000,
-      postgresImage: 'postgres:16'
+      postgresImage: DEFAULT_POSTGRES_IMAGE
     });
   });
 
@@ -77,13 +78,13 @@ describe('optionsOf', () => {
       head: 'HEAD',
       migrate: 'bun run migrate',
       timeLimit: 600_000,
-      postgresImage: 'postgres:16'
+      postgresImage: DEFAULT_POSTGRES_IMAGE
     });
   });
 
   test('reads --postgres-image given as a switch with no text as left out', () => {
     expect(checked({ ...NEEDED, 'postgres-image': true })).toMatchObject({
-      postgresImage: 'postgres:16'
+      postgresImage: DEFAULT_POSTGRES_IMAGE
     });
   });
 

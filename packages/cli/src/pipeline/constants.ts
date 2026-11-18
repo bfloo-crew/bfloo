@@ -2,6 +2,8 @@
 // database's address is read from, the defaults of the options left out, the time limit's bounds,
 // and the throwaway PostgreSQL bfloo starts with Docker when no address is given
 
+import { MS_PER_MINUTE } from '../replay/constants.ts';
+
 /**
  * The variable that holds the throwaway database's address. It is a variable, never an option: an
  * option shows in the list of processes, with its password.
@@ -14,9 +16,6 @@ export const DEFAULT_HEAD = 'HEAD';
 /** The minutes each command may run when `--time-limit` is left out. */
 export const DEFAULT_TIME_LIMIT_MINUTES = 10;
 
-/** The milliseconds in a minute, to turn the time limit into the milliseconds a command may run. */
-export const MS_PER_MINUTE = 60_000;
-
 /**
  * The most minutes `--time-limit` takes: what fits in the 2^31 - 1 milliseconds a timer holds (as
  * of 2026-11-12), which is 35791. Above it a timer fires at once, and the command would be stopped
@@ -26,9 +25,12 @@ export const MAX_TIME_LIMIT_MINUTES = Math.floor((2 ** 31 - 1) / MS_PER_MINUTE);
 
 /**
  * The image of the throwaway PostgreSQL bfloo starts with Docker when `--postgres-image` is left
- * out (as of 2026-11-12). A team whose migrations need extensions names an image that has them.
+ * out (as of 2026-11-19): PostgreSQL 16 on Alpine, pinned by digest, the same image as the default
+ * of the GitHub Action's `postgres-image` input (`action.yml`; a spec holds the two equal). A team
+ * whose migrations need extensions names an image that has them.
  */
-export const DEFAULT_POSTGRES_IMAGE = 'postgres:16';
+export const DEFAULT_POSTGRES_IMAGE =
+  'postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea';
 
 /**
  * The label every container bfloo starts carries, its value the id of the bfloo process that

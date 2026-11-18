@@ -383,12 +383,13 @@ function rows(plan: Plan): Row[] {
           found.files.flatMap((file, at) => (at === 0 ? [asPath(file)] : [', then ', asPath(file)]))
         );
 
-  // 2. With no address found: not set yet, or not found where bfloo could read
+  // 2. With no address found: not set yet, or a file that exists and can't be read (a file that
+  // doesn't exist is no file looked in, so it is not set yet)
   const unset =
     plan.source !== 'none'
       ? ''
       : unreadableFiles(plan).length > 0
-        ? ' (not found)'
+        ? " (can't be read)"
         : ' (not set yet)';
   return [
     ['engine', [`PostgreSQL ${SUPPORTED_MAJOR}`]],

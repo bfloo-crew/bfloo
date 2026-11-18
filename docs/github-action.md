@@ -102,6 +102,9 @@ changes, but note that the fork's migrations are code that runs in your job (see
 | `postgres-image`    | `postgres:16-alpine`, by its digest | The image of the throwaway database; it must be PostgreSQL 16              |
 | `github-token`      | the job's token                     | The token that posts the comment; it needs `pull-requests: write`          |
 
+The default of `postgres-image` is also the image `bfloo review` and `bfloo gate` start when run by
+hand with no `--postgres-image`, so a review on your machine and one in CI use the same database.
+
 ## Outputs
 
 | Output    | What it is                                                                     |

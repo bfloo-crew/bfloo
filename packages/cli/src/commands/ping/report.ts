@@ -257,7 +257,7 @@ function wordsOf(checked: Checked, environment: string, strict: boolean): Words[
     const place = `${placeOf(reached)}/${server.database}`;
     const binding =
       reached.channelBinding === 'require'
-        ? [['channel binding: required, but pg binds only when the server offers it']]
+        ? [['channel binding: required, but it is used only when the server offers it']]
         : [];
     return [
       [`PostgreSQL ${server.version} · ${place}, ${role} · ${tlsWords(reached, server.tls)}`],

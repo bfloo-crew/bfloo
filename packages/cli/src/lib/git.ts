@@ -1,8 +1,8 @@
 // What git says of a file: whether its folder is in a repository, whether the file is tracked, and
 // which rule ignores it, if any; and of commits: the one a ref names, and where two branched
-// apart. git is run as a program, as the person has it installed, through
-// `runGit`, which `lib/worktree.ts` uses too; with `lib/command.ts` it is a home of
-// `node:child_process`
+// apart, and how a commit is shown to a person (`shortCommit`). git is run as a program, as the
+// person has it installed, through `runGit`, which `lib/worktree.ts` uses too; with
+// `lib/command.ts` it is a home of `node:child_process`
 
 import { spawnSync } from 'node:child_process';
 import { basename, isAbsolute } from 'node:path';
@@ -302,4 +302,22 @@ function ruleOf(output: string): IgnoreRule | undefined {
  */
 export function firstLine(text: string): string {
   return (text.split('\n')[0] ?? '').replace(/^(fatal|error): /, '').trim();
+}
+
+// A commit's full hash, as git prints one: 40 hexadecimal digits (SHA-1), or 64 (SHA-256)
+const FULL_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+// How many characters of a hash a person is shown
+const SHORT_HASH_LENGTH = 7;
+
+/**
+ * A commit as a person reads it: the first seven characters of a full hash, as every line bfloo
+ * prints about a commit shows one. A ref a person typed (`main~1`, `HEAD`, an abbreviated hash)
+ * is not a full hash and comes back as it is.
+ *
+ * @param commit - A commit's full hash, or the ref a person gave.
+ * @returns The short hash of a full one; the text itself otherwise.
+ */
+export function shortCommit(commit: string): string {
+  return FULL_HASH.test(commit) ? commit.slice(0, SHORT_HASH_LENGTH) : commit;
 }

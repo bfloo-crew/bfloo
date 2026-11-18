@@ -1,12 +1,14 @@
 // `renderGate`'s text, read whole as a person sees it, and `exitCodeOf`: a gate that passes, one
-// blocked by drift, one blocked by a danger, both, a danger accepted, long lists cut, and the
-// record's file
+// blocked by drift, one blocked by a danger, both, a danger accepted, long lists cut, the tables
+// left out, and the record's file
 
 import { describe, expect, test } from 'bun:test';
 
 import { render } from '../../output/terminal.ts';
+import { SHOWN_LEFT_OUT } from '../../review/constants.ts';
 import { driftLine } from '../../review/drift-words.ts';
 import { findingSentence } from '../../review/finding-words.ts';
+import { LEFT_OUT_INTRO, leftOutSentence } from '../../review/report-words.ts';
 import { at, CHANGES, FINDINGS, gateRecordWith, indexOf } from '../../review/review.fixtures.ts';
 import { SHOWN_DRIFT, SHOWN_FINDINGS } from './constants.ts';
 import { exitCodeOf, renderGate } from './report.ts';
@@ -201,6 +203,32 @@ describe('renderGate', () => {
 
     expect(shown(record)).toContain('  And 1 more difference.');
     expect(shown(record)).toContain('And 2 more findings.');
+  });
+
+  test('lists the tables left out in the review comment’s words, and counts the rest', () => {
+    const record = gateRecordWith({
+      baseLeftOut: [{ namespace: 'bfloo', name: 'runs', why: 'bfloo' }],
+      targetLeftOut: Array.from({ length: SHOWN_LEFT_OUT }, (_, n) => ({
+        namespace: 'public',
+        name: `ext${String(n).padStart(2, '0')}`,
+        why: 'extension' as const,
+        extension: 'postgis'
+      }))
+    });
+
+    expect(shown(record)).toContain(
+      [
+        'No schema changes.',
+        '',
+        LEFT_OUT_INTRO,
+        `  ${leftOutSentence({ namespace: 'bfloo', name: 'runs', why: 'bfloo' })}`
+      ].join('\n')
+    );
+    expect(shown(record)).toContain('  And 1 more table.');
+  });
+
+  test('says nothing of left-out tables when there are none', () => {
+    expect(shown(gateRecordWith())).not.toContain(LEFT_OUT_INTRO);
   });
 
   test('says where the record was written', () => {

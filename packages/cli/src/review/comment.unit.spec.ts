@@ -65,7 +65,7 @@ describe('commentOf', () => {
         '<!-- bfloo:review -->',
         '## bfloo review: passed',
         '',
-        'Compared `main` (`aaaaaaa`) with `feat/x` (`bbbbbbb`).',
+        'Compared `aaaaaaa` (merge base of `main`) with `feat/x` (`bbbbbbb`).',
         '',
         'No schema changes.',
         ''
@@ -278,7 +278,7 @@ describe('commentOf', () => {
         '<!-- bfloo:review -->',
         '## bfloo review: failed',
         '',
-        'Compared `main` (`aaaaaaa`) with `feat/x` (`bbbbbbb`).',
+        'Compared `aaaaaaa` (merge base of `main`) with `feat/x` (`bbbbbbb`).',
         '',
         'Findings: danger: 1, warning: 0, note: 1.',
         '',
@@ -314,9 +314,19 @@ describe('commentOf', () => {
   });
 
   test('shows a long commit as its first seven characters', () => {
-    const comment = commentOf(recordOf({ head: revision('feat/y', '0123456789abcdef') }));
+    const comment = commentOf(
+      recordOf({ head: revision('feat/y', '0123456789abcdef0123456789abcdef01234567') })
+    );
 
     expect(comment).toContain('`feat/y` (`0123456`)');
+  });
+
+  test("tells the merge base as the terminal does: its commit, then the ref it was found from, then the head's", () => {
+    const comment = commentOf(
+      recordOf({ base: revision('HEAD~1', '6d062a8e43eb6d062a8e43eb6d062a8e43eb6d06') })
+    );
+
+    expect(comment).toContain('Compared `6d062a8` (merge base of `HEAD~1`) with `feat/x`');
   });
 
   describe('size limit', () => {
@@ -579,13 +589,13 @@ describe('commentOf', () => {
       };
       const comment = commentOf(
         recordOf({
-          base: revision('</details>', '1234567890'),
+          base: revision('</details>', '1234567890123456789012345678901234567890'),
           changes: [added],
           baseLeftOut: [{ namespace: 'x', name: 'y', why: 'extension', extension: '</details>' }]
         })
       );
 
-      expect(comment).toContain('Compared `</details>` (`1234567`)');
+      expect(comment).toContain('Compared `1234567` (merge base of `</details>`)');
       expect(comment).toContain('- Column `t.c` is added (``x`</details>``, default `|\\n<b>`).');
       expect(comment).toContain('- `x.y`: created by the extension `</details>`.');
       // The two blocks' own closing tags are the only lines that close anything

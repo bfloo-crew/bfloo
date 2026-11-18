@@ -9,7 +9,7 @@ import { diffSnapshots } from '../../diff/compare.ts';
 import { findingsOf } from '../../findings/rules.ts';
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
-import { PIPELINE_OPTIONS } from '../../pipeline/options.ts';
+import { pipelineOptions } from '../../pipeline/options.ts';
 import { refusal } from '../../pipeline/refusal.ts';
 import { replayShown } from '../../pipeline/replaying.ts';
 import { branchPointOf, commitsOf, repositoryOf, throwawayOf } from '../../pipeline/repository.ts';
@@ -138,16 +138,16 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * of the base and then of the head (`--head`, `HEAD` when left out) on one empty throwaway
  * PostgreSQL database, whose address is in the variable `BFLOO_REPLAY_DATABASE_URL` (never an
  * option, as an option shows in the list of processes). With no address, bfloo starts a throwaway
- * PostgreSQL with Docker itself (from `--postgres-image`, `postgres:16` when left out), on a port
- * of localhost alone with a password made for the run, and removes it when the run ends, whatever
- * way it ends; it first removes the containers an interrupted run left. The base is the point where the head
- * branched off `--base` (`git merge-base`), not `--base`'s tip: a base that gained migrations
- * since is not judged against what the pull request never changed. The team's tool is given the
- * address in `--url-variable` (`DATABASE_URL` when left out). Each command may run
- * `--time-limit` minutes (10 when left out, 35791 at most). The structure after each is compared,
- * the destructive and risky steps found, and the result printed; `--comment` writes the pull
- * request comment's Markdown to a file and `--record` the review record's JSON (two different
- * files).
+ * PostgreSQL with Docker itself (from `--postgres-image`, `postgres:16-alpine` pinned by digest
+ * when left out), on a port of localhost alone with a password made for the run, and removes it
+ * when the run ends, whatever way it ends; it first removes the containers an interrupted run
+ * left. The base is the point where the head branched off `--base` (`git merge-base`), not
+ * `--base`'s tip: a base that gained migrations since is not judged against what the pull request
+ * never changed. The team's tool is given the address in `--url-variable` (`DATABASE_URL` when
+ * left out). Each command may run `--time-limit` minutes (10 when left out, 35791 at most). The
+ * structure after each is compared, the destructive and risky steps found, and the result
+ * printed; `--comment` writes the pull request comment's Markdown to a file and `--record` the
+ * review record's JSON (two different files).
  *
  * Exit code 0 when the check passes; 1 when it fails (a danger finding), and when the review
  * could not be made: no git repository, the database's variable unusable, or unset with Docker
@@ -168,9 +168,10 @@ export const REVIEW: Command = {
       type: 'string',
       value: 'ref',
       description:
-        "The pull request's base, a branch or a commit; the review starts where the head branched off it"
+        "The pull request's base, a branch or a commit; the review starts where the head branched off it",
+      required: true
     },
-    ...PIPELINE_OPTIONS,
+    ...pipelineOptions("The pull request's head"),
     comment: {
       type: 'string',
       value: 'file',

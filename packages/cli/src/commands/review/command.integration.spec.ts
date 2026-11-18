@@ -30,6 +30,14 @@ const MIGRATE = `"${process.execPath}" "${join(import.meta.dirname, '../../test/
 // The first migration of the projects below: users with an id and an email
 const USERS = 'CREATE TABLE users (id integer PRIMARY KEY, email text NOT NULL);';
 
+// What the text says of the tables left out, after the findings: every run here leaves out the
+// migration tool's table the test migrator keeps
+const LEFT_OUT_LINES = [
+  '',
+  'bfloo did not compare these tables.',
+  "  `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`)."
+];
+
 // A project's files by path: migrations and the like
 type Files = Readonly<Record<string, string>>;
 
@@ -171,6 +179,7 @@ describePostgres("the run's server", () => {
           'Changes: 1. Findings: danger 0, warning 0, note 0.',
           '',
           'No destructive or risky steps found.',
+          ...LEFT_OUT_LINES,
           '',
           `Wrote the comment to ${comment}.`,
           `Wrote the record to ${record}.`
@@ -217,6 +226,7 @@ describePostgres("the run's server", () => {
       expect(outcome.stdout).toStartWith(
         linesOf(
           'bfloo review: failed',
+          'The check fails until the danger findings are fixed.',
           `Compared ${shortOf(repo, 'main~1')} (merge base of main~1) with main (${shortOf(repo, 'main')}).`,
           'Changes: 1. Findings: danger 1, warning 0, note 0.',
           ''
@@ -224,6 +234,7 @@ describePostgres("the run's server", () => {
       );
       expect(outcome.stdout).toContain('danger: ');
       expect(outcome.stdout).toContain('`users.email`');
+      expect(outcome.stdout).toContain(`${LEFT_OUT_LINES.join('\n')}\n`);
       expect(outcome.stdout).toEndWith(`\nWrote the record to ${record}.\n`);
       expect(written.outcome).toBe('failed');
       expect(written.counts).toEqual({ danger: 1, warning: 0, note: 0 });
@@ -318,7 +329,8 @@ describePostgres("the run's server", () => {
           `Compared ${shortOf(repo, 'main~1')} (merge base of main~1) with main (${shortOf(repo, 'main')}).`,
           'Changes: 0. Findings: danger 0, warning 0, note 0.',
           '',
-          'No schema changes.'
+          'No schema changes.',
+          ...LEFT_OUT_LINES
         ),
         stderr: ''
       });
@@ -343,7 +355,8 @@ describePostgres("the run's server", () => {
           `Compared ${shortOf(repo, 'main~1')} (merge base of main) with topic (${shortOf(repo, 'topic')}).`,
           'Changes: 1. Findings: danger 0, warning 0, note 1.',
           '',
-          'note: Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built.'
+          'note: Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built.',
+          ...LEFT_OUT_LINES
         ),
         stderr: ''
       });
@@ -484,7 +497,7 @@ describePostgres("the run's server", () => {
           '<!-- bfloo:review -->',
           '## bfloo review: failed',
           '',
-          `Compared \`main~1\` (\`${shortOf(repo, 'main~1')}\`) with \`main\` (\`${shortOf(repo, 'main')}\`).`,
+          `Compared \`${shortOf(repo, 'main~1')}\` (merge base of \`main~1\`) with \`main\` (\`${shortOf(repo, 'main')}\`).`,
           '',
           'Findings: danger: 1, warning: 2, note: 1.',
           '',

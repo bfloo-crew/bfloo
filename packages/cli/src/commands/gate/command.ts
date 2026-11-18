@@ -13,7 +13,7 @@ import { findingsOf } from '../../findings/rules.ts';
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';
-import { PIPELINE_OPTIONS } from '../../pipeline/options.ts';
+import { pipelineOptions } from '../../pipeline/options.ts';
 import { refusal } from '../../pipeline/refusal.ts';
 import { replayShown } from '../../pipeline/replaying.ts';
 import { commitsOf, repositoryOf, throwawayOf } from '../../pipeline/repository.ts';
@@ -174,13 +174,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * (`HEAD` when left out) on one empty throwaway PostgreSQL database, whose address is in
  * `BFLOO_REPLAY_DATABASE_URL` (as for `bfloo review`, which replays from where the head branched
  * off its base instead). With no address, bfloo starts a throwaway PostgreSQL with Docker itself
- * (from `--postgres-image`, `postgres:16` when left out) and removes it when the run ends,
- * whatever way it ends. The target is the one database of the environment `--env` names in
- * `bfloo/config.yaml`, read as `bfloo ping` reads one, in a transaction that can change nothing;
- * an environment with several databases is refused, as the gate checks one per run. It keeps no
- * history and writes nothing to the target. The throwaway must be another database than the target:
- * a run whose two addresses name the same host, port and database is refused before anything
- * runs (a best effort, as `localhost` and `127.0.0.1`, or an alias, look different).
+ * (from `--postgres-image`, `postgres:16-alpine` pinned by digest when left out) and removes it
+ * when the run ends, whatever way it ends. The target is the one database of the environment
+ * `--env` names in `bfloo/config.yaml`, read as `bfloo ping` reads one, in a transaction that can
+ * change nothing; an environment with several databases is refused, as the gate checks one per
+ * run. It keeps no history and writes nothing to the target. The throwaway must be another
+ * database than the target: a run whose two addresses name the same host, port and database is
+ * refused before anything runs (a best effort, as `localhost` and `127.0.0.1`, or an alias, look
+ * different).
  *
  * The team's commands run in an environment that holds none of the variables the target's
  * connection reads in the config (only the throwaway's address, in `--url-variable`), so a tool
@@ -215,19 +216,21 @@ export const GATE: Command = {
     env: {
       type: 'string',
       value: 'name',
-      description: 'The environment in the config whose database is the target'
+      description: 'The environment in the config whose database is the target',
+      required: true
     },
     base: {
       type: 'string',
       value: 'ref',
       description:
-        'The commit already deployed to the target, whose migrations the target should hold'
+        'The commit already deployed to the target, whose migrations the target should hold',
+      required: true
     },
-    ...PIPELINE_OPTIONS,
+    ...pipelineOptions('The commit to deploy'),
     'accept-danger': {
       type: 'boolean',
       description:
-        'Let danger findings through; set it only in a job a person approved, such as a GitHub environment with required reviewers. Drift is never let through'
+        'Let danger findings through, only in a job a person approved, such as a GitHub environment with required reviewers; drift is never let through'
     },
     record: {
       type: 'string',

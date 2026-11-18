@@ -4,7 +4,9 @@
 import { describe, expect, test } from 'bun:test';
 
 import { render } from '../../output/terminal.ts';
+import { SHOWN_LEFT_OUT } from '../../review/constants.ts';
 import { findingSentence } from '../../review/finding-words.ts';
+import { failsSentence, LEFT_OUT_INTRO, leftOutSentence } from '../../review/report-words.ts';
 import { CHANGES, FINDINGS, recordOf } from '../../review/review.fixtures.ts';
 import { SHOWN_FINDINGS } from './constants.ts';
 import { exitCodeOf, renderReview, type WrittenFiles } from './report.ts';
@@ -45,6 +47,7 @@ describe('renderReview', () => {
     expect(shown(record)).toBe(
       [
         'bfloo review: failed',
+        'The check fails until the danger findings are fixed.',
         'Compared aaaaaaa (merge base of main) with feat/x (bbbbbbb).',
         'Changes: 1. Findings: danger 1, warning 0, note 1.',
         '',
@@ -54,6 +57,60 @@ describe('renderReview', () => {
       ].join('\n')
     );
     expect(exitCodeOf(record)).toBe(1);
+  });
+
+  test('says what a failed check means in the comment’s words, and says nothing of it when passed', () => {
+    const failed = recordOf({
+      changes: [CHANGES['column-removed']],
+      findings: [FINDINGS['column-dropped']]
+    });
+    const passed = recordOf({ changes: [CHANGES['table-added']] });
+
+    expect(shown(failed)).toContain(failsSentence());
+    expect(shown(passed)).not.toContain('The check fails');
+  });
+
+  test('lists the tables left out in the comment’s words, after the findings', () => {
+    const record = recordOf({
+      changes: [CHANGES['column-removed']],
+      findings: [FINDINGS['column-dropped']],
+      baseLeftOut: [
+        { namespace: 'bfloo', name: 'runs', why: 'bfloo' },
+        { namespace: 'public', name: 'geo', why: 'extension', extension: 'postgis' }
+      ]
+    });
+
+    expect(shown(record, { record: 'out.json' })).toContain(
+      [
+        `danger: ${findingSentence(FINDINGS['column-dropped'])}`,
+        '',
+        LEFT_OUT_INTRO,
+        `  ${leftOutSentence({ namespace: 'bfloo', name: 'runs', why: 'bfloo' })}`,
+        `  ${leftOutSentence({ namespace: 'public', name: 'geo', why: 'extension', extension: 'postgis' })}`,
+        '',
+        'Wrote the record to out.json.'
+      ].join('\n')
+    );
+    expect(shown(record)).toContain("  `bfloo.runs`: bfloo's own table.");
+  });
+
+  test('lists the first left-out tables and counts the rest', () => {
+    const baseLeftOut = Array.from({ length: SHOWN_LEFT_OUT + 2 }, (_, at) => ({
+      namespace: 'bfloo',
+      name: `t${String(at).padStart(2, '0')}`,
+      why: 'bfloo' as const
+    }));
+
+    const text = shown(recordOf({ baseLeftOut }));
+
+    // The record lists them by name, so the zero-padded names are in the order they were made
+    expect(text).toContain(`  \`bfloo.t${SHOWN_LEFT_OUT - 1}\`: bfloo's own table.`);
+    expect(text).not.toContain(`t${SHOWN_LEFT_OUT}\``);
+    expect(text).toContain('  And 2 more tables.');
+  });
+
+  test('says nothing of left-out tables when there are none', () => {
+    expect(shown(recordOf())).not.toContain(LEFT_OUT_INTRO);
   });
 
   test('lists the first findings and counts the rest', () => {

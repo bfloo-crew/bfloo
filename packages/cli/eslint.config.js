@@ -38,11 +38,11 @@ export default [
       pipeline: ['program', 'variables', 'replay', 'output', 'lib/docker.ts', 'lib/git.ts'],
       program: ['project', 'output', 'lib/utils'],
       snapshot: [],
-      replay: ['snapshot', 'lib/command.ts', 'lib/worktree.ts'],
+      replay: ['snapshot', 'lib/command.ts', 'lib/git.ts', 'lib/worktree.ts'],
       diff: ['snapshot'],
       findings: ['diff'],
       // The version of bfloo is an input, as the version sits in `program`, not imported here
-      review: ['diff', 'findings', 'snapshot'],
+      review: ['diff', 'findings', 'snapshot', 'lib/git.ts'],
       variables: ['config', 'project'],
       project: ['config', 'lib/problems.ts', 'lib/git.ts', 'lib/utils'],
       config: ['lib/yaml', 'lib/problems.ts', 'lib/utils'],

@@ -107,6 +107,23 @@ describe('commandHelp', () => {
     );
   });
 
+  test('marks a required option with (required) after its description, and no other', () => {
+    const text = render(
+      commandHelp('deploy', {
+        summary: 'Deploy',
+        options: {
+          env: { type: 'string', value: 'name', description: 'The environment', required: true },
+          dry: { type: 'boolean', description: 'Only say what would happen' }
+        },
+        run: done
+      }),
+      0
+    );
+
+    expect(text).toContain('      --env <name>  The environment (required)\n');
+    expect(text).toContain('      --dry         Only say what would happen\n');
+  });
+
   test('lists --help alone for a command with no options of its own', () => {
     const text = render(commandHelp('init', INIT), 0);
 

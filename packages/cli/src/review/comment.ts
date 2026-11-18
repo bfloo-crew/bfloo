@@ -1,19 +1,17 @@
 // The pull request comment, in Markdown, rendered from a review record
 
 import type { FindingSeverity } from '../findings/types.ts';
-import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { changeLine } from './change-words.ts';
-import {
-  BLOCK_RESERVE_CHARS,
-  COMMENT_MARKER,
-  COMMENT_MAX_CHARS,
-  FAILING_SEVERITIES,
-  SEVERITIES
-} from './constants.ts';
+import { BLOCK_RESERVE_CHARS, COMMENT_MARKER, COMMENT_MAX_CHARS, SEVERITIES } from './constants.ts';
 import { findingSentence } from './finding-words.ts';
 import { inlineCode } from './inline-code.ts';
-import { tableCode } from './names.ts';
-import type { ReviewRecord, ReviewRevision } from './types.ts';
+import {
+  comparedSentence,
+  failsSentence,
+  LEFT_OUT_INTRO,
+  leftOutSentence
+} from './report-words.ts';
+import type { ReviewRecord } from './types.ts';
 
 // The heading of each severity's group
 const GROUP_HEADINGS: Record<FindingSeverity, string> = {
@@ -21,11 +19,6 @@ const GROUP_HEADINGS: Record<FindingSeverity, string> = {
   warning: 'Warnings',
   note: 'Notes'
 };
-
-// A pull request's side: its ref and the first seven characters of its commit, in code spans
-function revisionText(revision: ReviewRevision): string {
-  return `${inlineCode(revision.ref)} (${inlineCode(revision.commit.slice(0, 7))})`;
-}
 
 // The counts as one line: `danger: 1, warning: 0, note: 2`
 function countsLine(record: ReviewRecord): string {
@@ -99,20 +92,6 @@ function findingsLines(record: ReviewRecord, room: number): string[] {
   return lines;
 }
 
-// A left-out table's line: where it is and why bfloo did not compare it
-function leftOutLine(item: SnapshotLeftOut): string {
-  const table = tableCode(item);
-  switch (item.why) {
-    case 'bfloo':
-      return `- ${table}: bfloo's own table.`;
-    case 'extension':
-      return `- ${table}: created by the extension ${inlineCode(item.extension)}.`;
-    case 'bookkeeping':
-      // `tool` is one string, naming every tool that shares the table's name
-      return `- ${table}: named as a migration tool's own table (${inlineCode(item.tool)}).`;
-  }
-}
-
 // A collapsed block: the summary line, a blank line (so the list renders as Markdown), the lines
 function details(summary: string, lines: string[]): string[] {
   return ['<details>', `<summary>${summary}</summary>`, '', ...lines, '', '</details>', ''];
@@ -137,7 +116,7 @@ function details(summary: string, lines: string[]): string[] {
 export function commentOf(record: ReviewRecord): string {
   // 1. The marker, the heading with the outcome, and what was compared
   const lines = [COMMENT_MARKER, `## bfloo review: ${record.outcome}`, ''];
-  lines.push(`Compared ${revisionText(record.base)} with ${revisionText(record.head)}.`, '');
+  lines.push(comparedSentence(record, inlineCode), '');
 
   // 2. The findings, or why there are none (a record with findings is never told as no changes)
   const blocks = [record.changes, record.leftOut].filter((list) => list.length > 0).length;
@@ -148,10 +127,7 @@ export function commentOf(record: ReviewRecord): string {
   } else {
     lines.push(`Findings: ${countsLine(record)}.`, '');
     if (record.outcome === 'failed') {
-      lines.push(
-        `The check fails until the ${FAILING_SEVERITIES.join(' and ')} findings are fixed.`,
-        ''
-      );
+      lines.push(failsSentence(), '');
     }
     lines.push(...findingsLines(record, roomLeft(lines, blocks)));
   }
@@ -165,9 +141,9 @@ export function commentOf(record: ReviewRecord): string {
 
   // 4. What the snapshots left out, collapsed, as many as the room holds
   if (record.leftOut.length > 0) {
-    const out = record.leftOut.map(leftOutLine);
+    const out = record.leftOut.map((item) => `- ${leftOutSentence(item)}`);
     const shown = fitted(out, roomLeft(lines, 1));
-    const intro = ['bfloo did not compare these tables.', ''];
+    const intro = [LEFT_OUT_INTRO, ''];
     lines.push(...details(`Left out (${record.leftOut.length})`, [...intro, ...shown]));
   }
   return `${lines.join('\n').trimEnd()}\n`;

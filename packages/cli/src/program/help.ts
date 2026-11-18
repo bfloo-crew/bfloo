@@ -6,7 +6,10 @@ import { asCommand, plain, say, type Word, type Words } from '@bfloo/words';
 import { hung } from '../output/layout.ts';
 import type { Line, Text } from '../output/types.ts';
 import { commandOptions, GLOBAL_OPTIONS } from './options.ts';
-import type { Command, CommandOptions } from './types.ts';
+import type { Command, CommandOption, CommandOptions } from './types.ts';
+
+// What ends the description of a required option in the help
+const REQUIRED_MARK = '(required)';
 
 // One row of a list: its left column, a command's name or an option, and what it is
 type Row = readonly [Word, string | Words];
@@ -75,6 +78,14 @@ function optionRows(options: CommandOptions): Row[] {
   return Object.entries(options).map(([name, option]): Row => {
     const short = option.short === undefined ? '    ' : `-${option.short}, `;
     const value = option.type === 'string' ? ` <${option.value ?? 'value'}>` : '';
-    return [`${short}--${name}${value}`, option.description];
+    return [`${short}--${name}${value}`, described(option)];
   });
+}
+
+// An option's description, with the mark of a required one after it: the same mark in every
+// command, so a person scanning a help finds what must be given the same way each time
+function described(option: CommandOption): Words {
+  return option.required === true
+    ? say`${option.description} ${REQUIRED_MARK}`
+    : say`${option.description}`;
 }

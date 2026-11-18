@@ -369,9 +369,11 @@ Comments are welcome anywhere.
 
 ### Checking it
 
-- `bfloo`, run bare, checks the file and shows its problems all at once (the first 20, then how
-  many more), each at its `file:line:column`, the file's path from the folder you run in, with
-  the text that puts it right where there is one.
+- `bfloo`, run bare, checks the file. When it is sound, it says so (`bfloo/config.yaml is fine.`,
+  the file's path from the folder you run in) and shows the help; outside any project it says so,
+  tells you to start one with `bfloo init`, and shows the help. When it is not sound, it shows its
+  problems all at once (the first 20, then how many more), each at its `file:line:column`, the
+  file's path from the folder you run in, with the text that puts it right where there is one.
 - `bfloo env` shows where each variable the file reads comes from.
 - `bfloo ping` connects to each database, read-only, in a transaction it rolls back, and says
   whether it can be reached, safely: the server's version, the role, whether it is a superuser,

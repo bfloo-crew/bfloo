@@ -5,16 +5,18 @@
 
 import { asKey, asPath, say } from '@bfloo/words';
 
+import { shortCommit } from '../../lib/git.ts';
 import type { ExitCode, Line, Text } from '../../output/types.ts';
-import { SEVERITIES } from '../../review/constants.ts';
+import { SEVERITIES, SHOWN_LEFT_OUT } from '../../review/constants.ts';
 import { driftLine } from '../../review/drift-words.ts';
 import { findingSentence } from '../../review/finding-words.ts';
+import { leftOutLines } from '../../review/report-words.ts';
 import type { GateRecord, ReviewRevision } from '../../review/types.ts';
 import { SHOWN_DRIFT, SHOWN_FINDINGS } from './constants.ts';
 
-// A side as a person reads it: its ref and the first seven characters of its commit
+// A side as a person reads it: its ref and its commit in the short form
 function revisionText(revision: ReviewRevision): string {
-  return `${revision.ref} (${revision.commit.slice(0, 7)})`;
+  return `${revision.ref} (${shortCommit(revision.commit)})`;
 }
 
 // What the drift, changes and findings come to, in one line: `Drift: 1. Changes: 3. Findings: ...`
@@ -54,7 +56,8 @@ function reasonLines(record: GateRecord): Line[] {
  * `Column ... exists only on the target (`text`).`, `Table ... is missing on the target.` or
  * `Column ... differs: ...` (the first {@link SHOWN_DRIFT}, the rest counted) under `The target
  * differs from what <base> deploys:`, each finding as `severity: sentence` (the first
- * {@link SHOWN_FINDINGS}, the rest counted; an accepted danger marked as such), what
+ * {@link SHOWN_FINDINGS}, the rest counted; an accepted danger marked as such), the tables left
+ * out (the first {@link SHOWN_LEFT_OUT}, the rest counted), what
  * `--accept-danger` let through said plainly, and where the record was written.
  *
  * @param record - The gate record.
@@ -103,7 +106,10 @@ export function renderGate(record: GateRecord, written?: string): Text {
     lines.push([`And ${more} more ${more === 1 ? 'finding' : 'findings'}.`]);
   }
 
-  // 4. What --accept-danger accepted, said plainly: let through when the gate passes, but not
+  // 4. The tables left out, as the review's comment tells them
+  lines.push(...leftOutLines(record.leftOut, SHOWN_LEFT_OUT));
+
+  // 5. What --accept-danger accepted, said plainly: let through when the gate passes, but not
   // when drift (which it never accepts) still blocks
   if (record.accepted.length > 0) {
     const count = record.accepted.length;
@@ -116,7 +122,7 @@ export function renderGate(record: GateRecord, written?: string): Text {
     );
   }
 
-  // 5. Where the record was written
+  // 6. Where the record was written
   return written === undefined
     ? lines
     : [...lines, [], say`Wrote the record to ${asPath(written)}.`];

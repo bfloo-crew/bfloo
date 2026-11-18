@@ -1,5 +1,6 @@
 // The review area's named settings: the record's format version, the comment's marker and size
-// budget, the order severities are told in, and which severities fail the check
+// budget, the order severities are told in, which severities fail the check, and how many
+// left-out tables the terminal lists
 
 import type { FindingSeverity } from '../findings/types.ts';
 
@@ -31,6 +32,12 @@ export const BLOCK_RESERVE_CHARS = 250;
  * 2026-11-13). The finding's facts and the review record keep the whole definition.
  */
 export const DEFINITION_MAX_CHARS = 300;
+
+/**
+ * The most left-out tables the terminal text of `review` and of `gate` lists; the rest are
+ * counted, and all are in the record.
+ */
+export const SHOWN_LEFT_OUT = 20;
 
 // TODO(docs): a page that tells every finding code and the safe way to write each step, linked
 // from where findings are shown; it waits for the owner (as of 2026-11-13)

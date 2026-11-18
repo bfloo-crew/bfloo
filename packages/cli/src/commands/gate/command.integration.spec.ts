@@ -36,6 +36,14 @@ const MIGRATOR = join(import.meta.dirname, '../../test/migrator.fixtures.ts');
 // The command that runs the test migrator, with the bun that runs the tests
 const MIGRATE = `"${process.execPath}" "${MIGRATOR}"`;
 
+// What the text says of the tables left out, after the findings: every run here leaves out the
+// migration tool's table the test migrator keeps
+const LEFT_OUT_LINES = [
+  '',
+  'bfloo did not compare these tables.',
+  "  `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`)."
+];
+
 // The first migration of the projects below: users with an id and an email
 const USERS = 'CREATE TABLE users (id integer PRIMARY KEY, email text NOT NULL);';
 
@@ -256,6 +264,7 @@ describePostgres("the run's server", () => {
           'Drift: 0. Changes: 1. Findings: danger 0, warning 0, note 0.',
           '',
           'No destructive or risky steps found.',
+          ...LEFT_OUT_LINES,
           '',
           `Wrote the record to ${record}.`
         ),
@@ -314,7 +323,8 @@ describePostgres("the run's server", () => {
           `Checked the production database against main~1 (${shortOf(repo, 'main~1')}), deploying main (${shortOf(repo, 'main')}).`,
           'Drift: 0. Changes: 1. Findings: danger 0, warning 0, note 0.',
           '',
-          'No destructive or risky steps found.'
+          'No destructive or risky steps found.',
+          ...LEFT_OUT_LINES
         ),
         stderr: ''
       });
@@ -434,7 +444,8 @@ describePostgres("the run's server", () => {
           'The target differs from what main~1 deploys:',
           '  Column `users.nick` exists only on the target (`text`).',
           '',
-          'No destructive or risky steps found.'
+          'No destructive or risky steps found.',
+          ...LEFT_OUT_LINES
         )
       );
     });
@@ -857,7 +868,8 @@ describePostgres("the run's server", () => {
         'The target differs from what main~1 deploys:',
         `  ${line}`,
         '',
-        'No destructive or risky steps found.'
+        'No destructive or risky steps found.',
+        ...LEFT_OUT_LINES
       );
     }
 

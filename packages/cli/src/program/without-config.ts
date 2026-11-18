@@ -16,9 +16,11 @@ import type { Format } from './types.ts';
 /** The message for a folder that belongs to no project. */
 export const NO_PROJECT = say`No Bfloo project here: no ${asPath(CONFIG_FILE)} in this folder or any folder above it.`;
 
-// What a command that needs a project says after NO_PROJECT, as text: how to start one. A bare
-// `bfloo` lists `init` in the help it shows next, and the JSON is for a program
-const START_ONE = say`Start one with '${asCommand('bfloo init')}'.`;
+/**
+ * What is said after {@link NO_PROJECT}, as text: how to start one. `env` and `ping` say it on
+ * stderr, a bare `bfloo` on stdout above its help; the JSON is for a program and leaves it out.
+ */
+export const START_ONE = say`Start one with '${asCommand('bfloo init')}'.`;
 
 /**
  * Says why a command can't have its project's config, with exit code 1: on stderr as text, or on

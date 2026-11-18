@@ -4,48 +4,58 @@
 import { asKey, say, type Words } from '@bfloo/words';
 
 import type { CommandOptions, OptionValues } from '../program/types.ts';
+import { MS_PER_MINUTE } from '../replay/constants.ts';
 import {
   DEFAULT_HEAD,
   DEFAULT_POSTGRES_IMAGE,
   DEFAULT_TIME_LIMIT_MINUTES,
-  MAX_TIME_LIMIT_MINUTES,
-  MS_PER_MINUTE
+  MAX_TIME_LIMIT_MINUTES
 } from './constants.ts';
 
-/** The options both commands take besides their own, as the help lists them after `--base`. */
-export const PIPELINE_OPTIONS: CommandOptions = {
-  head: {
-    type: 'string',
-    value: 'ref',
-    description: `The pull request's head; ${DEFAULT_HEAD} when left out`
-  },
-  migrate: {
-    type: 'string',
-    value: 'command',
-    description: 'The command that runs your migrations, run in a shell in each checkout'
-  },
-  install: {
-    type: 'string',
-    value: 'command',
-    description: "A command to run first in each checkout, such as 'npm ci'"
-  },
-  'url-variable': {
-    type: 'string',
-    value: 'name',
-    description:
-      'The variable your tool reads the database address from; DATABASE_URL when left out'
-  },
-  'time-limit': {
-    type: 'string',
-    value: 'minutes',
-    description: `Minutes each command may run, 1 to ${MAX_TIME_LIMIT_MINUTES}; ${DEFAULT_TIME_LIMIT_MINUTES} when left out`
-  },
-  'postgres-image': {
-    type: 'string',
-    value: 'image',
-    description: `The Docker image of the throwaway PostgreSQL; ${DEFAULT_POSTGRES_IMAGE} when left out. Used when bfloo starts the database itself, that is, when BFLOO_REPLAY_DATABASE_URL is not set`
-  }
-};
+/**
+ * The options both commands take besides their own, as the help lists them after `--base`. The
+ * head is what each command says it is, so the rest is declared once.
+ *
+ * @param head - What `--head` is in the command's words, without what is said of it when left out
+ * (`HEAD` is added): "The pull request's head" for a review, "The commit to deploy" for a gate.
+ * @returns The options, in the order the help lists them.
+ */
+export function pipelineOptions(head: string): CommandOptions {
+  return {
+    head: {
+      type: 'string',
+      value: 'ref',
+      description: `${head}; ${DEFAULT_HEAD} when left out`
+    },
+    migrate: {
+      type: 'string',
+      value: 'command',
+      description: 'The command that runs your migrations, run in a shell in each checkout',
+      required: true
+    },
+    install: {
+      type: 'string',
+      value: 'command',
+      description: "A command to run first in each checkout, such as 'npm ci'"
+    },
+    'url-variable': {
+      type: 'string',
+      value: 'name',
+      description:
+        'The variable your tool reads the database address from; DATABASE_URL when left out'
+    },
+    'time-limit': {
+      type: 'string',
+      value: 'minutes',
+      description: `Minutes each command may run, 1 to ${MAX_TIME_LIMIT_MINUTES}; ${DEFAULT_TIME_LIMIT_MINUTES} when left out`
+    },
+    'postgres-image': {
+      type: 'string',
+      value: 'image',
+      description: `The Docker image of the throwaway PostgreSQL, used when bfloo starts the database itself (BFLOO_REPLAY_DATABASE_URL is not set); ${DEFAULT_POSTGRES_IMAGE} when left out`
+    }
+  };
+}
 
 /** The options both commands share, checked. */
 export interface PipelineOptions {

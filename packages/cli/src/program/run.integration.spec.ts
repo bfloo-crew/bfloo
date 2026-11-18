@@ -1,5 +1,5 @@
-// A bare `bfloo` in folders on disk: the help in a sound project, the config's problems, no
-// project, and a folder it can't look in
+// A bare `bfloo` in folders on disk: that the config is fine and the help in a sound project, the
+// config's problems, no project, and a folder it can't look in
 
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -50,10 +50,25 @@ async function bare(cwd: string) {
 }
 
 describe('run with no arguments', () => {
-  test('prints the help inside a project whose config is sound', async () => {
+  test('says the config is fine, from where it runs, then prints the help, inside a sound project', async () => {
     const src = project(tempFolder(), SOUND);
 
-    expect(await bare(src)).toEqual({ exitCode: 0, stdout: HELP, stderr: '' });
+    expect(await bare(src)).toEqual({
+      exitCode: 0,
+      stdout: `../bfloo/config.yaml is fine.\n\n${HELP}`,
+      stderr: ''
+    });
+  });
+
+  test("names the config as bfloo/config.yaml when it runs in the project's own folder", async () => {
+    const folder = tempFolder();
+    project(folder, SOUND);
+
+    expect(await bare(folder)).toEqual({
+      exitCode: 0,
+      stdout: `bfloo/config.yaml is fine.\n\n${HELP}`,
+      stderr: ''
+    });
   });
 
   test("shows the config's problems, from where it runs, with exit code 1", async () => {
@@ -68,11 +83,12 @@ describe('run with no arguments', () => {
     });
   });
 
-  test('says no project is here, then prints the help, outside one', async () => {
+  test('says no project is here and how to start one, then prints the help, outside one', async () => {
     expect(await bare(tempFolder())).toEqual({
       exitCode: 0,
       stdout:
-        'No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.\n\n' +
+        'No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.\n' +
+        "Start one with 'bfloo init'.\n\n" +
         HELP,
       stderr: ''
     });
