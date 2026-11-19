@@ -189,8 +189,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * that reads those (Rails or Django settings reading `DB_HOST`, say) finds no way to production
  * and fails instead of migrating it. bfloo can't strip a file: a tool that reads its own `.env`
  * file itself (dotenv) could still find a production address there, so production addresses
- * belong out of the files the deploy job's checkout holds (as of 2026-11-12).
- * TODO(docs): say so in the user docs.
+ * belong out of the files the deploy job's checkout holds (as of 2026-11-12). The manual says so
+ * for a reader (`manual/cli/gate.md`).
  *
  * The gate is `blocked` when the target differs from what the base makes (drift, by name, ignoring
  * the tables both leave out), which no option lets through, or when the head's migrations have a

@@ -1,7 +1,7 @@
 # The bfloo GitHub Action: on a pull request it replays the team's migrations on a throwaway
 # PostgreSQL at the pull request's base and head commits, compares the database's structure after
 # each, and comments what the migrations do. It fails the job when one of them loses data or can
-# fail a deploy, so a required check holds the pull request back (docs/github-action.md).
+# fail a deploy, so a required check holds the pull request back (manual/cli/github-action.md).
 #
 # A composite action: its steps run in the calling job, on the runner. Two rules hold throughout.
 # Every third-party action is pinned by its full commit hash with the version beside it, as

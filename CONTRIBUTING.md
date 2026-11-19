@@ -60,6 +60,15 @@ exits, the database left running. After changing bfloo's code, `bun run build` a
 `bun run playground --clean` removes every playground's database and deletes the folders it
 made, and only those. It is for development only, and never part of `bfloo`.
 
+## The manual
+
+`manual/cli/` is the user manual, written for people who use the Bfloo CLI and their AI agents, not
+for people who work on the code (that is `docs/`). A change to what a user sees (an option, a
+message's meaning, an exit code, a JSON field, a finding, the config, the Action) changes its page
+in the same commit. Specs check that each command page lists exactly the options the command has,
+that `exit-codes.md` lists exactly its exit codes, and that every link and heading anchor leads
+somewhere, and `bun run verify` runs them.
+
 ## What the checks on a pull request do
 
 Two checks must pass before a merge. A maintainer can turn on auto-merge to have the pull request

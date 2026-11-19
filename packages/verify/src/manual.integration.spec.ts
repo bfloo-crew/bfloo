@@ -1,0 +1,60 @@
+// The repository's own manual held to the manual's rules: every page under manual/ and the root
+// README, so a broken link or anchor, a second H1 or a dated note fails here with the page named
+
+import { describe, expect, test } from 'bun:test';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { manualProblems } from './manual.ts';
+import { ROOT } from './test/checks.ts';
+
+// Every Markdown file under a folder, by path from the repository's root
+function markdownUnder(folder: string): string[] {
+  return readdirSync(join(ROOT, folder), { withFileTypes: true }).flatMap((entry) => {
+    const path = `${folder}/${entry.name}`;
+    if (entry.isDirectory()) return markdownUnder(path);
+    return entry.name.endsWith('.md') ? [path] : [];
+  });
+}
+
+// Reads a file of the repository, or nothing when it is not a file
+function read(path: string): string | undefined {
+  const full = join(ROOT, path);
+  return existsSync(full) && statSync(full).isFile() ? readFileSync(full, 'utf8') : undefined;
+}
+
+// The manual's own pages
+const MANUAL_PAGES = markdownUnder('manual');
+
+// The manual's pages and the root README, which links into it
+const PAGES = [...MANUAL_PAGES, 'README.md'];
+
+describe('the manual', () => {
+  test('has the pages of the CLI manual', () => {
+    const expected = [
+      'README',
+      'install',
+      'first-review',
+      'how-it-works',
+      'init',
+      'env',
+      'ping',
+      'review',
+      'gate',
+      'config',
+      'github-action',
+      'findings',
+      'exit-codes',
+      'json',
+      'migrate-command'
+    ].map((name) => `manual/cli/${name}.md`);
+
+    expect(expected.filter((page) => !MANUAL_PAGES.includes(page))).toEqual([]);
+  });
+
+  test('passes the link, anchor, heading and dated-note rules, page by page', () => {
+    const pages = new Map(PAGES.map((path) => [path, readFileSync(join(ROOT, path), 'utf8')]));
+
+    expect(manualProblems(pages, new Set(MANUAL_PAGES), read)).toEqual([]);
+  });
+});

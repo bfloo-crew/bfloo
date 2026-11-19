@@ -1,0 +1,179 @@
+# Writing a migrate command
+
+`bfloo review` and `bfloo gate` do not know your migration tool. You give them a command,
+`--migrate`, that applies your migrations to the database named by a variable, and they run it for
+you, twice, on a throwaway database. This page lists what that command must do, then shows one for
+each common tool. If your command meets every rule below, the Bfloo CLI can use it.
+
+## The rules
+
+1. **It runs in the root of a checkout of committed files.** The command is run by the system's
+   shell, with the temporary checkout's root as its working folder, not the folder you ran
+   `bfloo` in. A project in a subfolder (a monorepo) must change folder itself:
+   `--migrate 'cd packages/api && npx prisma migrate deploy'`. Only files git tracks are there:
+   no untracked files, no `.env` that is not committed, and no `node_modules`.
+2. **It reads the database address from one variable.** The variable is `DATABASE_URL`, or the one
+   you name with `--url-variable`. The Bfloo CLI sets it to the throwaway database's address,
+   whatever it held in your shell. The libpq variables (`PGHOST`, `PGDATABASE`, `PGPASSWORD` and
+   the others that start with `PG` and a capital) are removed, so your tool cannot reach your own
+   database through them. Everything else in your shell's environment is passed on.
+3. **It needs nothing that is not committed.** Dependencies are not installed: use `--install`,
+   such as `--install 'npm ci'`, which runs first in each checkout, and has the same time limit.
+4. **It builds the whole schema from nothing at the base.** The throwaway database is empty when
+   the first run starts, so the migrations at the base commit must create everything the base
+   has.
+5. **It applies only what is new.** It runs at the base commit, and then again at the head commit,
+   on the same database. The second run must apply only the migrations the pull request added, and
+   not fail on the ones already applied. Tools that record what they applied in a table of their
+   own do this by themselves. A script of your own must do the same. The bookkeeping tables of
+   the common tools are left out of the comparison.
+6. **It exits with code 0 on success,** and with another code on any failure. Any other code
+   stops the run.
+7. **It does not read the terminal.** Its standard input is closed. A command that asks a question
+   gets an end of input at once.
+8. **It ends within the time limit.** Each command, `--install` included, may run `--time-limit`
+   minutes (10 when left out, up to 35791). At the limit the command and everything it started
+   are killed, and the run stops.
+9. **It runs on PostgreSQL 16.** The default throwaway database is PostgreSQL 16 without
+   extensions. If your migrations need extensions, name an image that has them with
+   `--postgres-image`, or give your own database in `BFLOO_REPLAY_DATABASE_URL`.
+
+## What you see when it fails
+
+The run stops, with exit code 4. The message names the command (`install` or `migrate`), the
+commit it ran at, how it ended, and the last 20 lines of its output (standard output and standard
+error together):
+
+```text
+The migrate command bun run scripts/nope.ts failed at the base commit 'ea37cc3': it exited with code 1.
+The end of its output:
+error: Module not found "scripts/nope.ts"
+```
+
+A command that runs too long is reported as having run past its time limit and been stopped, and
+one that a signal ended as ended by that signal. A command that printed nothing says so.
+The Bfloo CLI keeps the last 64 KB of the output. The throwaway database's address and password
+are replaced by `***` wherever they appear in it.
+
+## One command for each tool
+
+Each of these shows the command, and what the tool's own documentation says it does. Check them
+against the version of the tool you use.
+
+### Drizzle
+
+```bash
+bfloo review --base main --install 'npm ci' --migrate 'npx drizzle-kit migrate'
+```
+
+`drizzle-kit migrate` runs the SQL files of your migrations folder that the database's migration
+log does not list yet. It takes the connection from `drizzle.config.ts` (or from `--url` on its
+command line), so the config must read the variable:
+
+```ts
+import { defineConfig } from 'drizzle-kit';
+
+export default defineConfig({
+  dialect: 'postgresql',
+  schema: './src/schema.ts',
+  out: './drizzle',
+  dbCredentials: { url: process.env.DATABASE_URL! }
+});
+```
+
+The migration log is a table, `__drizzle_migrations`, that the comparison leaves out.
+
+### Prisma
+
+```bash
+bfloo review --base main --install 'npm ci' --migrate 'npx prisma migrate deploy'
+```
+
+`prisma migrate deploy` applies the migrations that are pending, and no others, and does not
+generate the client or use a shadow database. This is the command for Prisma 5, 6 and 7. It is not
+tried with Prisma 8.
+
+The tool must read the variable. In Prisma 5 and 6, the `datasource` block of `schema.prisma`
+reads `url = env("DATABASE_URL")`. In Prisma 7 the address is set in `prisma.config.ts`:
+
+```ts
+import { defineConfig, env } from 'prisma/config';
+
+export default defineConfig({
+  datasource: {
+    url: env('DATABASE_URL')
+  }
+});
+```
+
+Prisma 7 does not load `.env` files by itself, which suits the replay: the address comes from the
+variable. The migration table, `_prisma_migrations`, is left out of the comparison.
+
+### Rails
+
+```bash
+bfloo review --base main --install 'bundle install' --migrate 'bin/rails db:migrate'
+```
+
+`bin/rails db:migrate` runs the migrations that have not been run yet, and then updates
+`db/schema.rb`; that file is changed in the temporary checkout, which is removed. Rails merges
+`config/database.yml` with `DATABASE_URL`, and where both say something, `DATABASE_URL` wins,
+unless `database.yml` sets a `url` key: with one, Rails ignores `DATABASE_URL`, and the replay
+would not reach the throwaway database. The tables `schema_migrations` and
+`ar_internal_metadata` are left out of the comparison.
+
+### Django
+
+```bash
+bfloo review --base main --install 'pip install -r requirements.txt' --migrate 'python manage.py migrate'
+```
+
+`python manage.py migrate` runs every migration that is not applied yet and records each. Django
+does not read a database address from an environment variable by itself: your `settings.py` must
+do it, with `os.environ` or a package such as `dj-database-url`, so that `DATABASES` points at
+`DATABASE_URL`. The table `django_migrations` is left out of the comparison.
+
+### Plain SQL files and a script
+
+If you apply SQL files with a script of your own, the script has to do what a tool does: keep a
+record of the files applied, and apply only the others. This script, in a project that has `bun`,
+applies the files of `migrations/` in name order and records each in `schema_migrations`, a name
+that the comparison leaves out:
+
+```ts
+// scripts/migrate.ts
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const url = process.env.DATABASE_URL;
+if (url === undefined || url === '') {
+  console.error('DATABASE_URL is not set');
+  process.exit(1);
+}
+
+const sql = new Bun.SQL(url);
+await sql.unsafe('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY)');
+const done = new Set((await sql`SELECT name FROM schema_migrations`).map((row) => row.name));
+
+const folder = join(import.meta.dir, '..', 'migrations');
+for (const file of readdirSync(folder).sort()) {
+  if (done.has(file)) continue;
+  await sql.unsafe(readFileSync(join(folder, file), 'utf8'));
+  await sql`INSERT INTO schema_migrations (name) VALUES (${file})`;
+  console.log(`applied ${file}`);
+}
+await sql.close();
+```
+
+```bash
+bfloo review --base main --migrate 'bun run scripts/migrate.ts'
+```
+
+Any language does, as long as the script follows the rules above. A script that is not committed
+is not in the checkout.
+
+## See also
+
+- [`bfloo review`](review.md) and [`bfloo gate`](gate.md): the commands that run it.
+- [How it works](how-it-works.md): what the replay does with the database.
+- [first-review](first-review.md): a first review from start to finish.

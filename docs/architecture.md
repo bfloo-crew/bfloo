@@ -61,8 +61,12 @@ src/
 
 The user manual is not in this tree: it is the folder `manual/` at the root of the repository,
 Markdown for now, apart from `docs/` (for people who work on the code). Its CLI pages are in
-`manual/cli/`; the first is `manual/cli/findings.md`, one section for each finding code, which
-`review/findings-docs.unit.spec.ts` holds true to the code.
+`manual/cli/`, among them `manual/cli/findings.md`, one section for each finding code, which
+`review/findings-docs.unit.spec.ts` holds true to the code. Two more specs in the CLI hold a page
+to the code they read (`commands/options-docs.unit.spec.ts`: a command page's options;
+`output/exit-codes-docs.unit.spec.ts`: `exit-codes.md`), and `packages/verify` holds every page to
+the rules that need no code (`manual.ts`, `manual.unit.spec.ts`, `manual.integration.spec.ts`: each
+relative link leads to a file, each anchor to a heading, one H1 a page, no dated note).
 
 The connecting code, `connection/` and `lib/postgres.ts`, is not in this tree: it is the
 workspace package `@bfloo/database` (`packages/database`, below).
@@ -77,7 +81,9 @@ this list: a change that adds, moves or removes a file updates it.
   `version.ts`), `without-config.ts` (what any command says without a sound config),
   `unknown-target.ts` (what any command says of an `--env` or `--db` the config lacks), `crash.ts`
   (what a run that throws ends with).
-- **`commands`**: `registry.ts` (`COMMANDS`, in the order `bfloo --help` lists them), then a folder
+- **`commands`**: `registry.ts` (`COMMANDS`, in the order `bfloo --help` lists them),
+  `options-docs.fixtures.ts` and its spec (each command page of the manual lists exactly the
+  options of the command's help, with its `required` and value), then a folder
   per command: `command.ts` (its run) and `report.ts` (what it shows, pure). A command that asks
   holds its questions too, as `init` does: `constants.ts` (its defaults), `types.ts` (the plan its
   files share), `questions.ts` (the questions, given `ask`), then `report.ts` and `command.ts`.
@@ -121,9 +127,11 @@ this list: a change that adds, moves or removes a file updates it.
   sits between `commands` and `replay` and `@bfloo/database` (as of 2026-11-12), so `bfloo review`
   and `bfloo gate`, which never import each other, run the same steps up to the diff.
 - **`output`**: `types.ts` (the text, each styled span marked by what it is, and the outcome),
-  `constants.ts` (how much is shown, and the exit code of a `review` or `gate` that could not be
-  made), `layout.ts` (where a line's continuation lines start, and a line never wrapped: `hung`, `columnLine`, `verbatim`), `problem-list.ts` (a file's problems laid
-  out), `json.ts` (the `--json` line), `terminal.ts` (the look of each style, one table, and text
+  `constants.ts` (how much is shown, the list of exit codes `ExitCode` is made from, the codes
+  signals give, and the exit code of a `review` or `gate` that could not be made),
+  `exit-codes-docs.fixtures.ts` and its spec (`manual/cli/exit-codes.md` lists exactly those
+  codes), `layout.ts` (where a line's continuation lines start, and a line never wrapped: `hung`,
+  `columnLine`, `verbatim`), `problem-list.ts` (a file's problems laid out), `json.ts` (the `--json` line), `terminal.ts` (the look of each style, one table, and text
   rendered safely for a stream, each line wrapped to its width; how many colours it shows, how
   wide a line may be, the wrapping and the painting are `@bfloo/terminal`'s).
 - **`config`**, pure, text in and a config or every problem out, and a config out as text:
@@ -310,7 +318,7 @@ this list: a change that adds, moves or removes a file updates it.
 - **The GitHub Action** (as of 2026-11-12), outside `packages/cli/src`: `action.yml` at the root
   (a composite action: build bfloo, start a throwaway PostgreSQL, run `bfloo review`, write the
   job summary, keep one PR comment up to date, remove the database, fail the job on danger),
-  self-tested by `.github/workflows/action.yml` and documented in `docs/github-action.md`.
+  self-tested by `.github/workflows/action.yml` and documented in `manual/cli/github-action.md`.
   `packages/verify` holds it to the workflow-safety rules (`workflow-safety.ts`: pinned actions,
   no script injection; every GitHub Actions file passes them) and runs its shell steps under
   bash with stand-ins (`action.integration.spec.ts`).

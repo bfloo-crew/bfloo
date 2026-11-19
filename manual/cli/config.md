@@ -1,34 +1,59 @@
-# bfloo/config.yaml
+# `bfloo/config.yaml`
 
-`bfloo/config.yaml` tells bfloo a project's databases and where they run. It sits in a folder named
-`bfloo/` at the root of the project, and is committed with the code.
+`bfloo/config.yaml` tells the Bfloo CLI a project's databases and where they run. It sits in a
+folder named `bfloo/` at the root of the project, and is committed with the code.
 
 **Passwords, and addresses that carry one, always come from variables.** The file is committed,
-so it never holds a secret: bfloo refuses one written in it.
+so it never holds a secret: the Bfloo CLI refuses one written in it.
 
-bfloo finds the file from the folder it runs in or any folder above it, as git finds `.git`, so
-every command works from anywhere inside the project. The folder that holds `bfloo/` is the
-project's folder: paths in the file are relative to it, unless said otherwise below.
+The Bfloo CLI finds the file from the folder it runs in or any folder above it, as git finds
+`.git`, so every command that reads the file works from anywhere inside the project. The folder
+that holds `bfloo/` is the project's folder: paths in the file are relative to it, unless said
+otherwise below.
 
-This page describes bfloo as of 2026-10-20, which supports PostgreSQL 16 only.
+Which commands read the file:
 
-## The file bfloo init writes
+- [`bfloo env`](env.md) and [`bfloo ping`](ping.md) read it, and need it.
+- [`bfloo gate`](gate.md) reads it too: `--env` names one of its environments, the same ones
+  `env` and `ping` use, and the gate checks one database per run.
+- [`bfloo review`](review.md) needs no config. It runs in any git repository.
+- [`bfloo init`](init.md) writes it.
 
-`bfloo init` writes a file like this one, from the database address the project already sets:
+The Bfloo CLI works with PostgreSQL 16 only.
+
+## The file `bfloo init` writes
+
+[`bfloo init`](init.md) writes a file like this one, from the database address the project
+already sets. This is the text `bfloo init --dry-run --yes` prints for a folder with a `.env` that
+holds `DATABASE_URL`:
 
 ```yaml
+# bfloo's config: the project's databases, and where they run. It is committed with the code,
+# so it holds no secret: a password, or an address with one, is read from a variable.
+# Every option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+
+# Each database: a name you choose, and its schema file, relative to bfloo/.
 databases:
   main: { file: main.yaml }
 
+# Where the databases run: how each environment reaches them, by name.
 environments:
   local:
-    env_files: [.env]
+    # .env files this environment reads variables from, before any the whole project reads.
+    # A variable set in the shell wins over them.
+    env_files:
+      - .env
+
+    # How to reach each database: its address, or its parts, each read from a variable or
+    # written here (a password only read).
     connections:
-      main: { url: { env: DATABASE_URL } }
+      main:
+        url: { env: DATABASE_URL }
 ```
 
 - `main` is the database's name. `file: main.yaml` is where its schema will be written, in
-  `bfloo/`; bfloo doesn't read it yet.
+  `bfloo/`. The Bfloo CLI does not read that file yet: it only checks that `file` is written, as
+  text.
 - `local` is an environment: a place the database runs, such as your machine, staging or
   production.
 - `{ env: DATABASE_URL }` means "read it from the variable `DATABASE_URL`": from your shell, or
@@ -63,22 +88,25 @@ environments:
 ```
 
 No `.env` file is needed in CI: the job's variables are read from the shell. No `tls` line is
-needed either: for a server on another machine, bfloo checks its certificate (`verify-full`) unless
-told otherwise ([TLS](#tls)). Then, in CI:
+needed either: for a server on another machine, the Bfloo CLI checks its certificate
+(`verify-full`) unless told otherwise ([TLS](#tls)). Then, in CI:
 
-```sh
+```bash
 bfloo ping --env production
 ```
+
+The same environment is the one [`bfloo gate --env production`](gate.md) checks in a deploy
+pipeline.
 
 ### PostgreSQL in Docker
 
 **From your machine,** through the port Compose publishes (`ports: ["5432:5432"]`), the database is
 on this machine: `DATABASE_URL` holds `postgres://app:secret@localhost:5432/app`, and nothing more
-is needed. bfloo connects without TLS to `localhost`, `127.0.0.1` and `::1`.
+is needed. The Bfloo CLI connects without TLS to `localhost`, `127.0.0.1` and `::1`.
 
 **From another container,** by the database's service name (`db`), the database is on another
-machine as far as bfloo can tell, and bfloo asks for TLS, which a development database rarely has.
-Turn TLS off, and say that it is meant:
+machine as far as the Bfloo CLI can tell, and it asks for TLS, which a development database rarely
+has. Turn TLS off, and say that it is meant:
 
 ```yaml
 databases:
@@ -102,8 +130,8 @@ With an address, write `?sslmode=disable` at its end, and `allow_unverified_tls:
 ### A server signed by your own certificate authority
 
 A managed database or a company server often has a certificate signed by its own certificate
-authority (CA), not by a public one. Give bfloo the CA's certificate, a file you can commit, as it
-holds no secret:
+authority (CA), not by a public one. Give the Bfloo CLI the CA's certificate, a file you can
+commit, as it holds no secret:
 
 ```yaml
 databases:
@@ -123,16 +151,16 @@ environments:
 `ca_file` is relative to the project's folder. With an address, write
 `?sslmode=verify-full&sslrootcert=certs/db-ca.pem` at its end.
 
-## When bfloo refuses a connection
+## When the Bfloo CLI refuses a connection
 
 `bfloo ping` says what went wrong, and what to do, beside the connection. The ones about TLS:
 
-| bfloo's message says                        | What to do                                                      |
+| The message says                            | What to do                                                      |
 | ------------------------------------------- | --------------------------------------------------------------- |
 | … nothing checks it reaches your server     | Use `verify-full`; on a network that is yours, allow it instead |
 | … doesn't encrypt connections               | Turn TLS on there; on a network that is yours, `disable` it     |
 | … isn't signed by an authority trusted here | Give the CA's certificate: `ca_file`, or `sslrootcert` in a URL |
-| … isn't for '<name>'                        | Connect by that name, or, in parts, give it as `server_name`    |
+| … isn't for `<name>`                        | Connect by that name, or, in parts, give it as `server_name`    |
 | … only takes encrypted connections          | Write `verify-full`: as `mode`, or as `sslmode` in a URL        |
 | … has expired, or … isn't valid yet         | Renew it at the server, or check this machine's clock           |
 
@@ -163,8 +191,8 @@ databases:
   analytics: { file: analytics.yaml }
 ```
 
-Each database has a name and `file`, its schema file, a path relative to `bfloo/`. bfloo doesn't
-read the schema file yet (as of 2026-10-20): it checks only that `file` is written, as text.
+Each database has a name and `file`, its schema file, a path relative to `bfloo/`. The Bfloo CLI
+does not read that file yet: it checks only that `file` is written, as text.
 
 ### Environments
 
@@ -183,7 +211,10 @@ environments:
 
 Each name under `connections` is one of `databases`; a name that isn't is refused, with the one it
 most likely meant. An environment needn't reach every database: `bfloo ping --env local` checks
-the ones it lists.
+the ones it lists, and `bfloo ping --db main` checks `main` in every environment that lists it.
+
+[`bfloo gate --env <name>`](gate.md) reads the same environments. It checks one database per run,
+so an environment you gate lists exactly one; with none or several, it says so and stops.
 
 ### A connection
 
@@ -199,7 +230,7 @@ connections:
 
 `url` is always read from a variable, as a URL usually carries a password. It is a PostgreSQL URL:
 
-```
+```text
 postgres://user:password@host:5432/database?sslmode=verify-full
 ```
 
@@ -211,7 +242,7 @@ postgres://user:password@host:5432/database?sslmode=verify-full
 - One host only: several hosts (`host1,host2`) are refused, and so is a Unix socket (no host, a
   path, or `?host=`).
 
-bfloo reads three of the URL's parameters, each given once:
+The Bfloo CLI reads three of the URL's parameters, each given once:
 
 | Parameter         | Means                                                              |
 | ----------------- | ------------------------------------------------------------------ |
@@ -221,7 +252,7 @@ bfloo reads three of the URL's parameters, each given once:
 | Any other         | Ignored, without a word: `connect_timeout`, `options` and the rest |
 
 `sslcert`, `sslkey`, `sslpassword`, `sslcrl`, `sslcrldir` and `require_auth` are refused: they
-would secure the connection in a way bfloo doesn't support yet. bfloo waits 10 seconds for a
+would secure the connection in a way the Bfloo CLI doesn't support yet. It waits 10 seconds for a
 connection, whatever the URL says, and names itself `bfloo` to the server.
 `channel_binding=require` is a wish, not a guarantee: the driver binds the channel only when the
 server offers to, and `bfloo ping` says so.
@@ -251,27 +282,28 @@ connections:
 `port` is a number: `"5432"`, in quotes, is text, and refused. A `host` that starts with `/` (a
 Unix socket) is refused when `bfloo ping` connects.
 
-**Without a password,** bfloo connects with none: it never reads `~/.pgpass`. If the server asks
-for one, `bfloo ping` says so: for a URL, it names the variable that holds it; for parts, it says
-to add `password: { env: … }`.
+**Without a password,** the Bfloo CLI connects with none: it never reads `~/.pgpass`. If the
+server asks for one, `bfloo ping` says so: for a URL, it names the variable that holds it; for
+parts, it says to add `password: { env: … }`.
 
 ### TLS
 
-How a connection is encrypted, and whether bfloo checks it reaches your server, is its mode:
+How a connection is encrypted, and whether the Bfloo CLI checks it reaches your server, is its
+mode:
 
-| Mode          | Encrypted | Checks the server                                            |
-| ------------- | --------- | ------------------------------------------------------------ |
-| `disable`     | No        | No                                                           |
-| `require`     | Yes       | No                                                           |
-| `verify-ca`   | Yes       | Its certificate is signed by a CA bfloo trusts               |
-| `verify-full` | Yes       | That, and the certificate is for the host bfloo connected to |
+| Mode          | Encrypted | Checks the server                                         |
+| ------------- | --------- | --------------------------------------------------------- |
+| `disable`     | No        | No                                                        |
+| `require`     | Yes       | No                                                        |
+| `verify-ca`   | Yes       | Its certificate is signed by a CA it trusts               |
+| `verify-full` | Yes       | That, and the certificate is for the host it connected to |
 
 libpq's `allow` and `prefer` (libpq is PostgreSQL's own client library, whose words URLs use) are
 refused: they may connect without encryption, and never check the server.
 
-**When no mode is written,** bfloo chooses by the host: `disable` on this machine (`localhost`,
-`127.0.0.1` or `::1`, and only these), `verify-full` anywhere else, Docker's service names
-included.
+**When no mode is written,** the Bfloo CLI chooses by the host: `disable` on this machine
+(`localhost`, `127.0.0.1` or `::1`, and only these), `verify-full` anywhere else, Docker's service
+names included.
 
 In the parts shape, `tls` holds the mode and what checks it:
 
@@ -281,9 +313,10 @@ In the parts shape, `tls` holds the mode and what checks it:
 | `ca_file`     | Optional: the CA's certificate, relative to the project's folder         |
 | `server_name` | Optional: the name the certificate must be for, when it isn't the host's |
 
-- `ca_file` is the path of the certificate's file, which bfloo reads when it connects: a
+- `ca_file` is the path of the certificate's file, which the Bfloo CLI reads when it connects: a
   certificate is always read from its file, never from a variable's value.
-- `ca_file` replaces the CAs bfloo trusts out of the box (the public ones): only it is trusted.
+- `ca_file` replaces the CAs the Bfloo CLI trusts out of the box (the public ones): only it is
+  trusted.
   It is checked by `verify-ca` and `verify-full` alone, so beside `disable` or `require` it is
   refused. A file that is missing, can't be read or holds no certificate fails in `bfloo ping`.
 - `server_name` is checked by `verify-full` alone, and refused beside any other mode.
@@ -291,12 +324,12 @@ In the parts shape, `tls` holds the mode and what checks it:
 
 In a URL, the mode is `sslmode` and the CA's certificate `sslrootcert`, relative to the project's
 folder too. There, as libpq does, `sslmode=require` with `sslrootcert` checks the signer, as
-`verify-ca` does. `sslrootcert=system` means the CAs bfloo trusts and `verify-full`; beside any
-other `sslmode` it is refused.
+`verify-ca` does. `sslrootcert=system` means the CAs the Bfloo CLI trusts and `verify-full`; beside
+any other `sslmode` it is refused.
 
 **Unchecked TLS to another machine.** `disable` or `require` to a server on another machine leaves
 the connection open to anyone on the network between: `require` encrypts it, but nothing checks it
-reaches your server. bfloo refuses it, unless the connection allows it with
+reaches your server. The Bfloo CLI refuses it, unless the connection allows it with
 `allow_unverified_tls: true`:
 
 ```yaml
@@ -326,7 +359,7 @@ starting with a digit.
 
 **The first place that sets a variable wins,** in this order:
 
-1. the shell bfloo runs in;
+1. the shell the Bfloo CLI runs in;
 2. the environment's own `env_files`, in the order listed;
 3. the project's `env_files`, in the order listed.
 
@@ -342,14 +375,14 @@ that environment: `bfloo ping` says so, and fails with `--env`.
 it is. A file listed but missing is not an error: its variables are just not there, as in CI, and
 `bfloo env` says it doesn't exist; for one that can't be read, such as a folder, it says why.
 
-`bfloo env` and `bfloo ping` read only the `.env` files the config lists. `bfloo init`, before
-there is a config, looks for the project's address in the shell and in `.env.local`,
-`.env.development` and `.env` in the project's folder. Finding none in a git repository, it looks
-in those files in the folders above too, up to the repository's root, only to say which one to
-list. It writes variables' names, never their values.
+`bfloo env`, `bfloo ping` and `bfloo gate` read only the `.env` files the config lists.
+`bfloo init`, before there is a config, looks for the project's address in the shell and in
+`.env.local`, `.env.development` and `.env` in the project's folder. Finding none in a git
+repository, it looks in those files in the folders above too, up to the repository's root, only to
+say which one to list. It writes variables' names, never their values.
 
-libpq's own variables (`PGHOST`, `PGPASSWORD`, `PGSSLMODE` and the rest) never change how bfloo
-connects: only the config does. The config can still read them, as `{ env: PGHOST }`.
+libpq's own variables (`PGHOST`, `PGPASSWORD`, `PGSSLMODE` and the rest) never change how the
+Bfloo CLI connects: only the config does. The config can still read them, as `{ env: PGHOST }`.
 
 `bfloo env` shows where each variable comes from (the shell, or a file and its line), never its
 value.
@@ -379,12 +412,12 @@ Comments are welcome anywhere.
   whether it can be reached, safely: the server's version, the role, whether it is a superuser,
   and the connection's TLS. Each query has 10 seconds. A server other than PostgreSQL 16 fails.
 
-`bfloo env` and `bfloo ping` take `--json`, for scripts and agents; with it, they list every
-problem of the file.
+Every command takes `--json`, for scripts and agents; with it, `env`, `ping` and `gate` list every
+problem of the file, not only the first 20. The shapes are on [the JSON page](json.md).
 
-## What bfloo reads in a .env file
+## What the Bfloo CLI reads in a `.env` file
 
-```sh
+```bash
 # a comment
 DB_HOST=db.internal
 export DB_USER=app
@@ -400,4 +433,4 @@ DB_NOTE='single quotes keep \n as it is'
   `app`. Quote a value that holds `#`; `bfloo env` points out a value cut this way.
 - `$VAR` and `${VAR}` are kept as written, never expanded.
 - A name set twice in one file takes its last value.
-- A line bfloo can't read is skipped, without a word.
+- A line the Bfloo CLI can't read is skipped, without a word.

@@ -5,6 +5,8 @@
 import type { Ending, LayoutMark } from '@bfloo/terminal';
 import type { Meaning } from '@bfloo/words';
 
+import type { EXIT_CODES } from './constants.ts';
+
 /**
  * The code `bfloo` exits with.
  *
@@ -20,7 +22,7 @@ import type { Meaning } from '@bfloo/words';
  * for everything else that stops them, a read or write that failed included, so a script tells a
  * wrong call, a verdict of no, a check that could not be made and a bug apart by the code alone.
  */
-export type ExitCode = 0 | 1 | 2 | 3 | 4;
+export type ExitCode = (typeof EXIT_CODES)[number];
 
 /**
  * What a styled span of text is, which decides its look when its stream is in colour (`LOOK_OF`,

@@ -29,7 +29,13 @@ all three built as of 2026-10-20; a bare `bfloo` checks the project's `bfloo/con
   - the credential check run over every file in the repository, so the repository passes its own
     rule (`no-secrets.integration.spec.ts`);
   - every GitHub Actions file against the workflow-safety rules
-    (`workflow-safety.integration.spec.ts`).
+    (`workflow-safety.integration.spec.ts`);
+  - the manual (`manual/cli/`): each command page's options against the command's help
+    (`commands/options-docs.unit.spec.ts`), `exit-codes.md` against the exit codes
+    (`output/exit-codes-docs.unit.spec.ts`), the findings page against the finding codes, and
+    every page's links, anchors and headings (`manual.integration.spec.ts` in `packages/verify`).
+    A check that reads the CLI's code lives in the CLI's package; one that reads only committed
+    files lives in `packages/verify`.
 
   Others join when what they guard exists: the editors' JSON Schema against the config's zod
   schema, and the config reference against the schema. The file `bfloo init` writes is held to
