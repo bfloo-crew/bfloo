@@ -159,6 +159,120 @@ jobs:
         run: git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
 ```
 
+### Letting a danger through, with a person's approval
+
+`--accept-danger` must come from a person, never from the job that runs on every push. On GitHub,
+that person is a reviewer of an [environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+with required reviewers: GitHub pauses a job that names the environment until a reviewer approves
+it in the run's page. The workflow then has three jobs:
+
+1. `gate` runs the gate as usual, writes the gate record, and decides what comes next from the
+   exit code and the record: `passed` (exit code `0`), `danger` (exit code `1` and no drift in the
+   record: only danger findings block), or `stop` (drift, a gate that could not be made, a wrong
+   call), which fails the run.
+2. `deploy` deploys when the gate passed.
+3. `deploy-accepting-danger` runs only when the gate blocked on danger alone. It names the
+   environment `production-danger`, so it waits for a reviewer. Once approved, it runs the gate
+   again with `--accept-danger` (the target may have changed while it waited, and drift still
+   blocks), then deploys.
+
+Create the environment `production-danger` in the repository's settings, under Environments, with
+the people who may accept a danger as its required reviewers, and select "Prevent self-review" so
+the person who pushed cannot approve their own danger.
+
+> **Note:** GitHub offers required reviewers in public repositories on every plan, but in a private
+> repository only on GitHub Enterprise. Without them, keep `--accept-danger` out of every job that
+> runs on a push: give it only to a workflow a person starts by hand (`workflow_dispatch`), which
+> only people with write access to the repository can start.
+
+```yaml
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write # to move the tag
+
+env:
+  PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    outputs:
+      verdict: ${{ steps.gate.outputs.verdict }}
+    steps:
+      - uses: actions/checkout@<commit hash> # the version you pin
+        with:
+          fetch-depth: 0 # the tags and the history the gate needs
+
+      - name: Install the Bfloo CLI
+        run: ./scripts/install-bfloo.sh # yours: puts bfloo on the PATH (see install.md)
+
+      - name: Gate
+        id: gate
+        run: |
+          set +e
+          bfloo gate --env production --base deployed-production \
+            --install 'npm ci' --migrate 'npx prisma migrate deploy' --record gate.json
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            verdict=passed
+          elif [ "$code" -eq 1 ] && [ "$(jq '.drift | length' gate.json)" -eq 0 ]; then
+            verdict=danger
+          else
+            verdict=stop
+          fi
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          test "$verdict" != stop
+
+  deploy:
+    needs: gate
+    if: needs.gate.outputs.verdict == 'passed'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@<commit hash>
+        with:
+          fetch-depth: 0
+
+      - name: Deploy
+        run: ./deploy.sh
+
+      - name: Move the tag
+        run: git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
+
+  deploy-accepting-danger:
+    needs: gate
+    if: needs.gate.outputs.verdict == 'danger'
+    environment: production-danger # a required reviewer approves this job before it runs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@<commit hash>
+        with:
+          fetch-depth: 0
+
+      - name: Install the Bfloo CLI
+        run: ./scripts/install-bfloo.sh
+
+      - name: Gate, with the danger accepted
+        run: >-
+          bfloo gate --env production --base deployed-production
+          --install 'npm ci' --migrate 'npx prisma migrate deploy' --accept-danger
+
+      - name: Deploy
+        run: ./deploy.sh
+
+      - name: Move the tag
+        run: git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
+```
+
+The deploy steps are written twice here to keep the example whole; in your workflow, keep them in
+one script both jobs call. Other CI systems have the same shape: a manual job, or an approval
+step, that only the people allowed to accept a danger can start.
+
 ### Keep the production address out of the checkout's files
 
 The Bfloo CLI removes from your migrate command's environment every variable the target's

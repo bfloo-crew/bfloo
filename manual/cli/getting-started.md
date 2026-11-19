@@ -171,7 +171,6 @@ before the migration, and `--migrate` is the command that applies your migration
 
 ```bash
 bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate"
-echo $?
 ```
 
 ```text
@@ -185,10 +184,9 @@ What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli
 
 bfloo did not compare these tables.
   `drizzle.__drizzle_migrations`: named as a migration tool's own table (`Drizzle`).
-1
 ```
 
-Your commit ids differ. The Bfloo CLI started a PostgreSQL container, replayed your migrations at
+It exits with code `1`: a danger fails the review. Your commit ids differ. The Bfloo CLI started a PostgreSQL container, replayed your migrations at
 `main` and at your branch, compared the two schemas, and removed the container.
 
 Why: the review runs your real migration tool, so it finds what the migrations do, not what the
@@ -344,7 +342,6 @@ to it:
 
 ```bash
 bfloo gate --env local --base main --install "npm ci" --migrate "npx drizzle-kit migrate"
-echo $?
 ```
 
 ```text
@@ -358,10 +355,10 @@ What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli
 
 bfloo did not compare these tables.
   `drizzle.__drizzle_migrations`: named as a migration tool's own table (`Drizzle`).
-1
 ```
 
-`Drift: 0` says the database holds exactly what `main` makes. The deploy is blocked only by the
+It exits with code `1`: the deploy is blocked. `Drift: 0` says the database holds exactly what
+`main` makes. The deploy is blocked only by the
 danger finding.
 
 If you have decided the column's data is not needed, a person lets the deploy through with
@@ -370,7 +367,6 @@ If you have decided the column's data is not needed, a person lets the deploy th
 ```bash
 bfloo gate --env local --base main --install "npm ci" --migrate "npx drizzle-kit migrate" \
   --accept-danger
-echo $?
 ```
 
 ```text
@@ -386,12 +382,14 @@ bfloo did not compare these tables.
   `drizzle.__drizzle_migrations`: named as a migration tool's own table (`Drizzle`).
 
 --accept-danger let 1 danger finding through; the approval of the job that set it stands for them.
-0
 ```
 
-> **Note:** Use `--accept-danger` only in a job a person approved, such as a GitHub environment with
-> required reviewers. It stands for that person's decision. A script that sets it on its own turns
-> the gate off. Drift is never let through.
+It exits with code `0`: the deploy may go on.
+
+> **Note:** Use `--accept-danger` only in a job a person approved. It stands for that person's
+> decision. A script that sets it on its own turns the gate off. Drift is never let through.
+> [`bfloo gate`](gate.md#letting-a-danger-through-with-a-persons-approval) shows a deploy workflow
+> where a reviewer approves the job that sets it.
 
 The gate only checks. It did not change the database: the `nickname` column is still there.
 
