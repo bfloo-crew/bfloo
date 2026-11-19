@@ -20,12 +20,10 @@ start.
   already sets.
 - [`bfloo env`](env.md): show where each variable the config reads comes from, never its value.
 - [`bfloo ping`](ping.md): check that each database the config lists can be reached, read-only.
-- [`bfloo review`](review.md): replay a pull request's migrations and report what they do.
-- [`bfloo gate`](gate.md): in a deploy pipeline, block a target that has drifted or a dangerous
+- [`bfloo review`](review.md): on every pull request, replay its migrations and report what they
+  do.
+- [`bfloo gate`](gate.md): just before a deploy, block a target that has drifted or a dangerous
   change.
-
-Use `review` on every pull request: it needs no database of yours. Use `gate` just before a
-deploy: it also reads your real database and blocks on drift.
 
 ## Reference
 
