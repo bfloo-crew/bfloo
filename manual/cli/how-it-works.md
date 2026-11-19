@@ -1,0 +1,143 @@
+# How the Bfloo CLI works
+
+This page explains what `bfloo review` and `bfloo gate` do between your command and their report,
+and what they never do. Read it to know what a finding is based on, and what the Bfloo CLI cannot
+see.
+
+## The replay
+
+The Bfloo CLI does not read your migration files. It runs your own migrate command (see
+[the migrate command](migrate-command.md)) and looks at the database that results:
+
+1. It finds the base. For `bfloo review`, the base is the commit where the head branched off
+   `--base` (`git merge-base`), so the review shows what the pull request adds, not what the base
+   branch gained meanwhile.
+2. It checks that the throwaway database holds no tables. It refuses to replay on a database that
+   does, because your migrations would run on someone's data.
+3. It checks out the base and the head in two temporary git worktrees, so your working folder is
+   not touched.
+4. In the base checkout it runs your `--install` command, if you gave one, then your `--migrate`
+   command. It reads a snapshot of the database.
+5. In the head checkout it runs the same commands on the same database. Your migration tool sees
+   what the base left, so it applies only the migrations the pull request added. It reads a second
+   snapshot.
+6. It compares the two snapshots, and judges the difference.
+
+Your commands run with your shell's environment, less every variable that starts with `PG` and a
+capital letter (`PGHOST`, `PGPASSWORD`, and the rest), so a tool that connects through libpq
+cannot reach your own database by mistake. `bfloo gate` also removes the variables the target's
+connection reads. The throwaway's address is added in the variable named by `--url-variable`
+(`DATABASE_URL` when left out). Each command may run as long as `--time-limit` allows, 10 minutes
+when left out.
+
+The throwaway database is one of two:
+
+- The one at the address in `BFLOO_REPLAY_DATABASE_URL`, if you set it. It must be empty and
+  separate from your target. The Bfloo CLI leaves it as the migrations made it.
+- Otherwise a PostgreSQL the Bfloo CLI starts with Docker (`--postgres-image`, `postgres:16-alpine`
+  pinned by a digest when left out). It listens on `127.0.0.1` only, with a password made for the
+  run, and is removed when the run ends.
+
+## What a snapshot reads
+
+A snapshot is the structure of a database, read from PostgreSQL's catalogs, in memory:
+
+- Tables, plain and partitioned, and each partition's parent and bound.
+- Columns, with their type, `NOT NULL`, default, identity, generated expression and collation.
+- Constraints: primary keys, foreign keys, unique, check and exclusion constraints.
+- Indexes.
+- Enum types and their labels.
+
+Each object is read with PostgreSQL's own ids (its `oid`). In one database, an id follows an object
+through a rename, so a table or column renamed is told from one dropped and added again. The
+review compares the base and the head on one database, so it can use them.
+
+A snapshot does not read:
+
+- Rows. The Bfloo CLI cannot tell how large a table is, or whether a column holds nulls.
+- Sequences, views, functions, triggers, schemas, roles and grants.
+- Objects that an extension created.
+
+A migration that changes only what a snapshot does not read produces no finding.
+
+### Tables it leaves out
+
+A snapshot reads these tables and types, and then leaves them out of every comparison. It lists
+them in the review record, as `left_out`:
+
+- Tables in the `bfloo` schema, whatever they are called.
+- Tables and enum types an extension created.
+- The bookkeeping tables of migration tools, matched by exact name in any schema, so a table of
+  yours with a similar name stays:
+
+| Table                                        | Tool                                   |
+| -------------------------------------------- | -------------------------------------- |
+| `_prisma_migrations`                         | Prisma                                 |
+| `__drizzle_migrations`                       | Drizzle                                |
+| `schema_migrations`                          | Rails, golang-migrate, dbmate and Ecto |
+| `ar_internal_metadata`                       | Rails                                  |
+| `django_migrations`                          | Django                                 |
+| `flyway_schema_history`                      | Flyway                                 |
+| `databasechangelog`, `databasechangeloglock` | Liquibase                              |
+| `knex_migrations`, `knex_migrations_lock`    | Knex                                   |
+| `kysely_migration`, `kysely_migration_lock`  | Kysely                                 |
+| `goose_db_version`                           | goose                                  |
+| `alembic_version`                            | Alembic                                |
+| `SequelizeMeta`                              | Sequelize                              |
+
+The snapshot also pins the settings that change how PostgreSQL prints a definition, such as the
+time zone and the date style, so the same definition reads the same on every server.
+
+## How findings are judged
+
+The comparison turns the two snapshots into a list of changes: a table added, a column removed, a
+type changed, a constraint added, an index replaced. Rules then judge each change, one at a time,
+and give it a finding with a code and a severity: `danger`, `warning` or `note`. The rules read
+the structure that changed, not the SQL you wrote. [Findings](findings.md) lists every finding,
+what it means and the safe way to write the step, and
+[what the Bfloo CLI sees and does not](findings.md#what-the-bfloo-cli-sees-and-what-it-does-not)
+explains why it cannot tell `CREATE INDEX` from `CREATE INDEX CONCURRENTLY`.
+
+No constraint, index or partition change is a danger. `bfloo review` fails on a danger, and
+`bfloo gate` blocks on one unless you accept it with `--accept-danger`.
+
+## How the gate reads a target
+
+`bfloo gate` takes one database from your config, the one environment `--env` names, and reads
+its snapshot after the replay. It opens a transaction that is `READ ONLY` and `REPEATABLE READ`,
+sets a time limit for each statement, reads, and rolls back. PostgreSQL itself refuses a write in
+that transaction, and `REPEATABLE READ` gives every query in the read one moment of the database.
+The read takes no lock on your tables beyond the shared lock any query takes. The target must run
+PostgreSQL 16.
+
+Drift is a difference between the target and what your deployed commit (`--base`) makes. The gate
+compares the snapshot of the throwaway after the base's migrations with the snapshot of the target.
+Across two databases the ids mean nothing, so objects are matched by name, and a table renamed on
+the target shows as one table missing and one table that exists only on the target. Drift always
+blocks the deploy: `--accept-danger` does not let it through.
+
+Findings and drift are separate. The findings judge what the head's migrations do to the base.
+Drift compares the target with the base, not with the head.
+
+## What the Bfloo CLI never does
+
+- It never writes to your database. `bfloo ping` and `bfloo gate` read your databases in a
+  read-only transaction. `bfloo review` never connects to them. Your migrations run on the
+  throwaway only.
+- It removes the throwaway it started. A database you gave in `BFLOO_REPLAY_DATABASE_URL` is not
+  cleaned afterwards: use a database made for the run.
+- It never prints a password. A password cannot be written in `bfloo/config.yaml`: it is read from
+  a variable. The throwaway's address, and its password when it has four characters or more, are
+  replaced by `***` in the output of your commands that the Bfloo CLI shows. A password shorter
+  than four characters is not blanked on its own; the address always is.
+- The binary does not load the `.env` or `bunfig.toml` of the folder it runs in. A variable
+  reaches the Bfloo CLI only from your shell, or from the `.env` files your config names in
+  `env_files`.
+- It ignores your `PG*` variables (`PGHOST`, `PGPASSWORD`, `PGOPTIONS` and the rest), and does not
+  pass them on to your commands.
+
+## See also
+
+- [`bfloo review`](review.md) and [`bfloo gate`](gate.md)
+- [Findings](findings.md)
+- [The migrate command](migrate-command.md)

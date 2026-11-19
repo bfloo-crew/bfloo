@@ -21,6 +21,7 @@ import {
 import { render } from '../../output/terminal.ts';
 import { run } from '../../program/run.ts';
 import { VERSION } from '../../program/version.ts';
+import { FINDINGS_DOCS } from '../../review/constants.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
@@ -29,6 +30,19 @@ const MIGRATE = `"${process.execPath}" "${join(import.meta.dirname, '../../test/
 
 // The first migration of the projects below: users with an id and an email
 const USERS = 'CREATE TABLE users (id integer PRIMARY KEY, email text NOT NULL);';
+
+// A finding's closing link in the comment: its code, linked to its section of the findings page
+function codeLink(code: string): string {
+  return `[${code}](${FINDINGS_DOCS}#${code})`;
+}
+
+// What the text says of the tables left out, after the findings: every run here leaves out the
+// migration tool's table the test migrator keeps
+const LEFT_OUT_LINES = [
+  '',
+  'bfloo did not compare these tables.',
+  "  `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`)."
+];
 
 // A project's files by path: migrations and the like
 type Files = Readonly<Record<string, string>>;
@@ -171,6 +185,7 @@ describePostgres("the run's server", () => {
           'Changes: 1. Findings: danger 0, warning 0, note 0.',
           '',
           'No destructive or risky steps found.',
+          ...LEFT_OUT_LINES,
           '',
           `Wrote the comment to ${comment}.`,
           `Wrote the record to ${record}.`
@@ -183,13 +198,13 @@ describePostgres("the run's server", () => {
       const written = JSON.parse(readFileSync(record, 'utf8'));
 
       expect(written).toEqual({
-        formatVersion: 1,
-        bflooVersion: VERSION,
+        format_version: 1,
+        bfloo_version: VERSION,
         base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         changes: written.changes,
         findings: [],
-        leftOut: [
+        left_out: [
           {
             namespace: 'public',
             name: 'schema_migrations',
@@ -217,6 +232,7 @@ describePostgres("the run's server", () => {
       expect(outcome.stdout).toStartWith(
         linesOf(
           'bfloo review: failed',
+          'The check fails until the danger findings are fixed.',
           `Compared ${shortOf(repo, 'main~1')} (merge base of main~1) with main (${shortOf(repo, 'main')}).`,
           'Changes: 1. Findings: danger 1, warning 0, note 0.',
           ''
@@ -224,10 +240,20 @@ describePostgres("the run's server", () => {
       );
       expect(outcome.stdout).toContain('danger: ');
       expect(outcome.stdout).toContain('`users.email`');
+      expect(outcome.stdout).toContain(' (column-dropped)\n');
+      expect(outcome.stdout).toContain(`What each finding means: ${FINDINGS_DOCS}\n`);
+      expect(outcome.stdout).toContain(`${LEFT_OUT_LINES.join('\n')}\n`);
       expect(outcome.stdout).toEndWith(`\nWrote the record to ${record}.\n`);
       expect(written.outcome).toBe('failed');
       expect(written.counts).toEqual({ danger: 1, warning: 0, note: 0 });
-      expect(written.findings).toMatchObject([{ code: 'column-dropped', severity: 'danger' }]);
+      expect(written.findings).toMatchObject([
+        {
+          code: 'column-dropped',
+          severity: 'danger',
+          sentence: expect.stringContaining('`users.email` is dropped'),
+          docs: `${FINDINGS_DOCS}#column-dropped`
+        }
+      ]);
       expect(written.changes).toMatchObject([{ type: 'column-removed' }]);
     });
 
@@ -242,13 +268,13 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).toBe('');
       expect(outcome.stdout.trimEnd().split('\n')).toHaveLength(1);
       expect(printed).toEqual({
-        formatVersion: 1,
-        bflooVersion: VERSION,
+        format_version: 1,
+        bfloo_version: VERSION,
         base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         changes: printed.changes,
         findings: printed.findings,
-        leftOut: printed.leftOut,
+        left_out: printed.left_out,
         counts: { danger: 1, warning: 0, note: 0 },
         outcome: 'failed'
       });
@@ -318,7 +344,8 @@ describePostgres("the run's server", () => {
           `Compared ${shortOf(repo, 'main~1')} (merge base of main~1) with main (${shortOf(repo, 'main')}).`,
           'Changes: 0. Findings: danger 0, warning 0, note 0.',
           '',
-          'No schema changes.'
+          'No schema changes.',
+          ...LEFT_OUT_LINES
         ),
         stderr: ''
       });
@@ -343,7 +370,9 @@ describePostgres("the run's server", () => {
           `Compared ${shortOf(repo, 'main~1')} (merge base of main) with topic (${shortOf(repo, 'topic')}).`,
           'Changes: 1. Findings: danger 0, warning 0, note 1.',
           '',
-          'note: Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built.'
+          'note: Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built. (index-added)',
+          `What each finding means: ${FINDINGS_DOCS}`,
+          ...LEFT_OUT_LINES
         ),
         stderr: ''
       });
@@ -393,7 +422,7 @@ describePostgres("the run's server", () => {
       );
 
       expect(outcome).toEqual({
-        exitCode: 1,
+        exitCode: 4,
         stdout: '',
         stderr: linesOf(
           "'main' and 'unrelated' share no commit this repository holds, so there is no point where the head branched off. A shallow clone lacks the history before its newest commit: in CI, fetch the full history (actions/checkout with fetch-depth: 0)."
@@ -484,7 +513,7 @@ describePostgres("the run's server", () => {
           '<!-- bfloo:review -->',
           '## bfloo review: failed',
           '',
-          `Compared \`main~1\` (\`${shortOf(repo, 'main~1')}\`) with \`main\` (\`${shortOf(repo, 'main')}\`).`,
+          `Compared \`${shortOf(repo, 'main~1')}\` (merge base of \`main~1\`) with \`main\` (\`${shortOf(repo, 'main')}\`).`,
           '',
           'Findings: danger: 1, warning: 2, note: 1.',
           '',
@@ -492,16 +521,16 @@ describePostgres("the run's server", () => {
           '',
           '### Danger',
           '',
-          '- Label `INTERN` is removed from enum type `staff_role`: the migration fails if any row still holds it.',
+          `- Label \`INTERN\` is removed from enum type \`staff_role\`: the migration fails if any row still holds it. ${codeLink('enum-label-removed')}`,
           '',
           '### Warnings',
           '',
-          '- Unique constraint `clinic_name_key` on `clinic` is removed: the database no longer enforces it.',
-          '- Foreign key `pet_clinic_id_fkey` on `pet` is added: the migration fails if a row points at no row of `clinic`. Unless it was added NOT VALID and validated after, writes to both tables wait while the rows are checked.',
+          `- Unique constraint \`clinic_name_key\` on \`clinic\` is removed: the database no longer enforces it. ${codeLink('constraint-removed')}`,
+          `- Foreign key \`pet_clinic_id_fkey\` on \`pet\` is added: the migration fails if a row points at no row of \`clinic\`. Unless it was added NOT VALID and validated after, writes to both tables wait while the rows are checked. ${codeLink('constraint-added')}`,
           '',
           '### Notes',
           '',
-          '- Index `pet_species_idx` on `pet` is added: unless it is built CONCURRENTLY, writes to `pet` wait while it is built.',
+          `- Index \`pet_species_idx\` on \`pet\` is added: unless it is built CONCURRENTLY, writes to \`pet\` wait while it is built. ${codeLink('index-added')}`,
           '',
           '<details>',
           '<summary>All changes (5)</summary>',
@@ -594,8 +623,8 @@ describePostgres("the run's server", () => {
           constraint: 'users_team_id_fkey',
           facts: {
             kind: 'foreign-key',
-            referencesNamespace: 'public',
-            referencesName: 'teams'
+            references_namespace: 'public',
+            references_name: 'teams'
           }
         }
       ]);
@@ -680,7 +709,7 @@ describePostgres("the run's server", () => {
         shellOf(connection)
       );
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toContain('bfloo review: passed');
       expect(outcome.stdout).toEndWith(linesOf('', `Wrote the comment to ${good}.`));
       expect(outcome.stderr).toBe(linesOf(`Couldn't write ${missing}: nothing is at that path.`));
@@ -699,7 +728,7 @@ describePostgres("the run's server", () => {
         shellOf(connection)
       );
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toContain('danger: ');
       expect(outcome.stdout).toEndWith(linesOf('', `Wrote the record to ${record}.`));
       expect(outcome.stderr).toBe(linesOf(`Couldn't write ${missing}: nothing is at that path.`));
@@ -761,7 +790,7 @@ describePostgres("the run's server", () => {
         progress: shown.start
       });
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toEqual([]);
       expect(render(outcome.stderr, 0)).toStartWith('The install command');
       expect(shown.events.slice(-2)).toEqual(['fail The replay stopped', 'finish']);
@@ -856,7 +885,7 @@ describePostgres("the run's server", () => {
         BFLOO_REPLAY_DATABASE_URL: 'not an address with a secret-value'
       });
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toContain('BFLOO_REPLAY_DATABASE_URL');
       expect(outcome.stderr).not.toContain('secret-value');
       expect(outcome.wrote).toBe(false);
@@ -868,20 +897,20 @@ describePostgres("the run's server", () => {
         BFLOO_REPLAY_DATABASE_URL: 'postgres://app:secret-value@db.example.com/app?sslmode=require'
       });
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toContain('sslmode=verify-full');
       expect(outcome.stderr).not.toContain('secret-value');
       expect(outcome.wrote).toBe(false);
     });
 
-    test('says a folder outside a git repository is in none, with exit code 1', async () => {
+    test('says a folder outside a git repository is in none, with exit code 4', async () => {
       const { connection } = await freshDatabase();
       const folder = tempFolder();
 
       const outcome = await refused(argsOf(), folder, shellOf(connection));
 
       expect(outcome).toEqual({
-        exitCode: 1,
+        exitCode: 4,
         stdout: '',
         stderr: linesOf(`bfloo review runs inside a git repository, and ${folder} is in none.`),
         wrote: false
@@ -898,7 +927,7 @@ describePostgres("the run's server", () => {
       );
 
       expect(outcome).toEqual({
-        exitCode: 1,
+        exitCode: 4,
         stdout: '',
         stderr: linesOf('The review needs git, and there is no git on the PATH.'),
         wrote: false
@@ -916,7 +945,7 @@ describePostgres("the run's server", () => {
       const folderInRegExp = folder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
       expect(outcome).toEqual({
-        exitCode: 1,
+        exitCode: 4,
         stdout: '',
         stderr: expect.stringMatching(
           new RegExp(`^git couldn't say which repository ${folderInRegExp} is in: .+\\n$`)
@@ -935,7 +964,7 @@ describePostgres("the run's server", () => {
       );
 
       expect(outcome).toEqual({
-        exitCode: 1,
+        exitCode: 4,
         stdout: '',
         stderr: linesOf(
           "'nowhere' names no commit in this repository. A shallow clone lacks the history before its newest commit: in CI, fetch the full history (actions/checkout with fetch-depth: 0)."
@@ -954,7 +983,7 @@ describePostgres("the run's server", () => {
       );
 
       expect(outcome).toEqual({
-        exitCode: 1,
+        exitCode: 4,
         stdout: '',
         stderr: linesOf(
           "'nowhere' names no commit in this repository. A shallow clone lacks the history before its newest commit: in CI, fetch the full history (actions/checkout with fetch-depth: 0)."
@@ -969,7 +998,7 @@ describePostgres("the run's server", () => {
 
       const outcome = await refused(argsOf(), addingATable(), shellOf(connection));
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toContain('the database must be empty');
       expect(outcome.stderr).not.toContain(connection.password);
       expect(outcome.wrote).toBe(false);
@@ -988,7 +1017,7 @@ describePostgres("the run's server", () => {
 
       const outcome = await refused(argsOf(), repo, shellOf(connection));
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).toContain('002.sql');
       expect(outcome.stderr).not.toContain(connection.password);
@@ -1004,7 +1033,7 @@ describePostgres("the run's server", () => {
         shellOf(connection)
       );
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).not.toContain('\\u000a');
       expect(outcome.stderr.split('\n')).toContain('first');
       expect(outcome.stderr.split('\n')).toContain('second');
@@ -1022,7 +1051,7 @@ describePostgres("the run's server", () => {
         shellOf(connection)
       );
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toBe('');
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [{ kind: 'unknown_ref', message: expect.stringContaining("'nowhere'") }]
@@ -1045,7 +1074,7 @@ describePostgres("the run's server", () => {
 
       const outcome = await review(argsOf('--json'), addingATable(), shellOf(connection));
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toBe('');
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [
@@ -1060,7 +1089,7 @@ describePostgres("the run's server", () => {
 
       const outcome = await review(argsOf('--json'), folder, shellOf(connection));
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toBe('');
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [
@@ -1082,7 +1111,7 @@ describePostgres("the run's server", () => {
         shellOf(connection)
       );
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toBe('');
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [
@@ -1175,7 +1204,7 @@ describePostgres("the run's server", () => {
         shellOf(connection)
       );
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
 
       expectBlanked(outcome.stderr, connection);
@@ -1191,7 +1220,7 @@ describePostgres("the run's server", () => {
 
       const outcome = await review([...args, '--json'], addingATable(), shellOf(connection));
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toBe('');
 
       expectBlanked(outcome.stdout, connection);

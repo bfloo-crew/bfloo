@@ -266,20 +266,20 @@ describePostgres('bfloo gate with no throwaway database address', () => {
       });
 
       expect(outcome).toEqual({
-        exitCode: 1,
+        exitCode: 4,
         stdout: '',
         stderr:
           "BFLOO_REPLAY_DATABASE_URL isn't set, so bfloo starts a throwaway PostgreSQL with Docker, and there is no docker on the PATH. Either set BFLOO_REPLAY_DATABASE_URL to the address of an empty PostgreSQL database, or install or start Docker.\n"
       });
     });
 
-    test('says both ways out as text, with exit code 1', async () => {
+    test('says both ways out as text, with exit code 4', async () => {
       const { repo, shell } = await addingATable();
 
       const outcome = await gate(['--migrate', MIGRATE], repo, { ...shell, ...pathWithGitOnly() });
 
       expect(outcome).toEqual({
-        exitCode: 1,
+        exitCode: 4,
         stdout: '',
         stderr:
           "BFLOO_REPLAY_DATABASE_URL isn't set, so bfloo starts a throwaway PostgreSQL with Docker, and there is no docker on the PATH. Either set BFLOO_REPLAY_DATABASE_URL to the address of an empty PostgreSQL database, or install or start Docker.\n"
@@ -294,7 +294,7 @@ describePostgres('bfloo gate with no throwaway database address', () => {
         ...pathWithGitOnly()
       });
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [
           {

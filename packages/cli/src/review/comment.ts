@@ -1,19 +1,16 @@
 // The pull request comment, in Markdown, rendered from a review record
 
 import type { FindingSeverity } from '../findings/types.ts';
-import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { changeLine } from './change-words.ts';
-import {
-  BLOCK_RESERVE_CHARS,
-  COMMENT_MARKER,
-  COMMENT_MAX_CHARS,
-  FAILING_SEVERITIES,
-  SEVERITIES
-} from './constants.ts';
-import { findingSentence } from './finding-words.ts';
+import { BLOCK_RESERVE_CHARS, COMMENT_MARKER, COMMENT_MAX_CHARS, SEVERITIES } from './constants.ts';
 import { inlineCode } from './inline-code.ts';
-import { tableCode } from './names.ts';
-import type { ReviewRecord, ReviewRevision } from './types.ts';
+import {
+  comparedSentence,
+  failsSentence,
+  LEFT_OUT_INTRO,
+  leftOutSentence
+} from './report-words.ts';
+import type { RecordFinding, ReviewRecord } from './types.ts';
 
 // The heading of each severity's group
 const GROUP_HEADINGS: Record<FindingSeverity, string> = {
@@ -21,11 +18,6 @@ const GROUP_HEADINGS: Record<FindingSeverity, string> = {
   warning: 'Warnings',
   note: 'Notes'
 };
-
-// A pull request's side: its ref and the first seven characters of its commit, in code spans
-function revisionText(revision: ReviewRevision): string {
-  return `${inlineCode(revision.ref)} (${inlineCode(revision.commit.slice(0, 7))})`;
-}
 
 // The counts as one line: `danger: 1, warning: 0, note: 2`
 function countsLine(record: ReviewRecord): string {
@@ -75,6 +67,12 @@ function group(severity: FindingSeverity, entries: [FindingSeverity, string][]):
   return [`### ${GROUP_HEADINGS[severity]}`, '', ...own, ''];
 }
 
+// A finding as a bullet: the record's sentence, then its code as a link to its section of the
+// findings page. The link is part of the line, so the budget counts it
+function findingLine(finding: RecordFinding): string {
+  return `- ${finding.sentence} [${finding.code}](${finding.docs})`;
+}
+
 // The findings grouped by severity, the gravest first, cut to the room: the gravest are kept and
 // the rest are counted in one line
 function findingsLines(record: ReviewRecord, room: number): string[] {
@@ -82,7 +80,7 @@ function findingsLines(record: ReviewRecord, room: number): string[] {
   const entries = SEVERITIES.flatMap((severity) =>
     record.findings
       .filter((found) => found.severity === severity)
-      .map((found): [FindingSeverity, string] => [severity, `- ${findingSentence(found)}`])
+      .map((found): [FindingSeverity, string] => [severity, findingLine(found)])
   );
 
   // 2. The bullets that fit, after the room the three headings may take
@@ -99,20 +97,6 @@ function findingsLines(record: ReviewRecord, room: number): string[] {
   return lines;
 }
 
-// A left-out table's line: where it is and why bfloo did not compare it
-function leftOutLine(item: SnapshotLeftOut): string {
-  const table = tableCode(item);
-  switch (item.why) {
-    case 'bfloo':
-      return `- ${table}: bfloo's own table.`;
-    case 'extension':
-      return `- ${table}: created by the extension ${inlineCode(item.extension)}.`;
-    case 'bookkeeping':
-      // `tool` is one string, naming every tool that shares the table's name
-      return `- ${table}: named as a migration tool's own table (${inlineCode(item.tool)}).`;
-  }
-}
-
 // A collapsed block: the summary line, a blank line (so the list renders as Markdown), the lines
 function details(summary: string, lines: string[]): string[] {
   return ['<details>', `<summary>${summary}</summary>`, '', ...lines, '', '</details>', ''];
@@ -122,9 +106,10 @@ function details(summary: string, lines: string[]): string[] {
  * Renders the pull request comment from a record. Its first line is `COMMENT_MARKER`, so a later
  * run edits this comment instead of adding another. Then a heading with the outcome, the two sides
  * compared and the counts; the findings grouped danger, warning, note, each a sentence; every
- * change in a collapsed block; and the tables left out in another. A record with no changes and
- * no findings says `No schema changes.`. Every name and type a team wrote is in a code span, so
- * none can break the comment or add HTML.
+ * change in a collapsed block; and the tables left out in another. Each finding's line ends with
+ * its code as a link to its section of the findings page (`[column-dropped](...)`). A record with
+ * no changes and no findings says `No schema changes.`. Every name and type a team wrote is in a
+ * code span, so none can break the comment or add HTML.
  *
  * The body stays within `COMMENT_MAX_CHARS`, as GitHub refuses a longer one. The marker, heading,
  * sides and counts always stay. The findings come first, the gravest first, and are cut if they
@@ -137,7 +122,7 @@ function details(summary: string, lines: string[]): string[] {
 export function commentOf(record: ReviewRecord): string {
   // 1. The marker, the heading with the outcome, and what was compared
   const lines = [COMMENT_MARKER, `## bfloo review: ${record.outcome}`, ''];
-  lines.push(`Compared ${revisionText(record.base)} with ${revisionText(record.head)}.`, '');
+  lines.push(comparedSentence(record, inlineCode), '');
 
   // 2. The findings, or why there are none (a record with findings is never told as no changes)
   const blocks = [record.changes, record.leftOut].filter((list) => list.length > 0).length;
@@ -148,10 +133,7 @@ export function commentOf(record: ReviewRecord): string {
   } else {
     lines.push(`Findings: ${countsLine(record)}.`, '');
     if (record.outcome === 'failed') {
-      lines.push(
-        `The check fails until the ${FAILING_SEVERITIES.join(' and ')} findings are fixed.`,
-        ''
-      );
+      lines.push(failsSentence(), '');
     }
     lines.push(...findingsLines(record, roomLeft(lines, blocks)));
   }
@@ -165,9 +147,9 @@ export function commentOf(record: ReviewRecord): string {
 
   // 4. What the snapshots left out, collapsed, as many as the room holds
   if (record.leftOut.length > 0) {
-    const out = record.leftOut.map(leftOutLine);
+    const out = record.leftOut.map((item) => `- ${leftOutSentence(item)}`);
     const shown = fitted(out, roomLeft(lines, 1));
-    const intro = ['bfloo did not compare these tables.', ''];
+    const intro = [LEFT_OUT_INTRO, ''];
     lines.push(...details(`Left out (${record.leftOut.length})`, [...intro, ...shown]));
   }
   return `${lines.join('\n').trimEnd()}\n`;

@@ -1,5 +1,6 @@
 // The settings of `bfloo review`: how many findings the text shows. The rest it shares with
-// `bfloo gate` is in `pipeline/constants.ts`
+// `bfloo gate` is in `pipeline/constants.ts`, and the left-out tables' count in
+// `review/constants.ts`
 
 /** The most findings the text lists; the rest are counted, and all are in the record. */
 export const SHOWN_FINDINGS = 20;

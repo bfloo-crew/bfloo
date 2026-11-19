@@ -1,0 +1,617 @@
+# `bfloo gate`
+
+`bfloo gate` runs in a deploy pipeline, before your own migrate command runs on a real database.
+It checks two things and blocks the deploy when either fails: the database is what the commit
+already deployed makes (it has not drifted), and the commit about to be deployed does nothing
+dangerous. It reads the database and never writes to it.
+
+## Usage
+
+```bash
+bfloo gate --env <name> --base <ref> --migrate <command> [options]
+```
+
+## Options
+
+| Option             | Value       | Default                                  | What it does                                                                                                                            |
+| ------------------ | ----------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `--env`            | `<name>`    | required                                 | The environment in the config whose database is the target.                                                                             |
+| `--base`           | `<ref>`     | required                                 | The commit already deployed to the target, whose migrations the target should hold.                                                     |
+| `--head`           | `<ref>`     | `HEAD`                                   | The commit to deploy.                                                                                                                   |
+| `--migrate`        | `<command>` | required                                 | The command that runs your migrations, run in a shell in each checkout.                                                                 |
+| `--install`        | `<command>` |                                          | A command to run first in each checkout, such as `npm ci`.                                                                              |
+| `--url-variable`   | `<name>`    | `DATABASE_URL`                           | The variable your tool reads the database address from.                                                                                 |
+| `--time-limit`     | `<minutes>` | `10`                                     | Minutes each command may run, 1 to 35791.                                                                                               |
+| `--postgres-image` | `<image>`   | `postgres:16-alpine`, pinned by a digest | The Docker image of the throwaway PostgreSQL, used when the Bfloo CLI starts the database itself (`BFLOO_REPLAY_DATABASE_URL` not set). |
+| `--accept-danger`  |             |                                          | Lets danger findings through. Set it only in a job a person approved. Drift is never let through.                                       |
+| `--record`         | `<file>`    |                                          | Writes the gate record's JSON to this file.                                                                                             |
+| `--json`           |             |                                          | Prints the gate record as JSON, for scripts and agents.                                                                                 |
+| `-h`, `--help`     |             |                                          | Shows the help.                                                                                                                         |
+
+An empty text counts as left out for every option except `--time-limit`, which refuses it.
+
+## What it reads and writes
+
+**The target is one database.** `--env` names an environment of `bfloo/config.yaml`, and that
+environment must list exactly one database: the gate checks one database per run, and refuses an
+environment with none or several. The config is found as every command finds it, from the folder
+you run in or any folder above it; without one the gate cannot be made (exit code 4). How the
+address is written in the config is in [the config file](config.md).
+
+**It reads the target without writing.** The Bfloo CLI makes the connection as
+[`bfloo ping`](ping.md) does (variables from your shell first, then the `.env` files the
+environment lists), checks that the server runs PostgreSQL 16, and reads the structure in a
+read-only transaction. It keeps no history and writes nothing to the target, and the address and
+password are never printed.
+
+**It replays your migrations on a throwaway database, as `review` does.** It makes temporary
+checkouts of committed files only, runs `--install` (if given) and `--migrate` at `--base`, reads
+the structure, then runs them again at `--head` on the same empty database and reads it again.
+The replay works exactly as in [`bfloo review`](review.md#what-it-reads-and-writes): the same
+`BFLOO_REPLAY_DATABASE_URL` or a PostgreSQL started with Docker and removed after, the same
+variables, the same time limit. One difference: `--base` is used as it is, not the merge base. It
+is the commit the target is at.
+
+If `BFLOO_REPLAY_DATABASE_URL` is set, it must name another database than the target (the same host,
+port and database is refused before anything runs). The Bfloo CLI compares the names as written,
+so `localhost` and `127.0.0.1` look different to it: keep the two addresses apart yourself.
+
+**It reads three structures** (the target, what the base makes, what the head makes) **and compares
+them in two pairs, to give two results:**
+
+1. What the base's migrations make, against the target. A difference is **drift**.
+2. What the base's migrations make, against what the head's make. A difference is a **change**,
+   and each destructive or risky change is a **finding**, told as in [Findings](findings.md).
+
+The tables left out of every comparison (the `bfloo` schema, extension tables, the bookkeeping
+tables of migration tools) are left out of the drift too, and listed at the end of the report.
+
+### When the gate blocks
+
+The gate is `blocked` when:
+
+- there is drift, whatever the options say; or
+- the head's migrations have a `danger` finding and `--accept-danger` was not given.
+
+Otherwise it is `passed`. Warnings and notes are shown and never block.
+
+**Drift is never accepted.** Your head's migrations and their findings are judged against the
+structure the base makes. If the target is not that structure, the findings say nothing reliable
+about what the migrations will do to it: a column the migration drops may hold other data than
+you think, or a migration may fail on a table that is not there. No option lets it through: put
+the target right, or deploy what it holds.
+
+### What `--accept-danger` is for
+
+`--accept-danger` lets danger findings through, for a deploy a person has decided is worth it,
+such as a column drop after its code was removed. The Bfloo CLI does not ask who you are: the
+approval is your pipeline's. Set the switch only in a job a person approved, such as a GitHub
+environment with required reviewers, and never in the job that runs on every push. A run with it
+says how many findings it let through, and lists them as `danger (accepted)`. With drift present,
+it says the drift still blocks.
+
+### Knowing which commit is deployed
+
+`--base` must be the commit the target is at now. The Bfloo CLI cannot know it: **your pipeline
+knows it, and passes it.** If you give a commit the target is not at, the gate compares the target
+with the wrong migrations, and what it reports is wrong with it.
+
+One common way is to move a git tag to the commit each deploy puts live, and to give that tag as
+`--base`:
+
+```bash
+bfloo gate --env production --base deployed-production \
+  --install 'npm ci' --migrate 'npx prisma migrate deploy'
+# ... your deploy ...
+git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
+```
+
+The tag must be fetched in the deploy job (`actions/checkout` with `fetch-depth: 0` fetches the
+tags and the history the gate needs). Nothing here is something the Bfloo CLI does for you: it
+only reads the commit you give.
+
+Run the tag step only when the deploy succeeded. It force-moves a tag that only your pipeline
+writes: give the deploy job nothing else to force-push, and never use a branch name.
+
+### First deploy
+
+Before the first deploy the tag does not exist. Create it once, at the commit the target holds.
+
+### A gate in a GitHub workflow
+
+This job is an example to adapt: the install step and the deploy step are placeholders for yours.
+Until the Bfloo CLI has a release, the install step builds it from source as the
+[Install](install.md) page describes, which needs Bun and read access to the Bfloo CLI's
+repository.
+
+```yaml
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write # to move the tag
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    env:
+      PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@<commit hash> # the version you pin
+        with:
+          fetch-depth: 0 # the tags and the history the gate needs
+
+      - name: Install the Bfloo CLI
+        run: ./scripts/install-bfloo.sh # yours: puts bfloo on the PATH (see install.md)
+
+      - name: Gate
+        run: >-
+          bfloo gate --env production --base deployed-production
+          --install 'npm ci' --migrate 'npx prisma migrate deploy'
+
+      - name: Deploy
+        run: ./deploy.sh
+
+      - name: Move the tag
+        run: git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
+```
+
+### Letting a danger through, with a person's approval
+
+`--accept-danger` must come from a person, never from the job that runs on every push. On GitHub,
+that person is a reviewer of an [environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+with required reviewers: GitHub pauses a job that names the environment until a reviewer approves
+it in the run's page. The workflow then has three jobs:
+
+1. `gate` runs the gate as usual, writes the gate record, and decides what comes next from the
+   exit code and the record: `passed` (exit code `0`), `danger` (exit code `1` and no drift in the
+   record: only danger findings block), or `stop` (drift, a gate that could not be made, a wrong
+   call), which fails the run.
+2. `deploy` deploys when the gate passed.
+3. `deploy-accepting-danger` runs only when the gate blocked on danger alone. It names the
+   environment `production-danger`, so it waits for a reviewer. Once approved, it runs the gate
+   again with `--accept-danger` (the target may have changed while it waited, and drift still
+   blocks), then deploys.
+
+Create the environment `production-danger` in the repository's settings, under Environments, with
+the people who may accept a danger as its required reviewers, and select "Prevent self-review" so
+the person who pushed cannot approve their own danger.
+
+#### Without required reviewers
+
+GitHub offers required reviewers in public repositories on every plan, but in a private repository
+only on GitHub Enterprise:
+
+| Plan, private repository | Required reviewers | Protected branches | A workflow started by hand |
+| ------------------------ | ------------------ | ------------------ | -------------------------- |
+| Free                     | no                 | no                 | yes, with write access     |
+| Pro, Team                | no                 | yes                | yes, with write access     |
+| Enterprise               | yes                | yes                | yes                        |
+
+Without them, keep `--accept-danger` out of every job that runs on a push. Give it only to a
+workflow a person starts by hand, from the Actions tab or with `gh workflow run`, and let the
+workflow check that the person is one of those allowed to accept a danger. The run records who
+started it, and why:
+
+```yaml
+name: Deploy accepting danger
+
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: Why the danger is accepted
+        required: true
+
+permissions:
+  contents: write # to move the tag
+
+jobs:
+  deploy-accepting-danger:
+    runs-on: ubuntu-24.04
+    env:
+      PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+    steps:
+      - name: Check who started it
+        env:
+          STARTED_BY: ${{ github.triggering_actor }}
+          REASON: ${{ inputs.reason }}
+          BRANCH: ${{ github.ref }}
+        run: |
+          case " alice bob " in # the people allowed to accept a danger
+            *" $STARTED_BY "*) ;;
+            *) echo "::error::$STARTED_BY may not accept a danger."; exit 1 ;;
+          esac
+          test "$BRANCH" = refs/heads/main
+          echo "Danger accepted by $STARTED_BY: $REASON"
+
+      - uses: actions/checkout@<commit hash> # the version you pin
+        with:
+          fetch-depth: 0
+
+      - name: Install the Bfloo CLI
+        run: ./scripts/install-bfloo.sh # yours: puts bfloo on the PATH (see install.md)
+
+      - name: Gate, with the danger accepted
+        run: >-
+          bfloo gate --env production --base deployed-production
+          --install 'npm ci' --migrate 'npx prisma migrate deploy' --accept-danger
+
+      - name: Deploy
+        run: ./deploy.sh
+
+      - name: Move the tag
+        run: git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
+```
+
+Anyone with write access to the repository can change that list. On Pro or Team, protect the
+default branch with required pull request reviews, so a change to the workflow needs an approved
+review too. On Free, the line is drawn at write access.
+
+```yaml
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write # to move the tag
+
+env:
+  PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    outputs:
+      verdict: ${{ steps.gate.outputs.verdict }}
+    steps:
+      - uses: actions/checkout@<commit hash> # the version you pin
+        with:
+          fetch-depth: 0 # the tags and the history the gate needs
+
+      - name: Install the Bfloo CLI
+        run: ./scripts/install-bfloo.sh # yours: puts bfloo on the PATH (see install.md)
+
+      - name: Gate
+        id: gate
+        run: |
+          set +e
+          bfloo gate --env production --base deployed-production \
+            --install 'npm ci' --migrate 'npx prisma migrate deploy' --record gate.json
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            verdict=passed
+          elif [ "$code" -eq 1 ] && [ "$(jq '.drift | length' gate.json)" -eq 0 ]; then
+            verdict=danger
+          else
+            verdict=stop
+          fi
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          test "$verdict" != stop
+
+  deploy:
+    needs: gate
+    if: needs.gate.outputs.verdict == 'passed'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@<commit hash>
+        with:
+          fetch-depth: 0
+
+      - name: Deploy
+        run: ./deploy.sh
+
+      - name: Move the tag
+        run: git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
+
+  deploy-accepting-danger:
+    needs: gate
+    if: needs.gate.outputs.verdict == 'danger'
+    environment: production-danger # a required reviewer approves this job before it runs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@<commit hash>
+        with:
+          fetch-depth: 0
+
+      - name: Install the Bfloo CLI
+        run: ./scripts/install-bfloo.sh
+
+      - name: Gate, with the danger accepted
+        run: >-
+          bfloo gate --env production --base deployed-production
+          --install 'npm ci' --migrate 'npx prisma migrate deploy' --accept-danger
+
+      - name: Deploy
+        run: ./deploy.sh
+
+      - name: Move the tag
+        run: git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
+```
+
+The deploy steps are written twice here to keep the example whole; in your workflow, keep them in
+one script both jobs call. Other CI systems have the same shape: a manual job, or an approval
+step, that only the people allowed to accept a danger can start.
+
+### Keep the production address out of the checkout's files
+
+The Bfloo CLI removes from your migrate command's environment every variable the target's
+connection reads in the config, so a tool that reads those (Rails or Django settings reading a
+`DB_HOST`, say) finds no way to production in the replay and fails rather than migrating it. It
+gives the tool the throwaway's address in `--url-variable` and nothing else.
+
+It cannot remove a file. The replay's checkouts hold the files you committed, and a tool that reads
+a file itself (a `.env` loaded by dotenv, a committed `database.yml` with a host) would read a
+production address in it and migrate production. So:
+
+- keep the production address, and its password, in the deploy job's secrets and variables, never
+  in a file of the repository or of the job's checkout.
+
+## Environment variables
+
+| Variable                    | What it does                                                                        |
+| --------------------------- | ----------------------------------------------------------------------------------- |
+| `BFLOO_REPLAY_DATABASE_URL` | The address of the empty throwaway database. When it is not set, Docker starts one. |
+| Those the config reads      | The target's address, as `bfloo ping` reads it: set in the job, never in a file.    |
+
+The migrate command runs in your environment without the variables the target's connection reads
+and without the libpq variables (`PGHOST`, `PGPASSWORD`, and every name starting with `PG` and a
+capital letter), and with the throwaway's address in `--url-variable`. Its output has the address
+and password replaced by `***`.
+
+## Exit codes
+
+| Code | When                                                                                                                                                                                        |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | The gate was made and passes.                                                                                                                                                               |
+| `1`  | The gate was made and blocks: drift, or a `danger` finding that was not accepted. This code is for that alone.                                                                              |
+| `2`  | The call is wrong: `--env`, `--base` or `--migrate` is left out, `--time-limit` is not a whole number of minutes from 1 to 35791, or `--env` names an environment the config does not have. |
+| `3`  | The Bfloo CLI crashed: a bug, said on stderr with its stack.                                                                                                                                |
+| `4`  | The gate could not be made. The reason is said on stderr.                                                                                                                                   |
+
+The gate could not be made (`4`) when:
+
+- there is no project, or its config has problems;
+- the environment lists no database or several, or a variable its connection reads is not set;
+- the target cannot be reached, refuses the connection, or is not PostgreSQL 16;
+- the folder is in no git repository, or `--base` or `--head` names no commit;
+- `BFLOO_REPLAY_DATABASE_URL` is unusable or names the target, or it is not set and Docker is not
+  installed, not running or cannot start the image;
+- the throwaway database is not empty;
+- your install or migrate command fails, runs past `--time-limit` or is ended by a signal;
+- the file asked for with `--record` cannot be written. The gate is still printed.
+
+A pipeline can therefore tell a deploy that is blocked (`1`) from a tool that could not check it
+(`4`). Decide for yourself whether `4` stops the deploy; stopping it is the safe choice. With
+`--json`, a gate that could not be made prints a problem document instead of the record; see
+[JSON output](json.md). All the codes are in [Exit codes](exit-codes.md).
+
+## JSON output
+
+`--json` prints the gate record as one line of JSON, and `--record` writes the same document,
+indented. It is the [`bfloo review`](review.md#json-output) record with its `outcome` changed,
+and three more fields. This is the record of a deploy that adds an index to a target with no
+drift, formatted here for reading:
+
+```json
+{
+  "format_version": 1,
+  "bfloo_version": "0.0.0-dev",
+  "base": {
+    "ref": "main",
+    "commit": "ea37cc308ed94e0327ca3f1ee3bb5c275ab24aea"
+  },
+  "head": {
+    "ref": "HEAD",
+    "commit": "5d36b3bdb86809e581b432e893631bcb48c1febb"
+  },
+  "changes": [
+    {
+      "type": "index-added",
+      "table": { "namespace": "public", "name": "users" },
+      "index": {
+        "oid": 16399,
+        "name": "users_email_idx",
+        "definition": "CREATE INDEX users_email_idx ON public.users USING btree (email)",
+        "method": "btree",
+        "unique": false,
+        "columns": [2],
+        "includes": [],
+        "expressions_stored": null,
+        "predicate_stored": null,
+        "nulls_not_distinct": false,
+        "valid": true,
+        "options": null
+      }
+    }
+  ],
+  "findings": [
+    {
+      "code": "index-added",
+      "severity": "note",
+      "table": { "namespace": "public", "name": "users" },
+      "index": "users_email_idx",
+      "changes": [
+        {
+          "type": "index-added",
+          "table": { "namespace": "public", "name": "users" },
+          "index": {
+            "oid": 16399,
+            "name": "users_email_idx",
+            "definition": "CREATE INDEX users_email_idx ON public.users USING btree (email)",
+            "method": "btree",
+            "unique": false,
+            "columns": [2],
+            "includes": [],
+            "expressions_stored": null,
+            "predicate_stored": null,
+            "nulls_not_distinct": false,
+            "valid": true,
+            "options": null
+          }
+        }
+      ],
+      "facts": {
+        "definition": "CREATE INDEX users_email_idx ON public.users USING btree (email)",
+        "unique": false
+      },
+      "sentence": "Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built.",
+      "docs": "https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#index-added"
+    }
+  ],
+  "left_out": [
+    {
+      "namespace": "public",
+      "name": "schema_migrations",
+      "why": "bookkeeping",
+      "tool": "Rails, golang-migrate, dbmate and Ecto"
+    }
+  ],
+  "counts": { "danger": 0, "warning": 0, "note": 1 },
+  "environment": "production",
+  "drift": [],
+  "accepted": [],
+  "outcome": "passed"
+}
+```
+
+| Field         | What it holds                                                                                                                |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `base`        | `ref`, the commit already deployed as you typed it, and `commit`, its full hash (not a merge base).                          |
+| `environment` | The name of the config's environment whose database was the target. Never its address.                                       |
+| `drift`       | The differences between what the base's migrations make and the target, as changes, found by name. Empty when there is none. |
+| `accepted`    | The danger findings `--accept-danger` let through. Empty without it.                                                         |
+| `outcome`     | `passed`, or `blocked` when there is drift or a danger finding that was not accepted.                                        |
+
+The other fields are those of the review record: `format_version`, `bfloo_version`, `head`,
+`changes`, `findings`, `left_out` and `counts`. The target's left-out tables are in `left_out`
+with the others. The full shape is in [JSON output](json.md).
+
+## Examples
+
+The examples run in a project whose `bfloo/config.yaml` has an environment `production` with one
+database, read from the variable `PRODUCTION_DATABASE_URL`, and whose pipeline sets that variable.
+
+### A danger finding blocks the deploy
+
+```bash
+bfloo gate --env production --base main --migrate 'bun run scripts/migrate.ts' --record gate.json
+```
+
+```text
+bfloo gate: blocked
+Blocked: 1 danger finding. --accept-danger, set only in a job a person approved, lets them through.
+Checked the production database against main (ea37cc3), deploying HEAD (f03ddc1).
+Drift: 0. Changes: 2. Findings: danger 1, warning 0, note 1.
+
+danger: `users.nickname` is dropped: its data is lost. (column-dropped)
+note: Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built. (index-added)
+What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+bfloo did not compare these tables.
+  `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`).
+
+Wrote the record to gate.json.
+```
+
+The exit code is `1`.
+
+### A person approved the danger
+
+```bash
+bfloo gate --env production --base main --migrate 'bun run scripts/migrate.ts' --accept-danger
+```
+
+```text
+bfloo gate: passed
+Nothing blocks this deploy.
+Checked the production database against main (ea37cc3), deploying HEAD (f03ddc1).
+Drift: 0. Changes: 2. Findings: danger 1, warning 0, note 1.
+
+danger (accepted): `users.nickname` is dropped: its data is lost. (column-dropped)
+note: Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built. (index-added)
+What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+bfloo did not compare these tables.
+  `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`).
+
+--accept-danger let 1 danger finding through; the approval of the job that set it stands for them.
+```
+
+The exit code is `0`.
+
+### The target has drifted
+
+Someone added a column and a table to production by hand, and made `users.email` nullable. Here
+`--accept-danger` is given, and the drift blocks anyway:
+
+```text
+bfloo gate: blocked
+Blocked: the target differs from what main deploys. Nothing lets drift through; put the target right, or deploy what it holds.
+Checked the production database against main (ea37cc3), deploying HEAD (f03ddc1).
+Drift: 3. Changes: 2. Findings: danger 1, warning 0, note 1.
+
+The target differs from what main deploys:
+  Table `audit` exists only on the target.
+  Column `users.email` differs: nullable on the target, NOT NULL expected.
+  Column `users.phone` exists only on the target (`text`).
+
+danger (accepted): `users.nickname` is dropped: its data is lost. (column-dropped)
+note: Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built. (index-added)
+What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+bfloo did not compare these tables.
+  `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`).
+
+--accept-danger accepted 1 danger finding, but the drift above still blocks this deploy.
+```
+
+The exit code is `1`. The text lists the first 20 differences and counts the rest; the record holds
+all of them. The same limit of 20 applies to the findings.
+
+### The gate could not be made
+
+Each of these ends with exit code `4`, and says why on stderr:
+
+```text
+PRODUCTION_DATABASE_URL isn't set, which the connection 'main' of the environment 'production' reads.
+```
+
+```text
+localhost:54999 refused the connection: is PostgreSQL running there?
+```
+
+```text
+BFLOO_REPLAY_DATABASE_URL names the target database: the replay runs migrations, so it needs a separate empty throwaway database.
+```
+
+```text
+No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.
+Start one with 'bfloo init'.
+```
+
+### A call that is wrong
+
+```bash
+bfloo gate --env staging --base main --migrate 'bun run scripts/migrate.ts'
+```
+
+```text
+Unknown environment 'staging': the environments are 'production'.
+```
+
+The exit code is `2`.
+
+## See also
+
+- [`bfloo review`](review.md): the same replay on a pull request, with no database to check.
+- [Writing a migrate command](migrate-command.md): what `--migrate` must do.
+- [The config file](config.md): environments, connections and `env_files`.
+- [Findings](findings.md): every finding, and the safe way to write the step.
+- [How it works](how-it-works.md), [JSON output](json.md) and [Exit codes](exit-codes.md).

@@ -1,9 +1,13 @@
 // The review area's named settings: the record's format version, the comment's marker and size
-// budget, the order severities are told in, and which severities fail the check
+// budget, the order severities are told in, which severities fail the check, and how many
+// left-out tables the terminal lists
 
 import type { FindingSeverity } from '../findings/types.ts';
 
-/** The version of the review record's format; a change to the record's shape raises it. */
+/**
+ * The version of the review record's format; a change to the record's shape raises it. The JSON's
+ * keys are snake_case at version 1 (as of 2026-11-19); no record was published with camelCase.
+ */
 export const FORMAT_VERSION = 1;
 
 /**
@@ -32,8 +36,18 @@ export const BLOCK_RESERVE_CHARS = 250;
  */
 export const DEFINITION_MAX_CHARS = 300;
 
-// TODO(docs): a page that tells every finding code and the safe way to write each step, linked
-// from where findings are shown; it waits for the owner (as of 2026-11-13)
+/**
+ * The most left-out tables the terminal text of `review` and of `gate` lists; the rest are
+ * counted, and all are in the record.
+ */
+export const SHOWN_LEFT_OUT = 20;
+
+/**
+ * The page that tells every finding code and the safe way to write each step, as it is on GitHub
+ * until the manual has a site. A finding's own link is this page and its code as the anchor
+ * (`findingDocs`).
+ */
+export const FINDINGS_DOCS = 'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md';
 
 /** The severities from the gravest to the lightest: the order the comment tells findings in. */
 export const SEVERITIES: FindingSeverity[] = ['danger', 'warning', 'note'];

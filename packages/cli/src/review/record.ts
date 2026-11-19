@@ -1,10 +1,12 @@
 // The review record built from a run's inputs: counts, the merged left-out list and the outcome
 
 import { byBytes } from '../diff/order.ts';
-import type { FindingSeverity } from '../findings/types.ts';
+import type { Finding, FindingSeverity } from '../findings/types.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { FAILING_SEVERITIES, FORMAT_VERSION } from './constants.ts';
-import type { ReviewInput, ReviewRecord } from './types.ts';
+import { findingDocs } from './finding-docs.ts';
+import { findingSentence } from './finding-words.ts';
+import type { RecordFinding, ReviewInput, ReviewRecord } from './types.ts';
 
 // A left-out table as one key: its place, why, and the extension or tool named
 function leftOutKey(item: SnapshotLeftOut): string {
@@ -24,9 +26,16 @@ function mergedLeftOut(base: SnapshotLeftOut[], head: SnapshotLeftOut[]): Snapsh
   );
 }
 
+// A finding with the sentence a person reads and the link to its section of the findings page: the
+// one place the words of a finding are made for the record, the comment and the terminal
+function recordFindingOf(finding: Finding): RecordFinding {
+  return { ...finding, sentence: findingSentence(finding), docs: findingDocs(finding.code) };
+}
+
 /**
- * Builds the record of one run: the pull request's two sides, every change and finding as given,
- * what the snapshots left out, the findings counted by severity, and the outcome.
+ * Builds the record of one run: the pull request's two sides, every change as given, every finding
+ * with its sentence and its link, what the snapshots left out, the findings counted by severity,
+ * and the outcome.
  *
  * @param input - The run's version, revisions, changes, findings and left-out lists.
  * @returns The record, plain data that survives `JSON.stringify` and `JSON.parse` unchanged.
@@ -46,7 +55,7 @@ export function reviewRecordOf(input: ReviewInput): ReviewRecord {
     base: input.base,
     head: input.head,
     changes: input.changes,
-    findings: input.findings,
+    findings: input.findings.map(recordFindingOf),
     leftOut: mergedLeftOut(input.baseLeftOut, input.headLeftOut),
     counts,
     outcome: failed ? 'failed' : 'passed'

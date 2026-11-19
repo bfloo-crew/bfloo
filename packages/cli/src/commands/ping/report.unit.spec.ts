@@ -173,7 +173,7 @@ describe('renderPing', () => {
       [
         'local',
         '  main  ✓ PostgreSQL 16.4 · localhost:5432/app, role app · no TLS (this machine)',
-        '          channel binding: required, but pg binds only when the server offers it',
+        '          channel binding: required, but it is used only when the server offers it',
         '',
         '1 connection is reachable.',
         ''

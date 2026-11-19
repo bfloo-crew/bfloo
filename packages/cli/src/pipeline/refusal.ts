@@ -3,6 +3,7 @@
 
 import { plain, type Words } from '@bfloo/words';
 
+import { COULD_NOT_BE_MADE } from '../output/constants.ts';
 import { type JsonProblem, problemsJson } from '../output/json.ts';
 import type { Line, Outcome, Span } from '../output/types.ts';
 import type { Format } from '../program/types.ts';
@@ -43,14 +44,15 @@ function linesOf(words: Words): Line[] {
  * @param kind - What kind of problem it is, as a script can branch on.
  * @param problems - What is wrong and what to do about it, each in a person's words.
  * @param format - `text` for a person, `json` when the command was given `--json`.
- * @param exitCode - `2` for a call that was wrong, `1` for a run that fell short.
+ * @param exitCode - `2` for a call that was wrong; left out, `COULD_NOT_BE_MADE` (`4`) for a run
+ *   that could not be made, so no call site spells it.
  * @returns What the command ends with.
  */
 export function refusal(
   kind: JsonProblem['kind'],
   problems: readonly Words[],
   format: Format,
-  exitCode: 1 | 2
+  exitCode: 2 | typeof COULD_NOT_BE_MADE = COULD_NOT_BE_MADE
 ): Outcome {
   // Said in the form asked for
   if (format === 'json') {

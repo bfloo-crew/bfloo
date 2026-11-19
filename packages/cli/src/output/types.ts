@@ -5,6 +5,8 @@
 import type { Ending, LayoutMark } from '@bfloo/terminal';
 import type { Meaning } from '@bfloo/words';
 
+import type { EXIT_CODES } from './constants.ts';
+
 /**
  * The code `bfloo` exits with.
  *
@@ -14,10 +16,13 @@ import type { Meaning } from '@bfloo/words';
  * | `1`  | It fell short: a check failed, a read or write failed, or a person said no  |
  * | `2`  | The call was wrong: an unknown command or option, a value left out or bad   |
  * | `3`  | `bfloo` crashed: a bug in it, said on stderr with its stack                 |
+ * | `4`  | `review` or `gate` could not be completed: why is said on stderr            |
  *
- * A script tells a wrong call, a failed check and a bug apart by the code alone.
+ * `review` and `gate` use `1` for their verdict alone (a danger finding, a blocked deploy) and `4`
+ * for everything else that stops them, a read or write that failed included, so a script tells a
+ * wrong call, a verdict of no, a check that could not be made and a bug apart by the code alone.
  */
-export type ExitCode = 0 | 1 | 2 | 3;
+export type ExitCode = (typeof EXIT_CODES)[number];
 
 /**
  * What a styled span of text is, which decides its look when its stream is in colour (`LOOK_OF`,

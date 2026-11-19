@@ -25,6 +25,7 @@ import {
   removeContainers,
   throwawayContainers
 } from '../test/docker.fixtures.ts';
+import { DEFAULT_POSTGRES_IMAGE } from './constants.ts';
 import { type StartedThrowaway, startThrowaway } from './throwaway.ts';
 
 // The time a test that starts a container may take, which Docker's start and PostgreSQL's setup
@@ -108,6 +109,18 @@ describePostgres('startThrowaway', () => {
       expect('server' in answered).toBe(true);
       expect(running).toEqual([{ id: expect.any(String), process: String(process.pid) }]);
       expect(left).toEqual([]);
+    },
+    START
+  );
+
+  test(
+    'starts a PostgreSQL 16 that answers from the default image, the one the Action pins',
+    async () => {
+      const started = await startedOn(dockerShell(), DEFAULT_POSTGRES_IMAGE);
+      const answered = await readServer(started.settings);
+      await started.remove();
+
+      expect('server' in answered && answered.server.version).toMatch(/^16\./);
     },
     START
   );

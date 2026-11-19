@@ -67,7 +67,7 @@ describe('the compiled bfloo', () => {
   });
 
   // stdout is a pipe here, so the help's headings come without colour
-  test('prints its help when run with nothing inside a sound project', async () => {
+  test('says the config is fine, then prints its help, when run with nothing inside a sound project', async () => {
     const folder = tempFolder();
     mkdirSync(join(folder, 'bfloo'));
     writeFileSync(
@@ -78,7 +78,12 @@ describe('the compiled bfloo', () => {
 
     const run = await runBfloo([], { cwd: folder });
 
-    expect(run).toEqual({ exitCode: 0, signal: null, stdout: HELP, stderr: '' });
+    expect(run).toEqual({
+      exitCode: 0,
+      signal: null,
+      stdout: `bfloo/config.yaml is fine.\n\n${HELP}`,
+      stderr: ''
+    });
   });
 
   test("shows its config's problems when run with nothing inside a project", async () => {
@@ -112,14 +117,15 @@ describe('the compiled bfloo', () => {
     });
   });
 
-  test('says no project is here when run with nothing outside one', async () => {
+  test('says no project is here, and how to start one, when run with nothing outside one', async () => {
     const run = await runBfloo([], { cwd: tempFolder() });
 
     expect(run).toEqual({
       exitCode: 0,
       signal: null,
       stdout:
-        'No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.\n\n' +
+        'No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.\n' +
+        "Start one with 'bfloo init'.\n\n" +
         HELP,
       stderr: ''
     });
@@ -146,6 +152,19 @@ describe('the compiled bfloo', () => {
       stderr:
         "--base is needed: the pull request's base, a branch or a commit.\n--migrate is needed: the command that runs your migrations.\n"
     });
+  });
+
+  test('ends a review that could not be made on stderr, with exit code 4', async () => {
+    const run = await runBfloo(['review', '--base', 'main', '--migrate', 'true'], {
+      cwd: tempFolder()
+    });
+
+    expect({ exitCode: run.exitCode, signal: run.signal, stdout: run.stdout }).toEqual({
+      exitCode: 4,
+      signal: null,
+      stdout: ''
+    });
+    expect(run.stderr).toContain('bfloo review runs inside a git repository');
   });
 });
 

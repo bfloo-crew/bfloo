@@ -2,10 +2,11 @@
 // `--help` and `--version`, and for a bare `bfloo` checks the project it runs in, if any. A wrong
 // call never reaches a command: it ends with exit code 2 and a line saying what was wrong
 
+import { relative } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { errorCode } from '@bfloo/error-code';
-import { asCommand, say, type Words } from '@bfloo/words';
+import { asCommand, asPath, say, type Words } from '@bfloo/words';
 
 import { withFullStop } from '../lib/utils/english.ts';
 import type { Outcome } from '../output/types.ts';
@@ -14,7 +15,7 @@ import { commandHelp, help } from './help.ts';
 import { commandOptions, formatOf, GLOBAL_OPTIONS } from './options.ts';
 import type { Command, CommandOptions, Context, OptionValues } from './types.ts';
 import { VERSION } from './version.ts';
-import { NO_PROJECT, withoutConfig } from './without-config.ts';
+import { NO_PROJECT, START_ONE, withoutConfig } from './without-config.ts';
 
 /**
  * Runs `bfloo` with its arguments, and returns what to print and the code to exit with. Prints
@@ -22,9 +23,10 @@ import { NO_PROJECT, withoutConfig } from './without-config.ts';
  *
  * | Arguments                         | Outcome                                                   |
  * | --------------------------------- | --------------------------------------------------------- |
- * | none, in a sound project          | The help, on stdout; exit code 0                          |
+ * | none, in a sound project          | That its config is fine, then the help; stdout, code 0    |
  * | none, in a project with problems  | Every problem in its config, on stderr; exit code 1       |
- * | none, outside one                 | That no project is here, then the help; on stdout, code 0 |
+ * | none, outside one                 | That no project is here and how to start one, then the    |
+ * |                                   | help; on stdout, code 0                                   |
  * | `--help` or `-h`                  | The help, on stdout; exit code 0                          |
  * | `--version`                       | The version, on stdout; exit code 0                       |
  * | `--version` and `--help`          | The help, as for `--help` alone                           |
@@ -109,18 +111,24 @@ function withoutQuestions({ ask: _ask, ...rest }: Context): Context {
   return rest;
 }
 
-// A bare `bfloo`: inside a project, its config's problems or the help; outside one, saying so
-// before the help
+// A bare `bfloo`: inside a project, its config's problems, or that the config is fine and then the
+// help; outside one, saying so and how to start one before the help
 function bare(commands: ReadonlyMap<string, Command>, { cwd }: Context): Outcome {
-  // 1. The project's config: inside a sound project, the help
+  // 1. The project's config: inside a sound project, that it is fine (its path from where bfloo
+  // runs, as the problems of a config name it), then the help
   const loaded = loadConfig(cwd);
   if (loaded.found === 'config') {
-    return { exitCode: 0, stdout: help(commands), stderr: [] };
+    const fine = say`${asPath(relative(cwd, loaded.file))} is fine.`;
+    return { exitCode: 0, stdout: [fine, [], ...help(commands)], stderr: [] };
   }
 
-  // 2. Outside any: saying so, then the help, as a first run is often here
+  // 2. Outside any: saying so and how to start one, then the help, as a first run is often here
   if (loaded.found === 'none') {
-    return { exitCode: 0, stdout: [NO_PROJECT, [], ...help(commands)], stderr: [] };
+    return {
+      exitCode: 0,
+      stdout: [NO_PROJECT, START_ONE, [], ...help(commands)],
+      stderr: []
+    };
   }
 
   // 3. A config that can't be read, or has problems: what every command says of it

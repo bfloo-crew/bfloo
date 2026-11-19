@@ -4,9 +4,14 @@
 import { asPath, say } from '@bfloo/words';
 
 import type { ExitCode, Line, Text } from '../../output/types.ts';
-import { SEVERITIES } from '../../review/constants.ts';
-import { findingSentence } from '../../review/finding-words.ts';
-import type { ReviewRecord, ReviewRevision } from '../../review/types.ts';
+import { SEVERITIES, SHOWN_LEFT_OUT } from '../../review/constants.ts';
+import {
+  comparedSentence,
+  failsSentence,
+  findingsDocsLine,
+  leftOutLines
+} from '../../review/report-words.ts';
+import type { ReviewRecord } from '../../review/types.ts';
 import { SHOWN_FINDINGS } from './constants.ts';
 
 /** The files a run wrote, by what they hold, as the person named them. */
@@ -17,17 +22,8 @@ export interface WrittenFiles {
   record?: string;
 }
 
-// The head of the pull request as a person reads it: its ref and the first seven characters of its
-// commit
-function revisionText(revision: ReviewRevision): string {
-  return `${revision.ref} (${revision.commit.slice(0, 7)})`;
-}
-
-// The base as a person reads it: the first seven characters of the merge base's commit, then the
-// ref it was found from, as the review starts where the head branched off the base
-function baseText(revision: ReviewRevision): string {
-  return `${revision.commit.slice(0, 7)} (merge base of ${revision.ref})`;
-}
+// A name shown as it is: the terminal marks nothing in a code span, as the comment does
+const asIs = (text: string): string => text;
 
 // What the changes and findings come to, in one line: `Changes: 3. Findings: danger 1, ...`
 function countsLine(record: ReviewRecord): string {
@@ -36,20 +32,25 @@ function countsLine(record: ReviewRecord): string {
 }
 
 /**
- * Renders what a review found as a person reads it in a terminal: the outcome, the two sides
- * compared (the record's base is the merge base of the ref it names and the head), the counts, each finding as `severity: sentence` (the first {@link SHOWN_FINDINGS},
- * the rest counted), and where the files were written. A record with no findings says why, in the
- * words of the comment: `No schema changes.` or `No destructive or risky steps found.`.
+ * Renders what a review found as a person reads it in a terminal: the outcome, and when it failed
+ * what that means for the check, the two sides compared (the record's base is the merge base of
+ * the ref it names and the head), the counts, each finding as `severity: sentence (code)` (the
+ * first {@link SHOWN_FINDINGS}, the rest counted), the line that says where each is told when
+ * there is any finding, the tables left out (the first {@link SHOWN_LEFT_OUT}, the rest counted),
+ * and where the files were written. A record with no findings says why, in the words of the
+ * comment: `No schema changes.` or `No destructive or risky steps found.`. The sentences the
+ * comment shares are in `review/report-words.ts`.
  *
  * @param record - The review record.
  * @param written - The files that were written.
  * @returns The lines to print.
  */
 export function renderReview(record: ReviewRecord, written: WrittenFiles): Text {
-  // 1. The outcome, what was compared and the counts
+  // 1. The outcome, what it means when it failed, what was compared and the counts
   const lines: Line[] = [
     [{ text: `bfloo review: ${record.outcome}`, style: 'heading' }],
-    [`Compared ${baseText(record.base)} with ${revisionText(record.head)}.`],
+    ...(record.outcome === 'failed' ? [[failsSentence()]] : []),
+    [comparedSentence(record, asIs)],
     [countsLine(record)],
     []
   ];
@@ -61,14 +62,18 @@ export function renderReview(record: ReviewRecord, written: WrittenFiles): Text 
     ]);
   }
   for (const finding of record.findings.slice(0, SHOWN_FINDINGS)) {
-    lines.push([`${finding.severity}: ${findingSentence(finding)}`]);
+    lines.push([`${finding.severity}: ${finding.sentence} (${finding.code})`]);
   }
   const more = record.findings.length - SHOWN_FINDINGS;
   if (more > 0) {
     lines.push([`And ${more} more ${more === 1 ? 'finding' : 'findings'}.`]);
   }
+  if (record.findings.length > 0) lines.push([findingsDocsLine()]);
 
-  // 3. Where the files were written
+  // 3. The tables left out, as the comment tells them
+  lines.push(...leftOutLines(record.leftOut, SHOWN_LEFT_OUT));
+
+  // 4. Where the files were written
   const files = [
     ...(written.comment === undefined
       ? []

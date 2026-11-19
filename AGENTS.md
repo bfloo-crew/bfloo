@@ -32,8 +32,10 @@ constraint or an index; a constraint, index or partition change is a warning or 
 danger, as of 2026-11-13). `packages/cli/src/review` builds the
 review record and the PR comment from it, telling every change, constraints, indexes and enum
 types included, and gate's drift in words of a comparison of two databases for tables, columns
-and enum types (`drift-words.ts`), and in a change's words for the rest (as of 2026-11-17).
-`packages/cli/src/replay` runs a team's migrate command at a
+and enum types (`drift-words.ts`), and in a change's words for the rest (as of 2026-11-17). The
+records' fields are camelCase in the code; their JSON (`--json`, `--record`) has snake_case keys at
+every depth, made once by `recordJson` (`record-json.ts`), as every command's JSON has (as of
+2026-11-19). `packages/cli/src/replay` runs a team's migrate command at a
 pull request's base and head on a throwaway database and reads a snapshot after each.
 `packages/terminal` (`@bfloo/terminal`), bundled into the binary
 and shared with the tooling, holds what a stream can show (colour, how many colours, motion,
@@ -57,8 +59,8 @@ which runs every check and holds the specs of the scripts in `.husky/checks`, an
 workflow-safety rules (pinned third-party actions, no script injection) that every GitHub Actions
 file passes. The GitHub Action (as of 2026-11-12) is the root
 `action.yml`, self-tested by `.github/workflows/action.yml` and documented in
-`docs/github-action.md`: it runs `bfloo review` on a pull request on a throwaway PostgreSQL, writes
-the job summary and one PR comment kept up to date, and fails the check on danger.
+`manual/cli/github-action.md`: it runs `bfloo review` on a pull request on a throwaway PostgreSQL,
+writes the job summary and one PR comment kept up to date, and fails the check on danger.
 `CONTRIBUTING.md` covers setup, the checks and the sign-off.
 
 ## Commands
@@ -131,11 +133,20 @@ the job summary and one PR comment kept up to date, and fails the check on dange
   every field and option, and what lint can't see, such as an object constant's keys and a
   factory's members.
 - Tests: how they are written here, and what deserves one, is in `docs/testing/`.
-- The user docs: `docs/config.md` tells every option of `bfloo/config.yaml`, and every CLI
-  message about the file links to it. A change to the config's schema, its rules, how a connection
-  is made from it, or how variables and `.env` files are read updates the page in the same commit.
-  `docs/github-action.md` tells the Action's inputs, outputs and failures: a change to `bfloo
-review`'s options, exit codes or outputs, or to `action.yml`, updates it in the same commit.
+- The user manual is `manual/cli/`: `README.md` (the index), `install.md`, `getting-started.md`,
+  `how-it-works.md`, a page for each command (`init.md`, `env.md`, `ping.md`, `review.md`,
+  `gate.md`), `config.md`, `github-action.md`, `findings.md`, `exit-codes.md`, `json.md` and
+  `migrate-command.md`. Every page is for users, not contributors: `docs/` is for the people who
+  work on the code. A change to what a user sees (an option, a message's meaning, an exit code, a
+  JSON field, a finding, the config, the Action) changes its page in the same commit. A page says
+  what is true today and holds no plan or TODO: what the manual is planned to gain is listed in
+  `docs/manual-todo.md`, and an item leaves it in the commit that does it. Every CLI
+  message about the config links to `config.md`, and each finding links to its section of
+  `findings.md`. Specs hold the manual to the code: a command page's options against its help
+  (`commands/options-docs.unit.spec.ts`), `exit-codes.md` against the exit codes
+  (`output/exit-codes-docs.unit.spec.ts`), the findings page against the finding codes
+  (`review/findings-docs.unit.spec.ts`), and every page's links, anchors and headings
+  (`packages/verify`, `manual.integration.spec.ts`).
 - Names under a package's `src/` are kebab-case, folders and files alike (`client-config.ts`),
   each named for its one topic or operation: never `helpers`, `misc`, `common`, `shared` or
   `core`. `lib` is only `src/lib`, the code that knows nothing of the product, and `utils` only

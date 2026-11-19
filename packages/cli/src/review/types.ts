@@ -1,6 +1,9 @@
 // The shape of a review record: what one run of the gate found in a pull request. Plain data only
 // (strings, numbers, booleans, null, arrays and objects), as the record is JSON underneath and the
-// hosted app takes it unchanged; the comment and the job summary are rendered from it
+// hosted app takes it; the comment and the job summary are rendered from it. The fields here are
+// camelCase, as the code's are; the JSON's keys are snake_case (`formatVersion` is
+// `format_version`), made once at the edge by `recordJson` (`record-json.ts`), so `--json` and
+// `--record` never show a camelCase key
 
 import type { Change } from '../diff/types.ts';
 import type { Finding, FindingSeverity } from '../findings/types.ts';
@@ -16,6 +19,17 @@ export interface ReviewRevision {
 
 /** Whether the check passes: the pull request can't merge while it is `failed`. */
 export type ReviewOutcome = 'passed' | 'failed';
+
+/** What a record adds to each finding: the words a person reads and where the page tells it. */
+export interface FindingWords {
+  /** The sentence the terminal prints for the finding, as `findingSentence` tells it. */
+  sentence: string;
+  /** The link to the finding's section of the findings page, from `findingDocs`. */
+  docs: string;
+}
+
+/** A finding as a record holds it: the finding and its `sentence` and `docs`. */
+export type RecordFinding = Finding & FindingWords;
 
 /** What `reviewRecordOf` is given. */
 export interface ReviewInput {
@@ -54,7 +68,7 @@ export interface GateInput extends ReviewInput {
  * The record of one gate run: the review record's fields (the base is the commit deployed, as
  * given, and the changes and findings are those of base to head), plus the drift of the target and
  * what was accepted, and a gate's own outcome (as of 2026-11-12). It holds no time, as the review
- * record.
+ * record, and its JSON has snake_case keys as the review record's.
  */
 export interface GateRecord extends Omit<ReviewRecord, 'outcome'> {
   /** The config's environment whose database was the target; never its address. */
@@ -65,14 +79,17 @@ export interface GateRecord extends Omit<ReviewRecord, 'outcome'> {
    */
   drift: Change[];
   /** The danger findings `--accept-danger` let through; none without it. */
-  accepted: Finding[];
+  accepted: RecordFinding[];
   /** `blocked` when there is drift or an unaccepted finding that fails the check, else `passed`. */
   outcome: GateOutcome;
 }
 
 /**
  * The record of one run. It holds no time: pure code has no clock, so a caller that wants one adds
- * it beside the record.
+ * it beside the record. Its fields are camelCase here; in the JSON of `--json` and `--record` every
+ * key, nested ones too, is snake_case (`format_version`, `bfloo_version`, `left_out`), through
+ * `recordJson`, and the format version stays 1 as nothing was published with the camelCase keys
+ * (as of 2026-11-19).
  */
 export interface ReviewRecord {
   /** The record format's version (`FORMAT_VERSION`). */
@@ -85,8 +102,11 @@ export interface ReviewRecord {
   head: ReviewRevision;
   /** Every change between the two snapshots, in the diff's order. */
   changes: Change[];
-  /** The destructive and risky steps among them, in the changes' order. */
-  findings: Finding[];
+  /**
+   * The destructive and risky steps among them, in the changes' order, each with its `sentence`
+   * and `docs` link.
+   */
+  findings: RecordFinding[];
   /** The tables either snapshot left out, de-duplicated and ordered by schema and name. */
   leftOut: SnapshotLeftOut[];
   /** How many findings have each severity; a severity with none is `0`. */

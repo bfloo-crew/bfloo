@@ -21,6 +21,11 @@ export interface CommandOption {
    * variable, a command or a key (`say`).
    */
   description: string | Words;
+  /**
+   * Whether a call must give it. The help marks it `(required)` after its description; the check
+   * that refuses a call without it is the command's own. Left out: the option may be left out.
+   */
+  required?: boolean;
 }
 
 /** Options by long name, in the order the help lists them. */

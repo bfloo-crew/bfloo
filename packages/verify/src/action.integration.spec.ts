@@ -220,11 +220,11 @@ describe('Review the migrations', () => {
   }
 
   test('writes the reason into the comment when the review could not be made', () => {
-    const run = runStep(step, reviewEnv("echo 'base `deadbeef` names no commit' >&2\nexit 1"));
+    const run = runStep(step, reviewEnv("echo 'base `deadbeef` names no commit' >&2\nexit 4"));
     const comment = commentOf(run);
 
     expect(run.exitCode).toBe(0);
-    expect(run.outputs).toContain('exit-code=1\n');
+    expect(run.outputs).toContain('exit-code=4\n');
     expect(comment.startsWith(`${MARKER}\n## Bfloo could not review this pull request\n`)).toBe(
       true
     );
@@ -323,11 +323,38 @@ describe('Comment on the pull request', () => {
 describe('Report the outcome', () => {
   const step = stepNamed('Report the outcome');
 
-  test.each(['1', '2'])('fails the job with the exit code of bfloo, %s', (code) => {
-    const run = runStep(step, { RECORD_FILE: '', EXIT_CODE: code });
+  test.each(['1', '2', '4'])(
+    'fails the job with the exit code of bfloo, %s, and says no review was made without a record',
+    (code) => {
+      const run = runStep(step, { RECORD_FILE: '', EXIT_CODE: code });
 
-    expect(run.exitCode).toBe(Number(code));
-    expect(run.outputs).toBe('outcome=failed\nrecord=\n');
+      expect(run.exitCode).toBe(Number(code));
+      expect(run.outputs).toBe('outcome=could-not-review\nrecord=\n');
+    }
+  );
+
+  test('says no review was made when the review step never ran', () => {
+    const run = runStep(step, { RECORD_FILE: '' });
+
+    expect(run.outputs).toBe('outcome=could-not-review\nrecord=\n');
+  });
+
+  test('fails the job with 1 and the record named, with a record whose outcome is failed', () => {
+    const record = join(work, 'record.json');
+    writeFileSync(record, '{"outcome":"failed"}');
+    const run = runStep(step, { RECORD_FILE: record, EXIT_CODE: '1' });
+
+    expect(run.exitCode).toBe(1);
+    expect(run.outputs).toBe(`outcome=failed\nrecord=${record}\n`);
+  });
+
+  test('says no review was made when bfloo exited with 4, though a record was written', () => {
+    const record = join(work, 'record.json');
+    writeFileSync(record, '{"outcome":"passed"}');
+    const run = runStep(step, { RECORD_FILE: record, EXIT_CODE: '4' });
+
+    expect(run.exitCode).toBe(4);
+    expect(run.outputs).toBe(`outcome=could-not-review\nrecord=${record}\n`);
   });
 
   test('fails with 1 when the review step never ran', () => {

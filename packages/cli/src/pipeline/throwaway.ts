@@ -10,11 +10,11 @@ import type { Settings } from '@bfloo/database/connection/settings';
 import { asCommand, asVariable, say, type Words } from '@bfloo/words';
 
 import { type DockerRun, runDocker } from '../lib/docker.ts';
+import { MS_PER_MINUTE } from '../replay/constants.ts';
 import { CONNECTION_LIMITS } from '../variables/constants.ts';
 import {
   CONTAINER_PORT,
   DATABASE_VARIABLE,
-  MS_PER_MINUTE,
   PASSWORD_BYTES,
   PORT_RETRY,
   PORT_TIME_LIMIT,

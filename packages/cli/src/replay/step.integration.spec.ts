@@ -57,6 +57,20 @@ describe('runStep', () => {
     );
   });
 
+  test('quotes a full commit hash in its short form, and a ref as it was named', async () => {
+    const hash = '6d062a8e43eb0f1c2d3e4f5a6b7c8d9e0f1a2b3c';
+
+    const byHash = await runStep('migrate', 'base', hash, 'exit 2', tempFolder(), contextWith());
+    const byRef = await runStep('migrate', 'head', 'main~1', 'exit 2', tempFolder(), contextWith());
+
+    expect('problem' in byHash && plain(byHash.problem)).toStartWith(
+      "The migrate command exit 2 failed at the base commit '6d062a8': "
+    );
+    expect('problem' in byRef && plain(byRef.problem)).toStartWith(
+      "The migrate command exit 2 failed at the head commit 'main~1': "
+    );
+  });
+
   test('says the signal that ended a command, and that it printed nothing', async () => {
     const problem = await problemOf('kill -9 $$');
 

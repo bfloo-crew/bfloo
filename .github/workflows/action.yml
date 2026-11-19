@@ -159,7 +159,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$STEP_OUTCOME" = failure
-          test "$OUTCOME" = failed
+          test "$OUTCOME" = could-not-review
           test -z "$RECORD"
 
       - name: Review with a time limit of 0
@@ -177,7 +177,9 @@ jobs:
       - name: The Action failed on the bad option, and every container is gone
         env:
           STEP_OUTCOME: ${{ steps.bad-option.outcome }}
+          OUTCOME: ${{ steps.bad-option.outputs.outcome }}
         run: |
           set -euo pipefail
           test "$STEP_OUTCOME" = failure
+          test "$OUTCOME" = could-not-review
           test -z "$(docker ps --all --quiet --filter name=bfloo-replay-)"

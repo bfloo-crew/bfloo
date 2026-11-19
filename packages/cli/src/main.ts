@@ -16,16 +16,10 @@ import {
 } from '@bfloo/terminal';
 
 import { COMMANDS } from './commands/registry.ts';
+import { SIGNAL_EXIT_CODES } from './output/constants.ts';
 import { render } from './output/terminal.ts';
 import { crashed } from './program/crash.ts';
 import { run } from './program/run.ts';
-
-// The signals that cut a run short, each with the exit code a shell gives it, 128 and its number
-const SIGNALS = [
-  ['SIGINT', 130],
-  ['SIGTERM', 143],
-  ['SIGHUP', 129]
-] as const;
 
 // 1. The shell's variables, kept for the config's `{ env: NAME }`; then libpq's `PG*` variables
 // are taken out of bfloo's own environment, as `pg` reads PGOPTIONS, PGPASSWORD and the rest for
@@ -80,7 +74,7 @@ const watch = () => {
 
   // Each signal, its exit kept even when the terminal is gone and writing to it fails, as after
   // SIGHUP; then the process's end, however it comes
-  for (const [signal, code] of SIGNALS) {
+  for (const [signal, code] of SIGNAL_EXIT_CODES) {
     process.on(signal, () => {
       try {
         stopProgress();

@@ -22,7 +22,7 @@ export function gateRecordOf(input: GateInput): GateRecord {
   });
 
   // 2. The findings that fail the check, let through only on request
-  const failing = input.findings.filter((found) => FAILING_SEVERITIES.includes(found.severity));
+  const failing = record.findings.filter((found) => FAILING_SEVERITIES.includes(found.severity));
   const accepted = input.acceptDanger ? failing : [];
 
   // 3. Blocked by drift, or by what fails the check and was not accepted

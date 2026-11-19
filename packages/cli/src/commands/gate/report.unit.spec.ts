@@ -1,12 +1,14 @@
 // `renderGate`'s text, read whole as a person sees it, and `exitCodeOf`: a gate that passes, one
-// blocked by drift, one blocked by a danger, both, a danger accepted, long lists cut, and the
-// record's file
+// blocked by drift, one blocked by a danger, both, a danger accepted, long lists cut, the tables
+// left out, and the record's file
 
 import { describe, expect, test } from 'bun:test';
 
 import { render } from '../../output/terminal.ts';
+import { FINDINGS_DOCS, SHOWN_LEFT_OUT } from '../../review/constants.ts';
 import { driftLine } from '../../review/drift-words.ts';
 import { findingSentence } from '../../review/finding-words.ts';
+import { LEFT_OUT_INTRO, leftOutSentence } from '../../review/report-words.ts';
 import { at, CHANGES, FINDINGS, gateRecordWith, indexOf } from '../../review/review.fixtures.ts';
 import { SHOWN_DRIFT, SHOWN_FINDINGS } from './constants.ts';
 import { exitCodeOf, renderGate } from './report.ts';
@@ -15,6 +17,9 @@ import { exitCodeOf, renderGate } from './report.ts';
 function shown(record: ReturnType<typeof gateRecordWith>, written?: string): string {
   return render(renderGate(record, written), 0);
 }
+
+// The line after the findings, which says where each is told
+const DOCS_LINE = `What each finding means: ${FINDINGS_DOCS}`;
 
 // The line every gate names what it checked in
 const CHECKED =
@@ -100,8 +105,9 @@ describe('renderGate', () => {
         CHECKED,
         'Drift: 0. Changes: 1. Findings: danger 1, warning 0, note 1.',
         '',
-        `danger: ${findingSentence(FINDINGS['column-dropped'])}`,
-        `note: ${findingSentence(FINDINGS['default-removed'])}`,
+        `danger: ${findingSentence(FINDINGS['column-dropped'])} (column-dropped)`,
+        `note: ${findingSentence(FINDINGS['default-removed'])} (default-removed)`,
+        DOCS_LINE,
         ''
       ].join('\n')
     );
@@ -121,8 +127,9 @@ describe('renderGate', () => {
         CHECKED,
         'Drift: 0. Changes: 2. Findings: danger 0, warning 1, note 1.',
         '',
-        `warning: ${findingSentence(FINDINGS['constraint-removed'])}`,
-        `note: ${findingSentence(FINDINGS['index-added'])}`,
+        `warning: ${findingSentence(FINDINGS['constraint-removed'])} (constraint-removed)`,
+        `note: ${findingSentence(FINDINGS['index-added'])} (index-added)`,
+        DOCS_LINE,
         ''
       ].join('\n')
     );
@@ -153,7 +160,8 @@ describe('renderGate', () => {
         CHECKED,
         'Drift: 0. Changes: 1. Findings: danger 1, warning 0, note 0.',
         '',
-        `danger (accepted): ${findingSentence(FINDINGS['column-dropped'])}`,
+        `danger (accepted): ${findingSentence(FINDINGS['column-dropped'])} (column-dropped)`,
+        DOCS_LINE,
         '',
         '--accept-danger let 1 danger finding through; the approval of the job that set it stands for them.',
         ''
@@ -179,7 +187,8 @@ describe('renderGate', () => {
         'The target differs from what main deploys:',
         `  ${driftLine(CHANGES['table-removed'])}`,
         '',
-        `danger (accepted): ${findingSentence(FINDINGS['column-dropped'])}`,
+        `danger (accepted): ${findingSentence(FINDINGS['column-dropped'])} (column-dropped)`,
+        DOCS_LINE,
         '',
         '--accept-danger accepted 1 danger finding, but the drift above still blocks this deploy.',
         ''
@@ -193,6 +202,18 @@ describe('renderGate', () => {
     expect(shown(record)).toContain('No destructive or risky steps found.');
   });
 
+  test('names no page when there is no finding, and one line for the page when there is', () => {
+    const none = gateRecordWith({ changes: [CHANGES['table-added']] });
+    const some = gateRecordWith({ findings: [FINDINGS['table-renamed']] });
+
+    expect(shown(none)).not.toContain('What each finding means');
+    expect(
+      shown(some)
+        .split('\n')
+        .filter((line) => line === DOCS_LINE)
+    ).toHaveLength(1);
+  });
+
   test('cuts a long list of drift and of findings, counting the rest', () => {
     const record = gateRecordWith({
       drift: Array.from({ length: SHOWN_DRIFT + 1 }, () => CHANGES['column-added']),
@@ -201,6 +222,32 @@ describe('renderGate', () => {
 
     expect(shown(record)).toContain('  And 1 more difference.');
     expect(shown(record)).toContain('And 2 more findings.');
+  });
+
+  test('lists the tables left out in the review comment’s words, and counts the rest', () => {
+    const record = gateRecordWith({
+      baseLeftOut: [{ namespace: 'bfloo', name: 'runs', why: 'bfloo' }],
+      targetLeftOut: Array.from({ length: SHOWN_LEFT_OUT }, (_, n) => ({
+        namespace: 'public',
+        name: `ext${String(n).padStart(2, '0')}`,
+        why: 'extension' as const,
+        extension: 'postgis'
+      }))
+    });
+
+    expect(shown(record)).toContain(
+      [
+        'No schema changes.',
+        '',
+        LEFT_OUT_INTRO,
+        `  ${leftOutSentence({ namespace: 'bfloo', name: 'runs', why: 'bfloo' })}`
+      ].join('\n')
+    );
+    expect(shown(record)).toContain('  And 1 more table.');
+  });
+
+  test('says nothing of left-out tables when there are none', () => {
+    expect(shown(gateRecordWith())).not.toContain(LEFT_OUT_INTRO);
   });
 
   test('says where the record was written', () => {

@@ -1,6 +1,7 @@
 // What a command gives with `--json`, for scripts and agents: one compact line of JSON on stdout
-// for every outcome, its problems included, with keys in snake_case (docs/architecture.md,
-// "Output")
+// for every outcome, its problems included, with keys in snake_case at every depth
+// (docs/architecture.md, "Output"); the review and gate records are made so by `recordJson` before
+// they get here
 
 import { verbatim } from './layout.ts';
 import type { Text } from './types.ts';

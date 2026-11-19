@@ -1,0 +1,555 @@
+# Findings
+
+A finding is one step of a pull request's migrations that destroys data, can fail on the rows a
+table holds, makes a busy table wait, or breaks code that is still running. `bfloo review` and
+`bfloo gate` replay the team's migrations on a throwaway PostgreSQL 16 database, compare the
+structure before and after, and report each risky step as one short sentence. This page says what
+each sentence means and the safe way to write the step. The Bfloo CLI ends each finding's line in
+the terminal with its code, and links the finding to its section here in the PR comment and in the
+review record.
+
+Every finding has a code, a stable kebab-case name, and one of three severities:
+
+- `danger`: data is lost, or the deploy can fail. A danger fails the check of `bfloo review`, and
+  blocks `bfloo gate` unless it is accepted with `--accept-danger`.
+- `warning`: the step can fail on the rows a table holds, make a busy table wait, or take away a
+  rule the database enforced, or it breaks code that still uses the old name.
+- `note`: read it and move on; it may still make a table wait or slow queries, so check the
+  table's size and traffic.
+
+No constraint, index or partition finding is a danger.
+
+## What the Bfloo CLI sees, and what it does not
+
+The Bfloo CLI sees the structure of the database after the migrations ran, not the statements that
+ran. It cannot tell `CREATE INDEX` from `CREATE INDEX CONCURRENTLY`, or `ADD CONSTRAINT` from
+`ADD CONSTRAINT ... NOT VALID` followed by `VALIDATE CONSTRAINT`: the outcome is the same. So a
+sentence says what waits or fails unless the step was written the safe way, and this page tells
+that way.
+
+It reads the structure of a throwaway database, not the rows of yours. It cannot tell whether a
+row would break a new rule, only that one could.
+
+### What the Bfloo CLI does not tell
+
+A constraint or an index that is only renamed appears in the review's list of changes and has no
+finding. A rename changes no row, but code that names the old name breaks:
+`INSERT ... ON CONFLICT ON CONSTRAINT old_name`, a later migration's `DROP CONSTRAINT old_name`,
+and error handlers that match on the constraint's name. Check those by hand.
+
+> **Note:** A constraint dropped and added again under another name, with the same rule, is not
+> told as one removed and one added: it is `constraint-made-again`. An index dropped and created
+> again under a new name is told as `index-removed` and `index-added`. An index made again under
+> its own name with the same definition has no finding.
+
+A constraint or an index that PostgreSQL drops together with a column or table dropped in the same
+pull request has no finding of its own, and neither has a foreign key that points at a dropped
+table or column: the drop is reported. Three cases are still reported: an index over an
+expression, a partial index whose predicate alone names the dropped column, and a foreign key to a
+table renamed in the same diff when a column of it is dropped.
+
+## Steps that cannot run inside a transaction
+
+Most migration tools open a transaction around a migration. These statements are refused inside
+one, so the migration that holds them must run outside it:
+
+- `CREATE INDEX CONCURRENTLY` and `DROP INDEX CONCURRENTLY`.
+- `ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY`.
+
+So a recipe that builds an index CONCURRENTLY needs that build in a migration outside a
+transaction. The `ADD CONSTRAINT ... USING INDEX` that follows may run inside one.
+
+How to run a migration outside a transaction, by tool:
+
+- Plain SQL: it depends on the runner. Many open a transaction around each file; look for a
+  setting or a comment that turns it off, or run the statement by hand before the deploy.
+- Rails: `disable_ddl_transaction!` in the migration, and `algorithm: :concurrently` on
+  `add_index`.
+- Django: `atomic = False` on the migration class, and `AddIndexConcurrently` from
+  `django.contrib.postgres.operations`.
+- Prisma: Prisma Migrate does not add `CONCURRENTLY` for you. Edit the generated `migration.sql` to
+  add it. The Prisma documentation this page relied on does not say how to run it outside a
+  transaction, so run that statement by hand before the deploy.
+
+The NOT VALID step and the VALIDATE step may go in separate migrations, or separate deploys: the
+NOT VALID step skips the scan of the table, and the VALIDATE step takes a lock that lets reads and
+writes go on. For check constraints, Django's documentation asks for two separate migrations
+(`AddConstraintNotValid`, then `ValidateConstraint`).
+
+## Locks and limits, in PostgreSQL 16
+
+These are the locks and limits the recipes below rely on. ACCESS EXCLUSIVE blocks every read and
+write. SHARE blocks writes. SHARE UPDATE EXCLUSIVE blocks neither reads nor writes.
+
+- `ADD PRIMARY KEY`, `ADD UNIQUE`, `ADD CHECK` and `ADD EXCLUDE` take ACCESS EXCLUSIVE, so reads
+  wait too.
+- `ADD FOREIGN KEY` takes SHARE ROW EXCLUSIVE on both tables: writes wait, reads do not.
+- `VALIDATE CONSTRAINT` takes SHARE UPDATE EXCLUSIVE (and ROW SHARE on the referenced table of a
+  foreign key), so reads and writes go on.
+- `DROP CONSTRAINT` takes ACCESS EXCLUSIVE.
+- `CREATE INDEX` takes SHARE, so writes wait. `CREATE INDEX CONCURRENTLY` takes SHARE UPDATE
+  EXCLUSIVE and does not block writes.
+- `DROP INDEX` takes ACCESS EXCLUSIVE. `DROP INDEX CONCURRENTLY` does not block reads or writes.
+- `ADD CONSTRAINT ... USING INDEX` takes a unique index that is a b-tree with default sort order,
+  not partial and with no expression columns. It is not supported on a partitioned table.
+- In PostgreSQL 16, NOT VALID is refused for a foreign key on a partitioned table, and a NOT VALID
+  constraint is only allowed for a foreign key or a check.
+- `CREATE INDEX CONCURRENTLY` is refused on a partitioned parent. The way is
+  `CREATE INDEX ... ON ONLY parent` (the parent's index stays INVALID), then
+  `CREATE INDEX CONCURRENTLY` on each partition, then `ALTER INDEX ... ATTACH PARTITION` for each;
+  the parent's index becomes valid when every partition has one attached. The CONCURRENTLY builds
+  cannot run in a transaction.
+
+## Tables and columns
+
+### `table-dropped`
+
+- Severity: danger
+
+The table and its rows are gone. Safe way: stop every reader and writer first, deploy that, and
+drop the table in a later deploy, after taking a backup if the data may be needed.
+
+### `column-dropped`
+
+- Severity: danger
+
+The column's data is gone, and code that still reads or writes it fails. Safe way: deploy code
+that no longer uses the column, then drop it in a later deploy.
+
+### `column-replaced`
+
+- Severity: danger
+
+The column was dropped and added again under the same name (a changed type often does this to a
+tool's migration): the values it held are gone, and the new column starts empty or at its default.
+Safe way: add the new column under another name, copy the values over in batches, switch the code
+to it, and drop the old column in a later deploy.
+
+### `not-null-added`
+
+- Severity: danger
+
+The migration fails if any row holds NULL in the column, and `SET NOT NULL` scans the table under
+ACCESS EXCLUSIVE, so reads and writes wait. Safe way: fill the NULLs first. To skip the long scan,
+add `CHECK (col IS NOT NULL) NOT VALID`, `VALIDATE CONSTRAINT` it, then `SET NOT NULL` (PostgreSQL
+sees the valid check and skips the scan), then drop the check in a later command:
+
+```sql
+ALTER TABLE t ADD CONSTRAINT t_c_nn CHECK (c IS NOT NULL) NOT VALID;
+ALTER TABLE t VALIDATE CONSTRAINT t_c_nn;
+ALTER TABLE t ALTER COLUMN c SET NOT NULL;
+-- in a later command:
+ALTER TABLE t DROP CONSTRAINT t_c_nn;
+```
+
+The finding is also raised for a column added NOT NULL with no default, identity or generation
+expression to fill it: the migration fails on any table that has rows, as the new column holds NULL
+in each. Safe way: add the column as nullable, fill it, then follow the steps above. Adding the
+column with a constant default needs no recipe: the default is a fill and raises no finding.
+
+### `type-changed`
+
+- Severity: danger, warning or note
+
+The severity follows what PostgreSQL 16 does with this pair of types. A change that can lose data
+or fail on a value is a danger; one that rewrites the table under a full lock is a warning; one
+that does neither is a note. A rewrite holds ACCESS EXCLUSIVE for as long as it copies the table.
+A danger includes rounding as well as failing on a value. Only pairs measured against PostgreSQL
+16 get a verdict; any other pair is `type-changed-unknown`. Safe way for a rewrite: add a column of
+the new type, copy the values in batches, switch the code over, and drop the old column in a later
+deploy.
+
+### `type-changed-unknown`
+
+- Severity: danger
+
+The Bfloo CLI does not know what PostgreSQL 16 does for this pair of types, so it cannot tell
+whether the change loses data or rewrites the table. Assume the worst: it may lose data and
+rewrite the table. Safe way: add a column of the new type, copy the values in batches, switch the
+code over, and drop the old column in a later deploy.
+
+### `table-renamed`
+
+- Severity: warning
+
+Code that still uses the old name fails, and so does a deploy that is half rolled out. Safe way:
+rename in a deploy that keeps both names usable (a view with the old name), switch the code, and
+remove the view later.
+
+### `table-moved`
+
+- Severity: warning
+
+The table now lives in another schema: code that still uses the old name fails. Safe way: move in
+a deploy that keeps the old name usable (a view with the old name), switch the code, and remove
+the view later.
+
+### `column-renamed`
+
+- Severity: warning
+
+Code that still uses the old name fails. Safe way: add the new column, keep both in step (a
+trigger, for instance), switch the code, and drop the old column in a later deploy.
+
+### `identity-added`
+
+- Severity: note
+
+The column becomes an identity column. With `GENERATED ALWAYS`, an insert that gives it a value is
+refused unless it says `OVERRIDING SYSTEM VALUE` (the value is used) or `OVERRIDING USER VALUE`
+(the value is ignored and the sequence's is used); with `BY DEFAULT`, PostgreSQL fills it when an
+insert leaves it out. Rows already in the table are not changed, and the sequence is separate from
+them: restart it past their values with `ALTER COLUMN ... RESTART WITH` if they can clash.
+
+### `identity-removed`
+
+- Severity: note
+
+The column is no longer an identity column: an insert that leaves it out gets no generated value
+any more, and fails if the column is NOT NULL and has no default.
+
+### `generated-added`
+
+- Severity: note
+
+The column is computed from an expression: inserts and updates cannot set it (only `DEFAULT` may
+be given for it).
+
+### `generated-removed`
+
+- Severity: note
+
+The column keeps its values but is no longer computed, so writes now have to give it a value.
+
+### `default-removed`
+
+- Severity: note
+
+An insert that leaves the column out no longer gets the default value: it gets NULL, or fails if
+the column is NOT NULL.
+
+## Partitions
+
+### `partition-detached`
+
+- Severity: warning
+
+The table is no longer a partition: its rows stay in it and no longer show in the parent, so
+queries on the parent miss them. `DETACH PARTITION ... CONCURRENTLY` takes SHARE UPDATE EXCLUSIVE
+on the partitioned parent (and, in its second transaction, ACCESS EXCLUSIVE on the partition), but
+it cannot run in a transaction block and is not allowed when the parent has a default partition.
+See [Steps that cannot run inside a transaction](#steps-that-cannot-run-inside-a-transaction).
+
+### `partition-attached`
+
+- Severity: warning
+
+The table becomes a partition of the parent for the bound shown. The migration fails if a row of
+the table does not fit the bound. PostgreSQL scans the table to check, with the table locked
+ACCESS EXCLUSIVE, unless a valid check constraint of the table already allows only rows that fit
+the bound. The parent is locked SHARE UPDATE EXCLUSIVE.
+
+If the parent has a default partition, that partition is scanned and locked ACCESS EXCLUSIVE too,
+as the attach fails if the default partition holds a row that belongs to the new bound. A check on
+the new table does not prevent that scan. To avoid it, put a valid check constraint on the default
+partition that excludes the new bound (add it NOT VALID, then VALIDATE), or move those rows out
+first.
+
+Safe way, if the step is written in this order: create the table, fill it, add a check of the new
+bound (`CHECK (col >= x AND col < y)`) as NOT VALID and then `VALIDATE CONSTRAINT`, run
+`ATTACH PARTITION`, and drop the check, which is now redundant. The Bfloo CLI cannot see how the
+step was written, so it says the lock as a condition. If a partitioned parent has indexes, the
+attach builds the matching index on the table unless a valid equivalent one exists; build it
+CONCURRENTLY on the table first (a partitioned parent itself refuses CONCURRENTLY), so the attach
+finds it.
+
+### `partition-bound-changed`
+
+- Severity: warning
+
+A partition now has other bounds, which takes detaching it and attaching it again. The
+migration fails if a row does not fit the new bounds, and the table is scanned and locked as for
+`partition-attached`, including the default partition, so the same recipe applies.
+
+## Enum types
+
+### `enum-renamed`
+
+- Severity: warning
+
+Code that still uses the old type name fails. Safe way: create the new type, move the columns over,
+and drop the old type in a later deploy.
+
+### `enum-moved`
+
+- Severity: warning
+
+The type now lives in another schema: code that still uses the old name fails.
+
+### `enum-label-removed`
+
+- Severity: danger
+
+PostgreSQL has no `DROP VALUE`, so this is a type made again; the migration fails if any row still
+holds the label. Safe way: move every row off the label first, then replace the type. Create the
+new type, run `ALTER TABLE t ALTER COLUMN c TYPE new_type USING c::text::new_type`, then drop the
+old type.
+
+### `enum-label-renamed`
+
+- Severity: warning
+
+Code that still writes the old label fails. Safe way: add the new label, switch the code and the
+rows, and leave the old label in place. A label added by `ALTER TYPE ... ADD VALUE` cannot be used
+until the transaction that added it has committed, so move the rows to it in a later migration.
+
+### `enum-labels-reordered`
+
+- Severity: note
+
+Comparisons and `ORDER BY` on the type follow the new order.
+
+## Constraints
+
+### `constraint-added`
+
+- Severity: warning
+
+The migration fails if a row breaks the new rule, and PostgreSQL 16 checks every row to find out.
+The wait depends on the kind:
+
+- Primary key: fails if a row holds NULL or two rows share a value. ADD PRIMARY KEY takes ACCESS
+  EXCLUSIVE, so reads and writes of the table wait while its index is built, unless the index was
+  built CONCURRENTLY first and the key is added from it, and while the table is scanned for NULLs,
+  unless the columns were already NOT NULL.
+- Unique constraint: fails if two rows share a value. Reads and writes wait while its index is
+  built, unless the key is added from an index built CONCURRENTLY.
+- Foreign key: fails if a row points at no row of the referenced table. ADD FOREIGN KEY takes
+  SHARE ROW EXCLUSIVE on both tables, so writes wait on both while the rows are checked, unless it
+  is added NOT VALID and validated after.
+- Check constraint: fails if a row breaks it. ADD CHECK takes ACCESS EXCLUSIVE, so reads and writes
+  wait while the rows are checked, unless it is added NOT VALID and validated after.
+- Exclusion constraint: fails if two rows conflict, and reads and writes wait while its index is
+  built. `USING INDEX` takes only a primary key or a unique constraint, so it has no such form.
+
+Safe ways, as conditions on how the step is written:
+
+- Primary key: first make the columns NOT NULL as in `not-null-added`, then
+  `CREATE UNIQUE INDEX CONCURRENTLY`, then `ADD PRIMARY KEY USING INDEX`. When the columns are not
+  NOT NULL yet, `USING INDEX` scans the table to set them. The index must be a unique b-tree with
+  default sort order, not partial and with no expression columns.
+- Unique constraint: `CREATE UNIQUE INDEX CONCURRENTLY`, then
+  `ADD CONSTRAINT ... UNIQUE USING INDEX`, under the same conditions on the index.
+- Foreign key: `ADD CONSTRAINT ... FOREIGN KEY ... NOT VALID`, then `VALIDATE CONSTRAINT`.
+- Check: `ADD CONSTRAINT ... CHECK (...) NOT VALID`, then `VALIDATE CONSTRAINT`.
+
+The CONCURRENTLY builds cannot run in a transaction; see
+[Steps that cannot run inside a transaction](#steps-that-cannot-run-inside-a-transaction).
+
+On a partitioned table, CONCURRENTLY is refused on the parent, and `USING INDEX` is not supported.
+For a unique constraint or a primary key, the key must include the partition key columns. Build
+`CREATE UNIQUE INDEX CONCURRENTLY` on each partition, add the key on each partition from its index,
+then add it on the parent with `ALTER TABLE ONLY parent ADD ...` and attach each partition's index
+with `ALTER INDEX ... ATTACH PARTITION`; or add it on the parent and accept the wait. In
+PostgreSQL 16, NOT VALID is refused for a foreign key on a partitioned table, so add the foreign
+key to each partition NOT VALID and validate it, or add it to the parent and accept the wait. A
+foreign key on the partitions alone leaves the parent without one, so add it on the parent as
+well.
+
+A check added on a partitioned table is told for the table and for each partition, as each one
+holds the check; a primary key, unique key or foreign key is told once.
+
+### `constraint-added-on-new-columns`
+
+- Severity: note
+
+The constraint, a foreign key or a unique constraint, covers only columns this pull request adds
+with nothing to fill them, so every row holds NULL there and NULL passes. A row can break it only if
+the migration fills the columns first, which the Bfloo CLI cannot see. PostgreSQL still scans the
+table for a foreign key, and builds the index of a unique constraint, so the waits of
+`constraint-added` apply: ADD FOREIGN KEY takes SHARE ROW EXCLUSIVE on both tables, and a unique
+constraint's index build makes reads and writes wait, unless it was built CONCURRENTLY and added
+from the index. Safe ways are those of `constraint-added`, including the partitioned table case:
+CONCURRENTLY is refused on a partitioned parent, so add the key on each partition from its own
+CONCURRENTLY index, then add it on the parent with `ALTER TABLE ONLY` and attach the indexes, or
+add it on the parent and accept the wait. It is a note and not a warning because the table's rows
+pass. A foreign key added NOT VALID over such columns has no finding. A unique constraint that
+counts NULLs as equal (`NULLS NOT DISTINCT`) is not exempt and gets `constraint-added`.
+
+### `constraint-added-not-valid`
+
+- Severity: note
+
+The constraint is NOT VALID: inserts and updates are checked against it, and the rows already there
+are not until it is validated. `VALIDATE CONSTRAINT` takes SHARE UPDATE EXCLUSIVE, so reads and
+writes go on while it scans (a foreign key also takes ROW SHARE on the referenced table). It may go
+in a later migration or deploy. Validating shows up as
+[`constraint-validated`](#constraint-validated).
+
+### `constraint-validated`
+
+- Severity: warning
+
+A constraint that was NOT VALID is now validated: the migration fails if a row breaks it. The step
+takes SHARE UPDATE EXCLUSIVE (plus ROW SHARE on the referenced table of a foreign key), so reads and
+writes go on during the scan when it is written as `VALIDATE CONSTRAINT`. If the validated form came
+from dropping and adding the constraint again, the table was locked instead: see
+`constraint-added` for the waits, and `constraint-made-again` for a rule that is dropped and added
+again unchanged. A change that moves both validation and deferral gives both findings. If a rule
+field also changed, only `constraint-replaced` is raised.
+
+### `constraint-not-valid`
+
+- Severity: note
+
+The constraint is now NOT VALID: the rows already there are no longer known to hold it, though new
+inserts and updates are checked.
+
+### `constraint-replaced`
+
+- Severity: warning or note
+
+The constraint's rule changed: its columns, the table it points at, its actions, its match type,
+whether it counts NULLs as equal, or its check. It is a warning when the new rule is validated, as
+the migration fails if a row breaks it and PostgreSQL checks every row under the lock of
+`constraint-added`; it is a note when the new rule is NOT VALID, as the rows already there are not
+checked. The Bfloo CLI says the change as the rule before and after, or, where those print the same
+(a column or table made again under its name), by what differs in the stored form. The safe ways
+are those of `constraint-added`. On a partitioned table, CONCURRENTLY is refused on the parent: add
+the key on each partition from its own CONCURRENTLY index, then add it on the parent with
+`ALTER TABLE ONLY` and attach the indexes, or add it on the parent and accept the wait. A check
+that PostgreSQL only re-wrote for its column's new type is `constraint-retyped`, not this.
+
+### `constraint-retyped`
+
+- Severity: note
+
+A check changed its stored form because a column it covers changed type. PostgreSQL converts
+indexes and simple table constraints that involve the column by reparsing the expression that was
+originally supplied, so the check is likely untouched. The Bfloo CLI cannot tell whether the
+migration also edited it, so it shows both forms. The column's own change is told as
+`type-changed`.
+
+### `constraint-deferral-changed`
+
+- Severity: note
+
+The constraint is now checked at a different time. The Bfloo CLI reads the flags before and after,
+and says the case:
+
+- Made DEFERRABLE, a unique, primary key or exclusion constraint: it can be checked at commit, and
+  an `INSERT ... ON CONFLICT` that names the constraint, or infers it as the one to detect a clash
+  with (always so for `DO UPDATE`), fails, as PostgreSQL supports only NOT DEFERRABLE constraints
+  and unique indexes for that.
+- Made DEFERRABLE, any other kind such as a foreign key: it can be checked at commit, not at each
+  statement. ON CONFLICT is not involved.
+- No longer deferrable: it is checked at each statement, so a transaction that relied on checking it
+  at commit (swapping two unique values, inserting a child before its parent) fails at the
+  statement. `ON CONFLICT` can use it again.
+- Only the default moved, INITIALLY IMMEDIATE to INITIALLY DEFERRED: it is checked at commit, not at
+  each statement, so a violation shows up at commit. The other way, a transaction that relied on the
+  later check fails at the statement.
+
+### `constraint-made-again`
+
+- Severity: warning or note
+
+The same rule was dropped and added again. It is a warning when the name changed: the same rule was
+dropped and added again under another name. PostgreSQL does not rebuild a constraint for a rename,
+so the wait of `constraint-added` applies, unless the foreign key or check was added NOT VALID and
+validated after, or the key was added from a CONCURRENTLY index.
+
+It is a note when the name is the same, as the Bfloo CLI cannot tell from the two snapshots
+whether the migration dropped and added the constraint, so it says the wait as a condition.
+
+There is no finding for a foreign key or a check that is NOT VALID, as it checks no row, nor for a
+constraint made again by PostgreSQL for a column whose type changed: the column's own change
+reports that. Safe ways are those of `constraint-added`, including the partitioned table case:
+CONCURRENTLY is refused on a partitioned parent, and `USING INDEX` is not supported there. Add the
+key on each partition from its own CONCURRENTLY index, then add it on the parent with
+`ALTER TABLE ONLY` and attach the indexes, or add it on the parent and accept the wait.
+
+### `constraint-removed`
+
+- Severity: warning
+
+The database no longer enforces the rule, so rows that break it can come in, and code that relied
+on the constraint (an `ON CONFLICT ON CONSTRAINT` name, a foreign key's cascade) stops working.
+Safe way: remove it in a deploy after the code no longer relies on it. Dropping a constraint takes
+ACCESS EXCLUSIVE.
+
+## Indexes
+
+### `unique-index-added`
+
+- Severity: warning
+
+The migration fails if two rows share a value. `CREATE INDEX` takes SHARE, so writes wait while it
+is built, unless it is built CONCURRENTLY, which takes SHARE UPDATE EXCLUSIVE. CONCURRENTLY cannot
+run in a transaction; see
+[Steps that cannot run inside a transaction](#steps-that-cannot-run-inside-a-transaction). A failed
+concurrent build leaves an INVALID index (see `index-invalid`). On a partitioned table CONCURRENTLY
+is refused on the parent: create the index on the parent ON ONLY, build each partition's index
+CONCURRENTLY, and attach them with `ALTER INDEX ... ATTACH PARTITION`. A unique index over only
+columns this pull request adds with nothing to fill them is `index-added` instead, as every row
+holds NULL there and NULL passes (unless the index counts NULLs as equal, `NULLS NOT DISTINCT`).
+
+### `index-added`
+
+- Severity: note
+
+An index is added. `CREATE INDEX` takes SHARE, so writes to the table wait while it is built, unless
+it is built CONCURRENTLY. A unique index over only columns this pull request adds with nothing to
+fill them is reported here too, as every row holds NULL there and NULL passes; an index that
+counts NULLs as equal (`NULLS NOT DISTINCT`) is not exempt. On a partitioned table, CONCURRENTLY is
+refused on the parent: create it ON ONLY the parent, build each partition's index CONCURRENTLY, and
+attach them.
+
+### `index-invalid`
+
+- Severity: warning
+
+The index is INVALID: queries do not use it. The finding is raised when an index is added INVALID,
+and when a valid index goes INVALID. Two causes:
+
+- A `CREATE INDEX CONCURRENTLY` that failed leaves an INVALID index. It is ignored for queries, but
+  it still slows every write to the table, and a unique one can still reject duplicates. Drop it
+  and build it again.
+- On a partitioned table, `CREATE INDEX ... ON ONLY parent` leaves the parent's index INVALID until
+  an index is attached for every partition. That is the intended step of the recipe: attach an
+  index for every partition, and it becomes valid. Do not drop it.
+
+The Bfloo CLI cannot tell the two apart, as it does not read whether the table is partitioned; the
+sentence names both as conditions.
+
+### `unique-index-removed`
+
+- Severity: warning
+
+The database no longer refuses rows that share a value. Code that relied on the index (an
+`ON CONFLICT (col)` target) fails. `DROP INDEX` takes ACCESS EXCLUSIVE; `DROP INDEX CONCURRENTLY`
+does not block reads or writes but cannot run in a transaction, and cannot drop an index of a
+partitioned table. `DROP INDEX CONCURRENTLY` cannot drop an index that backs a unique or primary
+key constraint; that goes through `DROP CONSTRAINT`, which takes ACCESS EXCLUSIVE.
+
+### `index-removed`
+
+- Severity: note
+
+Queries that used the index may get slower. `DROP INDEX` takes ACCESS EXCLUSIVE; with CONCURRENTLY
+it does not block reads or writes, but it cannot run in a transaction, and cannot drop an index of
+a partitioned table. `DROP INDEX CONCURRENTLY` cannot drop an index that backs a unique or primary
+key constraint; that goes through `DROP CONSTRAINT`, which takes ACCESS EXCLUSIVE.
+
+### `index-replaced`
+
+- Severity: warning or note
+
+The index is another one: its columns, expression, method, predicate, uniqueness, its INCLUDE
+columns or `NULLS NOT DISTINCT` differ. It is a warning when the old or the new index is unique:
+the migration fails if two rows share a value under the new one, and a unique index that stops
+being unique no longer refuses them. Otherwise it is a note. Building the new index takes SHARE,
+so writes wait while it is built, unless it is built CONCURRENTLY, which cannot run in a
+transaction. On a partitioned table, CONCURRENTLY is refused on the parent: use the ON ONLY and
+attach recipe of `index-added`. When the new index is also INVALID, or a valid index goes INVALID,
+the review reports `index-invalid` too.

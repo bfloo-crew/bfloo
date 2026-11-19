@@ -1,0 +1,362 @@
+# JSON output
+
+Every command (`init`, `env`, `ping`, `review`, `gate`) takes `--json`. It is for scripts and
+agents: the command prints one JSON document instead of its text. This page says what that
+promises, and lists the fields of the documents that matter most: the problems document, and the
+review and gate records.
+
+## What `--json` promises
+
+- **One line on stdout.** The document is compact JSON on one line, ended by a newline. A line
+  break or a control character inside a string is written as an escape, so one line is one
+  document, whatever a message holds.
+- **Every outcome is a document,** a failure too. A command that succeeds prints its report. A
+  command that can't do what was asked prints a problems document instead, described
+  [below](#problems).
+- **The exit code is the one the text run would give** ([exit codes](exit-codes.md)). Read the
+  code first, then the document.
+- **Every key is snake_case,** at every depth: `format_version`, `left_out`, `not_null`.
+- **Nothing else is on stdout.** On a terminal, stderr may show progress while a command works.
+
+> **Note:** A wrong call (an unknown command or option, an option given twice or without its value)
+> is told as text on stderr, even with `--json`, and ends with `2`. A script that reads stdout
+> gets nothing then, so check the exit code.
+
+The documents of [`init`](init.md#json-output), [`env`](env.md#json-output) and
+[`ping`](ping.md#json-output) are told on their pages. This page holds what the commands share.
+
+## Problems
+
+When a command could not do what was asked, it prints a problems document:
+
+```json
+{
+  "problems": [
+    {
+      "kind": "config",
+      "file": "bfloo/config.yaml",
+      "line": 5,
+      "column": 5,
+      "path": "environments.local.env_file",
+      "message": "Unknown key 'env_file': did you mean 'env_files'?"
+    }
+  ]
+}
+```
+
+This is `bfloo env --json` in a project whose config has a misspelled key. Every problem is in the
+list, where the text shows the first 20.
+
+Another, from `bfloo ping --env nope --json` (exit code `2`):
+
+```json
+{
+  "problems": [
+    {
+      "kind": "unknown_environment",
+      "message": "Unknown environment 'nope': the environments are 'local'."
+    }
+  ]
+}
+```
+
+(Both are written over several lines here. The command prints one.)
+
+A problem has these fields:
+
+| Field     | Type            | Holds                                                            |
+| --------- | --------------- | ---------------------------------------------------------------- |
+| `kind`    | string          | What kind of problem it is. A script branches on this            |
+| `message` | string          | What is wrong and what to do, the words the text output uses     |
+| `file`    | string          | The file it is in, relative to the folder you ran in. Optional   |
+| `line`    | number          | The line, from 1. Optional                                       |
+| `column`  | number          | The column, from 1. Optional                                     |
+| `path`    | string          | The key path of the value, such as `environments.local.env_file` |
+| `fix`     | list of strings | The text to write in the file to put it right, a line each       |
+
+Only `kind` and `message` are always there. A `config` problem has its place (`file`, `line`,
+`column`, `path`) and, when there is one, its `fix`. `project_exists` and `inside_project` carry
+the config's `file`. The other kinds carry the message alone. Read `message` as text for a person;
+do not parse it.
+
+Every `kind`:
+
+| `kind`                | When                                                                                                            |
+| --------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `no_project`          | No `bfloo/config.yaml` in the folder or any folder above it                                                     |
+| `unreadable`          | The config, or a folder on the way to it, can't be read                                                         |
+| `config`              | The config breaks a rule                                                                                        |
+| `unknown_environment` | `--env` names an environment the config doesn't have                                                            |
+| `unknown_database`    | `--db` names a database no environment covered lists                                                            |
+| `invalid_option`      | An option's value breaks its rule, as a name or a folder                                                        |
+| `project_exists`      | `bfloo init` where a project is already                                                                         |
+| `inside_project`      | `bfloo init` in a folder of another project, above                                                              |
+| `write_failed`        | `bfloo init` couldn't write the config; `review` or `gate` a file                                               |
+| `no_repository`       | `review` or `gate` where no git repository is, or git can't say                                                 |
+| `no_database`         | `review` or `gate` where the throwaway database's address is unusable, or unset and Docker can't start one      |
+| `unknown_ref`         | `review` or `gate` where `--base` or `--head` names no commit                                                   |
+| `replay_failed`       | The replay stopped: a database that isn't empty, a command that failed                                          |
+| `target_failed`       | `gate` couldn't read its target: not set up here, unusable settings, unreachable, or another PostgreSQL than 16 |
+
+The exit code goes with the problem. A wrong call (`unknown_environment`, `unknown_database`,
+`invalid_option`) ends with `2`. Any other problem of `review` or `gate` ends with `4`, and of the
+other commands with `1`. A script should treat a `kind` it doesn't know as a problem, not as a
+crash: more kinds may be added.
+
+## The review record
+
+[`bfloo review --json`](review.md#json-output) prints the review record. `--record <file>` writes
+the same document to a file, indented by two spaces. This is the record of a pull request that
+drops a column, from a real run (written over several lines here):
+
+```json
+{
+  "format_version": 1,
+  "bfloo_version": "0.0.0-dev",
+  "base": {
+    "ref": "HEAD~1",
+    "commit": "f7493379067a1a2ac315bec27db5518556e0935a"
+  },
+  "head": {
+    "ref": "HEAD",
+    "commit": "937a68ec863f53057f39befbb3e2bf353604db8c"
+  },
+  "changes": [
+    {
+      "type": "column-removed",
+      "table": {
+        "namespace": "public",
+        "name": "users"
+      },
+      "column": {
+        "attnum": 3,
+        "name": "nickname",
+        "type": "text",
+        "not_null": false,
+        "default": null,
+        "identity": null,
+        "generated": null,
+        "collation": null,
+        "type_oid": 25,
+        "type_modifier": -1,
+        "collation_oid": 100,
+        "default_stored": null,
+        "generated_stored": null
+      }
+    }
+  ],
+  "findings": [
+    {
+      "code": "column-dropped",
+      "severity": "danger",
+      "table": {
+        "namespace": "public",
+        "name": "users"
+      },
+      "column": "nickname",
+      "changes": [
+        {
+          "type": "column-removed",
+          "table": {
+            "namespace": "public",
+            "name": "users"
+          },
+          "column": {
+            "attnum": 3,
+            "name": "nickname",
+            "type": "text",
+            "not_null": false,
+            "default": null,
+            "identity": null,
+            "generated": null,
+            "collation": null,
+            "type_oid": 25,
+            "type_modifier": -1,
+            "collation_oid": 100,
+            "default_stored": null,
+            "generated_stored": null
+          }
+        }
+      ],
+      "facts": {
+        "type": "text"
+      },
+      "sentence": "`users.nickname` is dropped: its data is lost.",
+      "docs": "https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped"
+    }
+  ],
+  "left_out": [
+    {
+      "namespace": "public",
+      "name": "schema_migrations",
+      "why": "bookkeeping",
+      "tool": "Rails, golang-migrate, dbmate and Ecto"
+    }
+  ],
+  "counts": {
+    "danger": 1,
+    "warning": 0,
+    "note": 0
+  },
+  "outcome": "failed"
+}
+```
+
+The top-level fields:
+
+| Field            | Type            | Holds                                                                           |
+| ---------------- | --------------- | ------------------------------------------------------------------------------- |
+| `format_version` | number          | The version of the record's format ([below](#format-version))                   |
+| `bfloo_version`  | string          | The version of the Bfloo CLI that wrote the record                              |
+| `base`           | object          | `ref`, the base as you gave it, and `commit`, its full hash                     |
+| `head`           | object          | `ref` and `commit` of the head                                                  |
+| `changes`        | list of objects | Every change between the two structures, in the diff's order                    |
+| `findings`       | list of objects | The risky steps among the changes, in the changes' order                        |
+| `left_out`       | list of objects | The tables not compared, ordered by schema and name                             |
+| `counts`         | object          | How many findings have each severity: `danger`, `warning`, `note`; `0` for none |
+| `outcome`        | string          | `failed` when a finding is a `danger`, else `passed`                            |
+
+For a review, `base.commit` is the merge base: the point where the head branched off the base you
+named, not that base's tip. `ref` is what you typed.
+
+Each finding has these fields:
+
+| Field        | Type            | Holds                                                                  |
+| ------------ | --------------- | ---------------------------------------------------------------------- |
+| `code`       | string          | The finding's code, such as `column-dropped`                           |
+| `severity`   | string          | `danger`, `warning` or `note`                                          |
+| `table`      | object          | `namespace` and `name`. Every finding but an enum type's               |
+| `column`     | string or null  | The column. A finding about a table or a partition has `null`          |
+| `constraint` | string          | The constraint's name. A constraint finding only                       |
+| `index`      | string          | The index's name. An index finding only                                |
+| `enum_type`  | object          | `namespace` and `name`. An enum type finding only                      |
+| `changes`    | list of objects | The change or changes it comes from: one, or two for a column replaced |
+| `facts`      | object          | Details behind it, such as the type before and after                   |
+| `sentence`   | string          | The words a person reads, as the terminal prints them                  |
+| `docs`       | string          | The link to its section of the [findings page](findings.md)            |
+
+A finding has `column` (a table or column finding), `constraint` (a constraint finding), `index` (an
+index finding) or `enum_type` (an enum finding); read `code` first. `facts` is a flat object of
+strings, numbers, booleans and nulls. Its keys differ by code, and the findings page does not list
+them yet, so read `sentence` for the words and `code` and `severity` for the logic.
+
+Each `left_out` entry has `namespace`, `name` and `why`: `bfloo` (a table of the Bfloo CLI's own),
+`extension` (a table an extension made, with its `extension` name) or `bookkeeping` (a migration
+tool's own table, with its `tool`).
+
+### The change kinds
+
+Every entry of `changes` has a `type`. The kinds, one line each:
+
+| `type`                    | Means                                                                                  |
+| ------------------------- | -------------------------------------------------------------------------------------- |
+| `table-added`             | A table the head has and the base lacks                                                |
+| `table-removed`           | A table the base has and the head lacks                                                |
+| `table-renamed`           | A table kept under another name in the same schema                                     |
+| `table-moved`             | A table kept in another schema, maybe renamed too                                      |
+| `table-kind-changed`      | A table plain on one side and partitioned on the other                                 |
+| `partition-attached`      | A table that became a partition of another                                             |
+| `partition-bound-changed` | A partition kept, with another bound                                                   |
+| `partition-detached`      | A partition that is a table of its own now                                             |
+| `column-added`            | A column the head has and the base lacks                                               |
+| `column-removed`          | A column the base has and the head lacks                                               |
+| `column-renamed`          | A column kept under another name                                                       |
+| `column-changed`          | A kept column whose type, NOT NULL, default, identity, generation or collation changed |
+| `constraint-added`        | A constraint the head's table has and the base's lacks                                 |
+| `constraint-removed`      | A constraint the base's table has and the head's lacks                                 |
+| `constraint-renamed`      | A constraint kept under another name                                                   |
+| `constraint-made-again`   | A constraint dropped and made again with the same rule                                 |
+| `constraint-changed`      | A kept constraint whose rule or settings changed; lists the changed `fields`           |
+| `index-added`             | An index the head's table has and the base's lacks                                     |
+| `index-removed`           | An index the base's table has and the head's lacks                                     |
+| `index-renamed`           | An index kept under another name                                                       |
+| `index-changed`           | A kept index whose definition changed; lists the changed `fields`                      |
+| `enum-added`              | An enum type the head has and the base lacks                                           |
+| `enum-removed`            | An enum type the base has and the head lacks                                           |
+| `enum-renamed`            | An enum type kept under another name                                                   |
+| `enum-moved`              | An enum type kept in another schema                                                    |
+| `enum-label-added`        | A label added to an enum type                                                          |
+| `enum-label-removed`      | A label taken out of an enum type                                                      |
+| `enum-label-renamed`      | A label kept under another name                                                        |
+| `enum-labels-reordered`   | An enum type whose labels are the same in another order                                |
+
+> **Note:** The kinds are named in the record, but the full shape of each change is not a promise
+> yet. A change's fields (the column object above, a constraint's `before` and `after`, the ids
+> from PostgreSQL) may be added to, renamed or removed. Read `type` and the names (`table`,
+> `column`), and treat the rest as detail. Fields that name a record field, such as the `fields` of
+> a changed constraint, are written in snake_case too (`on_delete`).
+
+## The gate record
+
+[`bfloo gate --json`](gate.md#json-output) prints the gate record, and `--record <file>` writes it.
+It has every field of the review record, and four differences. This is the tail of a real record,
+from a gate that found a column on the target that the base's migrations do not make (the fields
+before `counts` are left out):
+
+```json
+{
+  ...
+  "environment": "local",
+  "drift": [
+    {
+      "type": "column-added",
+      "table": {
+        "namespace": "public",
+        "name": "users"
+      },
+      "column": {
+        "attnum": 4,
+        "name": "phone",
+        "type": "text",
+        "not_null": false,
+        "default": null,
+        "identity": null,
+        "generated": null,
+        "collation": null,
+        "type_oid": 25,
+        "type_modifier": -1,
+        "collation_oid": 100,
+        "default_stored": null,
+        "generated_stored": null
+      }
+    }
+  ],
+  "accepted": [],
+  "outcome": "blocked"
+}
+```
+
+| Field         | Type            | Holds                                                                      |
+| ------------- | --------------- | -------------------------------------------------------------------------- |
+| `environment` | string          | The config's environment whose database was the target; never its address  |
+| `drift`       | list of objects | What differs between the base's migrations and the target; empty when none |
+| `accepted`    | list of objects | The danger findings `--accept-danger` let through; empty without it        |
+| `outcome`     | string          | `blocked` when there is drift or a danger not accepted, else `passed`      |
+
+In a gate, `base` is the commit already deployed, as you gave it, not a merge base. `changes` and
+`findings` are those of the base's migrations to the head's. `drift` is written in the same change
+kinds, from the base's structure to the target's: a `column-added` in it is a column that exists
+only on the target. `accepted` holds findings as `findings` does, with `sentence` and `docs`.
+
+## Format version
+
+`format_version` is the version of the record's format. It is `1` now. A change that breaks what
+this page promises (a field renamed or removed, a field's meaning changed) raises it; a field or a
+kind added does not. A script should read `format_version` first and refuse a number it doesn't
+know.
+
+## What is not promised yet
+
+- The shape of each change beyond its `type` and the names of its table and column.
+- The keys of `facts`, which differ by finding code.
+- That new fields, new change kinds, new finding codes and new problem kinds will not be added.
+  Read the fields you need, and ignore the rest.
+- The words of `message` and `sentence`.
+- The documents of `init`, `env` and `ping`, apart from their problems.
+
+## See also
+
+- [Exit codes](exit-codes.md), to read before a document.
+- [`review`](review.md#json-output) and [`gate`](gate.md#json-output), for their options.
+- [Findings](findings.md), for the meaning of each `code`.
+- [The GitHub Action](github-action.md), which writes the review record and returns its path.

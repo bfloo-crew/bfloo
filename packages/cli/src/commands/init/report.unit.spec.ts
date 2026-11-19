@@ -343,7 +343,7 @@ describe('renderInit', () => {
       '✓ Wrote bfloo/config.yaml',
       '  engine       PostgreSQL 16',
       '  database     main',
-      '  environment  local reads DATABASE_URL from .env (not found)',
+      "  environment  local reads DATABASE_URL from .env (can't be read)",
       "⚠ .env can't be read: permission denied, so it wasn't looked in",
       '– No PostgreSQL address in the files bfloo could read, or your shell',
       '✓ .env is kept out of git',

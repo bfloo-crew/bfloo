@@ -1,5 +1,6 @@
 // Test only: every finding code as a list at run time, for severity.unit.spec.ts (a table with a
-// row for each code), the only spec that uses it (as of 2026-11-13)
+// row for each code), finding-docs.unit.spec.ts (the anchor of each) and
+// findings-docs.unit.spec.ts (a section of the findings page for each)
 
 import type { FindingCode } from './types.ts';
 

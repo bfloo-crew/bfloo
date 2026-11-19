@@ -50,13 +50,24 @@ src/
 │   ├── command.ts   a shell command run with a time limit and bounded output, children stopped
 │   ├── docker.ts    the docker command run with an argument list, never a shell: its output kept,
 │   │                a time limit, Docker's absence and its stopped daemon told apart
-│   ├── git.ts       what git says: a folder's repository, a ref's commit, where two commits branched apart, a file tracked or ignored
+│   ├── git.ts       what git says: a folder's repository, a ref's commit, where two commits
+│   │                branched apart, a file tracked or ignored; a commit as a person reads it
 │   ├── worktree.ts  commits checked out as worktrees in a temporary folder, removed after
 │   ├── problems.ts  the one shape every reader reports a problem in
 │   ├── yaml/        YAML 1.2 with places, refusing what isn't plain; and written, with comments
 │   └── utils/       english, nearest
 └── test/            Test only: fixtures shared across folders
 ```
+
+The user manual is not in this tree: it is the folder `manual/` at the root of the repository,
+Markdown for now, apart from `docs/` (for people who work on the code). Its CLI pages are in
+`manual/cli/`, among them `manual/cli/findings.md`, one section for each finding code, which
+`review/findings-docs.unit.spec.ts` holds true to the code. Two more specs in the CLI hold a page
+to the code they read (`commands/options-docs.unit.spec.ts`: a command page's options;
+`output/exit-codes-docs.unit.spec.ts`: `exit-codes.md`), and `packages/verify` holds every page to
+the rules that need no code (`manual.ts`, `manual.unit.spec.ts`, `manual.integration.spec.ts`: each
+relative link leads to a file, each anchor to a heading, one H1 a page, no dated note). What the
+manual is planned to gain is listed in `docs/manual-todo.md`, never in a page.
 
 The connecting code, `connection/` and `lib/postgres.ts`, is not in this tree: it is the
 workspace package `@bfloo/database` (`packages/database`, below).
@@ -71,7 +82,9 @@ this list: a change that adds, moves or removes a file updates it.
   `version.ts`), `without-config.ts` (what any command says without a sound config),
   `unknown-target.ts` (what any command says of an `--env` or `--db` the config lacks), `crash.ts`
   (what a run that throws ends with).
-- **`commands`**: `registry.ts` (`COMMANDS`, in the order `bfloo --help` lists them), then a folder
+- **`commands`**: `registry.ts` (`COMMANDS`, in the order `bfloo --help` lists them),
+  `options-docs.fixtures.ts` and its spec (each command page of the manual lists exactly the
+  options of the command's help, with its `required` and value), then a folder
   per command: `command.ts` (its run) and `report.ts` (what it shows, pure). A command that asks
   holds its questions too, as `init` does: `constants.ts` (its defaults), `types.ts` (the plan its
   files share), `questions.ts` (the questions, given `ask`), then `report.ts` and `command.ts`.
@@ -98,8 +111,9 @@ this list: a change that adds, moves or removes a file updates it.
   `pipeline`.
 - **`pipeline`**: `constants.ts` (the variable the throwaway database's address is read from, the
   defaults of the options left out, the time limit's bounds, the label, image and time limits of
-  the throwaway PostgreSQL bfloo starts), `options.ts` (the options both commands take, declared
-  once for the help and checked: the head, the team's commands, the time limit, the image),
+  the throwaway PostgreSQL bfloo starts; its image is the Action's, a spec holds the two equal),
+  `options.ts` (the options both commands take, declared once for the help and checked: the head,
+  which each command words for itself, the team's commands, the time limit, the image),
   `repository.ts` (the git repository, the throwaway database's settings from its variable, or
   that none is given, the commit each ref names, where the head branched off), `containers.ts`
   (pure: what bfloo reads of docker's answers, which labelled containers an earlier run left, the
@@ -109,14 +123,16 @@ this list: a change that adds, moves or removes a file updates it.
   docker's environment and its port published on `127.0.0.1` alone, waits until it answers, and
   hands back a way to remove it; Docker missing or stopped is a problem naming both ways out),
   `replaying.ts` (the database given or started, `replayMigrations` with the spinner a person
-  watches, and the started container removed after on every path), `refusal.ts` (a run that could not be made, as text or `--json`),
-  `write.ts` (a file written, or why not). It sits between `commands` and `replay` and
-  `@bfloo/database` (as of 2026-11-12), so `bfloo review` and `bfloo gate`, which never import
-  each other, run the same steps up to the diff.
+  watches, and the started container removed after on every path), `refusal.ts` (a run that could
+  not be made, as text or `--json`, with exit code 4), `write.ts` (a file written, or why not). It
+  sits between `commands` and `replay` and `@bfloo/database` (as of 2026-11-12), so `bfloo review`
+  and `bfloo gate`, which never import each other, run the same steps up to the diff.
 - **`output`**: `types.ts` (the text, each styled span marked by what it is, and the outcome),
-  `constants.ts` (how much is shown), `layout.ts` (where a line's continuation lines start, and a
-  line never wrapped: `hung`, `columnLine`, `verbatim`), `problem-list.ts` (a file's problems laid
-  out), `json.ts` (the `--json` line), `terminal.ts` (the look of each style, one table, and text
+  `constants.ts` (how much is shown, the list of exit codes `ExitCode` is made from, the codes
+  signals give, and the exit code of a `review` or `gate` that could not be made),
+  `exit-codes-docs.fixtures.ts` and its spec (`manual/cli/exit-codes.md` lists exactly those
+  codes), `layout.ts` (where a line's continuation lines start, and a line never wrapped: `hung`,
+  `columnLine`, `verbatim`), `problem-list.ts` (a file's problems laid out), `json.ts` (the `--json` line), `terminal.ts` (the look of each style, one table, and text
   rendered safely for a stream, each line wrapped to its width; how many colours it shows, how
   wide a line may be, the wrapping and the painting are `@bfloo/terminal`'s).
 - **`config`**, pure, text in and a config or every problem out, and a config out as text:
@@ -170,10 +186,10 @@ this list: a change that adds, moves or removes a file updates it.
   done (`inhdetachpending`) counts as detached. It sits after `@bfloo/database`'s
   connection in the flow: the gate will read a snapshot of the base and of the head (as of
   2026-11-12).
-- **`replay`**: `constants.ts` (the variable the address goes in, the output kept and shown, the
-  variables left out), `types.ts` (what a replay is given and gives back), `environment.ts` (the
-  environment the team's commands run in, and the address and password blanked out of their
-  output), `step.ts` (one command run in a checkout, and a failure said with the end of its
+- **`replay`**: `constants.ts` (the milliseconds in a minute and a second, the variable the address
+  goes in, the output kept and shown, the variables left out), `types.ts` (what a replay is given
+  and gives back), `environment.ts` (the environment the team's commands run in, and the address
+  and password blanked out of their output), `step.ts` (one command run in a checkout, and a failure said with the end of its
   output), `replay.ts` (`replayMigrations`: the database checked to hold no tables, the base and
   head checked out, the team's install and migrate commands run at each, a snapshot read after
   each; a schema, type, view or function the database holds besides is not looked for). It sits
@@ -235,7 +251,9 @@ this list: a change that adds, moves or removes a file updates it.
   and column, an `EnumFinding` the enum type and neither of those, a `ConstraintFinding` the
   table and the constraint, an `IndexFinding` the table and the index),
   `codes.fixtures.ts` (test only: every code as a list at run time, for the check that the
-  severity table has a row for each), `severity.ts` (the one table of every code's severity, and the two that depend on a fact: a
+  severity table has a row for each, and the specs that hold a section of the findings page and
+  a link for each: `review/findings-docs.unit.spec.ts` and `review/finding-docs.unit.spec.ts`),
+  `severity.ts` (the one table of every code's severity, and the two that depend on a fact: a
   constraint replaced by a validated one, an index replaced by a unique one),
   `type-changes.ts` (what PostgreSQL 16 does when a column's type changes: whether it rewrites the
   table and whether it can fail on a row, for the pairs measured, else unknown), `new-columns.ts`
@@ -262,11 +280,18 @@ this list: a change that adds, moves or removes a file updates it.
   2026-11-12).
 - **`review`**: `constants.ts` (the record's format version, the comment's marker, the order
   severities are told in, the severities that fail the check, the longest definition a sentence
-  shows), `types.ts` (the review record as
-  plain data, JSON underneath: the pull request's base and head, the changes, the findings, what
+  shows, `FINDINGS_DOCS`, the findings page's URL), `finding-docs.ts` (`findingDocs`: a finding's
+  link, the page and its code as the anchor), `types.ts` (the review record as
+  plain data, JSON underneath: the pull request's base and head, the changes, the findings, each
+  with its `sentence` and `docs` (`RecordFinding`), what
   the snapshots left out, the counts per severity and the outcome; the gate's input, record and
-  outcome: `GateInput`, `GateRecord`, `GateOutcome`), `record.ts` (`reviewRecordOf`:
-  the record built, both left-out lists merged), `inline-code.ts` (what a team wrote, in a code
+  outcome: `GateInput`, `GateRecord`, `GateOutcome`; its fields are camelCase), `record.ts`
+  (`reviewRecordOf`: the record built, both left-out lists merged, each finding given its sentence
+  and link: the one place the words of a finding are made, which the comment and the terminal
+  text read), `record-json.ts`
+  (`recordJson`: either record as the JSON document of `--json` and `--record`, every key at
+  every depth in snake_case, `formatVersion` as `format_version`, values untouched; the record's
+  format version stays 1, as of 2026-11-19), `inline-code.ts` (what a team wrote, in a code
   span nothing can break out of), `names.ts` (a table, column or enum type as the comment names it,
   without `public.`), `finding-words.ts` (a sentence for every finding code; the constraint and
   index findings' sentences are in `constraint-finding-words.ts` and `index-finding-words.ts`, and
@@ -281,17 +306,20 @@ this list: a change that adds, moves or removes a file updates it.
   `TODO(drift-words)` there is done, as of 2026-11-17),
   `constraint-words.ts` (a constraint kind as a noun, and why a constraint's stored form differs,
   which both a change's line and a finding's sentence tell), `shown-definition.ts` (a definition
-  or a partition bound, cut to `DEFINITION_MAX_CHARS` for a finding's sentence), `comment.ts` (`commentOf`: the Markdown of the pull request comment, with
-  its marker first), `gate-record.ts` (`gateRecordOf`: the review record's fields plus the
-  gate's environment, the target's drift, the danger findings `--accept-danger` let through, and
-  its own outcome, `blocked` or `passed`; the review record's format is unchanged, so its format
-  version stays). It sits after `findings` in the flow: replay the migrations, read a snapshot,
+  or a partition bound, cut to `DEFINITION_MAX_CHARS` for a finding's sentence), `report-words.ts`
+  (the sentences the comment and the terminal text share, so each says the same in the same words:
+  what two sides were compared, what fails the check, why a table was left out, and where the
+  findings page is), `comment.ts` (`commentOf`: the Markdown of the pull request comment, with
+  its marker first, each finding ending with its code as a link to the page), `gate-record.ts`
+  (`gateRecordOf`: the review record's fields plus the gate's environment, the target's drift, the
+  danger findings `--accept-danger` let through, and its own outcome, `blocked` or `passed`; the
+  review record's format is unchanged, so its format version stays). It sits after `findings` in the flow: replay the migrations, read a snapshot,
   compare, tell the risky steps, then record the run and render the comment from the record (as
   of 2026-11-12). The version of bfloo is an input, as `program` is not imported.
 - **The GitHub Action** (as of 2026-11-12), outside `packages/cli/src`: `action.yml` at the root
   (a composite action: build bfloo, start a throwaway PostgreSQL, run `bfloo review`, write the
   job summary, keep one PR comment up to date, remove the database, fail the job on danger),
-  self-tested by `.github/workflows/action.yml` and documented in `docs/github-action.md`.
+  self-tested by `.github/workflows/action.yml` and documented in `manual/cli/github-action.md`.
   `packages/verify` holds it to the workflow-safety rules (`workflow-safety.ts`: pinned actions,
   no script injection; every GitHub Actions file passes them) and runs its shell steps under
   bash with stand-ins (`action.integration.spec.ts`).
@@ -335,10 +363,10 @@ keeps to the areas, but is free of the modules column.
 | `project`         | config, lib/problems.ts, lib/git.ts, lib/utils                                                              | `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:path`                                                   |
 | `variables`       | config, project                                                                                             | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:util`                                |
 | `snapshot`        | nothing                                                                                                     | `@bfloo/database`, `@bfloo/words`                                                                             |
-| `replay`          | snapshot, lib/command.ts, lib/worktree.ts                                                                   | `@bfloo/database`, `@bfloo/words`                                                                             |
+| `replay`          | snapshot, lib/command.ts, lib/git.ts, lib/worktree.ts                                                       | `@bfloo/database`, `@bfloo/words`                                                                             |
 | `diff`            | snapshot                                                                                                    |                                                                                                               |
 | `findings`        | diff                                                                                                        |                                                                                                               |
-| `review`          | diff, findings, snapshot                                                                                    |                                                                                                               |
+| `review`          | diff, findings, snapshot, lib/git.ts                                                                        |                                                                                                               |
 | `program`         | project, output, lib/utils                                                                                  | `@bfloo/error-code`, `@bfloo/words`, `node:util`, `node:path`                                                 |
 | `pipeline`        | program, variables, replay, output, lib/docker.ts, lib/git.ts                                               | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/words`, `node:crypto`, `node:fs`, `node:path`, `node:process` |
 | `commands`        | program, project, variables, config, snapshot, replay, diff, findings, review, pipeline, output, lib/git.ts | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`, `node:fs`, `node:path`                                  |
@@ -393,6 +421,7 @@ keeps to the areas, but is free of the modules column.
 | A config message                                 | beside its rule: `config/schema/`, or `config/rules.ts`        |
 | How many problems are shown                      | `output/constants.ts`                                          |
 | What an exit code means                          | `output/types.ts`                                              |
+| The exit code of a review or gate not made       | `output/constants.ts` (`COULD_NOT_BE_MADE`)                    |
 | What a command is                                | `program/types.ts`                                             |
 | An error's code, in words                        | `@bfloo/error-code` (`packages/error-code`, `error-code.ts`)   |
 | The spinner, colour and safe text                | `@bfloo/terminal` (`packages/terminal`)                        |
@@ -435,11 +464,14 @@ every outcome, a problem included (`{ "problems": [{ "kind", "message", … }] }
 every one of them, where the text stops at `SHOWN_PROBLEMS`), with the same exit codes; a failure
 that is part of a report, such as one database `bfloo ping` couldn't reach, is a `problem` inside
 it instead (`PingJson`). stderr is left for a crash or a deprecation warning, and a call too
-malformed to parse stays text. Keys are snake_case, as the config's are. A field retires as a
-config key does: deprecated in one major, with that warning, removed in the next; there is no
-version marker. A command builds its JSON field by field from its result, into named types
-(`EnvJson`, `PingJson`, `InitJson`), so no value it must keep back can slip in. A command that gives JSON
-lists `JSON_OPTION` and reads it with `formatOf`.
+malformed to parse stays text. Keys are snake_case, as the config's are, at every depth: the
+review and gate records keep camelCase fields in the code and are written in snake_case once, at
+the edge, by `recordJson` (`review/record-json.ts`), for `--json` and `--record` alike. A field
+retires as a config key does: deprecated in one major, with that warning, removed in the next;
+there is no version marker. A command builds its JSON field by field from its result, into named
+types (`EnvJson`, `PingJson`, `InitJson`), so no value it must keep back can slip in; `review` and
+`gate` give their record, which holds no such value, through `recordJson`. A command that gives
+JSON lists `JSON_OPTION` and reads it with `formatOf`.
 
 **Wrapping.** On a terminal, every line a person reads is wrapped to its width, at most
 `MAX_WIDTH` (100) columns (`widthOf`); piped or redirected, no line is, so a script or `grep`

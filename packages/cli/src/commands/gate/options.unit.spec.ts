@@ -5,6 +5,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { plain } from '@bfloo/words';
 
+import { DEFAULT_POSTGRES_IMAGE } from '../../pipeline/constants.ts';
 import { type GateOptions, optionsOf } from './options.ts';
 
 // The least a call needs
@@ -24,7 +25,7 @@ describe('optionsOf', () => {
       head: 'HEAD',
       migrate: 'bun run migrate',
       timeLimit: 600_000,
-      postgresImage: 'postgres:16',
+      postgresImage: DEFAULT_POSTGRES_IMAGE,
       acceptDanger: false
     });
   });
@@ -66,10 +67,10 @@ describe('optionsOf', () => {
 
   test('reads an empty --postgres-image, or one given with no text, as left out', () => {
     expect(checked({ ...NEEDED, 'postgres-image': '' })).toMatchObject({
-      postgresImage: 'postgres:16'
+      postgresImage: DEFAULT_POSTGRES_IMAGE
     });
     expect(checked({ ...NEEDED, 'postgres-image': true })).toMatchObject({
-      postgresImage: 'postgres:16'
+      postgresImage: DEFAULT_POSTGRES_IMAGE
     });
   });
 

@@ -1,0 +1,495 @@
+// `snakeCase`, `snakeKeys` and `recordJson`: names, depth, arrays, null and values left alone, and
+// a review and a gate record holding every kind of change and finding, whose JSON has no key with a
+// capital at any depth and whose every key is listed
+
+import { describe, expect, test } from 'bun:test';
+
+import { recordJson, recordText, snakeCase, snakeKeys } from './record-json.ts';
+import {
+  at,
+  CHANGES,
+  column,
+  constraint,
+  FINDINGS,
+  foundConstraint,
+  gateRecordWith,
+  indexOf,
+  recordOf
+} from './review.fixtures.ts';
+
+// Every key a review record with every kind of change and finding holds, once each, sorted, as
+// `recordJson` writes them. The code names each one (a finding's `facts` and the `counts` too), so
+// a name that came out odd, or a key added without thought, shows here
+const KEYS = [
+  'after',
+  'after_name',
+  'after_namespace',
+  'attnum',
+  'backing_index_oid',
+  'base',
+  'before',
+  'before_name',
+  'before_namespace',
+  'bfloo_version',
+  'bound',
+  'can_lose_data',
+  'changes',
+  'check_stored',
+  'code',
+  'collation',
+  'collation_oid',
+  'column',
+  'columns',
+  'commit',
+  'constraint',
+  'counts',
+  'danger',
+  'default',
+  'default_stored',
+  'deferrable',
+  'deferrable_after',
+  'deferrable_before',
+  'deferred',
+  'deferred_after',
+  'deferred_before',
+  'definition',
+  'docs',
+  'enum_type',
+  'expression',
+  'expressions_stored',
+  'extension',
+  'facts',
+  'fields',
+  'findings',
+  'format_version',
+  'generated',
+  'generated_stored',
+  'head',
+  'identity',
+  'includes',
+  'index',
+  'kind',
+  'label',
+  'labels',
+  'left_out',
+  'match',
+  'method',
+  'name',
+  'namespace',
+  'no_inherit',
+  'not_null',
+  'note',
+  'nulls_not_distinct',
+  'oid',
+  'on_delete',
+  'on_delete_columns',
+  'on_update',
+  'options',
+  'outcome',
+  'parent',
+  'parent_name',
+  'parent_namespace',
+  'preceded_by',
+  'predicate_stored',
+  'ref',
+  'references',
+  'references_name',
+  'references_namespace',
+  'retyped',
+  'rewrites',
+  'sentence',
+  'severity',
+  'table',
+  'table_kind',
+  'table_oid',
+  'tool',
+  'type',
+  'type_modifier',
+  'type_oid',
+  'unique',
+  'unique_before',
+  'valid',
+  'validated',
+  'warning',
+  'why'
+];
+
+// Every key of a value, at any depth, each once, sorted
+function keysOf(value: unknown): string[] {
+  const keys = new Set<string>();
+  const visit = (inner: unknown): void => {
+    if (Array.isArray(inner)) {
+      inner.forEach(visit);
+    } else if (typeof inner === 'object' && inner !== null) {
+      for (const [key, deeper] of Object.entries(inner)) {
+        keys.add(key);
+        visit(deeper);
+      }
+    }
+  };
+  visit(value);
+  return [...keys].sort();
+}
+
+// A review record and a gate record holding every kind of change and every finding code, each
+// with its own left-out kind, and a danger finding accepted in the gate's
+function documents(): { review: unknown; gate: unknown } {
+  // The fixtures' constraints have no foreign key, and no change is retyped, nor an index with
+  // storage options: these three carry the keys that would otherwise go unseen
+  const foreignKey = constraint('orders_user_id_fkey', 'FOREIGN KEY (user_id) REFERENCES users', {
+    kind: 'foreign-key',
+    references: {
+      tableOid: 2,
+      namespace: 'public',
+      name: 'users',
+      columns: [1],
+      onUpdate: 'no action',
+      onDelete: 'cascade',
+      onDeleteColumns: [],
+      match: 'simple'
+    }
+  });
+  const changes = [
+    ...Object.values(CHANGES),
+    { type: 'constraint-added' as const, table: at('orders'), constraint: foreignKey },
+    {
+      type: 'constraint-changed' as const,
+      table: at('orders'),
+      before: foreignKey,
+      after: foreignKey,
+      fields: ['onDelete' as const],
+      retyped: true as const
+    },
+    {
+      type: 'index-added' as const,
+      table: at('orders'),
+      index: indexOf('orders_idx', 'CREATE INDEX orders_idx', { options: ['fillfactor=50'] })
+    }
+  ];
+  const findings = Object.values(FINDINGS);
+  const leftOut = [
+    { namespace: 'bfloo', name: 'runs', why: 'bfloo' as const },
+    {
+      namespace: 'public',
+      name: 'spatial_ref_sys',
+      why: 'extension' as const,
+      extension: 'postgis'
+    },
+    { namespace: 'public', name: '_prisma_migrations', why: 'bookkeeping' as const, tool: 'Prisma' }
+  ];
+  return {
+    review: recordJson(recordOf({ changes, findings, baseLeftOut: leftOut })),
+    gate: recordJson(
+      gateRecordWith({
+        changes,
+        findings,
+        drift: changes,
+        acceptDanger: true,
+        targetLeftOut: leftOut
+      })
+    )
+  };
+}
+
+describe('snakeCase', () => {
+  test.each([
+    { name: 'formatVersion', snake: 'format_version' },
+    { name: 'bflooVersion', snake: 'bfloo_version' },
+    { name: 'leftOut', snake: 'left_out' },
+    { name: 'notNull', snake: 'not_null' },
+    { name: 'typeOid', snake: 'type_oid' },
+    { name: 'onDeleteColumns', snake: 'on_delete_columns' },
+    { name: 'nullsNotDistinct', snake: 'nulls_not_distinct' },
+    { name: 'parentNamespace', snake: 'parent_namespace' },
+    { name: 'oid2Name', snake: 'oid2_name' },
+    { name: 'a1B', snake: 'a1_b' }
+  ])('writes $name as $snake', ({ name, snake }) => {
+    expect(snakeCase(name)).toBe(snake);
+  });
+
+  test.each(['outcome', 'oid', 'attnum', 'format_version', 'x', '', 'table-added', 'ipv6'])(
+    'leaves %p, which has no capital, as it is',
+    (name) => {
+      expect(snakeCase(name)).toBe(name);
+    }
+  );
+
+  test('lowercases capitals in a row without splitting them', () => {
+    expect(snakeCase('IPv6')).toBe('ipv6');
+    expect(snakeCase('typeOID')).toBe('type_oid');
+    expect(snakeCase('XMLParser')).toBe('xmlparser');
+  });
+});
+
+describe('snakeKeys', () => {
+  test('renames keys at every depth, in objects inside arrays too', () => {
+    const value = { topLevel: { innerKey: [{ deepKey: { deeperKey: 1 } }, [{ inArray: true }]] } };
+
+    expect(snakeKeys(value)).toEqual({
+      top_level: { inner_key: [{ deep_key: { deeper_key: 1 } }, [{ in_array: true }]] }
+    });
+  });
+
+  test('leaves every value as it is: strings, numbers, booleans and null', () => {
+    const value = {
+      aString: 'camelCase and a_b and UPPER',
+      aNumber: 12.5,
+      aTrue: true,
+      aFalse: false,
+      aNull: null,
+      anArray: ['onUpdate', 'nullsNotDistinct', 3, null, false]
+    };
+
+    expect(snakeKeys(value)).toEqual({
+      a_string: 'camelCase and a_b and UPPER',
+      a_number: 12.5,
+      a_true: true,
+      a_false: false,
+      a_null: null,
+      an_array: ['onUpdate', 'nullsNotDistinct', 3, null, false]
+    });
+  });
+
+  test('returns a plain value, null and an empty object or array as they are', () => {
+    expect(snakeKeys(null)).toBeNull();
+    expect(snakeKeys('aB')).toBe('aB');
+    expect(snakeKeys(7)).toBe(7);
+    expect(snakeKeys({})).toEqual({});
+    expect(snakeKeys([])).toEqual([]);
+  });
+
+  test('keeps the order of the keys and of the items', () => {
+    const converted = snakeKeys({ zKey: 1, aKey: 2, mKey: [{ yKey: 1 }, { xKey: 2 }] });
+
+    expect(JSON.stringify(converted)).toBe(
+      '{"z_key":1,"a_key":2,"m_key":[{"y_key":1},{"x_key":2}]}'
+    );
+  });
+
+  test('does not change the value it is given', () => {
+    const value = { someKey: { otherKey: [1] } };
+
+    snakeKeys(value);
+
+    expect(value).toEqual({ someKey: { otherKey: [1] } });
+  });
+
+  test('keeps a key that is a name on the object prototype as an own key', () => {
+    const converted = snakeKeys(JSON.parse('{"constructor":1,"__proto__":2,"toString":3}'));
+
+    expect(Object.keys(Object(converted)).sort()).toEqual([
+      '__proto__',
+      'constructor',
+      'to_string'
+    ]);
+  });
+
+  test('refuses an object whose two keys become one, as one value would be lost', () => {
+    expect(() => snakeKeys({ fooBar: 1, foo_bar: 2 })).toThrow("both 'foo_bar'");
+  });
+});
+
+describe('recordJson', () => {
+  test('writes the review record with its top-level keys in snake_case', () => {
+    expect(recordJson(recordOf())).toEqual({
+      format_version: 1,
+      bfloo_version: '0.0.0-dev',
+      base: { ref: 'main', commit: 'a'.repeat(40) },
+      head: { ref: 'feat/x', commit: 'b'.repeat(40) },
+      changes: [],
+      findings: [],
+      left_out: [],
+      counts: { danger: 0, warning: 0, note: 0 },
+      outcome: 'passed'
+    });
+  });
+
+  test('writes the gate record with its own keys too, and the same format version', () => {
+    expect(recordJson(gateRecordWith())).toEqual({
+      format_version: 1,
+      bfloo_version: '0.0.0-dev',
+      base: { ref: 'main', commit: 'a'.repeat(40) },
+      head: { ref: 'feat/x', commit: 'b'.repeat(40) },
+      changes: [],
+      findings: [],
+      left_out: [],
+      counts: { danger: 0, warning: 0, note: 0 },
+      environment: 'production',
+      drift: [],
+      accepted: [],
+      outcome: 'passed'
+    });
+  });
+
+  test('has no capital in any key of a review or a gate record with every change and finding', () => {
+    const { review, gate } = documents();
+
+    expect(keysOf(review).filter((key) => /[A-Z]/.test(key))).toEqual([]);
+    expect(keysOf(gate).filter((key) => /[A-Z]/.test(key))).toEqual([]);
+  });
+
+  test('has exactly these keys, every one named by the code, in a record with everything', () => {
+    const { review, gate } = documents();
+
+    expect(keysOf(review)).toEqual(KEYS);
+    expect(keysOf(gate)).toEqual([...KEYS, 'accepted', 'drift', 'environment'].sort());
+  });
+
+  test('leaves every value as the record has it: the names of a table, a column, a type', () => {
+    const record = recordOf({
+      changes: [
+        {
+          type: 'column-renamed',
+          table: { namespace: 'Public', name: 'UserAccounts' },
+          attnum: 2,
+          before: 'userId',
+          after: 'accountId'
+        }
+      ]
+    });
+
+    expect(recordJson(record)).toMatchObject({
+      changes: [
+        {
+          type: 'column-renamed',
+          table: { namespace: 'Public', name: 'UserAccounts' },
+          attnum: 2,
+          before: 'userId',
+          after: 'accountId'
+        }
+      ]
+    });
+  });
+
+  test('writes the field names a constraint-changed change lists as the keys are', () => {
+    const unique = constraint('users_email_key', 'UNIQUE (email)');
+    const record = recordOf({
+      changes: [
+        {
+          type: 'constraint-changed',
+          table: at('users'),
+          before: unique,
+          after: unique,
+          fields: ['onUpdate', 'onDelete', 'columns']
+        }
+      ]
+    });
+
+    expect(recordJson(record)).toMatchObject({
+      changes: [{ type: 'constraint-changed', fields: ['on_update', 'on_delete', 'columns'] }]
+    });
+  });
+
+  test('writes the field names an index-changed change lists as the keys are', () => {
+    const index = indexOf('users_idx', 'CREATE INDEX users_idx ON users (email)');
+    const record = recordOf({
+      changes: [
+        {
+          type: 'index-changed',
+          table: at('users'),
+          before: index,
+          after: index,
+          fields: ['nullsNotDistinct', 'unique']
+        }
+      ]
+    });
+
+    expect(recordJson(record)).toMatchObject({
+      changes: [{ type: 'index-changed', fields: ['nulls_not_distinct', 'unique'] }]
+    });
+  });
+
+  test('writes them in a gate record, in the drift and in the changes of a finding', () => {
+    const unique = constraint('users_email_key', 'UNIQUE (email)');
+    const changed = {
+      type: 'constraint-changed' as const,
+      table: at('users'),
+      before: unique,
+      after: unique,
+      fields: ['onDelete' as const]
+    };
+    const finding = { ...foundConstraint('constraint-replaced', 'danger'), changes: [changed] };
+    const record = gateRecordWith({
+      changes: [changed],
+      findings: [finding],
+      drift: [changed],
+      acceptDanger: true
+    });
+
+    const written = JSON.stringify(recordJson(record));
+
+    expect(written.match(/"fields":\["on_delete"\]/g)).toHaveLength(4);
+    expect(written).not.toContain('onDelete');
+  });
+
+  test('writes the comma list of a finding facts `fields` as the keys are, even accepted', () => {
+    const replaced = foundConstraint('constraint-replaced', 'danger', {
+      validated: true,
+      fields: 'onDelete,validated,columns'
+    });
+    const record = gateRecordWith({ findings: [replaced], acceptDanger: true });
+
+    expect(recordJson(record)).toMatchObject({
+      findings: [{ facts: { fields: 'on_delete,validated,columns' } }],
+      accepted: [{ facts: { fields: 'on_delete,validated,columns' } }]
+    });
+  });
+
+  test('leaves a value that only looks camelCase as it is, a column called userId too', () => {
+    const record = recordOf({
+      changes: [
+        { type: 'column-added', table: at('users'), column: column('userId') },
+        {
+          type: 'column-changed',
+          table: at('users'),
+          column: 'userId',
+          fields: { notNull: { before: false, after: true } }
+        }
+      ],
+      findings: [
+        foundConstraint('constraint-replaced', 'warning', {
+          before: 'userId',
+          after: 'accountId',
+          fields: 'definition'
+        })
+      ]
+    });
+
+    expect(recordJson(record)).toMatchObject({
+      changes: [
+        { column: { name: 'userId' } },
+        { column: 'userId', fields: { not_null: { before: false, after: true } } }
+      ],
+      findings: [{ facts: { before: 'userId', after: 'accountId', fields: 'definition' } }]
+    });
+  });
+
+  test('is plain data, which JSON writes and reads back unchanged', () => {
+    const { review, gate } = documents();
+
+    expect(JSON.parse(JSON.stringify(review))).toEqual(review);
+    expect(JSON.parse(JSON.stringify(gate))).toEqual(gate);
+  });
+
+  test('does not change the record, whose fields stay camelCase', () => {
+    const record = recordOf({
+      changes: Object.values(CHANGES),
+      findings: Object.values(FINDINGS)
+    });
+    const before = structuredClone(record);
+
+    recordJson(record);
+
+    expect(record).toEqual(before);
+  });
+});
+
+describe('recordText', () => {
+  test('is the document of recordJson, indented by two spaces, with a newline at the end', () => {
+    const record = recordOf({ changes: [CHANGES['column-changed']] });
+
+    expect(recordText(record)).toBe(`${JSON.stringify(recordJson(record), null, 2)}\n`);
+    expect(recordText(record)).toContain('\n  "format_version": 1,\n');
+    expect(recordText(gateRecordWith())).toEndWith('\n');
+  });
+});
