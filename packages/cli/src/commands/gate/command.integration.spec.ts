@@ -568,13 +568,13 @@ describePostgres("the run's server", () => {
       expect(printed.findings).toMatchObject([{ code: 'column-dropped', severity: 'danger' }]);
     });
 
-    test('says a record that cannot be written after printing the gate, ending with 1', async () => {
+    test('says a record that cannot be written after printing the gate, ending with 4', async () => {
       const { repo, shell } = await addingATable();
       const record = join(tempFolder(), 'missing', 'record.json');
 
       const outcome = await gate(argsOf('--record', record), repo, shell);
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toStartWith('bfloo gate: passed\n');
       expect(outcome.stderr).toContain(`Couldn't write ${record}`);
     });
@@ -604,10 +604,10 @@ describePostgres("the run's server", () => {
       ).toEqual(['invalid_option', 'invalid_option', 'invalid_option', 'invalid_option']);
     });
 
-    test('says there is no project where there is no config, ending with 1', async () => {
+    test('says there is no project where there is no config, ending with 4', async () => {
       const outcome = await gate(argsOf(), tempFolder(), {});
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).toContain('No Bfloo project here');
     });
@@ -633,7 +633,7 @@ describePostgres("the run's server", () => {
 
       const outcome = await gate(argsOf('--json'), repo, without);
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(JSON.parse(outcome.stdout).problems).toMatchObject([
         { kind: 'target_failed', message: expect.stringContaining('PRODUCTION_DATABASE_URL isn') }
       ]);
@@ -648,14 +648,14 @@ describePostgres("the run's server", () => {
         shell
       );
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).toBe(
         "The environment 'both' lists 2 databases (main and analytics): the gate checks one database per run.\n"
       );
     });
 
-    test('says a target that cannot be reached, without its address, ending with 1', async () => {
+    test('says a target that cannot be reached, without its address, ending with 4', async () => {
       const { repo, shell, throwaway } = await addingATable();
       const unreachable = `postgresql://app:hunter2secret@127.0.0.1:${await closedPort()}/prod`;
 
@@ -664,7 +664,7 @@ describePostgres("the run's server", () => {
         PRODUCTION_DATABASE_URL: unreachable
       });
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).toContain('127.0.0.1');
       expect(outcome.stderr + outcome.stdout).not.toContain('hunter2secret');
@@ -682,12 +682,12 @@ describePostgres("the run's server", () => {
         PRODUCTION_DATABASE_URL: unreachable
       });
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(JSON.parse(outcome.stdout).problems).toMatchObject([{ kind: 'target_failed' }]);
       expect(outcome.stdout).not.toContain('hunter2secret');
     });
 
-    test('says a base that names no commit, ending with 1', async () => {
+    test('says a base that names no commit, ending with 4', async () => {
       const { repo, shell } = await addingATable();
 
       const outcome = await gate(
@@ -696,7 +696,7 @@ describePostgres("the run's server", () => {
         shell
       );
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toContain("'nowhere' names no commit in this repository.");
     });
   });
@@ -946,7 +946,7 @@ describePostgres("the run's server", () => {
 
       const outcome = await refusedGate(argsOf(), repo, same);
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).toBe(
         linesOf(
@@ -965,7 +965,7 @@ describePostgres("the run's server", () => {
 
       const outcome = await gate(argsOf('--json'), repo, same);
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toBe('');
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [
@@ -988,7 +988,7 @@ describePostgres("the run's server", () => {
       const text = await refusedGate(argsOf(), repo, shellWith);
       const asJson = await gate(argsOf('--json'), repo, shellWith);
 
-      expect(text.exitCode).toBe(1);
+      expect(text.exitCode).toBe(4);
       expect(text.stderr).toContain('the database must be empty');
       expect(text.wrote).toBe(false);
       expect(JSON.parse(asJson.stdout)).toEqual({
@@ -1005,7 +1005,7 @@ describePostgres("the run's server", () => {
 
       const outcome = await refusedGate(argsWith('exit 3'), repo, shell);
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).not.toBe('');
       expect(outcome.wrote).toBe(false);
@@ -1026,7 +1026,7 @@ describePostgres("the run's server", () => {
         BFLOO_REPLAY_DATABASE_URL: value
       });
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).toContain(said);
       expect(outcome.stderr).not.toContain('hunter2secret');
@@ -1036,7 +1036,7 @@ describePostgres("the run's server", () => {
   });
 
   describe('bfloo gate, its other problems', () => {
-    test('says a head that names no commit, ending with 1 and writing nothing', async () => {
+    test('says a head that names no commit, ending with 4 and writing nothing', async () => {
       const { repo, shell } = await addingATable();
 
       const outcome = await refusedGate(
@@ -1045,7 +1045,7 @@ describePostgres("the run's server", () => {
         shell
       );
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).toContain("'nowhere' names no commit in this repository.");
       expect(outcome.wrote).toBe(false);
@@ -1059,7 +1059,7 @@ describePostgres("the run's server", () => {
       const outcome = await refusedGate(argsOf(), folder, shell);
 
       expect(outcome).toEqual({
-        exitCode: 1,
+        exitCode: 4,
         stdout: '',
         stderr: linesOf(`bfloo gate runs inside a git repository, and ${folder} is in none.`),
         wrote: false
@@ -1079,20 +1079,20 @@ describePostgres("the run's server", () => {
         progress: shown.start
       });
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(render(outcome.stderr, 0)).toContain('PRODUCTION_DATABASE_URL isn');
       expect(render(outcome.stderr, 0)).not.toContain('git repository');
       expect(shown.events).toEqual([]);
     });
 
-    test('says a config with problems, ending with 1 and writing nothing', async () => {
+    test('says a config with problems, ending with 4 and writing nothing', async () => {
       const { shell } = await addingATable();
       const folder = tempFolder();
       writeFiles(folder, { 'bfloo/config.yaml': 'databases: 3\n' });
 
       const outcome = await refusedGate(argsOf(), folder, shell);
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).not.toBe('');
       expect(outcome.wrote).toBe(false);
@@ -1106,7 +1106,7 @@ describePostgres("the run's server", () => {
         PRODUCTION_DATABASE_URL: `postgresql://app:hunter2secret@127.0.0.1:${await closedPort()}/prod`
       });
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.wrote).toBe(false);
     });
 
@@ -1116,7 +1116,7 @@ describePostgres("the run's server", () => {
 
       const outcome = await gate(argsOf('--json', '--record', missing), repo, shell);
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toBe('');
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [
@@ -1224,7 +1224,7 @@ describePostgres("the run's server", () => {
         target.connection
       );
 
-      expect(failing.exitCode).toBe(1);
+      expect(failing.exitCode).toBe(4);
       expect(failing.stderr).toContain('***');
     });
   });

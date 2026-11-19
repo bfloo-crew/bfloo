@@ -10,6 +10,7 @@ import { asVariable, say, type Words } from '@bfloo/words';
 
 import { diffSnapshots } from '../../diff/compare.ts';
 import { findingsOf } from '../../findings/rules.ts';
+import { COULD_NOT_BE_MADE } from '../../output/constants.ts';
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';
@@ -45,7 +46,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // names, if the config has it
   const loaded = loadConfig(cwd);
   if (loaded.found !== 'config') {
-    return withoutConfig(loaded, cwd, format);
+    return withoutConfig(loaded, cwd, format, COULD_NOT_BE_MADE);
   }
   const { config, root: project } = loaded;
   const chosen = targetsOf(config, { environment: options.environment });
@@ -56,19 +57,19 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // 3. How the target is reached, from the config and the variables, before anything slow runs
   const target = targetSettingsOf(config, project, options.environment, shell);
   if ('problem' in target) {
-    return refusal('target_failed', [target.problem], format, 1);
+    return refusal('target_failed', [target.problem], format);
   }
 
   // 4. The git repository the folder is in, and the throwaway database's settings, which must not
   // name the target
   const repository = repositoryOf(cwd, shell, 'gate');
   if ('problem' in repository) {
-    return refusal('no_repository', [repository.problem], format, 1);
+    return refusal('no_repository', [repository.problem], format);
   }
   const { root } = repository;
   const throwaway = throwawayOf(shell, cwd);
   if ('problem' in throwaway) {
-    return refusal('no_database', [throwaway.problem], format, 1);
+    return refusal('no_database', [throwaway.problem], format);
   }
   // The replay runs migrations, so a throwaway given must not be the target; the address is not
   // printed. One bfloo starts is a container of its own, and never the target
@@ -78,15 +79,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
       [
         say`${asVariable(DATABASE_VARIABLE)} names the target database: the replay runs migrations, so it needs a separate empty throwaway database.`
       ],
-      format,
-      1
+      format
     );
   }
 
   // 5. The commit each side names: here the base is what is deployed, not the merge base
   const commits = commitsOf(root, options.base, options.head, shell);
   if ('problem' in commits) {
-    return refusal('unknown_ref', [commits.problem], format, 1);
+    return refusal('unknown_ref', [commits.problem], format);
   }
 
   // 6. The migrations replayed from the deployed commit, a spinner for a person while they run.
@@ -114,13 +114,13 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     progress
   );
   if ('problem' in replayed) {
-    return refusal(replayed.kind, [replayed.problem], format, 1);
+    return refusal(replayed.kind, [replayed.problem], format);
   }
 
   // 7. The target's structure, read without writing
   const read = await readTarget(target.settings);
   if ('problem' in read) {
-    return refusal('target_failed', [read.problem], format, 1);
+    return refusal('target_failed', [read.problem], format);
   }
 
   // 8. The drift, by name as two databases are told apart, and what the head's migrations do; the
@@ -154,10 +154,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     }
   }
 
-  // 10. A write that failed ends the run with 1 and is said (as a `--json` document, instead of
-  // the record, with --json); else the report or the record, and the code: 1 when it blocked
-  const unwritten =
-    failures.length === 0 ? undefined : refusal('write_failed', failures, format, 1);
+  // 10. A write that failed ends the run with 4, as a gate that could not be made, and is said
+  // (as a `--json` document, instead of the record, with --json); else the report or the record,
+  // and the code: 1 when it blocked
+  const unwritten = failures.length === 0 ? undefined : refusal('write_failed', failures, format);
   if (unwritten !== undefined && format === 'json') return unwritten;
   return {
     exitCode: unwritten?.exitCode ?? exitCodeOf(record),
@@ -198,14 +198,17 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * GitHub's. Warnings and notes are shown and never block. `--record` writes the gate record's
  * JSON to a file.
  *
- * Exit code 0 when the gate passes; 1 when it blocks, and when it could not be made: no project or
- * a config with problems, the target not set up here, unusable or unreachable, no git repository,
- * the throwaway database's variable unusable, or unset with Docker not installed or not running
- * or an image that can't be started, a ref that names no commit, a database
- * that isn't empty, a command that failed or timed out, or a record that can't be written (after
- * the report is printed; with `--json`, the problem is printed instead of the record); 2 when
- * `--env`, `--base` or `--migrate` is left out, `--time-limit` is no whole number of minutes from 1
- * to 35791, or `--env` names an environment the config doesn't have.
+ * Exit code 0 when the gate passes; 1 when it blocks (drift, or a danger finding not accepted),
+ * and for that alone; 2 when `--env`, `--base` or `--migrate` is left out, `--time-limit` is no
+ * whole number of minutes from 1 to 35791, or `--env` names an environment the config doesn't
+ * have; 4 when the gate could not be made: no project or a config with problems, the target not
+ * set up here, unusable, unreachable, refused or not PostgreSQL 16, no git repository, the
+ * throwaway database's variable unusable (or naming the target), or unset with Docker not
+ * installed or not running or an image that can't be started, a ref that names no commit, a
+ * database that isn't empty, a command that failed or timed out, or a record that can't be
+ * written (after the report is printed; with `--json`, the problem is printed instead of the
+ * record). A pipeline thus tells a deploy that is blocked (1) from a tool that could not check it
+ * (4).
  *
  * `--json` prints the gate record as one line of JSON instead of the text, with the same exit
  * codes; a gate that could not be made is a `--json` problem (`JsonProblem`) instead.

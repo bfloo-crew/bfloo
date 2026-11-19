@@ -111,13 +111,13 @@ this list: a change that adds, moves or removes a file updates it.
   docker's environment and its port published on `127.0.0.1` alone, waits until it answers, and
   hands back a way to remove it; Docker missing or stopped is a problem naming both ways out),
   `replaying.ts` (the database given or started, `replayMigrations` with the spinner a person
-  watches, and the started container removed after on every path), `refusal.ts` (a run that could not be made, as text or `--json`),
-  `write.ts` (a file written, or why not). It sits between `commands` and `replay` and
-  `@bfloo/database` (as of 2026-11-12), so `bfloo review` and `bfloo gate`, which never import
-  each other, run the same steps up to the diff.
+  watches, and the started container removed after on every path), `refusal.ts` (a run that could
+  not be made, as text or `--json`, with exit code 4), `write.ts` (a file written, or why not). It
+  sits between `commands` and `replay` and `@bfloo/database` (as of 2026-11-12), so `bfloo review`
+  and `bfloo gate`, which never import each other, run the same steps up to the diff.
 - **`output`**: `types.ts` (the text, each styled span marked by what it is, and the outcome),
-  `constants.ts` (how much is shown), `layout.ts` (where a line's continuation lines start, and a
-  line never wrapped: `hung`, `columnLine`, `verbatim`), `problem-list.ts` (a file's problems laid
+  `constants.ts` (how much is shown, and the exit code of a `review` or `gate` that could not be
+  made), `layout.ts` (where a line's continuation lines start, and a line never wrapped: `hung`, `columnLine`, `verbatim`), `problem-list.ts` (a file's problems laid
   out), `json.ts` (the `--json` line), `terminal.ts` (the look of each style, one table, and text
   rendered safely for a stream, each line wrapped to its width; how many colours it shows, how
   wide a line may be, the wrapping and the painting are `@bfloo/terminal`'s).
@@ -398,6 +398,7 @@ keeps to the areas, but is free of the modules column.
 | A config message                                 | beside its rule: `config/schema/`, or `config/rules.ts`        |
 | How many problems are shown                      | `output/constants.ts`                                          |
 | What an exit code means                          | `output/types.ts`                                              |
+| The exit code of a review or gate not made       | `output/constants.ts` (`COULD_NOT_BE_MADE`)                    |
 | What a command is                                | `program/types.ts`                                             |
 | An error's code, in words                        | `@bfloo/error-code` (`packages/error-code`, `error-code.ts`)   |
 | The spinner, colour and safe text                | `@bfloo/terminal` (`packages/terminal`)                        |

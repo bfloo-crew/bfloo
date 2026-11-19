@@ -153,6 +153,19 @@ describe('the compiled bfloo', () => {
         "--base is needed: the pull request's base, a branch or a commit.\n--migrate is needed: the command that runs your migrations.\n"
     });
   });
+
+  test('ends a review that could not be made on stderr, with exit code 4', async () => {
+    const run = await runBfloo(['review', '--base', 'main', '--migrate', 'true'], {
+      cwd: tempFolder()
+    });
+
+    expect({ exitCode: run.exitCode, signal: run.signal, stdout: run.stdout }).toEqual({
+      exitCode: 4,
+      signal: null,
+      stdout: ''
+    });
+    expect(run.stderr).toContain('bfloo review runs inside a git repository');
+  });
 });
 
 // Runs the command after it with stdout a pipe whose reader is gone, as when

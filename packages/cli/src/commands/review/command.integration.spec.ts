@@ -406,7 +406,7 @@ describePostgres("the run's server", () => {
       );
 
       expect(outcome).toEqual({
-        exitCode: 1,
+        exitCode: 4,
         stdout: '',
         stderr: linesOf(
           "'main' and 'unrelated' share no commit this repository holds, so there is no point where the head branched off. A shallow clone lacks the history before its newest commit: in CI, fetch the full history (actions/checkout with fetch-depth: 0)."
@@ -693,7 +693,7 @@ describePostgres("the run's server", () => {
         shellOf(connection)
       );
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toContain('bfloo review: passed');
       expect(outcome.stdout).toEndWith(linesOf('', `Wrote the comment to ${good}.`));
       expect(outcome.stderr).toBe(linesOf(`Couldn't write ${missing}: nothing is at that path.`));
@@ -712,7 +712,7 @@ describePostgres("the run's server", () => {
         shellOf(connection)
       );
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toContain('danger: ');
       expect(outcome.stdout).toEndWith(linesOf('', `Wrote the record to ${record}.`));
       expect(outcome.stderr).toBe(linesOf(`Couldn't write ${missing}: nothing is at that path.`));
@@ -774,7 +774,7 @@ describePostgres("the run's server", () => {
         progress: shown.start
       });
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toEqual([]);
       expect(render(outcome.stderr, 0)).toStartWith('The install command');
       expect(shown.events.slice(-2)).toEqual(['fail The replay stopped', 'finish']);
@@ -869,7 +869,7 @@ describePostgres("the run's server", () => {
         BFLOO_REPLAY_DATABASE_URL: 'not an address with a secret-value'
       });
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toContain('BFLOO_REPLAY_DATABASE_URL');
       expect(outcome.stderr).not.toContain('secret-value');
       expect(outcome.wrote).toBe(false);
@@ -881,20 +881,20 @@ describePostgres("the run's server", () => {
         BFLOO_REPLAY_DATABASE_URL: 'postgres://app:secret-value@db.example.com/app?sslmode=require'
       });
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toContain('sslmode=verify-full');
       expect(outcome.stderr).not.toContain('secret-value');
       expect(outcome.wrote).toBe(false);
     });
 
-    test('says a folder outside a git repository is in none, with exit code 1', async () => {
+    test('says a folder outside a git repository is in none, with exit code 4', async () => {
       const { connection } = await freshDatabase();
       const folder = tempFolder();
 
       const outcome = await refused(argsOf(), folder, shellOf(connection));
 
       expect(outcome).toEqual({
-        exitCode: 1,
+        exitCode: 4,
         stdout: '',
         stderr: linesOf(`bfloo review runs inside a git repository, and ${folder} is in none.`),
         wrote: false
@@ -911,7 +911,7 @@ describePostgres("the run's server", () => {
       );
 
       expect(outcome).toEqual({
-        exitCode: 1,
+        exitCode: 4,
         stdout: '',
         stderr: linesOf('The review needs git, and there is no git on the PATH.'),
         wrote: false
@@ -929,7 +929,7 @@ describePostgres("the run's server", () => {
       const folderInRegExp = folder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
       expect(outcome).toEqual({
-        exitCode: 1,
+        exitCode: 4,
         stdout: '',
         stderr: expect.stringMatching(
           new RegExp(`^git couldn't say which repository ${folderInRegExp} is in: .+\\n$`)
@@ -948,7 +948,7 @@ describePostgres("the run's server", () => {
       );
 
       expect(outcome).toEqual({
-        exitCode: 1,
+        exitCode: 4,
         stdout: '',
         stderr: linesOf(
           "'nowhere' names no commit in this repository. A shallow clone lacks the history before its newest commit: in CI, fetch the full history (actions/checkout with fetch-depth: 0)."
@@ -967,7 +967,7 @@ describePostgres("the run's server", () => {
       );
 
       expect(outcome).toEqual({
-        exitCode: 1,
+        exitCode: 4,
         stdout: '',
         stderr: linesOf(
           "'nowhere' names no commit in this repository. A shallow clone lacks the history before its newest commit: in CI, fetch the full history (actions/checkout with fetch-depth: 0)."
@@ -982,7 +982,7 @@ describePostgres("the run's server", () => {
 
       const outcome = await refused(argsOf(), addingATable(), shellOf(connection));
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toContain('the database must be empty');
       expect(outcome.stderr).not.toContain(connection.password);
       expect(outcome.wrote).toBe(false);
@@ -1001,7 +1001,7 @@ describePostgres("the run's server", () => {
 
       const outcome = await refused(argsOf(), repo, shellOf(connection));
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).toContain('002.sql');
       expect(outcome.stderr).not.toContain(connection.password);
@@ -1017,7 +1017,7 @@ describePostgres("the run's server", () => {
         shellOf(connection)
       );
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).not.toContain('\\u000a');
       expect(outcome.stderr.split('\n')).toContain('first');
       expect(outcome.stderr.split('\n')).toContain('second');
@@ -1035,7 +1035,7 @@ describePostgres("the run's server", () => {
         shellOf(connection)
       );
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toBe('');
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [{ kind: 'unknown_ref', message: expect.stringContaining("'nowhere'") }]
@@ -1058,7 +1058,7 @@ describePostgres("the run's server", () => {
 
       const outcome = await review(argsOf('--json'), addingATable(), shellOf(connection));
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toBe('');
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [
@@ -1073,7 +1073,7 @@ describePostgres("the run's server", () => {
 
       const outcome = await review(argsOf('--json'), folder, shellOf(connection));
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toBe('');
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [
@@ -1095,7 +1095,7 @@ describePostgres("the run's server", () => {
         shellOf(connection)
       );
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toBe('');
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [
@@ -1188,7 +1188,7 @@ describePostgres("the run's server", () => {
         shellOf(connection)
       );
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
 
       expectBlanked(outcome.stderr, connection);
@@ -1204,7 +1204,7 @@ describePostgres("the run's server", () => {
 
       const outcome = await review([...args, '--json'], addingATable(), shellOf(connection));
 
-      expect(outcome.exitCode).toBe(1);
+      expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toBe('');
 
       expectBlanked(outcome.stdout, connection);

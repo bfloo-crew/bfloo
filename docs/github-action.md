@@ -72,10 +72,13 @@ before adding the rule: GitHub lists only checks it has seen.
 
 A failed run is not always a dangerous migration. The comment and the job summary say which: a
 finding, or a problem with the review itself (a migrate command that failed, a base that was not
-fetched, a time limit passed, a database that could not be reached). For a problem, the comment
-reads "Bfloo could not review this pull request" and shows the last lines of what bfloo said; it
-replaces the comment an earlier run left, so a stale "passed" never stays beside a red check. The
-whole message is in the log of the "Review the migrations" step.
+fetched, a time limit passed, a database that could not be reached). The job ends with the exit
+code of `bfloo review`, and the `outcome` output tells the two apart too: a dangerous migration
+ends with code 1 and `failed`; a review that could not be made ends with code 4 and
+`could-not-review`; a wrong call (a bad `time-limit`, say) ends with code 2. For a problem, the
+comment reads "Bfloo could not review this pull request" and shows the last lines of what bfloo
+said; it replaces the comment an earlier run left, so a stale "passed" never stays beside a red
+check. The whole message is in the log of the "Review the migrations" step.
 
 The Action can be used more than once in a job (two migration tools, two folders): each use starts
 its own database and removes it, and empties `BFLOO_REPLAY_DATABASE_URL` afterwards. A database you
@@ -107,10 +110,15 @@ hand with no `--postgres-image`, so a review on your machine and one in CI use t
 
 ## Outputs
 
-| Output    | What it is                                                                     |
-| --------- | ------------------------------------------------------------------------------ |
-| `outcome` | `passed`, or `failed` when a migration is dangerous or no review could be made |
-| `record`  | The path of the review record, a JSON file; empty when none was written        |
+| Output    | What it is                                                                                      |
+| --------- | ----------------------------------------------------------------------------------------------- |
+| `outcome` | `passed`, `failed` (a migration is dangerous) or `could-not-review` (no review was made, below) |
+| `record`  | The path of the review record, a JSON file; empty when none was written                         |
+
+The outcome is `could-not-review` when no record was written, when bfloo exited with code 4 (the
+review could not be made, even if a file was written before the problem), or when a step before the
+review failed (the build, the database). A review that fails and cannot write its comment or record
+file still prints its findings, but ends with 4, so the outcome is `could-not-review`.
 
 The record is the review's data: the commits, every change, every finding with its code and
 severity, and the outcome. Upload it as an artifact if you want to keep it:
