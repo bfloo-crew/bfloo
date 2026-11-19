@@ -9,8 +9,7 @@ import { shortCommit } from '../../lib/git.ts';
 import type { ExitCode, Line, Text } from '../../output/types.ts';
 import { SEVERITIES, SHOWN_LEFT_OUT } from '../../review/constants.ts';
 import { driftLine } from '../../review/drift-words.ts';
-import { findingSentence } from '../../review/finding-words.ts';
-import { leftOutLines } from '../../review/report-words.ts';
+import { findingsDocsLine, leftOutLines } from '../../review/report-words.ts';
 import type { GateRecord, ReviewRevision } from '../../review/types.ts';
 import { SHOWN_DRIFT, SHOWN_FINDINGS } from './constants.ts';
 
@@ -55,8 +54,9 @@ function reasonLines(record: GateRecord): Line[] {
  * environment and the two commits, the counts, the drift as one line for each difference, such as
  * `Column ... exists only on the target (`text`).`, `Table ... is missing on the target.` or
  * `Column ... differs: ...` (the first {@link SHOWN_DRIFT}, the rest counted) under `The target
- * differs from what <base> deploys:`, each finding as `severity: sentence` (the first
- * {@link SHOWN_FINDINGS}, the rest counted; an accepted danger marked as such), the tables left
+ * differs from what <base> deploys:`, each finding as `severity: sentence (code)` (the
+ * first {@link SHOWN_FINDINGS}, the rest counted; an accepted danger marked as such) and, when
+ * there is any, the line that says where each is told, the tables left
  * out (the first {@link SHOWN_LEFT_OUT}, the rest counted), what
  * `--accept-danger` let through said plainly, and where the record was written.
  *
@@ -99,12 +99,13 @@ export function renderGate(record: GateRecord, written?: string): Text {
     const mark = record.accepted.includes(finding)
       ? `${finding.severity} (accepted)`
       : finding.severity;
-    lines.push([`${mark}: ${findingSentence(finding)}`]);
+    lines.push([`${mark}: ${finding.sentence} (${finding.code})`]);
   }
   const more = record.findings.length - SHOWN_FINDINGS;
   if (more > 0) {
     lines.push([`And ${more} more ${more === 1 ? 'finding' : 'findings'}.`]);
   }
+  if (record.findings.length > 0) lines.push([findingsDocsLine()]);
 
   // 4. The tables left out, as the review's comment tells them
   lines.push(...leftOutLines(record.leftOut, SHOWN_LEFT_OUT));

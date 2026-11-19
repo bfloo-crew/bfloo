@@ -4,12 +4,15 @@
 import { describe, expect, test } from 'bun:test';
 
 import { render } from '../../output/terminal.ts';
-import { SHOWN_LEFT_OUT } from '../../review/constants.ts';
+import { FINDINGS_DOCS, SHOWN_LEFT_OUT } from '../../review/constants.ts';
 import { findingSentence } from '../../review/finding-words.ts';
 import { failsSentence, LEFT_OUT_INTRO, leftOutSentence } from '../../review/report-words.ts';
 import { CHANGES, FINDINGS, recordOf } from '../../review/review.fixtures.ts';
 import { SHOWN_FINDINGS } from './constants.ts';
 import { exitCodeOf, renderReview, type WrittenFiles } from './report.ts';
+
+// The line after the findings, which says where each is told
+const DOCS_LINE = `What each finding means: ${FINDINGS_DOCS}`;
 
 // The text of a review as a person reads it
 function shown(record: ReturnType<typeof recordOf>, written: WrittenFiles = {}): string {
@@ -51,8 +54,9 @@ describe('renderReview', () => {
         'Compared aaaaaaa (merge base of main) with feat/x (bbbbbbb).',
         'Changes: 1. Findings: danger 1, warning 0, note 1.',
         '',
-        `danger: ${findingSentence(FINDINGS['column-dropped'])}`,
-        `note: ${findingSentence(FINDINGS['default-removed'])}`,
+        `danger: ${findingSentence(FINDINGS['column-dropped'])} (column-dropped)`,
+        `note: ${findingSentence(FINDINGS['default-removed'])} (default-removed)`,
+        DOCS_LINE,
         ''
       ].join('\n')
     );
@@ -82,7 +86,8 @@ describe('renderReview', () => {
 
     expect(shown(record, { record: 'out.json' })).toContain(
       [
-        `danger: ${findingSentence(FINDINGS['column-dropped'])}`,
+        `danger: ${findingSentence(FINDINGS['column-dropped'])} (column-dropped)`,
+        DOCS_LINE,
         '',
         LEFT_OUT_INTRO,
         `  ${leftOutSentence({ namespace: 'bfloo', name: 'runs', why: 'bfloo' })}`,
@@ -120,9 +125,10 @@ describe('renderReview', () => {
     const lines = shown(record).split('\n');
 
     expect(lines.filter((line) => line.startsWith('note: '))).toHaveLength(SHOWN_FINDINGS);
-    expect(lines.slice(-3)).toEqual([
-      `note: ${findingSentence(FINDINGS['default-removed'])}`,
+    expect(lines.slice(-4)).toEqual([
+      `note: ${findingSentence(FINDINGS['default-removed'])} (default-removed)`,
       'And 2 more findings.',
+      DOCS_LINE,
       ''
     ]);
   });
@@ -140,9 +146,10 @@ describe('renderReview', () => {
         '',
         ...Array.from(
           { length: SHOWN_FINDINGS },
-          () => `note: ${findingSentence(FINDINGS['default-removed'])}`
+          () => `note: ${findingSentence(FINDINGS['default-removed'])} (default-removed)`
         ),
         'And 1 more finding.',
+        DOCS_LINE,
         ''
       ].join('\n')
     );
@@ -165,8 +172,22 @@ describe('renderReview', () => {
 
     expect(exitCodeOf(record)).toBe(0);
     expect(shown(record)).toContain('bfloo review: passed');
-    expect(shown(record)).toContain(`warning: ${findingSentence(FINDINGS['column-renamed'])}`);
-    expect(shown(record)).toContain(`note: ${findingSentence(FINDINGS['default-removed'])}`);
+    expect(shown(record)).toContain(
+      `warning: ${findingSentence(FINDINGS['column-renamed'])} (column-renamed)`
+    );
+    expect(shown(record)).toContain(
+      `note: ${findingSentence(FINDINGS['default-removed'])} (default-removed)`
+    );
+  });
+
+  test('names the findings page in one closing line, only when there is a finding', () => {
+    const some = shown(recordOf({ findings: [FINDINGS['column-renamed']] }));
+
+    expect(some.split('\n').filter((line) => line === DOCS_LINE)).toHaveLength(1);
+    expect(shown(recordOf())).not.toContain('What each finding means');
+    expect(shown(recordOf({ changes: [CHANGES['table-added']] }))).not.toContain(
+      'What each finding means'
+    );
   });
 
   test('says where the files were written', () => {

@@ -3,9 +3,19 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { FINDING_CODES } from '../findings/codes.fixtures.ts';
+import type { Finding } from '../findings/types.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
+import { FINDINGS_DOCS } from './constants.ts';
+import { findingDocs } from './finding-docs.ts';
+import { findingSentence } from './finding-words.ts';
 import { CHANGES, FINDINGS, found, recordOf } from './review.fixtures.ts';
-import type { ReviewRecord } from './types.ts';
+import type { RecordFinding, ReviewRecord } from './types.ts';
+
+// A finding as a record holds it: with its sentence and its link
+function withWords(finding: Finding): RecordFinding {
+  return { ...finding, sentence: findingSentence(finding), docs: findingDocs(finding.code) };
+}
 
 describe('reviewRecordOf', () => {
   test('a pull request with no changes passes, with nothing counted', () => {
@@ -56,9 +66,32 @@ describe('reviewRecordOf', () => {
     const record = recordOf({ findings });
 
     expect(record.outcome).toBe('passed');
-    expect(record.findings).toEqual(findings);
+    expect(record.findings).toEqual(findings.map(withWords));
     expect(record.findings[0]).toHaveProperty('enumType', { namespace: 'audit', name: 'status' });
   });
+
+  test('gives each finding the sentence the terminal prints and the link to its section', () => {
+    const record = recordOf({ findings: [FINDINGS['column-dropped'], FINDINGS['enum-renamed']] });
+
+    expect(record.findings.map((finding) => finding.sentence)).toEqual([
+      findingSentence(FINDINGS['column-dropped']),
+      findingSentence(FINDINGS['enum-renamed'])
+    ]);
+    expect(record.findings.map((finding) => finding.docs)).toEqual([
+      `${FINDINGS_DOCS}#column-dropped`,
+      `${FINDINGS_DOCS}#enum-renamed`
+    ]);
+  });
+
+  test.each(FINDING_CODES.map((code) => ({ code })))(
+    'gives $code a sentence and a link',
+    ({ code }) => {
+      const [finding] = recordOf({ findings: [FINDINGS[code]] }).findings;
+
+      expect(finding?.sentence).toBe(findingSentence(FINDINGS[code]));
+      expect(finding?.docs).toBe(`${FINDINGS_DOCS}#${code}`);
+    }
+  );
 
   test('keeps the changes and the findings as given, in order', () => {
     const changes = [CHANGES['table-added'], CHANGES['column-removed']];
@@ -66,7 +99,7 @@ describe('reviewRecordOf', () => {
     const record = recordOf({ changes, findings });
 
     expect(record.changes).toEqual(changes);
-    expect(record.findings).toEqual(findings);
+    expect(record.findings).toEqual(findings.map(withWords));
   });
 
   test('merges both snapshots left-out lists, each table once, ordered by place', () => {

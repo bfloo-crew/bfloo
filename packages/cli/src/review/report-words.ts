@@ -1,9 +1,10 @@
 // The sentences the pull request comment and the terminal report share, so each tells the same
-// fact in the same words: what was compared, what fails the check, and what was left out
+// fact in the same words: what was compared, what fails the check, and what was left out. Its
+// `findingsDocsLine` is the terminal's alone: the comment links each finding instead
 
 import { shortCommit } from '../lib/git.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
-import { FAILING_SEVERITIES } from './constants.ts';
+import { FAILING_SEVERITIES, FINDINGS_DOCS } from './constants.ts';
 import { inlineCode } from './inline-code.ts';
 import { tableCode } from './names.ts';
 import type { ReviewRecord } from './types.ts';
@@ -52,6 +53,15 @@ export function comparedSentence(
 ): string {
   const { base, head } = record;
   return `Compared ${mark(shortCommit(base.commit))} (merge base of ${mark(base.ref)}) with ${mark(head.ref)} (${mark(shortCommit(head.commit))}).`;
+}
+
+/**
+ * The terminal's closing line after the findings: where the page that tells each finding is.
+ *
+ * @returns The line: `What each finding means: <the findings page's URL>`.
+ */
+export function findingsDocsLine(): string {
+  return `What each finding means: ${FINDINGS_DOCS}`;
 }
 
 /**

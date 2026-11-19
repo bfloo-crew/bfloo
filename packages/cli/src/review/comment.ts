@@ -3,7 +3,6 @@
 import type { FindingSeverity } from '../findings/types.ts';
 import { changeLine } from './change-words.ts';
 import { BLOCK_RESERVE_CHARS, COMMENT_MARKER, COMMENT_MAX_CHARS, SEVERITIES } from './constants.ts';
-import { findingSentence } from './finding-words.ts';
 import { inlineCode } from './inline-code.ts';
 import {
   comparedSentence,
@@ -11,7 +10,7 @@ import {
   LEFT_OUT_INTRO,
   leftOutSentence
 } from './report-words.ts';
-import type { ReviewRecord } from './types.ts';
+import type { RecordFinding, ReviewRecord } from './types.ts';
 
 // The heading of each severity's group
 const GROUP_HEADINGS: Record<FindingSeverity, string> = {
@@ -68,6 +67,12 @@ function group(severity: FindingSeverity, entries: [FindingSeverity, string][]):
   return [`### ${GROUP_HEADINGS[severity]}`, '', ...own, ''];
 }
 
+// A finding as a bullet: the record's sentence, then its code as a link to its section of the
+// findings page. The link is part of the line, so the budget counts it
+function findingLine(finding: RecordFinding): string {
+  return `- ${finding.sentence} [${finding.code}](${finding.docs})`;
+}
+
 // The findings grouped by severity, the gravest first, cut to the room: the gravest are kept and
 // the rest are counted in one line
 function findingsLines(record: ReviewRecord, room: number): string[] {
@@ -75,7 +80,7 @@ function findingsLines(record: ReviewRecord, room: number): string[] {
   const entries = SEVERITIES.flatMap((severity) =>
     record.findings
       .filter((found) => found.severity === severity)
-      .map((found): [FindingSeverity, string] => [severity, `- ${findingSentence(found)}`])
+      .map((found): [FindingSeverity, string] => [severity, findingLine(found)])
   );
 
   // 2. The bullets that fit, after the room the three headings may take
@@ -101,9 +106,10 @@ function details(summary: string, lines: string[]): string[] {
  * Renders the pull request comment from a record. Its first line is `COMMENT_MARKER`, so a later
  * run edits this comment instead of adding another. Then a heading with the outcome, the two sides
  * compared and the counts; the findings grouped danger, warning, note, each a sentence; every
- * change in a collapsed block; and the tables left out in another. A record with no changes and
- * no findings says `No schema changes.`. Every name and type a team wrote is in a code span, so
- * none can break the comment or add HTML.
+ * change in a collapsed block; and the tables left out in another. Each finding's line ends with
+ * its code as a link to its section of the findings page (`[column-dropped](...)`). A record with
+ * no changes and no findings says `No schema changes.`. Every name and type a team wrote is in a
+ * code span, so none can break the comment or add HTML.
  *
  * The body stays within `COMMENT_MAX_CHARS`, as GitHub refuses a longer one. The marker, heading,
  * sides and counts always stay. The findings come first, the gravest first, and are cut if they

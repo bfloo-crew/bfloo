@@ -27,6 +27,7 @@ import {
 import { render } from '../../output/terminal.ts';
 import { run } from '../../program/run.ts';
 import { VERSION } from '../../program/version.ts';
+import { FINDINGS_DOCS } from '../../review/constants.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
@@ -521,12 +522,22 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).toBe('');
       expect(outcome.stdout).toStartWith('bfloo gate: passed\nNothing blocks this deploy.\n');
       expect(outcome.stdout).toContain('danger (accepted): ');
+      expect(outcome.stdout).toContain(' (column-dropped)\n');
+      expect(outcome.stdout).toContain(`What each finding means: ${FINDINGS_DOCS}\n`);
       expect(outcome.stdout).toContain(
         '--accept-danger let 1 danger finding through; the approval of the job that set it stands for them.'
       );
       expect(written.outcome).toBe('passed');
       expect(written.counts.danger).toBe(1);
-      expect(written.accepted).toMatchObject([{ code: 'column-dropped', severity: 'danger' }]);
+      expect(written.accepted).toMatchObject([
+        {
+          code: 'column-dropped',
+          severity: 'danger',
+          sentence: expect.stringContaining('`users.email` is dropped'),
+          docs: `${FINDINGS_DOCS}#column-dropped`
+        }
+      ]);
+      expect(written.findings).toMatchObject([{ docs: `${FINDINGS_DOCS}#column-dropped` }]);
     });
 
     test('never lets drift through with --accept-danger', async () => {

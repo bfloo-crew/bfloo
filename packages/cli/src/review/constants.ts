@@ -42,8 +42,12 @@ export const DEFINITION_MAX_CHARS = 300;
  */
 export const SHOWN_LEFT_OUT = 20;
 
-// TODO(docs): a page that tells every finding code and the safe way to write each step, linked
-// from where findings are shown; it waits for the owner (as of 2026-11-13)
+/**
+ * The page that tells every finding code and the safe way to write each step, as it is on GitHub
+ * until the manual has a site. A finding's own link is this page and its code as the anchor
+ * (`findingDocs`).
+ */
+export const FINDINGS_DOCS = 'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md';
 
 /** The severities from the gravest to the lightest: the order the comment tells findings in. */
 export const SEVERITIES: FindingSeverity[] = ['danger', 'warning', 'note'];

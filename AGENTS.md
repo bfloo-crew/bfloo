@@ -138,6 +138,11 @@ the job summary and one PR comment kept up to date, and fails the check on dange
   is made from it, or how variables and `.env` files are read updates the page in the same commit.
   `docs/github-action.md` tells the Action's inputs, outputs and failures: a change to `bfloo
 review`'s options, exit codes or outputs, or to `action.yml`, updates it in the same commit.
+- The user manual is the folder `manual/` (CLI pages in `manual/cli/`), apart from `docs/`, which is
+  for people who work on the code. Its first page is `manual/cli/findings.md`, one section for each
+  finding code, which each finding in the review record, the comment and the terminal links to. A
+  change to a finding's rule, sentence or severity changes its section in the same commit; a spec
+  (`review/findings-docs.unit.spec.ts`) holds the sections and severities to the code.
 - Names under a package's `src/` are kebab-case, folders and files alike (`client-config.ts`),
   each named for its one topic or operation: never `helpers`, `misc`, `common`, `shared` or
   `core`. `lib` is only `src/lib`, the code that knows nothing of the product, and `utils` only

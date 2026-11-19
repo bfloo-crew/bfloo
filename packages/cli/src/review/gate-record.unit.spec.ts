@@ -3,8 +3,17 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import type { Finding } from '../findings/types.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
+import { findingDocs } from './finding-docs.ts';
+import { findingSentence } from './finding-words.ts';
 import { CHANGES, FINDINGS, gateRecordWith } from './review.fixtures.ts';
+import type { RecordFinding } from './types.ts';
+
+// A finding as a record holds it: with its sentence and its link
+function withWords(finding: Finding): RecordFinding {
+  return { ...finding, sentence: findingSentence(finding), docs: findingDocs(finding.code) };
+}
 
 describe('gateRecordOf', () => {
   test('passes a run with no drift and no findings, with the review record fields', () => {
@@ -63,8 +72,16 @@ describe('gateRecordOf', () => {
     const record = gateRecordWith({ findings, acceptDanger: true });
 
     expect(record.outcome).toBe('passed');
-    expect(record.accepted).toEqual([FINDINGS['column-dropped']]);
+    expect(record.accepted).toEqual([withWords(FINDINGS['column-dropped'])]);
     expect(record.counts.danger).toBe(1);
+  });
+
+  test('gives an accepted finding its sentence and link, as the finding in the list has them', () => {
+    const record = gateRecordWith({ findings: [FINDINGS['column-dropped']], acceptDanger: true });
+
+    expect(record.accepted[0]?.sentence).toBe(findingSentence(FINDINGS['column-dropped']));
+    expect(record.accepted[0]?.docs).toBe(findingDocs('column-dropped'));
+    expect(record.accepted[0]).toBe(record.findings[0]);
   });
 
   test('blocks on a removed enum label, and lets it through with --accept-danger', () => {
@@ -75,7 +92,7 @@ describe('gateRecordOf', () => {
     expect(blocked.outcome).toBe('blocked');
     expect(blocked.counts).toEqual({ danger: 1, warning: 1, note: 0 });
     expect(accepted.outcome).toBe('passed');
-    expect(accepted.accepted).toEqual([FINDINGS['enum-label-removed']]);
+    expect(accepted.accepted).toEqual([withWords(FINDINGS['enum-label-removed'])]);
   });
 
   test('never accepts drift, with --accept-danger or without', () => {

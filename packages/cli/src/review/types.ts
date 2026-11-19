@@ -20,6 +20,17 @@ export interface ReviewRevision {
 /** Whether the check passes: the pull request can't merge while it is `failed`. */
 export type ReviewOutcome = 'passed' | 'failed';
 
+/** What a record adds to each finding: the words a person reads and where the page tells it. */
+export interface FindingWords {
+  /** The sentence the terminal prints for the finding, as `findingSentence` tells it. */
+  sentence: string;
+  /** The link to the finding's section of the findings page, from `findingDocs`. */
+  docs: string;
+}
+
+/** A finding as a record holds it: the finding and its `sentence` and `docs`. */
+export type RecordFinding = Finding & FindingWords;
+
 /** What `reviewRecordOf` is given. */
 export interface ReviewInput {
   /** The version of bfloo that ran, as the `program` area has it (that area is not imported). */
@@ -68,7 +79,7 @@ export interface GateRecord extends Omit<ReviewRecord, 'outcome'> {
    */
   drift: Change[];
   /** The danger findings `--accept-danger` let through; none without it. */
-  accepted: Finding[];
+  accepted: RecordFinding[];
   /** `blocked` when there is drift or an unaccepted finding that fails the check, else `passed`. */
   outcome: GateOutcome;
 }
@@ -91,8 +102,11 @@ export interface ReviewRecord {
   head: ReviewRevision;
   /** Every change between the two snapshots, in the diff's order. */
   changes: Change[];
-  /** The destructive and risky steps among them, in the changes' order. */
-  findings: Finding[];
+  /**
+   * The destructive and risky steps among them, in the changes' order, each with its `sentence`
+   * and `docs` link.
+   */
+  findings: RecordFinding[];
   /** The tables either snapshot left out, de-duplicated and ordered by schema and name. */
   leftOut: SnapshotLeftOut[];
   /** How many findings have each severity; a severity with none is `0`. */

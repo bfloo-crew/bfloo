@@ -59,6 +59,11 @@ src/
 └── test/            Test only: fixtures shared across folders
 ```
 
+The user manual is not in this tree: it is the folder `manual/` at the root of the repository,
+Markdown for now, apart from `docs/` (for people who work on the code). Its CLI pages are in
+`manual/cli/`; the first is `manual/cli/findings.md`, one section for each finding code, which
+`review/findings-docs.unit.spec.ts` holds true to the code.
+
 The connecting code, `connection/` and `lib/postgres.ts`, is not in this tree: it is the
 workspace package `@bfloo/database` (`packages/database`, below).
 
@@ -237,7 +242,9 @@ this list: a change that adds, moves or removes a file updates it.
   and column, an `EnumFinding` the enum type and neither of those, a `ConstraintFinding` the
   table and the constraint, an `IndexFinding` the table and the index),
   `codes.fixtures.ts` (test only: every code as a list at run time, for the check that the
-  severity table has a row for each), `severity.ts` (the one table of every code's severity, and the two that depend on a fact: a
+  severity table has a row for each, and the specs that hold a section of the findings page and
+  a link for each: `review/findings-docs.unit.spec.ts` and `review/finding-docs.unit.spec.ts`),
+  `severity.ts` (the one table of every code's severity, and the two that depend on a fact: a
   constraint replaced by a validated one, an index replaced by a unique one),
   `type-changes.ts` (what PostgreSQL 16 does when a column's type changes: whether it rewrites the
   table and whether it can fail on a row, for the pairs measured, else unknown), `new-columns.ts`
@@ -264,11 +271,15 @@ this list: a change that adds, moves or removes a file updates it.
   2026-11-12).
 - **`review`**: `constants.ts` (the record's format version, the comment's marker, the order
   severities are told in, the severities that fail the check, the longest definition a sentence
-  shows), `types.ts` (the review record as
-  plain data, JSON underneath: the pull request's base and head, the changes, the findings, what
+  shows, `FINDINGS_DOCS`, the findings page's URL), `finding-docs.ts` (`findingDocs`: a finding's
+  link, the page and its code as the anchor), `types.ts` (the review record as
+  plain data, JSON underneath: the pull request's base and head, the changes, the findings, each
+  with its `sentence` and `docs` (`RecordFinding`), what
   the snapshots left out, the counts per severity and the outcome; the gate's input, record and
   outcome: `GateInput`, `GateRecord`, `GateOutcome`; its fields are camelCase), `record.ts`
-  (`reviewRecordOf`: the record built, both left-out lists merged), `record-json.ts`
+  (`reviewRecordOf`: the record built, both left-out lists merged, each finding given its sentence
+  and link: the one place the words of a finding are made, which the comment and the terminal
+  text read), `record-json.ts`
   (`recordJson`: either record as the JSON document of `--json` and `--record`, every key at
   every depth in snake_case, `formatVersion` as `format_version`, values untouched; the record's
   format version stays 1, as of 2026-11-19), `inline-code.ts` (what a team wrote, in a code
@@ -288,12 +299,12 @@ this list: a change that adds, moves or removes a file updates it.
   which both a change's line and a finding's sentence tell), `shown-definition.ts` (a definition
   or a partition bound, cut to `DEFINITION_MAX_CHARS` for a finding's sentence), `report-words.ts`
   (the sentences the comment and the terminal text share, so each says the same in the same words:
-  what two sides were compared, what fails the check, and why a table was left out),
-  `comment.ts` (`commentOf`: the Markdown of the pull request comment, with
-  its marker first), `gate-record.ts` (`gateRecordOf`: the review record's fields plus the
-  gate's environment, the target's drift, the danger findings `--accept-danger` let through, and
-  its own outcome, `blocked` or `passed`; the review record's format is unchanged, so its format
-  version stays). It sits after `findings` in the flow: replay the migrations, read a snapshot,
+  what two sides were compared, what fails the check, why a table was left out, and where the
+  findings page is), `comment.ts` (`commentOf`: the Markdown of the pull request comment, with
+  its marker first, each finding ending with its code as a link to the page), `gate-record.ts`
+  (`gateRecordOf`: the review record's fields plus the gate's environment, the target's drift, the
+  danger findings `--accept-danger` let through, and its own outcome, `blocked` or `passed`; the
+  review record's format is unchanged, so its format version stays). It sits after `findings` in the flow: replay the migrations, read a snapshot,
   compare, tell the risky steps, then record the run and render the comment from the record (as
   of 2026-11-12). The version of bfloo is an input, as `program` is not imported.
 - **The GitHub Action** (as of 2026-11-12), outside `packages/cli/src`: `action.yml` at the root

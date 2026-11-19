@@ -5,8 +5,12 @@ import { asPath, say } from '@bfloo/words';
 
 import type { ExitCode, Line, Text } from '../../output/types.ts';
 import { SEVERITIES, SHOWN_LEFT_OUT } from '../../review/constants.ts';
-import { findingSentence } from '../../review/finding-words.ts';
-import { comparedSentence, failsSentence, leftOutLines } from '../../review/report-words.ts';
+import {
+  comparedSentence,
+  failsSentence,
+  findingsDocsLine,
+  leftOutLines
+} from '../../review/report-words.ts';
 import type { ReviewRecord } from '../../review/types.ts';
 import { SHOWN_FINDINGS } from './constants.ts';
 
@@ -30,11 +34,12 @@ function countsLine(record: ReviewRecord): string {
 /**
  * Renders what a review found as a person reads it in a terminal: the outcome, and when it failed
  * what that means for the check, the two sides compared (the record's base is the merge base of
- * the ref it names and the head), the counts, each finding as `severity: sentence` (the first
- * {@link SHOWN_FINDINGS}, the rest counted), the tables left out (the first
- * {@link SHOWN_LEFT_OUT}, the rest counted), and where the files were written. A record with no
- * findings says why, in the words of the comment: `No schema changes.` or `No destructive or risky
- * steps found.`. The sentences the comment shares are in `review/report-words.ts`.
+ * the ref it names and the head), the counts, each finding as `severity: sentence (code)` (the
+ * first {@link SHOWN_FINDINGS}, the rest counted), the line that says where each is told when
+ * there is any finding, the tables left out (the first {@link SHOWN_LEFT_OUT}, the rest counted),
+ * and where the files were written. A record with no findings says why, in the words of the
+ * comment: `No schema changes.` or `No destructive or risky steps found.`. The sentences the
+ * comment shares are in `review/report-words.ts`.
  *
  * @param record - The review record.
  * @param written - The files that were written.
@@ -57,12 +62,13 @@ export function renderReview(record: ReviewRecord, written: WrittenFiles): Text 
     ]);
   }
   for (const finding of record.findings.slice(0, SHOWN_FINDINGS)) {
-    lines.push([`${finding.severity}: ${findingSentence(finding)}`]);
+    lines.push([`${finding.severity}: ${finding.sentence} (${finding.code})`]);
   }
   const more = record.findings.length - SHOWN_FINDINGS;
   if (more > 0) {
     lines.push([`And ${more} more ${more === 1 ? 'finding' : 'findings'}.`]);
   }
+  if (record.findings.length > 0) lines.push([findingsDocsLine()]);
 
   // 3. The tables left out, as the comment tells them
   lines.push(...leftOutLines(record.leftOut, SHOWN_LEFT_OUT));
