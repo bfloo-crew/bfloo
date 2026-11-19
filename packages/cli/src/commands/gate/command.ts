@@ -27,6 +27,7 @@ import { withoutConfig } from '../../program/without-config.ts';
 import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
 import { gateRecordOf } from '../../review/gate-record.ts';
+import { recordJson, recordText } from '../../review/record-json.ts';
 import { optionsOf } from './options.ts';
 import { exitCodeOf, renderGate } from './report.ts';
 import { readTarget, targetSettingsOf } from './target.ts';
@@ -146,7 +147,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const failures: Words[] = [];
   let written: string | undefined;
   if (options.record !== undefined) {
-    const failed = writeOutput(cwd, options.record, `${JSON.stringify(record, null, 2)}\n`);
+    const failed = writeOutput(cwd, options.record, recordText(record));
     if (failed === undefined) {
       written = options.record;
     } else {
@@ -161,7 +162,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   if (unwritten !== undefined && format === 'json') return unwritten;
   return {
     exitCode: unwritten?.exitCode ?? exitCodeOf(record),
-    stdout: format === 'json' ? json(record) : renderGate(record, written),
+    stdout: format === 'json' ? json(recordJson(record)) : renderGate(record, written),
     stderr: unwritten?.stderr ?? []
   };
 }
@@ -211,7 +212,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * (4).
  *
  * `--json` prints the gate record as one line of JSON instead of the text, with the same exit
- * codes; a gate that could not be made is a `--json` problem (`JsonProblem`) instead.
+ * codes, and `--record` writes the same document: every key in snake_case (`recordJson`); a
+ * gate that could not be made is a `--json` problem (`JsonProblem`) instead.
  */
 export const GATE: Command = {
   summary: 'Blocks a deploy to a database that has drifted, or a dangerous change',

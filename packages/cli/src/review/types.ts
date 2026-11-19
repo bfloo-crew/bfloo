@@ -1,6 +1,9 @@
 // The shape of a review record: what one run of the gate found in a pull request. Plain data only
 // (strings, numbers, booleans, null, arrays and objects), as the record is JSON underneath and the
-// hosted app takes it unchanged; the comment and the job summary are rendered from it
+// hosted app takes it; the comment and the job summary are rendered from it. The fields here are
+// camelCase, as the code's are; the JSON's keys are snake_case (`formatVersion` is
+// `format_version`), made once at the edge by `recordJson` (`record-json.ts`), so `--json` and
+// `--record` never show a camelCase key
 
 import type { Change } from '../diff/types.ts';
 import type { Finding, FindingSeverity } from '../findings/types.ts';
@@ -54,7 +57,7 @@ export interface GateInput extends ReviewInput {
  * The record of one gate run: the review record's fields (the base is the commit deployed, as
  * given, and the changes and findings are those of base to head), plus the drift of the target and
  * what was accepted, and a gate's own outcome (as of 2026-11-12). It holds no time, as the review
- * record.
+ * record, and its JSON has snake_case keys as the review record's.
  */
 export interface GateRecord extends Omit<ReviewRecord, 'outcome'> {
   /** The config's environment whose database was the target; never its address. */
@@ -72,7 +75,10 @@ export interface GateRecord extends Omit<ReviewRecord, 'outcome'> {
 
 /**
  * The record of one run. It holds no time: pure code has no clock, so a caller that wants one adds
- * it beside the record.
+ * it beside the record. Its fields are camelCase here; in the JSON of `--json` and `--record` every
+ * key, nested ones too, is snake_case (`format_version`, `bfloo_version`, `left_out`), through
+ * `recordJson`, and the format version stays 1 as nothing was published with the camelCase keys
+ * (as of 2026-11-19).
  */
 export interface ReviewRecord {
   /** The record format's version (`FORMAT_VERSION`). */

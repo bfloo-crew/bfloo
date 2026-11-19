@@ -274,14 +274,14 @@ describePostgres("the run's server", () => {
       const written = JSON.parse(readFileSync(record, 'utf8'));
 
       expect(written).toEqual({
-        formatVersion: 1,
-        bflooVersion: VERSION,
+        format_version: 1,
+        bfloo_version: VERSION,
         base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         environment: 'production',
         changes: written.changes,
         findings: [],
-        leftOut: [
+        left_out: [
           {
             namespace: 'public',
             name: 'schema_migrations',
@@ -504,7 +504,7 @@ describePostgres("the run's server", () => {
         {
           code: 'enum-label-removed',
           severity: 'danger',
-          enumType: { namespace: 'public', name: 'mood' },
+          enum_type: { namespace: 'public', name: 'mood' },
           facts: { label: 'happy' }
         }
       ]);
@@ -552,14 +552,14 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).toBe('');
       expect(outcome.stdout.trimEnd().split('\n')).toHaveLength(1);
       expect(printed).toEqual({
-        formatVersion: 1,
-        bflooVersion: VERSION,
+        format_version: 1,
+        bfloo_version: VERSION,
         base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         environment: 'production',
         changes: printed.changes,
         findings: printed.findings,
-        leftOut: printed.leftOut,
+        left_out: printed.left_out,
         counts: { danger: 1, warning: 0, note: 0 },
         drift: [],
         accepted: [],
@@ -847,7 +847,7 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(0);
       expect(printed.drift).toEqual([]);
-      expect(printed.leftOut).toContainEqual({
+      expect(printed.left_out).toContainEqual({
         namespace: 'public',
         name: '_prisma_migrations',
         why: 'bookkeeping',

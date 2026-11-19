@@ -4,7 +4,10 @@
 
 import type { FindingSeverity } from '../findings/types.ts';
 
-/** The version of the review record's format; a change to the record's shape raises it. */
+/**
+ * The version of the review record's format; a change to the record's shape raises it. The JSON's
+ * keys are snake_case at version 1 (as of 2026-11-19); no record was published with camelCase.
+ */
 export const FORMAT_VERSION = 1;
 
 /**

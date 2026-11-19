@@ -267,8 +267,11 @@ this list: a change that adds, moves or removes a file updates it.
   shows), `types.ts` (the review record as
   plain data, JSON underneath: the pull request's base and head, the changes, the findings, what
   the snapshots left out, the counts per severity and the outcome; the gate's input, record and
-  outcome: `GateInput`, `GateRecord`, `GateOutcome`), `record.ts` (`reviewRecordOf`:
-  the record built, both left-out lists merged), `inline-code.ts` (what a team wrote, in a code
+  outcome: `GateInput`, `GateRecord`, `GateOutcome`; its fields are camelCase), `record.ts`
+  (`reviewRecordOf`: the record built, both left-out lists merged), `record-json.ts`
+  (`recordJson`: either record as the JSON document of `--json` and `--record`, every key at
+  every depth in snake_case, `formatVersion` as `format_version`, values untouched; the record's
+  format version stays 1, as of 2026-11-19), `inline-code.ts` (what a team wrote, in a code
   span nothing can break out of), `names.ts` (a table, column or enum type as the comment names it,
   without `public.`), `finding-words.ts` (a sentence for every finding code; the constraint and
   index findings' sentences are in `constraint-finding-words.ts` and `index-finding-words.ts`, and
@@ -441,11 +444,14 @@ every outcome, a problem included (`{ "problems": [{ "kind", "message", … }] }
 every one of them, where the text stops at `SHOWN_PROBLEMS`), with the same exit codes; a failure
 that is part of a report, such as one database `bfloo ping` couldn't reach, is a `problem` inside
 it instead (`PingJson`). stderr is left for a crash or a deprecation warning, and a call too
-malformed to parse stays text. Keys are snake_case, as the config's are. A field retires as a
-config key does: deprecated in one major, with that warning, removed in the next; there is no
-version marker. A command builds its JSON field by field from its result, into named types
-(`EnvJson`, `PingJson`, `InitJson`), so no value it must keep back can slip in. A command that gives JSON
-lists `JSON_OPTION` and reads it with `formatOf`.
+malformed to parse stays text. Keys are snake_case, as the config's are, at every depth: the
+review and gate records keep camelCase fields in the code and are written in snake_case once, at
+the edge, by `recordJson` (`review/record-json.ts`), for `--json` and `--record` alike. A field
+retires as a config key does: deprecated in one major, with that warning, removed in the next;
+there is no version marker. A command builds its JSON field by field from its result, into named
+types (`EnvJson`, `PingJson`, `InitJson`), so no value it must keep back can slip in; `review` and
+`gate` give their record, which holds no such value, through `recordJson`. A command that gives
+JSON lists `JSON_OPTION` and reads it with `formatOf`.
 
 **Wrapping.** On a terminal, every line a person reads is wrapped to its width, at most
 `MAX_WIDTH` (100) columns (`widthOf`); piped or redirected, no line is, so a script or `grep`

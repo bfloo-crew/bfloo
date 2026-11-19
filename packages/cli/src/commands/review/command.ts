@@ -18,6 +18,7 @@ import { formatOf, JSON_OPTION } from '../../program/options.ts';
 import type { Command, Context, OptionValues } from '../../program/types.ts';
 import { VERSION } from '../../program/version.ts';
 import { commentOf } from '../../review/comment.ts';
+import { recordJson, recordText } from '../../review/record-json.ts';
 import { reviewRecordOf } from '../../review/record.ts';
 import { optionsOf } from './options.ts';
 import { exitCodeOf, renderReview, type WrittenFiles } from './report.ts';
@@ -106,7 +107,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     wanted.push({
       kind: 'record',
       path: options.record,
-      text: `${JSON.stringify(record, null, 2)}\n`
+      text: recordText(record)
     });
   }
   const written: WrittenFiles = {};
@@ -127,7 +128,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   if (unwritten !== undefined && format === 'json') return unwritten;
   return {
     exitCode: unwritten?.exitCode ?? exitCodeOf(record),
-    stdout: format === 'json' ? json(record) : renderReview(record, written),
+    stdout: format === 'json' ? json(recordJson(record)) : renderReview(record, written),
     stderr: unwritten?.stderr ?? []
   };
 }
@@ -160,7 +161,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * a tool that could not check it (4).
  *
  * `--json` prints the review record as one line of JSON instead of the text, with the same exit
- * codes; a review that could not be made is a `--json` problem (`JsonProblem`) instead.
+ * codes, and `--record` writes the same document: every key in snake_case (`recordJson`); a
+ * review that could not be made is a `--json` problem (`JsonProblem`) instead.
  */
 export const REVIEW: Command = {
   summary: "Replays a pull request's migrations and reviews what they do",

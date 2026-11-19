@@ -32,8 +32,10 @@ constraint or an index; a constraint, index or partition change is a warning or 
 danger, as of 2026-11-13). `packages/cli/src/review` builds the
 review record and the PR comment from it, telling every change, constraints, indexes and enum
 types included, and gate's drift in words of a comparison of two databases for tables, columns
-and enum types (`drift-words.ts`), and in a change's words for the rest (as of 2026-11-17).
-`packages/cli/src/replay` runs a team's migrate command at a
+and enum types (`drift-words.ts`), and in a change's words for the rest (as of 2026-11-17). The
+records' fields are camelCase in the code; their JSON (`--json`, `--record`) has snake_case keys at
+every depth, made once by `recordJson` (`record-json.ts`), as every command's JSON has (as of
+2026-11-19). `packages/cli/src/replay` runs a team's migrate command at a
 pull request's base and head on a throwaway database and reads a snapshot after each.
 `packages/terminal` (`@bfloo/terminal`), bundled into the binary
 and shared with the tooling, holds what a stream can show (colour, how many colours, motion,

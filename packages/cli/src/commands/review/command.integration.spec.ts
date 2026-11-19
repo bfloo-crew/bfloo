@@ -192,13 +192,13 @@ describePostgres("the run's server", () => {
       const written = JSON.parse(readFileSync(record, 'utf8'));
 
       expect(written).toEqual({
-        formatVersion: 1,
-        bflooVersion: VERSION,
+        format_version: 1,
+        bfloo_version: VERSION,
         base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         changes: written.changes,
         findings: [],
-        leftOut: [
+        left_out: [
           {
             namespace: 'public',
             name: 'schema_migrations',
@@ -253,13 +253,13 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).toBe('');
       expect(outcome.stdout.trimEnd().split('\n')).toHaveLength(1);
       expect(printed).toEqual({
-        formatVersion: 1,
-        bflooVersion: VERSION,
+        format_version: 1,
+        bfloo_version: VERSION,
         base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         changes: printed.changes,
         findings: printed.findings,
-        leftOut: printed.leftOut,
+        left_out: printed.left_out,
         counts: { danger: 1, warning: 0, note: 0 },
         outcome: 'failed'
       });
@@ -607,8 +607,8 @@ describePostgres("the run's server", () => {
           constraint: 'users_team_id_fkey',
           facts: {
             kind: 'foreign-key',
-            referencesNamespace: 'public',
-            referencesName: 'teams'
+            references_namespace: 'public',
+            references_name: 'teams'
           }
         }
       ]);

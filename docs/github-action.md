@@ -121,7 +121,8 @@ review failed (the build, the database). A review that fails and cannot write it
 file still prints its findings, but ends with 4, so the outcome is `could-not-review`.
 
 The record is the review's data: the commits, every change, every finding with its code and
-severity, and the outcome. Upload it as an artifact if you want to keep it:
+severity, and the outcome. Every key in it, at every depth, is snake_case (`format_version`,
+`bfloo_version`, `left_out`, `not_null`). Upload it as an artifact if you want to keep it:
 
 ```yaml
 - uses: actions/upload-artifact@<commit hash>
