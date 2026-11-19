@@ -180,10 +180,76 @@ Create the environment `production-danger` in the repository's settings, under E
 the people who may accept a danger as its required reviewers, and select "Prevent self-review" so
 the person who pushed cannot approve their own danger.
 
-> **Note:** GitHub offers required reviewers in public repositories on every plan, but in a private
-> repository only on GitHub Enterprise. Without them, keep `--accept-danger` out of every job that
-> runs on a push: give it only to a workflow a person starts by hand (`workflow_dispatch`), which
-> only people with write access to the repository can start.
+#### Without required reviewers
+
+GitHub offers required reviewers in public repositories on every plan, but in a private repository
+only on GitHub Enterprise:
+
+| Plan, private repository | Required reviewers | Protected branches | A workflow started by hand |
+| ------------------------ | ------------------ | ------------------ | -------------------------- |
+| Free                     | no                 | no                 | yes, with write access     |
+| Pro, Team                | no                 | yes                | yes, with write access     |
+| Enterprise               | yes                | yes                | yes                        |
+
+Without them, keep `--accept-danger` out of every job that runs on a push. Give it only to a
+workflow a person starts by hand, from the Actions tab or with `gh workflow run`, and let the
+workflow check that the person is one of those allowed to accept a danger. The run records who
+started it, and why:
+
+```yaml
+name: Deploy accepting danger
+
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: Why the danger is accepted
+        required: true
+
+permissions:
+  contents: write # to move the tag
+
+jobs:
+  deploy-accepting-danger:
+    runs-on: ubuntu-24.04
+    env:
+      PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+    steps:
+      - name: Check who started it
+        env:
+          STARTED_BY: ${{ github.triggering_actor }}
+          REASON: ${{ inputs.reason }}
+          BRANCH: ${{ github.ref }}
+        run: |
+          case " alice bob " in # the people allowed to accept a danger
+            *" $STARTED_BY "*) ;;
+            *) echo "::error::$STARTED_BY may not accept a danger."; exit 1 ;;
+          esac
+          test "$BRANCH" = refs/heads/main
+          echo "Danger accepted by $STARTED_BY: $REASON"
+
+      - uses: actions/checkout@<commit hash> # the version you pin
+        with:
+          fetch-depth: 0
+
+      - name: Install the Bfloo CLI
+        run: ./scripts/install-bfloo.sh # yours: puts bfloo on the PATH (see install.md)
+
+      - name: Gate, with the danger accepted
+        run: >-
+          bfloo gate --env production --base deployed-production
+          --install 'npm ci' --migrate 'npx prisma migrate deploy' --accept-danger
+
+      - name: Deploy
+        run: ./deploy.sh
+
+      - name: Move the tag
+        run: git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
+```
+
+Anyone with write access to the repository can change that list. On Pro or Team, protect the
+default branch with required pull request reviews, so a change to the workflow needs an approved
+review too. On Free, the line is drawn at write access.
 
 ```yaml
 name: Deploy
