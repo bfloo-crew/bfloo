@@ -138,7 +138,9 @@ writes the job summary and one PR comment kept up to date, and fails the check o
   `gate.md`), `config.md`, `github-action.md`, `findings.md`, `exit-codes.md`, `json.md` and
   `migrate-command.md`. Every page is for users, not contributors: `docs/` is for the people who
   work on the code. A change to what a user sees (an option, a message's meaning, an exit code, a
-  JSON field, a finding, the config, the Action) changes its page in the same commit. Every CLI
+  JSON field, a finding, the config, the Action) changes its page in the same commit. A page says
+  what is true today and holds no plan or TODO: what the manual is planned to gain is listed in
+  `docs/manual-todo.md`, and an item leaves it in the commit that does it. Every CLI
   message about the config links to `config.md`, and each finding links to its section of
   `findings.md`. Specs hold the manual to the code: a command page's options against its help
   (`commands/options-docs.unit.spec.ts`), `exit-codes.md` against the exit codes

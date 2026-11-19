@@ -42,9 +42,21 @@ Write `package.json`. It pins exact versions, so the tutorial gives the same res
   },
   "devDependencies": {
     "drizzle-kit": "0.31.11"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    }
   }
 }
 ```
+
+The `overrides` entry is for a known advisory, not for the Bfloo CLI: drizzle-kit 0.31 pulls in an
+old esbuild through its deprecated `@esbuild-kit` packages, and npm reports that esbuild as a
+moderate vulnerability (GHSA-67mh-4wv8-2f99, about esbuild's development server, which this project
+never runs). The entry gives those packages the esbuild drizzle-kit itself uses. Without it,
+`npm install` reports four moderate vulnerabilities, all that one advisory; do not run
+`npm audit fix --force`, which would downgrade drizzle-kit to 0.18.
 
 Install the dependencies. This also writes `package-lock.json`, which `npm ci` needs later:
 
@@ -52,7 +64,8 @@ Install the dependencies. This also writes `package-lock.json`, which `npm ci` n
 npm install
 ```
 
-npm may print an install-scripts warning about esbuild; it is harmless here.
+npm prints that the `@esbuild-kit` packages are deprecated, and may warn that esbuild's install
+scripts are not approved; neither stops the tutorial. It ends with `found 0 vulnerabilities`.
 
 Write `drizzle.config.ts`. It reads the database address from `DATABASE_URL`, the variable the Bfloo
 CLI sets for your migration command:

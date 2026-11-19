@@ -66,7 +66,8 @@ Markdown for now, apart from `docs/` (for people who work on the code). Its CLI 
 to the code they read (`commands/options-docs.unit.spec.ts`: a command page's options;
 `output/exit-codes-docs.unit.spec.ts`: `exit-codes.md`), and `packages/verify` holds every page to
 the rules that need no code (`manual.ts`, `manual.unit.spec.ts`, `manual.integration.spec.ts`: each
-relative link leads to a file, each anchor to a heading, one H1 a page, no dated note).
+relative link leads to a file, each anchor to a heading, one H1 a page, no dated note). What the
+manual is planned to gain is listed in `docs/manual-todo.md`, never in a page.
 
 The connecting code, `connection/` and `lib/postgres.ts`, is not in this tree: it is the
 workspace package `@bfloo/database` (`packages/database`, below).
