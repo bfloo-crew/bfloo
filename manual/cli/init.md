@@ -1,8 +1,8 @@
 # `bfloo init`
 
-`bfloo init` starts a project: it writes the project's first [config](config.md) from the database
-address your project already sets, and keeps your `.env` files out of git. Run it once, in the
-folder of your code, before `env`, `ping` or `gate`. `review` needs no config.
+`bfloo init` starts a project: it writes the project's first [config file](config.md) from the
+database address your project already sets, and keeps your `.env` files out of git. Run it once,
+in the folder of your code, before `env`, `ping` or `gate`. `review` needs no config.
 
 It never writes a value. The config it makes says where a variable's value is read from, by the
 variable's name. A password, or an address with one, stays in your `.env` file or your shell.
@@ -121,7 +121,7 @@ environments:
 
 An address in parts is written as `host`, `port`, `name`, `user` and `password` keys, each reading
 its variable. When the variables come from your shell alone, no `env_files` key is written. For
-what each key means, see [config](config.md).
+what each key means, see [the config file](config.md).
 
 ### What it never does
 
@@ -166,7 +166,7 @@ When the `.gitignore` step fails, the config stays written and the report says w
 ## JSON output
 
 `--json` prints one line of JSON on stdout and asks nothing, as `--yes` does. A run that is
-refused prints `{"problems": [...]}` instead, with exit 1 or 2 (see [json](json.md)). A wrong
+refused prints `{"problems": [...]}` instead, with exit 1 or 2 (see [JSON output](json.md)). A wrong
 option is the exception: it is still text on stderr.
 
 ```json
@@ -354,9 +354,9 @@ already belongs to it, and exits 1 too.
 
 ## See also
 
-- [config](config.md): every key of the file `bfloo init` writes.
-- [env](env.md): where each variable of the config comes from.
-- [ping](ping.md): connect to each database, read-only.
-- [first-review](first-review.md): the tutorial, from `bfloo init` to a first review.
-- [json](json.md): how every command's `--json` is written.
-- [exit-codes](exit-codes.md): every exit code.
+- [The config file](config.md): every key of the file `bfloo init` writes.
+- [`bfloo env`](env.md): where each variable of the config comes from.
+- [`bfloo ping`](ping.md): connect to each database, read-only.
+- [Getting started](getting-started.md): the tutorial, from an empty folder to a first review.
+- [JSON output](json.md): how every command's `--json` is written.
+- [Exit codes](exit-codes.md): every exit code.

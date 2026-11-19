@@ -42,7 +42,7 @@ describe('manualProblems', () => {
   test('passes pages whose links, anchors and headings are right', () => {
     expect(
       problemsOf({
-        'manual/cli/a.md': '# A\n\nSee [b](b.md#exit-codes) and [here](#a).\n',
+        'manual/cli/a.md': '# A\n\nSee [the B page](b.md#exit-codes) and [here](#a).\n',
         'manual/cli/b.md': '# B\n\n## Exit codes\n'
       })
     ).toEqual([]);
@@ -51,6 +51,19 @@ describe('manualProblems', () => {
   test('refuses a link to a file that does not exist, naming page and line', () => {
     expect(problemsOf({ 'manual/cli/a.md': '# A\n\n[x](missing.md)\n' })).toEqual([
       'manual/cli/a.md:3 links to missing.md, and there is no such file'
+    ]);
+  });
+
+  test('refuses a link whose text is its file name, and passes a title or a code span', () => {
+    expect(
+      problemsOf({
+        'manual/cli/a.md':
+          '# A\n\n[b](b.md) [b](b.md#top) [B](b.md) [`b`](b.md) [The B page](b.md#top)\n',
+        'manual/cli/b.md': '# B\n\n## Top\n'
+      })
+    ).toEqual([
+      'manual/cli/a.md:3 has a link whose text "b" is the bare file name of b.md: write the title of the page it leads to, or the command in a code span',
+      'manual/cli/a.md:3 has a link whose text "b" is the bare file name of b.md#top: write the title of the page it leads to, or the command in a code span'
     ]);
   });
 

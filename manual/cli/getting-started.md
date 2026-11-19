@@ -1,12 +1,13 @@
-# Your first review
+# Getting started
 
-In this tutorial you make a small Drizzle project, change its schema so a migration drops a column,
-and let the Bfloo CLI review that change. Then you run the gate against a database that holds the
+This tutorial takes you from an empty folder to a first review and a first gate with the Bfloo
+CLI. You make a small Drizzle project, change its schema so a migration drops a column, and let
+the Bfloo CLI review that change. Then you run the gate against a database that holds the
 project's current schema. It takes about fifteen minutes.
 
 You need:
 
-- the `bfloo` command, from [install](install.md)
+- the `bfloo` command, from [Install](install.md)
 - git
 - Docker, running
 - Node and npm
@@ -184,7 +185,7 @@ schema file says.
 
 - `danger` is the most serious level. A danger finding fails the review: the exit code is `1`.
   [Exit codes](exit-codes.md) lists all of them.
-- `column-dropped` is the finding's code. Its page, [findings](findings.md#column-dropped), says why
+- `column-dropped` is the finding's code. Its page, [Findings](findings.md#column-dropped), says why
   it matters and what to do instead.
 - The last lines name tables the Bfloo CLI left out of the comparison on purpose: Drizzle's own
   bookkeeping table.
@@ -247,7 +248,7 @@ The check fails until the danger findings are fixed.
 }
 ```
 
-[json](json.md) describes every field.
+[JSON output](json.md) describes every field.
 
 Both files are written into the folder; delete them, or ignore them, before the next step.
 
@@ -304,7 +305,8 @@ It made the folder `bfloo/`, holding `config.yaml`. The config names a `main.yam
 CLI does not read yet, so it is not created. `database main` is the database's name in the config,
 not a git branch.
 
-The config holds the name of the variable, never its value. [config](config.md) tells every option.
+The config holds the name of the variable, never its value. [The config file](config.md) tells
+every option.
 Check where the variable comes from, then that the database can be reached:
 
 ```bash
@@ -395,7 +397,7 @@ rm -r shop
 ## 7. Where to go next
 
 - Run the review on every pull request: [the GitHub Action](github-action.md).
-- Every option and exit code of the command: [review](review.md).
-- Put the gate in a deploy pipeline: [gate](gate.md).
+- Every option and exit code of the command: [`bfloo review`](review.md).
+- Put the gate in a deploy pipeline: [`bfloo gate`](gate.md).
 - Check that your migration command does what the Bfloo CLI expects:
-  [migrate-command](migrate-command.md).
+  [Writing a migrate command](migrate-command.md).

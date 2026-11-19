@@ -8,7 +8,7 @@ and blocks a dangerous change. It never changes your database.
 ## Start here
 
 - [The Bfloo CLI manual](manual/cli/README.md)
-- [Your first review](manual/cli/first-review.md)
+- [Getting started](manual/cli/getting-started.md)
 
 ## Contributing
 

@@ -1,8 +1,8 @@
 # `bfloo env`
 
-`bfloo env` shows where each variable your [config](config.md) reads comes from: your shell, or a
-line of a `.env` file. Use it when `bfloo ping` says a variable isn't set, or to check which file
-wins. It never shows a value.
+`bfloo env` shows where each variable your [config file](config.md) reads comes from: your shell,
+or a line of a `.env` file. Use it when `bfloo ping` says a variable isn't set, or to check which
+file wins. It never shows a value.
 
 ## Usage
 
@@ -52,8 +52,9 @@ When your shell wins and a file sets a different value, the line names the file:
 (.env.local, line 1, has another value, not used)`. This tells you a stale shell variable is
 hiding the file's. When the file holds the same value, nothing is said.
 
-How a `.env` file is read, and what a variable can be, is in [config](config.md#variables). A name
-set twice in a file takes the last value. A line that cannot be read is skipped without a word.
+How a `.env` file is read, and what a variable can be, is in
+[the config file](config.md#variables). A name set twice in a file takes the last value. A line
+that cannot be read is skipped without a word.
 
 ### What it tells you
 
@@ -102,7 +103,7 @@ The signals' codes are in [exit codes](exit-codes.md).
 
 `--json` prints one line of JSON on stdout, with the same exit code as the text. With `--env` and a
 variable not set, the document is printed and nothing goes to stderr. When the config cannot be
-used, or `--env` names no environment, it prints `{"problems": [...]}` (see [json](json.md)).
+used, or `--env` names no environment, it prints `{"problems": [...]}` (see [JSON output](json.md)).
 
 ```json
 {
@@ -260,8 +261,8 @@ This goes to stderr, with exit 2.
 
 ## See also
 
-- [config](config.md): the file, its `env_files` and how a `.env` file is read.
-- [init](init.md): writes the config.
-- [ping](ping.md): connects to each database.
-- [json](json.md): how every command's `--json` is written.
-- [exit-codes](exit-codes.md): every exit code.
+- [The config file](config.md): the file, its `env_files` and how a `.env` file is read.
+- [`bfloo init`](init.md): writes the config.
+- [`bfloo ping`](ping.md): connects to each database.
+- [JSON output](json.md): how every command's `--json` is written.
+- [Exit codes](exit-codes.md): every exit code.

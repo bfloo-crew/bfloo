@@ -133,7 +133,7 @@ writes the job summary and one PR comment kept up to date, and fails the check o
   every field and option, and what lint can't see, such as an object constant's keys and a
   factory's members.
 - Tests: how they are written here, and what deserves one, is in `docs/testing/`.
-- The user manual is `manual/cli/`: `README.md` (the index), `install.md`, `first-review.md`,
+- The user manual is `manual/cli/`: `README.md` (the index), `install.md`, `getting-started.md`,
   `how-it-works.md`, a page for each command (`init.md`, `env.md`, `ping.md`, `review.md`,
   `gate.md`), `config.md`, `github-action.md`, `findings.md`, `exit-codes.md`, `json.md` and
   `migrate-command.md`. Every page is for users, not contributors: `docs/` is for the people who

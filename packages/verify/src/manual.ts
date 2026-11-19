@@ -1,5 +1,5 @@
 // The manual's checks `verify` runs over its Markdown pages: every relative link leads to a file,
-// every `#anchor` to a heading of that file, and every page has one H1, no dated note, no code
+// every `#anchor` to a heading of that file, no link's text is its file's bare name, and every page has one H1, no dated note, no code
 // block without a language and no `<` or `{` outside code; a command page also has its H1 and its
 // sections in the manual's order. The pages are read by the caller, so a spec can hand these
 // functions a page that is wrong
@@ -163,18 +163,20 @@ export function anchorsOf(page: string): string[] {
  * alone's, with the line each is on. Links in code blocks and code spans are not links.
  *
  * @param page - A page's Markdown.
- * @returns Each link's target (the path, and the anchor if it has one) and its line.
+ * @returns Each link's text, its target (the path, and the anchor if it has one) and its line.
  */
-function linksOf(page: string): { target: string; line: number }[] {
-  const links: { target: string; line: number }[] = [];
+function linksOf(page: string): { text: string; target: string; line: number }[] {
+  const links: { text: string; target: string; line: number }[] = [];
   for (const { number, text } of proseLines(page)) {
     // 1. The line without its code spans, which may hold brackets and parentheses
     const bare = text.replace(/`[^`]*`/g, '');
 
     // 2. Each `[text](target)`, a title after the target dropped
-    for (const match of bare.matchAll(/\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g)) {
-      const target = match[1] ?? '';
-      if (!/^[a-z][a-z0-9+.-]*:/i.test(target)) links.push({ target, line: number });
+    for (const match of bare.matchAll(/\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g)) {
+      const target = match[2] ?? '';
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(target)) {
+        links.push({ text: match[1] ?? '', target, line: number });
+      }
     }
   }
   return links;
@@ -203,8 +205,9 @@ function resolve(from: string, path: string): string | undefined {
 /**
  * Holds a set of manual pages to the manual's rules: each relative link leads to a file that
  * exists, each `#anchor` to a heading of the page it names (by GitHub's rule, {@link anchorsOf}),
- * and, for the pages that are the manual's own, the prose rules ({@link proseProblems}), one H1,
- * and, for a command page, its H1 and sections.
+ * and no link's text is its file's bare name (`[json](json.md)`), since a reader and an agent
+ * must learn from the text where the link leads; and, for the pages that are the manual's own, the
+ * prose rules ({@link proseProblems}), one H1, and, for a command page, its H1 and sections.
  *
  * @param pages - The pages to check, by path from the repository's root, with their text.
  * @param manualPages - The paths among `pages` that are the manual's own, held to the page rules.
@@ -232,9 +235,18 @@ export function manualProblems(
       if (command !== undefined) problems.push(...commandPageProblems(path, command, page));
     }
 
-    // 2. Each link: its file, then its anchor in that file's headings
-    for (const { target, line } of linksOf(page)) {
+    // 2. Each link: its text, then its file, then its anchor in that file's headings
+    for (const { text: linkText, target, line } of linksOf(page)) {
       const [file = '', anchor] = target.split('#', 2);
+
+      // A text that is the file's name without `.md` says nothing of where the link leads
+      const fileName = file.split('/').pop() ?? '';
+      if (fileName.endsWith('.md') && linkText.trim() === fileName.slice(0, -'.md'.length)) {
+        problems.push(
+          `${path}:${line} has a link whose text "${linkText}" is the bare file name of ${target}: ` +
+            'write the title of the page it leads to, or the command in a code span'
+        );
+      }
       const leads = resolve(path, file);
       const text = leads === undefined ? undefined : (pages.get(leads) ?? read(leads));
       if (leads === undefined || text === undefined) {

@@ -23,9 +23,9 @@ On each run, in your job:
    and added again by PostgreSQL's own ids. [How it works](how-it-works.md) tells more.
 4. It writes the result as the pull request's comment (updated on each push, never repeated), as
    the job summary, and as a JSON record, and fails the job when a finding is a `danger`. The
-   dangers are the steps that lose data or can fail a deploy: [findings](findings.md) lists them
+   dangers are the steps that lose data or can fail a deploy: [Findings](findings.md) lists them
    all, with the safe way to write each step. Constraint, index and partition changes are warnings
-   or notes, never dangers: see [findings](findings.md).
+   or notes, never dangers: see [Findings](findings.md).
 
    The comment is posted only on a `pull_request` event, and not for a fork's pull request; on
    other events the review is in the job summary and the outputs.
@@ -67,7 +67,7 @@ Prisma reads `DATABASE_URL`, the Action's default `url-variable`. A tool that re
 variable names it in `url-variable`. Pin the Action as you pin any other: by the full commit hash,
 with a note of what it is in a comment.
 
-> **Note:** Nothing is released yet, and the repository is private (see [install](install.md)).
+> **Note:** Nothing is released yet, and the repository is private (see [Install](install.md)).
 > The line `uses: Bfloo-App/bfloo@<commit hash>` works only in a workflow that GitHub lets read the
 > repository, and there is no version to pin, only a commit.
 

@@ -5,12 +5,14 @@ PostgreSQL and says which steps destroy data or make a busy table wait. In a dep
 checks that the target database has not drifted from what the deployed commit makes, and blocks a
 dangerous change. It never changes your database.
 
-New here? Start with [your first review](first-review.md). Only `bfloo review` is needed to start.
+New here? Start with [Getting started](getting-started.md). Only `bfloo review` is needed to
+start.
 
 ## Start
 
 - [Install](install.md): get the `bfloo` binary.
-- [Your first review](first-review.md): review a pull request's migrations from start to finish.
+- [Getting started](getting-started.md): review a pull request's migrations from start to finish,
+  then gate a deploy.
 
 ## Commands
 

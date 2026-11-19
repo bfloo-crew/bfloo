@@ -70,5 +70,4 @@ bfloo --version
 0.0.0-dev
 ```
 
-`bfloo --help` lists the commands. Next, try it on a project in
-[your first review](first-review.md).
+`bfloo --help` lists the commands. Next, try it on a project: [Getting started](getting-started.md).

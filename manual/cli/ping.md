@@ -1,6 +1,6 @@
 # `bfloo ping`
 
-`bfloo ping` connects to each database your [config](config.md) lists, reads from it without
+`bfloo ping` connects to each database your [config file](config.md) lists, reads from it without
 changing anything, and says whether it can be reached. Use it to check a connection before you
 run [`review`](review.md) or [`gate`](gate.md), and in CI to check a secret is set.
 
@@ -91,7 +91,7 @@ Those three get no TLS (`disable`). Any other name counts as another machine, `1
   is refused.
 
 The keys that set all this (`tls.mode`, `tls.ca_file`, `tls.server_name`, `allow_unverified_tls`)
-and the `sslmode` and `sslrootcert` of an address are in [config](config.md#tls).
+and the `sslmode` and `sslrootcert` of an address are in [the config file](config.md#tls).
 
 ### What a database's line says
 
@@ -155,7 +155,7 @@ A signal stops the spinner and exits with its code (see [exit codes](exit-codes.
 
 `--json` prints one line of JSON on stdout, with no spinner, and the exit code of the text run.
 When the config cannot be used, or `--env` or `--db` names nothing, it prints `{"problems": [...]}`
-(see [json](json.md)).
+(see [JSON output](json.md)).
 
 ```json
 {
@@ -228,7 +228,7 @@ text line, the database and role are the server's own answer. In `target`, they 
 A pooler can make them differ.
 
 `problem.kind` here is not the `kind` of a refusal of the whole run in `problems` (see
-[json](json.md)).
+[JSON output](json.md)).
 
 ## Examples
 
@@ -335,8 +335,8 @@ This goes to stderr, with exit 2.
 
 ## See also
 
-- [config](config.md): the connection's keys, and TLS.
-- [env](env.md): where each variable comes from.
-- [init](init.md): writes the config.
-- [json](json.md): how every command's `--json` is written.
-- [exit-codes](exit-codes.md): every exit code.
+- [The config file](config.md): the connection's keys, and TLS.
+- [`bfloo env`](env.md): where each variable comes from.
+- [`bfloo init`](init.md): writes the config.
+- [JSON output](json.md): how every command's `--json` is written.
+- [Exit codes](exit-codes.md): every exit code.

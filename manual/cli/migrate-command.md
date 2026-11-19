@@ -176,4 +176,4 @@ is not in the checkout.
 
 - [`bfloo review`](review.md) and [`bfloo gate`](gate.md): the commands that run it.
 - [How it works](how-it-works.md): what the replay does with the database.
-- [first-review](first-review.md): a first review from start to finish.
+- [Getting started](getting-started.md): a first review from start to finish.

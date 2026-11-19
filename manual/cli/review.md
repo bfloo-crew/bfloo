@@ -90,7 +90,7 @@ tables it cannot judge as your schema, and lists them at the end of its report:
 The text names the outcome (`passed` or `failed`), the two commits compared, and the counts. Each
 finding is one line, `severity: sentence (code)`. The first 20 findings are listed and the rest are
 counted (`And 3 more findings.`); the record holds all of them. When there are findings, a line
-points to [findings](findings.md), which tells what each code means and the safe way to write the
+points to [Findings](findings.md), which tells what each code means and the safe way to write the
 step. The tables left out follow, the first 20 listed and the rest counted. The text ends with the
 files written.
 
@@ -117,7 +117,7 @@ four characters is not replaced on its own; the address always is).
 
 `BFLOO_REPLAY_DATABASE_URL` is a variable and never an option, because an option, with its
 password, shows in the list of a machine's processes. Its TLS rules are those of a `url`
-connection in [config](config.md): an address on another machine that asks for TLS without
+connection in [the config file](config.md): an address on another machine that asks for TLS without
 checking the server is refused. Use `sslmode=verify-full`, or a database on `localhost`.
 
 ## Exit codes
@@ -145,7 +145,7 @@ The review could not be made (`4`) when:
 
 A pipeline can therefore tell a migration that is dangerous (`1`) from a tool that could not check
 it (`4`). With `--json`, a review that could not be made prints a problem document on stdout
-instead of the record; see [json](json.md). All the codes are in [exit-codes](exit-codes.md).
+instead of the record; see [JSON output](json.md). All the codes are in [Exit codes](exit-codes.md).
 
 ## JSON output
 
@@ -238,12 +238,13 @@ that drops one column, formatted here for reading:
 | `base`           | `ref`, the base as you typed it, and `commit`, the full hash of the merge base.                                                                                                                                         |
 | `head`           | `ref`, the head as you typed it, and `commit`, its full hash.                                                                                                                                                           |
 | `changes`        | Every change between the two structures, each with a `type` and what it is about.                                                                                                                                       |
-| `findings`       | The destructive and risky steps among the changes, each with its `code`, `severity`, the `changes` it is made of, its `facts`, its `sentence` (the line the text shows) and its `docs` link to [findings](findings.md). |
+| `findings`       | The destructive and risky steps among the changes, each with its `code`, `severity`, the `changes` it is made of, its `facts`, its `sentence` (the line the text shows) and its `docs` link to [Findings](findings.md). |
 | `left_out`       | The tables left out, with `why`: `bfloo`, `extension` or `bookkeeping`.                                                                                                                                                 |
 | `counts`         | How many findings each severity has: `danger`, `warning` and `note`.                                                                                                                                                    |
 | `outcome`        | `passed`, or `failed` when there is a `danger` finding.                                                                                                                                                                 |
 
-The record holds no time. [json](json.md) lists the kinds of change and what the record promises.
+The record holds no time. [JSON output](json.md) lists the kinds of change and what the record
+promises.
 
 ## Examples
 
@@ -359,8 +360,8 @@ The exit code is `2`.
 ## See also
 
 - [Writing a migrate command](migrate-command.md): what `--migrate` must do.
-- [findings](findings.md): every finding, and the safe way to write the step.
+- [Findings](findings.md): every finding, and the safe way to write the step.
 - [How it works](how-it-works.md): the replay and the comparison.
 - [`bfloo gate`](gate.md): the same replay in a deploy pipeline, checked against a real database.
 - [The GitHub Action](github-action.md): `bfloo review` on every pull request.
-- [json](json.md) and [exit-codes](exit-codes.md).
+- [JSON output](json.md) and [Exit codes](exit-codes.md).

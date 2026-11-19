@@ -34,7 +34,7 @@ describe('the manual', () => {
     const expected = [
       'README',
       'install',
-      'first-review',
+      'getting-started',
       'how-it-works',
       'init',
       'env',

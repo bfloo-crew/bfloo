@@ -36,17 +36,18 @@ An empty text counts as left out for every option except `--time-limit`, which r
 environment must list exactly one database: the gate checks one database per run, and refuses an
 environment with none or several. The config is found as every command finds it, from the folder
 you run in or any folder above it; without one the gate cannot be made (exit code 4). How the
-address is written in the config is in [config](config.md).
+address is written in the config is in [the config file](config.md).
 
-**It reads the target without writing.** The Bfloo CLI makes the connection as [ping](ping.md)
-does (variables from your shell first, then the `.env` files the environment lists), checks that
-the server runs PostgreSQL 16, and reads the structure in a read-only transaction. It keeps no
-history and writes nothing to the target, and the address and password are never printed.
+**It reads the target without writing.** The Bfloo CLI makes the connection as
+[`bfloo ping`](ping.md) does (variables from your shell first, then the `.env` files the
+environment lists), checks that the server runs PostgreSQL 16, and reads the structure in a
+read-only transaction. It keeps no history and writes nothing to the target, and the address and
+password are never printed.
 
 **It replays your migrations on a throwaway database, as `review` does.** It makes temporary
 checkouts of committed files only, runs `--install` (if given) and `--migrate` at `--base`, reads
 the structure, then runs them again at `--head` on the same empty database and reads it again.
-The replay works exactly as in [review](review.md#what-it-reads-and-writes): the same
+The replay works exactly as in [`bfloo review`](review.md#what-it-reads-and-writes): the same
 `BFLOO_REPLAY_DATABASE_URL` or a PostgreSQL started with Docker and removed after, the same
 variables, the same time limit. One difference: `--base` is used as it is, not the merge base. It
 is the commit the target is at.
@@ -60,7 +61,7 @@ them in two pairs, to give two results:**
 
 1. What the base's migrations make, against the target. A difference is **drift**.
 2. What the base's migrations make, against what the head's make. A difference is a **change**,
-   and each destructive or risky change is a **finding**, told as in [findings](findings.md).
+   and each destructive or risky change is a **finding**, told as in [Findings](findings.md).
 
 The tables left out of every comparison (the `bfloo` schema, extension tables, the bookkeeping
 tables of migration tools) are left out of the drift too, and listed at the end of the report.
@@ -119,8 +120,9 @@ Before the first deploy the tag does not exist. Create it once, at the commit th
 ### A gate in a GitHub workflow
 
 This job is an example to adapt: the install step and the deploy step are placeholders for yours.
-Until the Bfloo CLI has a release, the install step builds it from source as
-[install](install.md) describes, which needs Bun and read access to the Bfloo CLI's repository.
+Until the Bfloo CLI has a release, the install step builds it from source as the
+[Install](install.md) page describes, which needs Bun and read access to the Bfloo CLI's
+repository.
 
 ```yaml
 name: Deploy
@@ -208,14 +210,14 @@ The gate could not be made (`4`) when:
 A pipeline can therefore tell a deploy that is blocked (`1`) from a tool that could not check it
 (`4`). Decide for yourself whether `4` stops the deploy; stopping it is the safe choice. With
 `--json`, a gate that could not be made prints a problem document instead of the record; see
-[json](json.md). All the codes are in [exit-codes](exit-codes.md).
+[JSON output](json.md). All the codes are in [Exit codes](exit-codes.md).
 
 ## JSON output
 
 `--json` prints the gate record as one line of JSON, and `--record` writes the same document,
-indented. It is the [review](review.md#json-output) record with its `outcome` changed, and three
-more fields. This is the record of a deploy that adds an index to a target with no drift,
-formatted here for reading:
+indented. It is the [`bfloo review`](review.md#json-output) record with its `outcome` changed,
+and three more fields. This is the record of a deploy that adds an index to a target with no
+drift, formatted here for reading:
 
 ```json
 {
@@ -309,7 +311,7 @@ formatted here for reading:
 
 The other fields are those of the review record: `format_version`, `bfloo_version`, `head`,
 `changes`, `findings`, `left_out` and `counts`. The target's left-out tables are in `left_out`
-with the others. The full shape is in [json](json.md).
+with the others. The full shape is in [JSON output](json.md).
 
 ## Examples
 
@@ -430,6 +432,6 @@ The exit code is `2`.
 
 - [`bfloo review`](review.md): the same replay on a pull request, with no database to check.
 - [Writing a migrate command](migrate-command.md): what `--migrate` must do.
-- [config](config.md): environments, connections and `env_files`.
-- [findings](findings.md): every finding, and the safe way to write the step.
-- [How it works](how-it-works.md), [json](json.md) and [exit-codes](exit-codes.md).
+- [The config file](config.md): environments, connections and `env_files`.
+- [Findings](findings.md): every finding, and the safe way to write the step.
+- [How it works](how-it-works.md), [JSON output](json.md) and [Exit codes](exit-codes.md).
