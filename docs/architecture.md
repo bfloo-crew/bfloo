@@ -127,14 +127,27 @@ this list: a change that adds, moves or removes a file updates it.
   not be made, as text or `--json`, with exit code 4), `write.ts` (a file written, or why not). It
   sits between `commands` and `replay` and `@bfloo/database` (as of 2026-11-12), so `bfloo review`
   and `bfloo gate`, which never import each other, run the same steps up to the diff.
-- **`output`**: `types.ts` (the text, each styled span marked by what it is, and the outcome),
-  `constants.ts` (how much is shown, the list of exit codes `ExitCode` is made from, the codes
-  signals give, and the exit code of a `review` or `gate` that could not be made),
+- **`output`**: `types.ts` (the text, each span a piece of plain text, a styled word marked by
+  what it is, a label, a link or a layout mark, and the outcome), `constants.ts` (how much is
+  shown, the list of exit codes `ExitCode` is made from, the codes signals give, the exit code of a
+  `review` or `gate` that could not be made, the five marks `OUTPUT_MARKS` with their one meaning
+  each, and the spaces and branches the pieces are drawn with),
   `exit-codes-docs.fixtures.ts` and its spec (`manual/cli/exit-codes.md` lists exactly those
-  codes), `layout.ts` (where a line's continuation lines start, and a line never wrapped: `hung`,
-  `columnLine`, `verbatim`), `problem-list.ts` (a file's problems laid out), `json.ts` (the `--json` line), `terminal.ts` (the look of each style, one table, and text
+  codes), `layout.ts` (where a line's continuation lines start, a line never wrapped, a line moved
+  right: `hung`, `columnLine`, `verbatim`, `indented`), `problem-list.ts` (a file's problems laid
+  out), `json.ts` (the `--json` line), `terminal.ts` (the look of each style, one table, and text
   rendered safely for a stream, each line wrapped to its width; how many colours it shows, how
-  wide a line may be, the wrapping and the painting are `@bfloo/terminal`'s).
+  wide a line may be, the wrapping and the painting are `@bfloo/terminal`'s). Then the pieces every
+  command's output is built from (as of 2026-11-20), each a pure function returning lines or
+  spans, in the order a report reads: `spans.ts` (`asName`, `asCode`, `asDim`, and `mark`, one of
+  the five marks), `verdict.ts` (`bfloo <command>`, a label, one sentence), `direction.ts` (from
+  and to, `──▶` for a change, `≠` for drift, a dim note under it, a part at the right),
+  `counts.ts` (counted things, a zero dim, a mark before a count), `tree.ts` (nodes with a mark,
+  a name, a text, a code at the right, lines after them and children, drawn with `├─ ` and `└─ `,
+  a wrapped text carrying the branch on), `error-block.ts` (rustc's shape: what happened, labelled
+  fields, the end of a tool's output behind a `│`, a next step), `next-step.ts` (the `Next:` line
+  and the numbered `Next` list), `footer.ts` (secondary facts, dim) and `links.ts` (a URL as a
+  link whose text is the URL). No command uses them yet; each switches to them in its own commit.
 - **`config`**, pure, text in and a config or every problem out, and a config out as text:
   `constants.ts` (where every option is told), `schema/` (the shape, mirroring the file's nesting:
   `said`, `mappings`, `values`, `connection`, `file`), `rules.ts` (what the schema can't see),
@@ -428,6 +441,9 @@ keeps to the areas, but is free of the modules column.
 | Where a line's continuation lines start          | `output/layout.ts`, wrapped by `@bfloo/terminal` (`wrap.ts`)   |
 | Marking a path, a variable, a command, a key     | `@bfloo/words` (`packages/words`, `words.ts`)                  |
 | The look of a path, a variable, a command, a key | `output/terminal.ts` (`LOOK_OF`), marked by `@bfloo/words`     |
+| The look of a name, a code, dim text, a mark     | `output/terminal.ts` (`LOOK_OF`), marked by `output/spans.ts`  |
+| What a mark means: `✗` `⚠` `•` `✓` `–`           | `output/constants.ts` (`OUTPUT_MARKS`), one table              |
+| The verdict, direction, counts, tree, error      | `output/*.ts`: `verdict`, `direction`, `counts`, `tree`, ...   |
 | A question, and whether one can be asked         | `@bfloo/terminal`: `questions/`, `wantsQuestions`              |
 
 **Values.** Every named setting of an area (a limit, a default, a name, a code, a list of hosts
@@ -483,13 +499,15 @@ mark (`✓`), after a label padded into a column (`main  ✗`, `environment`) or
 wrapped. The spinner's moving lines are cut to the width instead, as they must stay one line
 (`ProgressOutput.columns`).
 
-`@bfloo/terminal` can also give a line more than the CLI uses yet (as of 2026-11-20): a
+`@bfloo/terminal` gives a line more than `HANG` and `VERBATIM` (as of 2026-11-20): a
 `continuation` prefix, shown dim, that each continuation line starts with before the hang, so a
 tree's branch goes on where its text wraps; a span marked `whole`, never broken at its spaces
-unless it alone is wider than the line; a `RIGHT` mark, after which text goes to the right edge,
-or, in a pipe or where it doesn't fit, after the rest with two spaces between; a `Label`, a badge
-in colour and `· word ·` without; and a `Link`, clickable on a terminal in colour and its text
-alone anywhere else. No command marks any of these yet.
+unless it alone is wider than the line (the `name` and `command` styles); a `RIGHT` mark, after
+which text goes to the right edge, or, in a pipe or where it doesn't fit, after the rest with
+two spaces between; a `Label`, a badge in colour and `· word ·` without; and a `Link`, clickable
+on a terminal in colour and its text alone anywhere else. The shared pieces of `output` build
+these into the verdict line, the tree and the rest (`output/tree.ts`, `output/verdict.ts`,
+`output/links.ts`); no command has switched to them yet.
 
 **Colour, motion and links.** Colour is decided by `wantsColour`, in this order: `NO_COLOR` set to
 anything but nothing turns it off; `FORCE_COLOR` set to `0` or `false` turns it off;

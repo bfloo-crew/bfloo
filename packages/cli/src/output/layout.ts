@@ -1,8 +1,9 @@
 // How a line is laid out on a terminal, said where it is built: where its continuation lines
-// start when it is wrapped (after a mark, a padded label or a number), and a line to copy, never
-// wrapped. `render` wraps each line by these marks (`wrapLine`, in `@bfloo/terminal`)
+// start when it is wrapped (after a mark, a padded label or a number), a line to copy, never
+// wrapped, and a line moved right. `render` wraps each line by these marks (`wrapLine`, in
+// `@bfloo/terminal`)
 
-import { displayWidth, HANG, VERBATIM } from '@bfloo/terminal';
+import { continuation, displayWidth, HANG, printableLine, VERBATIM } from '@bfloo/terminal';
 
 import type { Line, Span } from './types.ts';
 
@@ -29,7 +30,7 @@ export function hung(before: Line, after: Line): Line {
  */
 export function columnLine(label: Line, width: number, value: Line): Line {
   // The label's columns, as the terminal draws its text
-  const used = label.reduce((sum, span) => sum + displayWidth(textOf(span)), 0);
+  const used = label.reduce((sum, span) => sum + displayWidth(printableLine(textOf(span))), 0);
   return hung([...label, ' '.repeat(Math.max(0, width - used))], value);
 }
 
@@ -44,7 +45,38 @@ export function verbatim(line: Line): Line {
   return [...line, VERBATIM];
 }
 
-// A span's text: its own, or none for a layout mark
+/**
+ * A line moved right: spaces before it, and before what its continuation lines start with
+ * (`continuation`), so a wrapped line keeps its place, and a tree's branch its column.
+ *
+ * @param line - The line.
+ * @param columns - How many spaces to indent it by.
+ * @returns The line, indented. A blank line stays blank.
+ */
+export function indented(line: Line, columns: number): Line {
+  // 1. A blank line has nothing to move
+  if (line.length === 0) {
+    return line;
+  }
+
+  // 2. The spaces first, and the same spaces in front of each continuation prefix
+  const spaces = ' '.repeat(columns);
+  return [
+    spaces,
+    ...line.map((span) =>
+      typeof span !== 'string' && 'prefix' in span ? continuation(`${spaces}${span.prefix}`) : span
+    )
+  ];
+}
+
+// A span's text: its own, a link's, or none for a layout mark. A label has none here: its badge
+// is wider in colour than in a pipe, so a label is never part of a padded column's label
 function textOf(span: Span): string {
-  return typeof span === 'string' ? span : 'text' in span ? span.text : '';
+  if (typeof span === 'string') {
+    return span;
+  }
+  if ('text' in span) {
+    return span.text;
+  }
+  return 'link' in span ? span.link : '';
 }

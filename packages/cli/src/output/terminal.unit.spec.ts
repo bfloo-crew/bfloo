@@ -6,7 +6,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { HANG, VERBATIM } from '@bfloo/terminal';
+import { continuation, HANG, RIGHT, VERBATIM } from '@bfloo/terminal';
 
 import { looks, render } from './terminal.ts';
 import type { Text } from './types.ts';
@@ -27,8 +27,35 @@ describe('render', () => {
     expect(rendered).toBe('Usage: bfloo [options]\n\nDone.\n');
   });
 
-  test('writes the same text where the stream shows links, as no span of it is a link yet', () => {
+  test('writes the same text where the stream shows links, when no span of it is a link', () => {
     expect(render(USAGE, 256, 80, true)).toBe(render(USAGE, 256, 80));
+  });
+
+  test('writes a link as a clickable hyperlink where the stream shows links, in colour', () => {
+    const rendered = render(
+      [[{ link: 'https://bfloo.com', href: 'https://bfloo.com' }]],
+      16,
+      80,
+      true
+    );
+
+    expect(rendered).toBe(
+      '\x1b]8;;https://bfloo.com\x1b\\\x1b[4m\x1b[34mhttps://bfloo.com\x1b[39m\x1b[24m\x1b]8;;\x1b\\\n'
+    );
+  });
+
+  test('writes a link as its text alone where the stream shows no links, colour or not', () => {
+    const link = { link: 'https://bfloo.com', href: 'https://bfloo.com' };
+
+    expect(render([[link]], 16)).toBe('https://bfloo.com\n');
+    expect(render([[link]], 0, 80, true)).toBe('https://bfloo.com\n');
+  });
+
+  test('writes a label as a badge in colour, and between dots without', () => {
+    const label = { label: 'failed', tone: 'red' } as const;
+
+    expect(render([[label]], 16)).toBe('\x1b[1m\x1b[37m\x1b[41m failed \x1b[49m\x1b[39m\x1b[22m\n');
+    expect(render([[label]], 0)).toBe('· failed ·\n');
   });
 
   test('wraps a heading in the escape codes of bold when in colour', () => {
@@ -62,7 +89,11 @@ describe('render', () => {
     { style: 'warn', painted: '\x1b[33mx\x1b[39m' },
     { style: 'fail', painted: '\x1b[31mx\x1b[39m' },
     { style: 'skip', painted: '\x1b[90mx\x1b[39m' },
-    { style: 'skipped', painted: '\x1b[90mx\x1b[39m' }
+    { style: 'skipped', painted: '\x1b[90mx\x1b[39m' },
+    { style: 'note', painted: '\x1b[90mx\x1b[39m' },
+    { style: 'name', painted: '\x1b[1mx\x1b[22m' },
+    { style: 'code', painted: '\x1b[2mx\x1b[22m' },
+    { style: 'dim', painted: '\x1b[2mx\x1b[22m' }
   ] as const)('paints a $style span in its look, in 16 colours', ({ style, painted }) => {
     expect(render([[{ text: 'x', style }]], 16)).toBe(`${painted}\n`);
   });
@@ -81,6 +112,36 @@ describe('render', () => {
 describe('looks', () => {
   test('passes layout marks on as they are, for the wrapping', () => {
     expect(looks(['a', HANG, 'b', VERBATIM])).toEqual(['a', HANG, 'b', VERBATIM]);
+  });
+
+  test('passes the right mark, a continuation, a label and a link on as they are', () => {
+    const label = { label: 'failed', tone: 'red' } as const;
+    const link = { link: 'https://bfloo.com', href: 'https://bfloo.com' };
+    const spans = [RIGHT, continuation('│  '), label, link];
+
+    expect(looks(spans)).toEqual(spans);
+  });
+
+  test('marks a name and a command whole, so wrapping never breaks them', () => {
+    expect(
+      looks([
+        { text: 'drop nickname', style: 'name' },
+        { text: 'bun run x', style: 'command' },
+        { text: 'two words', style: 'heading' }
+      ])
+    ).toEqual([
+      { text: 'drop nickname', look: 'bold', whole: true },
+      { text: 'bun run x', look: 'bold', whole: true },
+      { text: 'two words', look: 'bold' }
+    ]);
+  });
+
+  test('moves a command to the next line whole, and a heading breaks at its spaces', () => {
+    const command = { text: 'bun run x', style: 'command' } as const;
+    const heading = { text: 'bun run x', style: 'heading' } as const;
+
+    expect(render([['go: ', command]], 0, 10)).toBe('go:\nbun run x\n');
+    expect(render([['go: ', heading]], 0, 10)).toBe('go: bun\nrun x\n');
   });
 
   test('gives each styled span the look of what it is, plain text as it is', () => {

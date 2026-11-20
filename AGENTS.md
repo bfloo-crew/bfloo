@@ -57,9 +57,16 @@ meant to be shared with other programs) holds the connecting code: `src/connecti
 taken apart, the settings a database is reached with, every decision about TLS, a read-only
 session, a failure in words) and `src/lib/postgres.ts` (what PostgreSQL and libpq define); a file
 is imported by its subpath, as `@bfloo/database/connection/session`, and its test-only fixtures
-as `@bfloo/database/test/postgres.fixtures`. Every command's text marks what a word is: paths
-cyan, variables purple,
-commands and config keys bold (`output/terminal.ts`). The rest is shared tooling:
+as `@bfloo/database/test/postgres.fixtures`. Every command's text marks what a word is, never
+what colour it is: paths cyan, variables purple, commands (never broken across lines) and config
+keys bold, a thing's name (`name`: a table, a column, a branch) bold and whole, a code or
+secondary text (`code`, `dim`) dim, and the five marks `✗` `⚠` `•` `✓` `–`, one meaning each
+(`output/terminal.ts` is the one table of looks, `OUTPUT_MARKS` in `output/constants.ts` the
+marks). A command builds its output from the shared pieces in `packages/cli/src/output`, as of
+2026-11-20: the verdict line (`verdict.ts`), the direction (`direction.ts`), the counts
+(`counts.ts`), the tree (`tree.ts`), the error block (`error-block.ts`), the next step
+(`next-step.ts`), the footer (`footer.ts`) and links (`links.ts`); no command uses them yet. The
+rest is shared tooling:
 `packages/eslint-config`, `packages/typescript-config`, `packages/test-harness` (what every
 package's tests run with, and the playground script, `bun run playground`) and `packages/verify`,
 which runs every check and holds the specs of the scripts in `.husky/checks`, and the

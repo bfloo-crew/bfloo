@@ -2,10 +2,10 @@
 // is, and the code to exit with. All of it stays a value until main.ts prints it, so a unit test
 // reads it as it is (docs/testing/unit.md, "Output and exit codes")
 
-import type { Ending, LayoutMark } from '@bfloo/terminal';
+import type { Ending, Label, LayoutMark, Link } from '@bfloo/terminal';
 import type { Meaning } from '@bfloo/words';
 
-import type { EXIT_CODES } from './constants.ts';
+import type { EXIT_CODES, OUTPUT_MARKS } from './constants.ts';
 
 /**
  * The code `bfloo` exits with.
@@ -40,15 +40,29 @@ export type ExitCode = (typeof EXIT_CODES)[number];
  * | `fail`     | A mark of failure (✗)                                                    |
  * | `skip`     | A mark of nothing done (–)                                               |
  * | `skipped`  | The words after a mark of nothing done                                   |
+ * | `note`     | A mark of information (•)                                                |
+ * | `name`     | A thing's name, such as a table, a column, a branch: bold, never broken  |
+ * | `code`     | A finding's code, at a line's right edge: dim                            |
+ * | `dim`      | Secondary text, such as a commit, a note under a line, a footer: dim     |
+ *
+ * The `command` style, as `name`, is never broken across lines.
  */
-export type Style = Meaning | 'heading' | Ending | 'skipped';
+export type Style = Meaning | 'heading' | Ending | 'skipped' | 'note' | 'name' | 'code' | 'dim';
 
 /**
- * A piece of a line: plain text, text with a {@link Style}, or a mark of how the line is wrapped
- * on a terminal (`LayoutMark`: `HANG`, where its continuation lines start; `VERBATIM`, never
- * wrapped, for text to copy). Words (`Words`) are spans, so a sentence is a line as it is.
+ * The name of a mark: one of the {@link OUTPUT_MARKS}, which say what each means and how it looks.
  */
-export type Span = string | StyledSpan | LayoutMark;
+export type MarkName = keyof typeof OUTPUT_MARKS;
+
+/**
+ * A piece of a line: plain text, text with a {@link Style}, a label (`Label`: a badge on a
+ * terminal in colour, the word between two dots anywhere else), a link (`Link`: clickable where
+ * the stream shows links, its text alone elsewhere), or a mark of how the line is wrapped on a
+ * terminal (`LayoutMark`: `HANG`, where its continuation lines start; `VERBATIM`, never wrapped,
+ * for text to copy; `RIGHT`, after which text goes to the right edge; `continuation`, what its
+ * continuation lines start with). Words (`Words`) are spans, so a sentence is a line as it is.
+ */
+export type Span = string | StyledSpan | Label | Link | LayoutMark;
 
 /** Text shown in the look of its {@link Style} when its stream is in colour. */
 export interface StyledSpan {
