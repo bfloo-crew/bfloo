@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asCommand } from '@bfloo/words';
+import { asCommand, asVariable } from '@bfloo/words';
 
 import { render } from './terminal.ts';
 import { tree } from './tree.ts';
@@ -93,6 +93,22 @@ describe('tree', () => {
     ]);
 
     expect(render(lines, 0)).toBe('r\n├─ 表表   wide\n└─ ab     narrow\n');
+  });
+
+  test('pads names by their siblings only, unless aligned by depth: then by every node at it', () => {
+    const nodes: TreeNode[] = [
+      { name: 'local', children: [{ mark: 'ok', name: 'analytics', text: ['reached'] }] },
+      { name: 'production', children: [{ name: 'main', text: ['not set up'] }] }
+    ];
+
+    expect(render(tree(nodes), 0)).toBe(
+      ['local', '└─ ✓ analytics   reached', 'production', '└─ main   not set up', ''].join('\n')
+    );
+    expect(render(tree(nodes, 'depth'), 0)).toBe(
+      ['local', '└─ ✓ analytics   reached', 'production', '└─   main        not set up', ''].join(
+        '\n'
+      )
+    );
   });
 
   test('never sorts: the order given is the order drawn', () => {
@@ -255,5 +271,20 @@ describe('tree', () => {
     ]);
 
     expect(render(lines, 0, 12)).toBe('r\n└─ a_very_long_name_indeed   x\n');
+  });
+
+  test('shows a name in the look its span gives, padded by the name it stands for', () => {
+    const lines = tree([
+      {
+        name: 'local',
+        children: [
+          { mark: 'ok', name: 'DB_URL', nameSpan: asVariable('DB_URL'), text: ['set'] },
+          { mark: 'ok', name: 'PW', nameSpan: asVariable('PW'), text: ['set'] }
+        ]
+      }
+    ]);
+
+    expect(render(lines, 0)).toBe('local\n├─ ✓ DB_URL   set\n└─ ✓ PW       set\n');
+    expect(render(lines, 16)).toContain('\x1b[35mDB_URL\x1b[39m');
   });
 });

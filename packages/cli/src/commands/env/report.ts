@@ -1,11 +1,26 @@
-// What `bfloo env` shows, pure: each environment's variables and where each comes from, never a
-// value, then what a person should know about the `.env` files; or the same facts as `--json`
-// data. The unit specs check both whole
+// What `bfloo env` shows, pure: the verdict, each environment's variables and where each comes
+// from, never a value, as a tree, what a person should know about the `.env` files, and what to
+// do next; or the same facts as `--json` data. The unit specs check both whole
 
-import { asPath, asVariable, joinedWords, plain, say, type Words } from '@bfloo/words';
+import type { Label } from '@bfloo/terminal';
+import {
+  asCommand,
+  asPath,
+  asVariable,
+  joinedWords,
+  say,
+  sentence,
+  type Words
+} from '@bfloo/words';
 
-import { columnLine } from '../../output/layout.ts';
+import { hung } from '../../output/layout.ts';
+import { nextStep } from '../../output/next-step.ts';
+import { mark } from '../../output/spans.ts';
+import { tree, type TreeNode } from '../../output/tree.ts';
 import type { Line, Text } from '../../output/types.ts';
+import { verdictLine } from '../../output/verdict.ts';
+import { assembled } from '../../report/assemble.ts';
+import { howMany } from '../../report/plural.ts';
 import type { EnvFile } from '../../variables/env-files.ts';
 import type { FileLine, Place, Resolution, Variable } from '../../variables/resolve.ts';
 
@@ -15,71 +30,137 @@ export interface EnvironmentReport extends Resolution {
   name: string;
 }
 
+// How many variables are not set among the environments shown, one set only to nothing included
+function unsetCount(environments: readonly EnvironmentReport[]): number {
+  return environments
+    .flatMap(({ variables }) => variables)
+    .filter(({ found }) => found === undefined).length;
+}
+
+// The verdict's label: every variable set, or how many are not, yellow for a report, red when
+// `--env` asked about one environment, as it fails the run then
+function verdictLabel(unset: number, strict: boolean): Label {
+  return unset === 0
+    ? { label: 'all set', tone: 'green' }
+    : { label: `${unset} not set`, tone: strict ? 'red' : 'yellow' };
+}
+
+// The verdict's sentence: what the environment reads, or how many environments read how many
+// variables
+function verdictSentence(environments: readonly EnvironmentReport[]): string {
+  const count = environments.reduce((sum, { variables }) => sum + variables.length, 0);
+  const variables = count === 0 ? 'no variables' : howMany(count, 'variable');
+  const [only] = environments;
+  return environments.length === 1 && only !== undefined
+    ? `${only.name} reads ${variables}`
+    : `${howMany(environments.length, 'environment')} read ${variables}`;
+}
+
+// The files an environment reads, in the order they are looked in, as its root says them
+function readsWords(files: readonly string[]): Words {
+  return files.length === 0
+    ? ['reads only the shell']
+    : sentence([
+        'reads ',
+        ...files.flatMap((file, at) => (at === 0 ? [asPath(file)] : [', then ', asPath(file)]))
+      ]);
+}
+
+// One variable as a row of its environment: marked by whether it is set, with where it comes
+// from, and under it what to know about the value, when an unquoted `#` cut it short
+function variableNode(variable: Variable, files: readonly string[]): TreeNode {
+  const { found } = variable;
+  const cut = found?.source.from === 'file' && found.source.cut;
+  return {
+    mark: found === undefined ? 'fail' : cut ? 'warn' : 'ok',
+    name: variable.name,
+    nameSpan: asVariable(variable.name),
+    text: whereFrom(variable, files),
+    after: cut
+      ? [["the value stops at '#', and the rest is read as a comment. Quote the value to keep it."]]
+      : []
+  };
+}
+
+// What to know about each file the shown environments read that isn't there or can't be read,
+// once, a mark and a line each
+function fileNotes(
+  environments: readonly EnvironmentReport[],
+  files: ReadonlyMap<string, EnvFile>
+): Line[] {
+  const used = [...new Set(environments.flatMap(({ files: order }) => order))];
+  return used.flatMap((file): Line[] => {
+    const read = files.get(file);
+    if (read?.found === 'missing') {
+      return [hung([mark('note'), ' '], say`${asPath(file)} is listed but doesn't exist`)];
+    }
+    if (read?.found === 'unreadable') {
+      return [hung([mark('warn'), ' '], say`${asPath(file)} can't be read: ${read.reason}`)];
+    }
+    return [];
+  });
+}
+
+// What to do when a variable is not set: set it where the environment reads, then try the
+// connection (`bfloo ping`, with `--env` when it was asked about one environment)
+function advice(unset: number, asked: string | undefined): Line[] {
+  if (unset === 0) {
+    return [];
+  }
+  const ping = asCommand(asked === undefined ? 'bfloo ping' : `bfloo ping --env ${asked}`);
+  return [
+    nextStep(
+      say`set ${unset === 1 ? 'it' : 'them'} in the shell or in a file the environment reads, then ${ping}`
+    )
+  ];
+}
+
 /**
- * Renders where each environment's variables come from, never a value, then what a person should
- * know about the `.env` files:
+ * Renders where each environment's variables come from, never a value, in the design every
+ * command shares (`verdictLine`, `tree`, `nextStep`, `assembled`):
  *
- * - each environment's name, as a heading, then each variable it reads and where it is found: `the
- *   shell`, or a file and its line; a file whose value the shell hides is named beside it; one set
- *   only to nothing says where; one found nowhere says where it was looked for;
- * - then, after a blank line, each file listed but not there or that can't be read, and each value
- *   an unquoted `#` cut short, each once.
+ * - the verdict line: `bfloo env`, a label (`all set` in green; `N not set` in yellow, in red when
+ *   `--env` named the environment, as it fails the run then; one set only to nothing counts as
+ *   not set) and a sentence, what the environment reads, or how many environments read how many
+ *   variables;
+ * - one tree: each environment a root, saying which files it reads, in order, or that it reads
+ *   only the shell; under it each variable it reads, in the look of a variable, marked: `✓` where
+ *   it is found (`the shell`, or a file and its line; a file whose value the shell hides is named
+ *   beside it), `⚠` where an unquoted `#` cut the value short, with what that does under it, `✗`
+ *   where it is set only to nothing, or found nowhere, which says where it was looked for;
+ * - what to know about each file listed but not there (a note) or that can't be read (a warning),
+ *   each once;
+ * - with any variable not set, what to do next.
  *
  * @param environments - Each environment shown, in order.
  * @param files - The `.env` files the shown environments read, as found on disk, by their paths
  * as listed.
+ * @param asked - The environment `--env` named; left out when it named none.
  * @returns The lines to print.
  */
 export function renderEnv(
   environments: readonly EnvironmentReport[],
-  files: ReadonlyMap<string, EnvFile>
+  files: ReadonlyMap<string, EnvFile>,
+  asked?: string
 ): Text {
-  // 1. The longest variable's name, which every name is padded to so the places start in line
-  const width = Math.max(
-    0,
-    ...environments.flatMap(({ variables }) => variables.map(({ name }) => name.length))
-  );
-
-  // 2. Each environment's name as a heading, then each variable it reads and where it comes from,
-  // carrying on under its start
-  const report = environments.flatMap(({ name, variables, files: order }): Line[] => [
-    [{ text: name, style: 'heading' }],
-    ...(variables.length === 0
-      ? [['  reads no variables']]
-      : variables.map((variable) =>
-          columnLine(['  ', asVariable(variable.name)], width + 4, whereFrom(variable, order))
-        ))
+  // 1. The verdict, by how many variables are not set
+  const unset = unsetCount(environments);
+  const verdict = verdictLine('env', verdictLabel(unset, asked !== undefined), [
+    verdictSentence(environments)
   ]);
 
-  // 3. The notes, in order
-  const used = [...new Set(environments.flatMap(({ files: order }) => order))];
-  const notes = [
-    // Each file the shown environments read that isn't there or can't be read
-    ...used.flatMap((file) => {
-      const read = files.get(file);
-      if (read?.found === 'missing') {
-        return [say`${asPath(file)} is listed but doesn't exist.`];
-      }
-      if (read?.found === 'unreadable') {
-        return [say`${asPath(file)} can't be read: ${read.reason}.`];
-      }
-      return [];
-    }),
-    // Then each value an unquoted `#` cut short
-    ...environments
-      .flatMap(({ variables }) => variables)
-      .flatMap(({ name, found }) =>
-        found?.source.from === 'file' && found.source.cut
-          ? [
-              say`${asVariable(name)} in ${where(found.source)}: the value stops at '#', and the rest is read as a comment. Quote the value to keep it.`
-            ]
-          : []
-      )
-  ];
-
-  // 4. Each note once, by its text, after the report, a blank line between, when there are any
-  const once = [...new Map(notes.map((note) => [plain(note), note])).values()];
-  return once.length === 0 ? report : [...report, [], ...once];
+  // 2. Each environment a root with its variables under it, then the notes on the files, then
+  // what to do
+  const nodes = environments.map(({ name, variables, files: order }): TreeNode => ({
+    name,
+    text: readsWords(order),
+    children: variables.map((variable) => variableNode(variable, order))
+  }));
+  return assembled(verdict, [
+    tree(nodes, 'depth'),
+    fileNotes(environments, files),
+    advice(unset, asked)
+  ]);
 }
 
 /** The shell, as a place in `bfloo env --json`. */

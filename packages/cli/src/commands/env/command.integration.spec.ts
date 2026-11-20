@@ -52,21 +52,33 @@ describe('bfloo env', () => {
     expect(await env([], project())).toEqual({
       exitCode: 0,
       stdout: [
-        'local',
-        '  DATABASE_URL             .env, line 1',
-        'production',
-        '  PRODUCTION_DATABASE_URL  not set: looked in the shell and .env',
+        'bfloo env · 1 not set · 2 environments read 2 variables',
+        '',
+        '  local        reads .env',
+        '  └─ ✓ DATABASE_URL              .env, line 1',
+        '  production   reads .env',
+        '  └─ ✗ PRODUCTION_DATABASE_URL   not set: looked in the shell and .env',
+        '',
+        '  Next: set it in the shell or in a file the environment reads, then bfloo ping',
         ''
       ].join('\n'),
       stderr: ''
     });
   });
 
-  test('fails for the environment --env names when a variable is not set, saying so', async () => {
+  test('fails for the environment --env names when a variable is not set, the verdict saying so, nothing on stderr', async () => {
     expect(await env(['--env', 'production'], project())).toEqual({
       exitCode: 1,
-      stdout: 'production\n  PRODUCTION_DATABASE_URL  not set: looked in the shell and .env\n',
-      stderr: "1 variable isn't set in production.\n"
+      stdout: [
+        'bfloo env · 1 not set · production reads 1 variable',
+        '',
+        '  production   reads .env',
+        '  └─ ✗ PRODUCTION_DATABASE_URL   not set: looked in the shell and .env',
+        '',
+        '  Next: set it in the shell or in a file the environment reads, then bfloo ping --env production',
+        ''
+      ].join('\n'),
+      stderr: ''
     });
   });
 
@@ -75,8 +87,16 @@ describe('bfloo env', () => {
 
     expect(outcome).toEqual({
       exitCode: 1,
-      stdout: 'production\n  PRODUCTION_DATABASE_URL  set but empty in the shell\n',
-      stderr: "1 variable isn't set in production.\n"
+      stdout: [
+        'bfloo env · 1 not set · production reads 1 variable',
+        '',
+        '  production   reads .env',
+        '  └─ ✗ PRODUCTION_DATABASE_URL   set but empty in the shell',
+        '',
+        '  Next: set it in the shell or in a file the environment reads, then bfloo ping --env production',
+        ''
+      ].join('\n'),
+      stderr: ''
     });
   });
 
@@ -87,7 +107,13 @@ describe('bfloo env', () => {
 
     expect(outcome).toEqual({
       exitCode: 0,
-      stdout: 'production\n  PRODUCTION_DATABASE_URL  the shell\n',
+      stdout: [
+        'bfloo env · all set · production reads 1 variable',
+        '',
+        '  production   reads .env',
+        '  └─ ✓ PRODUCTION_DATABASE_URL   the shell',
+        ''
+      ].join('\n'),
       stderr: ''
     });
   });
@@ -101,7 +127,13 @@ describe('bfloo env', () => {
 
     expect(await env(['--env', 'production'], root)).toEqual({
       exitCode: 0,
-      stdout: 'production\n  PRODUCTION_DATABASE_URL  .env.production, line 1\n',
+      stdout: [
+        'bfloo env · all set · production reads 1 variable',
+        '',
+        '  production   reads .env.production, then .env',
+        '  └─ ✓ PRODUCTION_DATABASE_URL   .env.production, line 1',
+        ''
+      ].join('\n'),
       stderr: ''
     });
   });
@@ -115,7 +147,13 @@ describe('bfloo env', () => {
 
     expect(await env(['--env', 'local'], root)).toEqual({
       exitCode: 0,
-      stdout: 'local\n  DATABASE_URL  .env, line 1\n',
+      stdout: [
+        'bfloo env · all set · local reads 1 variable',
+        '',
+        '  local   reads .env',
+        '  └─ ✓ DATABASE_URL   .env, line 1',
+        ''
+      ].join('\n'),
       stderr: ''
     });
     expect(reads.mock.calls.map(([path]) => path)).not.toContain(join(root, '.env.production'));
@@ -131,13 +169,14 @@ describe('bfloo env', () => {
     expect(await env(['--env', 'local'], root)).toEqual({
       exitCode: 0,
       stdout: [
-        'local',
-        '  DATABASE_URL  .env, line 1',
+        'bfloo env · all set · local reads 1 variable',
         '',
-        ".env.local is listed but doesn't exist.",
-        ".env.d can't be read: it is a folder.",
-        "DATABASE_URL in .env, line 1: the value stops at '#', and the rest is read as a comment. " +
-          'Quote the value to keep it.',
+        '  local   reads .env, then .env.local, then .env.d',
+        '  └─ ⚠ DATABASE_URL   .env, line 1',
+        "                      the value stops at '#', and the rest is read as a comment. Quote the value to keep it.",
+        '',
+        "  • .env.local is listed but doesn't exist",
+        "  ⚠ .env.d can't be read: it is a folder",
         ''
       ].join('\n'),
       stderr: ''

@@ -55,7 +55,7 @@ describe('run with no arguments', () => {
 
     expect(await bare(src)).toEqual({
       exitCode: 0,
-      stdout: `../bfloo/config.yaml is fine.\n\n${HELP}`,
+      stdout: `✓ ../bfloo/config.yaml is fine\n\n${HELP}`,
       stderr: ''
     });
   });
@@ -66,7 +66,7 @@ describe('run with no arguments', () => {
 
     expect(await bare(folder)).toEqual({
       exitCode: 0,
-      stdout: `bfloo/config.yaml is fine.\n\n${HELP}`,
+      stdout: `✓ bfloo/config.yaml is fine\n\n${HELP}`,
       stderr: ''
     });
   });
@@ -87,8 +87,8 @@ describe('run with no arguments', () => {
     expect(await bare(tempFolder())).toEqual({
       exitCode: 0,
       stdout:
-        'No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.\n' +
-        "Start one with 'bfloo init'.\n\n" +
+        '– No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.\n' +
+        'Next: bfloo init starts one.\n\n' +
         HELP,
       stderr: ''
     });

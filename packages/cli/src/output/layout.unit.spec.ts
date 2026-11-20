@@ -1,13 +1,13 @@
-// `hung`, `columnLine`, `indented` and `verbatim`: a line's continuation lines under its text, a
-// row's label padded into its column, a line moved right, and a line never wrapped; each as
-// `render` lays it out on a terminal
+// `hung`, `columnLine`, `edged`, `indented` and `verbatim`: a line's continuation lines under its
+// text, a row's label padded into its column, text behind an edge, a line moved right, and a line
+// never wrapped; each as `render` lays it out on a terminal
 
 import { describe, expect, test } from 'bun:test';
 
 import { continuation, HANG, VERBATIM } from '@bfloo/terminal';
 import { asVariable } from '@bfloo/words';
 
-import { columnLine, hung, indented, verbatim } from './layout.ts';
+import { columnLine, edged, hung, indented, verbatim } from './layout.ts';
 import { render } from './terminal.ts';
 
 // A mark, styled as one
@@ -69,6 +69,19 @@ describe('indented', () => {
 
     expect(indented(line, 2)).toEqual(['  ', continuation('  │  '), 'ab ', HANG, 'one two three']);
     expect(render([indented(line, 2)], 0, 12)).toBe('  ab one two\n  │  three\n');
+  });
+});
+
+describe('edged', () => {
+  test('puts a dim edge before text that stays whole on a narrow terminal', () => {
+    expect(edged('a: 1')).toEqual([{ text: '│ ', style: 'dim' }, 'a: 1', VERBATIM]);
+    expect(render([edged('password: { env: DB_PASSWORD }')], 0, 10)).toBe(
+      '│ password: { env: DB_PASSWORD }\n'
+    );
+  });
+
+  test('leaves no trailing space after the edge of an empty line', () => {
+    expect(render([edged('')], 0)).toBe('│\n');
   });
 });
 

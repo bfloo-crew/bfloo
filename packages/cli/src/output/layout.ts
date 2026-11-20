@@ -1,10 +1,12 @@
 // How a line is laid out on a terminal, said where it is built: where its continuation lines
 // start when it is wrapped (after a mark, a padded label or a number), a line to copy, never
-// wrapped, and a line moved right. `render` wraps each line by these marks (`wrapLine`, in
-// `@bfloo/terminal`)
+// wrapped, text behind an edge, and a line moved right. `render` wraps each line by these
+// marks (`wrapLine`, in `@bfloo/terminal`)
 
 import { continuation, displayWidth, HANG, printableLine, VERBATIM } from '@bfloo/terminal';
 
+import { OUTPUT_EDGE } from './constants.ts';
+import { asDim } from './spans.ts';
 import type { Line, Span } from './types.ts';
 
 /**
@@ -43,6 +45,17 @@ export function columnLine(label: Line, width: number, value: Line): Line {
  */
 export function verbatim(line: Line): Line {
   return [...line, VERBATIM];
+}
+
+/**
+ * A line of text to copy, or a tool's own output, behind the block's dim edge (`OUTPUT_EDGE`):
+ * never wrapped, the edge without its trailing space for an empty line.
+ *
+ * @param text - The text, as it is; one line.
+ * @returns The line.
+ */
+export function edged(text: string): Line {
+  return [asDim(text === '' ? OUTPUT_EDGE.trimEnd() : OUTPUT_EDGE), text, VERBATIM];
 }
 
 /**

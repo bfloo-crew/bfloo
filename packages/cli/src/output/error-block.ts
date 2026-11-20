@@ -2,10 +2,10 @@
 // why as short labelled fields; a tool's own output, its last lines only, in a block with an edge;
 // then what to do
 
-import { displayWidth, printableLine, VERBATIM } from '@bfloo/terminal';
+import { displayWidth, printableLine } from '@bfloo/terminal';
 
 import { COLUMN_GAP, ERROR_INDENT, OUTPUT_EDGE } from './constants.ts';
-import { columnLine, hung, indented } from './layout.ts';
+import { columnLine, edged, hung, indented } from './layout.ts';
 import { nextStep } from './next-step.ts';
 import { asDim, mark } from './spans.ts';
 import type { Line, Span } from './types.ts';
@@ -54,12 +54,8 @@ function outputLines({ heading, lines, keep }: ToolOutput): Line[] {
   const shown = Math.max(0, Math.floor(keep));
   const cut = Math.max(0, lines.length - shown);
   const kept = (shown === 0 ? [] : lines.slice(-shown)).map((line) => line.replace(/\r$/, ''));
-  // One line of the block behind its edge, the edge without its trailing space for an empty line
-  const row = (text: string): Line =>
-    indented(
-      [asDim(text === '' ? OUTPUT_EDGE.trimEnd() : OUTPUT_EDGE), text, VERBATIM],
-      ERROR_INDENT
-    );
+  // One line of the block behind its edge, indented
+  const row = (text: string): Line => indented(edged(text), ERROR_INDENT);
   const count = `... ${cut} earlier ${cut === 1 ? 'line' : 'lines'}`;
   return [
     indented([asDim(heading)], ERROR_INDENT),

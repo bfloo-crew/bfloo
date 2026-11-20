@@ -1,10 +1,10 @@
 // `renderEnv`'s report, read whole as a person sees it, and `envJson`'s data, read whole as a script
-// does: where each variable comes from, what is known of the files, and never a value
+// does: the verdict, where each variable comes from as a tree, what is known of the files, what
+// to do next, and never a value
 
 import { describe, expect, test } from 'bun:test';
 
-import { HANG } from '@bfloo/terminal';
-import { asPath, asVariable, say } from '@bfloo/words';
+import { asVariable } from '@bfloo/words';
 
 import { render } from '../../output/terminal.ts';
 import type { EnvFile } from '../../variables/env-files.ts';
@@ -13,27 +13,47 @@ import { type EnvironmentReport, envJson, renderEnv } from './report.ts';
 // A `.env` file that was read and sets nothing
 const READ: EnvFile = { found: 'file', values: new Map() };
 
-// The report of `environments`, as a person reads it, every file listed read
-function report(environments: EnvironmentReport[], files = new Map<string, EnvFile>()): string {
-  return render(renderEnv(environments, files), 0);
+// A variable found in `.env`, at a line
+function fromFile(name: string, line: number, cut = false): EnvironmentReport['variables'][number] {
+  return {
+    name,
+    found: { value: 'the-value', source: { from: 'file', file: '.env', line, cut } }
+  };
+}
+
+// The report of `environments`, as a person reads it, in plain text
+function report(
+  environments: EnvironmentReport[],
+  files = new Map<string, EnvFile>(),
+  asked?: string
+): string {
+  return render(renderEnv(environments, files, asked), 0);
+}
+
+// The label of the verdict line for a variable not set, with `--env`
+const RED = { label: '1 not set', tone: 'red' } as const;
+
+// The label of the verdict line for a variable not set, without `--env`
+const YELLOW = { label: '1 not set', tone: 'yellow' } as const;
+
+// The label of the verdict line when every variable is set
+const GREEN = { label: 'all set', tone: 'green' } as const;
+
+// The label of the verdict line of an environment with one variable, set or not
+function badgeOf(asked: string | undefined, set: boolean) {
+  const variable = set ? fromFile('A', 1) : { name: 'A', found: undefined };
+  const [verdict = []] = renderEnv(
+    [{ name: 'local', files: [], variables: [variable] }],
+    new Map(),
+    asked
+  );
+  return verdict.find((span) => typeof span === 'object' && 'tone' in span);
 }
 
 describe('renderEnv', () => {
-  test('shows each variable under its environment, the names lined up, never a value', () => {
+  test('shows the verdict, each environment as a root saying what it reads, each variable under it, never a value', () => {
     const text = report([
-      {
-        name: 'local',
-        files: ['.env'],
-        variables: [
-          {
-            name: 'DATABASE_URL',
-            found: {
-              value: 'the-value',
-              source: { from: 'file', file: '.env', line: 3, cut: false }
-            }
-          }
-        ]
-      },
+      { name: 'local', files: ['.env.local', '.env'], variables: [fromFile('DATABASE_URL', 3)] },
       {
         name: 'production',
         files: [],
@@ -42,9 +62,30 @@ describe('renderEnv', () => {
     ]);
 
     expect(text).toBe(
-      ['local', '  DATABASE_URL  .env, line 3', 'production', '  DB_HOST       the shell', ''].join(
-        '\n'
-      )
+      [
+        'bfloo env · all set · 2 environments read 2 variables',
+        '',
+        '  local        reads .env.local, then .env',
+        '  └─ ✓ DATABASE_URL   .env, line 3',
+        '  production   reads only the shell',
+        '  └─ ✓ DB_HOST        the shell',
+        ''
+      ].join('\n')
+    );
+    expect(text).not.toContain('the-value');
+  });
+
+  test('says what the one environment reads in the verdict, and that it reads no variable when it has none', () => {
+    expect(report([{ name: 'local', files: ['.env'], variables: [fromFile('A', 1)] }])).toContain(
+      'bfloo env · all set · local reads 1 variable\n'
+    );
+    expect(report([{ name: 'local', files: [], variables: [] }])).toBe(
+      [
+        'bfloo env · all set · local reads no variables',
+        '',
+        '  local   reads only the shell',
+        ''
+      ].join('\n')
     );
   });
 
@@ -65,12 +106,12 @@ describe('renderEnv', () => {
       }
     ]);
 
-    expect(text).toBe(
-      'production\n  DB_PASSWORD  the shell (.env, line 4, has another value, not used)\n'
+    expect(text).toContain(
+      '  └─ ✓ DB_PASSWORD   the shell (.env, line 4, has another value, not used)\n'
     );
   });
 
-  test('says where a variable not set was looked for', () => {
+  test('marks a variable not set ✗ and says where it was looked for, then what to do next', () => {
     const text = report([
       {
         name: 'production',
@@ -80,7 +121,15 @@ describe('renderEnv', () => {
     ]);
 
     expect(text).toBe(
-      'production\n  DB_USER  not set: looked in the shell, .env.production and .env\n'
+      [
+        'bfloo env · 1 not set · production reads 1 variable',
+        '',
+        '  production   reads .env.production, then .env',
+        '  └─ ✗ DB_USER   not set: looked in the shell, .env.production and .env',
+        '',
+        '  Next: set it in the shell or in a file the environment reads, then bfloo ping',
+        ''
+      ].join('\n')
     );
   });
 
@@ -89,7 +138,7 @@ describe('renderEnv', () => {
       { name: 'local', files: [], variables: [{ name: 'DATABASE_URL', found: undefined }] }
     ]);
 
-    expect(text).toBe('local\n  DATABASE_URL  not set: looked in the shell\n');
+    expect(text).toContain('  └─ ✗ DATABASE_URL   not set: looked in the shell\n');
   });
 
   test.each([
@@ -99,12 +148,13 @@ describe('renderEnv', () => {
       empty: { from: 'file', file: '.env', line: 2 } as const,
       shown: '.env, line 2'
     }
-  ])('says where a variable is set but empty, in $place', ({ empty, shown }) => {
+  ])('marks a variable set but empty in $place ✗, as it counts as not set', ({ empty, shown }) => {
     const text = report([
       { name: 'local', files: ['.env'], variables: [{ name: 'DB_USER', found: undefined, empty }] }
     ]);
 
-    expect(text).toBe(`local\n  DB_USER  set but empty in ${shown}\n`);
+    expect(text).toContain(`  └─ ✗ DB_USER   set but empty in ${shown}\n`);
+    expect(text).toContain('bfloo env · 1 not set ·');
   });
 
   test("names a file without a line where the line isn't known", () => {
@@ -121,157 +171,152 @@ describe('renderEnv', () => {
       }
     ]);
 
-    expect(text).toBe('local\n  DB_USER  .env\n');
+    expect(text).toContain('  └─ ✓ DB_USER   .env\n');
   });
 
-  test('shows each environment name as a heading, and one that reads no variables', () => {
-    const lines = renderEnv([{ name: 'local', files: [], variables: [] }], new Map());
+  test('marks a value an unquoted # cut short ⚠, saying what it does under it, as a warning of its own', () => {
+    const text = report([
+      { name: 'local', files: ['.env'], variables: [fromFile('DB_NAME', 2, true)] }
+    ]);
 
-    expect(lines).toEqual([[{ text: 'local', style: 'heading' }], ['  reads no variables']]);
-    expect(render(lines, 16)).toBe('\x1b[1mlocal\x1b[22m\n  reads no variables\n');
-  });
-
-  test("marks each variable's name and each file, in its rows and in its notes", () => {
-    const lines = renderEnv(
+    expect(text).toBe(
       [
-        {
-          name: 'production',
-          files: ['.env.production', '.env'],
-          variables: [
-            {
-              name: 'DB_PASSWORD',
-              found: {
-                value: 'the-value',
-                source: { from: 'shell', hides: { file: '.env', line: 4 } }
-              }
-            },
-            { name: 'DB_USER', found: undefined },
-            {
-              name: 'DB_NAME',
-              found: { value: 'app', source: { from: 'file', file: '.env', line: 2, cut: true } }
-            }
-          ]
-        }
+        'bfloo env · all set · local reads 1 variable',
+        '',
+        '  local   reads .env',
+        '  └─ ⚠ DB_NAME   .env, line 2',
+        "                 the value stops at '#', and the rest is read as a comment. Quote the value to keep it.",
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('says each cut value under its own row, as each is its own', () => {
+    const text = report([
+      {
+        name: 'local',
+        files: ['.env'],
+        variables: [fromFile('A', 1, true), fromFile('B', 2, true)]
+      }
+    ]);
+
+    expect(text.match(/the value stops at '#'/g)).toHaveLength(2);
+  });
+
+  test("ends with each file listed but missing as a note, and each that can't be read as a warning, once each", () => {
+    const text = report(
+      [
+        { name: 'local', files: ['.env', '.env.local', '.env.d'], variables: [] },
+        { name: 'staging', files: ['.env.local'], variables: [] }
       ],
       new Map<string, EnvFile>([
-        ['.env.production', { found: 'missing' }],
-        ['.env', READ]
+        ['.env', READ],
+        ['.env.local', { found: 'missing' }],
+        ['.env.d', { found: 'unreadable', reason: 'permission denied', code: 'EACCES' }]
       ])
     );
 
-    expect(lines).toEqual([
-      [{ text: 'production', style: 'heading' }],
+    expect(text).toBe(
       [
-        '  ',
-        asVariable('DB_PASSWORD'),
-        '  ',
-        HANG,
-        ...say`the shell (${asPath('.env')}, line 4, has another value, not used)`
-      ],
-      [
-        '  ',
-        asVariable('DB_USER'),
-        '      ',
-        HANG,
-        ...say`not set: looked in the shell, ${asPath('.env.production')} and ${asPath('.env')}`
-      ],
-      ['  ', asVariable('DB_NAME'), '      ', HANG, ...say`${asPath('.env')}, line 2`],
-      [],
-      say`${asPath('.env.production')} is listed but doesn't exist.`,
-      say`${asVariable('DB_NAME')} in ${asPath('.env')}, line 2: the value stops at '#', and the rest is read as a comment. Quote the value to keep it.`
-    ]);
+        'bfloo env · all set · 2 environments read no variables',
+        '',
+        '  local     reads .env, then .env.local, then .env.d',
+        '  staging   reads .env.local',
+        '',
+        "  • .env.local is listed but doesn't exist",
+        "  ⚠ .env.d can't be read: permission denied",
+        ''
+      ].join('\n')
+    );
   });
 
-  test('paints a variable purple and a file cyan, where the stream shows 256 colours', () => {
-    const lines = renderEnv(
+  test.each([
+    { case: 'red with --env, for a variable not set', asked: 'local', set: false, badge: RED },
+    {
+      case: 'yellow without it, for a variable not set',
+      asked: undefined,
+      set: false,
+      badge: YELLOW
+    },
+    { case: 'green when every variable is set', asked: 'local', set: true, badge: GREEN }
+  ])('colours the label $case', ({ asked, set, badge }) => {
+    expect(badgeOf(asked, set)).toEqual(badge);
+  });
+
+  test('says what to do next for each variable not set, then bfloo ping for the environment asked about', () => {
+    const text = report(
+      [
+        {
+          name: 'local',
+          files: [],
+          variables: [
+            { name: 'A', found: undefined },
+            { name: 'B', found: undefined }
+          ]
+        }
+      ],
+      new Map(),
+      'local'
+    );
+
+    expect(text).toContain(
+      '  Next: set them in the shell or in a file the environment reads, then bfloo ping --env local\n'
+    );
+  });
+
+  test('has no next step when every variable is set', () => {
+    expect(
+      report([{ name: 'local', files: ['.env'], variables: [fromFile('A', 1)] }])
+    ).not.toContain('Next');
+  });
+
+  test('puts no summary of variables not set after the report', () => {
+    expect(
+      report(
+        [{ name: 'local', files: [], variables: [{ name: 'A', found: undefined }] }],
+        undefined,
+        'local'
+      )
+    ).not.toContain("isn't set in");
+  });
+});
+
+describe('renderEnv, by meaning', () => {
+  test("marks each variable's name as a variable, and each file and command in its rows, notes and next step", () => {
+    const [verdict, , ...rest] = renderEnv(
       [
         {
           name: 'local',
           files: ['.env'],
-          variables: [
-            {
-              name: 'DB_USER',
-              found: { value: 'app', source: { from: 'file', file: '.env', line: 1, cut: false } }
-            }
-          ]
+          variables: [fromFile('A', 1), { name: 'B', found: undefined }]
         }
       ],
-      new Map()
+      new Map<string, EnvFile>([['.env', { found: 'missing' }]]),
+      undefined
     );
 
-    expect(render(lines, 256).split('\n')[1]).toBe(
-      '  \x1b[38;5;135mDB_USER\x1b[39m  \x1b[36m.env\x1b[39m, line 1'
-    );
+    expect(verdict).toContainEqual({ label: '1 not set', tone: 'yellow' });
+    expect(rest.flat()).toContainEqual(asVariable('A'));
+    expect(rest.flat()).toContainEqual(asVariable('B'));
+    expect(rest.flat()).toContainEqual({ text: 'bfloo ping', style: 'command' });
   });
+});
 
-  test('ends with each file listed but missing or unreadable, and each value a # cut short', () => {
-    const text = report(
-      [
-        {
-          name: 'production',
-          files: ['.env.production', '.env.local', '.env'],
-          variables: [
-            {
-              name: 'DB_NAME',
-              found: { value: 'app', source: { from: 'file', file: '.env', line: 2, cut: true } }
-            }
-          ]
-        }
-      ],
-      new Map<string, EnvFile>([
-        ['.env.production', { found: 'missing' }],
-        ['.env.local', { found: 'unreadable', reason: 'permission denied', code: 'EACCES' }],
-        ['.env', READ]
-      ])
-    );
+describe('renderEnv, in colour', () => {
+  test('paints a variable purple and a file cyan, a mark in its colour, where the stream shows 256 colours', () => {
+    const lines = render(
+      renderEnv(
+        [{ name: 'local', files: ['.env'], variables: [fromFile('DB_USER', 1)] }],
+        new Map(),
+        undefined
+      ),
+      256
+    ).split('\n');
 
-    expect(text).toBe(
-      [
-        'production',
-        '  DB_NAME  .env, line 2',
-        '',
-        ".env.production is listed but doesn't exist.",
-        ".env.local can't be read: permission denied.",
-        "DB_NAME in .env, line 2: the value stops at '#', and the rest is read as a comment. " +
-          'Quote the value to keep it.',
-        ''
-      ].join('\n')
-    );
-  });
-
-  test('says what two environments share about a file once', () => {
-    const cut = {
-      name: 'DB_NAME',
-      found: {
-        value: 'app',
-        source: { from: 'file', file: '.env', line: 2, cut: true } as const
-      }
-    };
-
-    const text = report(
-      [
-        { name: 'local', files: ['.env', '.env.local'], variables: [cut] },
-        { name: 'staging', files: ['.env', '.env.local'], variables: [cut] }
-      ],
-      new Map<string, EnvFile>([
-        ['.env', READ],
-        ['.env.local', { found: 'missing' }]
-      ])
-    );
-
-    expect(text).toBe(
-      [
-        'local',
-        '  DB_NAME  .env, line 2',
-        'staging',
-        '  DB_NAME  .env, line 2',
-        '',
-        ".env.local is listed but doesn't exist.",
-        "DB_NAME in .env, line 2: the value stops at '#', and the rest is read as a comment. " +
-          'Quote the value to keep it.',
-        ''
-      ].join('\n')
-    );
+    expect(lines.slice(2, 4)).toEqual([
+      '  \x1b[1mlocal\x1b[22m   reads \x1b[36m.env\x1b[39m',
+      '  \x1b[2m└─ \x1b[22m\x1b[32m✓\x1b[39m \x1b[38;5;135mDB_USER\x1b[39m   \x1b[36m.env\x1b[39m, line 1'
+    ]);
   });
 });
 

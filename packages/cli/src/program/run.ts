@@ -9,13 +9,16 @@ import { errorCode } from '@bfloo/error-code';
 import { asCommand, asPath, say, type Words } from '@bfloo/words';
 
 import { withFullStop } from '../lib/utils/english.ts';
+import { hung } from '../output/layout.ts';
+import { nextStep } from '../output/next-step.ts';
+import { mark } from '../output/spans.ts';
 import type { Outcome } from '../output/types.ts';
 import { loadConfig } from '../project/load.ts';
 import { commandHelp, help } from './help.ts';
 import { commandOptions, formatOf, GLOBAL_OPTIONS } from './options.ts';
 import type { Command, CommandOptions, Context, OptionValues } from './types.ts';
 import { VERSION } from './version.ts';
-import { NO_PROJECT, START_ONE, withoutConfig } from './without-config.ts';
+import { NO_PROJECT, withoutConfig } from './without-config.ts';
 
 /**
  * Runs `bfloo` with its arguments, and returns what to print and the code to exit with. Prints
@@ -118,15 +121,21 @@ function bare(commands: ReadonlyMap<string, Command>, { cwd }: Context): Outcome
   // runs, as the problems of a config name it), then the help
   const loaded = loadConfig(cwd);
   if (loaded.found === 'config') {
-    const fine = say`${asPath(relative(cwd, loaded.file))} is fine.`;
+    const fine = hung([mark('ok'), ' '], say`${asPath(relative(cwd, loaded.file))} is fine`);
     return { exitCode: 0, stdout: [fine, [], ...help(commands)], stderr: [] };
   }
 
-  // 2. Outside any: saying so and how to start one, then the help, as a first run is often here
+  // 2. Outside any: saying so, as not applicable, and how to start one, then the help, as a first
+  // run is often here
   if (loaded.found === 'none') {
     return {
       exitCode: 0,
-      stdout: [NO_PROJECT, START_ONE, [], ...help(commands)],
+      stdout: [
+        hung([mark('skip'), ' '], NO_PROJECT),
+        nextStep(say`${asCommand('bfloo init')} starts one.`),
+        [],
+        ...help(commands)
+      ],
       stderr: []
     };
   }

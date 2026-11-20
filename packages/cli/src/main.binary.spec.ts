@@ -81,7 +81,7 @@ describe('the compiled bfloo', () => {
     expect(run).toEqual({
       exitCode: 0,
       signal: null,
-      stdout: `bfloo/config.yaml is fine.\n\n${HELP}`,
+      stdout: `✓ bfloo/config.yaml is fine\n\n${HELP}`,
       stderr: ''
     });
   });
@@ -124,8 +124,8 @@ describe('the compiled bfloo', () => {
       exitCode: 0,
       signal: null,
       stdout:
-        'No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.\n' +
-        "Start one with 'bfloo init'.\n\n" +
+        '– No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.\n' +
+        'Next: bfloo init starts one.\n\n' +
         HELP,
       stderr: ''
     });
@@ -209,7 +209,13 @@ describe('bfloo env', () => {
     expect(run).toEqual({
       exitCode: 0,
       signal: null,
-      stdout: 'local\n  DATABASE_URL  .env, line 1\n',
+      stdout: [
+        'bfloo env · all set · local reads 1 variable',
+        '',
+        '  local   reads .env',
+        '  └─ ✓ DATABASE_URL   .env, line 1',
+        ''
+      ].join('\n'),
       stderr: ''
     });
   });
@@ -223,7 +229,13 @@ describe('bfloo env', () => {
     expect(run).toEqual({
       exitCode: 0,
       signal: null,
-      stdout: 'local\n  DATABASE_URL  the shell (.env, line 1, has another value, not used)\n',
+      stdout: [
+        'bfloo env · all set · local reads 1 variable',
+        '',
+        '  local   reads .env',
+        '  └─ ✓ DATABASE_URL   the shell (.env, line 1, has another value, not used)',
+        ''
+      ].join('\n'),
       stderr: ''
     });
   });
@@ -247,15 +259,15 @@ describe('bfloo init', () => {
       exitCode: 0,
       signal: null,
       stdout: [
-        '✓ Wrote bfloo/config.yaml',
-        '  engine       PostgreSQL 16',
-        '  database     main',
-        '  environment  local reads DATABASE_URL from .env.local',
-        '✓ Made .gitignore with .env.local',
+        'bfloo init · done · wrote bfloo/config.yaml',
         '',
-        'Next:',
-        '  bfloo env     where each variable comes from',
-        '  bfloo ping    connect, read-only, and check it',
+        '  database      main, PostgreSQL 16',
+        '  environment   local, reads DATABASE_URL from .env.local',
+        '  ✓ .gitignore made, with .env.local',
+        '',
+        '  Next',
+        '  1. bfloo env    where each variable comes from',
+        '  2. bfloo ping   connect, read-only, and check it',
         ''
       ].join('\n'),
       stderr: ''
@@ -309,7 +321,15 @@ describe('a .env in the folder', () => {
     expect(run).toEqual({
       exitCode: 0,
       signal: null,
-      stdout: 'local\n  DATABASE_URL  not set: looked in the shell\n',
+      stdout: [
+        'bfloo env · 1 not set · local reads 1 variable',
+        '',
+        '  local   reads only the shell',
+        '  └─ ✗ DATABASE_URL   not set: looked in the shell',
+        '',
+        '  Next: set it in the shell or in a file the environment reads, then bfloo ping',
+        ''
+      ].join('\n'),
       stderr: ''
     });
   });
@@ -366,9 +386,9 @@ describePostgres("libpq's PG* variables in the shell", () => {
       timeout: 15_000
     });
 
-    expect({ exitCode: run.exitCode, line: run.stdout.split('\n')[1] }).toEqual({
+    expect({ exitCode: run.exitCode, line: run.stdout.split('\n')[3] }).toEqual({
       exitCode: 0,
-      line: expect.stringMatching(/, role postgres, superuser · no TLS \(this machine\)$/)
+      line: expect.stringMatching(/ {3}postgres \(superuser\) {3}no TLS, this machine$/)
     });
   }, 20_000);
 
@@ -387,9 +407,9 @@ describePostgres("libpq's PG* variables in the shell", () => {
       timeout: 15_000
     });
 
-    expect({ exitCode: run.exitCode, line: run.stdout.split('\n')[1] }).toEqual({
+    expect({ exitCode: run.exitCode, line: run.stdout.split('\n')[3] }).toEqual({
       exitCode: 1,
-      line: '  main  ✗ The server asks for a password, and DATABASE_URL gives none.'
+      line: '  └─ ✗ main   The server asks for a password, and DATABASE_URL gives none.'
     });
   }, 20_000);
 });

@@ -73,8 +73,11 @@ secondary text (`code`, `dim`) dim, and the five marks `✗` `⚠` `•` `✓` `
 marks). A command builds its output from the shared pieces in `packages/cli/src/output`, as of
 2026-11-20: the verdict line (`verdict.ts`), the direction (`direction.ts`), the counts
 (`counts.ts`), the tree (`tree.ts`), the error block (`error-block.ts`), the next step
-(`next-step.ts`), the footer (`footer.ts`) and links (`links.ts`); no command uses them yet. The
-rest is shared tooling:
+(`next-step.ts`), the footer (`footer.ts`) and links (`links.ts`). `review`, `gate`, `ping`,
+`env`, `init` and a bare `bfloo` build their text from them (`ping`, `env`, `init` and a bare
+`bfloo` as of 2026-11-21: a verdict line, one tree for what belongs to something, a note under a
+row, the next step last, and no summary line at the end); the errors, the wrong calls and the help
+do not yet. The rest is shared tooling:
 `packages/eslint-config`, `packages/typescript-config`, `packages/test-harness` (what every
 package's tests run with, and the playground script, `bun run playground`) and `packages/verify`,
 which runs every check and holds the specs of the scripts in `.husky/checks`, and the

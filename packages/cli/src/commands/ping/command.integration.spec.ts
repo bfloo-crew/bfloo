@@ -82,10 +82,11 @@ describe('bfloo ping, without a server', () => {
     expect(await ping(['--env', 'production'], project())).toEqual({
       exitCode: 1,
       stdout: [
-        'production',
-        "  main  ✗ PRODUCTION_DATABASE_URL isn't set (bfloo env --env production shows where it's looked for)",
+        'bfloo ping · 1 failed · 0 of 1 database reached',
         '',
-        '1 of 1 connection failed.',
+        '  production',
+        "  └─ ✗ main   PRODUCTION_DATABASE_URL isn't set",
+        "              Next: bfloo env --env production shows where it's looked for",
         ''
       ].join('\n'),
       stderr: ''
@@ -97,10 +98,10 @@ describe('bfloo ping, without a server', () => {
 
     expect({
       exitCode: outcome.exitCode,
-      last: outcome.stdout.trimEnd().split('\n').at(-1)
+      verdict: outcome.stdout.split('\n')[0]
     }).toEqual({
       exitCode: 1,
-      last: 'Nothing could be checked here: no environment is set up.'
+      verdict: 'bfloo ping · nothing checked · no environment is set up here'
     });
   });
 
@@ -110,11 +111,12 @@ describe('bfloo ping, without a server', () => {
     ).toEqual({
       exitCode: 1,
       stdout: [
-        'local',
-        `  main  ✗ ${WEAK_SAID}`,
-        '            allow_unverified_tls: true',
+        'bfloo ping · 1 failed · 0 of 1 database reached',
         '',
-        '1 of 1 connection failed.',
+        '  local',
+        `  └─ ✗ main   ${WEAK_SAID}`,
+        '              Fix:',
+        '              │ allow_unverified_tls: true',
         ''
       ].join('\n'),
       stderr: ''
@@ -128,9 +130,9 @@ describe('bfloo ping, without a server', () => {
       DATABASE_URL: 'postgres://app@127.0.0.1:1/app?sslmode=verify-full&sslrootcert=certs/none.pem'
     });
 
-    expect({ exitCode: outcome.exitCode, line: outcome.stdout.split('\n')[1] }).toEqual({
+    expect({ exitCode: outcome.exitCode, line: outcome.stdout.split('\n')[3] }).toEqual({
       exitCode: 1,
-      line: `  main  ✗ DATABASE_URL's sslrootcert names ${join(root, 'certs', 'none.pem')}, which doesn't exist.`
+      line: `  └─ ✗ main   DATABASE_URL's sslrootcert names ${join(root, 'certs', 'none.pem')}, which doesn't exist.`
     });
   });
 
@@ -238,8 +240,8 @@ describe('bfloo ping, its progress', () => {
       'line production (bold)',
       'task   main       Connecting…',
       `fail   main       ${WEAK_SAID}`,
-      "skip   analytics  not set up here: ANALYTICS_URL isn't set (bfloo env --env local shows where it's looked for)",
-      "skip   main       not set up here: PRODUCTION_DATABASE_URL isn't set (bfloo env --env production shows where it's looked for)",
+      "skip   analytics  not set up here: ANALYTICS_URL isn't set",
+      "skip   main       not set up here: PRODUCTION_DATABASE_URL isn't set",
       'finish'
     ]);
   });
@@ -257,16 +259,14 @@ describe('bfloo ping, its progress', () => {
 
     expect({
       ended: shown.events.filter((event) => /^(fail|skip|succeed) /.test(event)),
-      report: render(outcome.stdout, 0).split('\n').slice(1, 4)
+      report: render(outcome.stdout, 0).split('\n').slice(3, 7)
     }).toEqual({
-      ended: [
-        `fail   main       ${WEAK_SAID}`,
-        "fail   analytics  ANALYTICS_URL isn't set (bfloo env --env local shows where it's looked for)"
-      ],
+      ended: [`fail   main       ${WEAK_SAID}`, "fail   analytics  ANALYTICS_URL isn't set"],
       report: [
-        `  main       ✗ ${WEAK_SAID}`,
-        '                 allow_unverified_tls: true',
-        "  analytics  ✗ ANALYTICS_URL isn't set (bfloo env --env local shows where it's looked for)"
+        `  ├─ ✗ main        ${WEAK_SAID}`,
+        '  │                Fix:',
+        '  │                │ allow_unverified_tls: true',
+        "  └─ ✗ analytics   ANALYTICS_URL isn't set"
       ]
     });
   });
@@ -295,13 +295,13 @@ describePostgres('bfloo ping', () => {
       stdout: expect.stringMatching(
         new RegExp(
           [
-            '^local',
-            `  main       ✓ ${VERSION} · ${placeIn(connection)}, role postgres, superuser · no TLS \\(this machine\\)`,
-            String.raw`  analytics  – not set up here: ANALYTICS_URL isn't set \(bfloo env --env local shows where it's looked for\)`,
-            'production',
-            String.raw`  main       – not set up here: PRODUCTION_DATABASE_URL isn't set \(bfloo env --env production shows where it's looked for\)`,
+            '^bfloo ping · reached · the database reached; 2 not set up here',
             '',
-            String.raw`1 connection is reachable; 2 connections aren't set up here\.`,
+            '  local',
+            `  ├─ ✓ main        ${VERSION}   ${placeIn(connection)}   postgres \\(superuser\\)   no TLS, this machine`,
+            String.raw`  └─ – analytics   not set up here: ANALYTICS_URL isn't set`,
+            '  production',
+            String.raw`  └─ – main        not set up here: PRODUCTION_DATABASE_URL isn't set`,
             '$'
           ].join('\n')
         )
@@ -321,12 +321,14 @@ describePostgres('bfloo ping', () => {
 
     expect({
       exitCode: outcome.exitCode,
-      environments: outcome.stdout.split('\n').filter((line) => !line.startsWith(' ')),
-      last: outcome.stdout.trimEnd().split('\n').at(-1)
+      verdict: outcome.stdout.split('\n')[0],
+      environments: outcome.stdout
+        .split('\n')
+        .filter((line) => /^ {2}\S/.test(line) && !/[├└]/.test(line))
     }).toEqual({
       exitCode: 0,
-      environments: ['local', 'production', '', 'All 2 connections are reachable.', ''],
-      last: 'All 2 connections are reachable.'
+      verdict: 'bfloo ping · reached · all 2 databases reached',
+      environments: ['  local', '  production']
     });
   });
 
@@ -337,9 +339,11 @@ describePostgres('bfloo ping', () => {
 
     const outcome = await ping(['--env', 'local', '--db', 'main'], root);
 
-    expect({ exitCode: outcome.exitCode, line: outcome.stdout.split('\n')[1] }).toEqual({
+    expect({ exitCode: outcome.exitCode, line: outcome.stdout.split('\n')[3] }).toEqual({
       exitCode: 0,
-      line: expect.stringMatching(new RegExp(`^  main  ✓ ${VERSION} · ${placeIn(connection)},`))
+      line: expect.stringMatching(
+        new RegExp(`^  └─ ✓ main   ${VERSION}   ${placeIn(connection)}   `)
+      )
     });
   });
 
@@ -357,10 +361,11 @@ describePostgres('bfloo ping', () => {
     }).toEqual({
       exitCode: 1,
       stdout: [
-        'local',
-        "  main  ✗ The server refused the password for 'postgres', or has no role by that name.",
+        'bfloo ping · 1 failed · 0 of 1 database reached',
         '',
-        '1 of 1 connection failed.',
+        '  local',
+        "  └─ ✗ main   The server refused the password for 'postgres', or has no role by that name.",
+        '              Next: bfloo env --env local shows where its variables come from',
         ''
       ].join('\n'),
       stderr: '',
@@ -421,9 +426,9 @@ describePostgres(
         DATABASE_URL: addressOf(connection, '?sslmode=verify-full&sslrootcert=certs/ca.pem')
       });
 
-      expect({ exitCode: outcome.exitCode, line: outcome.stdout.split('\n')[1] }).toEqual({
+      expect({ exitCode: outcome.exitCode, line: outcome.stdout.split('\n')[3] }).toEqual({
         exitCode: 0,
-        line: expect.stringMatching(/ · TLS 1\.[23], server verified$/)
+        line: expect.stringMatching(/ {3}TLS 1\.[23], server verified$/)
       });
     });
   },

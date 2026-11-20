@@ -5,12 +5,13 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { type Ending, HANG, markSlot, VERBATIM } from '@bfloo/terminal';
+import { HANG } from '@bfloo/terminal';
 import { asCommand, asKey, asPath, asVariable, say } from '@bfloo/words';
 
 import { CONFIG_DOCS } from '../../config/constants.ts';
+import { asName, mark } from '../../output/spans.ts';
 import { render } from '../../output/terminal.ts';
-import type { Line, StyledSpan, Text } from '../../output/types.ts';
+import type { Text } from '../../output/types.ts';
 import { planWith, planWithNothingFound } from './plan.fixtures.ts';
 import {
   existsWords,
@@ -37,30 +38,6 @@ const shown = (text: Text) => render(text, 0).split('\n').slice(0, -1);
 const summary = (...args: Parameters<typeof renderInit>) =>
   render(renderInit(...args), 0).split('\n');
 
-// A note's mark as the summary styles it: the mark in its slot, styled as that mark
-const mark = (key: Ending): StyledSpan => ({ text: markSlot(key), style: key });
-
-// The common plan's rows as the summary styles them, DATABASE_URL and .env.local marked
-const STYLED_ROWS: Line[] = [
-  ['  ', 'engine', '       ', HANG, 'PostgreSQL 16'],
-  ['  ', 'database', '     ', HANG, 'main'],
-  [
-    '  ',
-    'environment',
-    '  ',
-    HANG,
-    ...say`local reads ${asVariable('DATABASE_URL')} from ${asPath('.env.local')}`
-  ]
-];
-
-// What to run next once an address was found, as the summary styles it: each command marked
-const STYLED_NEXT: Line[] = [
-  [],
-  ['Next:'],
-  ['  ', asCommand('bfloo env'), '     ', HANG, 'where each variable comes from'],
-  ['  ', asCommand('bfloo ping'), '    ', HANG, 'connect, read-only, and check it']
-];
-
 // A repository's git plan for the files given, each with its status
 const repository = (
   files: FileGit[],
@@ -70,34 +47,40 @@ const repository = (
 // A git plan that keeps the common plan's file out already, so it notes only a ✓
 const KEPT_OUT = repository([{ file: '.env.local', status: 'ignored' }]);
 
-// The notes a written summary shows about what was found, its lines marked – or ⚠, git saying
-// only a ✓ as the plan's file is kept out of git already
+// The notes a written summary shows about what was found: its lines marked • – or ⚠, git saying
+// only a ✓ as the plan's file is kept out of git already, each without its indent
 const notesOf = (plan: Plan) =>
-  summary({ ...plan, git: KEPT_OUT }, WRITTEN).filter((line) => /^[–⚠]/.test(line));
+  summary({ ...plan, git: KEPT_OUT }, WRITTEN)
+    .filter((line) => /^ {2}[•–⚠✗]/.test(line))
+    .map((line) => line.trim());
 
 // What a summary notes when no address was found
-const NOTHING_FOUND = '– No PostgreSQL address in .env.local, .env.development, .env or your shell';
+const NOTHING_FOUND = '• No PostgreSQL address in .env.local, .env.development, .env or your shell';
 
-// The rows every summary of the common plan starts with
+// The verdict line of a written summary
+const DONE = 'bfloo init · done · wrote bfloo/config.yaml';
+
+// The rows every summary of the common plan shows
 const ROWS = [
-  '  engine       PostgreSQL 16',
-  '  database     main',
-  '  environment  local reads DATABASE_URL from .env.local'
+  '  database      main, PostgreSQL 16',
+  '  environment   local, reads DATABASE_URL from .env.local'
 ];
 
 // What to run next once an address was found
 const NEXT = [
   '',
-  'Next:',
-  '  bfloo env     where each variable comes from',
-  '  bfloo ping    connect, read-only, and check it',
+  '  Next',
+  '  1. bfloo env    where each variable comes from',
+  '  2. bfloo ping   connect, read-only, and check it',
   ''
 ];
 
-// The lines a written summary of the common plan shows between its rows and what's next: what git
-// says, and init did
+// The notes a written summary of the common plan shows, as marked lines: the failures and the
+// warnings first, the others after the rows
 const gitLinesOf = (git: GitPlan, changes: Partial<Plan> = {}) =>
-  summary(planWith({ git, ...changes }), WRITTEN).slice(ROWS.length + 1, -NEXT.length);
+  summary(planWith({ git, ...changes }), WRITTEN)
+    .filter((line) => /^ {2}[✓✗⚠•–]/.test(line))
+    .map((line) => line.trim());
 
 // What git says of the project, each with the lines the summary shows for it
 const GIT_SAYS: { case: string; git: GitPlan; changes?: Partial<Plan>; notes: string[] }[] = [
@@ -130,13 +113,13 @@ const GIT_SAYS: { case: string; git: GitPlan; changes?: Partial<Plan>; notes: st
   {
     case: 'a line added',
     git: repository([{ file: '.env.local', status: 'added' }]),
-    notes: ['✓ Added .env.local to .gitignore']
+    notes: ['✓ .env.local added to .gitignore']
   },
   {
     case: 'a .gitignore made, in a project in another folder',
     git: repository([{ file: '.env.local', status: 'added' }], { created: true }),
     changes: { where: 'apps/api' },
-    notes: ['✓ Made apps/api/.gitignore with .env.local']
+    notes: ['✓ apps/api/.gitignore made, with .env.local']
   },
   {
     case: 'a file left with --no-gitignore',
@@ -169,8 +152,8 @@ const GIT_SAYS: { case: string; git: GitPlan; changes?: Partial<Plan>; notes: st
       configIgnoredBy: '*.yaml (.gitignore)'
     }),
     notes: [
-      '✓ .env.local is kept out of git',
-      "⚠ git keeps bfloo/config.yaml out, by *.yaml (.gitignore): it won't be committed"
+      "⚠ git keeps bfloo/config.yaml out, by *.yaml (.gitignore): it won't be committed",
+      '✓ .env.local is kept out of git'
     ]
   }
 ];
@@ -212,62 +195,90 @@ describe('planLines', () => {
 
     expect(planLines(plan)).toEqual([
       say`bfloo init will write ${asPath('bfloo/config.yaml')}`,
-      ['  ', 'engine', '       ', HANG, 'PostgreSQL 16'],
-      ['  ', 'database', '     ', HANG, 'main'],
+      ['  ', 'database', '      ', HANG, asName('main'), ', PostgreSQL 16'],
       [
         '  ',
         'environment',
-        '  ',
+        '   ',
         HANG,
-        ...say`local reads ${asVariable('DATABASE_URL')} from ${asPath('.env.local')}, then ${asPath('.env')}`
+        asName('local'),
+        ', reads ',
+        ...say`${asVariable('DATABASE_URL')} from ${asPath('.env.local')}, then ${asPath('.env')}`,
+        ''
       ],
       [
         '  ',
         asPath('.gitignore'),
-        '   ',
+        '    ',
         HANG,
         ...say`gets ${asPath('.env.local')} and ${asPath('.env')}`
       ],
-      [mark('skip'), ' ', HANG, ...say`Same address also in ${asVariable('POSTGRES_URL')}`]
+      [mark('note'), ' ', HANG, ...say`Same address also in ${asVariable('POSTGRES_URL')}`]
     ]);
   });
 
   test('leaves the notes out when asked to', () => {
     expect(shown(planLines(planWithNothingFound(), false))).toEqual([
       'bfloo init will write bfloo/config.yaml',
-      '  engine       PostgreSQL 16',
-      '  database     main',
-      '  environment  local reads DATABASE_URL from .env.local (not set yet)',
-      '  .gitignore   gets .env.local'
+      '  database      main, PostgreSQL 16',
+      '  environment   local, reads DATABASE_URL from .env.local (not set yet)',
+      '  .gitignore    gets .env.local'
     ]);
+  });
+
+  test('gives each note the mark the summary gives it', () => {
+    expect(shown(planLines(planWithNothingFound()))).toContain(`${NOTHING_FOUND}`);
   });
 });
 
 describe('renderInit', () => {
-  test('says what it wrote, how, what git now keeps out, and what to run next', () => {
-    const plan = planWith({ git: repository([{ file: '.env.local', status: 'added' }]) });
-
-    expect(renderInit(plan, WRITTEN)).toEqual([
-      [mark('succeed'), ' ', HANG, 'Wrote ', asPath('bfloo/config.yaml')],
-      ...STYLED_ROWS,
-      [
-        mark('succeed'),
-        ' ',
-        HANG,
-        ...say`Added ${asPath('.env.local')} to ${asPath('.gitignore')}`
-      ],
-      ...STYLED_NEXT
-    ]);
-  });
-
-  test('shows the plain text of the same summary, as a person without colour reads it', () => {
+  test('says the config was written, what it holds, what git now keeps out, and what to run next', () => {
     const plan = planWith({ git: repository([{ file: '.env.local', status: 'added' }]) });
 
     expect(summary(plan, WRITTEN)).toEqual([
-      '✓ Wrote bfloo/config.yaml',
+      DONE,
+      '',
       ...ROWS,
-      '✓ Added .env.local to .gitignore',
+      '  ✓ .env.local added to .gitignore',
       ...NEXT
+    ]);
+  });
+
+  test('marks the names, variables, paths and commands of the same summary, each by what it is', () => {
+    const plan = planWith({ git: repository([{ file: '.env.local', status: 'added' }]) });
+
+    expect(renderInit(plan, WRITTEN)).toEqual([
+      [
+        { text: 'bfloo init', style: 'command' },
+        ' ',
+        { label: 'done', tone: 'green' },
+        ' ',
+        'wrote ',
+        asPath('bfloo/config.yaml')
+      ],
+      [],
+      ['  ', 'database', '      ', HANG, asName('main'), ', PostgreSQL 16'],
+      [
+        '  ',
+        'environment',
+        '   ',
+        HANG,
+        asName('local'),
+        ', reads ',
+        ...say`${asVariable('DATABASE_URL')} from ${asPath('.env.local')}`,
+        ''
+      ],
+      [
+        '  ',
+        mark('ok'),
+        ' ',
+        HANG,
+        ...say`${asPath('.env.local')} added to ${asPath('.gitignore')}`
+      ],
+      [],
+      ['  ', { text: 'Next', style: 'heading' }],
+      ['  ', '1.', ' ', asCommand('bfloo env'), '    ', HANG, 'where each variable comes from'],
+      ['  ', '2.', ' ', asCommand('bfloo ping'), '   ', HANG, 'connect, read-only, and check it']
     ]);
   });
 
@@ -277,58 +288,109 @@ describe('renderInit', () => {
     });
 
     expect(summary(plan, { ...WRITTEN, confirmed: true })).toEqual([
-      '✓ Wrote bfloo/config.yaml',
-      '✓ Made .gitignore with .env.local',
+      DONE,
+      '',
+      '  ✓ .gitignore made, with .env.local',
       ...NEXT
     ]);
   });
 
-  test('shows a dry run: what would be written and added, the text, and that nothing was', () => {
-    expect(renderInit(planWith(), DRY_RUN)).toEqual([
-      [mark('skip'), ' ', HANG, 'Would write ', asPath('bfloo/config.yaml')],
-      ...STYLED_ROWS,
-      [
-        mark('skip'),
-        ' ',
-        HANG,
-        ...say`Would add ${asPath('.env.local')} to ${asPath('.gitignore')}`
-      ],
-      [],
-      ['  databases: {}', VERBATIM],
-      [],
-      ['  environments: {}', VERBATIM],
-      [],
-      ['Nothing written (--dry-run).']
+  test('puts a warning or a failure first, right under the verdict, the failure before the warning, and says done with a warning', () => {
+    const plan = planWith({
+      unreadable: [{ file: '.env.development', reason: 'permission denied', code: 'EACCES' }],
+      passedOver: [{ name: 'POSTGRES_URL', file: '.env' }],
+      git: repository(
+        [
+          { file: '.env.local', status: 'added' },
+          { file: '.env.x', status: 'failed', message: ['Nope.'] }
+        ],
+        { configIgnoredBy: '*.yaml (.gitignore)' }
+      )
+    });
+
+    expect(summary(plan, WRITTEN)).toEqual([
+      'bfloo init · done, with a warning · wrote bfloo/config.yaml',
+      '',
+      "  ✗ Couldn't keep .env.x out of git: Nope. Add it to .gitignore yourself before you commit.",
+      "  ⚠ .env.development can't be read: permission denied, so it wasn't looked in",
+      "  ⚠ git keeps bfloo/config.yaml out, by *.yaml (.gitignore): it won't be committed",
+      '',
+      ...ROWS,
+      "  • POSTGRES_URL in .env isn't a PostgreSQL address, so it wasn't used",
+      '  ✓ .env.local added to .gitignore',
+      ...NEXT
     ]);
   });
 
+  test('says done with a warning too when the plan the person confirmed held the warning', () => {
+    const plan = planWith({
+      unreadable: [{ file: '.env.development', reason: 'permission denied', code: 'EACCES' }],
+      git: repository([{ file: '.env.local', status: 'added' }])
+    });
+
+    expect(summary(plan, { ...WRITTEN, confirmed: true }).slice(0, 4)).toEqual([
+      'bfloo init · done, with a warning · wrote bfloo/config.yaml',
+      '',
+      '  ✓ .env.local added to .gitignore',
+      ''
+    ]);
+  });
+
+  test('colours the verdict label green when done, yellow with a warning or a dry run', () => {
+    const toneOf = (plan: Plan, ending: typeof WRITTEN) => {
+      const [verdict = []] = renderInit(plan, ending);
+      return verdict.find((span) => typeof span === 'object' && 'tone' in span);
+    };
+    const warned = planWith({
+      unreadable: [{ file: '.env.development', reason: 'permission denied', code: 'EACCES' }]
+    });
+
+    expect(toneOf(planWith(), WRITTEN)).toEqual({ label: 'done', tone: 'green' });
+    expect(toneOf(planWith(), DRY_RUN)).toEqual({ label: 'dry run', tone: 'yellow' });
+    expect(toneOf(warned, WRITTEN)).toEqual({ label: 'done, with a warning', tone: 'yellow' });
+  });
+
+  test('shows a dry run: what would be written and added, the text behind an edge, and that nothing was', () => {
+    expect(summary(planWith(), DRY_RUN)).toEqual([
+      'bfloo init · dry run · would write bfloo/config.yaml',
+      '',
+      ...ROWS,
+      '  – Would add .env.local to .gitignore',
+      '',
+      '  │ databases: {}',
+      '  │',
+      '  │ environments: {}',
+      '',
+      '  Nothing written (--dry-run).',
+      ''
+    ]);
+  });
+
+  test('never wraps a line of a dry run, and dims its footer', () => {
+    const lines = render(
+      renderInit(planWith(), { ...DRY_RUN, text: `databases: ${'x'.repeat(60)}\n` }),
+      16,
+      30
+    );
+
+    expect(lines).toContain(`\x1b[2m│ \x1b[22mdatabases: ${'x'.repeat(60)}\n`);
+    expect(lines).toContain('\x1b[2mNothing written (--dry-run).\x1b[22m');
+  });
+
   test('says where it looked when nothing was found, and the line to add first', () => {
-    expect(renderInit({ ...planWithNothingFound(), git: KEPT_OUT }, WRITTEN)).toEqual([
-      [mark('succeed'), ' ', HANG, 'Wrote ', asPath('bfloo/config.yaml')],
-      ['  ', 'engine', '       ', HANG, 'PostgreSQL 16'],
-      ['  ', 'database', '     ', HANG, 'main'],
-      [
-        '  ',
-        'environment',
-        '  ',
-        HANG,
-        ...say`local reads ${asVariable('DATABASE_URL')} from ${asPath('.env.local')} (not set yet)`
-      ],
-      [
-        mark('skip'),
-        ' ',
-        HANG,
-        ...say`No PostgreSQL address in ${asPath('.env.local')}, ${asPath('.env.development')}, ${asPath('.env')} or your shell`
-      ],
-      [mark('succeed'), ' ', HANG, ...say`${asPath('.env.local')} is kept out of git`],
-      [],
-      ['Next:'],
-      ['  1. ', HANG, ...say`Add ${asVariable('DATABASE_URL')} to ${asPath('.env.local')}:`],
-      [
-        ...say`       ${asVariable('DATABASE_URL')}=postgres://user:password@localhost:5432/database`,
-        VERBATIM
-      ],
-      ['  2. ', asCommand('bfloo ping'), '    ', HANG, 'connect, read-only, and check it']
+    expect(summary({ ...planWithNothingFound(), git: KEPT_OUT }, WRITTEN)).toEqual([
+      DONE,
+      '',
+      '  database      main, PostgreSQL 16',
+      '  environment   local, reads DATABASE_URL from .env.local (not set yet)',
+      `  ${NOTHING_FOUND}`,
+      '  ✓ .env.local is kept out of git',
+      '',
+      '  Next',
+      '  1. Add DATABASE_URL to .env.local:',
+      '     DATABASE_URL=postgres://user:password@localhost:5432/database',
+      '  2. bfloo ping   connect, read-only, and check it',
+      ''
     ]);
   });
 
@@ -340,18 +402,19 @@ describe('renderInit', () => {
     });
 
     expect(summary(plan, WRITTEN)).toEqual([
-      '✓ Wrote bfloo/config.yaml',
-      '  engine       PostgreSQL 16',
-      '  database     main',
-      "  environment  local reads DATABASE_URL from .env (can't be read)",
-      "⚠ .env can't be read: permission denied, so it wasn't looked in",
-      '– No PostgreSQL address in the files bfloo could read, or your shell',
-      '✓ .env is kept out of git',
+      'bfloo init · done, with a warning · wrote bfloo/config.yaml',
       '',
-      'Next:',
+      "  ⚠ .env can't be read: permission denied, so it wasn't looked in",
+      '',
+      '  database      main, PostgreSQL 16',
+      "  environment   local, reads DATABASE_URL from .env (can't be read)",
+      '  • No PostgreSQL address in the files bfloo could read, or your shell',
+      '  ✓ .env is kept out of git',
+      '',
+      '  Next',
       "  1. Make .env readable: bfloo couldn't look in it",
-      '  2. bfloo env     where each variable comes from',
-      '  3. bfloo ping    connect, read-only, and check it',
+      '  2. bfloo env    where each variable comes from',
+      '  3. bfloo ping   connect, read-only, and check it',
       ''
     ]);
   });
@@ -363,18 +426,16 @@ describe('renderInit', () => {
       git: { found: 'outside' }
     });
 
-    expect(renderInit(plan, WRITTEN)).toEqual([
-      [mark('succeed'), ' ', HANG, 'Wrote ', asPath('apps/api/bfloo/config.yaml')],
-      ...STYLED_ROWS,
-      [
-        mark('skip'),
-        ' ',
-        HANG,
-        ...say`Not in a git repository: ${asPath('apps/api/.gitignore')} left alone`
-      ],
-      [],
-      say`Next, in ${asPath('apps/api')}:`,
-      ...STYLED_NEXT.slice(2)
+    expect(summary(plan, WRITTEN)).toEqual([
+      'bfloo init · done · wrote apps/api/bfloo/config.yaml',
+      '',
+      ...ROWS,
+      '  – Not in a git repository: apps/api/.gitignore left alone',
+      '',
+      '  Next, in apps/api:',
+      '  1. bfloo env    where each variable comes from',
+      '  2. bfloo ping   connect, read-only, and check it',
+      ''
     ]);
   });
 
@@ -393,7 +454,7 @@ describe('renderInit', () => {
         ...say`${asPath('.env.development')} can't be read: permission denied, so it wasn't looked in`
       ],
       [
-        mark('skip'),
+        mark('note'),
         ' ',
         HANG,
         ...say`${asVariable('POSTGRES_URL')} in ${asPath('.env')} isn't a PostgreSQL address, so it wasn't used`
@@ -405,7 +466,7 @@ describe('renderInit', () => {
         ...say`${asVariable('DATABASE_URL')} in your shell isn't a PostgreSQL address, and hides the one in ${asPath('.env.local')} while it is set`
       ],
       [
-        mark('skip'),
+        mark('note'),
         ' ',
         HANG,
         ...say`Also found ${asVariable('PGHOST')} and ${asVariable('PGUSER')} in your shell, not used: edit the connection in ${asPath('bfloo/config.yaml')} to use it`
@@ -426,14 +487,16 @@ describe('renderInit', () => {
       ])
     });
 
-    expect(renderInit(plan, WRITTEN).slice(4, 6)).toEqual([
+    expect(renderInit(plan, WRITTEN).slice(2, 4)).toEqual([
       [
+        '  ',
         mark('fail'),
         ' ',
         HANG,
         ...say`Couldn't keep ${asPath('.env.local')} out of git: Can't add to ${asPath('.gitignore')}: permission denied. Add it to ${asPath('.gitignore')} yourself before you commit.`
       ],
       [
+        '  ',
         mark('warn'),
         ' ',
         HANG,
@@ -458,12 +521,12 @@ describe('renderInit', () => {
     {
       case: 'an address passed over in a file',
       plan: planWith({ passedOver: [{ name: 'POSTGRES_URL', file: '.env' }] }),
-      notes: ["– POSTGRES_URL in .env isn't a PostgreSQL address, so it wasn't used"]
+      notes: ["• POSTGRES_URL in .env isn't a PostgreSQL address, so it wasn't used"]
     },
     {
       case: 'an address passed over in the shell',
       plan: planWith({ passedOver: [{ name: 'POSTGRES_URL' }] }),
-      notes: ["– POSTGRES_URL in your shell isn't a PostgreSQL address, so it wasn't used"]
+      notes: ["• POSTGRES_URL in your shell isn't a PostgreSQL address, so it wasn't used"]
     },
     {
       case: "a shell's address that hides the file's the config reads",
@@ -476,7 +539,7 @@ describe('renderInit', () => {
       case: 'another address not used',
       plan: planWith({ alternatives: [{ variables: ['POSTGRES_URL'], files: ['.env'] }] }),
       notes: [
-        '– Also found POSTGRES_URL in .env, not used: edit the connection in bfloo/config.yaml to use it'
+        '• Also found POSTGRES_URL in .env, not used: edit the connection in bfloo/config.yaml to use it'
       ]
     },
     {
@@ -487,7 +550,7 @@ describe('renderInit', () => {
           { variables: ['PGHOST', 'PGDATABASE', 'PGUSER'], files: ['.env.local'] }
         ]
       }),
-      notes: ['– Same address also in POSTGRES_URL, and in PGHOST, PGDATABASE and PGUSER']
+      notes: ['• Same address also in POSTGRES_URL, and in PGHOST, PGDATABASE and PGUSER']
     },
     {
       case: 'an address above a project that has none',
@@ -496,7 +559,7 @@ describe('renderInit', () => {
       }),
       notes: [
         NOTHING_FOUND,
-        '– ../../.env sets DATABASE_URL: list it in env_files if bfloo should read it'
+        '• ../../.env sets DATABASE_URL: list it in env_files if bfloo should read it'
       ]
     },
     {
@@ -505,12 +568,12 @@ describe('renderInit', () => {
         envPassedOver: 'folder',
         unreadable: [{ file: '.env', reason: 'it is a folder', code: 'EISDIR' }]
       }),
-      notes: [NOTHING_FOUND, '– .env is a folder, so the address goes in .env.local']
+      notes: [NOTHING_FOUND, '• .env is a folder, so the address goes in .env.local']
     },
     {
       case: '.env committed to git',
       plan: planWithNothingFound({ envPassedOver: 'tracked' }),
-      notes: [NOTHING_FOUND, '– .env is committed to git, so the address goes in .env.local']
+      notes: [NOTHING_FOUND, '• .env is committed to git, so the address goes in .env.local']
     },
     {
       case: 'variables from the shell alone',
@@ -521,7 +584,7 @@ describe('renderInit', () => {
       notes: ['⚠ Teammates and CI need PGHOST, PGDATABASE and PGUSER set in their shell too']
     }
   ])('notes $case', ({ plan, notes }) => {
-    expect(notesOf(plan)).toEqual([...notes]);
+    expect([...notesOf(plan)].sort()).toEqual([...notes].sort());
   });
 
   test.each(GIT_SAYS)('says what git says $case', ({ git, changes, notes }) => {
@@ -545,7 +608,7 @@ describe('renderInit', () => {
       git: repository([{ file: '.env', status: 'tracked' }])
     });
 
-    expect(summary(plan, WRITTEN)).toContain(note);
+    expect(summary(plan, WRITTEN)).toContain(`  ${note}`);
   });
 
   test('says to keep the password out of a committed file the address is still to be set in', () => {
@@ -554,7 +617,7 @@ describe('renderInit', () => {
     });
 
     expect(summary(plan, WRITTEN)).toContain(
-      '⚠ .env.local is committed to git: keep the password out of it, in a file git ignores'
+      '  ⚠ .env.local is committed to git: keep the password out of it, in a file git ignores'
     );
   });
 });

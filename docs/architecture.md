@@ -161,9 +161,9 @@ this list: a change that adds, moves or removes a file updates it.
   `review` or `gate` that could not be made, the five marks `OUTPUT_MARKS` with their one meaning
   each, and the spaces and branches the pieces are drawn with),
   `exit-codes-docs.fixtures.ts` and its spec (`manual/cli/exit-codes.md` lists exactly those
-  codes), `layout.ts` (where a line's continuation lines start, a line never wrapped, a line moved
-  right: `hung`, `columnLine`, `verbatim`, `indented`), `problem-list.ts` (a file's problems laid
-  out), `json.ts` (the `--json` line), `terminal.ts` (the look of each style, one table, and text
+  codes), `layout.ts` (where a line's continuation lines start, a line never wrapped, text
+  behind an edge, a line moved right: `hung`, `columnLine`, `verbatim`, `edged`, `indented`),
+  `problem-list.ts` (a file's problems laid out), `json.ts` (the `--json` line), `terminal.ts` (the look of each style, one table, and text
   rendered safely for a stream, each line wrapped to its width; how many colours it shows, how
   wide a line may be, the wrapping and the painting are `@bfloo/terminal`'s). Then the pieces every
   command's output is built from (as of 2026-11-20), each a pure function returning lines or
@@ -171,11 +171,14 @@ this list: a change that adds, moves or removes a file updates it.
   the five marks), `verdict.ts` (`bfloo <command>`, a label, one sentence), `direction.ts` (from
   and to, `──▶` for a change, `≠` for drift, a dim note under it, a part at the right),
   `counts.ts` (counted things, a zero dim, a mark before a count), `tree.ts` (nodes with a mark,
-  a name, a text, a code at the right, lines after them and children, drawn with `├─ ` and `└─ `,
-  a wrapped text carrying the branch on), `error-block.ts` (rustc's shape: what happened, labelled
-  fields, the end of a tool's output behind a `│`, a next step), `next-step.ts` (the `Next:` line
-  and the numbered `Next` list), `footer.ts` (secondary facts, dim) and `links.ts` (a URL as a
-  link whose text is the URL). No command uses them yet; each switches to them in its own commit.
+  a name that may keep a look of its own, a text, a code at the right, lines after them and
+  children, drawn with `├─ ` and `└─ `, a wrapped text carrying the branch on, the names lined up
+  among siblings or across a whole depth), `error-block.ts`
+  (rustc's shape: what happened, labelled fields, the end of a tool's output behind a `│`, a next
+  step), `next-step.ts` (the `Next:` line and the numbered `Next` list, of commands and of other
+  steps such as a line to add to a file), `footer.ts` (secondary facts, dim) and `links.ts` (a URL
+  as a link whose text is the URL). `review`, `gate`, `ping`, `env`, `init` and a bare `bfloo`
+  use them (as of 2026-11-21); the errors and the help switch in their own commits.
 - **`config`**, pure, text in and a config or every problem out, and a config out as text:
   `constants.ts` (where every option is told), `schema/` (the shape, mirroring the file's nesting:
   `said`, `mappings`, `values`, `connection`, `file`), `rules.ts` (what the schema can't see),

@@ -3,8 +3,8 @@
 import { indented } from '../output/layout.ts';
 import type { Line, Text } from '../output/types.ts';
 
-// How far each part is moved in under the verdict
-const PART_INDENT = 2;
+/** How far each part, and what is shown under the verdict, is moved in, in spaces. */
+export const PART_INDENT = 2;
 
 /**
  * Puts a report together: the verdict line first, then each part that has anything to say, a blank

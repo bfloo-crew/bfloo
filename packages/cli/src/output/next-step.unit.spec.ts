@@ -1,9 +1,9 @@
-// `nextStep` and `nextSteps`: the line that says what to do, and the numbered list of commands, as
-// a pipe and a terminal show them
+// `nextStep` and `nextSteps`: the line that says what to do, and the numbered list of commands and
+// other steps, as a pipe and a terminal show them
 
 import { describe, expect, test } from 'bun:test';
 
-import { asCommand } from '@bfloo/words';
+import { asCommand, asPath, asVariable } from '@bfloo/words';
 
 import { nextStep, nextSteps } from './next-step.ts';
 import { render } from './terminal.ts';
@@ -69,6 +69,32 @@ describe('nextSteps', () => {
     ]);
 
     expect(render(lines, 0)).toBe('Next\n1. 表   a\n2. bb   b\n');
+  });
+
+  test('numbers a step that is no command among the others, its line to copy under it, never wrapped', () => {
+    const lines = nextSteps([
+      { action: ['Add ', asVariable('URL'), ' to .env:'], copy: ['URL=postgres://user@host/db'] },
+      { command: 'bfloo ping', meaning: ['connect'] }
+    ]);
+
+    expect(render(lines, 0, 12)).toBe(
+      'Next\n1. Add URL\n   to .env:\n   URL=postgres://user@host/db\n2. bfloo ping   connect\n'
+    );
+  });
+
+  test('numbers a step that is no command alone, with no line to copy', () => {
+    expect(render(nextSteps([{ action: ['Make .env readable'] }]), 0)).toBe(
+      'Next\n1. Make .env readable\n'
+    );
+  });
+
+  test('puts the heading given in the place of the word Next', () => {
+    const lines = nextSteps(
+      [{ command: 'bfloo env', meaning: ['x'] }],
+      ['Next, in ', asPath('apps/api'), ':']
+    );
+
+    expect(render(lines, 0)).toBe('Next, in apps/api:\n1. bfloo env   x\n');
   });
 
   test('is no lines for no steps', () => {

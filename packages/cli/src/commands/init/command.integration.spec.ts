@@ -159,15 +159,15 @@ describe('bfloo init', () => {
     expect(ran).toEqual({
       exitCode: 0,
       stdout: [
-        '✓ Wrote bfloo/config.yaml',
-        '  engine       PostgreSQL 16',
-        '  database     main',
-        '  environment  local reads DATABASE_URL from .env.local',
-        '✓ Made .gitignore with .env.local',
+        'bfloo init · done · wrote bfloo/config.yaml',
         '',
-        'Next:',
-        '  bfloo env     where each variable comes from',
-        '  bfloo ping    connect, read-only, and check it',
+        '  database      main, PostgreSQL 16',
+        '  environment   local, reads DATABASE_URL from .env.local',
+        '  ✓ .gitignore made, with .env.local',
+        '',
+        '  Next',
+        '  1. bfloo env    where each variable comes from',
+        '  2. bfloo ping   connect, read-only, and check it',
         ''
       ].join('\n'),
       stderr: ''
@@ -283,8 +283,9 @@ describe('bfloo init', () => {
     const ran = await init(['--dry-run'], repo);
 
     expect(ran.exitCode).toBe(0);
-    expect(ran.stdout).toContain('– Would add .env.local to .gitignore\n');
-    expect(ran.stdout).toEndWith('Nothing written (--dry-run).\n');
+    expect(ran.stdout).toStartWith('bfloo init · dry run · would write bfloo/config.yaml\n');
+    expect(ran.stdout).toContain('  – Would add .env.local to .gitignore\n');
+    expect(ran.stdout).toEndWith('\n  Nothing written (--dry-run).\n');
     expect(tree(repo)).toEqual(before);
   });
 
@@ -331,7 +332,7 @@ describe('bfloo init', () => {
     const ran = await init([], repo);
 
     expect(ran.stdout).toContain(
-      '  environment  local reads DATABASE_URL from .env.local\n– Also found POSTGRES_URL in .env, not used: edit the connection in bfloo/config.yaml to use it\n'
+      '  environment   local, reads DATABASE_URL from .env.local\n  • Also found POSTGRES_URL in .env, not used: edit the connection in bfloo/config.yaml to use it\n'
     );
   });
 
@@ -347,12 +348,13 @@ describe('bfloo init', () => {
     expect(ran).toEqual({
       exitCode: 0,
       stdout: [
-        '✓ Wrote bfloo/config.yaml',
-        '✓ Made .gitignore with .env',
+        'bfloo init · done · wrote bfloo/config.yaml',
         '',
-        'Next:',
-        '  bfloo env     where each variable comes from',
-        '  bfloo ping    connect, read-only, and check it',
+        '  ✓ .gitignore made, with .env',
+        '',
+        '  Next',
+        '  1. bfloo env    where each variable comes from',
+        '  2. bfloo ping   connect, read-only, and check it',
         ''
       ].join('\n'),
       stderr: ''
@@ -438,7 +440,7 @@ describe('bfloo init', () => {
     const ran = await init([], repo);
 
     expect(ran.stdout).toContain(
-      "⚠ .env is committed to git: if it holds a password, move DATABASE_URL to .env.local, list .env.local in env_files, keep it out of git, and rotate the password, as git's history keeps it\n"
+      "  ⚠ .env is committed to git: if it holds a password, move DATABASE_URL to .env.local, list .env.local in env_files, keep it out of git, and rotate the password, as git's history keeps it\n"
     );
     expect(existsSync(join(repo, '.gitignore'))).toBe(false);
   });
@@ -449,7 +451,9 @@ describe('bfloo init', () => {
 
     const ran = await init([], repo);
 
-    expect(ran.stdout).toContain('– .env is committed to git, so the address goes in .env.local\n');
+    expect(ran.stdout).toContain(
+      '  • .env is committed to git, so the address goes in .env.local\n'
+    );
     expect(configIn(repo)).toEqual(configReading({ url: { env: 'DATABASE_URL' } }, ['.env.local']));
     expect(readFileSync(join(repo, '.gitignore'), 'utf8')).toBe('.env.local\n');
   });
@@ -460,7 +464,7 @@ describe('bfloo init', () => {
     const ran = await init(['--no-gitignore'], repo);
 
     expect(ran.stdout).toContain(
-      '⚠ Left .gitignore alone (--no-gitignore): add .env.local to it\n'
+      '  ⚠ Left .gitignore alone (--no-gitignore): add .env.local to it\n'
     );
     expect(existsSync(join(repo, '.gitignore'))).toBe(false);
   });
@@ -473,7 +477,7 @@ describe('bfloo init', () => {
 
     expect(ran.exitCode).toBe(1);
     expect(ran.stdout).toContain(
-      "✗ Couldn't keep .env.local out of git: .gitignore is a symbolic link, which git doesn't read. Add it to .gitignore yourself before you commit.\n"
+      "  ✗ Couldn't keep .env.local out of git: .gitignore is a symbolic link, which git doesn't read. Add it to .gitignore yourself before you commit.\n"
     );
     expect(existsSync(join(repo, 'bfloo', 'config.yaml'))).toBe(true);
   });
@@ -498,7 +502,7 @@ describe('bfloo init', () => {
     const ran = await init([], repo);
 
     expect(ran.stdout).toContain(
-      'Next:\n  1. Add DATABASE_URL to .env:\n       DATABASE_URL=postgres://user:password@localhost:5432/database\n'
+      '  Next\n  1. Add DATABASE_URL to .env:\n     DATABASE_URL=postgres://user:password@localhost:5432/database\n'
     );
     expect(configIn(repo)).toEqual(configReading({ url: { env: 'DATABASE_URL' } }, ['.env']));
   });
@@ -521,7 +525,7 @@ describe('bfloo init', () => {
     const ran = await init(['--dir', 'apps/api'], repo);
 
     expect(ran.stdout).toContain(
-      '– ../../.env sets DATABASE_URL: list it in env_files if bfloo should read it\n'
+      '  • ../../.env sets DATABASE_URL: list it in env_files if bfloo should read it\n'
     );
   });
 
@@ -531,7 +535,7 @@ describe('bfloo init', () => {
     const ran = await init([], repo);
 
     expect(ran.stdout).toContain(
-      "⚠ git keeps bfloo/config.yaml out, by *.yaml (.gitignore): it won't be committed\n"
+      "  ⚠ git keeps bfloo/config.yaml out, by *.yaml (.gitignore): it won't be committed\n"
     );
   });
 });

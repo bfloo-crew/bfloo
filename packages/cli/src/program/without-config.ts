@@ -19,8 +19,11 @@ export const NO_PROJECT = say`No Bfloo project here: no ${asPath(CONFIG_FILE)} i
 
 /**
  * What is said after {@link NO_PROJECT}, as text: how to start one. `env` and `ping` say it on
- * stderr, a bare `bfloo` on stdout above its help; the JSON is for a program and leaves it out.
+ * stderr; the JSON is for a program and leaves it out. A bare `bfloo` says it its own way, as a
+ * next step (as of 2026-11-21).
  */
+// TODO(errors): say START_ONE with nextStep, as a bare bfloo does, when the errors move to the
+// shared pieces (feature 2b, errors commit)
 export const START_ONE = say`Start one with '${asCommand('bfloo init')}'.`;
 
 /**

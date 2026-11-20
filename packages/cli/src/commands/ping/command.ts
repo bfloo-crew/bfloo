@@ -118,7 +118,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const strict = environment !== undefined;
   const shown = format === 'text' ? progress?.({ transient: true }) : undefined;
 
-  // 5. Each environment's name, then a task for each database, laid out as the report is
+  // 5. Each environment's name, then a task for each database, laid out in columns for the spinner
   const width = labelWidthOf(chosen.targets.flatMap(({ databases }) => databases));
   const watched = chosen.targets.map(({ environment: name, databases }) => {
     shown?.line(name, 'bold');
@@ -150,8 +150,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
               throw new Error(`${name} has no connection '${db}', which targetsOf gave.`);
             }
             const checked = await checkOne(db, connection, found, root);
-            const { ending, words } = lineOf(checked, name, strict);
-            watched[at]?.[index]?.[ending](plain(words[0] ?? []));
+            const { ending, words } = lineOf(checked, strict);
+            watched[at]?.[index]?.[ending](plain(words));
             return checked;
           })
         )

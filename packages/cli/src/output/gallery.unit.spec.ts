@@ -1,18 +1,20 @@
 // A small gallery of the design's mockups (feature 2b), built from the shared pieces and compared
 // whole, as plain text and in 16 colours, so a command that switches to the pieces can rely on
 // what they look like together: the review's verdict, direction, counts and a two-item tree, then
-// the next step and a footer, under a verdict that wraps like a terminal's
+// the next step and a footer, under a verdict that wraps like a terminal's; and the mockups of
+// `ping`, `env` and `init`, each as its command's report puts it together
 
 import { describe, expect, test } from 'bun:test';
 
-import { asPath } from '@bfloo/words';
+import { asCommand, asPath, asVariable } from '@bfloo/words';
 
 import { countsLine } from './counts.ts';
 import { directionLines } from './direction.ts';
 import { footerLines } from './footer.ts';
-import { indented } from './layout.ts';
+import { columnLine, hung, indented } from './layout.ts';
 import { urlLink } from './links.ts';
-import { nextStep } from './next-step.ts';
+import { nextStep, nextSteps } from './next-step.ts';
+import { asName, mark } from './spans.ts';
 import { render } from './terminal.ts';
 import { tree } from './tree.ts';
 import type { Text } from './types.ts';
@@ -72,6 +74,164 @@ const REVIEW: Text = [
     ['Not compared: ', asPath('drizzle.__drizzle_migrations'), " (Drizzle's own table)"]
   ]).map((line) => indented(line, 2))
 ];
+
+// A ping with one database reached, one refused and one not set up, as the design draws it: the
+// verdict, then one tree of environments and their databases, each failure with what to do next
+const PING: Text = [
+  verdictLine('ping', { label: '1 failed', tone: 'red' }, [
+    '1 of 2 databases reached; 1 not set up here'
+  ]),
+  [],
+  ...tree([
+    {
+      name: 'local',
+      children: [
+        {
+          mark: 'ok',
+          name: 'main',
+          text: [
+            'PostgreSQL 16.15   127.0.0.1:54703/postgres   postgres (superuser)   no TLS, this machine'
+          ]
+        },
+        {
+          mark: 'fail',
+          name: 'analytics',
+          text: ['the server refused the password for postgres, or has no role by that name'],
+          after: [nextStep(['bfloo env --env local shows where its variables come from'])]
+        }
+      ]
+    },
+    {
+      name: 'production',
+      children: [
+        {
+          mark: 'skip',
+          name: 'main',
+          text: ["not set up here: PROD_DB_HOST, PROD_DB_USER and PROD_DB_PASSWORD aren't set"]
+        }
+      ]
+    }
+  ]).map((line) => indented(line, 2))
+];
+
+// An env report with one variable set and one not, as the design draws it: the verdict, one tree
+// of an environment and its variables in the look of a variable, and what to do next
+const ENV: Text = [
+  verdictLine('env', { label: '1 not set', tone: 'yellow' }, ['local reads 2 variables']),
+  [],
+  ...tree([
+    {
+      name: 'local',
+      text: ['reads ', asPath('.env')],
+      children: [
+        {
+          mark: 'ok',
+          name: 'DATABASE_URL',
+          nameSpan: asVariable('DATABASE_URL'),
+          text: [asPath('.env'), ', line 1']
+        },
+        {
+          mark: 'fail',
+          name: 'DB_PASSWORD',
+          nameSpan: asVariable('DB_PASSWORD'),
+          text: ['not set: looked in the shell and ', asPath('.env')]
+        }
+      ]
+    }
+  ]).map((line) => indented(line, 2)),
+  [],
+  indented(
+    nextStep([
+      'set it in the shell or in a file the environment reads, then ',
+      asCommand('bfloo ping')
+    ]),
+    2
+  )
+];
+
+// An init that wrote its config, as the design draws it: the verdict, the rows and what git did,
+// and the commands to run next
+const INIT: Text = [
+  verdictLine('init', { label: 'done', tone: 'green' }, ['wrote ', asPath('bfloo/config.yaml')]),
+  [],
+  indented(columnLine(['database'], 14, [asName('main'), ', PostgreSQL 16']), 2),
+  indented(
+    columnLine(['environment'], 14, [
+      asName('local'),
+      ', reads ',
+      asVariable('DATABASE_URL'),
+      ' from ',
+      asPath('.env')
+    ]),
+    2
+  ),
+  indented(hung([mark('ok'), ' '], [asPath('.env'), ' added to ', asPath('.gitignore')]), 2),
+  [],
+  ...nextSteps([
+    { command: 'bfloo env', meaning: ['where each variable comes from'] },
+    { command: 'bfloo ping', meaning: ['connect, read-only, and check it'] }
+  ]).map((line) => indented(line, 2))
+];
+
+describe('the gallery of ping, env and init', () => {
+  test('draws a ping as the verdict and one tree of environments and databases, in a pipe', () => {
+    expect(render(PING, 0)).toBe(
+      [
+        'bfloo ping · 1 failed · 1 of 2 databases reached; 1 not set up here',
+        '',
+        '  local',
+        '  ├─ ✓ main        PostgreSQL 16.15   127.0.0.1:54703/postgres   postgres (superuser)   no TLS, this machine',
+        '  └─ ✗ analytics   the server refused the password for postgres, or has no role by that name',
+        '                   Next: bfloo env --env local shows where its variables come from',
+        '  production',
+        "  └─ – main   not set up here: PROD_DB_HOST, PROD_DB_USER and PROD_DB_PASSWORD aren't set",
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('draws an env report as the verdict, one tree of the environment and its variables, and the next step, in a pipe', () => {
+    expect(render(ENV, 0)).toBe(
+      [
+        'bfloo env · 1 not set · local reads 2 variables',
+        '',
+        '  local   reads .env',
+        '  ├─ ✓ DATABASE_URL   .env, line 1',
+        '  └─ ✗ DB_PASSWORD    not set: looked in the shell and .env',
+        '',
+        '  Next: set it in the shell or in a file the environment reads, then bfloo ping',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('draws an init as the verdict, its rows and what git did, and the commands to run next, in a pipe', () => {
+    expect(render(INIT, 0)).toBe(
+      [
+        'bfloo init · done · wrote bfloo/config.yaml',
+        '',
+        '  database      main, PostgreSQL 16',
+        '  environment   local, reads DATABASE_URL from .env',
+        '  ✓ .env added to .gitignore',
+        '',
+        '  Next',
+        '  1. bfloo env    where each variable comes from',
+        '  2. bfloo ping   connect, read-only, and check it',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('paints the ping on a terminal 140 columns wide in 16 colours: marks, bold names, a dim branch', () => {
+    const lines = render(PING, 16, 140).split('\n');
+
+    expect(lines[0]).toBe(
+      '\x1b[1mbfloo ping\x1b[22m \x1b[1m\x1b[37m\x1b[41m 1 failed \x1b[49m\x1b[39m\x1b[22m 1 of 2 databases reached; 1 not set up here'
+    );
+    expect(lines[3]).toContain('\x1b[2m├─ \x1b[22m\x1b[32m✓\x1b[39m \x1b[1mmain\x1b[22m');
+    expect(lines[4]).toContain('\x1b[31m✗\x1b[39m \x1b[1manalytics\x1b[22m');
+  });
+});
 
 describe('the gallery', () => {
   test('reads as the design says in a pipe: the same layout, no colour, no wrapping, labels as dots', () => {
