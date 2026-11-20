@@ -63,6 +63,9 @@ export const CHANGE_ARROW = '──▶';
 /** The sign between two things that should be the same and are not: drift (`directionLines`). */
 export const DRIFT_SIGN = '≠';
 
+/** The word between two things that are the same: `production matches main` (`directionLines`). */
+export const MATCH_WORD = 'matches';
+
 /** The spaces between one count and the next on a line of counts (`countsLine`). */
 export const COUNTS_GAP = 3;
 

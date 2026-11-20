@@ -243,6 +243,39 @@ describePostgres("the run's server", () => {
       expect(leftBehind(repo, where)).toEqual([]);
     });
 
+    test('tells the caller as the run at each commit begins, the base first', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith({ 'migrations/001.sql': USERS }, {});
+      const where = join(tempFolder(), 'where');
+      const started: string[] = [];
+
+      await replayMigrations(
+        inputFor(connection, repo, where, { onStart: (at) => started.push(at) })
+      );
+
+      expect(started).toEqual(['base', 'head']);
+    });
+
+    test('tells the caller of the base alone when the base fails, and of none when the database is not empty', async () => {
+      const failing = await freshDatabase();
+      const occupied = await freshDatabase();
+      await occupied.sql.query('CREATE TABLE precious (id integer)');
+      const repo = repoWith({ 'migrations/001.sql': 'CREATE TABLE oops (' }, {});
+      const started: string[] = [];
+      const note = (at: string) => started.push(at);
+
+      await replayMigrations(
+        inputFor(failing.connection, repo, join(tempFolder(), 'where'), { onStart: note })
+      );
+      const afterFailing = [...started];
+      await replayMigrations(
+        inputFor(occupied.connection, repo, join(tempFolder(), 'where'), { onStart: note })
+      );
+
+      expect(afterFailing).toEqual(['base']);
+      expect(started).toEqual(['base']);
+    });
+
     test('says a command that fails at the base failed there, with its exit code and output', async () => {
       const { connection } = await freshDatabase();
       const repo = repoWith({ 'migrations/001.sql': 'CREATE TABLE oops (' }, {});

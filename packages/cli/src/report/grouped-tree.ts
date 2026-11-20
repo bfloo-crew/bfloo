@@ -1,17 +1,17 @@
-// What a review shows by table: findings or changes, grouped under the table or enum type they
-// belong to, as the output's tree draws them
+// What a review or a gate shows by table: findings, changes or drift, grouped under the table or
+// enum type they belong to, as the output's tree draws them
 
-import type { TreeNode } from '../../output/tree.ts';
-import type { Line, MarkName } from '../../output/types.ts';
-import type { FindingGroup } from '../../review/finding-parts.ts';
+import type { TreeNode } from '../output/tree.ts';
+import type { Line, MarkName } from '../output/types.ts';
+import type { FindingGroup } from '../review/finding-parts.ts';
 
-/** One row of a review's tree: where it sits, and what is said of it. */
+/** One row of a report's tree: where it sits, and what is said of it. */
 export interface TreeEntry {
   /** The table or enum type it belongs to. */
   group: FindingGroup;
   /** What it is about under the group; `null` for the group itself. */
   object: string | null;
-  /** The mark before its name, for a finding; left out: none. */
+  /** The mark before its name, for a finding or a difference; left out: none. */
   mark?: MarkName;
   /** The sign before its name, `+`, `-` or `~`, for a change; left out: none. */
   sign?: string;

@@ -8,6 +8,7 @@ import { describe, expect, test } from 'bun:test';
 import type { Change } from '../../diff/types.ts';
 import { FINDING_CODES } from '../../findings/codes.fixtures.ts';
 import { render } from '../../output/terminal.ts';
+import { SHOWN_FINDINGS } from '../../report/constants.ts';
 import { FINDINGS_DOCS, SHOWN_LEFT_OUT } from '../../review/constants.ts';
 import {
   at,
@@ -19,7 +20,6 @@ import {
   recordOf,
   revision
 } from '../../review/review.fixtures.ts';
-import { SHOWN_FINDINGS } from './constants.ts';
 import { exitCodeOf, renderReview, type WrittenFiles } from './report.ts';
 
 // The direction lines every review of the fixtures' record shows

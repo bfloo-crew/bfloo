@@ -1,12 +1,13 @@
-// The rows of a review's tree: each finding or change with where it sits, its mark or sign and its
-// words, in the order the terminal shows them
+// The rows of a report's tree: each finding, change or difference with where it sits, its mark or
+// sign and its words, in the order the terminal shows them
 
-import type { Change } from '../../diff/types.ts';
-import type { Finding, FindingSeverity } from '../../findings/types.ts';
-import type { MarkName } from '../../output/types.ts';
-import { changeParts } from '../../review/change-parts.ts';
-import { SEVERITIES } from '../../review/constants.ts';
-import { findingParts } from '../../review/finding-parts.ts';
+import type { Change } from '../diff/types.ts';
+import type { Finding, FindingSeverity } from '../findings/types.ts';
+import type { MarkName } from '../output/types.ts';
+import { changeParts } from '../review/change-parts.ts';
+import { SEVERITIES } from '../review/constants.ts';
+import { driftParts } from '../review/drift-parts.ts';
+import { findingParts } from '../review/finding-parts.ts';
 import type { TreeEntry } from './grouped-tree.ts';
 
 // The mark of each severity: a danger fails, a warning warns, a note is information
@@ -42,9 +43,14 @@ interface RankedGroup {
  * findings' own.
  *
  * @param findings - The findings of a record, in the diff's order.
+ * @param accepted - The findings that were accepted (`--accept-danger`), compared by identity:
+ * each one's text ends with `(accepted)`; left out: none.
  * @returns The rows, each group's rows together.
  */
-export function findingEntries(findings: readonly Finding[]): TreeEntry[] {
+export function findingEntries(
+  findings: readonly Finding[],
+  accepted: readonly Finding[] = []
+): TreeEntry[] {
   // 1. Each finding as a row, in its group
   const groups = new Map<string, RankedGroup>();
   findings.forEach((finding, at) => {
@@ -53,7 +59,7 @@ export function findingEntries(findings: readonly Finding[]): TreeEntry[] {
       group,
       object,
       mark: MARK_OF[finding.severity],
-      text: [predicate],
+      text: [accepted.includes(finding) ? `${predicate} (accepted)` : predicate],
       code: finding.code
     };
     const ranked: RankedEntry = { entry, rank: rankOf(finding.severity), at };
@@ -86,5 +92,20 @@ export function changeEntries(changes: readonly Change[]): TreeEntry[] {
   return changes.map((change) => {
     const { group, object, sign, text } = changeParts(change);
     return { group, object, sign, text: [text] };
+  });
+}
+
+/**
+ * The rows of the gate's drift, in the diff's order, each with the mark of a failure and words
+ * saying which side has what.
+ *
+ * @param drift - The drift of a gate record, from what the base makes to the target.
+ * @param target - What the target is called: the environment's name.
+ * @returns The rows.
+ */
+export function driftEntries(drift: readonly Change[], target: string): TreeEntry[] {
+  return drift.map((change) => {
+    const { group, object, text } = driftParts(change, target);
+    return { group, object, mark: 'fail', text: [text] };
   });
 }

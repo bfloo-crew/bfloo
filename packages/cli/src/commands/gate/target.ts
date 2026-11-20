@@ -1,10 +1,11 @@
 // The target of `bfloo gate`: the one database of the environment `--env` names, its settings made
-// from the config and the variables it reads, and its structure read in a session that can change
-// nothing. Both give a value or a problem in a person's words, never an address or a password
+// from the config and the variables it reads, the server checked first, and its structure read in a
+// session that can change nothing. Each gives a value or a problem in a person's words, never an
+// address or a password
 
 import type { z } from 'zod';
 
-import { readServer, versionProblem } from '@bfloo/database/connection/session';
+import { readServer, versionProblem, type VersionRange } from '@bfloo/database/connection/session';
 import type { Settings } from '@bfloo/database/connection/settings';
 import { asKey, asVariable, joinedWords, say, type Words } from '@bfloo/words';
 
@@ -76,26 +77,40 @@ export function targetSettingsOf(
 }
 
 /**
- * Reads the target's structure: the server checked to run the PostgreSQL bfloo works with, then
- * the snapshot read in a transaction that changes nothing (`readOnly`), the connection ended
- * either way.
+ * Checks the target first, before anything slow runs: connects to it, as `bfloo ping` does, and
+ * asks the server what it is, which must be the PostgreSQL bfloo works with. A target that can't
+ * be reached, refuses the password or runs another PostgreSQL is told here, not after the replay.
+ * The connection is ended whatever the answer; the structure is read later (`readTarget`).
  *
  * @param settings - How the target is reached ({@link targetSettingsOf}).
- * @returns The snapshot; or why it couldn't be read.
+ * @param supported - The PostgreSQL versions the target may run; the ones bfloo works with when
+ * left out (a spec gives others, as the run has one server only).
+ * @returns `checked` when it can be reached and runs a supported PostgreSQL; or why not.
  */
-export async function readTarget(
-  settings: Settings
-): Promise<{ snapshot: Snapshot } | { problem: Words }> {
-  // 1. The server, which must run the PostgreSQL bfloo works with
+export async function checkTarget(
+  settings: Settings,
+  supported: VersionRange = SUPPORTED_VERSIONS
+): Promise<{ checked: true } | { problem: Words }> {
+  // 1. The server, reached read-only and asked what it is
   const server = await readServer(settings);
   if ('problem' in server) {
     return server;
   }
-  const unsupported = versionProblem(server.server, settings, SUPPORTED_VERSIONS);
-  if (unsupported !== undefined) {
-    return { problem: [unsupported] };
-  }
 
-  // 2. The snapshot, read through a read-only transaction (`readSnapshot`)
+  // 2. It must run the PostgreSQL bfloo works with
+  const unsupported = versionProblem(server.server, settings, supported);
+  return unsupported === undefined ? { checked: true } : { problem: [unsupported] };
+}
+
+/**
+ * Reads the target's structure, in a transaction that changes nothing (`readOnly`), the
+ * connection ended either way. The server was checked before ({@link checkTarget}).
+ *
+ * @param settings - How the target is reached ({@link targetSettingsOf}).
+ * @returns The snapshot; or why it couldn't be read.
+ */
+export function readTarget(
+  settings: Settings
+): Promise<{ snapshot: Snapshot } | { problem: Words }> {
   return readSnapshot(settings);
 }

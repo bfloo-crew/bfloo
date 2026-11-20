@@ -1,13 +1,12 @@
-// The sentences of the pull request comment and the gate's terminal report, so each tells the same
-// fact in the same words: what was compared, what fails the check, and what was left out. Its
-// `comparedSentence` and `failsSentence` are the comment's alone, and its `findingsDocsLine` and
-// `leftOutLines` the gate's terminal text alone (as of 2026-11-20, the review's text is built from
-// the output pieces, and tells a left-out table in `leftOutName` and `leftOutReason`); the comment
+// The sentences of the pull request comment: what was compared, what fails the check, and what was
+// left out. Its `comparedSentence`, `failsSentence` and `leftOutSentence` are the comment's alone
+// (as of 2026-11-20, the terminal's texts of `bfloo review` and `bfloo gate` are built from the
+// output pieces, and tell a left-out table in `leftOutName` and `leftOutReason`); the comment
 // links each finding instead
 
 import { shortCommit } from '../lib/git.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
-import { FAILING_SEVERITIES, FINDINGS_DOCS } from './constants.ts';
+import { FAILING_SEVERITIES } from './constants.ts';
 import { inlineCode } from './inline-code.ts';
 import { tableCode, tableText } from './names.ts';
 import type { ReviewRecord } from './types.ts';
@@ -17,28 +16,6 @@ export type Marker = (text: string) => string;
 
 /** The line over the tables a record left out, which the comment and the terminal both start with. */
 export const LEFT_OUT_INTRO = 'bfloo did not compare these tables.';
-
-/**
- * The terminal's lines for the tables a record left out: a blank line, the intro, the first
- * `shown` tables each indented by two spaces, then how many more there are.
- *
- * @param leftOut - The tables a record left out, with why.
- * @param shown - The most tables to list; the rest are counted.
- * @returns The lines, each a single plain span, or none when nothing was left out.
- */
-export function leftOutLines(leftOut: readonly SnapshotLeftOut[], shown: number): string[][] {
-  // 1. Nothing left out, nothing to say, not even the blank line
-  if (leftOut.length === 0) return [];
-
-  // 2. The blank line, the intro, and the first tables
-  const lines = [[], [LEFT_OUT_INTRO]];
-  for (const item of leftOut.slice(0, shown)) lines.push([`  ${leftOutSentence(item)}`]);
-
-  // 3. The tables past the limit, counted
-  const more = leftOut.length - shown;
-  if (more > 0) lines.push([`  And ${more} more ${more === 1 ? 'table' : 'tables'}.`]);
-  return lines;
-}
 
 /**
  * The sentence saying what two sides a review compared: the merge base's short commit and the ref
@@ -56,15 +33,6 @@ export function comparedSentence(
 ): string {
   const { base, head } = record;
   return `Compared ${mark(shortCommit(base.commit))} (merge base of ${mark(base.ref)}) with ${mark(head.ref)} (${mark(shortCommit(head.commit))}).`;
-}
-
-/**
- * The terminal's closing line after the findings: where the page that tells each finding is.
- *
- * @returns The line: `What each finding means: <the findings page's URL>`.
- */
-export function findingsDocsLine(): string {
-  return `What each finding means: ${FINDINGS_DOCS}`;
 }
 
 /**

@@ -1,10 +1,11 @@
-// `findingEntries` and `changeEntries`: the rows of a review's tree, the findings grouped by table
-// and ordered gravest first, the changes in the diff's order with their signs
+// `findingEntries`, `changeEntries` and `driftEntries`: the rows of a report's tree, the findings
+// grouped by table and ordered gravest first, the changes in the diff's order with their signs, and
+// the drift with the mark of a failure
 
 import { describe, expect, test } from 'bun:test';
 
-import { at, CHANGES, FINDINGS, found, foundEnum } from '../../review/review.fixtures.ts';
-import { changeEntries, findingEntries } from './tree-entries.ts';
+import { at, CHANGES, FINDINGS, found, foundEnum } from '../review/review.fixtures.ts';
+import { changeEntries, driftEntries, findingEntries } from './tree-entries.ts';
 
 // What a row says of where it sits: its group's name, its object and its mark
 function placeOf(entries: ReturnType<typeof findingEntries>): [string, string | null, string][] {
@@ -28,6 +29,18 @@ describe('findingEntries', () => {
         text: ['renamed from full_name: code that still uses the old name fails'],
         code: 'column-renamed'
       }
+    ]);
+  });
+
+  test('ends the text of an accepted finding with `(accepted)`, and no other', () => {
+    const entries = findingEntries(
+      [FINDINGS['column-dropped'], FINDINGS['column-renamed']],
+      [FINDINGS['column-dropped']]
+    );
+
+    expect(entries.map(({ text }) => text)).toEqual([
+      ['dropped: its data is lost (accepted)'],
+      ['renamed from full_name: code that still uses the old name fails']
     ]);
   });
 
@@ -112,5 +125,30 @@ describe('changeEntries', () => {
         text: ['column removed']
       }
     ]);
+  });
+});
+
+describe('driftEntries', () => {
+  test('gives each difference the mark of a failure and words naming the target, in the diff’s order', () => {
+    expect(driftEntries([CHANGES['table-added'], CHANGES['column-removed']], 'production')).toEqual(
+      [
+        {
+          group: { kind: 'table', name: 'users' },
+          object: null,
+          mark: 'fail',
+          text: ['table only on production']
+        },
+        {
+          group: { kind: 'table', name: 'users' },
+          object: 'email',
+          mark: 'fail',
+          text: ['column missing on production']
+        }
+      ]
+    );
+  });
+
+  test('gives none for no drift', () => {
+    expect(driftEntries([], 'production')).toEqual([]);
   });
 });

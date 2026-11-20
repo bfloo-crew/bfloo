@@ -1,5 +1,5 @@
 // Test only: a progress that records what a command shows on it, in order, for the specs of a
-// command that shows one (commands/ping/command.integration.spec.ts)
+// command that shows one (the specs of `ping`, `review` and `gate`)
 
 import type { Progress, ProgressOptions } from '@bfloo/terminal';
 
@@ -8,9 +8,10 @@ export interface RecordedProgress {
   /** What a command's Context gives it, as main.ts's own would. */
   start: (options?: ProgressOptions) => Progress;
   /**
-   * Each call, in order, as words: `start`, `start transient`, `line <text>` (and ` (bold)` when
-   * bold), `task <label><text>`, `<ending> <label><text>`, `finish`, `stop`. `running`, a
-   * question, isn't recorded.
+   * Each call, in order, as words: `start`, with ` transient` and ` checklist` after it for the
+   * options asked (`start transient checklist`), `line <text>` (and ` (bold)` when bold),
+   * `task <label><text>`, `<ending> <label><text>`, `finish`, `stop`. `running`, a question, isn't
+   * recorded.
    */
   events: string[];
 }
@@ -33,7 +34,13 @@ export function recordedProgress(): RecordedProgress {
     events,
     start: (options) => {
       // Recorded as started; done with once finished or stopped, which `running` reads, unrecorded
-      events.push(options?.transient === true ? 'start transient' : 'start');
+      events.push(
+        [
+          'start',
+          ...(options?.transient === true ? ['transient'] : []),
+          ...(options?.checklist === true ? ['checklist'] : [])
+        ].join(' ')
+      );
       let used = false;
       return {
         line: (text, style) => {

@@ -9,6 +9,7 @@ import { diffSnapshots } from '../../diff/compare.ts';
 import { findingsOf } from '../../findings/rules.ts';
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
+import { checklistOf } from '../../pipeline/checklist.ts';
 import { pipelineOptions } from '../../pipeline/options.ts';
 import { refusal } from '../../pipeline/refusal.ts';
 import { replayShown } from '../../pipeline/replaying.ts';
@@ -67,8 +68,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   }
   const { mergeBase } = branch;
 
-  // 5. The migrations replayed from the merge base on the database given or started, a spinner for
-  // a person while they run
+  // 5. The migrations replayed from the merge base on the database given or started, a checklist
+  // for a person while they run, each step kept as a line. The head is named as the report names it
+  const headName = headNameOf(root, options.head, shell);
+  const shown = checklistOf(format, progress);
   const replayed = await replayShown(
     {
       repo: root,
@@ -82,9 +85,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     },
     throwaway,
     options.postgresImage,
-    format,
-    progress
+    shown,
+    { base: options.base, head: headName }
   );
+  await shown?.finish();
   if ('problem' in replayed) {
     return refusal(replayed.kind, [replayed.problem], format);
   }
@@ -135,10 +139,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   if (unwritten !== undefined && format === 'json') return unwritten;
   return {
     exitCode: unwritten?.exitCode ?? exitCodeOf(record),
-    stdout:
-      format === 'json'
-        ? json(recordJson(record))
-        : renderReview(record, written, headNameOf(root, options.head, shell)),
+    stdout: format === 'json' ? json(recordJson(record)) : renderReview(record, written, headName),
     stderr: unwritten?.stderr ?? []
   };
 }

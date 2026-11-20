@@ -2,13 +2,16 @@
 // a `bfloo/config.yaml`, a target database and a small migrator standing in for the team's tool: it
 // starts a throwaway PostgreSQL, passes a deploy that adds a table, removes the container, keeps
 // the address it made out of everything printed or written, starts it from the image asked for,
-// starts none when an address is given, shows its progress (the start, then the replay), and with
-// no docker the problem names both ways out, in text and as JSON
+// starts none when an address is given, shows its progress as a checklist (the target checked, the
+// start, the migrations at each commit, the target read), checks the target before it starts a
+// container or runs a migration, and with no docker the problem names both ways out, in text and
+// as JSON
 
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { closedPort } from '@bfloo/database/test/postgres.fixtures';
 import {
   createRepo,
   type DatabaseConnection,
@@ -157,7 +160,7 @@ describePostgres('bfloo gate with no throwaway database address', () => {
       const password = new URL(given).password;
 
       expect(outcome.exitCode).toBe(0);
-      expect(outcome.stdout).toStartWith('bfloo gate: passed\n');
+      expect(outcome.stdout).toStartWith('bfloo gate · passed · nothing blocks this deploy\n');
       expect(await throwawayContainers()).toEqual([]);
       expect(password).toMatch(/^[0-9a-f]{48}$/);
 
@@ -194,12 +197,12 @@ describePostgres('bfloo gate with no throwaway database address', () => {
   });
 
   describe('its progress', () => {
-    // The task a start shows first, which may be pulling the image
+    // The task a start shows after the target is checked, which may be pulling the image
     const STARTING =
-      'task Starting a throwaway PostgreSQL with Docker (the first time, this may be pulling the image)…';
+      'task Starting a throwaway PostgreSQL 16 with Docker (the first time, this may be pulling the image)…';
 
     test(
-      'shows the start, then the replay, in one transient task',
+      'shows the target checked, the start, the migrations at each commit, and the target read, as a checklist',
       async () => {
         const { repo, shell } = await addingATable();
         const shown = recordedProgress();
@@ -212,10 +215,17 @@ describePostgres('bfloo gate with no throwaway database address', () => {
         );
 
         expect(shown.events).toEqual([
-          'start transient',
+          'start transient checklist',
+          'task Checking production…',
+          'succeed Checked production',
           STARTING,
-          'update Replaying the migrations…',
-          'succeed Replayed the migrations',
+          'succeed Started a throwaway PostgreSQL 16',
+          'task Running the migrations at main~1…',
+          'succeed Ran the migrations at main~1',
+          'task Running the migrations at main…',
+          'succeed Ran the migrations at main',
+          'task Reading production…',
+          'succeed Read production',
           'finish'
         ]);
       },
@@ -247,11 +257,63 @@ describePostgres('bfloo gate with no throwaway database address', () => {
       await gate(['--migrate', MIGRATE], repo, { ...shell, ...pathWithGitOnly() }, shown.start);
 
       expect(shown.events).toEqual([
-        'start transient',
+        'start transient checklist',
+        'task Checking production…',
+        'succeed Checked production',
         STARTING,
-        'fail No throwaway database',
+        'fail Could not start a throwaway PostgreSQL 16',
         'finish'
       ]);
+    });
+  });
+
+  describe('checking the target first', () => {
+    test(
+      'ends with 4 on an unreachable target before a container is started or a migration runs',
+      async () => {
+        const { repo, shell, files } = await addingATable();
+        const ran = join(tempFolder(), 'ran');
+        const shown = recordedProgress();
+        const unreachable = `postgresql://app:hunter2secret@127.0.0.1:${await closedPort()}/prod`;
+
+        const outcome = await gate(
+          ['--migrate', `echo ran > "${ran}"`, '--postgres-image', PINNED_IMAGE],
+          repo,
+          { ...shell, PRODUCTION_DATABASE_URL: unreachable },
+          shown.start
+        );
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stdout).toBe('');
+        expect(outcome.stderr).toContain('127.0.0.1');
+        expect(outcome.stderr).not.toContain('hunter2secret');
+        // No migrate command ran, and the checklist never reached the step that starts a database
+        expect(existsSync(ran)).toBe(false);
+        expect(existsSync(files.seen)).toBe(false);
+        expect(shown.events).toEqual([
+          'start transient checklist',
+          'task Checking production…',
+          'fail Could not check production',
+          'finish'
+        ]);
+        expect(await throwawayContainers()).toEqual([]);
+      },
+      START
+    );
+
+    test('says the unreachable target, not the missing docker, when both are wrong', async () => {
+      const { repo, shell } = await addingATable();
+      const unreachable = `postgresql://app:hunter2secret@127.0.0.1:${await closedPort()}/prod`;
+
+      const outcome = await gate(['--migrate', MIGRATE], repo, {
+        ...shell,
+        ...pathWithGitOnly(),
+        PRODUCTION_DATABASE_URL: unreachable
+      });
+
+      expect(outcome.exitCode).toBe(4);
+      expect(outcome.stderr).toContain('127.0.0.1');
+      expect(outcome.stderr).not.toContain('docker');
     });
   });
 

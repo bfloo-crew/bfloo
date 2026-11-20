@@ -37,13 +37,10 @@ const MIGRATOR = join(import.meta.dirname, '../../test/migrator.fixtures.ts');
 // The command that runs the test migrator, with the bun that runs the tests
 const MIGRATE = `"${process.execPath}" "${MIGRATOR}"`;
 
-// What the text says of the tables left out, after the findings: every run here leaves out the
+// What the text says of the tables left out, in its footer: every run here leaves out the
 // migration tool's table the test migrator keeps
-const LEFT_OUT_LINES = [
-  '',
-  'bfloo did not compare these tables.',
-  "  `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`)."
-];
+const LEFT_OUT_LINE =
+  "  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)";
 
 // The first migration of the projects below: users with an id and an email
 const USERS = 'CREATE TABLE users (id integer PRIMARY KEY, email text NOT NULL);';
@@ -259,15 +256,17 @@ describePostgres("the run's server", () => {
       expect(outcome).toEqual({
         exitCode: 0,
         stdout: linesOf(
-          'bfloo gate: passed',
-          'Nothing blocks this deploy.',
-          `Checked the production database against main~1 (${shortOf(repo, 'main~1')}), deploying main (${shortOf(repo, 'main')}).`,
-          'Drift: 0. Changes: 1. Findings: danger 0, warning 0, note 0.',
+          'bfloo gate · passed · nothing blocks this deploy',
           '',
-          'No destructive or risky steps found.',
-          ...LEFT_OUT_LINES,
+          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift`,
+          `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
           '',
-          `Wrote the record to ${record}.`
+          '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
+          '',
+          '  + posts   table added',
+          '',
+          LEFT_OUT_LINE,
+          `  Wrote the record to ${record}.`
         ),
         stderr: ''
       });
@@ -319,13 +318,16 @@ describePostgres("the run's server", () => {
       expect(outcome).toEqual({
         exitCode: 0,
         stdout: linesOf(
-          'bfloo gate: passed',
-          'Nothing blocks this deploy.',
-          `Checked the production database against main~1 (${shortOf(repo, 'main~1')}), deploying main (${shortOf(repo, 'main')}).`,
-          'Drift: 0. Changes: 1. Findings: danger 0, warning 0, note 0.',
+          'bfloo gate · passed · nothing blocks this deploy',
           '',
-          'No destructive or risky steps found.',
-          ...LEFT_OUT_LINES
+          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift`,
+          `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
+          '',
+          '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
+          '',
+          '  + posts   table added',
+          '',
+          LEFT_OUT_LINE
         ),
         stderr: ''
       });
@@ -354,7 +356,7 @@ describePostgres("the run's server", () => {
       const outcome = await gate(argsOf(), repo, shell);
 
       expect(outcome).toMatchObject({ exitCode: 0, stderr: '' });
-      expect(outcome.stdout).toContain('Drift: 0.');
+      expect(outcome.stdout).toContain('✓ no drift');
     });
 
     test('takes HEAD as the head when --head is left out', async () => {
@@ -437,16 +439,23 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).toBe('');
       expect(outcome.stdout).toBe(
         linesOf(
-          'bfloo gate: blocked',
-          'Blocked: the target differs from what main~1 deploys. Nothing lets drift through; put the target right, or deploy what it holds.',
-          `Checked the production database against main~1 (${shortOf(repo, 'main~1')}), deploying main (${shortOf(repo, 'main')}).`,
-          'Drift: 1. Changes: 1. Findings: danger 0, warning 0, note 0.',
+          'bfloo gate · blocked · production has drifted from what main~1 deploys',
           '',
-          'The target differs from what main~1 deploys:',
-          '  Column `users.nick` exists only on the target (`text`).',
+          `  production ≠ main~1 ${shortOf(repo, 'main~1')}  ✗ 1 difference`,
+          `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
           '',
-          'No destructive or risky steps found.',
-          ...LEFT_OUT_LINES
+          '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
+          '',
+          '  Drift on production',
+          '  users',
+          '  └─ ✗ nick   column only on production (text)',
+          '',
+          '  Changes',
+          '  + posts   table added',
+          '',
+          '  Next: put production right, or deploy what it holds. Nothing lets drift through.',
+          '',
+          LEFT_OUT_LINE
         )
       );
     });
@@ -472,15 +481,19 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).toBe('');
       expect(outcome.stdout).toStartWith(
         linesOf(
-          'bfloo gate: blocked',
-          'Blocked: 1 danger finding. --accept-danger, set only in a job a person approved, lets them through.',
-          `Checked the production database against main~1 (${shortOf(repo, 'main~1')}), deploying main (${shortOf(repo, 'main')}).`,
-          'Drift: 0. Changes: 1. Findings: danger 1, warning 0, note 0.',
-          ''
+          'bfloo gate · blocked · 1 danger is not accepted',
+          '',
+          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift`,
+          `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
+          '',
+          '  1 change   ✗ 1 danger   ⚠ 0 warnings   • 0 notes',
+          '',
+          '  users',
+          '  └─ ✗ email   dropped: its data is lost  column-dropped',
+          '',
+          '  Next: fix the danger, or let a person accept it in the deploy job (bfloo gate --accept-danger).'
         )
       );
-      expect(outcome.stdout).toContain('danger: ');
-      expect(outcome.stdout).toContain('`users.email`');
     });
 
     test('blocks a head that removes an enum label, as a danger, and counts it', async () => {
@@ -520,13 +533,14 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(0);
       expect(outcome.stderr).toBe('');
-      expect(outcome.stdout).toStartWith('bfloo gate: passed\nNothing blocks this deploy.\n');
-      expect(outcome.stdout).toContain('danger (accepted): ');
-      expect(outcome.stdout).toContain(' (column-dropped)\n');
-      expect(outcome.stdout).toContain(`What each finding means: ${FINDINGS_DOCS}\n`);
-      expect(outcome.stdout).toContain(
-        '--accept-danger let 1 danger finding through; the approval of the job that set it stands for them.'
+      expect(outcome.stdout).toStartWith(
+        'bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by --accept-danger\n'
       );
+      expect(outcome.stdout).toContain('  1 change   ✗ 1 danger (1 accepted)');
+      expect(outcome.stdout).toContain(
+        '  └─ ✗ email   dropped: its data is lost (accepted)  column-dropped\n'
+      );
+      expect(outcome.stdout).toContain(`What each finding means: ${FINDINGS_DOCS}\n`);
       expect(written.outcome).toBe('passed');
       expect(written.counts.danger).toBe(1);
       expect(written.accepted).toMatchObject([
@@ -586,7 +600,7 @@ describePostgres("the run's server", () => {
       const outcome = await gate(argsOf('--record', record), repo, shell);
 
       expect(outcome.exitCode).toBe(4);
-      expect(outcome.stdout).toStartWith('bfloo gate: passed\n');
+      expect(outcome.stdout).toStartWith('bfloo gate · passed · nothing blocks this deploy\n');
       expect(outcome.stderr).toContain(`Couldn't write ${record}`);
     });
   });
@@ -682,6 +696,22 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr + outcome.stdout).not.toContain(unreachable);
 
       expectNoAddress(outcome.stderr, throwaway.connection);
+    });
+
+    test('says a target that cannot be reached before any migration runs, on a throwaway given', async () => {
+      const { repo, shell, throwaway } = await addingATable();
+      const ran = join(tempFolder(), 'ran');
+      const before = await catalogOf(throwaway);
+
+      const outcome = await gate(argsWith(`echo ran > "${ran}"`), repo, {
+        ...shell,
+        PRODUCTION_DATABASE_URL: `postgresql://app:hunter2secret@127.0.0.1:${await closedPort()}/prod`
+      });
+
+      expect(outcome.exitCode).toBe(4);
+      expect(outcome.stdout).toBe('');
+      expect(existsSync(ran)).toBe(false);
+      expect(await catalogOf(throwaway)).toBe(before);
     });
 
     test('says a target that cannot be reached as a target_failed problem with --json', async () => {
@@ -868,19 +898,25 @@ describePostgres("the run's server", () => {
   });
 
   describe('bfloo gate, drift in indexes, constraints and enum types', () => {
-    // The text of a blocked gate whose only drift is the given line, over a head that adds `posts`
-    function blockedBy(repo: string, line: string): string {
+    // The text of a blocked gate whose only drift is the given tree, over a head that adds `posts`
+    function blockedBy(repo: string, drift: string[]): string {
       return linesOf(
-        'bfloo gate: blocked',
-        'Blocked: the target differs from what main~1 deploys. Nothing lets drift through; put the target right, or deploy what it holds.',
-        `Checked the production database against main~1 (${shortOf(repo, 'main~1')}), deploying main (${shortOf(repo, 'main')}).`,
-        'Drift: 1. Changes: 1. Findings: danger 0, warning 0, note 0.',
+        'bfloo gate · blocked · production has drifted from what main~1 deploys',
         '',
-        'The target differs from what main~1 deploys:',
-        `  ${line}`,
+        `  production ≠ main~1 ${shortOf(repo, 'main~1')}  ✗ 1 difference`,
+        `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
         '',
-        'No destructive or risky steps found.',
-        ...LEFT_OUT_LINES
+        '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
+        '',
+        '  Drift on production',
+        ...drift.map((line) => `  ${line}`),
+        '',
+        '  Changes',
+        '  + posts   table added',
+        '',
+        '  Next: put production right, or deploy what it holds. Nothing lets drift through.',
+        '',
+        LEFT_OUT_LINE
       );
     }
 
@@ -903,10 +939,7 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(1);
       expect(outcome.stderr).toBe('');
       expect(outcome.stdout).toBe(
-        blockedBy(
-          repo,
-          'Index `users_email_idx` on `users` is removed: `CREATE INDEX users_email_idx ON public.users USING btree (email)`.'
-        )
+        blockedBy(repo, ['users', '└─ ✗ users_email_idx   index missing on production'])
       );
     });
 
@@ -919,10 +952,7 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(1);
       expect(outcome.stderr).toBe('');
       expect(outcome.stdout).toBe(
-        blockedBy(
-          repo,
-          'Unique constraint `users_email_key` on `users` is added: `UNIQUE (email)`.'
-        )
+        blockedBy(repo, ['users', '└─ ✗ users_email_key   unique constraint only on production'])
       );
     });
 
@@ -939,7 +969,7 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(1);
       expect(outcome.stderr).toBe('');
       expect(outcome.stdout).toBe(
-        blockedBy(repo, 'Label `happy` of enum type `mood` is missing on the target.')
+        blockedBy(repo, ['type mood', '└─ ✗ happy   label missing on production'])
       );
     });
   });
@@ -1166,21 +1196,29 @@ describePostgres("the run's server", () => {
   });
 
   describe('bfloo gate, its progress', () => {
-    test('shows one transient task while replaying, ended as it went', async () => {
+    test('shows a checklist: production checked, the database used, the migrations at each commit, production read', async () => {
       const { repo, shell } = await addingATable();
       const shown = recordedProgress();
 
       await run(['gate', ...argsOf()], COMMANDS, { cwd: repo, shell, progress: shown.start });
 
       expect(shown.events).toEqual([
-        'start transient',
-        'task Replaying the migrations…',
-        'succeed Replayed the migrations',
+        'start transient checklist',
+        'task Checking production…',
+        'succeed Checked production',
+        'task Using the database…',
+        'succeed Used the database in BFLOO_REPLAY_DATABASE_URL',
+        'task Running the migrations at main~1…',
+        'succeed Ran the migrations at main~1',
+        'task Running the migrations at main…',
+        'succeed Ran the migrations at main',
+        'task Reading production…',
+        'succeed Read production',
         'finish'
       ]);
     });
 
-    test('fails the task when the replay stops', async () => {
+    test('fails the step that stops, reads nothing after it, and finishes', async () => {
       const { repo, shell } = await addingATable();
       const shown = recordedProgress();
 
@@ -1190,7 +1228,70 @@ describePostgres("the run's server", () => {
         progress: shown.start
       });
 
-      expect(shown.events.slice(-2)).toEqual(['fail The replay stopped', 'finish']);
+      expect(shown.events.slice(-3)).toEqual([
+        'task Running the migrations at main~1…',
+        'fail The migrations at main~1 failed',
+        'finish'
+      ]);
+    });
+
+    test('names the head by the branch for a head left out, in the step and in the report', async () => {
+      const { repo, shell } = await addingATable();
+      const shown = recordedProgress();
+
+      const outcome = await run(
+        ['gate', '--env', 'production', '--base', 'main~1', '--migrate', MIGRATE],
+        COMMANDS,
+        { cwd: repo, shell, progress: shown.start }
+      );
+
+      expect(shown.events).toContain('succeed Ran the migrations at main');
+      expect(render(outcome.stdout, 0)).toContain(`──▶ main ${shortOf(repo, 'main')}\n`);
+    });
+
+    test('fails the first step and finishes when the target cannot be reached, running nothing', async () => {
+      const { repo, shell } = await addingATable();
+      const shown = recordedProgress();
+
+      await run(['gate', ...argsOf()], COMMANDS, {
+        cwd: repo,
+        shell: {
+          ...shell,
+          PRODUCTION_DATABASE_URL: `postgresql://app:hunter2secret@127.0.0.1:${await closedPort()}/prod`
+        },
+        progress: shown.start
+      });
+
+      expect(shown.events).toEqual([
+        'start transient checklist',
+        'task Checking production…',
+        'fail Could not check production',
+        'finish'
+      ]);
+    });
+
+    test('fails a line of its own when the replay stops before the first run, and finishes', async () => {
+      const { repo, shell } = await addingATable();
+      const next = await freshDatabase();
+      await next.sql.query('CREATE TABLE someone_elses (id integer)');
+      const shown = recordedProgress();
+
+      await run(['gate', ...argsOf()], COMMANDS, {
+        cwd: repo,
+        shell: { ...shell, BFLOO_REPLAY_DATABASE_URL: urlOf(next.connection) },
+        progress: shown.start
+      });
+
+      expect(shown.events).toEqual([
+        'start transient checklist',
+        'task Checking production…',
+        'succeed Checked production',
+        'task Using the database…',
+        'succeed Used the database in BFLOO_REPLAY_DATABASE_URL',
+        'task Preparing the replay…',
+        'fail Could not prepare the replay',
+        'finish'
+      ]);
     });
 
     test('starts none with --json, whose line is for a program', async () => {

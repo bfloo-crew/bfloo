@@ -17,9 +17,12 @@ and removes after, from `--postgres-image`) and writes what they did as a PR com
 record (`packages/cli/src/commands/review`, through `src/replay`, `src/diff`, `src/findings` and
 `src/review`), needing no config, its text a verdict, a direction, counts and the findings as a tree by
 table (as of 2026-11-20); and `bfloo gate`, which in a deploy pipeline replays on the same
-kind of throwaway database (started with Docker when no address is given), reads the target
-database read-only, blocks when it differs from what the deployed commit makes or a danger
-finding isn't accepted (`packages/cli/src/commands/gate`, sharing `packages/cli/src/pipeline`
+kind of throwaway database (started with Docker when no address is given), reaches the target
+first and reads it read-only after the replay, blocks when it differs from what the deployed
+commit makes or a danger finding isn't accepted, its text a verdict, two direction lines, counts,
+the drift and the findings as trees by table (as of 2026-11-20), and on a terminal both commands
+show their steps as a checklist on stderr (`packages/cli/src/commands/gate`, sharing
+`packages/cli/src/pipeline`
 with `review`, which starts the throwaway database in `pipeline/throwaway.ts` through
 `src/lib/docker.ts`). `packages/cli/src/snapshot` reads a database's tables, columns,
 constraints, indexes and enum types, with PostgreSQL's ids, for the gate, leaving out the built-in
@@ -32,8 +35,12 @@ destructive and risky steps from the diff's changes (about a table or column, an
 constraint or an index; a constraint, index or partition change is a warning or a note, never a
 danger, as of 2026-11-13). `packages/cli/src/review` builds the
 review record and the PR comment from it, telling every change, constraints, indexes and enum
-types included, and gate's drift in words of a comparison of two databases for tables, columns
-and enum types (`drift-words.ts`), and in a change's words for the rest (as of 2026-11-17). The
+types included, and gate's drift in words of a comparison of two databases for every kind of
+difference that can appear across two databases, as sentences (`drift-words.ts`) and as the
+tree's short parts (`drift-parts.ts`; as of 2026-11-20). `packages/cli/src/report` holds what the
+texts of `bfloo review` and `bfloo gate` share, which commands may not share between them: the
+tree of findings, changes or drift by table, its cut, the counts line, the footer (as of
+2026-11-20). The
 records' fields are camelCase in the code; their JSON (`--json`, `--record`) has snake_case keys at
 every depth, made once by `recordJson` (`record-json.ts`), as every command's JSON has (as of
 2026-11-19). `packages/cli/src/replay` runs a team's migrate command at a

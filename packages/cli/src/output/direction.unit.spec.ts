@@ -28,6 +28,17 @@ describe('directionLines', () => {
     expect(render(lines, 0)).toBe('production ≠ main ea37cc3\n');
   });
 
+  test('draws two that agree with the word matches', () => {
+    const lines = directionLines({
+      from: { name: 'production' },
+      to: { name: 'main', commit: 'ea37cc3' },
+      kind: 'match',
+      right: ['✓ no drift']
+    });
+
+    expect(render(lines, 0)).toBe('production matches main ea37cc3  ✓ no drift\n');
+  });
+
   test('draws a place without a commit as its name alone', () => {
     const lines = directionLines({ from: { name: 'a' }, to: { name: 'b' }, kind: 'change' });
 

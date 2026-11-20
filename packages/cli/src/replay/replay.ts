@@ -33,7 +33,8 @@ async function replayAt(
   input: ReplayInput,
   context: StepContext
 ): Promise<ReplayedCommit | { problem: Words }> {
-  // 1. The install command, when the team has one
+  // 1. The caller told this run begins, and the install command, when the team has one
+  input.onStart?.(at);
   if (input.install !== undefined) {
     const installed = await runStep('install', at, ref, input.install, folder, context);
     if ('problem' in installed) {
@@ -63,7 +64,8 @@ async function replayAt(
  * the extra variables, and none of the person's libpq variables; the address and the password are
  * blanked out of the output, and appear in no word of bfloo's.
  *
- * @param input - What to replay and where ({@link ReplayInput}).
+ * @param input - What to replay and where ({@link ReplayInput}); `onStart` is told as each
+ * commit's run begins.
  * @returns The run at each commit; or why the replay stopped, in a person's words: the database
  * holds a table or can't be read, a ref names no commit, or a command failed, timed out, was
  * interrupted or was ended by a signal, with the last lines of its output.

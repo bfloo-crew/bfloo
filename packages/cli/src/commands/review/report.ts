@@ -1,27 +1,24 @@
 // What `bfloo review` shows, pure: the verdict, which way the review looked, the counts, the
 // findings as a tree by table (or, with none, the changes), what to do next, and the tables left
-// out and the files written, each part under the verdict as the design draws it. The unit spec
-// checks it whole
+// out and the files written, each part under the verdict as the design draws it. The pieces it
+// shares with `bfloo gate` are in `report/`. The unit spec checks it whole
 
 import { asCommand, asPath, say } from '@bfloo/words';
 
 import { shortCommit } from '../../lib/git.ts';
-import { countsLine } from '../../output/counts.ts';
 import { directionLines } from '../../output/direction.ts';
-import { footerLines } from '../../output/footer.ts';
-import { indented } from '../../output/layout.ts';
-import { urlLink } from '../../output/links.ts';
 import { nextStep } from '../../output/next-step.ts';
-import { asDim } from '../../output/spans.ts';
-import { tree } from '../../output/tree.ts';
 import type { ExitCode, Line, Text } from '../../output/types.ts';
 import { verdictLine } from '../../output/verdict.ts';
-import { FINDINGS_DOCS, SHOWN_LEFT_OUT } from '../../review/constants.ts';
-import { leftOutName, leftOutReason } from '../../review/report-words.ts';
+import { assembled } from '../../report/assemble.ts';
+import { SHOWN_FINDINGS } from '../../report/constants.ts';
+import { recordCounts } from '../../report/counts.ts';
+import { findingsLink } from '../../report/findings-link.ts';
+import { reportFooter } from '../../report/footer.ts';
+import { listed } from '../../report/listing.ts';
+import { howMany } from '../../report/plural.ts';
+import { changeEntries, findingEntries } from '../../report/tree-entries.ts';
 import type { ReviewRecord } from '../../review/types.ts';
-import { SHOWN_FINDINGS } from './constants.ts';
-import { groupedTree } from './grouped-tree.ts';
-import { changeEntries, findingEntries } from './tree-entries.ts';
 
 /** The files a run wrote, by what they hold, as the person named them. */
 export interface WrittenFiles {
@@ -29,11 +26,6 @@ export interface WrittenFiles {
   comment?: string;
   /** The review record's JSON, when `--record` named a file. */
   record?: string;
-}
-
-// How many of a kind, in words: `2 warnings`, `1 note`
-function howMany(count: number, singular: string): string {
-  return `${count} ${count === 1 ? singular : `${singular}s`}`;
 }
 
 // The sentence of the verdict: what blocks the pull request, or what is left to read, or why there
@@ -58,32 +50,13 @@ function verdictSentence(record: ReviewRecord): string {
   return record.changes.length === 0 ? 'no schema changes' : 'no destructive or risky steps';
 }
 
-// The counts: the changes and each severity, a zero dim
-function countsOf(record: ReviewRecord): Line {
-  return countsLine([
-    { count: record.changes.length, singular: 'change' },
-    { mark: 'fail', count: record.counts.danger, singular: 'danger' },
-    { mark: 'warn', count: record.counts.warning, singular: 'warning' },
-    { mark: 'note', count: record.counts.note, singular: 'note' }
-  ]);
-}
-
 // What the review lists under its counts: the findings by table, the first ones and how many more
 // there are; with no findings, the changes the same way; with neither, nothing
 function listing(record: ReviewRecord): Line[] {
-  // 1. The findings, gravest first, or else the changes in the diff's order
   const findings = record.findings.length > 0;
-  const entries = findings ? findingEntries(record.findings) : changeEntries(record.changes);
-  if (entries.length === 0) return [];
-
-  // 2. The first ones as a tree, and a dim line for the rest, which the record holds
-  const lines = tree(groupedTree(entries.slice(0, SHOWN_FINDINGS)));
-  const more = entries.length - SHOWN_FINDINGS;
-  if (more > 0) {
-    const noun = findings ? 'finding' : 'change';
-    lines.push([asDim(`and ${more} more ${more === 1 ? noun : `${noun}s`} in the record`)]);
-  }
-  return lines;
+  return findings
+    ? listed(findingEntries(record.findings), SHOWN_FINDINGS, 'finding')
+    : listed(changeEntries(record.changes), SHOWN_FINDINGS, 'change');
 }
 
 // What to do and where each finding is told: the next step on a failed review, and a link to the
@@ -98,30 +71,19 @@ function advice(record: ReviewRecord): Line[] {
           )
         ]
       : []),
-    ...(record.findings.length > 0
-      ? [['What each finding means: ', urlLink(FINDINGS_DOCS)] satisfies Line]
-      : [])
+    ...(record.findings.length > 0 ? [findingsLink()] : [])
   ];
 }
 
-// The footer's facts: the tables left out, the first ones and how many more there are, then the
-// files written
+// The footer's facts: the tables left out, then the files written
 function footer(record: ReviewRecord, written: WrittenFiles): Line[] {
-  // 1. A line for each table left out, and the rest counted
-  const leftOut = record.leftOut
-    .slice(0, SHOWN_LEFT_OUT)
-    .map((item): Line => say`Not compared: ${asPath(leftOutName(item))} (${leftOutReason(item)})`);
-  const more = record.leftOut.length - SHOWN_LEFT_OUT;
-  if (more > 0) leftOut.push([`and ${more} more`]);
-
-  // 2. Where the files were written
   const files = [
     ...(written.comment === undefined
       ? []
       : [say`Wrote the comment to ${asPath(written.comment)}.`]),
     ...(written.record === undefined ? [] : [say`Wrote the record to ${asPath(written.record)}.`])
   ];
-  return footerLines([...leftOut, ...files]);
+  return reportFooter(record.leftOut, files);
 }
 
 /**
@@ -137,7 +99,7 @@ function footer(record: ReviewRecord, written: WrittenFiles): Line[] {
  *   counted); with no findings, the changes as a tree by table, each with a sign;
  * - when it failed, the next step, and when there is a finding, the link to the page that tells
  *   each;
- * - the footer, dim: the tables left out (the first {@link SHOWN_LEFT_OUT}, the rest counted), and
+ * - the footer, dim: the tables left out (the first `SHOWN_LEFT_OUT`, the rest counted), and
  *   where the files were written.
  *
  * No Markdown shows: a name is bold. The sentences the comment shares are in
@@ -154,7 +116,7 @@ export function renderReview(
   written: WrittenFiles,
   headName: string = record.head.ref
 ): Text {
-  // 1. The verdict, then each part that has anything to say, moved in under it
+  // 1. The verdict
   const verdict = verdictLine(
     'review',
     record.outcome === 'failed'
@@ -162,21 +124,20 @@ export function renderReview(
       : { label: 'passed', tone: 'green' },
     [verdictSentence(record)]
   );
-  const parts: Line[][] = [
+
+  // 2. Each part that has anything to say, under it
+  return assembled(verdict, [
     directionLines({
       from: { name: record.base.ref, commit: shortCommit(record.base.commit) },
       to: { name: headName, commit: shortCommit(record.head.commit) },
       kind: 'change',
       note: `from where ${headName} branched off ${record.base.ref}`
     }),
-    [countsOf(record)],
+    [recordCounts(record)],
     listing(record),
     advice(record),
     footer(record, written)
-  ].filter((part) => part.length > 0);
-
-  // 2. A blank line before each part
-  return [verdict, ...parts.flatMap((part) => [[], ...part.map((line) => indented(line, 2))])];
+  ]);
 }
 
 /**

@@ -1,7 +1,7 @@
 // `bfloo review` against the run's PostgreSQL 16 and real git repositories, with a small migrator
 // standing in for the team's tool: a pull request that passes and one that fails, one whose base
 // moved on, a rename told from a drop, the comment and the record it writes (and where), `--json`,
-// each problem with its exit code and nothing written, the install command, the spinner, and the
+// each problem with its exit code and nothing written, the install command, the checklist, and the
 // address kept out of everything printed or written
 
 import { describe, expect, test } from 'bun:test';
@@ -854,7 +854,11 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toEqual([]);
       expect(render(outcome.stderr, 0)).toStartWith('The install command');
-      expect(shown.events.slice(-2)).toEqual(['fail The replay stopped', 'finish']);
+      expect(shown.events.slice(-3)).toEqual([
+        'task Running the migrations at main~1…',
+        'fail The migrations at main~1 failed',
+        'finish'
+      ]);
     });
   });
 
@@ -1183,7 +1187,7 @@ describePostgres("the run's server", () => {
   });
 
   describe('bfloo review, its progress and its secrets', () => {
-    test('shows one transient task while replaying, ended as it went', async () => {
+    test('shows a checklist: the database used, then the migrations at each commit, each ended as it went', async () => {
       const { connection } = await freshDatabase();
       const shown = recordedProgress();
 
@@ -1194,14 +1198,18 @@ describePostgres("the run's server", () => {
       });
 
       expect(shown.events).toEqual([
-        'start transient',
-        'task Replaying the migrations…',
-        'succeed Replayed the migrations',
+        'start transient checklist',
+        'task Using the database…',
+        'succeed Used the database in BFLOO_REPLAY_DATABASE_URL',
+        'task Running the migrations at main~1…',
+        'succeed Ran the migrations at main~1',
+        'task Running the migrations at main…',
+        'succeed Ran the migrations at main',
         'finish'
       ]);
     });
 
-    test('fails the task when the replay stops', async () => {
+    test('fails a line of its own when the replay stops before the first run, and finishes', async () => {
       const { connection, sql } = await freshDatabase();
       await sql.query('CREATE TABLE someone_elses (id integer)');
       const shown = recordedProgress();
@@ -1212,7 +1220,14 @@ describePostgres("the run's server", () => {
         progress: shown.start
       });
 
-      expect(shown.events.slice(-2)).toEqual(['fail The replay stopped', 'finish']);
+      expect(shown.events).toEqual([
+        'start transient checklist',
+        'task Using the database…',
+        'succeed Used the database in BFLOO_REPLAY_DATABASE_URL',
+        'task Preparing the replay…',
+        'fail Could not prepare the replay',
+        'finish'
+      ]);
     });
 
     test('starts none with --json, whose line is for a program', async () => {

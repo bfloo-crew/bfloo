@@ -185,10 +185,10 @@ describePostgres('bfloo review with no database address', () => {
   describe('its progress', () => {
     // The task a start shows first, which may be pulling the image
     const STARTING =
-      'task Starting a throwaway PostgreSQL with Docker (the first time, this may be pulling the image)…';
+      'task Starting a throwaway PostgreSQL 16 with Docker (the first time, this may be pulling the image)…';
 
     test(
-      'shows the start, then the replay, in one transient task',
+      'shows the start, then the migrations at each commit, as steps of a checklist',
       async () => {
         const { shell } = shellWith();
         const shown = recordedProgress();
@@ -201,10 +201,13 @@ describePostgres('bfloo review with no database address', () => {
         );
 
         expect(shown.events).toEqual([
-          'start transient',
+          'start transient checklist',
           STARTING,
-          'update Replaying the migrations…',
-          'succeed Replayed the migrations',
+          'succeed Started a throwaway PostgreSQL 16',
+          'task Running the migrations at main~1…',
+          'succeed Ran the migrations at main~1',
+          'task Running the migrations at main…',
+          'succeed Ran the migrations at main',
           'finish'
         ]);
       },
@@ -235,9 +238,9 @@ describePostgres('bfloo review with no database address', () => {
       await review(['--migrate', MIGRATE], addingATable(), pathWithGitOnly(), shown.start);
 
       expect(shown.events).toEqual([
-        'start transient',
+        'start transient checklist',
         STARTING,
-        'fail No throwaway database',
+        'fail Could not start a throwaway PostgreSQL 16',
         'finish'
       ]);
     });

@@ -30,10 +30,13 @@ export default [
         'diff',
         'findings',
         'review',
+        'report',
         'pipeline',
         'output',
         'lib/git.ts'
       ],
+      // What the texts of `bfloo review` and `bfloo gate` share, as commands never import each other
+      report: ['output', 'review', 'findings', 'diff', 'snapshot'],
       // What `bfloo review` and `bfloo gate` share, as commands never import each other
       pipeline: ['program', 'variables', 'replay', 'output', 'lib/docker.ts', 'lib/git.ts'],
       program: ['project', 'output', 'lib/utils'],
@@ -76,6 +79,7 @@ export default [
         'program',
         'project',
         'replay',
+        'report',
         'snapshot',
         'variables'
       ],

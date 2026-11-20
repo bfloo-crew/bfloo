@@ -51,6 +51,26 @@ describe('countsLine', () => {
     expect(render([line], 16)).toBe('\x1b[2m⚠ 0 warnings\x1b[22m   \x1b[2m0 changes\x1b[22m\n');
   });
 
+  test('puts a remark after the word, inside the count', () => {
+    const line = countsLine([
+      { mark: 'fail', count: 2, singular: 'danger', remark: '(1 accepted)' },
+      { mark: 'warn', count: 1, singular: 'warning' }
+    ]);
+
+    expect(render([line], 0)).toBe('✗ 2 dangers (1 accepted)   ⚠ 1 warning\n');
+    expect(render([line], 16)).toBe(
+      '\x1b[31m✗\x1b[39m 2 dangers (1 accepted)   \x1b[33m⚠\x1b[39m 1 warning\n'
+    );
+  });
+
+  test('shows a zero with a remark dim as a whole', () => {
+    const line = countsLine([
+      { mark: 'fail', count: 0, singular: 'danger', remark: '(0 accepted)' }
+    ]);
+
+    expect(render([line], 16)).toBe('\x1b[2m✗ 0 dangers (0 accepted)\x1b[22m\n');
+  });
+
   test('is a blank line for no counts', () => {
     expect(countsLine([])).toEqual([]);
   });

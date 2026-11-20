@@ -15,12 +15,21 @@ export interface Count {
   singular: string;
   /** The word for any other number, zero included; left out: the singular and an `s`. */
   plural?: string;
+  /** A remark after the word, such as `(1 accepted)`; left out: none. */
+  remark?: string;
 }
 
-// One count as spans: its mark, its number and its word; the whole of it dim when the count is
-// zero, so the eye goes to what is there
-function countSpans({ mark: name, count, singular, plural = `${singular}s` }: Count): Span[] {
-  const words = `${count} ${count === 1 ? singular : plural}`;
+// One count as spans: its mark, its number and its word, then its remark; the whole of it dim when
+// the count is zero, so the eye goes to what is there
+function countSpans({
+  mark: name,
+  count,
+  singular,
+  plural = `${singular}s`,
+  remark
+}: Count): Span[] {
+  const counted = `${count} ${count === 1 ? singular : plural}`;
+  const words = remark === undefined ? counted : `${counted} ${remark}`;
   if (count === 0) {
     return [asDim(name === undefined ? words : `${mark(name).text} ${words}`)];
   }

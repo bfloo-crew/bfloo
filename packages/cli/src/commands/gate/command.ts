@@ -13,11 +13,12 @@ import { findingsOf } from '../../findings/rules.ts';
 import { COULD_NOT_BE_MADE } from '../../output/constants.ts';
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
+import { checklistOf, stepped } from '../../pipeline/checklist.ts';
 import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';
 import { pipelineOptions } from '../../pipeline/options.ts';
 import { refusal } from '../../pipeline/refusal.ts';
 import { replayShown } from '../../pipeline/replaying.ts';
-import { commitsOf, repositoryOf, throwawayOf } from '../../pipeline/repository.ts';
+import { commitsOf, headNameOf, repositoryOf, throwawayOf } from '../../pipeline/repository.ts';
 import { writeOutput } from '../../pipeline/write.ts';
 import { formatOf, JSON_OPTION } from '../../program/options.ts';
 import type { Command, Context, OptionValues } from '../../program/types.ts';
@@ -30,11 +31,12 @@ import { gateRecordOf } from '../../review/gate-record.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
 import { optionsOf } from './options.ts';
 import { exitCodeOf, renderGate } from './report.ts';
-import { readTarget, targetSettingsOf } from './target.ts';
+import { checkingStep, readingStep } from './steps.ts';
+import { checkTarget, readTarget, targetSettingsOf } from './target.ts';
 
 // `GATE`'s run: the options, the config's target, the repository and the throwaway database, the
-// two commits found, the migrations replayed from the base, the target read, and the gate made and
-// written, as a report, and the code the run ends with
+// two commits found, the target checked, the migrations replayed from the base, the target read,
+// and the gate made and written, as a report, and the code the run ends with
 async function run(values: OptionValues, { cwd, shell, progress }: Context): Promise<Outcome> {
   // 1. The options
   const format = formatOf(values);
@@ -90,10 +92,24 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     return refusal('unknown_ref', [commits.problem], format);
   }
 
-  // 6. The migrations replayed from the deployed commit, a spinner for a person while they run.
+  // 6. The target checked first: reached read-only, and a PostgreSQL bfloo works with. A target
+  // that can't be reached, refuses the password or runs another version is said now, before the
+  // throwaway database is started or a migration runs, not after minutes of replay. The checklist
+  // for a person starts here, each step kept as a line
+  const shown = checklistOf(format, progress);
+  const checked = await stepped(shown, checkingStep(options.environment), () =>
+    checkTarget(target.settings)
+  );
+  if ('problem' in checked) {
+    await shown?.finish();
+    return refusal('target_failed', [checked.problem], format);
+  }
+
+  // 7. The migrations replayed from the deployed commit, each step a line of the checklist.
   // The team's tool is given the shell without the variables the target's connection reads (the
   // address's own variable is overridden by the replay either way): a tool reading the target's
-  // variables would otherwise run the migrations on it
+  // variables would otherwise run the migrations on it. The head is named as the report names it
+  const headName = headNameOf(root, options.head, shell);
   const targetVariables = new Set(target.variables);
   const replayShell = Object.fromEntries(
     Object.entries(shell).filter(([name]) => !targetVariables.has(name))
@@ -111,20 +127,24 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     },
     throwaway,
     options.postgresImage,
-    format,
-    progress
+    shown,
+    { base: options.base, head: headName }
   );
   if ('problem' in replayed) {
+    await shown?.finish();
     return refusal(replayed.kind, [replayed.problem], format);
   }
 
-  // 7. The target's structure, read without writing
-  const read = await readTarget(target.settings);
+  // 8. The target's structure, read without writing, the last step of the checklist
+  const read = await stepped(shown, readingStep(options.environment), () =>
+    readTarget(target.settings)
+  );
+  await shown?.finish();
   if ('problem' in read) {
     return refusal('target_failed', [read.problem], format);
   }
 
-  // 8. The drift, by name as two databases are told apart, and what the head's migrations do; the
+  // 9. The drift, by name as two databases are told apart, and what the head's migrations do; the
   // record's base is the commit deployed, as typed
   const { before, after } = replayed;
   const drift = diffSnapshots(before.snapshot, read.snapshot, { sameDatabase: false });
@@ -143,7 +163,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     environment: options.environment
   });
 
-  // 9. The record, if asked for, only now that there is something to write
+  // 10. The record, if asked for, only now that there is something to write
   const failures: Words[] = [];
   let written: string | undefined;
   if (options.record !== undefined) {
@@ -155,14 +175,15 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     }
   }
 
-  // 10. A write that failed ends the run with 4, as a gate that could not be made, and is said
+  // 11. A write that failed ends the run with 4, as a gate that could not be made, and is said
   // (as a `--json` document, instead of the record, with --json); else the report or the record,
-  // and the code: 1 when it blocked
+  // and the code: 1 when it blocked. The report shows the branch's name for a head given as
+  // `HEAD`; the record keeps the ref as typed
   const unwritten = failures.length === 0 ? undefined : refusal('write_failed', failures, format);
   if (unwritten !== undefined && format === 'json') return unwritten;
   return {
     exitCode: unwritten?.exitCode ?? exitCodeOf(record),
-    stdout: format === 'json' ? json(recordJson(record)) : renderGate(record, written),
+    stdout: format === 'json' ? json(recordJson(record)) : renderGate(record, written, headName),
     stderr: unwritten?.stderr ?? []
   };
 }
@@ -179,7 +200,12 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * when the run ends, whatever way it ends. The target is the one database of the environment
  * `--env` names in `bfloo/config.yaml`, read as `bfloo ping` reads one, in a transaction that can
  * change nothing; an environment with several databases is refused, as the gate checks one per
- * run. It keeps no history and writes nothing to the target. The throwaway must be another
+ * run. The target is reached first (as of 2026-11-20): one that can't be reached, refuses the
+ * password or is not PostgreSQL 16 ends the run with 4 before the throwaway is started or a
+ * migration runs; its structure is read after the replay, in a transaction of its own. On a
+ * terminal, each step is a line of a checklist on stderr as it finishes (`Checked production`, the
+ * throwaway started, the migrations at each commit, `Read production`). It keeps no history and
+ * writes nothing to the target. The throwaway must be another
  * database than the target: a run whose two addresses name the same host, port and database is
  * refused before anything runs (a best effort, as `localhost` and `127.0.0.1`, or an alias, look
  * different).

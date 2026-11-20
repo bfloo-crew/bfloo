@@ -1,13 +1,14 @@
 // The replay as `bfloo review` and `bfloo gate` run it: the throwaway database found or started, the
-// migrations replayed on it, with a spinner for a person while they run, and the database removed
-// after when bfloo started it
+// migrations replayed on it, each step shown on the run's checklist while it runs, and the database
+// removed after when bfloo started it
 
 import type { Settings } from '@bfloo/database/connection/settings';
 import type { Words } from '@bfloo/words';
 
-import type { Context, Format } from '../program/types.ts';
 import { replayMigrations } from '../replay/replay.ts';
-import type { Replayed, ReplayInput } from '../replay/types.ts';
+import type { Replayed, ReplayInput, Side } from '../replay/types.ts';
+import { type Checklist, stepped, type StepWords } from './checklist.ts';
+import { DATABASE_VARIABLE } from './constants.ts';
 import { type StartedThrowaway, startThrowaway } from './throwaway.ts';
 
 /**
@@ -21,72 +22,114 @@ export interface ReplayProblem {
   problem: Words;
 }
 
+/** What the steps of a replay are called: the base and the head, as a person names them. */
+export interface ReplayNames {
+  /** The base, as typed: `main`. */
+  base: string;
+  /** The head, as shown: the branch's name for a head given as `HEAD`. */
+  head: string;
+}
+
+// The words of the step that starts a throwaway database: as pulling the image can take minutes,
+// the running words say so
+const STARTING: StepWords = {
+  running:
+    'Starting a throwaway PostgreSQL 16 with Docker (the first time, this may be pulling the image)…',
+  done: 'Started a throwaway PostgreSQL 16',
+  failed: 'Could not start a throwaway PostgreSQL 16'
+};
+
+// The words of the line that ends as failed when the replay stops before its first run (its
+// `done` is never shown: the line exists only when it failed)
+const PREPARING: Pick<StepWords, 'running' | 'failed'> = {
+  running: 'Preparing the replay…',
+  failed: 'Could not prepare the replay'
+};
+
+// The words of the step that runs the migrations at one commit, named as a person names it
+function migratingAt(name: string): StepWords {
+  return {
+    running: `Running the migrations at ${name}…`,
+    done: `Ran the migrations at ${name}`,
+    failed: `The migrations at ${name} failed`
+  };
+}
+
 /**
- * Replays the team's migrations at a base and a head commit on the throwaway database, a spinner
- * on stderr while they run for a person (`text`); none for `--json`, whose output is for a program.
- * It ends when the replay does, and says so on a replay that stopped.
+ * Replays the team's migrations at a base and a head commit on the throwaway database, each step a
+ * line on the checklist while it runs (`checklistOf`): the database started (or the one given
+ * said), the migrations at the base, the migrations at the head. A step that fails ends as failed
+ * and the replay stops; one that stops before its first run (the database holds a table, or a ref
+ * names no commit) ends a line of its own as failed. It does not finish the checklist: the command
+ * does, after its own steps, and prints the replay's problem, which this only returns.
  *
  * Given an address, the replay runs on that database. Given none (`start`), bfloo starts a
  * throwaway PostgreSQL with Docker first (`startThrowaway`), which may pull the image, and removes
  * it when the replay ends, whatever way it ends.
  *
- * @param input - What the replay is given (`replayMigrations`), less the database.
+ * @param input - What the replay is given (`replayMigrations`), less the database and the
+ * progress hook.
  * @param throwaway - The database's address and settings (`throwawayOf`); or `start`, for bfloo to
  * start one.
  * @param image - The Docker image to start the database from, used with `start`.
- * @param format - `text` for a person, `json` when the command was given `--json`.
- * @param progress - The context's way to start a spinner; left out, as in a spec: none.
+ * @param shown - The run's checklist; left out, as for `--json` or in a spec: none is shown.
+ * @param names - What the base's and the head's steps are called.
  * @returns The database after each commit; or why the replay stopped.
  */
 export async function replayShown(
-  input: Omit<ReplayInput, 'settings' | 'url'>,
+  input: Omit<ReplayInput, 'settings' | 'url' | 'onStart'>,
   throwaway: { url: string; settings: Settings } | { start: true },
   image: string,
-  format: Format,
-  progress: Context['progress']
+  shown: Checklist | undefined,
+  names: ReplayNames
 ): Promise<Replayed | ReplayProblem> {
-  // 1. The spinner, transient: the report takes its place. A database to start is said first, as
-  // pulling the image can take minutes
-  const shown = format === 'text' ? progress?.({ transient: true }) : undefined;
-  const task = shown?.task(
-    'start' in throwaway
-      ? 'Starting a throwaway PostgreSQL with Docker (the first time, this may be pulling the image)…'
-      : 'Replaying the migrations…'
-  );
-
-  // 2. The database: the one given, or one started
+  // 1. The database: the one given, said as used, or one started
   let started: StartedThrowaway | undefined;
   let database: { url: string; settings: Settings };
   if ('start' in throwaway) {
-    const made = await startThrowaway(input.shell, image);
+    const made = await stepped(shown, STARTING, () => startThrowaway(input.shell, image));
     if ('problem' in made) {
-      task?.fail('No throwaway database');
-      await shown?.finish();
       return { kind: 'no_database', problem: made.problem };
     }
     started = made;
     database = made;
-    task?.update('Replaying the migrations…');
   } else {
+    shown?.task('Using the database…').succeed(`Used the database in ${DATABASE_VARIABLE}`);
     database = throwaway;
   }
 
-  // 3. The migrations replayed, and a database bfloo started removed after, on every path
+  // 2. The migrations replayed, the step of each commit started as its run begins, and a database
+  // bfloo started removed after, on every path
   // TODO(review): wire a signal from main.ts through Context to replayMigrations, so an interrupt
   // stops the running command and removes the checkouts (as of 2026-11-12)
+  const running: { end?: (failed: boolean) => void } = {};
+  const begin = (at: Side) => {
+    running.end?.(false);
+    const words = migratingAt(at === 'base' ? names.base : names.head);
+    const task = shown?.task(words.running);
+    running.end = (failed) => (failed ? task?.fail(words.failed) : task?.succeed(words.done));
+  };
   let replayed: Replayed | { problem: Words };
   try {
-    replayed = await replayMigrations({ ...input, url: database.url, settings: database.settings });
+    replayed = await replayMigrations({
+      ...input,
+      url: database.url,
+      settings: database.settings,
+      onStart: begin
+    });
+
+    // The last step ended as the replay ends, before the database is removed, so its time is the
+    // migrations' alone; a replay that stopped before its first run (a database that holds a
+    // table or can't be read, a ref that names no commit) had no step to fail, so its own line
+    // ends as failed
+    if (running.end === undefined && 'problem' in replayed) {
+      shown?.task(PREPARING.running).fail(PREPARING.failed);
+    }
+    running.end?.('problem' in replayed);
   } finally {
     await started?.remove();
   }
 
-  // 4. The spinner ended as the replay went, and a replay that stopped said
-  if ('problem' in replayed) {
-    task?.fail('The replay stopped');
-  } else {
-    task?.succeed('Replayed the migrations');
-  }
-  await shown?.finish();
+  // 3. A replay that stopped is said by its caller, after the failed step
   return 'problem' in replayed ? { kind: 'replay_failed', problem: replayed.problem } : replayed;
 }

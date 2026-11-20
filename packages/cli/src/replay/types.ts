@@ -36,6 +36,12 @@ export interface ReplayInput {
    * children, the replay ends with a problem and its checkouts are removed; left out: never.
    */
   signal?: AbortSignal;
+  /**
+   * Called as the run at each commit begins, the base's first and the head's after it, so a
+   * caller can show which step the replay is on; left out: nobody is told. Not called for a replay
+   * that stops before its first run (a database that isn't empty or can't be read).
+   */
+  onStart?: (at: Side) => void;
 }
 
 /** What one commit's run gave: the database's structure after it, and how the command ended. */

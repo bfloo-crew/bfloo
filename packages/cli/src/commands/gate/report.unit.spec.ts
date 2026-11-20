@@ -1,98 +1,384 @@
-// `renderGate`'s text, read whole as a person sees it, and `exitCodeOf`: a gate that passes, one
-// blocked by drift, one blocked by a danger, both, a danger accepted, long lists cut, the tables
-// left out, and the record's file
+// `renderGate`'s text, read whole as a person sees it, and `exitCodeOf`: the verdict for each
+// outcome and each sentence, the two direction lines, the counts, the drift as a tree for each kind
+// of difference, the findings and the changes, the headings rule, the cuts, the next step, the
+// footer and the record's file, in a pipe, on a terminal 80 columns wide and in 16 colours
 
 import { describe, expect, test } from 'bun:test';
 
+import type { Change } from '../../diff/types.ts';
 import { render } from '../../output/terminal.ts';
+import { SHOWN_FINDINGS } from '../../report/constants.ts';
 import { FINDINGS_DOCS, SHOWN_LEFT_OUT } from '../../review/constants.ts';
-import { driftLine } from '../../review/drift-words.ts';
-import { findingSentence } from '../../review/finding-words.ts';
-import { LEFT_OUT_INTRO, leftOutSentence } from '../../review/report-words.ts';
-import { at, CHANGES, FINDINGS, gateRecordWith, indexOf } from '../../review/review.fixtures.ts';
-import { SHOWN_DRIFT, SHOWN_FINDINGS } from './constants.ts';
+import {
+  at,
+  CHANGES,
+  constraint,
+  enumAt,
+  FINDINGS,
+  foundIndex,
+  gateRecordWith,
+  indexOf,
+  revision
+} from '../../review/review.fixtures.ts';
+import { SHOWN_DRIFT } from './constants.ts';
 import { exitCodeOf, renderGate } from './report.ts';
 
-// The text of a gate as a person reads it
-function shown(record: ReturnType<typeof gateRecordWith>, written?: string): string {
-  return render(renderGate(record, written), 0);
+// The line saying where each finding is told, as the report indents it
+const DOCS_LINE = `  What each finding means: ${FINDINGS_DOCS}`;
+
+// The direction lines of a gate with no drift, from the fixtures' record
+const MATCHING = [
+  '  production matches main aaaaaaa  ✓ no drift',
+  '  main aaaaaaa ──▶ feat/x bbbbbbb'
+];
+
+// The text of a gate as a pipe gets it
+function shown(
+  record: ReturnType<typeof gateRecordWith>,
+  written?: string,
+  headName?: string
+): string {
+  return render(renderGate(record, written, headName), 0);
 }
 
-// The line after the findings, which says where each is told
-const DOCS_LINE = `What each finding means: ${FINDINGS_DOCS}`;
+// The lines of a gate as a pipe gets them, the final line break dropped
+function linesOf(record: ReturnType<typeof gateRecordWith>): string[] {
+  return shown(record).split('\n').slice(0, -1);
+}
 
-// The line every gate names what it checked in
-const CHECKED =
-  'Checked the production database against main (aaaaaaa), deploying feat/x (bbbbbbb).';
+// The drift of a record in the lines of its section: those after the heading, up to the blank line
+function driftLines(drift: Change[]): string[] {
+  const lines = linesOf(gateRecordWith({ drift }));
+  const from = lines.indexOf('  Drift on production') + 1;
+  const to = lines.indexOf('', from);
+  return lines.slice(from, to === -1 ? undefined : to);
+}
 
-describe('renderGate', () => {
-  test('says a gate with nothing to block passes, naming what it checked', () => {
+describe('renderGate: the verdict', () => {
+  test('says a gate with nothing to block passes', () => {
     const record = gateRecordWith();
 
     expect(shown(record)).toBe(
       [
-        'bfloo gate: passed',
-        'Nothing blocks this deploy.',
-        CHECKED,
-        'Drift: 0. Changes: 0. Findings: danger 0, warning 0, note 0.',
+        'bfloo gate · passed · nothing blocks this deploy',
         '',
-        'No schema changes.',
+        ...MATCHING,
+        '',
+        '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
         ''
       ].join('\n')
     );
     expect(exitCodeOf(record)).toBe(0);
   });
 
-  test('lists drift in the words of a comparison, and says no switch lets it through', () => {
-    const record = gateRecordWith({ drift: [CHANGES['column-added']] });
+  test('says drift alone blocks, naming the environment and the base as typed', () => {
+    const record = gateRecordWith({ drift: [CHANGES['table-removed']] });
 
-    expect(shown(record)).toBe(
-      [
-        'bfloo gate: blocked',
-        'Blocked: the target differs from what main deploys. Nothing lets drift through; put the target right, or deploy what it holds.',
-        CHECKED,
-        'Drift: 1. Changes: 0. Findings: danger 0, warning 0, note 0.',
-        '',
-        'The target differs from what main deploys:',
-        `  ${driftLine(CHANGES['column-added'])}`,
-        '',
-        'No schema changes.',
-        ''
-      ].join('\n')
-    );
-    // The line itself, so the words are held apart from the function that builds them
-    expect(shown(record)).toContain(
-      '  Column `users.age` exists only on the target (`integer`, NOT NULL, default `0`).'
+    expect(linesOf(record)[0]).toBe(
+      'bfloo gate · blocked · production has drifted from what main deploys'
     );
     expect(exitCodeOf(record)).toBe(1);
   });
 
-  test('tells an index that is invalid on the target and valid at the base as drift', () => {
-    // The drift runs from what the base makes to the target, so the index becomes INVALID
+  test.each([
+    { dangers: 1, sentence: '1 danger is not accepted' },
+    { dangers: 2, sentence: '2 dangers are not accepted' }
+  ])('says $dangers danger(s) not accepted when a danger alone blocks', ({ dangers, sentence }) => {
+    const record = gateRecordWith({
+      findings: Array.from({ length: dangers }, () => FINDINGS['column-dropped'])
+    });
+
+    expect(linesOf(record)[0]).toBe(`bfloo gate · blocked · ${sentence}`);
+    expect(exitCodeOf(record)).toBe(1);
+  });
+
+  test('says both when there is drift and a danger that is not accepted', () => {
+    const record = gateRecordWith({
+      drift: [CHANGES['table-removed']],
+      findings: [FINDINGS['column-dropped']]
+    });
+
+    expect(linesOf(record)[0]).toBe(
+      'bfloo gate · blocked · production has drifted, and 1 danger is not accepted'
+    );
+  });
+
+  test('says drift alone when the dangers beside it were accepted: nothing lets drift through', () => {
+    const record = gateRecordWith({
+      drift: [CHANGES['table-removed']],
+      findings: [FINDINGS['column-dropped']],
+      acceptDanger: true
+    });
+
+    expect(linesOf(record)[0]).toBe(
+      'bfloo gate · blocked · production has drifted from what main deploys'
+    );
+  });
+
+  test.each([
+    { dangers: 1, sentence: '1 danger accepted by --accept-danger' },
+    { dangers: 2, sentence: '2 dangers accepted by --accept-danger' }
+  ])('says a pass with $dangers danger(s) accepted, and by what', ({ dangers, sentence }) => {
+    const record = gateRecordWith({
+      findings: Array.from({ length: dangers }, () => FINDINGS['column-dropped']),
+      acceptDanger: true
+    });
+
+    expect(linesOf(record)[0]).toBe(
+      `bfloo gate · passed · nothing blocks this deploy; ${sentence}`
+    );
+    expect(exitCodeOf(record)).toBe(0);
+  });
+
+  test('passes with warnings and notes, which never block', () => {
+    const record = gateRecordWith({
+      findings: [FINDINGS['constraint-removed'], FINDINGS['index-added']]
+    });
+
+    expect(linesOf(record)[0]).toBe('bfloo gate · passed · nothing blocks this deploy');
+    expect(exitCodeOf(record)).toBe(0);
+  });
+
+  test('shows the label as a red badge blocked, a green one passed, a yellow one passed with dangers accepted', () => {
+    const blocked = render(renderGate(gateRecordWith({ drift: [CHANGES['table-removed']] })), 16);
+    const passed = render(renderGate(gateRecordWith()), 16);
+    const accepted = render(
+      renderGate(gateRecordWith({ findings: [FINDINGS['column-dropped']], acceptDanger: true })),
+      16
+    );
+
+    expect(blocked).toContain('\x1b[41m blocked \x1b[49m');
+    expect(passed).toContain('\x1b[42m passed \x1b[49m');
+    expect(accepted).toContain('\x1b[43m passed \x1b[49m');
+  });
+});
+
+describe('renderGate: the direction and the counts', () => {
+  test('draws the target matching the base, and the base going to the head, when there is no drift', () => {
+    expect(linesOf(gateRecordWith()).slice(2, 4)).toEqual(MATCHING);
+  });
+
+  test('draws the target differing from the base, the differences counted at the right, when there is drift', () => {
+    const record = gateRecordWith({
+      drift: [CHANGES['table-removed'], CHANGES['column-added'], CHANGES['column-removed']]
+    });
+
+    expect(linesOf(record).slice(2, 4)).toEqual([
+      '  production ≠ main aaaaaaa  ✗ 3 differences',
+      '  main aaaaaaa ──▶ feat/x bbbbbbb'
+    ]);
+    expect(linesOf(gateRecordWith({ drift: [CHANGES['table-removed']] }))[2]).toBe(
+      '  production ≠ main aaaaaaa  ✗ 1 difference'
+    );
+  });
+
+  test('puts the differences at the right edge on a terminal 80 columns wide', () => {
+    const record = gateRecordWith({ drift: [CHANGES['table-removed']] });
+    const lines = render(renderGate(record), 0, 80).split('\n');
+
+    expect(lines[2]).toBe(`  production ≠ main aaaaaaa${' '.repeat(39)}✗ 1 difference`);
+  });
+
+  test('names the environment and the base as typed, the commits short, and no merge base', () => {
+    const record = gateRecordWith({
+      environment: 'eu-production',
+      base: revision('v1.2.0', '6d062a8e43eb0f1c2d3e4f5a6b7c8d9e0f1a2b3c'),
+      head: revision('HEAD', '751f3091a2b3c4d5e6f708192a3b4c5d6e7f8091')
+    });
+    const text = shown(record);
+
+    expect(text).toContain('  eu-production matches v1.2.0 6d062a8  ✓ no drift\n');
+    expect(text).toContain('  v1.2.0 6d062a8 ──▶ HEAD 751f309\n');
+    expect(text).not.toContain('branched off');
+  });
+
+  test('shows the name it is given for the head, not the ref as typed, and leaves the record alone', () => {
+    const record = gateRecordWith({ head: revision('HEAD', 'b'.repeat(40)) });
+
+    expect(shown(record, undefined, 'drop-nickname')).toContain(
+      '  main aaaaaaa ──▶ drop-nickname bbbbbbb\n'
+    );
+    expect(shown(record)).toContain('  main aaaaaaa ──▶ HEAD bbbbbbb\n');
+    expect(record.head.ref).toBe('HEAD');
+  });
+
+  test('counts the changes and each severity, a danger accepted counted as a danger and said', () => {
+    const record = gateRecordWith({
+      changes: [CHANGES['column-removed']],
+      findings: [FINDINGS['column-dropped'], FINDINGS['default-removed']],
+      acceptDanger: true
+    });
+
+    expect(linesOf(record)[5]).toBe(
+      '  1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note'
+    );
+  });
+
+  test('says nothing of accepting when no danger was accepted', () => {
+    const record = gateRecordWith({ findings: [FINDINGS['column-dropped']] });
+
+    expect(linesOf(record)[5]).toBe('  0 changes   ✗ 1 danger   ⚠ 0 warnings   • 0 notes');
+  });
+});
+
+describe('renderGate: the drift', () => {
+  test('tells the drift under its heading, as a tree by table, saying which side has what', () => {
     const record = gateRecordWith({
       drift: [
+        { type: 'table-added', table: at('audit'), tableKind: 'table' },
         {
-          type: 'index-changed',
-          table: at('pet'),
-          before: indexOf('pet_name_idx', 'CREATE INDEX pet_name_idx ON public.pet (name)'),
-          after: indexOf('pet_name_idx', 'CREATE INDEX pet_name_idx ON public.pet (name)', {
-            valid: false
-          }),
-          fields: ['valid']
-        }
+          type: 'column-changed',
+          table: at('users'),
+          column: 'email',
+          fields: { notNull: { before: true, after: false } }
+        },
+        CHANGES['column-added']
       ]
     });
 
-    expect(shown(record)).toContain(
+    expect(shown(record)).toBe(
       [
-        'The target differs from what main deploys:',
-        '  Index `pet_name_idx` on `pet` changes: it becomes INVALID.',
+        'bfloo gate · blocked · production has drifted from what main deploys',
+        '',
+        '  production ≠ main aaaaaaa  ✗ 3 differences',
+        '  main aaaaaaa ──▶ feat/x bbbbbbb',
+        '',
+        '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
+        '',
+        '  Drift on production',
+        '  ✗ audit   table only on production',
+        '    users',
+        '  ├─ ✗ email   differs: nullable on production, NOT NULL expected',
+        '  └─ ✗ age     column only on production (integer, NOT NULL, default 0)',
+        '',
+        '  Next: put production right, or deploy what it holds. Nothing lets drift through.',
         ''
       ].join('\n')
     );
   });
 
-  test('blocks on a danger, tells each finding in review words, and names the switch', () => {
+  test('tells a table that is only on the target, and a table that is missing there', () => {
+    expect(
+      driftLines([
+        { type: 'table-added', table: at('audit'), tableKind: 'table' },
+        CHANGES['table-removed']
+      ])
+    ).toEqual([
+      '  ✗ audit    table only on production',
+      '  ✗ events   partitioned table missing on production'
+    ]);
+  });
+
+  test('tells a column only on the target, one missing there, and one that differs', () => {
+    expect(
+      driftLines([CHANGES['column-added'], CHANGES['column-removed'], CHANGES['column-changed']])
+    ).toEqual([
+      '  users',
+      '  ├─ ✗ age     column only on production (integer, NOT NULL, default 0)',
+      '  ├─ ✗ email   column missing on production',
+      '  └─ ✗ id      differs: type bigint on production, integer expected; NOT NULL on production, nullable expected; default 0 on production, none expected'
+    ]);
+  });
+
+  test('tells a constraint only on the target, one missing there, and one that differs', () => {
+    const changed: Change = {
+      type: 'constraint-changed',
+      table: at('pet'),
+      before: constraint('pet_check', 'CHECK (age > 0)', { kind: 'check' }),
+      after: constraint('pet_check', 'CHECK (age > 0)', { kind: 'check', validated: false }),
+      fields: ['validated']
+    };
+
+    expect(
+      driftLines([CHANGES['constraint-added'], CHANGES['constraint-removed'], changed])
+    ).toEqual([
+      '  pet',
+      '  ├─ ✗ pet_clinic_fkey   foreign key only on production',
+      '  └─ ✗ pet_check         check constraint differs: NOT VALID on production, validated expected',
+      '  clinic',
+      '  └─ ✗ clinic_name_key   unique constraint missing on production'
+    ]);
+  });
+
+  test('tells an index only on the target, one missing there, and one that differs', () => {
+    const changed: Change = {
+      type: 'index-changed',
+      table: at('pet'),
+      before: indexOf('pet_name_idx', 'CREATE INDEX pet_name_idx ON public.pet (name)'),
+      after: indexOf('pet_name_idx', 'CREATE INDEX pet_name_idx ON public.pet (name)', {
+        valid: false
+      }),
+      fields: ['valid']
+    };
+
+    expect(driftLines([CHANGES['index-added'], CHANGES['index-removed'], changed])).toEqual([
+      '  pet',
+      '  ├─ ✗ pet_species_idx   index only on production',
+      '  ├─ ✗ pet_name_key      unique index missing on production',
+      '  └─ ✗ pet_name_idx      index differs: INVALID on production, valid expected'
+    ]);
+  });
+
+  test('tells a partition on the target that is a plain table at the base, and the other way', () => {
+    expect(driftLines([CHANGES['partition-attached']])).toEqual([
+      '  ✗ events_2026   differs: a partition of events FOR VALUES FROM (1) TO (10) on production, not a partition expected'
+    ]);
+    expect(driftLines([CHANGES['partition-detached']])).toEqual([
+      '  ✗ events_2026   differs: not a partition on production, a partition of events expected'
+    ]);
+  });
+
+  test('tells a partition that covers other bounds on the target', () => {
+    expect(driftLines([CHANGES['partition-bound-changed']])).toEqual([
+      '  ✗ events_2026   differs: a partition of events with bounds FOR VALUES FROM (1) TO (20) on production, FOR VALUES FROM (1) TO (10) expected'
+    ]);
+  });
+
+  test('tells an enum type only on the target, its labels, and a type missing there, under the type', () => {
+    expect(
+      driftLines([
+        CHANGES['enum-added'],
+        { type: 'enum-removed', enumType: enumAt('mood'), labels: ['a'] },
+        CHANGES['enum-label-removed']
+      ])
+    ).toEqual([
+      '  ✗ type status   enum type only on production, with NEW, DONE',
+      '  └─ ✗ ARCHIVED   label missing on production',
+      '  ✗ type mood     enum type missing on production'
+    ]);
+  });
+
+  test('lists the first differences and counts the rest dim, in the singular for one', () => {
+    const many = (count: number) =>
+      linesOf(
+        gateRecordWith({
+          drift: Array.from({ length: count }, (_, index) => ({
+            type: 'table-removed',
+            table: at(`t${String(index).padStart(2, '0')}`),
+            tableKind: 'table'
+          }))
+        })
+      );
+
+    expect(many(SHOWN_DRIFT + 2).filter((line) => line.includes('missing on'))).toHaveLength(
+      SHOWN_DRIFT
+    );
+    expect(many(SHOWN_DRIFT + 2)).toContain('  and 2 more differences in the record');
+    expect(many(SHOWN_DRIFT + 1)).toContain('  and 1 more difference in the record');
+    expect(many(SHOWN_DRIFT).join('\n')).not.toContain('more difference');
+  });
+
+  test('never says no schema changes under a drift that blocks, and says nothing of changes beyond the counts', () => {
+    const text = shown(gateRecordWith({ drift: [CHANGES['table-removed']] }));
+
+    expect(text).not.toContain('No schema changes');
+    expect(text).not.toContain('Changes');
+    expect(text).toContain('0 changes');
+  });
+});
+
+describe('renderGate: the findings and the changes', () => {
+  test('tells the findings as a tree under their table, as a review does, with no heading alone', () => {
     const record = gateRecordWith({
       changes: [CHANGES['column-removed']],
       findings: [FINDINGS['column-dropped'], FINDINGS['default-removed']]
@@ -100,131 +386,124 @@ describe('renderGate', () => {
 
     expect(shown(record)).toBe(
       [
-        'bfloo gate: blocked',
-        'Blocked: 1 danger finding. --accept-danger, set only in a job a person approved, lets them through.',
-        CHECKED,
-        'Drift: 0. Changes: 1. Findings: danger 1, warning 0, note 1.',
+        'bfloo gate · blocked · 1 danger is not accepted',
         '',
-        `danger: ${findingSentence(FINDINGS['column-dropped'])} (column-dropped)`,
-        `note: ${findingSentence(FINDINGS['default-removed'])} (default-removed)`,
+        ...MATCHING,
+        '',
+        '  1 change   ✗ 1 danger   ⚠ 0 warnings   • 1 note',
+        '',
+        '  users',
+        '  ├─ ✗ email    dropped: its data is lost  column-dropped',
+        "  └─ • status   loses its default 'new'::text: an insert that leaves it out no longer gets that value  default-removed",
+        '',
+        '  Next: fix the danger, or let a person accept it in the deploy job (bfloo gate --accept-danger).',
         DOCS_LINE,
         ''
       ].join('\n')
     );
-    expect(exitCodeOf(record)).toBe(1);
+    expect(shown(record)).not.toContain('Findings');
   });
 
-  test('passes with a constraint warning and an index note, told in review words', () => {
-    const record = gateRecordWith({
-      changes: [CHANGES['constraint-removed'], CHANGES['index-added']],
-      findings: [FINDINGS['constraint-removed'], FINDINGS['index-added']]
-    });
-
-    expect(shown(record)).toBe(
-      [
-        'bfloo gate: passed',
-        'Nothing blocks this deploy.',
-        CHECKED,
-        'Drift: 0. Changes: 2. Findings: danger 0, warning 1, note 1.',
-        '',
-        `warning: ${findingSentence(FINDINGS['constraint-removed'])} (constraint-removed)`,
-        `note: ${findingSentence(FINDINGS['index-added'])} (index-added)`,
-        DOCS_LINE,
-        ''
-      ].join('\n')
-    );
-    expect(exitCodeOf(record)).toBe(0);
-  });
-
-  test('says both reasons when there is drift and a danger', () => {
+  test('puts the findings under their own heading when the drift is shown above them', () => {
     const record = gateRecordWith({
       drift: [CHANGES['table-removed']],
       findings: [FINDINGS['column-dropped']]
     });
+    const lines = linesOf(record);
 
-    expect(shown(record)).toContain('Blocked: the target differs');
-    expect(shown(record)).toContain('Blocked: 1 danger finding.');
+    expect(lines).toContain('  Drift on production');
+    expect(lines.indexOf('  Findings')).toBeGreaterThan(lines.indexOf('  Drift on production'));
+    expect(lines[lines.indexOf('  Findings') - 1]).toBe('');
+    expect(lines[lines.indexOf('  Findings') + 1]).toBe('  users');
   });
 
-  test('passes a danger accepted, saying plainly what was let through and marking it', () => {
+  test('ends the words of an accepted danger with (accepted), and no other finding’s', () => {
     const record = gateRecordWith({
-      changes: [CHANGES['column-removed']],
-      findings: [FINDINGS['column-dropped']],
+      findings: [FINDINGS['column-dropped'], FINDINGS['default-removed']],
       acceptDanger: true
     });
+    const text = shown(record);
 
-    expect(shown(record)).toBe(
-      [
-        'bfloo gate: passed',
-        'Nothing blocks this deploy.',
-        CHECKED,
-        'Drift: 0. Changes: 1. Findings: danger 1, warning 0, note 0.',
-        '',
-        `danger (accepted): ${findingSentence(FINDINGS['column-dropped'])} (column-dropped)`,
-        DOCS_LINE,
-        '',
-        '--accept-danger let 1 danger finding through; the approval of the job that set it stands for them.',
-        ''
-      ].join('\n')
-    );
-    expect(exitCodeOf(record)).toBe(0);
+    expect(text).toContain('dropped: its data is lost (accepted)  column-dropped');
+    expect(text).not.toContain('value (accepted)');
   });
 
-  test('does not let drift through with a danger accepted', () => {
+  test('tells the changes as a tree when there are no findings, under a heading with drift above them', () => {
+    const alone = gateRecordWith({ changes: [CHANGES['table-added']] });
+    const beside = gateRecordWith({
+      changes: [CHANGES['table-added']],
+      drift: [CHANGES['table-removed']]
+    });
+
+    expect(shown(alone)).toContain('\n  + users   table added\n');
+    expect(shown(alone)).not.toContain('Changes\n');
+    expect(linesOf(beside)).toContain('  Changes');
+    expect(shown(beside)).toContain('  + users   table added\n');
+  });
+
+  test('lists the first findings and counts the rest', () => {
+    const record = gateRecordWith({
+      findings: Array.from({ length: SHOWN_FINDINGS + 2 }, () => FINDINGS['default-removed'])
+    });
+    const lines = linesOf(record);
+
+    expect(lines.filter((line) => line.includes('default-removed'))).toHaveLength(SHOWN_FINDINGS);
+    expect(lines).toContain('  and 2 more findings in the record');
+  });
+});
+
+describe('renderGate: what to do next and the links', () => {
+  test('says to put the target right when there is drift, and that nothing lets drift through', () => {
+    const record = gateRecordWith({ drift: [CHANGES['table-removed']] });
+
+    expect(shown(record)).toContain(
+      '  Next: put production right, or deploy what it holds. Nothing lets drift through.\n'
+    );
+  });
+
+  test('says the drift’s step, not the danger’s, when there is both', () => {
     const record = gateRecordWith({
       drift: [CHANGES['table-removed']],
-      findings: [FINDINGS['column-dropped']],
-      acceptDanger: true
+      findings: [FINDINGS['column-dropped']]
+    });
+    const text = shown(record);
+
+    expect(text).toContain('Next: put production right');
+    expect(text).not.toContain('accept it');
+  });
+
+  test.each([
+    { dangers: 1, step: 'fix the danger, or let a person accept it' },
+    { dangers: 2, step: 'fix the dangers, or let a person accept them' }
+  ])('says the danger’s step without drift, for $dangers danger(s)', ({ dangers, step }) => {
+    const record = gateRecordWith({
+      findings: Array.from({ length: dangers }, () => FINDINGS['column-dropped'])
     });
 
-    expect(shown(record)).toBe(
-      [
-        'bfloo gate: blocked',
-        'Blocked: the target differs from what main deploys. Nothing lets drift through; put the target right, or deploy what it holds.',
-        CHECKED,
-        'Drift: 1. Changes: 0. Findings: danger 1, warning 0, note 0.',
-        '',
-        'The target differs from what main deploys:',
-        `  ${driftLine(CHANGES['table-removed'])}`,
-        '',
-        `danger (accepted): ${findingSentence(FINDINGS['column-dropped'])} (column-dropped)`,
-        DOCS_LINE,
-        '',
-        '--accept-danger accepted 1 danger finding, but the drift above still blocks this deploy.',
-        ''
-      ].join('\n')
+    expect(shown(record)).toContain(
+      `  Next: ${step} in the deploy job (bfloo gate --accept-danger).\n`
     );
   });
 
-  test('says changes without findings found no destructive or risky steps', () => {
-    const record = gateRecordWith({ changes: [CHANGES['table-added']] });
-
-    expect(shown(record)).toContain('No destructive or risky steps found.');
+  test('says no next step when it passed, with or without a danger accepted', () => {
+    expect(shown(gateRecordWith())).not.toContain('Next');
+    expect(
+      shown(gateRecordWith({ findings: [FINDINGS['column-dropped']], acceptDanger: true }))
+    ).not.toContain('Next');
   });
 
-  test('names no page when there is no finding, and one line for the page when there is', () => {
-    const none = gateRecordWith({ changes: [CHANGES['table-added']] });
+  test('names the page that tells each finding once when there is a finding, and none otherwise', () => {
     const some = gateRecordWith({ findings: [FINDINGS['table-renamed']] });
 
-    expect(shown(none)).not.toContain('What each finding means');
-    expect(
-      shown(some)
-        .split('\n')
-        .filter((line) => line === DOCS_LINE)
-    ).toHaveLength(1);
+    expect(linesOf(some).filter((line) => line === DOCS_LINE)).toHaveLength(1);
+    expect(shown(gateRecordWith({ changes: [CHANGES['table-added']] }))).not.toContain(
+      'What each finding means'
+    );
   });
+});
 
-  test('cuts a long list of drift and of findings, counting the rest', () => {
-    const record = gateRecordWith({
-      drift: Array.from({ length: SHOWN_DRIFT + 1 }, () => CHANGES['column-added']),
-      findings: Array.from({ length: SHOWN_FINDINGS + 2 }, () => FINDINGS['table-renamed'])
-    });
-
-    expect(shown(record)).toContain('  And 1 more difference.');
-    expect(shown(record)).toContain('And 2 more findings.');
-  });
-
-  test('lists the tables left out in the review comment’s words, and counts the rest', () => {
+describe('renderGate: the footer', () => {
+  test('lists the tables left out in short words, after the rest, dim in colour', () => {
     const record = gateRecordWith({
       baseLeftOut: [{ namespace: 'bfloo', name: 'runs', why: 'bfloo' }],
       targetLeftOut: Array.from({ length: SHOWN_LEFT_OUT }, (_, n) => ({
@@ -234,25 +513,73 @@ describe('renderGate', () => {
         extension: 'postgis'
       }))
     });
+    const lines = linesOf(record);
 
-    expect(shown(record)).toContain(
-      [
-        'No schema changes.',
-        '',
-        LEFT_OUT_INTRO,
-        `  ${leftOutSentence({ namespace: 'bfloo', name: 'runs', why: 'bfloo' })}`
-      ].join('\n')
+    expect(lines).toContain("  Not compared: bfloo.runs (the Bfloo CLI's own table)");
+    expect(lines.at(-1)).toBe('  and 1 more');
+    expect(render(renderGate(record), 16)).toContain(
+      "  \x1b[2mNot compared: \x1b[22m\x1b[36mbfloo.runs\x1b[39m\x1b[2m (the Bfloo CLI's own table)\x1b[22m\n"
     );
-    expect(shown(record)).toContain('  And 1 more table.');
   });
 
   test('says nothing of left-out tables when there are none', () => {
-    expect(shown(gateRecordWith())).not.toContain(LEFT_OUT_INTRO);
+    expect(shown(gateRecordWith())).not.toContain('Not compared');
   });
 
-  test('says where the record was written', () => {
+  test('says where the record was written, last', () => {
     expect(shown(gateRecordWith(), 'out/record.json')).toEndWith(
-      ['No schema changes.', '', 'Wrote the record to out/record.json.', ''].join('\n')
+      ['', '  Wrote the record to out/record.json.', ''].join('\n')
     );
+  });
+
+  test('says nothing of a record that was not written', () => {
+    expect(shown(gateRecordWith())).not.toContain('Wrote');
+  });
+});
+
+describe('renderGate: on a terminal', () => {
+  test('wraps a long sentence of the tree under itself, the code at the right edge', () => {
+    const record = gateRecordWith({
+      findings: [foundIndex('index-added', 'note', {}, 'users_email_idx')]
+    });
+    const lines = render(renderGate(record), 0, 80).split('\n');
+
+    expect(lines).toContain('  users');
+    expect(lines).toContain(
+      '  └─ • users_email_idx   index added: writes to users wait while it is built,'
+    );
+    expect(lines).toContain(
+      '                         unless it is built CONCURRENTLY             index-added'
+    );
+  });
+
+  test('paints the heading bold and the mark of a difference red, in colour', () => {
+    const text = render(renderGate(gateRecordWith({ drift: [CHANGES['table-removed']] })), 16);
+
+    expect(text).toContain('\x1b[1mDrift on production\x1b[22m');
+    expect(text).toContain('\x1b[31m✗\x1b[39m');
+  });
+});
+
+describe('exitCodeOf', () => {
+  test('is 1 for a blocked gate and 0 for one that passed', () => {
+    expect(exitCodeOf(gateRecordWith({ drift: [CHANGES['table-removed']] }))).toBe(1);
+    expect(exitCodeOf(gateRecordWith({ findings: [FINDINGS['column-dropped']] }))).toBe(1);
+    expect(
+      exitCodeOf(gateRecordWith({ findings: [FINDINGS['column-dropped']], acceptDanger: true }))
+    ).toBe(0);
+    expect(exitCodeOf(gateRecordWith())).toBe(0);
+  });
+
+  test('is 1 for drift whatever danger was accepted', () => {
+    expect(
+      exitCodeOf(
+        gateRecordWith({
+          drift: [CHANGES['table-removed']],
+          findings: [FINDINGS['column-dropped']],
+          acceptDanger: true
+        })
+      )
+    ).toBe(1);
   });
 });

@@ -1,5 +1,5 @@
 // The sentences the comment and the terminal share: what was compared, said plain or in code spans,
-// what fails the check, each kind of left-out table, and the lines that list them
+// what fails the check, and each kind of left-out table
 
 import { describe, expect, test } from 'bun:test';
 
@@ -7,8 +7,6 @@ import { inlineCode } from './inline-code.ts';
 import {
   comparedSentence,
   failsSentence,
-  LEFT_OUT_INTRO,
-  leftOutLines,
   leftOutName,
   leftOutReason,
   leftOutSentence
@@ -38,36 +36,6 @@ describe('comparedSentence', () => {
 describe('failsSentence', () => {
   test('says the check fails until the danger findings are fixed', () => {
     expect(failsSentence()).toBe('The check fails until the danger findings are fixed.');
-  });
-});
-
-describe('leftOutLines', () => {
-  // The first table left out, and two more of other kinds
-  const FIRST = { namespace: 'bfloo', name: 'runs', why: 'bfloo' as const };
-  const LEFT_OUT = [
-    FIRST,
-    { namespace: 'public', name: 'geo', why: 'extension' as const, extension: 'postgis' },
-    { namespace: 'public', name: 'knex', why: 'bookkeeping' as const, tool: 'Knex' }
-  ];
-
-  test('says nothing, not even a blank line, when no table was left out', () => {
-    expect(leftOutLines([], 20)).toEqual([]);
-  });
-
-  test('starts with a blank line and the intro, then lists each table indented', () => {
-    expect(leftOutLines(LEFT_OUT, 20)).toEqual([
-      [],
-      [LEFT_OUT_INTRO],
-      ...LEFT_OUT.map((item) => [`  ${leftOutSentence(item)}`])
-    ]);
-  });
-
-  test('lists the first tables and counts the rest, in the singular for one', () => {
-    expect(leftOutLines(LEFT_OUT, 2).at(-1)).toEqual(['  And 1 more table.']);
-    expect(leftOutLines(LEFT_OUT, 1).slice(2)).toEqual([
-      [`  ${leftOutSentence(FIRST)}`],
-      ['  And 2 more tables.']
-    ]);
   });
 });
 
