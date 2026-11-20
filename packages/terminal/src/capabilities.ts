@@ -1,9 +1,10 @@
 // What a stream can show: colour, and how many colours, and motion, a line redrawn in place as a
-// spinner is; how wide a line may be; and whether a person is there to be asked a question
+// spinner is, and clickable links; how wide a line may be; and whether a person is there to be
+// asked a question
 
 import { WriteStream } from 'node:tty';
 
-import { FALLBACK_WIDTH, MAX_WIDTH } from './constants.ts';
+import { FALLBACK_WIDTH, FORCE_256, MAX_WIDTH, NO_WORDS } from './constants.ts';
 import type { Colours } from './types.ts';
 
 // The variables that turn colour on or off, or force a depth, which `getColorDepth` would read:
@@ -16,44 +17,67 @@ export interface StreamFacts {
   /** Whether the stream is a terminal. A pipe or a file is not. */
   isTTY: boolean;
   /**
-   * The process's environment: `NO_COLOR` and `TERM`, and the terminal's other variables
-   * (`COLORTERM`, `TERM_PROGRAM`, `TMUX`) for how many colours it shows.
+   * The process's environment: the colour switches (`NO_COLOR`, `FORCE_COLOR`, `CLICOLOR_FORCE`),
+   * `CI` and `TERM`, and the terminal's other variables (`COLORTERM`, `TERM_PROGRAM`, `TMUX`) for
+   * how many colours it shows.
    */
   env: Readonly<Record<string, string | undefined>>;
 }
 
+// Whether a variable is set to a word that says yes: not unset, empty, or any of `off`
+function isOn(value: string | undefined, off: readonly string[]): boolean {
+  return value !== undefined && value !== '' && !off.includes(value);
+}
+
 /**
- * Whether a stream is shown in colour: only a terminal that can show it, and only when the person
- * hasn't turned colour off.
+ * Whether a stream is shown in colour: a terminal that can show it, unless the person has turned
+ * colour off, and any stream the person has forced it on for. In this order, the first that
+ * applies decides:
  *
- * - `NO_COLOR` set to anything but the empty string turns colour off (no-color.org).
- * - `TERM=dumb` is a terminal that can't show colour.
- * - A pipe or a file gets plain text, so a log or another program never reads escape codes.
- * - `FORCE_COLOR` changes nothing either way.
+ * 1. `NO_COLOR` set to anything but the empty string: off, always (no-color.org).
+ * 2. `FORCE_COLOR` set to `0` or `false`: off.
+ * 3. `CLICOLOR_FORCE` set to anything but the empty string or `0`, or `FORCE_COLOR` set to anything
+ *    but the empty string, `0` or `false`: on, even for a pipe, a file or `TERM=dumb`, so a CI's
+ *    log can carry colour. Forcing colour never turns on motion (`wantsMotion`) or links
+ *    (`wantsLinks`) for a stream that is not a terminal.
+ * 4. Otherwise, a terminal whose `TERM` isn't `dumb`; a pipe or a file gets plain text, so a log or
+ *    another program never reads escape codes.
+ *
+ * `CLICOLOR_FORCE=0` forces nothing, and `CLICOLOR` is not read.
  *
  * @param facts - The stream's facts.
  * @returns `true` when the stream gets colour.
  */
 export function wantsColour({ isTTY, env }: StreamFacts): boolean {
-  // The person's word first: colour turned off is off everywhere
-  if (env.NO_COLOR !== undefined && env.NO_COLOR !== '') {
+  // 1. The person's word first: colour turned off is off everywhere, forced or not
+  if (isOn(env.NO_COLOR, [])) {
     return false;
   }
 
-  // Then only a terminal that can show it
+  // 2. `FORCE_COLOR` set, and to no: off, though a terminal could show it
+  if (env.FORCE_COLOR !== undefined && NO_WORDS.includes(env.FORCE_COLOR)) {
+    return false;
+  }
+
+  // 3. Forced on, a pipe's too
+  if (isOn(env.CLICOLOR_FORCE, ['0']) || isOn(env.FORCE_COLOR, NO_WORDS)) {
+    return true;
+  }
+
+  // 4. Then only a terminal that can show it
   return isTTY && env.TERM !== 'dumb';
 }
 
 /**
  * How many colours a stream shows ({@link Colours}): none where {@link wantsColour} says no; else
- * 256 where the terminal shows them, and 16 otherwise, every terminal's colours. `FORCE_COLOR`
- * changes nothing here either.
+ * 256 where the terminal shows them or `FORCE_COLOR` says so, and 16 otherwise, every terminal's
+ * colours. A forced stream that is not a terminal gets 16 as well, unless its variables say 256.
  *
- * A terminal shows 256 when its `TERM` ends in `-256color` (`screen-256color`, `tmux-256color`,
- * over ssh too), or when the runtime's `getColorDepth` reads 8 bits or more from its variables
- * (`TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM`, `TMUX`). `getColorDepth`, Node's
- * and Bun's alike, reads only an `xterm-256color` `TERM` as 256 colours, the reason for the first
- * test (as of 2026-10-20, Bun 1.4.3).
+ * It shows 256 when `FORCE_COLOR` is `2` or `3`; when its `TERM` ends in `-256color`
+ * (`screen-256color`, `tmux-256color`, over ssh too); or when the runtime's `getColorDepth` reads
+ * 8 bits or more from its variables (`TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM`,
+ * `TMUX`). `getColorDepth`, Node's and Bun's alike, reads only an `xterm-256color` `TERM` as 256
+ * colours, the reason for the second test (as of 2026-10-20, Bun 1.4.3).
  *
  * @param facts - The stream's facts.
  * @returns `0`, `16` or `256`.
@@ -64,8 +88,11 @@ export function coloursOf(facts: StreamFacts): Colours {
     return 0;
   }
 
-  // 2. A `TERM` that says 256 colours outright
-  if (facts.env.TERM?.endsWith('-256color') === true) {
+  // 2. `FORCE_COLOR` asking for 256 colours, or a `TERM` that says 256 outright
+  if (
+    FORCE_256.includes(facts.env.FORCE_COLOR ?? '') ||
+    Boolean(facts.env.TERM?.endsWith('-256color'))
+  ) {
     return 256;
   }
 
@@ -77,16 +104,35 @@ export function coloursOf(facts: StreamFacts): Colours {
   return WriteStream.prototype.getColorDepth(terminal) >= 8 ? 256 : 16;
 }
 
+// Whether the environment says this is CI: `CI` set to anything but the empty string, `0` or
+// `false`, as CI services set it
+function inCi(env: StreamFacts['env']): boolean {
+  return isOn(env.CI, NO_WORDS);
+}
+
 /**
  * Whether a stream can show motion: a spinner redrawn in place, which takes a terminal that moves
- * its cursor. A pipe, a file, CI's log and `TERM=dumb` can't, and get each line once instead.
- * `NO_COLOR` turns colour off, never motion.
+ * its cursor. A pipe, a file, `TERM=dumb` and CI (`CI` set to anything but the empty string, `0`
+ * or `false`, as some services give their steps a terminal) can't, and get each line once instead.
+ * `NO_COLOR` turns colour off, never motion, and forcing colour never turns motion on.
  *
  * @param facts - The stream's facts.
  * @returns `true` when the stream can show motion.
  */
 export function wantsMotion({ isTTY, env }: StreamFacts): boolean {
-  return isTTY && env.TERM !== 'dumb';
+  return isTTY && env.TERM !== 'dumb' && !inCi(env);
+}
+
+/**
+ * Whether a stream can show clickable links (OSC 8): a terminal that shows colour. A pipe, a file,
+ * `TERM=dumb`, and a stream with colour off get the link's text only, and forcing colour into a
+ * pipe never makes one a link.
+ *
+ * @param facts - The stream's facts.
+ * @returns `true` when the stream can show links.
+ */
+export function wantsLinks(facts: StreamFacts): boolean {
+  return facts.isTTY && facts.env.TERM !== 'dumb' && wantsColour(facts);
 }
 
 /** The facts about one output stream that decide how wide its lines may be. */
@@ -140,5 +186,5 @@ export interface QuestionFacts {
 export function wantsQuestions({ inputIsTTY, outputIsTTY, env }: QuestionFacts): boolean {
   // A terminal on both ends can still be CI's, as some services give their steps one: `CI` is the
   // word that tells, and `0` or `false` is how a person turns it off by hand
-  return inputIsTTY && outputIsTTY && ['', '0', 'false', undefined].includes(env.CI);
+  return inputIsTTY && outputIsTTY && !inCi(env);
 }

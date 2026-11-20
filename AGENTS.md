@@ -39,8 +39,15 @@ every depth, made once by `recordJson` (`record-json.ts`), as every command's JS
 pull request's base and head on a throwaway database and reads a snapshot after each.
 `packages/terminal` (`@bfloo/terminal`), bundled into the binary
 and shared with the tooling, holds what a stream can show (colour, how many colours, motion,
-width), the looks text is painted in, text made safe for a terminal and wrapped to its width, that
-spinner, and the questions a command asks a person at a terminal. `packages/words`
+links, width), the looks text is painted in (dim, underline and the accent blue among them, one
+span with several), labels and links, text made safe for a terminal and wrapped to its width, that
+spinner, and the questions a command asks a person at a terminal. Colour (`wantsColour`, as of
+2026-11-20): `NO_COLOR` set to anything but nothing turns it off, always; `FORCE_COLOR` set to `0`
+or `false` turns it off; `CLICOLOR_FORCE` set to anything but nothing or `0`, or `FORCE_COLOR` set
+to anything but nothing, `0` or `false`, turns it on even for a pipe (256 colours when
+`FORCE_COLOR` is `2` or `3` or the terminal's variables say so); otherwise a terminal whose `TERM`
+isn't `dumb`. Forcing colour never turns on motion or links, and the spinner is off in CI (`CI` set
+to anything but nothing, `0` or `false`) even on a terminal. `packages/words`
 (`@bfloo/words`, one file, `words.ts`), bundled into the binary and meant to be shared with other
 programs, holds what marks a word in a sentence as a path, a variable, a command or a key (`say`,
 `asPath`, `plain`). `packages/error-code` (`@bfloo/error-code`, one file, `error-code.ts`), bundled

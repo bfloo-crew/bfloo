@@ -124,17 +124,18 @@ or `1 of 2 connections failed.` A count of databases not set up follows, as in `
 isn't set up here.` The line is `Nothing could be checked here: no environment is set up.` when no
 database could be tried.
 
-Without a terminal, no spinner is drawn. On a terminal, the Bfloo CLI shows a spinner on stderr
-while it connects, and erases it for the report on stdout.
+Without a terminal, or in CI, no spinner is drawn. On a terminal outside CI, the Bfloo CLI shows a
+spinner on stderr while it connects, and erases it for the report on stdout.
 
 ## Environment variables
 
 Every variable the config names with `{ env: NAME }` is read, from your shell first. Nothing else
 changes a connection.
 
-| Variable           | Effect                                                               |
-| ------------------ | -------------------------------------------------------------------- |
-| `NO_COLOR`, `TERM` | Turn colour off. `TERM=dumb`, and a pipe, also turn the spinner off. |
+| Variable                                            | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NO_COLOR`, `FORCE_COLOR`, `CLICOLOR_FORCE`, `TERM` | Colour is off when `NO_COLOR` is set to anything but nothing, and when `FORCE_COLOR` is `0` or `false`. Otherwise it is on when `CLICOLOR_FORCE` (anything but nothing or `0`) or `FORCE_COLOR` (anything but nothing, `0` or `false`) forces it, even in a pipe or with `TERM=dumb`; without forcing it is on only in a terminal whose `TERM` isn't `dumb`. `NO_COLOR` and `FORCE_COLOR=0` win over forcing. Forcing colour never turns the spinner on. |
+| `CI`                                                | Set to anything but nothing, `0` or `false`, it turns the spinner off, even on a terminal.                                                                                                                                                                                                                                                                                                                                                               |
 
 ## Exit codes
 

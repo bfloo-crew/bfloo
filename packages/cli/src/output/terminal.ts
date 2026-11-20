@@ -36,11 +36,12 @@ const LOOK_OF: Readonly<Record<Style, Look>> = {
  * escape codes, or are written as plain text for none.
  * @param width - How wide a line may be, in columns (`widthOf`); left out, `Infinity`: lines are
  * never wrapped, as for a pipe or a file.
+ * @param links - Whether the stream shows clickable links (`wantsLinks`); left out: no.
  * @returns The text to write. Empty for no lines.
  */
-export function render(text: Text, colours: Colours, width = Infinity): string {
+export function render(text: Text, colours: Colours, width = Infinity, links = false): string {
   return text
-    .flatMap((line) => paintWrapped(looks(line), colours, width))
+    .flatMap((line) => paintWrapped(looks(line), colours, width, undefined, links))
     .map((line) => `${line}\n`)
     .join('');
 }

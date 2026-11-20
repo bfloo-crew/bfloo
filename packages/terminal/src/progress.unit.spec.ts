@@ -494,3 +494,153 @@ describe('createProgress, in colour', () => {
     );
   });
 });
+
+// A checklist's time: what the clock says when each task starts and ends is the spec's to set
+function atTimes(options: ProgressOptions, stream: Parameters<typeof onScreen>[1] = {}) {
+  let ms = 0;
+  const on = onScreen({ ...options, checklist: true, now: () => ms }, stream);
+  return { ...on, at: (next: number) => (ms = next) };
+}
+
+describe('createProgress, as a checklist, on a terminal', () => {
+  test('shows the time an ended task took, dim, at the right edge', () => {
+    const { progress, shown, time, at } = atTimes({}, { columns: 40 });
+    const task = progress.task('Replaying…');
+
+    at(2100);
+    task.succeed('Replayed.');
+    time.tick(SETTLED);
+
+    expect(shown.lines()).toEqual([`✓ Replayed.${' '.repeat(24)}2.1s`]);
+    expect(shown.lines()[0]?.length).toBe(39);
+  });
+
+  test('shows a time over a minute as minutes and seconds', () => {
+    const { progress, shown, time, at } = atTimes({}, { columns: 30 });
+    const task = progress.task('Pulling…');
+
+    at(63_000);
+    task.succeed('Pulled.');
+    time.tick(SETTLED);
+
+    expect(shown.lines()).toEqual([`✓ Pulled.${' '.repeat(14)}1m 03s`]);
+  });
+
+  test('counts a task from when it started, not from when the progress did', () => {
+    const { progress, shown, time, at } = atTimes({}, { columns: 30 });
+    const first = progress.task('One…');
+    at(1000);
+    first.succeed('One.');
+    const second = progress.task('Two…');
+    at(1500);
+    second.fail('Two.');
+    time.tick(SETTLED);
+
+    expect(shown.lines()).toEqual([`✓ One.${' '.repeat(19)}1.0s`, `✗ Two.${' '.repeat(19)}0.5s`]);
+  });
+
+  test('keeps the time two spaces from the words where the terminal gives no width', () => {
+    const { progress, shown, time, at } = atTimes({});
+    const task = progress.task('Pulling…');
+
+    at(400);
+    task.warn('Pulled.');
+    time.tick(SETTLED);
+
+    expect(shown.lines()).toEqual(['⚠ Pulled.  0.4s']);
+  });
+
+  test('cuts long words to leave room for the time, two spaces between', () => {
+    const { progress, shown, time, at } = atTimes({}, { columns: 20 });
+    const task = progress.task('Pulling…');
+
+    at(2100);
+    task.succeed('Pulled a very long image name');
+    time.tick(SETTLED);
+
+    expect(shown.lines()).toEqual(['✓ Pulled a v…  2.1s']);
+  });
+
+  test('shows no time while a task runs or after it is stopped', () => {
+    const { progress, shown, at } = atTimes({}, { columns: 30 });
+    progress.task('One…');
+    at(5000);
+
+    progress.stop();
+
+    expect(shown.lines()).toEqual(['■ One (stopped)']);
+  });
+
+  test('paints the time dim and a skipped task’s mark dim, the other marks as they are', () => {
+    const { progress, raw, time, at } = atTimes({}, { colours: 256, columns: 20 });
+    const task = progress.task('Done…');
+    progress.task('Nothing…').skip('Skipped.');
+    at(2100);
+    task.succeed('Done.');
+    time.tick(SETTLED);
+
+    expect(raw()).toContain('\x1b[32m✓\x1b[39m Done.');
+    expect(raw()).toContain('\x1b[2m–\x1b[22m \x1b[90mSkipped.\x1b[39m');
+    expect(raw()).toContain('\x1b[2m2.1s\x1b[22m');
+  });
+
+  test('leaves the ended tasks as lines, with their times, when a transient progress finishes', async () => {
+    const { progress, shown, time, at } = atTimes({ transient: true }, { columns: 30 });
+    progress.line('Replaying', 'bold');
+    const first = progress.task('One…');
+    at(2100);
+    first.succeed('One.');
+    const second = progress.task('Two…');
+    at(2200);
+    second.skip('Two.');
+    time.tick(SETTLED);
+
+    const finished = progress.finish();
+    time.tick(SETTLED);
+    await finished;
+
+    expect(shown.lines()).toEqual([`✓ One.${' '.repeat(19)}2.1s`, `– Two.${' '.repeat(19)}0.1s`]);
+    expect(shown.cursorHidden()).toBe(false);
+  });
+
+  test('leaves the stopped lines as they are, as without a checklist', () => {
+    const { progress, shown, at } = atTimes({ transient: true }, { columns: 30 });
+    progress.task('One…').succeed('One.');
+    progress.task('Two…');
+    at(10);
+
+    progress.stop();
+
+    expect(shown.lines()).toEqual([`✓ One.${' '.repeat(19)}0.0s`, '■ Two (stopped)']);
+  });
+
+  test('erases everything when it is not told to be a checklist, as before', async () => {
+    const { progress, shown, time } = onScreen({ transient: true }, { columns: 30 });
+    progress.task('One…').succeed('One.');
+    time.tick(SETTLED);
+
+    const finished = progress.finish();
+    time.tick(SETTLED);
+    await finished;
+
+    expect(shown.lines()).toEqual([]);
+  });
+});
+
+describe('createProgress, as a checklist, off a terminal', () => {
+  test('draws nothing for a transient progress, as without a checklist', async () => {
+    const { progress, text } = written({ transient: true, checklist: true });
+    progress.task('One…').succeed('One.');
+
+    await progress.finish();
+
+    expect(text()).toBe('');
+  });
+
+  test('writes each line once, without a time, as without a checklist', () => {
+    const { progress, text } = written({ checklist: true });
+    progress.task('One…').succeed('One.');
+
+    expect(text()).toBe('  One…\n✓ One.\n');
+  });
+});

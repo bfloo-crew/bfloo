@@ -142,13 +142,16 @@ what each key means, see [the config file](config.md).
 | `DATABASE_URL`, `POSTGRES_URL`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Read from your shell and your `.env` files to guess the address.         |
 | `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`                                  | Read from your shell and your `.env` files to guess the address.         |
 | `CI`                                                                                      | Set to anything but nothing, `0` or `false`, it turns the questions off. |
-| `NO_COLOR`, `TERM`                                                                        | Turn colour off (see below).                                             |
+| `NO_COLOR`, `FORCE_COLOR`, `CLICOLOR_FORCE`, `TERM`                                       | Turn colour off or on (see below).                                       |
 
 Only the variables' names go in the config. `PG*` variables are read here to guess, but the Bfloo
 CLI never uses them to connect.
 
-Colour is used on a terminal. It is off when `NO_COLOR` is set to anything but nothing, when
-`TERM` is `dumb`, and when the output is a pipe or a file.
+Colour is off when `NO_COLOR` is set to anything but nothing, and when `FORCE_COLOR` is `0` or
+`false`. Otherwise it is on when `CLICOLOR_FORCE` (anything but nothing or `0`) or `FORCE_COLOR`
+(anything but nothing, `0` or `false`) forces it, even in a pipe or with `TERM=dumb`; without
+forcing it is on only in a terminal whose `TERM` isn't `dumb`. `NO_COLOR` and `FORCE_COLOR=0` win
+over forcing.
 
 ## Exit codes
 

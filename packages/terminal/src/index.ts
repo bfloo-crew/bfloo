@@ -1,12 +1,13 @@
 // The terminal, for every package that writes to one: what a stream can show (colour, how many
-// colours, motion, how wide a line), the looks text is painted in, text made safe to show and
-// lines wrapped to the width, the spinner, a progress of snakes giving way to marks, and questions
-// asked of a person sitting at it
+// colours, motion, links, how wide a line), the looks text is painted in, labels and links, text
+// made safe to show and lines wrapped to the width, the spinner, a progress of snakes giving way
+// to marks, and questions asked of a person sitting at it
 // (docs/architecture.md, "@bfloo/terminal")
 
 export {
   coloursOf,
   wantsColour,
+  wantsLinks,
   wantsMotion,
   wantsQuestions,
   widthOf,
@@ -14,7 +15,8 @@ export {
   type StreamFacts,
   type WidthFacts
 } from './capabilities.ts';
-export { HANG, MARKS, SLOT_WIDTH, VERBATIM } from './constants.ts';
+export { HANG, MARKS, RIGHT, SLOT_WIDTH, VERBATIM } from './constants.ts';
+export { continuation } from './layout.ts';
 export { paint, paintWrapped } from './paint.ts';
 export { printable, printableLine } from './printable.ts';
 export { progressOn, type ProgressStream } from './progress-on.ts';
@@ -42,12 +44,16 @@ export type {
   Answer,
   Colours,
   Ending,
+  Label,
   LayoutMark,
+  Link,
   Look,
   LookedText,
+  Looks,
   LookLine,
   LookSpan,
   Question,
-  Reading
+  Reading,
+  Tone
 } from './types.ts';
 export { displayWidth, padTo } from './width.ts';

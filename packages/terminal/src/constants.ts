@@ -1,8 +1,24 @@
-// The terminal's named settings: the looks text is shown in; the marks a line is laid out by, and
-// how wide it may be; what the spinner is drawn with, the marks it ends with, how wide it is and
-// how fast it moves; and what a question is shown with
+// The terminal's named settings: the looks text is shown in, the badges of labels and the looks of
+// links; the marks a line is laid out by (`HANG`, `VERBATIM`, `RIGHT`), the gap before a right part
+// and how wide a line may be; what the spinner and its checklist are drawn with, the marks they
+// end with, how wide the spinner is and how fast it moves; and what a question is shown with
 
-import type { LayoutMark } from './types.ts';
+import type { LayoutMark, Look, Tone } from './types.ts';
+
+/** The words that turn a variable off, as `FORCE_COLOR` and `CI` are read: `0` and `false`. */
+export const NO_WORDS: readonly string[] = ['0', 'false'];
+
+/** The `FORCE_COLOR` values that ask for 256 colours (`coloursOf`). */
+export const FORCE_256: readonly string[] = ['2', '3'];
+
+/**
+ * The fewest spaces between a line's left part and its right part, in columns (`RIGHT`,
+ * `wrapLine`, the spinner's checklist).
+ */
+export const RIGHT_GAP = 2;
+
+/** The looks of a link's text where it is clickable: underlined, in the accent colour. */
+export const LINK_LOOKS: readonly Look[] = ['underline', 'blue'];
 
 /**
  * The looks text is shown in, and how each is written: on a stream of 16 colours, as `node:util`'s
@@ -10,25 +26,47 @@ import type { LayoutMark } from './types.ts';
  * the 16's magenta is pink in many terminals' themes, while the 256's shades are the same in
  * every theme.
  *
- * | Look     | 16 colours | 256 colours        |
- * | -------- | ---------- | ------------------ |
- * | `bold`   | `bold`     | `bold`             |
- * | `cyan`   | `cyan`     | `cyan`             |
- * | `purple` | `magenta`  | 135, `#af5fff`     |
- * | `green`  | `green`    | `green`            |
- * | `yellow` | `yellow`   | `yellow`           |
- * | `red`    | `red`      | `red`              |
- * | `gray`   | `gray`     | `gray`             |
+ * | Look          | 16 colours               | 256 colours              |
+ * | ------------- | ------------------------ | ------------------------ |
+ * | `bold`        | `bold`                   | `bold`                   |
+ * | `dim`         | `dim`                    | `dim`                    |
+ * | `underline`   | `underline`              | `underline`              |
+ * | `cyan`        | `cyan`                   | `cyan`                   |
+ * | `blue`        | `blue`, the accent       | `blue`                   |
+ * | `purple`      | `magenta`                | 135, `#af5fff`           |
+ * | `green`       | `green`                  | `green`                  |
+ * | `yellow`      | `yellow`                 | `yellow`                 |
+ * | `red`         | `red`                    | `red`                    |
+ * | `gray`        | `gray`                   | `gray`                   |
+ * | `badgeRed`    | bold white on red        | bold white on red        |
+ * | `badgeGreen`  | bold black on green      | bold black on green      |
+ * | `badgeYellow` | bold black on yellow     | bold black on yellow     |
+ *
+ * The three badges are a {@link Label}'s: a foreground that reads on its background. A span has
+ * one look or several (`Looks`); at no colour, none is painted.
  */
 export const LOOKS = {
   bold: { basic: 'bold' },
+  dim: { basic: 'dim' },
+  underline: { basic: 'underline' },
   cyan: { basic: 'cyan' },
+  blue: { basic: 'blue' },
   purple: { basic: 'magenta', shade: 135 },
   green: { basic: 'green' },
   yellow: { basic: 'yellow' },
   red: { basic: 'red' },
-  gray: { basic: 'gray' }
+  gray: { basic: 'gray' },
+  badgeRed: { basic: ['bold', 'white', 'bgRed'] },
+  badgeGreen: { basic: ['bold', 'black', 'bgGreen'] },
+  badgeYellow: { basic: ['bold', 'black', 'bgYellow'] }
 } as const;
+
+/** The badge look of each {@link Tone} a label has. */
+export const BADGES = {
+  red: 'badgeRed',
+  green: 'badgeGreen',
+  yellow: 'badgeYellow'
+} as const satisfies Record<Tone, Look>;
 
 /**
  * Where a line's continuation lines start when it is wrapped: the column this mark sits at, such
@@ -38,6 +76,13 @@ export const HANG: LayoutMark = Object.freeze({ layout: 'hang' });
 
 /** A line never wrapped, such as text to copy, wherever it sits in the line (`LayoutMark`). */
 export const VERBATIM: LayoutMark = Object.freeze({ layout: 'verbatim' });
+
+/**
+ * The text after it goes to the line's right edge, as far as the line is wide; where it doesn't
+ * fit, or the line has no width (a pipe), after the rest of the line, two spaces between
+ * (`LayoutMark`). Only a line's first one counts.
+ */
+export const RIGHT: LayoutMark = Object.freeze({ layout: 'right' });
 
 /**
  * The widest a line is wrapped to on a terminal, in columns, however wide the terminal is: longer

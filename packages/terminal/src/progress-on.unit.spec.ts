@@ -39,4 +39,22 @@ describe('progressOn', () => {
 
     expect(terminal.written[0]).toBe('\x1b[?25l\r\x1b[2K⠁ Pulling…\n');
   });
+
+  test('writes each line once on a terminal in CI, in colour', () => {
+    const terminal = stream(true);
+    const progress = progressOn(terminal, { TERM: 'xterm-256color', CI: 'true' });
+
+    progress.task('Pulling…').succeed('Pulled.');
+
+    expect(terminal.written).toEqual(['  Pulling…\n', '\x1b[32m✓\x1b[39m Pulled.\n']);
+  });
+
+  test('writes each line once, in colour, on a pipe whose colour is forced, never moving', () => {
+    const pipe = stream(false);
+    const progress = progressOn(pipe, { FORCE_COLOR: '1' });
+
+    progress.task('Pulling…').succeed('Pulled.');
+
+    expect(pipe.written).toEqual(['  Pulling…\n', '\x1b[32m✓\x1b[39m Pulled.\n']);
+  });
 });

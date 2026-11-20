@@ -483,6 +483,21 @@ mark (`✓`), after a label padded into a column (`main  ✗`, `environment`) or
 wrapped. The spinner's moving lines are cut to the width instead, as they must stay one line
 (`ProgressOutput.columns`).
 
+`@bfloo/terminal` can also give a line more than the CLI uses yet (as of 2026-11-20): a
+`continuation` prefix, shown dim, that each continuation line starts with before the hang, so a
+tree's branch goes on where its text wraps; a span marked `whole`, never broken at its spaces
+unless it alone is wider than the line; a `RIGHT` mark, after which text goes to the right edge,
+or, in a pipe or where it doesn't fit, after the rest with two spaces between; a `Label`, a badge
+in colour and `· word ·` without; and a `Link`, clickable on a terminal in colour and its text
+alone anywhere else. No command marks any of these yet.
+
+**Colour, motion and links.** Colour is decided by `wantsColour`, in this order: `NO_COLOR` set to
+anything but nothing turns it off; `FORCE_COLOR` set to `0` or `false` turns it off;
+`CLICOLOR_FORCE` set to anything but nothing or `0`, or `FORCE_COLOR` set to anything but nothing,
+`0` or `false`, turns it on even for a pipe; otherwise a terminal whose `TERM` isn't `dumb`. Forcing never turns on
+motion or links. Motion (the spinner) takes a terminal whose `TERM` isn't `dumb`, outside CI (`CI`
+set to anything but nothing, `0` or `false`); links (`wantsLinks`), a terminal in colour.
+
 ## Adding
 
 - **A command**: a folder in `commands/` with `command.ts` (its `Command` and its run) and
@@ -521,14 +536,19 @@ when a second package came to need it: it is `@bfloo/error-code` now, as the mar
 `packages/terminal`, bundled into the binary and shared with the tooling. Its files, in the order
 the work flows through them: `constants.ts` (the looks text is shown in, the marks a line is
 laid out by and how wide it may be, the spinner's look, its marks and its pace, and a question's
-marks), `types.ts` (how many colours, a look, a layout mark, how a task ends, what a question
-is), `capabilities.ts` (whether a stream shows colour, and how many, and motion, how wide a line
-may be, and whether a person can be asked), `printable.ts` (text made safe for a terminal),
+marks), `types.ts` (how many colours, a look or several, a label, a link, a layout mark, how a
+task ends, what a question is), `capabilities.ts` (whether a stream shows colour, forced or not,
+and how many, motion, links, how wide a line may be, and whether a person can be asked),
+`layout.ts` (the layout marks that carry something, `continuation`), `spans.ts` (which kind a
+span is), `label.ts` (how a label shows, a badge or between dots), `link.ts` (which URLs may go
+in a hyperlink, and the OSC 8 sequence), `printable.ts` (text made safe for a terminal),
 `width.ts` (text's width in a terminal's columns, and padding by it), `wrap.ts` (a line wrapped
-to a width at its hang, pure layout), `paint.ts` (text and lines in their looks, as a stream's
+to a width at its hang, with a continuation prefix, whole spans and a right part, pure layout),
+`paint.ts` (text and lines in their looks, as a stream's
 colours show them: the one painter, the spinner's, and a line made safe, wrapped and painted,
 a question's and the CLI's output alike), `snake.ts` (the snake's frames, pure), `slot.ts` (a
-mark padded to the spinner's slot), `progress.ts` (the spinner drawn on a stream),
+mark padded to the spinner's slot), `duration.ts` (how long a step took, in words),
+`progress.ts` (the spinner drawn on a stream, and kept as a checklist when told),
 `progress-on.ts` (a spinner on a stream as it is, in one line); then the questions: `questions/` (one file per kind: `text.ts`, `confirm.ts`,
 `choose.ts`, each making a `Question`, pure), `prompt.ts` (the prompter, which asks any kind and
 asks again while the answer won't do), `prompt-on.ts` (a prompter reading a stream such as stdin,

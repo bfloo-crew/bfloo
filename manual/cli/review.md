@@ -271,7 +271,8 @@ Wrote the comment to comment.md.
 Wrote the record to record.json.
 ```
 
-The exit code is `1`. While it runs, a spinner is shown on stderr (not with `--json`).
+The exit code is `1`. While it runs, a spinner is shown on stderr (not with `--json`, in a pipe or
+in CI, where `CI` is set to anything but nothing, `0` or `false`).
 
 ### A review with nothing to report
 

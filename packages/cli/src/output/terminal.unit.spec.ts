@@ -27,6 +27,10 @@ describe('render', () => {
     expect(rendered).toBe('Usage: bfloo [options]\n\nDone.\n');
   });
 
+  test('writes the same text where the stream shows links, as no span of it is a link yet', () => {
+    expect(render(USAGE, 256, 80, true)).toBe(render(USAGE, 256, 80));
+  });
+
   test('wraps a heading in the escape codes of bold when in colour', () => {
     const rendered = render(USAGE, 16);
 

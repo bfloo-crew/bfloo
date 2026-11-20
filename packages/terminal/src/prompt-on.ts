@@ -37,7 +37,8 @@ export interface PromptStream {
  *
  * @param input - Where answers are typed, such as `process.stdin`, or any stream of lines.
  * @param output - Where questions are shown, such as `process.stderr`.
- * @param env - The process's environment, for `NO_COLOR` and `TERM`.
+ * @param env - The process's environment, for the colour switches (`NO_COLOR`, `FORCE_COLOR`,
+ * `CLICOLOR_FORCE`), `TERM` and `CI`.
  * @param now - The clock a line's arrival is timed on, in milliseconds; left out:
  * `performance.now`. A spec gives one it moves itself.
  * @returns The prompter.

@@ -84,9 +84,9 @@ Every variable the config names with `{ env: NAME }` is read, from your shell fi
 variables never change how the Bfloo CLI connects, but the config can name them, and they are read
 like any other.
 
-| Variable           | Effect                                     |
-| ------------------ | ------------------------------------------ |
-| `NO_COLOR`, `TERM` | Turn colour off. It is also off in a pipe. |
+| Variable                                            | Effect                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NO_COLOR`, `FORCE_COLOR`, `CLICOLOR_FORCE`, `TERM` | Colour is off when `NO_COLOR` is set to anything but nothing, and when `FORCE_COLOR` is `0` or `false`. Otherwise it is on when `CLICOLOR_FORCE` (anything but nothing or `0`) or `FORCE_COLOR` (anything but nothing, `0` or `false`) forces it, even in a pipe or with `TERM=dumb`; without forcing it is on only in a terminal whose `TERM` isn't `dumb`. `NO_COLOR` and `FORCE_COLOR=0` win over forcing. |
 
 ## Exit codes
 

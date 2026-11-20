@@ -12,26 +12,78 @@ export type Colours = 0 | 16 | 256;
 /** A look text is shown in on a stream in colour: one of the {@link LOOKS}. */
 export type Look = keyof typeof LOOKS;
 
-/** Text shown in a {@link Look} on a stream in colour, and plain on one without. */
+/**
+ * What a span is shown in: one {@link Look}, or several at once, such as `['bold', 'red']` or
+ * `['underline', 'blue']`, painted in the order given, the first outermost.
+ */
+export type Looks = Look | readonly Look[];
+
+/** Text shown in {@link Looks} on a stream in colour, and plain on one without. */
 export interface LookedText {
   /** The text, the same with colour or without. */
   text: string;
   /** How it is shown in colour. */
-  look: Look;
+  look: Looks;
+  /**
+   * Whether wrapping never breaks inside it, such as a command or a name: it moves to the next
+   * line whole, unless it alone is wider than the line, when it breaks as any text does. Left
+   * out: it may break at its spaces.
+   */
+  whole?: boolean;
+}
+
+/** The background of a {@link Label}: the verdict it gives. */
+export type Tone = 'red' | 'green' | 'yellow';
+
+/**
+ * A short word shown as a badge, such as the verdict of a report: on a stream in colour, the word
+ * with a space each side on a background of its tone; on one without, the word between two middle
+ * dots (`· failed ·`), so a log can be searched for it. Never broken by wrapping.
+ */
+export interface Label {
+  /** The word, such as `failed`; one line. */
+  label: string;
+  /** Its background in colour: `red` failed or blocked, `green` passed, `yellow` with a warning. */
+  tone: Tone;
+}
+
+/**
+ * A link: its visible text and where it leads. Where the stream is a terminal in colour, the text
+ * is underlined, in the accent colour and clickable; anywhere else, only the text, plain, so
+ * the text should be the URL itself for a log to carry it. Only an `http` or `https` URL with no
+ * control character or space is ever put in an escape sequence; any other, the text alone.
+ */
+export interface Link {
+  /** The visible text, made safe as all text is. */
+  link: string;
+  /** The URL it leads to. */
+  href: string;
 }
 
 /**
  * A mark in a line that takes no columns and says how the line is laid out when it is wrapped
  * (`wrapLine`): `hang`, where its continuation lines start, such as after a mark or a label padded
- * into a column (`HANG`); `verbatim`, a line never wrapped, such as text to copy (`VERBATIM`).
+ * into a column (`HANG`); `verbatim`, a line never wrapped, such as text to copy (`VERBATIM`);
+ * `right`, the text after it goes to the line's right edge (`RIGHT`); `continue`, what its
+ * continuation lines start with, before the hang (`continuation`).
  */
-export interface LayoutMark {
-  /** What it says of the line. */
-  readonly layout: 'hang' | 'verbatim';
-}
+export type LayoutMark =
+  | {
+      /** What it says of the line. */
+      readonly layout: 'hang' | 'verbatim' | 'right';
+    }
+  | {
+      /** What it says of the line. */
+      readonly layout: 'continue';
+      /** The text each continuation line starts with, such as `│  `; shown dim in colour. */
+      readonly prefix: string;
+    };
 
-/** A piece of a line: plain text, text in a look ({@link LookedText}), or a {@link LayoutMark}. */
-export type LookSpan = string | LookedText | LayoutMark;
+/**
+ * A piece of a line: plain text, text in looks ({@link LookedText}), a {@link Label}, a
+ * {@link Link}, or a {@link LayoutMark}.
+ */
+export type LookSpan = string | LookedText | Label | Link | LayoutMark;
 
 /** One line of spans, in order, without its line break. `[]` is a blank line. */
 export type LookLine = readonly LookSpan[];
