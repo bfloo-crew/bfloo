@@ -5,7 +5,7 @@
 import type { Settings } from '@bfloo/database/connection/settings';
 import { asCommand, asPath, asVariable, say, type Words } from '@bfloo/words';
 
-import { commitOf, gitRoot, mergeBaseOf } from '../lib/git.ts';
+import { commitOf, currentBranchOf, gitRoot, mergeBaseOf } from '../lib/git.ts';
 import { connectionSettings } from '../variables/connection-settings.ts';
 import { DATABASE_VARIABLE } from './constants.ts';
 
@@ -106,6 +106,25 @@ export function commitsOf(
   }
   const [baseCommit = '', headCommit = ''] = commits;
   return { baseCommit, headCommit };
+}
+
+/**
+ * The name a head is shown by: the ref as typed, except `HEAD`, which is the current branch's name
+ * when `HEAD` is on a branch (a person who left `--head` out reads their own branch, not `HEAD`).
+ * Only the shown name: the record keeps the ref as typed.
+ *
+ * @param root - The repository's root.
+ * @param head - The head ref, as typed.
+ * @param shell - The process's environment, which git runs with.
+ * @returns The branch's name for `HEAD` on a branch; otherwise the ref as typed (`HEAD` when
+ * detached).
+ */
+export function headNameOf(
+  root: string,
+  head: string,
+  shell: Readonly<Record<string, string | undefined>>
+): string {
+  return head === 'HEAD' ? (currentBranchOf(root, shell) ?? head) : head;
 }
 
 /**

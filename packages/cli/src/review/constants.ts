@@ -37,8 +37,8 @@ export const BLOCK_RESERVE_CHARS = 250;
 export const DEFINITION_MAX_CHARS = 300;
 
 /**
- * The most left-out tables the terminal text of `review` and of `gate` lists; the rest are
- * counted, and all are in the record.
+ * The most left-out tables the terminal text of `review` and of `gate` lists, the same cut for
+ * both though each words its lines its own way; the rest are counted, and all are in the record.
  */
 export const SHOWN_LEFT_OUT = 20;
 

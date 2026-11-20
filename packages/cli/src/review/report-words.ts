@@ -1,15 +1,18 @@
-// The sentences the pull request comment and the terminal report share, so each tells the same
+// The sentences of the pull request comment and the gate's terminal report, so each tells the same
 // fact in the same words: what was compared, what fails the check, and what was left out. Its
-// `findingsDocsLine` is the terminal's alone: the comment links each finding instead
+// `comparedSentence` and `failsSentence` are the comment's alone, and its `findingsDocsLine` and
+// `leftOutLines` the gate's terminal text alone (as of 2026-11-20, the review's text is built from
+// the output pieces, and tells a left-out table in `leftOutName` and `leftOutReason`); the comment
+// links each finding instead
 
 import { shortCommit } from '../lib/git.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { FAILING_SEVERITIES, FINDINGS_DOCS } from './constants.ts';
 import { inlineCode } from './inline-code.ts';
-import { tableCode } from './names.ts';
+import { tableCode, tableText } from './names.ts';
 import type { ReviewRecord } from './types.ts';
 
-/** How a ref or a commit is marked in a sentence: as it is in a terminal, in a code span in Markdown. */
+/** How a ref or a commit is marked in a sentence: the plain marker the specs use; the comment uses a code span. */
 export type Marker = (text: string) => string;
 
 /** The line over the tables a record left out, which the comment and the terminal both start with. */
@@ -74,8 +77,41 @@ export function failsSentence(): string {
 }
 
 /**
+ * Where a left-out table is, for the terminal's footer, as every other table is named: `users` in
+ * `public`, `drizzle.__drizzle_migrations` in any other schema (`tableText`).
+ *
+ * @param item - The table a snapshot left out.
+ * @returns The table's name, with its schema when that is not `public`.
+ */
+export function leftOutName(item: SnapshotLeftOut): string {
+  return tableText({ namespace: item.namespace, name: item.name });
+}
+
+/**
+ * Why a table was left out, in short words, for the terminal's footer: `Drizzle's own table`,
+ * `created by the extension postgis`, `the Bfloo CLI's own table`.
+ *
+ * @param item - The table a snapshot left out, with why.
+ * @returns The reason, without a stop and without a code span.
+ */
+export function leftOutReason(item: SnapshotLeftOut): string {
+  switch (item.why) {
+    case 'bfloo':
+      return "the Bfloo CLI's own table";
+    case 'extension':
+      return `created by the extension ${item.extension}`;
+    case 'bookkeeping':
+      // `tool` is one string, naming every tool that shares the table's name: several are told as
+      // the ones it may be (`Rails, dbmate or Ecto`), as bfloo cannot tell which of them wrote it
+      return /, | and /.test(item.tool)
+        ? `a migration tool's own table: ${item.tool.replace(/ and ([^,]*)$/, ' or $1')}`
+        : `${item.tool}'s own table`;
+  }
+}
+
+/**
  * A left-out table's words: where it is and why bfloo did not compare it. The table and the names
- * in it are in code spans, in the terminal as in the comment, as the findings' sentences are.
+ * in it are in code spans, in the gate's text as in the comment, as the findings' sentences are.
  *
  * @param item - The table a snapshot left out, with why.
  * @returns The sentence, such as `` `users`: bfloo's own table. ``.

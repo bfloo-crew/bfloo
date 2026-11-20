@@ -12,7 +12,13 @@ import type { Outcome } from '../../output/types.ts';
 import { pipelineOptions } from '../../pipeline/options.ts';
 import { refusal } from '../../pipeline/refusal.ts';
 import { replayShown } from '../../pipeline/replaying.ts';
-import { branchPointOf, commitsOf, repositoryOf, throwawayOf } from '../../pipeline/repository.ts';
+import {
+  branchPointOf,
+  commitsOf,
+  headNameOf,
+  repositoryOf,
+  throwawayOf
+} from '../../pipeline/repository.ts';
 import { writeOutput } from '../../pipeline/write.ts';
 import { formatOf, JSON_OPTION } from '../../program/options.ts';
 import type { Command, Context, OptionValues } from '../../program/types.ts';
@@ -123,12 +129,16 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
 
   // 8. A write that failed ends the run with 4, as a review that could not be made, and is said
   // (as a `--json` document, instead of the record, with --json); else the report or the record,
-  // and the code: 1 when the check failed
+  // and the code: 1 when the check failed. The report shows the branch's name for a head given
+  // as `HEAD`; the record keeps the ref as typed
   const unwritten = failures.length === 0 ? undefined : refusal('write_failed', failures, format);
   if (unwritten !== undefined && format === 'json') return unwritten;
   return {
     exitCode: unwritten?.exitCode ?? exitCodeOf(record),
-    stdout: format === 'json' ? json(recordJson(record)) : renderReview(record, written),
+    stdout:
+      format === 'json'
+        ? json(recordJson(record))
+        : renderReview(record, written, headNameOf(root, options.head, shell)),
     stderr: unwritten?.stderr ?? []
   };
 }

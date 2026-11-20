@@ -15,7 +15,8 @@ request's migrations at its base and head on a throwaway database (the address i
 `BFLOO_REPLAY_DATABASE_URL`, or, when none is given, a PostgreSQL bfloo starts with Docker itself
 and removes after, from `--postgres-image`) and writes what they did as a PR comment and a review
 record (`packages/cli/src/commands/review`, through `src/replay`, `src/diff`, `src/findings` and
-`src/review`), needing no config; and `bfloo gate`, which in a deploy pipeline replays on the same
+`src/review`), needing no config, its text a verdict, a direction, counts and the findings as a tree by
+table (as of 2026-11-20); and `bfloo gate`, which in a deploy pipeline replays on the same
 kind of throwaway database (started with Docker when no address is given), reads the target
 database read-only, blocks when it differs from what the deployed commit makes or a danger
 finding isn't accepted (`packages/cli/src/commands/gate`, sharing `packages/cli/src/pipeline`

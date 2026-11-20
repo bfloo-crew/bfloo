@@ -133,7 +133,7 @@ describePostgres('bfloo review with no database address', () => {
       const password = passwordIn(address);
 
       expect(outcome.exitCode).toBe(0);
-      expect(outcome.stdout).toStartWith('bfloo review: passed\n');
+      expect(outcome.stdout).toStartWith('bfloo review · passed · ');
       expect(textOf(record)).toContain('posts');
       expect(await throwawayContainers()).toEqual([]);
       expect(textOf(files.SEEN).trim()).toMatch(/^[0-9a-f]+$/);

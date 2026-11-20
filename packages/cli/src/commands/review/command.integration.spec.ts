@@ -36,13 +36,20 @@ function codeLink(code: string): string {
   return `[${code}](${FINDINGS_DOCS}#${code})`;
 }
 
-// What the text says of the tables left out, after the findings: every run here leaves out the
-// migration tool's table the test migrator keeps
+// What the footer says of the tables left out: every run here leaves out the migration tool's table
+// the test migrator keeps
 const LEFT_OUT_LINES = [
-  '',
-  'bfloo did not compare these tables.',
-  "  `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`)."
+  "  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)"
 ];
+
+// The direction a review of `main~1` and `main` shows: the merge base, which is `main~1`, then the
+// head, and where the head branched off
+function directionOf(repo: string): string[] {
+  return [
+    `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
+    '  from where main branched off main~1'
+  ];
+}
 
 // A project's files by path: migrations and the like
 type Files = Readonly<Record<string, string>>;
@@ -180,15 +187,17 @@ describePostgres("the run's server", () => {
       expect(outcome).toEqual({
         exitCode: 0,
         stdout: linesOf(
-          'bfloo review: passed',
-          `Compared ${shortOf(repo, 'main~1')} (merge base of main~1) with main (${shortOf(repo, 'main')}).`,
-          'Changes: 1. Findings: danger 0, warning 0, note 0.',
+          'bfloo review · passed · no destructive or risky steps',
           '',
-          'No destructive or risky steps found.',
+          ...directionOf(repo),
+          '',
+          '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
+          '',
+          '  + posts   table added',
+          '',
           ...LEFT_OUT_LINES,
-          '',
-          `Wrote the comment to ${comment}.`,
-          `Wrote the record to ${record}.`
+          `  Wrote the comment to ${comment}.`,
+          `  Wrote the record to ${record}.`
         ),
         stderr: ''
       });
@@ -229,21 +238,24 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(1);
       expect(outcome.stderr).toBe('');
-      expect(outcome.stdout).toStartWith(
+      expect(outcome.stdout).toBe(
         linesOf(
-          'bfloo review: failed',
-          'The check fails until the danger findings are fixed.',
-          `Compared ${shortOf(repo, 'main~1')} (merge base of main~1) with main (${shortOf(repo, 'main')}).`,
-          'Changes: 1. Findings: danger 1, warning 0, note 0.',
-          ''
+          'bfloo review · failed · 1 danger blocks this pull request',
+          '',
+          ...directionOf(repo),
+          '',
+          '  1 change   ✗ 1 danger   ⚠ 0 warnings   • 0 notes',
+          '',
+          '  users',
+          '  └─ ✗ email   dropped: its data is lost  column-dropped',
+          '',
+          '  Next: fix the danger, or have a person accept it at deploy (bfloo gate --accept-danger).',
+          `  What each finding means: ${FINDINGS_DOCS}`,
+          '',
+          ...LEFT_OUT_LINES,
+          `  Wrote the record to ${record}.`
         )
       );
-      expect(outcome.stdout).toContain('danger: ');
-      expect(outcome.stdout).toContain('`users.email`');
-      expect(outcome.stdout).toContain(' (column-dropped)\n');
-      expect(outcome.stdout).toContain(`What each finding means: ${FINDINGS_DOCS}\n`);
-      expect(outcome.stdout).toContain(`${LEFT_OUT_LINES.join('\n')}\n`);
-      expect(outcome.stdout).toEndWith(`\nWrote the record to ${record}.\n`);
       expect(written.outcome).toBe('failed');
       expect(written.counts).toEqual({ danger: 1, warning: 0, note: 0 });
       expect(written.findings).toMatchObject([
@@ -298,6 +310,38 @@ describePostgres("the run's server", () => {
       });
     });
 
+    test('shows the branch HEAD is on as the head, the record keeping HEAD as typed', async () => {
+      const { connection } = await freshDatabase();
+      const again = await freshDatabase();
+      const repo = addingATable();
+      git(repo, 'switch', '-q', '-c', 'add-posts');
+      const args = ['--base', 'main~1', '--migrate', MIGRATE];
+
+      const text = await review(args, repo, shellOf(connection));
+      const record = await review([...args, '--json'], repo, shellOf(again.connection));
+
+      expect(text.stdout).toContain(
+        `  main~1 ${shortOf(repo, 'main~1')} ──▶ add-posts ${shortOf(repo, 'HEAD')}\n  from where add-posts branched off main~1\n`
+      );
+      expect(JSON.parse(record.stdout).head.ref).toBe('HEAD');
+    });
+
+    test('shows HEAD as it is when HEAD is detached', async () => {
+      const { connection } = await freshDatabase();
+      const repo = addingATable();
+      git(repo, 'switch', '-q', '--detach');
+
+      const outcome = await review(
+        ['--base', 'main~1', '--migrate', MIGRATE],
+        repo,
+        shellOf(connection)
+      );
+
+      expect(outcome.stdout).toContain(
+        `  main~1 ${shortOf(repo, 'main~1')} ──▶ HEAD ${shortOf(repo, 'HEAD')}\n`
+      );
+    });
+
     test('reviews a head other than HEAD when --head names one', async () => {
       const { connection } = await freshDatabase();
       const repo = addingATable();
@@ -340,11 +384,12 @@ describePostgres("the run's server", () => {
       expect(outcome).toEqual({
         exitCode: 0,
         stdout: linesOf(
-          'bfloo review: passed',
-          `Compared ${shortOf(repo, 'main~1')} (merge base of main~1) with main (${shortOf(repo, 'main')}).`,
-          'Changes: 0. Findings: danger 0, warning 0, note 0.',
+          'bfloo review · passed · no schema changes',
           '',
-          'No schema changes.',
+          ...directionOf(repo),
+          '',
+          '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
+          '',
           ...LEFT_OUT_LINES
         ),
         stderr: ''
@@ -366,12 +411,18 @@ describePostgres("the run's server", () => {
       expect(outcome).toEqual({
         exitCode: 0,
         stdout: linesOf(
-          'bfloo review: passed',
-          `Compared ${shortOf(repo, 'main~1')} (merge base of main) with topic (${shortOf(repo, 'topic')}).`,
-          'Changes: 1. Findings: danger 0, warning 0, note 1.',
+          'bfloo review · passed · no dangers; 1 note to read',
           '',
-          'note: Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built. (index-added)',
-          `What each finding means: ${FINDINGS_DOCS}`,
+          `  main ${shortOf(repo, 'main~1')} ──▶ topic ${shortOf(repo, 'topic')}`,
+          '  from where topic branched off main',
+          '',
+          '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 1 note',
+          '',
+          '  users',
+          '  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added',
+          '',
+          `  What each finding means: ${FINDINGS_DOCS}`,
+          '',
           ...LEFT_OUT_LINES
         ),
         stderr: ''
@@ -645,7 +696,11 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(0);
       expect(outcome.stdout).toEndWith(
-        linesOf('', 'Wrote the comment to out.md.', 'Wrote the record to out.json.')
+        linesOf(
+          ...LEFT_OUT_LINES,
+          '  Wrote the comment to out.md.',
+          '  Wrote the record to out.json.'
+        )
       );
       expect(existsSync(join(repo, 'apps', 'out.md'))).toBe(true);
       expect(existsSync(join(repo, 'apps', 'out.json'))).toBe(true);
@@ -663,7 +718,9 @@ describePostgres("the run's server", () => {
         shellOf(connection)
       );
 
-      expect(outcome.stdout).toEndWith(linesOf('', `Wrote the comment to ${comment}.`));
+      expect(outcome.stdout).toEndWith(
+        linesOf(...LEFT_OUT_LINES, `  Wrote the comment to ${comment}.`)
+      );
       expect(outcome.stdout).not.toContain('Wrote the record');
     });
 
@@ -710,8 +767,10 @@ describePostgres("the run's server", () => {
       );
 
       expect(outcome.exitCode).toBe(4);
-      expect(outcome.stdout).toContain('bfloo review: passed');
-      expect(outcome.stdout).toEndWith(linesOf('', `Wrote the comment to ${good}.`));
+      expect(outcome.stdout).toContain('bfloo review · passed');
+      expect(outcome.stdout).toEndWith(
+        linesOf(...LEFT_OUT_LINES, `  Wrote the comment to ${good}.`)
+      );
       expect(outcome.stderr).toBe(linesOf(`Couldn't write ${missing}: nothing is at that path.`));
       expect(existsSync(good)).toBe(true);
     });
@@ -729,8 +788,10 @@ describePostgres("the run's server", () => {
       );
 
       expect(outcome.exitCode).toBe(4);
-      expect(outcome.stdout).toContain('danger: ');
-      expect(outcome.stdout).toEndWith(linesOf('', `Wrote the record to ${record}.`));
+      expect(outcome.stdout).toContain('✗ email');
+      expect(outcome.stdout).toEndWith(
+        linesOf(...LEFT_OUT_LINES, `  Wrote the record to ${record}.`)
+      );
       expect(outcome.stderr).toBe(linesOf(`Couldn't write ${missing}: nothing is at that path.`));
       expect(existsSync(record)).toBe(true);
     });

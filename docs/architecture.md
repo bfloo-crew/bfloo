@@ -50,8 +50,9 @@ src/
 │   ├── command.ts   a shell command run with a time limit and bounded output, children stopped
 │   ├── docker.ts    the docker command run with an argument list, never a shell: its output kept,
 │   │                a time limit, Docker's absence and its stopped daemon told apart
-│   ├── git.ts       what git says: a folder's repository, a ref's commit, where two commits
-│   │                branched apart, a file tracked or ignored; a commit as a person reads it
+│   ├── git.ts       what git says: a folder's repository, a ref's commit, the branch HEAD is on,
+│   │                where two commits branched apart, a file tracked or ignored; a commit as a
+│   │                person reads it
 │   ├── worktree.ts  commits checked out as worktrees in a temporary folder, removed after
 │   ├── problems.ts  the one shape every reader reports a problem in
 │   ├── yaml/        YAML 1.2 with places, refusing what isn't plain; and written, with comments
@@ -88,11 +89,17 @@ this list: a change that adds, moves or removes a file updates it.
   per command: `command.ts` (its run) and `report.ts` (what it shows, pure). A command that asks
   holds its questions too, as `init` does: `constants.ts` (its defaults), `types.ts` (the plan its
   files share), `questions.ts` (the questions, given `ask`), then `report.ts` and `command.ts`.
-  `review/` holds `constants.ts` (how many findings the text lists), `options.ts` (the options
-  checked, pure, on top of `pipeline`'s), `report.ts` (the text of a review and the exit code of
-  its record) and `command.ts` (`bfloo review`: the repository, the throwaway database and the two
-  commits found through `pipeline`, their merge base, where the replay starts, then `diff`,
-  `findings` and `review` in turn, the files written). It needs no config.
+  `review/` holds `constants.ts` (how many findings, or changes when there are none, the text lists), `options.ts` (the options
+  checked, pure, on top of `pipeline`'s), `report.ts` (the text of a review, built from the
+  `output` pieces: the verdict, the direction, the counts, the tree, the next step and the
+  footer; and the exit code of its record), `tree-entries.ts` (the rows of that tree: the findings
+  grouped by table and ordered gravest first, or the changes with their signs),
+  `grouped-tree.ts` (those rows as the tree's nodes, a table or enum type a root) and `command.ts`
+  (`bfloo review`: the repository, the throwaway database and the two commits found through
+  `pipeline`, their merge base, where the replay starts, then `diff`, `findings` and `review` in
+  turn, the files written; the head's name shown is the current branch for a head given as
+  `HEAD`). It needs no config. The tree's rows are built in `commands/review` because `review`
+  may not import `output` (as of 2026-11-20).
   `gate/` holds `constants.ts` (how many changes and findings the text lists), `options.ts` (the
   options checked, pure, on top of `pipeline`'s: `--env`, `--accept-danger`, `--record`),
   `target.ts` (the one database of the environment `--env` names: its settings made as `bfloo ping`
@@ -115,7 +122,8 @@ this list: a change that adds, moves or removes a file updates it.
   `options.ts` (the options both commands take, declared once for the help and checked: the head,
   which each command words for itself, the team's commands, the time limit, the image),
   `repository.ts` (the git repository, the throwaway database's settings from its variable, or
-  that none is given, the commit each ref names, where the head branched off), `containers.ts`
+  that none is given, the commit each ref names, where the head branched off, the name a head is
+  shown by), `containers.ts`
   (pure: what bfloo reads of docker's answers, which labelled containers an earlier run left, the
   port Docker picked, the arguments of `docker run`), `throwaway.ts` (starts the throwaway
   PostgreSQL with Docker when no address is given: sweeps the containers labelled
@@ -319,9 +327,18 @@ this list: a change that adds, moves or removes a file updates it.
   `TODO(drift-words)` there is done, as of 2026-11-17),
   `constraint-words.ts` (a constraint kind as a noun, and why a constraint's stored form differs,
   which both a change's line and a finding's sentence tell), `shown-definition.ts` (a definition
-  or a partition bound, cut to `DEFINITION_MAX_CHARS` for a finding's sentence), `report-words.ts`
-  (the sentences the comment and the terminal text share, so each says the same in the same words:
-  what two sides were compared, what fails the check, why a table was left out, and where the
+  or a partition bound, cut to `DEFINITION_MAX_CHARS` for a finding's sentence, or as plain text
+  for the tree), `finding-marks.ts` (how the words of a finding or a change show what a team
+  wrote: in a code span for the sentence and the comment, as plain text for the terminal's tree),
+  `finding-parts.ts` (a finding in two parts for the tree: the table or enum type and the column,
+  constraint, index or label under it, and what happens to it with no name repeated and no
+  Markdown; the constraint and index findings' are in `constraint-finding-parts.ts` and
+  `index-finding-parts.ts`, which share their effects with the sentences, the sentences staying
+  as they were: the record's `sentence` and the comment do not change), `change-parts.ts` (a
+  change in short words with a sign `+`, `-` or `~`, for the tree of changes of a review with no
+  finding), `report-words.ts` (the sentences the comment and the terminal text share, so each says
+  the same in the same words: what two sides were compared, what fails the check, why a table was
+  left out, in full for the gate and in short words for the review's footer, and where the
   findings page is), `comment.ts` (`commentOf`: the Markdown of the pull request comment, with
   its marker first, each finding ending with its code as a link to the page), `gate-record.ts`
   (`gateRecordOf`: the review record's fields plus the gate's environment, the target's drift, the
@@ -507,7 +524,8 @@ which text goes to the right edge, or, in a pipe or where it doesn't fit, after 
 two spaces between; a `Label`, a badge in colour and `· word ·` without; and a `Link`, clickable
 on a terminal in colour and its text alone anywhere else. The shared pieces of `output` build
 these into the verdict line, the tree and the rest (`output/tree.ts`, `output/verdict.ts`,
-`output/links.ts`); no command has switched to them yet.
+`output/links.ts`); `bfloo review`'s text is built from them; `bfloo gate`'s is not yet (as of
+2026-11-20).
 
 **Colour, motion and links.** Colour is decided by `wantsColour`, in this order: `NO_COLOR` set to
 anything but nothing turns it off; `FORCE_COLOR` set to `0` or `false` turns it off;
