@@ -17,6 +17,7 @@ describe('bfloo/file-names', () => {
     { case: 'utils under lib', path: 'packages/x/src/lib/utils/nearest.ts' },
     { case: "a unit spec's stem", path: 'packages/x/src/lib/yaml/read.unit.spec.ts' },
     { case: "an integration spec's stem", path: 'packages/x/src/project/find.integration.spec.ts' },
+    { case: "a docker spec's stem", path: 'packages/x/src/lib/docker.docker.spec.ts' },
     { case: "a binary spec's stem", path: 'packages/x/src/main.binary.spec.ts' },
     { case: "a fixtures file's stem", path: 'packages/x/src/project.fixtures.ts' },
     { case: "a declaration file's stem", path: 'packages/x/src/env.d.ts' },
@@ -49,6 +50,18 @@ describe('bfloo/file-names', () => {
       path: 'packages/x/src/My_Folder/a.ts',
       message:
         "My_Folder isn't kebab-case: lowercase letters and digits, starting with a letter, words joined by `-` (AGENTS.md, Conventions)."
+    },
+    {
+      case: "a camelCase docker spec's stem",
+      path: 'packages/x/src/clientConfig.docker.spec.ts',
+      message:
+        "clientConfig isn't kebab-case: lowercase letters and digits, starting with a letter, words joined by `-` (AGENTS.md, Conventions)."
+    },
+    {
+      case: "a docker spec's stem that says nothing",
+      path: 'packages/x/src/helpers.docker.spec.ts',
+      message:
+        'helpers says nothing of what it holds: name it for its one topic (AGENTS.md, Conventions).'
     },
     {
       case: 'a name starting with a digit',

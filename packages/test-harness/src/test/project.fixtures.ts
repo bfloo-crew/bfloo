@@ -1,5 +1,5 @@
 // Test only: a throwaway project on disk, for the specs of the test script and its plan
-// (run.integration.spec.ts, runner/plan.integration.spec.ts)
+// (run.docker.spec.ts, runner/plan.integration.spec.ts)
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

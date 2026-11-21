@@ -30,6 +30,12 @@ comment that you're on it, and open a draft pull request early.
   one; on Linux, install the `openssl` package where it's missing; on Windows, put Git for
   Windows' `usr\bin` on the PATH. Without it those specs are skipped, and `bun run verify` says
   how many; CI runs them all.
+- **CPU cores**: the tests run most spec files at the same time, one worker for each core the
+  machine has, then the few that start Docker containers of their own, one at a time. To run with
+  another number, such as the 2 of CI's runner, set `BFLOO_TEST_WORKERS` to a positive whole number:
+  `BFLOO_TEST_WORKERS=2 bun run test`. The results never depend on it, only the time. A spec that
+  runs `docker` itself is named `*.docker.spec.ts` (`docs/testing/README.md`, "Lanes and
+  workers").
 
 ## Making a change
 

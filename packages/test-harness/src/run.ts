@@ -5,25 +5,38 @@
 //    then runs it once with `--version`, its output not shown, so the first launch of a freshly
 //    built binary (the slow one) isn't a test's. That run has a generous limit of its own, not a
 //    test's, and a binary that doesn't start ends the run;
-// 2. in a package whose specs call describePostgres, it starts one PostgreSQL 16 container for the
+// 2. in a package whose specs import describePostgres, it starts one PostgreSQL 16 container for the
 //    run, after removing the ones crashed runs left behind, with TLS from certificates this
 //    machine's openssl makes for the run. Without Docker, those suites are skipped locally, and
 //    listed after the run; without openssl, so are the suites that ask for TLS; in CI, the run
 //    fails instead;
-// 3. it runs `bun test` with every spec file in a fresh process state, a time limit of 20 seconds a
-//    test, no `.env` file read, no libpq `PG*` variable, and the harness's setup, passing on the
-//    person's arguments, then removes the container, also when the run fails or is stopped, and
-//    exits with `bun test`'s code. A container that stopped before PostgreSQL answered has its
-//    last lines shown first;
-// 4. it lists the suites it skipped, and notes them for verify's Tests line.
-// Exit codes: 0 every test passed; 1 a test failed, or the build, the built binary's start or
-// PostgreSQL did; 128 and the signal's number when one stopped the run; another, `bun test`'s own.
+// 3. it runs `bun test` in two lanes, each spec file in a fresh process state, a time limit of 20
+//    seconds a test, no `.env` file read, no libpq `PG*` variable, and the harness's setup. It
+//    lists the files itself and passes them as explicit paths. The quick lane comes first: every
+//    file that starts no container of its own, run together by worker processes (one per core, or
+//    BFLOO_TEST_WORKERS), with a stand-in `docker` first on the PATH that fails any spec running
+//    docker, saying to name it `*.docker.spec.ts`. The container lane follows, also when the quick
+//    lane failed: the `*.docker.spec.ts` files, one at a time, so Docker never boots more than one
+//    file's containers at once. A lane with no file is not run. The person's arguments pass on:
+//    a path filter selects files within each lane (a substring of the path; a `./` or `/` start
+//    names one file, or the files under a folder), a flag goes to both lanes, except `--parallel`,
+//    which the script refuses, as it sets the workers itself; a test name pattern (`-t`) also
+//    passes `--pass-with-no-tests`, as it often matches in one lane only. The container is
+//    removed after, also when a lane fails or the run is stopped, whenever the signal comes. A
+//    container that stopped before PostgreSQL answered has its last lines shown first;
+// 4. it lists the suites it skipped, and notes them for verify's Tests line. When verify runs the
+//    tests (BFLOO_TEST_PROGRESS), it also writes how many files both lanes will run, once, as
+//    the first lane starts, and the setup a line as each file ends.
+// Exit codes: 0 every test passed; 1 a test failed, or the build, the built binary's start,
+// PostgreSQL, a wrong BFLOO_TEST_WORKERS or a `--parallel` flag did; 128 and the signal's number
+// when one stopped the run; another, the first failed lane's `bun test` code.
 //
 // The first line turns off Bun's own `.env` loading for this script: without it, Bun would read
 // the folder's `.env` into this process, and the environment handed to `bun test` would carry it
 
+import type { Subprocess } from 'bun';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { hostname, tmpdir } from 'node:os';
+import { availableParallelism, hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
@@ -33,9 +46,13 @@ import {
   POSTGRES_SKIPPED_VARIABLE,
   POSTGRES_VARIABLE,
   type PostgresServer,
+  PROGRESS_FILES,
+  PROGRESS_VARIABLE,
   SKIP_LOG_VARIABLE,
-  TLS_SKIPPED_VARIABLE
+  TLS_SKIPPED_VARIABLE,
+  WORKERS_VARIABLE
 } from './harness-env.ts';
+import { packageName } from './package-name.ts';
 import {
   dockerProblem,
   hasStopped,
@@ -46,16 +63,23 @@ import {
   sweepLeftovers,
   waitUntilReady
 } from './runner/container.ts';
+import { type DockerGuard, makeDockerGuard, withFirstOnPath } from './runner/docker-guard.ts';
 import {
   binaryPath,
   findBinarySpecs,
   findPostgresSpecs,
+  findSpecFiles,
   imageFrom,
   inCi,
+  lanesOf,
+  parallelProblem,
   POSTGRES_DOCKERFILE,
   runName,
+  selectFiles,
   skipReport,
-  testCommand
+  splitArguments,
+  testCommand,
+  workerCount
 } from './runner/plan.ts';
 import { makeCertificates, opensslProblem } from './runner/tls.ts';
 
@@ -69,29 +93,50 @@ const SIGNAL_CODES: Record<(typeof SIGNALS)[number], number> = {
   SIGTERM: 143
 };
 
-// Runs a command with this script's output, and passes on a signal this script receives: a signal
-// sent to this script alone (as `verify` sends one on Ctrl+C, through `bun run`) would otherwise
-// end it and leave the command running with no parent
+// Whether a signal has reached the script: the run is being stopped, so no lane starts after it,
+// and the exit code stays the signal's
+let stopped = false;
+
+// The command the script is running now, if any, which a signal is passed on to
+let current: Subprocess | undefined;
+
+// Notes a signal as the run's stop, and passes it on to the command running now. Registered for
+// every signal for the whole run (except while PostgreSQL starts, see `stopStarting`), so one that
+// arrives between two commands, or while the guard or the container is being made or removed,
+// still lets the script reach its `finally`: a signal sent to this script alone (as `verify` sends
+// one on Ctrl+C, through `bun run`) would otherwise end it and leave what it started behind
+const forward = (signal: (typeof SIGNALS)[number]) => {
+  stopped = true;
+  process.exitCode = SIGNAL_CODES[signal];
+  current?.kill(signal);
+};
+
+// Hands the signals to `forward`, or takes them back from it
+const forwardSignals = (on: boolean) => {
+  for (const signal of SIGNALS) {
+    if (on) {
+      process.on(signal, forward);
+    } else {
+      process.off(signal, forward);
+    }
+  }
+};
+
+// Runs a command with this script's output; a signal the script receives while it runs is passed on
+// to it (`forward`)
 async function runForwarding(command: string[], env: Record<string, string | undefined>) {
-  // 1. The command, writing to this script's own streams
+  // 1. The command, writing to this script's own streams, noted as the one a signal goes to
   const child = Bun.spawn(command, {
     cwd: process.cwd(),
     env,
     stdio: ['inherit', 'inherit', 'inherit']
   });
+  current = child;
 
-  // 2. Each signal passed on to it while it runs
-  const forward = (signal: NodeJS.Signals) => child.kill(signal);
-  for (const signal of SIGNALS) {
-    process.on(signal, forward);
-  }
-
-  // 3. Its exit code once it ends, the signals no longer passed on. Ended by a signal, the command
-  // reports 128 and the signal's number
+  // 2. Its exit code once it ends, no longer the one a signal goes to. Ended by a signal, the
+  // command reports 128 and the signal's number
   const exitCode = await child.exited;
-  for (const signal of SIGNALS) {
-    process.off(signal, forward);
-  }
+  current = undefined;
   return exitCode;
 }
 
@@ -100,7 +145,7 @@ async function runForwarding(command: string[], env: Record<string, string | und
 const WARM_UP_LIMIT = 60_000;
 
 // Runs the built binary once with `--version`, its output not shown, and says whether it started
-// and exited with 0 within the limit
+// and exited with 0 within the limit; a signal the script receives meanwhile stops it (`forward`)
 async function binaryStarts(binary: string, env: Record<string, string | undefined>) {
   // Runs it; a program that can't be launched counts as one that did not start
   try {
@@ -111,11 +156,21 @@ async function binaryStarts(binary: string, env: Record<string, string | undefin
       timeout: WARM_UP_LIMIT,
       killSignal: 'SIGKILL'
     });
+    current = child;
 
     // Starting means exit code 0, not a kill by the limit or another signal
     return (await child.exited) === 0;
   } catch {
     return false;
+  } finally {
+    current = undefined;
+  }
+}
+
+// Ends the script at once, with the signal's exit code, when a signal has stopped the run
+function exitIfStopped() {
+  if (stopped) {
+    process.exit(process.exitCode);
   }
 }
 
@@ -130,17 +185,50 @@ const env: Record<string, string | undefined> = {
   [HARNESS_VARIABLE]: '1'
 };
 
+// 0. What the run is asked to do, checked before anything starts: how many workers the quick lane
+// gets, which spec files the person's filters select, and the lane of each. A wrong number of
+// workers, or filters that select no file, end the run here, before a build or a container
+const workers = workerCount(process.env[WORKERS_VARIABLE], availableParallelism());
+if ('problem' in workers) {
+  console.error(workers.problem);
+  process.exit(1);
+}
+// The person's arguments told apart: the path filters that select files, and the flags for `bun test`
+const { filters, flags } = splitArguments(process.argv.slice(2));
+// A `--parallel` among them would reach both lanes: the harness sets the workers itself
+const parallel = parallelProblem(flags);
+if (parallel !== undefined) {
+  console.error(parallel);
+  process.exit(1);
+}
+// The spec files the filters select, split by the lane each runs in
+const lanes = lanesOf(selectFiles(findSpecFiles(folder), filters, folder));
+if (lanes.quick.length + lanes.container.length === 0) {
+  console.error(
+    filters.length === 0
+      ? 'This package has no spec files under src/.'
+      : `No spec file matches ${filters.map((filter) => `'${filter}'`).join(', ')}.`
+  );
+  process.exit(1);
+}
+
+// The signals passed on to whatever the script runs, from here on
+forwardSignals(true);
+
 // 1. A package with binary specs: the binary built once, with the package's own build, run once so
 // no test pays for its slow first launch, and named for the specs; a failed build, or a binary
-// that doesn't start, ends the run
+// that doesn't start, ends the run, and so does a signal
 if (findBinarySpecs(folder).length > 0) {
   const built = await runForwarding([process.execPath, 'run', 'build'], env);
+  exitIfStopped();
   if (built !== 0) {
     console.error('The build failed, so the binary specs have no binary to run.');
     process.exit(built > 128 ? built : 1);
   }
   const binary = binaryPath(folder, process.platform);
-  if (!(await binaryStarts(binary, env))) {
+  const started = await binaryStarts(binary, env);
+  exitIfStopped();
+  if (!started) {
     console.error("The built binary didn't start, so the binary specs have no binary to run.");
     process.exit(1);
   }
@@ -210,6 +298,7 @@ if (findPostgresSpecs(folder).length > 0) {
     const host = hostname();
     const name = runName(host, process.pid);
     run = name;
+    forwardSignals(false);
     for (const signal of SIGNALS) {
       process.on(signal, stopStarting);
     }
@@ -237,18 +326,71 @@ if (findPostgresSpecs(folder).length > 0) {
       process.exit(1);
     }
 
-    // Started: the signals left to the tests, and the server described for the specs
+    // Started: the signals handed back to `forward`, for the tests, and the server described for
+    // the specs
     for (const signal of SIGNALS) {
       process.off(signal, stopStarting);
     }
+    forwardSignals(true);
     env[POSTGRES_VARIABLE] = JSON.stringify(server);
   }
 }
 
-// 3. The tests, their exit code the script's, and the container removed however they end
+// Notes for `verify`, when it asked (PROGRESS_VARIABLE), how many spec files the run will run, so it
+// can count the files done against the total
+function announceFiles(count: number) {
+  const progress = process.env[PROGRESS_VARIABLE];
+  if (progress !== undefined) {
+    appendFileSync(progress, `${packageName(folder)}\t${PROGRESS_FILES}\t${count}\n`);
+  }
+}
+
+// Says on stderr, where Bun's own lines go, which lane starts and how many files it runs
+function sayLane(name: string, count: number, how: string) {
+  console.error(`${name}: ${count} spec ${count === 1 ? 'file' : 'files'}, ${how}`);
+}
+
+// The stand-in `docker` the quick lane runs with, made when that lane runs
+let guard: DockerGuard | undefined;
+
+// 3. The tests, in two lanes. The quick lane first, with the stand-in `docker` first on its PATH;
+// then the container lane, with the real one, also when the quick lane failed, unless a signal
+// stopped the run. Each lane with no file is left out. The script's exit code is the first failed
+// lane's, or the signal's when one stopped the run, and the stand-in and the container are removed
+// however the lanes end. The files of both lanes are announced once, before the first starts, so
+// the total `verify` counts the done files against doesn't move when the second lane starts
+announceFiles(lanes.quick.length + lanes.container.length);
 try {
-  process.exitCode = await runForwarding(testCommand(process.execPath, process.argv.slice(2)), env);
+  // 3a. The quick lane: every file that starts no container, run together by the workers
+  let quick = 0;
+  if (lanes.quick.length > 0) {
+    guard = makeDockerGuard();
+    sayLane(
+      'Quick lane',
+      lanes.quick.length,
+      `${workers.workers} ${workers.workers === 1 ? 'worker' : 'workers'}`
+    );
+    quick = await runForwarding(
+      testCommand(process.execPath, lanes.quick, flags, workers.workers),
+      withFirstOnPath(env, guard.folder)
+    );
+  }
+
+  // 3b. The container lane: the files that start containers, one at a time, so Docker never boots
+  // more than one file's containers at once
+  let container = 0;
+  if (lanes.container.length > 0 && !stopped) {
+    sayLane('Container lane', lanes.container.length, 'one at a time');
+    container = await runForwarding(testCommand(process.execPath, lanes.container, flags), env);
+  }
+
+  // 3c. The first lane that failed gives the code, unless a signal stopped the run, which keeps
+  // the signal's
+  if (!stopped) {
+    process.exitCode = quick === 0 ? container : quick;
+  }
 } finally {
+  guard?.remove();
   if (run !== undefined) {
     removeRunContainers(run);
   }

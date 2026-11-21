@@ -1,6 +1,6 @@
 // Test only: the pieces the specs of the throwaway database bfloo starts with Docker share
-// (pipeline/throwaway.integration.spec.ts, commands/review/throwaway.integration.spec.ts,
-// commands/gate/throwaway.integration.spec.ts, lib/docker.integration.spec.ts): the image they
+// (pipeline/throwaway.docker.spec.ts, commands/review/throwaway.docker.spec.ts,
+// commands/gate/throwaway.docker.spec.ts, lib/docker.docker.spec.ts): the image they
 // start, the environment docker needs, a look at the containers bfloo labels, and a fake `docker`
 // program for the specs that need no daemon
 

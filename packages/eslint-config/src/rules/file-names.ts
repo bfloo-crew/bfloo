@@ -14,10 +14,11 @@ const KEBAB_CASE = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 // The names that say nothing of what a folder or a file holds
 const BANNED = new Set(['helpers', 'misc', 'common', 'shared', 'core']);
 
-// What a file's name ends with beyond its stem: the three kinds of spec, a fixtures file, a
+// What a file's name ends with beyond its stem: the four kinds of spec, a fixtures file, a
 // declaration file and the extensions ESLint lints, longest first so `.unit.spec.ts` is taken whole
 const SUFFIXES = [
   '.integration.spec.ts',
+  '.docker.spec.ts',
   '.binary.spec.ts',
   '.unit.spec.ts',
   '.fixtures.ts',
@@ -45,8 +46,8 @@ function stemOf(name: string): string | undefined {
 
 /**
  * The rule `bfloo/file-names`: every folder under a package's `src/`, and every file's stem (its
- * name before `.unit.spec.ts`, `.integration.spec.ts`, `.binary.spec.ts`, `.fixtures.ts`, `.d.ts`
- * or its extension), is kebab-case.
+ * name before `.unit.spec.ts`, `.integration.spec.ts`, `.docker.spec.ts`, `.binary.spec.ts`,
+ * `.fixtures.ts`, `.d.ts` or its extension), is kebab-case.
  *
  * | Reported          | When                                                                |
  * | ----------------- | ------------------------------------------------------------------- |

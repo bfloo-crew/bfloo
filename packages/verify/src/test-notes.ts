@@ -15,11 +15,29 @@ import { join } from 'node:path';
 export const TEST_NOTES_VARIABLE = 'BFLOO_TEST_NOTES';
 
 /**
- * The variable holding the file where the test script's setup adds a line as each test ends, the
- * package's folder name, so verify can show how far the run has come. The harness reads the same
- * name (`PROGRESS_VARIABLE` in packages/test-harness/src/harness-env.ts).
+ * The variable holding the file where the test script and its setup add lines, each the package's
+ * name, a tab and what happened, so verify can show how far the run has come. The harness reads
+ * the same name (`PROGRESS_VARIABLE` in packages/test-harness/src/harness-env.ts).
  */
 export const TEST_PROGRESS_VARIABLE = 'BFLOO_TEST_PROGRESS';
+
+/**
+ * What a progress line says when a test ended (`PROGRESS_TEST` in the harness's harness-env.ts,
+ * which a spec holds equal).
+ */
+export const TEST_PROGRESS_TEST = 'test';
+
+/**
+ * What a progress line says when a spec file ended (`PROGRESS_FILE` in the harness's
+ * harness-env.ts, which a spec holds equal).
+ */
+export const TEST_PROGRESS_FILE = 'file';
+
+/**
+ * What a progress line says, before a number, when a run starts and will run that many spec files
+ * (`PROGRESS_FILES` in the harness's harness-env.ts, which a spec holds equal).
+ */
+export const TEST_PROGRESS_FILES = 'files';
 
 /**
  * Puts what the test script noted on a check's line in the checklist, passed or not, after its few

@@ -4,8 +4,10 @@
 // gives back and says. It starts processes, so it is an integration spec
 
 import { describe, expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 
-import { tempFolder } from '@bfloo/test-harness';
+import { eventually, tempFolder } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
 import { OUTPUT_KEPT } from './constants.ts';
@@ -87,11 +89,29 @@ describe('runStep', () => {
     );
   });
 
-  test('shows the output of a command stopped at its limit', async () => {
-    const problem = await problemOf('echo working; sleep 30', contextWith({ timeLimit: 1000 }));
+  test('shows the output of a command stopped because the run was interrupted', async () => {
+    // The command prints, then writes a marker, so the run is interrupted once it has printed; a
+    // time limit would start its clock at the spawn and could not wait for the print
+    const folder = tempFolder();
+    const abort = new AbortController();
+    const command = 'echo working; touch ready; sleep 30';
 
-    expect(problem).toBe(
-      `${failedWords('echo working; sleep 30')}it ran past its time limit of 1 s and was stopped.\nThe end of its output:\nworking`
+    const running = runStep(
+      'migrate',
+      'base',
+      'main',
+      command,
+      folder,
+      contextWith({ signal: abort.signal, timeLimit: 30_000 })
+    );
+    await eventually(() => {
+      expect(existsSync(join(folder, 'ready'))).toBe(true);
+    });
+    abort.abort();
+    const ran = await running;
+
+    expect('problem' in ran && plain(ran.problem)).toBe(
+      `${failedWords(command)}it was stopped because the run was interrupted.\nThe end of its output:\nworking`
     );
   });
 

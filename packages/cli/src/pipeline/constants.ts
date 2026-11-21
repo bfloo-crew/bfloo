@@ -50,7 +50,12 @@ export const START_TIME_LIMIT = 5 * MS_PER_MINUTE;
 /** The milliseconds the quick docker commands (list, port, remove) may take each. */
 export const QUICK_TIME_LIMIT = 30_000;
 
-/** The milliseconds Docker may take to name the port it picked, which it can do a moment late. */
+/**
+ * The milliseconds Docker may take to name the port it picked, which it can do a moment late. As of
+ * 2026-11-21 it named the port 26 ms after `docker run` returned at the most with eight containers
+ * started at once, and 59 ms with 24 busy processes on 12 cores as well, so 5 s is about 85 times
+ * the worst seen.
+ */
 export const PORT_TIME_LIMIT = 5000;
 
 /** The milliseconds between two asks of Docker for the port it picked. */

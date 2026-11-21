@@ -1,10 +1,12 @@
 // The test script run as a package runs it, on throwaway projects: PostgreSQL with and without
-// Docker, binary specs, the run's options and environment, signals, a bare `bun test`, and git
-// variables kept out
+// Docker, binary specs, the quick and the container lane, the guard that keeps docker out of the
+// quick lane, the workers, the person's path filters and flags, the progress file, the run's
+// options and environment, signals, a bare `bun test`, and git variables kept out. It runs docker
+// itself, so it is a `*.docker.spec.ts` and runs in the container lane
 
 import { describe, expect, onTestFinished, test } from 'bun:test';
 import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { hostname } from 'node:os';
+import { availableParallelism, hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
 import { eventually } from './eventually.ts';
@@ -23,15 +25,29 @@ const HARNESS_INDEX = join(HARNESS_FOLDER, 'src', 'index.ts');
 // pg as the harness has it: a project in a temporary folder has no node_modules of its own
 const PG_MODULE = Bun.resolveSync('pg', HARNESS_FOLDER);
 
-// A run of a throwaway project's specs takes a few hundred milliseconds; a build or PostgreSQL's
-// start adds a second or two, and a startup that fails waits five seconds for a port
-const SLOW = 20_000;
+// How long a nested run of the test script may take, in milliseconds (as of 2026-11-21): a run of a
+// throwaway project's specs takes a few hundred milliseconds; a build or PostgreSQL's start adds a
+// second or two, a startup that fails waits five seconds for a port, and the run of a test that
+// leaves a connection open waits the ten seconds a closing session is given to leave, 11.3 s the
+// longest (measured on 2026-11-21 with the container lane running alone, and again with every
+// core busy: 11.3 s was the longest of both runs). 30 s is above it with room, and below the 35 s
+// of the test
+const NESTED_LIMIT = 30_000;
+
+// A test's own limit, above the nested run's, so the run's own message says what it was doing
+// before Bun's does
+const SLOW = 35_000;
 
 // Runs a project's specs as a package's `bfloo-test` command does: the script itself, started by
 // its first line, with only PATH and what the test gives from this run's environment, so nothing of
 // the developer's shell reaches the project
-function testScript(folder: string, args: string[] = [], env: Record<string, string> = {}) {
-  return runProcess([RUN_SCRIPT, ...args], { cwd: folder, env, timeout: 15_000 });
+function testScript(
+  folder: string,
+  args: string[] = [],
+  env: Record<string, string> = {},
+  timeout = NESTED_LIMIT
+) {
+  return runProcess([RUN_SCRIPT, ...args], { cwd: folder, env, timeout });
 }
 
 // A package whose build leaves at dist/bfloo a stand-in binary that prints its arguments, and
@@ -206,7 +222,7 @@ describePostgres('the test script, in a package whose specs use PostgreSQL, with
   ])(
     'starts PostgreSQL for a run whose test $outcome, and removes it after',
     async ({ then, exitCode }) => {
-      const folder = project({ 'src/a.integration.spec.ts': postgresSpec(then) });
+      const folder = project({ 'src/a.docker.spec.ts': postgresSpec(then) });
 
       const run = await testScript(folder, [], dockerEnvironment());
       const name = readFileSync(join(folder, 'run.txt'), 'utf8');
@@ -223,7 +239,7 @@ describePostgres('the test script, in a package whose specs use PostgreSQL, with
     'removes the container when the run is stopped',
     async () => {
       const folder = project({
-        'src/a.integration.spec.ts': postgresSpec('await Bun.sleep(10_000);')
+        'src/a.docker.spec.ts': postgresSpec('await Bun.sleep(10_000);')
       });
       const script = Bun.spawn([RUN_SCRIPT], {
         cwd: folder,
@@ -253,7 +269,7 @@ describePostgres('the test script, in a package whose specs use PostgreSQL, with
         `#!/bin/sh\necho "$@" >> '${join(bin, 'calls.log')}'\n[ "$1" = port ] && exit 1\nexec '${Bun.which('docker')}' "$@"\n`,
         { mode: 0o755 }
       );
-      const folder = project({ 'src/a.integration.spec.ts': postgresSpec() });
+      const folder = project({ 'src/a.docker.spec.ts': postgresSpec() });
 
       const run = await testScript(folder, [], {
         ...dockerEnvironment(),
@@ -281,7 +297,7 @@ describePostgres('the test script, in a package whose specs use PostgreSQL, with
       onTestFinished(() => {
         Bun.spawnSync(['docker', 'rm', '--force', '--volumes', ...ids]);
       });
-      const folder = project({ 'src/a.integration.spec.ts': postgresSpec() });
+      const folder = project({ 'src/a.docker.spec.ts': postgresSpec() });
 
       const run = await testScript(folder, [], dockerEnvironment());
 
@@ -309,15 +325,16 @@ describePostgres('the test script, in a package whose specs use PostgreSQL, with
           `[ "$1" = run ] && exec '${docker}' "$@" -c no_such_setting=1\nexec '${docker}' "$@"\n`,
         { mode: 0o755 }
       );
-      const folder = project({ 'src/a.integration.spec.ts': postgresSpec() });
+      const folder = project({ 'src/a.docker.spec.ts': postgresSpec() });
 
-      // Held to testScript's 15 seconds, half the 30 the script waits for a server that never
-      // answers: a run that waited it out fails there, however busy the machine, so no clock is
-      // read here
-      const run = await testScript(folder, [], {
-        ...dockerEnvironment(),
-        PATH: `${bin}:${plain}`
-      });
+      // Held to 15 seconds, half the 30 the script waits for a server that never answers: a run
+      // that waited it out fails there, however busy the machine, so no clock is read here
+      const run = await testScript(
+        folder,
+        [],
+        { ...dockerEnvironment(), PATH: `${bin}:${plain}` },
+        15_000
+      );
       const name = loggedRun(join(bin, 'calls.log'));
 
       expect(run.exitCode).toBe(1);
@@ -335,7 +352,7 @@ describePostgres('the test script, in a package whose specs use PostgreSQL, with
     async () => {
       const folder = project({
         'src/a.integration.spec.ts': tlsSpec,
-        'src/b.integration.spec.ts': postgresSpec()
+        'src/b.docker.spec.ts': postgresSpec()
       });
       const notes = join(tempFolder(), 'notes.txt');
 
@@ -525,40 +542,64 @@ describe('the test script', () => {
   );
 
   test(
-    'notes each test by the name its package.json gives, which may differ from the folder’s',
+    'notes the files the run will run, each test and each file that ends, by the name its package.json gives',
     async () => {
       const folder = project({
         'package.json': '{ "name": "@bfloo/fixture", "private": true }\n',
         'src/a.unit.spec.ts':
           "import { expect, test } from 'bun:test';\n" +
-          "test('one', () => { expect(1).toBe(1); });\n"
+          "test('one', () => { expect(1).toBe(1); });\n",
+        'src/b.docker.spec.ts': markingSpec('b')
       });
       const progress = join(tempFolder(), 'progress.txt');
 
       const run = await testScript(folder, [], { BFLOO_TEST_PROGRESS: progress });
 
       expect(run.exitCode).toBe(0);
-      expect(readFileSync(progress, 'utf8')).toBe('@bfloo/fixture\n');
+      expect(readFileSync(progress, 'utf8').split('\n').sort()).toEqual([
+        '',
+        '@bfloo/fixture\tfile',
+        '@bfloo/fixture\tfile',
+        '@bfloo/fixture\tfiles\t2',
+        '@bfloo/fixture\ttest',
+        '@bfloo/fixture\ttest'
+      ]);
     },
     SLOW
   );
 
   test(
-    'notes each test that ends in the progress file it is given, a line with the package folder when there is no name',
+    'announces the files of both lanes once, as one total, before the first lane runs',
     async () => {
       const folder = project({
-        'src/a.unit.spec.ts':
-          "import { expect, test } from 'bun:test';\n" +
-          "test('one', () => { expect(1).toBe(1); });\n" +
-          "test('two', () => { expect(1).toBe(1); });\n",
-        'src/b.unit.spec.ts': markingSpec('b')
+        'src/a.unit.spec.ts': markingSpec('a'),
+        'src/b.unit.spec.ts': markingSpec('b'),
+        'src/c.docker.spec.ts': markingSpec('c')
       });
+      const progress = join(tempFolder(), 'progress.txt');
+
+      const run = await testScript(folder, [], { BFLOO_TEST_PROGRESS: progress });
+      const announced = readFileSync(progress, 'utf8')
+        .split('\n')
+        .filter((line) => line.includes('\tfiles\t'))
+        .map((line) => line.replace(`${basename(folder)}\t`, ''));
+
+      expect(run.exitCode).toBe(0);
+      expect(announced).toEqual(['files\t3']);
+    },
+    SLOW
+  );
+
+  test(
+    'notes a line with the package folder when there is no package name',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': markingSpec('a') });
       const progress = join(tempFolder(), 'progress.txt');
 
       const run = await testScript(folder, [], { BFLOO_TEST_PROGRESS: progress });
 
       expect(run.exitCode).toBe(0);
-      expect(readFileSync(progress, 'utf8')).toBe(`${basename(folder)}\n`.repeat(3));
+      expect(readFileSync(progress, 'utf8').split('\n')[0]).toBe(`${basename(folder)}\tfiles\t1`);
     },
     SLOW
   );
@@ -816,17 +857,19 @@ describe('the test script', () => {
   );
 
   test(
-    'passes a signal on to the tests it runs, and leaves none running',
+    'passes a signal on to the tests it runs, leaves none running, starts no lane after it and removes the container',
     async () => {
+      // A PostgreSQL spec in the quick lane that writes its process down and waits, so the script
+      // has a container running when the signal comes
       const folder = project({
-        'src/a.unit.spec.ts':
-          "import { expect, test } from 'bun:test';\n" +
-          "import { writeFileSync } from 'node:fs';\n" +
-          "test('waits', async () => { writeFileSync('tests.pid', String(process.pid)); await Bun.sleep(10_000); expect(true).toBe(true); }, 15_000);\n"
+        'src/a.integration.spec.ts': postgresSpec(
+          "writeFileSync('tests.pid', String(process.pid)); await Bun.sleep(10_000);"
+        ),
+        'src/b.docker.spec.ts': markingSpec('container')
       });
       const script = Bun.spawn([RUN_SCRIPT], {
         cwd: folder,
-        env: { PATH: process.env.PATH ?? '' },
+        env: { ...dockerEnvironment(), PATH: process.env.PATH ?? '' },
         stdout: 'ignore',
         stderr: 'ignore'
       });
@@ -836,11 +879,450 @@ describe('the test script', () => {
 
       script.kill('SIGTERM');
 
-      expect(await script.exited).not.toBe(0);
+      expect(await script.exited).toBe(143);
 
       await eventually(() => {
         expect(() => process.kill(testsPid, 0)).toThrow('ESRCH');
       });
+
+      expect(existsSync(join(folder, 'container.ran'))).toBe(false);
+      expect(containersOf(readFileSync(join(folder, 'run.txt'), 'utf8'))).toBe('');
+    },
+    SLOW
+  );
+
+  test(
+    'passes a signal on to the binary it warms up, and ends with the signal’s code, not a lane',
+    async () => {
+      // A build whose binary writes its process down and waits, as `--version` does not
+      const folder = project({
+        'package.json': BUILDS['package.json'],
+        'build.sh':
+          "mkdir -p dist\nprintf '#!/bin/sh\\necho $$ > binary.pid\\nexec sleep 30\\n' > dist/bfloo\nchmod +x dist/bfloo\n",
+        'src/a.binary.spec.ts': binarySpec('first'),
+        'src/b.unit.spec.ts': markingSpec('b')
+      });
+      const script = Bun.spawn([RUN_SCRIPT], {
+        cwd: folder,
+        env: { PATH: process.env.PATH ?? '' },
+        stdout: 'ignore',
+        stderr: 'ignore'
+      });
+      const binaryPid = await eventually(() =>
+        Number(readFileSync(join(folder, 'binary.pid'), 'utf8'))
+      );
+
+      script.kill('SIGTERM');
+
+      expect(await script.exited).toBe(143);
+
+      await eventually(() => {
+        expect(() => process.kill(binaryPid, 0)).toThrow('ESRCH');
+      });
+
+      expect(existsSync(join(folder, 'b.ran'))).toBe(false);
+    },
+    SLOW
+  );
+});
+
+// A spec that adds a line to order.log when it starts and another when it ends, with a pause
+// between: two of them running at once would show lines of one between the other's
+const pausingSpec = (name: string) =>
+  "import { expect, test } from 'bun:test';\n" +
+  "import { appendFileSync } from 'node:fs';\n" +
+  `test('${name}', async () => {\n` +
+  `  appendFileSync('order.log', 'start ${name}\\n');\n` +
+  '  await Bun.sleep(300);\n' +
+  `  appendFileSync('order.log', 'end ${name}\\n');\n` +
+  '  expect(true).toBe(true);\n' +
+  '});\n';
+
+// A spec that adds a line to order.log when it runs
+const loggingSpec = (name: string) =>
+  "import { expect, test } from 'bun:test';\n" +
+  "import { appendFileSync } from 'node:fs';\n" +
+  `test('${name}', () => { appendFileSync('order.log', '${name}\\n'); expect(true).toBe(true); });\n`;
+
+// A spec that says it is here, then waits for the other spec to say so: if the two never run at
+// the same time, neither sees the other and both fail after ten seconds
+const meetingSpec = (me: string, other: string) =>
+  "import { expect, test } from 'bun:test';\n" +
+  "import { existsSync, writeFileSync } from 'node:fs';\n" +
+  `test('meets ${other}', async () => {\n` +
+  `  writeFileSync('${me}.here', '');\n` +
+  '  const deadline = Date.now() + 10_000;\n' +
+  `  while (!existsSync('${other}.here') && Date.now() < deadline) { await Bun.sleep(20); }\n` +
+  `  expect(existsSync('${other}.here')).toBe(true);\n` +
+  '});\n';
+
+// A spec with two tests, `keep <name>` and `drop <name>`, each leaving a file when it runs
+const keepAndDropSpec = (name: string) =>
+  "import { expect, test } from 'bun:test';\n" +
+  "import { writeFileSync } from 'node:fs';\n" +
+  `test('keep ${name}', () => { writeFileSync('${name}.kept', ''); expect(true).toBe(true); });\n` +
+  `test('drop ${name}', () => { writeFileSync('${name}.dropped', ''); expect(true).toBe(true); });\n`;
+
+// A spec that runs `docker --version` and expects it to work, with nothing on stderr: a failure
+// shows what docker said, as a spec that reports its program's stderr does
+const dockerSpec = () =>
+  "import { expect, test } from 'bun:test';\n" +
+  "test('runs docker', () => {\n" +
+  "  const run = Bun.spawnSync(['docker', '--version']);\n" +
+  "  expect([run.exitCode, run.stderr.toString()]).toEqual([0, '']);\n" +
+  '});\n';
+
+// A PATH with a docker that prints `fake` and exits 0, in front of the test's own
+function withFakeDocker(): { bin: string; PATH: string } {
+  const bin = tempFolder();
+  writeFileSync(join(bin, 'docker'), '#!/bin/sh\necho fake\n', { mode: 0o755 });
+  return { bin, PATH: `${bin}:${process.env.PATH ?? ''}` };
+}
+
+// A number of workers in words, as the script says it: `1 worker`, `12 workers`
+function workersWord(count: number): string {
+  return `${count} ${count === 1 ? 'worker' : 'workers'}`;
+}
+
+// The test script's two lanes: which spec files run in each, in what order, how, the guard on the
+// quick lane's PATH, the workers, and what a person's path filters and flags select
+describe('the test script, with its two lanes', () => {
+  test(
+    'runs the quick lane first and the container lane after it, its files one at a time',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts': loggingSpec('quick'),
+        'src/c.docker.spec.ts': pausingSpec('c'),
+        'src/d.docker.spec.ts': pausingSpec('d')
+      });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(0);
+      expect(readFileSync(join(folder, 'order.log'), 'utf8')).toBe(
+        'quick\nstart c\nend c\nstart d\nend d\n'
+      );
+    },
+    SLOW
+  );
+
+  test(
+    'runs the quick lane files together, in as many workers as BFLOO_TEST_WORKERS says',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts': meetingSpec('a', 'b'),
+        'src/b.unit.spec.ts': meetingSpec('b', 'a')
+      });
+
+      const run = await testScript(folder, [], { BFLOO_TEST_WORKERS: '2' });
+
+      expect(run.exitCode).toBe(0);
+      expect(run.stderr).toContain('Quick lane: 2 spec files, 2 workers\n');
+    },
+    SLOW
+  );
+
+  test(
+    'gives the quick lane as many workers as the machine has cores when the variable is unset',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': markingSpec('a') });
+
+      const run = await testScript(folder);
+
+      expect(run.stderr).toContain(
+        `Quick lane: 1 spec file, ${workersWord(availableParallelism())}\n`
+      );
+    },
+    SLOW
+  );
+
+  test.each([{ value: '0' }, { value: '-1' }, { value: '2.5' }, { value: 'many' }, { value: '' }])(
+    'refuses BFLOO_TEST_WORKERS=$value before it builds or runs anything',
+    async ({ value }) => {
+      const folder = project({
+        ...BUILDS,
+        'src/a.binary.spec.ts': binarySpec('first'),
+        'src/b.unit.spec.ts': markingSpec('b')
+      });
+
+      const run = await testScript(folder, [], { BFLOO_TEST_WORKERS: value });
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toBe(
+        `BFLOO_TEST_WORKERS must be a positive whole number of workers, such as 4: it holds ${JSON.stringify(value)}.\n`
+      );
+      expect([existsSync(join(folder, 'builds.log')), existsSync(join(folder, 'b.ran'))]).toEqual([
+        false,
+        false
+      ]);
+    },
+    SLOW
+  );
+
+  test(
+    'runs a lane that has files and leaves the other out, with no heading for it',
+    async () => {
+      const quick = project({ 'src/a.unit.spec.ts': markingSpec('a') });
+      const container = project({ 'src/b.docker.spec.ts': markingSpec('b') });
+
+      const [quickRun, containerRun] = [await testScript(quick), await testScript(container)];
+
+      expect([
+        quickRun.stderr.includes('Quick lane:') && !quickRun.stderr.includes('Container lane:'),
+        containerRun.stderr.includes('Container lane: 1 spec file, one at a time\n') &&
+          !containerRun.stderr.includes('Quick lane:'),
+        existsSync(join(quick, 'a.ran')),
+        existsSync(join(container, 'b.ran'))
+      ]).toEqual([true, true, true, true]);
+    },
+    SLOW
+  );
+
+  test(
+    'runs the container lane when the quick lane failed, and fails with the quick lane’s code',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts':
+          "import { expect, test } from 'bun:test';\ntest('fails', () => { expect(1).toBe(2); });\n",
+        'src/b.docker.spec.ts': markingSpec('container')
+      });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(1);
+      expect(existsSync(join(folder, 'container.ran'))).toBe(true);
+    },
+    SLOW
+  );
+
+  test(
+    'fails when the container lane fails and the quick lane passed',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts': markingSpec('quick'),
+        'src/b.docker.spec.ts':
+          "import { expect, test } from 'bun:test';\ntest('fails', () => { expect(1).toBe(2); });\n"
+      });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(1);
+      expect(existsSync(join(folder, 'quick.ran'))).toBe(true);
+    },
+    SLOW
+  );
+
+  test(
+    'fails a quick lane spec that runs docker, saying to name it *.docker.spec.ts',
+    async () => {
+      const { PATH } = withFakeDocker();
+      const folder = project({ 'src/a.integration.spec.ts': dockerSpec() });
+
+      const run = await testScript(folder, [], { PATH });
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toContain(
+        'This spec runs docker: name it *.docker.spec.ts, so it runs in the container lane.'
+      );
+    },
+    SLOW
+  );
+
+  test(
+    'lets the same spec run docker, named *.docker.spec.ts, in the container lane',
+    async () => {
+      const { PATH } = withFakeDocker();
+      const folder = project({ 'src/a.docker.spec.ts': dockerSpec() });
+
+      const run = await testScript(folder, [], { PATH });
+
+      expect(run.exitCode).toBe(0);
+    },
+    SLOW
+  );
+
+  test(
+    'leaves a quick lane spec that sets its own PATH, with a docker of its own, alone',
+    async () => {
+      const folder = project({
+        'src/a.integration.spec.ts':
+          "import { expect, test } from 'bun:test';\n" +
+          "import { writeFileSync } from 'node:fs';\n" +
+          "import { join } from 'node:path';\n" +
+          `import { tempFolder } from '${HARNESS_INDEX}';\n` +
+          "test('runs its own docker', () => {\n" +
+          '  const bin = tempFolder();\n' +
+          "  writeFileSync(join(bin, 'docker'), '#!/bin/sh\\necho own\\n', { mode: 0o755 });\n" +
+          "  const run = Bun.spawnSync(['docker'], { env: { PATH: bin } });\n" +
+          "  expect(run.stdout.toString()).toBe('own\\n');\n" +
+          '});\n'
+      });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(0);
+    },
+    SLOW
+  );
+
+  test(
+    'puts the stand-in docker first on the quick lane’s PATH only, and removes it after the run',
+    async () => {
+      const { bin, PATH } = withFakeDocker();
+      const finds = (name: string) =>
+        "import { expect, test } from 'bun:test';\n" +
+        "import { writeFileSync } from 'node:fs';\n" +
+        `test('finds docker', () => { writeFileSync('${name}.docker', String(Bun.which('docker'))); expect(true).toBe(true); });\n`;
+      const folder = project({
+        'src/a.unit.spec.ts': finds('quick'),
+        'src/b.docker.spec.ts': finds('container')
+      });
+
+      const run = await testScript(folder, [], { PATH });
+      const quickDocker = readFileSync(join(folder, 'quick.docker'), 'utf8');
+
+      expect(run.exitCode).toBe(0);
+      expect(readFileSync(join(folder, 'container.docker'), 'utf8')).toBe(join(bin, 'docker'));
+      expect(quickDocker).not.toBe(join(bin, 'docker'));
+      expect(existsSync(quickDocker)).toBe(false);
+    },
+    SLOW
+  );
+
+  test(
+    'runs the files its path filters select in each lane, and no other',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts': markingSpec('a'),
+        'src/b.unit.spec.ts': markingSpec('b'),
+        'src/c.docker.spec.ts': markingSpec('c'),
+        'src/d.docker.spec.ts': markingSpec('d')
+      });
+
+      const run = await testScript(folder, ['src/a', 'c.docker']);
+
+      expect(run.exitCode).toBe(0);
+      expect(['a', 'b', 'c', 'd'].map((name) => existsSync(join(folder, `${name}.ran`)))).toEqual([
+        true,
+        false,
+        true,
+        false
+      ]);
+    },
+    SLOW
+  );
+
+  test(
+    'runs one file, exactly, for a path filter that starts with ./',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts': markingSpec('a'),
+        'src/a.unit.spec.tsx.unit.spec.ts': markingSpec('longer'),
+        'src/c.docker.spec.ts': markingSpec('c')
+      });
+
+      const run = await testScript(folder, ['./src/a.unit.spec.ts']);
+
+      expect(run.exitCode).toBe(0);
+      expect(['a', 'longer', 'c'].map((name) => existsSync(join(folder, `${name}.ran`)))).toEqual([
+        true,
+        false,
+        false
+      ]);
+    },
+    SLOW
+  );
+
+  test(
+    'runs only the container lane for a path filter that selects only its files',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts': markingSpec('a'),
+        'src/c.docker.spec.ts': markingSpec('c')
+      });
+
+      const run = await testScript(folder, ['docker']);
+
+      expect(run.exitCode).toBe(0);
+      expect(run.stderr).not.toContain('Quick lane:');
+      expect([existsSync(join(folder, 'a.ran')), existsSync(join(folder, 'c.ran'))]).toEqual([
+        false,
+        true
+      ]);
+    },
+    SLOW
+  );
+
+  test(
+    'fails, running nothing, for path filters that select no file',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': markingSpec('a') });
+
+      const run = await testScript(folder, ['nowhere', './src/b.unit.spec.ts']);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toBe("No spec file matches 'nowhere', './src/b.unit.spec.ts'.\n");
+      expect(existsSync(join(folder, 'a.ran'))).toBe(false);
+    },
+    SLOW
+  );
+
+  test(
+    'passes its flags to both lanes, a flag’s value with it',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts': keepAndDropSpec('a'),
+        'src/c.docker.spec.ts': keepAndDropSpec('c')
+      });
+
+      const run = await testScript(folder, ['--test-name-pattern', 'keep']);
+
+      expect(run.exitCode).toBe(0);
+      expect(
+        ['a.kept', 'a.dropped', 'c.kept', 'c.dropped'].map((name) => existsSync(join(folder, name)))
+      ).toEqual([true, false, true, false]);
+    },
+    SLOW
+  );
+
+  test(
+    'passes when a test name pattern matches in one lane only',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts': markingSpec('quickone'),
+        'src/c.docker.spec.ts': markingSpec('containerone')
+      });
+
+      const run = await testScript(folder, ['-t', 'quickone']);
+
+      expect(run.exitCode).toBe(0);
+      expect([
+        existsSync(join(folder, 'quickone.ran')),
+        existsSync(join(folder, 'containerone.ran'))
+      ]).toEqual([true, false]);
+    },
+    SLOW
+  );
+
+  test.each([{ flag: '--parallel' }, { flag: '--parallel=2' }])(
+    'refuses $flag before it builds or runs anything',
+    async ({ flag }) => {
+      const folder = project({
+        ...BUILDS,
+        'src/a.binary.spec.ts': binarySpec('first'),
+        'src/b.unit.spec.ts': markingSpec('b')
+      });
+
+      const run = await testScript(folder, [flag]);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toBe(
+        '--parallel is set by the harness: use BFLOO_TEST_WORKERS (the container lane always runs one file at a time).\n'
+      );
+      expect([existsSync(join(folder, 'builds.log')), existsSync(join(folder, 'b.ran'))]).toEqual([
+        false,
+        false
+      ]);
     },
     SLOW
   );

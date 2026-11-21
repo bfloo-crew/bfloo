@@ -6,20 +6,35 @@
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
-import type { PostgresServer } from '../harness-env.ts';
+import { type PostgresServer, TLS_ONLY_ROLE_PREFIX } from '../harness-env.ts';
 import { leftovers, RUN_LABEL } from './plan.ts';
 import { type Certificates, SERVER_NAMES } from './tls.ts';
 
 // Where PostgreSQL reads its TLS files inside the container
 const TLS_FOLDER = '/etc/bfloo-tls';
 
+// How many connections the server takes at once (as of 2026-11-21): the quick lane runs one worker
+// per core, 12 on the owner's machine, and each worker's spec files hold about 8 connections at a
+// time, so PostgreSQL's default of 100 would run out; 300 leaves a margin
+const MAX_CONNECTIONS = 300;
+
+// How long Docker may take to name the port it published, in milliseconds (as of 2026-11-21): it
+// named the port 26 ms after `docker run` returned at the most with eight containers started at
+// once, and 59 ms with 24 busy processes on 12 cores as well, so 5 s is about 85 times the worst
+// seen; a start that waits all of it is a start that failed
+const PORT_WAIT = 5000;
+
+// The server settings given on its command line, as `postgres -c name=value` takes them
+const SERVER_SETTINGS = ['-c', `max_connections=${MAX_CONNECTIONS}`];
+
 // The access rules of a server with TLS. The image's setup connects over the container's own
-// socket; a role named tls_only_… is refused without TLS, for the specs of a server that only
-// takes encrypted connections (PostgreSQL 16 matches a role by a pattern after `/`); every other
-// login, with or without TLS, is checked by password, as the image's own rules check it
+// socket; a role named bfloo_test_tls_only_… (`testRole`'s kind `tls_only`) is refused without TLS,
+// for the specs of a server that only takes encrypted connections (PostgreSQL 16 matches a role by
+// a pattern after `/`); every other login, with or without TLS, is checked by password, as the
+// image's own rules check it
 const TLS_ACCESS = [
   'local all all trust',
-  'hostnossl all /^tls_only_ all reject',
+  `hostnossl all /^${TLS_ONLY_ROLE_PREFIX} all reject`,
   'host all all all scram-sha-256'
 ].join('\n');
 
@@ -40,7 +55,8 @@ const TLS_START = [
     'exec docker-entrypoint.sh postgres -c ssl=on',
     `-c ssl_cert_file=${TLS_FOLDER}/server.crt`,
     `-c ssl_key_file=${TLS_FOLDER}/server.key`,
-    `-c hba_file=${TLS_FOLDER}/pg_hba.conf`
+    `-c hba_file=${TLS_FOLDER}/pg_hba.conf`,
+    SERVER_SETTINGS.join(' ')
   ].join(' ')
 ].join('\n');
 
@@ -216,7 +232,7 @@ export async function pullImage(image: string, quiet = false): Promise<void> {
  * for want of its ID.
  *
  * Given certificates, the server takes TLS connections with them, and plain ones as before,
- * except for a role named `tls_only_…`, which it refuses without TLS.
+ * except for a role named `bfloo_test_tls_only_…`, which it refuses without TLS.
  *
  * @param image - The image, pinned by digest, already pulled.
  * @param run - The run's name, for the container's label.
@@ -234,7 +250,8 @@ export async function startPostgres(
   // 1. The container, labelled with the run, a superuser password made for it, its TLS when given,
   // and PostgreSQL's port published on a port Docker picks
   const password = randomUUID();
-  const tls = certificates === undefined ? { before: [], after: [] } : withTls(certificates);
+  const tls =
+    certificates === undefined ? { before: [], after: SERVER_SETTINGS } : withTls(certificates);
   const started = docker(
     [
       'run',
@@ -258,7 +275,7 @@ export async function startPostgres(
 
   // 2. The port Docker picked, which it can name a moment after `docker run` returns, and the
   // server as the specs reach it
-  const deadline = performance.now() + 5000;
+  const deadline = performance.now() + PORT_WAIT;
   while (performance.now() < deadline) {
     const port = /^127\.0\.0\.1:(\d+)$/m.exec(
       docker(['port', id, '5432/tcp'], 20_000).stdout.toString()
@@ -287,7 +304,7 @@ export async function startPostgres(
     await Bun.sleep(20);
   }
 
-  // 3. No port after five seconds: the start failed
+  // 3. No port after PORT_WAIT: the start failed
   throw new Error(`Docker named no port on 127.0.0.1 for the PostgreSQL container ${id}.`);
 }
 

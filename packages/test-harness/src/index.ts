@@ -5,13 +5,18 @@ export { createRepo, git, gitEnvironment } from './git.ts';
 export {
   type ExpiredCertificate,
   NOTES_VARIABLE,
+  PROGRESS_FILE,
+  PROGRESS_FILES,
+  PROGRESS_TEST,
   PROGRESS_VARIABLE,
-  type ServerTls
+  type ServerTls,
+  TEST_ROLE_PREFIX
 } from './harness-env.ts';
 export {
   describePostgres,
   freshDatabase,
   serverTls,
+  testRole,
   type DatabaseConnection,
   type PostgresSuiteOptions,
   type TestDatabase

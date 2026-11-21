@@ -125,8 +125,9 @@ counters or random suffixes to keep them apart.
 - **A database of its own:** `freshDatabase()` creates an empty database on the run's server for
   the test, and drops it when the test ends. It returns `connection`, what the code under test is
   given to reach it, and `sql`, the harness's own open connection to it. A test that needs a role
-  or another object that belongs to the whole server, not one database, creates it under a name
-  of its own and drops it the same way.
+  makes it with `testRole(connection, sql, kind)`, which drops it the same way; another object that
+  belongs to the whole server, not one database, is created under a name of its own and dropped
+  the same way, as files run at the same time share the server.
 - **A repository of its own:** `createRepo()` makes an empty git repository with a fixed
   identity, and nothing from the developer's git configuration reaches it.
 - **Arrange the database with SQL** in the test, through the connection the harness gives it, with
@@ -259,7 +260,8 @@ and each is real and cheap:
   expired certificate, as PEM text and strings; a test writes an authority where the code under
   test reads it, such as the project's `certs/ca.pem` in its temporary folder.
 - **The server takes plain connections too**, as the harness connects without TLS, except for a
-  role whose name starts with `tls_only_`, which it refuses without TLS: a test creates one to
+  role of the kind `tls_only`, named `bfloo_test_tls_only_…` by `testRole`, which it refuses
+  without TLS: a test creates one to
   meet a server that only takes encrypted connections.
 - **Another host name needs no other certificate:** a test reaches `127.0.0.1` and has the
   certificate checked for a name it isn't for, such as `tls.server_name: db.other`.
@@ -377,8 +379,25 @@ describe('a bunfig.toml in the folder', () => {
   starting the container, building the binary. Each happens once per package's run: about 115 MB
   to pull the first time, and a second or two to start (as of 2026-10-18). A test itself takes
   milliseconds; a database of its own adds about 30 (made, connected to and dropped).
-- **Files run one at a time**, each in a fresh process state, sharing the package's one server and
-  one binary.
+- **Files run in two lanes** ([the lanes](README.md#lanes-and-workers)), each in a fresh process
+  state, sharing the package's one server and one binary. The quick lane, every file that starts no
+  container of its own, runs them together in worker processes, as many as the machine has cores
+  (`BFLOO_TEST_WORKERS` sets the number); the container lane, the `*.docker.spec.ts` files, runs
+  one file at a time after it. A spec file that runs `docker`, to start a container of its own, is
+  named `x.docker.spec.ts`: in the quick lane the stand-in `docker` the script puts first on the
+  `PATH` fails it, saying so.
+- **Many files share the one server at once**, so a spec takes only what is its own. A database of
+  its own comes from `freshDatabase()`; a role belongs to the whole server, so a test makes it with
+  `testRole(connection, sql, kind)`, which names it `bfloo_test_<kind>_<random>` and drops it after
+  the test, and a spec that reads every role leaves out the names that begin with
+  `TEST_ROLE_PREFIX`. A port a test needs closed comes from `closedPort()`, which keeps it taken
+  until the test ends. The server takes 300 connections (`max_connections`, as of 2026-11-21: a
+  worker for each core of a 12-core machine, each with about eight), and the harness waits ten
+  seconds, polling, for a closed session to leave a test's database before it calls it left open.
+- **A time limit a test waits for says what started.** A test that stops a program at a time limit
+  and expects the program to have started first (printed, or written a file) waits for the
+  program's own sign, or gives a limit far past a start, measured under load and dated in a
+  comment; never a few hundred milliseconds.
 - **Docker picks every port**, and the harness delivers it: no fixed ports or container names.
 - **A flaky integration test is a bug**, as in [unit.md](unit.md#speed-order-and-flakiness): fixed
   the day it is found, never retried.
@@ -388,7 +407,8 @@ describe('a bunfig.toml in the folder', () => {
 Lint checks the mechanical items, as for unit tests ([unit.md](unit.md#before-you-push)); the
 rest is yours to check, and review's.
 
-- The file is `x.integration.spec.ts` or `x.binary.spec.ts`, beside the code it covers.
+- The file is `x.integration.spec.ts`, `x.docker.spec.ts` (when it runs `docker` itself, to start
+  containers of its own) or `x.binary.spec.ts`, beside the code it covers.
 - A spec that needs PostgreSQL uses `describePostgres`; nothing reaches a server, a port or a
   binary except through the harness.
 - Each test makes its own folder, database and repository before it runs, and closes every

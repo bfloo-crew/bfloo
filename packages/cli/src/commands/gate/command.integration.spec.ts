@@ -5,8 +5,7 @@
 // unchanged, a role with read rights alone able to run the gate), and the addresses kept out of
 // everything printed
 
-import { describe, expect, onTestFinished, test } from 'bun:test';
-import { randomUUID } from 'node:crypto';
+import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Client } from 'pg';
@@ -21,7 +20,9 @@ import {
   gitEnvironment,
   runProcess,
   tempFolder,
-  type TestDatabase
+  TEST_ROLE_PREFIX,
+  type TestDatabase,
+  testRole
 } from '@bfloo/test-harness';
 
 import { render } from '../../output/terminal.ts';
@@ -198,16 +199,19 @@ function linesOf(...lines: string[]): string {
 }
 
 // What the target's catalog holds that a write would change: its relations, columns, schemas,
-// roles and settings, as one text
+// roles and settings, as one text. The roles are the server's, which every spec file of the run
+// shares: those a test makes with `testRole` (TEST_ROLE_PREFIX) come and go while the gate runs,
+// so they are left out, and a role the gate created or dropped would still change the text
 async function catalogOf(target: TestDatabase): Promise<string> {
   const { rows } = await target.sql.query<{ catalog: string }>(
     `SELECT concat_ws(E'\\n',
        (SELECT string_agg(concat_ws(',', oid, relname, relnamespace, relkind, relnatts), ';' ORDER BY oid) FROM pg_class),
        (SELECT string_agg(concat_ws(',', attrelid, attnum, attname, atttypid, attnotnull), ';' ORDER BY attrelid, attnum) FROM pg_attribute),
        (SELECT string_agg(concat_ws(',', oid, nspname), ';' ORDER BY oid) FROM pg_namespace),
-       (SELECT string_agg(concat_ws(',', oid, rolname), ';' ORDER BY oid) FROM pg_roles),
+       (SELECT string_agg(concat_ws(',', oid, rolname), ';' ORDER BY oid) FROM pg_roles WHERE NOT starts_with(rolname, $1)),
        (SELECT string_agg(concat_ws(',', objoid, description), ';' ORDER BY objoid) FROM pg_description)
-     ) AS catalog`
+     ) AS catalog`,
+    [TEST_ROLE_PREFIX]
   );
   return rows[0]?.catalog ?? '';
 }
@@ -223,26 +227,10 @@ function expectNoAddress(printed: string, ...databases: DatabaseConnection[]): v
 // A login role of the test's own that can only read: it may connect and read every table; dropped
 // when the test ends, after the test's databases, as roles outlive a database
 async function readOnlyRole(connection: DatabaseConnection, sql: Client) {
-  // The role, with a password made for it
-  const user = `reader_${randomUUID().replaceAll('-', '')}`;
-  const password = randomUUID();
-  await sql.query(
-    `CREATE ROLE "${user}" LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE`
-  );
-  await sql.query(`GRANT pg_read_all_data TO "${user}"`);
-
-  // Dropped once its database is gone
-  onTestFinished(async () => {
-    const client = new Client({ ...connection, database: 'postgres' });
-    client.on('error', () => {});
-    try {
-      await client.connect();
-      await client.query(`DROP ROLE "${user}"`);
-    } finally {
-      await client.end();
-    }
-  });
-  return { user, password };
+  // The role the harness makes and drops, given the right to read every table
+  const role = await testRole(connection, sql, 'reader');
+  await sql.query(`GRANT pg_read_all_data TO "${role.user}"`);
+  return role;
 }
 
 describePostgres("the run's server", () => {

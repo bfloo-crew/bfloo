@@ -77,18 +77,20 @@ manual is planned to gain is listed in `docs/manual-todo.md`, never in a page.
 `checklist.ts` in order and prints them; around it, in the order the work flows: `options.ts` (the
 call: `-v`, `-q`, `-h` and the check names, a wrong call as a value), `test-notes.ts` (the files the
 test script is given: its notes and its progress), `test-progress.ts` (how far the tests have come,
-read from the progress file the harness's `setup.ts` adds to as each test ends and from the lines
-`bun run --workspaces` carries; only what the run itself knows, never a count remembered from an
-earlier run, so it reads the same locally and in CI; it shows no count of spec files yet, as the
-harness doesn't list the files it runs, as of 2026-11-21), `workspace-lines.ts` (the shape of
+read from the progress file the harness's `run.ts` and `setup.ts` add to (how many spec files both
+lanes will run, each test that ends, each file that ends) and from the lines `bun run --workspaces`
+carries, a package's summaries added up over its lanes; only what the run itself knows, never a
+count remembered from an earlier run, so it reads the same locally and in CI; it shows the files
+done out of the package's total, as `@bfloo/cli · 1,367 passed · 42 of 127 files`, as of
+2026-11-21), `workspace-lines.ts` (the shape of
 what `bun run test` prints, which it and `trim.ts` read), `plain-text.ts` (control codes taken
 out of what a tool printed), `trim.ts` (a failure's output cut to the failing tests and 150
 lines), `count.ts` (how many of something, in words) and `report.ts` (the words of a check's
 line, the verdict, a failure's heading and `-q`'s lines, and the run's plain decisions: why a check
 is not run, the exit code). It reads and draws with `@bfloo/terminal`, and its other files check the lockfile, the
-manual, the release age of the packages and the workflows. The harness's `setup.ts` adds one
-line to the file named by `BFLOO_TEST_PROGRESS` as each test ends, when `verify` sets it, and
-writes nothing otherwise.
+manual, the release age of the packages and the workflows. The harness's `run.ts` and `setup.ts`
+add lines to the file named by `BFLOO_TEST_PROGRESS` when `verify` sets it, and write nothing
+otherwise.
 
 The connecting code, `connection/` and `lib/postgres.ts`, is not in this tree: it is the
 workspace package `@bfloo/database` (`packages/database`, below).
@@ -702,6 +704,32 @@ imports (`client-config.ts`) has no key. The fixtures file is exposed as
 them import any test-only file.
 
 **Its tests.** `bun run --filter @bfloo/database test` starts its own PostgreSQL 16 container,
-as the CLI's does, because `connection/session.integration.spec.ts` calls `describePostgres`
-(and has a `{ tls: true }` suite); each package whose specs call `describePostgres` starts its
+as the CLI's does, because `connection/session.integration.spec.ts` imports `describePostgres`
+(and has a `{ tls: true }` suite); each package whose specs import `describePostgres` starts its
 own container when its tests run, and `bun run test` runs the packages one after the other.
+
+## @bfloo/test-harness
+
+`packages/test-harness`, test only: the `bfloo-test` script every package's `test` script runs, and
+what its specs share (docs/testing/). Its files, the script's first, in the order the work flows:
+
+- **The script**: `run.ts` (builds the binary where binary specs need it, starts the package's one
+  PostgreSQL container, runs the spec files in two lanes, removes the container; its overview
+  lists the steps and the exit codes), `runner/plan.ts` (what it decides from facts: the spec files
+  found, the lane of each by its name, the person's path filters and flags, the `bun test`
+  commands, the number of workers, the PostgreSQL specs found by their import of
+  `describePostgres`, the image, the skip report), `runner/docker-guard.ts` (the stand-in `docker`
+  first on the quick lane's `PATH`), `runner/container.ts` (the PostgreSQL container through the
+  `docker` command, started with 300 connections), `runner/tls.ts` (the run's certificates),
+  `package-name.ts` (the package's name, which the progress lines begin with) and the playground's
+  own `playground.ts` with `runner/playground.ts`.
+- **What the specs import** (`index.ts`): `setup.ts` (the hooks every file gets, and the lines it
+  adds to the progress file), `harness-env.ts` (the variables between the script, the specs and
+  verify, and the role prefix), `test-state.ts`, `temp-folder.ts`, `postgres.ts`
+  (`describePostgres`, `freshDatabase`, `testRole`), `stand-in.ts` (a server that refuses TLS),
+  `process.ts`, `git.ts`, `eventually.ts`, and `test/project.fixtures.ts` (a throwaway project on
+  disk).
+- **The specs** that run docker are `*.docker.spec.ts`, the container lane's:
+  `run.docker.spec.ts` (the script run as a package runs it) and `runner/container.docker.spec.ts`.
+  The CLI's are `pipeline/throwaway.docker.spec.ts`, `commands/review/throwaway.docker.spec.ts`,
+  `commands/gate/throwaway.docker.spec.ts` and `lib/docker.docker.spec.ts`.

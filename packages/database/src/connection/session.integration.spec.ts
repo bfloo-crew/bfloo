@@ -3,7 +3,6 @@
 // each failure in words: a certificate authority's file, a closed port, a session ended halfway
 
 import { describe, expect, onTestFinished, spyOn, test } from 'bun:test';
-import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from 'pg';
@@ -14,7 +13,8 @@ import {
   freshDatabase,
   serverTls,
   standInServer,
-  tempFolder
+  tempFolder,
+  testRole
 } from '@bfloo/test-harness';
 import { asKey, asPath, plain, say } from '@bfloo/words';
 
@@ -48,28 +48,6 @@ function authorityFile(connection: DatabaseConnection): string {
   const file = join(tempFolder(), 'ca.pem');
   writeFileSync(file, serverTls(connection).authority);
   return file;
-}
-
-// A login role of the test's own, not a superuser, under a name it gives the prefix of; dropped
-// when the test ends, after the test's database, from the server's own database
-async function loginRole(connection: DatabaseConnection, sql: Client, prefix = 'app_') {
-  // The role, with a password made for it, and the right to reach the test's database
-  const user = `${prefix}${randomUUID().replaceAll('-', '')}`;
-  const password = randomUUID();
-  await sql.query(`CREATE ROLE "${user}" LOGIN PASSWORD '${password}'`);
-
-  // Dropped once its database is gone, as roles outlive a database
-  onTestFinished(async () => {
-    const client = new Client({ ...connection, database: 'postgres' });
-    client.on('error', () => {});
-    try {
-      await client.connect();
-      await client.query(`DROP ROLE "${user}"`);
-    } finally {
-      await client.end();
-    }
-  });
-  return { user, password };
 }
 
 // Runs work with a connection opened to the test's database, ended before this returns, as the
@@ -317,7 +295,7 @@ describePostgres("the run's server", () => {
 
     test('reads that a role of its own is no superuser', async () => {
       const { connection, sql } = await freshDatabase();
-      const role = await loginRole(connection, sql);
+      const role = await testRole(connection, sql, 'app');
 
       expect(await readServer(settingsOf(connection, undefined, role))).toMatchObject({
         server: { role: role.user, superuser: false }
@@ -368,7 +346,7 @@ describePostgres(
 
     test('says a server that takes only encrypted connections, reached without, wants TLS', async () => {
       const { connection, sql } = await freshDatabase();
-      const role = await loginRole(connection, sql, 'tls_only_');
+      const role = await testRole(connection, sql, 'tls_only');
 
       expect(await readServer(named(settingsOf(connection, undefined, role)))).toEqual({
         problem: say`${connection.host}:${String(connection.port)} only takes encrypted connections: set ${asKey('mode-key')} to 'verify-full'.`

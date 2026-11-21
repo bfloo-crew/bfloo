@@ -20,9 +20,15 @@ const SUMMARIES = [
   ''
 ].join('\n');
 
-// The progress file after some tests of a package, a line each, the package's name as the
-// harness's setup writes it
-const ticks = (name: string, tests: number) => `@bfloo/${name}\n`.repeat(tests);
+// The progress file after some tests of a package, a line each, the package's name and `test` as
+// the harness's setup writes them
+const ticks = (name: string, tests: number) => `@bfloo/${name}\ttest\n`.repeat(tests);
+
+// The line the test script writes as a run starts that will run some of a package's files
+const announced = (name: string, files: number) => `@bfloo/${name}\tfiles\t${files}\n`;
+
+// The lines the setup writes as some of a package's spec files end
+const filesEnded = (name: string, files: number) => `@bfloo/${name}\tfile\n`.repeat(files);
 
 // Gives a reader some output cut into pieces of a few characters, as a pipe may hand it over
 function feedInPieces(progress: TestProgress, text: string, size: number): void {
@@ -65,9 +71,61 @@ describe('createTestProgress, live', () => {
   test('leaves a last line that has not ended out of the count', () => {
     const progress = createTestProgress();
 
-    progress.ticks(`${ticks('cli', 4)}@bfloo/cl`);
+    progress.ticks(`${ticks('cli', 4)}@bfloo/cli\tte`);
 
     expect(progress.live()).toBe('@bfloo/cli · 4 passed');
+  });
+
+  test('shows the files done out of the files the lane announced', () => {
+    const progress = createTestProgress();
+
+    progress.ticks(`${announced('cli', 127)}${ticks('cli', 1367)}${filesEnded('cli', 42)}`);
+
+    expect(progress.live()).toBe('@bfloo/cli · 1,367 passed · 42 of 127 files');
+  });
+
+  test('shows no files before the first has ended, as 0 of the total', () => {
+    const progress = createTestProgress();
+
+    progress.ticks(announced('cli', 127));
+
+    expect(progress.live()).toBe('@bfloo/cli · 0 passed · 0 of 127 files');
+  });
+
+  test('adds up the files of the two lanes of a package', () => {
+    const progress = createTestProgress();
+
+    progress.ticks(
+      `${announced('cli', 121)}${filesEnded('cli', 121)}${announced('cli', 6)}${filesEnded('cli', 2)}`
+    );
+
+    expect(progress.live()).toBe('@bfloo/cli · 0 passed · 123 of 127 files');
+  });
+
+  test("counts the files of the package shown, not those of an earlier package's", () => {
+    const progress = createTestProgress();
+
+    progress.ticks(
+      `${announced('terminal', 14)}${filesEnded('terminal', 14)}${announced('words', 1)}${filesEnded('words', 1)}`
+    );
+
+    expect(progress.live()).toBe('@bfloo/words · 0 passed · 1 of 1 file');
+  });
+
+  test('shows no files part for a package that announced no lane', () => {
+    const progress = createTestProgress();
+
+    progress.ticks(`${announced('cli', 127)}${ticks('words', 2)}${filesEnded('words', 1)}`);
+
+    expect(progress.live()).toBe('@bfloo/words · 2 passed');
+  });
+
+  test('passes over a line it does not know, and an announcement with no number', () => {
+    const progress = createTestProgress();
+
+    progress.ticks(`@bfloo/cli\tsomething\n@bfloo/cli\tfiles\tmany\n\n${ticks('cli', 1)}`);
+
+    expect(progress.live()).toBe('@bfloo/cli · 1 passed');
   });
 
   test('takes the progress file as it stands, so a later reading replaces an earlier', () => {
@@ -159,6 +217,25 @@ describe('createTestProgress, result', () => {
     progress.output('stdout', SUMMARIES);
 
     expect(progress.result()).toEqual({ passed: 3563, failed: 2, packages: 2 });
+  });
+
+  test('adds up the summaries of the two lanes of a package, counting the package once', () => {
+    const progress = createTestProgress();
+
+    progress.output(
+      'stdout',
+      [
+        '@bfloo/cli test:  3100 pass',
+        '@bfloo/cli test:  1 fail',
+        '@bfloo/cli test: Ran 3101 tests across 121 files. [60.00s]',
+        '@bfloo/cli test:  94 pass',
+        '@bfloo/cli test:  0 fail',
+        '@bfloo/cli test: Ran 94 tests across 6 files. [70.00s]',
+        ''
+      ].join('\n')
+    );
+
+    expect(progress.result()).toEqual({ passed: 3194, failed: 1, packages: 1 });
   });
 
   test('reads summaries that came in pieces, cut anywhere', () => {

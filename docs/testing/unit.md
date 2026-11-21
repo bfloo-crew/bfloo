@@ -78,7 +78,11 @@ Every spec file runs with the test harness's setup (`@bfloo/test-harness`):
 
 - **a fresh process state per file:** the package's test script runs `bun test --isolate`, so one
   file's globals, environment, working folder, spies, fake timers and module state never reach
-  another. Without it, Bun runs every file in one shared process, and they all leak;
+  another. Without it, Bun runs every file in one shared process, and they all leak. The files
+  run in two lanes, most of them **at the same time** in worker processes (one per core, or
+  `BFLOO_TEST_WORKERS`), and only the `*.docker.spec.ts` files one at a time, after them
+  ([the lanes](README.md#lanes-and-workers)): a file never depends on another's order, or on being
+  alone on the machine;
 - **20 seconds a test:** the script passes `--timeout=20000`, above the 15 seconds a program a test
   runs may take, so a hang fails with the program's own message; a test that needs longer passes
   its own limit as its last argument;
@@ -383,7 +387,7 @@ keeps its `impl`: the setup clears calls, not behaviour.
   harness's to undo; an integration test's folders and databases, its helpers'.)
 
 Between files there is nothing to reset: each spec file gets a fresh process state from the test
-script.
+script, and its own worker process while others run.
 
 ## Time, randomness and the environment
 

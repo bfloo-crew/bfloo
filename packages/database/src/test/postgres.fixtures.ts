@@ -2,7 +2,8 @@
 // files that reach the run's PostgreSQL (connection/session.integration.spec.ts, and other
 // packages' specs and fixtures, which import it as `@bfloo/database/test/postgres.fixtures`)
 
-import { createServer } from 'node:net';
+import { onTestFinished } from 'bun:test';
+import { createConnection, createServer, type Socket } from 'node:net';
 
 import type { DatabaseConnection } from '@bfloo/test-harness';
 
@@ -41,23 +42,48 @@ export function settingsOf(
 }
 
 /**
- * A port the system gave a listener, closed before it is given back, so nothing listens there.
+ * A port nothing listens on, kept for the test that is running: the local port of a connection the
+ * test holds open to a listener of its own, so that, as far as the system keeps it, no other
+ * process of the run is given it for a listener (spec files run in several worker processes at
+ * once, as of 2026-11-21) and no connection to it is accepted. Everything is closed when the test
+ * ends. It is best effort, not a guarantee: a process that binds exactly this port by number as a
+ * listener would get it, which no spec does, and on Linux a local port held by an established
+ * socket can still be handed out for a connection to a different remote address. The risk is a
+ * spec that finds something listening on the port.
  *
  * @returns The port, on 127.0.0.1.
- * @throws {Error} When the listener has no TCP address.
+ * @throws {Error} When the listener has no TCP address, or the connection no local port.
  */
 export async function closedPort(): Promise<number> {
-  // 1. A listener on a port the system picks
-  const listener = createServer();
+  // 1. A listener on a port the system picks, hearing and dropping what its connections say
+  const sockets = new Set<Socket>();
+  const listener = createServer((socket) => {
+    sockets.add(socket);
+    socket.on('error', () => {});
+  });
   await new Promise<void>((done) => listener.listen(0, '127.0.0.1', done));
   const address = listener.address();
-
-  // 2. The listener closed, so its port is free
-  await new Promise<void>((done) => listener.close(() => done()));
-
-  // 3. The port, or why there was none
   if (typeof address !== 'object' || address === null) {
     throw new Error('The listener had no TCP address.');
   }
-  return address.port;
+
+  // 2. A connection to it, whose local port the system picks and keeps while the connection lasts
+  const client = createConnection({ host: '127.0.0.1', port: address.port });
+  client.on('error', () => {});
+  await new Promise<void>((done) => client.once('connect', () => done()));
+
+  // 3. Everything closed when the test ends; the clean-up is the test's, as the port is
+  onTestFinished(async () => {
+    client.destroy();
+    for (const socket of sockets) {
+      socket.destroy();
+    }
+    await new Promise<void>((done) => listener.close(() => done()));
+  });
+
+  // 4. The connection's own port: no listener has it, so connecting to it is refused
+  if (client.localPort === undefined) {
+    throw new Error('The connection had no local port.');
+  }
+  return client.localPort;
 }

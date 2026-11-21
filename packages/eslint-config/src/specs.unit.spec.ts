@@ -87,8 +87,8 @@ const DISABLED_SUITE =
 
 // A spec not named by its kind, or not under src/
 const SPEC_NAME =
-  'A spec is x.unit.spec.ts, x.integration.spec.ts or x.binary.spec.ts, under src/ beside the ' +
-  'code it tests (docs/testing/README.md).';
+  'A spec is x.unit.spec.ts, x.integration.spec.ts, x.docker.spec.ts or x.binary.spec.ts, under ' +
+  'src/ beside the code it tests (docs/testing/README.md).';
 
 // A spec whose one test starts with `body`, from line 4, and then asserts
 function inTest(body: string): string {
@@ -845,6 +845,7 @@ void runner.only(1);
   test.each([
     { path: 'packages/x/src/a.unit.spec.ts' },
     { path: 'packages/x/src/a.integration.spec.ts' },
+    { path: 'packages/x/src/a.docker.spec.ts' },
     { path: 'packages/x/src/a.binary.spec.ts' },
     { path: 'packages/x/src/deep/a.unit.spec.ts' },
     { path: 'src/a.unit.spec.ts' }
@@ -857,6 +858,8 @@ void runner.only(1);
     { path: 'packages/x/src/a.test.ts' },
     { path: 'packages/x/src/a.unit.test.ts' },
     { path: 'packages/x/src/a.e2e.spec.ts' },
+    { path: 'packages/x/src/a.docker.test.ts' },
+    { path: 'packages/x/tests/a.docker.spec.ts' },
     { path: 'packages/x/src/a_spec.ts' },
     { path: 'packages/x/src/a.unit.spec.js' },
     { path: 'packages/x/tests/a.unit.spec.ts' },

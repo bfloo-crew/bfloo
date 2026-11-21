@@ -108,10 +108,14 @@ writes the job summary and one PR comment kept up to date, and fails the check o
 - `bun run test` — the tests, in each package with a `test` script, which is `bfloo-test`, the test
   harness's script (which the harness runs from its source, as it can't depend on itself), never a
   bare `bun test`: it keeps `.env` files and libpq's `PG*` variables out, runs each spec file in a
-  fresh process state with the harness's setup, builds the binary first where binary specs need
-  it, and starts one PostgreSQL 16 container where specs call `describePostgres` (as a package's
-  own run does: `@bfloo/cli`, `@bfloo/database` and `@bfloo/test-harness` each start one, one
-  after the other), with TLS from certificates the host's `openssl` makes for the run. Without
+  fresh process state with the harness's setup, in two lanes (the quick lane: every file that
+  starts no container of its own, together in worker processes, one per core or
+  `BFLOO_TEST_WORKERS`; then the container lane: the `*.docker.spec.ts` files, one at a time; a
+  stand-in `docker` first on the quick lane's `PATH` fails a spec that runs docker, saying to
+  rename it; `docs/testing/README.md`, "Lanes and workers"), builds the binary first where binary
+  specs need it, and starts one PostgreSQL 16 container where specs import `describePostgres` (as
+  a package's own run does: `@bfloo/cli`, `@bfloo/database` and `@bfloo/test-harness` each start
+  one, one after the other), with TLS from certificates the host's `openssl` makes for the run. Without
   Docker, those suites are skipped locally and listed after
   the run, and so, without openssl, are the ones declared with `{ tls: true }`; in CI, the run
   fails. The image is pinned in `packages/test-harness/postgres.Dockerfile`. Arguments pass

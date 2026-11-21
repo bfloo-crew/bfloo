@@ -4,7 +4,6 @@
 // server that can't be reached or a read that fails
 
 import { describe, expect, onTestFinished, spyOn, test } from 'bun:test';
-import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
 import { openConnection } from '@bfloo/database/connection/open';
@@ -15,7 +14,8 @@ import {
   type DatabaseConnection,
   describePostgres,
   eventually,
-  freshDatabase
+  freshDatabase,
+  testRole
 } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
@@ -186,28 +186,6 @@ function enumType(name: string, labels: string[], namespace = 'public') {
     name,
     labels: labels.map((label) => ({ oid: expect.any(Number), label }))
   } satisfies SnapshotEnum;
-}
-
-// A login role of the test's own, not a superuser; dropped when the test ends, after the test's
-// database, from the server's own database
-async function loginRole(connection: DatabaseConnection, sql: Client) {
-  // The role, with a password made for it
-  const user = `app_${randomUUID().replaceAll('-', '')}`;
-  const password = randomUUID();
-  await sql.query(`CREATE ROLE "${user}" LOGIN PASSWORD '${password}'`);
-
-  // Dropped once its database is gone, as roles outlive a database
-  onTestFinished(async () => {
-    const client = new Client({ ...connection, database: 'postgres' });
-    client.on('error', () => {});
-    try {
-      await client.connect();
-      await client.query(`DROP ROLE "${user}"`);
-    } finally {
-      await client.end();
-    }
-  });
-  return { user, password };
 }
 
 describePostgres("the run's server", () => {
@@ -617,7 +595,7 @@ describePostgres("the run's server", () => {
       const { connection, sql } = await freshDatabase();
       // A role that can connect but cannot read the defaults the columns query joins
       await sql.query('REVOKE SELECT ON pg_catalog.pg_attrdef FROM PUBLIC');
-      const role = await loginRole(connection, sql);
+      const role = await testRole(connection, sql, 'app');
 
       const read = await readSnapshot(settingsOf(connection, undefined, role));
 
@@ -1822,7 +1800,7 @@ describePostgres("the run's server", () => {
     test('prints the same under a role that sets a time zone and a date style', async () => {
       const plainDatabase = await printedDatabase();
       const { connection, sql } = await printedDatabase();
-      const role = await loginRole(connection, sql);
+      const role = await testRole(connection, sql, 'app');
       await sql.query(
         `ALTER ROLE "${role.user}" SET timezone = 'America/New_York'; ALTER ROLE "${role.user}" SET datestyle = 'SQL, DMY'`
       );
@@ -2030,7 +2008,7 @@ describePostgres("the run's server", () => {
     // that answers as a read-only transaction at one moment; the guard still refuses a plain one
     test('refuses a plain transaction though the role’s search_path finds another current_setting', async () => {
       const { connection, sql } = await freshDatabase();
-      const role = await loginRole(connection, sql);
+      const role = await testRole(connection, sql, 'app');
       await sql.query(`CREATE FUNCTION public.current_setting(text) RETURNS text LANGUAGE sql
         AS $$ SELECT CASE $1 WHEN 'transaction_isolation' THEN 'repeatable read' ELSE 'on' END $$`);
       await sql.query(`ALTER ROLE "${role.user}" SET search_path = public, pg_catalog`);
@@ -2089,7 +2067,7 @@ describePostgres("the run's server", () => {
     // has the settings its role gave it
     test('leaves the session’s settings as they were, after a read and after a failed one', async () => {
       const { connection, sql } = await freshDatabase();
-      const role = await loginRole(connection, sql);
+      const role = await testRole(connection, sql, 'app');
       await sql.query(
         `ALTER ROLE "${role.user}" SET timezone = 'America/New_York';
          ALTER ROLE "${role.user}" SET datestyle = 'SQL, DMY';

@@ -1,9 +1,13 @@
-// Test only: what the test script (run.ts) decides, apart from the running it does, and the facts
-// the playground script (playground.ts) shares with it: the image, the labels, the binary's path
+// Test only: what the test script (run.ts) decides, apart from the running it does: which spec files
+// there are, which of two lanes each runs in, what its `bun test` commands are and how many workers
+// the quick lane gets; and the facts the playground script (playground.ts) shares with it: the
+// image, the labels, the binary's path
 
 import { Glob } from 'bun';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+
+import { WORKERS_VARIABLE } from '../harness-env.ts';
 
 /** The harness package's own folder. */
 export const HARNESS_FOLDER = join(import.meta.dirname, '..', '..');
@@ -14,7 +18,10 @@ export const POSTGRES_DOCKERFILE = join(HARNESS_FOLDER, 'postgres.Dockerfile');
 /**
  * How long a test may run before Bun fails it, in milliseconds (as of 2026-11-12): above the 15
  * seconds a program a test runs may take (`RunOptions.timeout`), with room to spare, so a program
- * that hangs fails with its own message before Bun's.
+ * that hangs fails with its own message before Bun's. Measured again on 2026-11-21 with the quick
+ * lane running a spec file on every core: no quick-lane test took more than 2.1 s (the review and
+ * gate command specs' at most 1.2 s), so the limit has room even on a loaded machine. A test that
+ * needs longer, such as the container lane's runs of Docker, sets a limit of its own.
  */
 export const TEST_TIME_LIMIT = 20_000;
 
@@ -28,16 +35,110 @@ export const RUN_LABEL = 'bfloo-test.run';
 export const PLAYGROUND_LABEL = 'bfloo-playground.name';
 
 /**
- * Builds the `bun test` command the test script runs: every spec file in a fresh process state
- * (`--isolate`), {@link TEST_TIME_LIMIT} for every test, no `.env` file read, the harness's
- * settings and its setup for every file, then the arguments the person passed, such as a spec's
- * path or `--test-name-pattern`.
+ * What ends the name of a spec file that starts Docker containers of its own, which runs in the
+ * container lane: `x.docker.spec.ts`.
+ */
+export const CONTAINER_SPEC_SUFFIX = '.docker.spec.ts';
+
+/** The spec files of one run, split by the lane each runs in. */
+export interface Lanes {
+  /** The files that start no container, run together by several workers, in order. */
+  quick: string[];
+  /** The files named `*.docker.spec.ts`, run after the quick lane, one at a time, in order. */
+  container: string[];
+}
+
+// The flags of `bun test` that take their value as the next argument when written without `=`
+// (`--test-name-pattern foo`, `-t foo`), as of Bun 1.4.4: an argument after one of these is its
+// value, not a path filter. A flag whose value is optional (`--bail`, `--parallel`, `--changed`)
+// takes it only with `=`
+const FLAGS_WITH_VALUE = new Set([
+  '--timeout',
+  '--rerun-each',
+  '--retry',
+  '--seed',
+  '--coverage-reporter',
+  '--coverage-dir',
+  '--test-name-pattern',
+  '-t',
+  '--reporter',
+  '--reporter-outfile',
+  '--max-concurrency',
+  '--path-ignore-patterns',
+  '--parallel-delay',
+  '--shard',
+  '--timings',
+  '--preload',
+  '-r',
+  '--config',
+  '-c',
+  '--cwd',
+  '--env-file',
+  '--define',
+  '-d',
+  '--loader',
+  '-l',
+  '--conditions',
+  '--tsconfig-override'
+]);
+
+/**
+ * Says whether the person's flags pick tests by name (`-t`, `--test-name-pattern`, with a separate
+ * value or after an `=`): such a pattern usually matches in one lane only, and the other lane then
+ * finds no test, which Bun counts as a failure unless told otherwise.
+ *
+ * @param flags - The person's flags, as {@link splitArguments} gives them.
+ * @returns `true` when one of them is a test name pattern.
+ */
+export function picksTestsByName(flags: readonly string[]): boolean {
+  return flags.some(
+    (flag) =>
+      flag === '-t' ||
+      flag === '--test-name-pattern' ||
+      flag.startsWith('-t=') ||
+      flag.startsWith('--test-name-pattern=')
+  );
+}
+
+/**
+ * Says what is wrong with a `--parallel` flag among the person's flags: the harness sets the
+ * quick lane's workers itself (`BFLOO_TEST_WORKERS`) and runs the container lane one file at a
+ * time, so the person's `--parallel`, with or without a number, would reach both lanes and
+ * parallelise the container lane.
+ *
+ * @param flags - The person's flags, as {@link splitArguments} gives them.
+ * @returns The `problem` in words, or `undefined` when no flag is `--parallel`. `--parallel-delay`
+ * is another flag and is left alone.
+ */
+export function parallelProblem(flags: readonly string[]): string | undefined {
+  return flags.some((flag) => flag === '--parallel' || flag.startsWith('--parallel='))
+    ? `--parallel is set by the harness: use ${WORKERS_VARIABLE} (the container lane always runs one file at a time).`
+    : undefined;
+}
+
+/**
+ * Builds the `bun test` command the test script runs for one lane: every file in a fresh process
+ * state (`--isolate`), {@link TEST_TIME_LIMIT} for every test, no `.env` file read, the harness's
+ * settings and its setup for every file, the person's flags (such as `--test-name-pattern`), then
+ * the files as explicit `./` paths, so Bun runs these and finds none of its own. When the flags
+ * pick tests by name ({@link picksTestsByName}), the command also passes `--pass-with-no-tests`,
+ * so a lane the pattern matches nothing in passes: a pattern that matches nothing in any lane then
+ * passes too (as of 2026-11-21).
  *
  * @param bun - The Bun executable to run.
- * @param args - The arguments the person passed to the test script.
+ * @param files - The lane's spec files, relative to the package's folder, as {@link findSpecFiles}
+ * gives them.
+ * @param flags - The person's flags, as {@link splitArguments} gives them.
+ * @param workers - How many worker processes run the files together (`--parallel`); left out, the
+ * files run one after another in one process.
  * @returns The command and its arguments.
  */
-export function testCommand(bun: string, args: readonly string[]): string[] {
+export function testCommand(
+  bun: string,
+  files: readonly string[],
+  flags: readonly string[],
+  workers?: number
+): string[] {
   return [
     bun,
     'test',
@@ -45,13 +146,140 @@ export function testCommand(bun: string, args: readonly string[]): string[] {
     // (as of 2026-10-17)
     `--config=${join(HARNESS_FOLDER, 'bunfig.toml')}`,
     '--isolate',
+    ...(workers === undefined ? [] : [`--parallel=${workers}`]),
     // The `--timeout=` flag: a `timeout` under `[test]` in bunfig.toml isn't read (Bun 1.4.4)
     `--timeout=${TEST_TIME_LIMIT}`,
     '--no-env-file',
+    ...(picksTestsByName(flags) ? ['--pass-with-no-tests'] : []),
     '--preload',
     join(HARNESS_FOLDER, 'src', 'setup.ts'),
-    ...args
+    ...flags,
+    ...files.map((file) => `./${file}`)
   ];
+}
+
+/**
+ * Lists a package's spec files: every `*.spec.ts` under `src/`, which is all lint lets a spec be
+ * (`bfloo/spec-name`), so it is the same set Bun finds when it looks for itself.
+ *
+ * @param folder - The package's folder.
+ * @returns Their paths, relative to the folder with `/`, in order.
+ */
+export function findSpecFiles(folder: string): string[] {
+  return [...new Glob('src/**/*.spec.ts').scanSync({ cwd: folder })]
+    .map((path) => path.replaceAll('\\', '/'))
+    .sort();
+}
+
+/**
+ * Splits the arguments a person passed to the test script into the path filters that select spec
+ * files and the flags `bun test` takes, a flag's separate value (`-t name`) kept with it.
+ *
+ * @param args - The arguments the person passed.
+ * @returns The `filters`, and the `flags` in their order.
+ */
+export function splitArguments(args: readonly string[]): { filters: string[]; flags: string[] } {
+  const filters: string[] = [];
+  const flags: string[] = [];
+  for (let at = 0; at < args.length; at += 1) {
+    // A word that isn't a flag is a path filter
+    const arg = args[at] ?? '';
+    if (!arg.startsWith('-')) {
+      filters.push(arg);
+      continue;
+    }
+
+    // A flag, and its value when it takes one as the next argument
+    flags.push(arg);
+    const value = args[at + 1];
+    if (value !== undefined && !arg.includes('=') && FLAGS_WITH_VALUE.has(arg)) {
+      flags.push(value);
+      at += 1;
+    }
+  }
+  return { filters, flags };
+}
+
+/**
+ * Picks the spec files the person's path filters select, by Bun's own rule: a filter is a
+ * substring of a file's path, except one that starts with `./` or `/`, which names one file
+ * exactly. No filter selects every file. An exact path that names a folder also selects the files
+ * under it: it is not known whether Bun reads `./dir` as exact or as a prefix (not checked, as of
+ * 2026-11-21), and this is right for either.
+ *
+ * @param files - Every spec file, as {@link findSpecFiles} gives them.
+ * @param filters - The path filters, as {@link splitArguments} gives them.
+ * @param folder - The package's folder, which an exact path is read against.
+ * @returns The selected files, in their order.
+ */
+export function selectFiles(
+  files: readonly string[],
+  filters: readonly string[],
+  folder: string
+): string[] {
+  // No filter: every file
+  if (filters.length === 0) {
+    return [...files];
+  }
+
+  // Each filter as `/` text, an exact one as the file's path under the folder it names
+  const picks = filters.map((filter) => {
+    const text = filter.replaceAll('\\', '/');
+    const exact = text.startsWith('./') || isAbsolute(filter);
+    return exact
+      ? { exact: relative(folder, resolve(folder, filter)).replaceAll('\\', '/') }
+      : { part: text };
+  });
+
+  // The files some filter picks
+  return files.filter((file) =>
+    picks.some((pick) =>
+      'exact' in pick
+        ? pick.exact === file || file.startsWith(`${pick.exact}/`)
+        : file.includes(pick.part)
+    )
+  );
+}
+
+/**
+ * Splits spec files into the two lanes, by name: a file named `*.docker.spec.ts` starts Docker
+ * containers of its own and runs in the container lane; every other file runs in the quick lane.
+ *
+ * @param files - The spec files, relative to the package's folder.
+ * @returns The files of each lane, in their order.
+ */
+export function lanesOf(files: readonly string[]): Lanes {
+  return {
+    quick: files.filter((file) => !file.endsWith(CONTAINER_SPEC_SUFFIX)),
+    container: files.filter((file) => file.endsWith(CONTAINER_SPEC_SUFFIX))
+  };
+}
+
+/**
+ * Reads how many workers run the quick lane's files together: the number in
+ * {@link WORKERS_VARIABLE}, or, when it is unset, as many as the machine has cores to give.
+ *
+ * @param value - What {@link WORKERS_VARIABLE} holds, or `undefined` when it is unset.
+ * @param available - How many cores the machine offers, as `availableParallelism()` says.
+ * @returns The `workers`, or the `problem` in words when the variable holds anything but a
+ * positive whole number, which refuses the run before anything starts.
+ */
+export function workerCount(
+  value: string | undefined,
+  available: number
+): { workers: number } | { problem: string } {
+  // 1. Unset: one worker per core the machine offers
+  if (value === undefined) {
+    return { workers: available };
+  }
+
+  // 2. Set: a positive whole number of digits, or a refusal that quotes what was found
+  const workers = /^\d+$/.test(value) ? Number(value) : 0;
+  return Number.isSafeInteger(workers) && workers >= 1
+    ? { workers }
+    : {
+        problem: `${WORKERS_VARIABLE} must be a positive whole number of workers, such as 4: it holds ${JSON.stringify(value)}.`
+      };
 }
 
 /**
@@ -64,21 +292,31 @@ export function findBinarySpecs(folder: string): string[] {
   return [...new Glob('src/**/*.binary.spec.ts').scanSync({ cwd: folder })].sort();
 }
 
+// A line that imports `describePostgres`, in one statement or across several lines. The names are
+// matched as words, so a comment or a string that mentions the helper is not an import of it. A
+// known limit: a line inside a template string that starts in column 0 with such an import would
+// still match, and start a container no spec needs (as of 2026-11-21)
+const DESCRIBE_POSTGRES_IMPORT =
+  /^import\s+(?:type\s+)?\{[^}]*\bdescribePostgres\b[^}]*\}\s*from\s*['"][^'"]+['"]/m;
+
 /**
- * Lists a package's test files that call `describePostgres`, which need the test script to start
- * PostgreSQL: its specs, its `*.fixtures.ts` files and the files in its `src/test/`.
+ * Lists a package's test files that import `describePostgres`, which need the test script to
+ * start PostgreSQL: its specs, its `*.fixtures.ts` files and the files in its `src/test/`. A file
+ * that only mentions the name, in a string or a comment, is not one (as of 2026-11-21: a spec of
+ * the lint rules holds code that calls it, and started a container for a package with no
+ * PostgreSQL spec).
  *
  * @param folder - The package's folder.
  * @returns Their paths under `src/`, relative to the folder, in order.
  */
 export function findPostgresSpecs(folder: string): string[] {
-  // The test files under src/, then those whose text calls it, in order
+  // The test files under src/, then those whose text imports it, in order
   return [...new Glob('src/**/*.ts').scanSync({ cwd: folder })]
     .filter(
       (path) =>
         path.endsWith('.spec.ts') || path.endsWith('.fixtures.ts') || path.startsWith('src/test/')
     )
-    .filter((path) => /\bdescribePostgres\(/.test(readFileSync(join(folder, path), 'utf8')))
+    .filter((path) => DESCRIBE_POSTGRES_IMPORT.test(readFileSync(join(folder, path), 'utf8')))
     .sort();
 }
 

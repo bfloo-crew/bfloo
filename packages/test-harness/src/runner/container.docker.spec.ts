@@ -7,15 +7,18 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
+import { Client } from 'pg';
 
 import { describePostgres } from '../postgres.ts';
 import {
   hasImage,
+  hasStopped,
   labelledContainers,
   pullImage,
   removeRunContainers,
   startPostgres,
-  sweepLeftovers
+  sweepLeftovers,
+  waitUntilReady
 } from './container.ts';
 import { imageFrom, POSTGRES_DOCKERFILE, RUN_LABEL } from './plan.ts';
 
@@ -50,6 +53,24 @@ describePostgres('a container labelled apart from the test runs', () => {
       removed: true,
       afterRemoval: false
     });
+  });
+});
+
+describePostgres('a container started without certificates', () => {
+  test('allows 300 connections, as the specs open many at a time', async () => {
+    const name = randomUUID();
+    onTestFinished(() => {
+      removeRunContainers(name, LABEL);
+    });
+    const server = await startPostgres(IMAGE, name, undefined, LABEL);
+    await waitUntilReady(server, () => hasStopped(name, LABEL));
+    const client = new Client({ ...server, database: 'postgres' });
+    await client.connect();
+
+    const { rows } = await client.query('SHOW max_connections');
+    await client.end();
+
+    expect(rows).toEqual([{ max_connections: '300' }]);
   });
 });
 

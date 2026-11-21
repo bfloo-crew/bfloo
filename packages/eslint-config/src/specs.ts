@@ -246,8 +246,8 @@ const SHOULD_TITLE: [string, string] = [
  * matchers, sleeps, module mocks, changes to the environment or the working folder, imports of
  * bun:test under other names and imports of other specs.
  *
- * The second refuses a spec not named `x.unit.spec.ts`, `x.integration.spec.ts` or
- * `x.binary.spec.ts`, or not under `src/`.
+ * The second refuses a spec not named `x.unit.spec.ts`, `x.integration.spec.ts`,
+ * `x.docker.spec.ts` or `x.binary.spec.ts`, or not under `src/`.
  */
 export const specConfig: Linter.Config[] = [
   {
@@ -301,13 +301,13 @@ export const specConfig: Linter.Config[] = [
   // A spec named by its kind, under src/: Bun would run any spec it finds, anywhere
   {
     files: SPEC_FILES,
-    ignores: ['**/src/**/*.{unit,integration,binary}.spec.ts'],
+    ignores: ['**/src/**/*.{unit,integration,docker,binary}.spec.ts'],
     rules: {
       'no-restricted-syntax': restrictedSyntax({
         selector: 'Program',
         message:
-          'A spec is x.unit.spec.ts, x.integration.spec.ts or x.binary.spec.ts, under src/ ' +
-          'beside the code it tests (docs/testing/README.md).'
+          'A spec is x.unit.spec.ts, x.integration.spec.ts, x.docker.spec.ts or ' +
+          'x.binary.spec.ts, under src/ beside the code it tests (docs/testing/README.md).'
       })
     }
   }

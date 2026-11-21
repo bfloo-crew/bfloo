@@ -1,5 +1,6 @@
-// What the test script decides from facts: its `bun test` command, where the binary is, the image
-// pinned, whether it runs in CI, a run's name, the leftovers to sweep, and the skip report
+// What the test script decides from facts: its `bun test` commands, the lanes the spec files run
+// in, the path filters and flags a person passes, the number of workers, where the binary is, the
+// image pinned, whether it runs in CI, a run's name, the leftovers to sweep, and the skip report
 
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
@@ -8,30 +9,242 @@ import {
   binaryPath,
   imageFrom,
   inCi,
+  lanesOf,
   leftovers,
+  parallelProblem,
+  picksTestsByName,
   runName,
+  selectFiles,
   skipReport,
-  testCommand
+  splitArguments,
+  testCommand,
+  workerCount
 } from './plan.ts';
 
 // The harness package's folder, found from here, as the plan finds it from its own
 const HARNESS = join(import.meta.dirname, '..', '..');
 
+// The spec files of a package, in its order, for the lanes and the filters
+const FILES = [
+  'src/config/read.unit.spec.ts',
+  'src/config/read.integration.spec.ts',
+  'src/lib/docker.docker.spec.ts',
+  'src/pipeline/throwaway.docker.spec.ts',
+  'src/main.binary.spec.ts'
+];
+
 describe('testCommand', () => {
   test('runs bun test isolated, limited to 20 s a test, without .env, with the harness', () => {
-    expect(testCommand('/bin/bun', ['src/a.unit.spec.ts', '--test-name-pattern', 'x'])).toEqual([
+    expect(testCommand('/bin/bun', ['src/a.unit.spec.ts'], ['--test-name-pattern', 'x'])).toEqual([
       '/bin/bun',
       'test',
       `--config=${HARNESS}/bunfig.toml`,
       '--isolate',
       '--timeout=20000',
       '--no-env-file',
+      '--pass-with-no-tests',
       '--preload',
       `${HARNESS}/src/setup.ts`,
-      'src/a.unit.spec.ts',
       '--test-name-pattern',
-      'x'
+      'x',
+      './src/a.unit.spec.ts'
     ]);
+  });
+
+  test('runs the files together in workers when given a number of them', () => {
+    expect(testCommand('/bin/bun', ['src/a.unit.spec.ts', 'src/b.unit.spec.ts'], [], 4)).toEqual([
+      '/bin/bun',
+      'test',
+      `--config=${HARNESS}/bunfig.toml`,
+      '--isolate',
+      '--parallel=4',
+      '--timeout=20000',
+      '--no-env-file',
+      '--preload',
+      `${HARNESS}/src/setup.ts`,
+      './src/a.unit.spec.ts',
+      './src/b.unit.spec.ts'
+    ]);
+  });
+
+  test.each([
+    { flags: ['-t', 'x'] },
+    { flags: ['--test-name-pattern', 'x'] },
+    { flags: ['--test-name-pattern=x'] }
+  ])('passes --pass-with-no-tests for the flags $flags, which pick tests by name', ({ flags }) => {
+    const command = testCommand('/bin/bun', ['src/a.unit.spec.ts'], flags, 2);
+
+    expect(command).toContain('--pass-with-no-tests');
+    expect(testCommand('/bin/bun', ['src/a.unit.spec.ts'], flags)).toContain(
+      '--pass-with-no-tests'
+    );
+  });
+
+  test('leaves --pass-with-no-tests out when no flag picks tests by name', () => {
+    expect(testCommand('/bin/bun', ['src/a.unit.spec.ts'], ['--bail'])).not.toContain(
+      '--pass-with-no-tests'
+    );
+  });
+});
+
+describe('picksTestsByName', () => {
+  test.each([
+    { flags: ['-t', 'x'], picks: true },
+    { flags: ['--bail', '--test-name-pattern=x'], picks: true },
+    { flags: ['--bail', '--timeout', '5'], picks: false },
+    { flags: [], picks: false }
+  ])('says $picks for the flags $flags', ({ flags, picks }) => {
+    expect(picksTestsByName(flags)).toBe(picks);
+  });
+});
+
+describe('parallelProblem', () => {
+  test.each([{ flag: '--parallel' }, { flag: '--parallel=4' }])(
+    'refuses $flag, naming the variable that sets the workers',
+    ({ flag }) => {
+      expect(parallelProblem(['--bail', flag])).toBe(
+        '--parallel is set by the harness: use BFLOO_TEST_WORKERS (the container lane always runs one file at a time).'
+      );
+    }
+  );
+
+  test.each([{ flag: '--parallel-delay' }, { flag: '--shard=1/2' }, { flag: '--timings=t.json' }])(
+    'leaves $flag alone',
+    ({ flag }) => {
+      expect(parallelProblem([flag])).toBeUndefined();
+    }
+  );
+});
+
+describe('lanesOf', () => {
+  test('puts the files named *.docker.spec.ts in the container lane and every other in the quick', () => {
+    expect(lanesOf(FILES)).toEqual({
+      quick: [
+        'src/config/read.unit.spec.ts',
+        'src/config/read.integration.spec.ts',
+        'src/main.binary.spec.ts'
+      ],
+      container: ['src/lib/docker.docker.spec.ts', 'src/pipeline/throwaway.docker.spec.ts']
+    });
+  });
+
+  test('leaves a lane with no file empty', () => {
+    expect(lanesOf(['src/a.unit.spec.ts'])).toEqual({
+      quick: ['src/a.unit.spec.ts'],
+      container: []
+    });
+  });
+});
+
+describe('splitArguments', () => {
+  test('tells path filters from flags, in order', () => {
+    expect(splitArguments(['src/config', '--randomize', './src/a.unit.spec.ts', '--bail'])).toEqual(
+      {
+        filters: ['src/config', './src/a.unit.spec.ts'],
+        flags: ['--randomize', '--bail']
+      }
+    );
+  });
+
+  test.each([
+    { flag: '--test-name-pattern' },
+    { flag: '-t' },
+    { flag: '--timeout' },
+    { flag: '--timings' }
+  ])('keeps the value of $flag, given as the next argument, with the flag', ({ flag }) => {
+    expect(splitArguments([flag, 'password', 'src/a'])).toEqual({
+      filters: ['src/a'],
+      flags: [flag, 'password']
+    });
+  });
+
+  test('keeps a value written after `=` in the flag', () => {
+    expect(splitArguments(['--test-name-pattern=password', '--timings=t.json'])).toEqual({
+      filters: [],
+      flags: ['--test-name-pattern=password', '--timings=t.json']
+    });
+  });
+
+  test('takes the word after a flag with an optional value as a filter', () => {
+    expect(splitArguments(['--bail', 'src/a'])).toEqual({ filters: ['src/a'], flags: ['--bail'] });
+  });
+
+  test('keeps a flag that ends the arguments with no value', () => {
+    expect(splitArguments(['--test-name-pattern'])).toEqual({
+      filters: [],
+      flags: ['--test-name-pattern']
+    });
+  });
+});
+
+describe('selectFiles', () => {
+  test('selects every file when there is no filter', () => {
+    expect(selectFiles(FILES, [], '/repo/packages/cli')).toEqual(FILES);
+  });
+
+  test('selects the files whose path holds a filter, as Bun does', () => {
+    expect(selectFiles(FILES, ['config/read', 'docker'], '/repo/packages/cli')).toEqual([
+      'src/config/read.unit.spec.ts',
+      'src/config/read.integration.spec.ts',
+      'src/lib/docker.docker.spec.ts',
+      'src/pipeline/throwaway.docker.spec.ts'
+    ]);
+  });
+
+  test('selects one file, exactly, for a path that starts with ./', () => {
+    expect(selectFiles(FILES, ['./src/config/read.unit.spec.ts'], '/repo/packages/cli')).toEqual([
+      'src/config/read.unit.spec.ts'
+    ]);
+  });
+
+  test('selects the files under a folder for a path that starts with ./ and names one', () => {
+    expect(selectFiles(FILES, ['./src/config'], '/repo/packages/cli')).toEqual([
+      'src/config/read.unit.spec.ts',
+      'src/config/read.integration.spec.ts'
+    ]);
+  });
+
+  test('selects one file, exactly, for an absolute path', () => {
+    expect(
+      selectFiles(FILES, ['/repo/packages/cli/src/main.binary.spec.ts'], '/repo/packages/cli')
+    ).toEqual(['src/main.binary.spec.ts']);
+  });
+
+  test('selects nothing for an exact path that is only part of a file path', () => {
+    expect(selectFiles(FILES, ['./src/config/read'], '/repo/packages/cli')).toEqual([]);
+  });
+
+  test('selects nothing for a filter no path holds', () => {
+    expect(selectFiles(FILES, ['nowhere'], '/repo/packages/cli')).toEqual([]);
+  });
+});
+
+describe('workerCount', () => {
+  test('gives the cores the machine offers when the variable is unset', () => {
+    expect(workerCount(undefined, 12)).toEqual({ workers: 12 });
+  });
+
+  test.each([
+    { value: '2', workers: 2 },
+    { value: '16', workers: 16 },
+    { value: '007', workers: 7 }
+  ])('gives $workers workers for BFLOO_TEST_WORKERS=$value', ({ value, workers }) => {
+    expect(workerCount(value, 12)).toEqual({ workers });
+  });
+
+  test.each([
+    { value: '0' },
+    { value: '-2' },
+    { value: '2.5' },
+    { value: 'many' },
+    { value: '' },
+    { value: ' 4' },
+    { value: '1e3' },
+    { value: '99999999999999999999' }
+  ])('refuses BFLOO_TEST_WORKERS=$value, quoting it', ({ value }) => {
+    expect(workerCount(value, 12)).toEqual({
+      problem: `BFLOO_TEST_WORKERS must be a positive whole number of workers, such as 4: it holds ${JSON.stringify(value)}.`
+    });
   });
 });
 
