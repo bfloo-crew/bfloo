@@ -111,7 +111,8 @@ this list: a change that adds, moves or removes a file updates it.
 - **`commands`**: `registry.ts` (`COMMANDS`, in the order `bfloo --help` lists them),
   `options-docs.fixtures.ts` and its spec (each command page of the manual lists exactly the
   options of the command's help, with its `required` and value), then a folder
-  per command: `command.ts` (its run) and `report.ts` (what it shows, pure). A command that asks
+  per command: `command.ts` (its run) and `report.ts` (what it shows, pure; `ping`'s
+  takes each connection's `Checked`, whose `next` is what to do about a failure). A command that asks
   holds its questions too, as `init` does: `constants.ts` (its defaults), `types.ts` (the plan its
   files share), `questions.ts` (the questions, given `ask`), then `report.ts` and `command.ts`.
   `review/` holds `options.ts` (the options
@@ -237,7 +238,8 @@ this list: a change that adds, moves or removes a file updates it.
   the shell first), `guess.ts` (a first config's connection guessed from the variables a project
   already sets, by name only),
   `connection-settings.ts` (a config's connection made into the settings a database is reached
-  with, its variables filled in, as of 2026-11-18).
+  with, its variables filled in, as of 2026-11-18; and `passwordVariable`, the variable a
+  connection's password is read from).
 - **`snapshot`**: `types.ts` (the snapshot's shape: tables, columns, constraints, indexes and enum
   types as plain data, each with the ids PostgreSQL gives it, which tell a rename from a drop, and
   each column's type, collation, default and expression, each constraint's columns, reference and
@@ -272,7 +274,8 @@ this list: a change that adds, moves or removes a file updates it.
 - **`replay`**: `constants.ts` (the milliseconds in a minute and a second, the variable the address
   goes in, the output kept, the variables left out), `types.ts` (what a replay is given and gives
   back, and why one stopped as data: `ReplayProblem`, and `Ended`, how a command ended), `environment.ts` (the environment the team's commands run in, and the address
-  and password blanked out of their output), `step.ts` (one command run in a checkout, and a failure told as data: which command,
+  and password blanked out of their output by `@bfloo/database`'s `hideSecrets`, as of
+  2026-11-21), `step.ts` (one command run in a checkout, and a failure told as data: which command,
   where, how it ended, its output; `pipeline/replay-problem.ts` says it in words, as of 2026-11-21), `replay.ts` (`replayMigrations`: the database checked to hold no tables, the base and
   head checked out, the team's install and migrate commands run at each, a snapshot read after
   each; a schema, type, view or function the database holds besides is not looked for; an
@@ -703,9 +706,14 @@ needs.
   read, the connection opened), `session.ts` (what the server says of itself, read in a
   transaction that changes nothing and sees the database at one moment: repeatable read and read
   only, as of 2026-11-13; and whether bfloo works with a version, among the versions it is given),
-  `explain.ts` (a failure in a person's words), `constants.ts` (the name, the local hosts, the
-  neutral words for messages when the settings give none, the largest time limit PostgreSQL
-  takes).
+  `explain.ts` (a failure as a `Failure`: a short phrase, what to do and the code that told it
+  apart, with every name marked and never quoted; and `failureSentence`, which makes one a
+  sentence for a `--json` message, as of 2026-11-21), `secret.ts` (`hideSecrets`: the one rule a
+  secret is hidden by, for `explain`'s messages and the replay's output: four characters or more
+  wherever it appears, a shorter one only where it stands alone, as of 2026-11-21),
+  `constants.ts` (the name, the local hosts, the neutral words for messages when the settings give
+  none, the code PostgreSQL refuses a password with, the length from which a secret is hidden
+  anywhere, the largest time limit PostgreSQL takes).
 - **`lib/postgres.ts`**: what PostgreSQL and libpq define: the TLS modes, channel binding, the
   schemes of an address and the default port.
 - **`test`**, test only: `postgres.fixtures.ts` (a test database's settings, and a port nothing

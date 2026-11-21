@@ -2,6 +2,7 @@
 // as one tree, each reachable, failed or not set up here, with what the server said or why not;
 // or the same facts as `--json` data. The unit specs check both whole
 
+import { failureSentence } from '@bfloo/database/connection/explain';
 import type { ServerFacts } from '@bfloo/database/connection/session';
 import { placeOf, type Settings } from '@bfloo/database/connection/settings';
 import type { TlsSettings } from '@bfloo/database/connection/tls';
@@ -79,8 +80,17 @@ export type Checked =
       status: 'failed';
       /** What refused it. */
       kind: FailureKind;
-      /** Why, in a person's words. */
+      /**
+       * Why, in a person's words: for a connection that failed, a short phrase (`Failure.what`),
+       * for any other, a sentence.
+       */
       message: Words;
+      /**
+       * What to do, a lowercase phrase with no full stop, shown as the row's `Next:` (for a
+       * connection that failed: the failure's own, or one this report's command made of it);
+       * left out: the report says where to look next, by the kind.
+       */
+      next?: Words;
       /** The text that puts it right, a line each, when there is some. */
       fix?: readonly string[];
     }
@@ -200,8 +210,9 @@ export function outcomeOf(
  *     TLS in words, by its mode (the server may report no TLS of its own behind a pooler); `⚠`
  *     instead when the connection allows the server to be left unchecked, said in the words;
  *     a line below when the address asks for channel binding, which pg can't insist on;
- *   - `✗` failed: why; the text that puts it right below it, `Fix:` and each line behind an edge,
- *     never wrapped; a connection that failed with no fix says where to look next;
+ *   - `✗` failed: why, as a short phrase; below it the text that puts it right (`Fix:` and each
+ *     line behind an edge, never wrapped), or what to do (`next`), or, for a connection that
+ *     failed with neither, where to look next;
  *   - `–` not set up here: the variables with no value; `✗` when `--env` named the environment, as
  *     it fails then, with where `bfloo env` shows they're looked for.
  *
@@ -310,8 +321,8 @@ function rowOf(checked: Checked, environment: string, strict: boolean): TreeNode
 }
 
 // The lines under a failure: the text that puts it right, `Fix:` and each line behind an edge,
-// never wrapped, as it is copied; with none, where to look next for a failed connection; nothing
-// for another failure
+// never wrapped, as it is copied; with none, what to do, if the failure says; with neither, where
+// to look next for a failed connection; nothing for another failure
 function failureLines(
   checked: Extract<Checked, { status: 'failed' }>,
   environment: string
@@ -319,6 +330,9 @@ function failureLines(
   const fix = checked.fix ?? [];
   if (fix.length > 0) {
     return fixLines(fix);
+  }
+  if (checked.next !== undefined) {
+    return [nextStep(checked.next)];
   }
   return checked.kind === 'connection'
     ? [
@@ -418,7 +432,10 @@ export interface JsonServer {
 export interface JsonPingProblem {
   /** What refused it ({@link FailureKind}). */
   kind: FailureKind;
-  /** Why, as the text output says it. */
+  /**
+   * Why, as a sentence: for a connection that failed, its phrase and what to do after a colon,
+   * with a capital and a full stop (`failureSentence`).
+   */
   message: string;
   /** The text that puts it right, a line each; left out when there is none. */
   fix?: readonly string[];
@@ -519,13 +536,21 @@ function connectionJson(checked: Checked): JsonConnection {
     };
   }
 
-  // 2. Failed: what refused it, why, and its fix when it has one
+  // 2. Failed: what refused it, why as a sentence, and its fix when it has one
   if (checked.status === 'failed') {
-    const { database, kind, message, fix } = checked;
+    const { database, kind, message, next, fix } = checked;
+    const said =
+      kind === 'connection'
+        ? failureSentence({ what: message, ...(next === undefined ? {} : { next }) })
+        : message;
     return {
       database,
       status: 'failed',
-      problem: { kind, message: plain(message), ...(fix === undefined ? {} : { fix: [...fix] }) }
+      problem: {
+        kind,
+        message: plain(said),
+        ...(fix === undefined ? {} : { fix: [...fix] })
+      }
     };
   }
 

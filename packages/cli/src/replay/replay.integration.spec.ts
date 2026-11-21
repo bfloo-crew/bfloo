@@ -502,9 +502,7 @@ describePostgres("the run's server", () => {
       const replayed = await replayMigrations(inputFor(unreachable, repo, where));
 
       expect(dataOf(replayed)).toMatchObject({ found: 'unreadable' });
-      expect(problemOf(replayed)).toContain(
-        `${placeOf(unreachable)} refused the connection: is PostgreSQL running there?`
-      );
+      expect(problemOf(replayed)).toContain(`${placeOf(unreachable)} refused the connection`);
       expect(problemOf(replayed)).not.toContain(urlOf(unreachable));
       expect(problemOf(replayed)).not.toContain(connection.password);
       expect(existsSync(where)).toBe(false);
@@ -525,7 +523,7 @@ describePostgres("the run's server", () => {
 
       expect(dataOf(replayed)).toMatchObject({ found: 'unreadable' });
       expect(problemOf(replayed)).toContain(
-        `Couldn't connect to ${placeOf(connection)}: database \\"${connection.database}\\" is not currently accepting connections`
+        `${placeOf(connection)} answered with an error: database \\"${connection.database}\\" is not currently accepting connections`
       );
       expect(problemOf(replayed)).not.toContain(urlOf(connection));
       expect(problemOf(replayed)).not.toContain(connection.password);
@@ -552,7 +550,7 @@ describePostgres("the run's server", () => {
 
       expect(dataOf(replayed)).toMatchObject({ found: 'unreadable' });
       expect(problemOf(replayed)).toContain(
-        `Couldn't connect to ${placeOf(connection)}: database \\"${connection.database}\\" is not currently accepting connections`
+        `${placeOf(connection)} answered with an error: database \\"${connection.database}\\" is not currently accepting connections`
       );
       expect(problemOf(replayed)).not.toContain(urlOf(connection));
       expect(problemOf(replayed)).not.toContain(connection.password);

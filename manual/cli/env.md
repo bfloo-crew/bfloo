@@ -254,7 +254,11 @@ bfloo env --env prod
 ```
 
 ```text
-Unknown environment 'prod': the environments are 'local' and 'production'.
+✗ bfloo/config.yaml has no environment prod
+
+  environments   local and production
+
+  Next: bfloo env lists every environment and what it reads.
 ```
 
 This goes to stderr, with exit 2.

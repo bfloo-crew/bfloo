@@ -50,6 +50,8 @@ export interface RunProblem {
   fields?: readonly RunField[];
   /** A tool's own output, as an error shows the end of it; left out: none. */
   output?: ToolOutput;
+  /** Text to write to put it right, a line each, shown as `Fix:`; left out: none. */
+  fix?: readonly string[];
   /** What to do, in lowercase and with a full stop: the words after `Next: `. */
   next: Words;
 }

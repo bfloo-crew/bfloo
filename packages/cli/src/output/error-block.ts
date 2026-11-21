@@ -1,10 +1,11 @@
 // What every error is shown as, in rustc's shape: what happened, in bold, after a mark; where and
 // why as short labelled fields; a tool's own output, its last lines only, in a block with an edge;
-// then what to do
+// then the text that puts it right, then what to do
 
 import { displayWidth, printableLine } from '@bfloo/terminal';
 
 import { COLUMN_GAP, ERROR_INDENT, OUTPUT_EDGE } from './constants.ts';
+import { fixLines } from './fix.ts';
 import { columnLine, edged, hung, indented } from './layout.ts';
 import { nextStep } from './next-step.ts';
 import { asDim, mark } from './spans.ts';
@@ -36,6 +37,8 @@ export interface ErrorBlock {
   fields?: readonly ErrorField[];
   /** A tool's output; left out, or with no lines: none. */
   output?: ToolOutput;
+  /** Text to write to put it right, a line each, shown as `Fix:` and copyable (`fixLines`); left out: none. */
+  fix?: readonly string[];
   /** What to do, the words after `Next: ` (`nextStep`); left out: none. */
   next?: Line;
 }
@@ -92,7 +95,7 @@ function outputLines(output: ToolOutput): Line[] {
  * @param error - What to draw.
  * @returns The lines.
  */
-export function errorBlock({ summary, fields = [], output, next }: ErrorBlock): Line[] {
+export function errorBlock({ summary, fields = [], output, fix = [], next }: ErrorBlock): Line[] {
   // 1. The first line: the mark, and the sentence in bold, carrying on under itself
   const first = hung([mark('fail'), ' '], bolded(summary));
 
@@ -110,6 +113,7 @@ export function errorBlock({ summary, fields = [], output, next }: ErrorBlock): 
   const parts: Line[][] = [
     ...(fieldLines.length === 0 ? [] : [fieldLines]),
     ...(output === undefined || output.lines.length === 0 ? [] : [outputLines(output)]),
+    ...(fix.length === 0 ? [] : [fixLines(fix).map((line) => indented(line, ERROR_INDENT))]),
     ...(next === undefined ? [] : [[indented(nextStep(next), ERROR_INDENT)]])
   ];
   return [first, ...parts.flatMap((part) => [[], ...part])];

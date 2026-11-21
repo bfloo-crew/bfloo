@@ -50,7 +50,7 @@ async function replayAt(
   // 3. The database's structure after it
   const read = await readSnapshot(input.settings);
   return 'problem' in read
-    ? { problem: { found: 'unreadable', why: read.problem } }
+    ? { problem: { found: 'unreadable', why: read.problem.what } }
     : { snapshot: read.snapshot, ...migrated };
 }
 
@@ -81,7 +81,7 @@ export async function replayMigrations(
   // data
   const first = await readSnapshot(input.settings);
   if ('problem' in first) {
-    return { problem: { found: 'unreadable', why: first.problem } };
+    return { problem: { found: 'unreadable', why: first.problem.what } };
   }
   const held = first.snapshot.tables.length + first.snapshot.leftOut.length;
   if (held > 0) {

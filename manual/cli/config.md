@@ -153,9 +153,17 @@ environments:
 
 ## When the Bfloo CLI refuses a connection
 
-`bfloo ping` says what went wrong, and what to do, beside the connection. The ones about TLS:
+`bfloo ping` says what went wrong as a short phrase, and under it, behind `Next:`, what to do. For
+a server that does not do TLS, reached with the default for another machine:
 
-| The message says                            | What to do                                                      |
+```text
+  └─ ✗ a   0.0.0.0:54703 doesn't encrypt connections, and bfloo asks for TLS by default
+           Next: turn TLS on at the server, or, if the network between is yours, add sslmode=disable to OFF_HOST_URL and allow it with allow_unverified_tls: true
+```
+
+The phrases about TLS:
+
+| The phrase says                             | What to do                                                      |
 | ------------------------------------------- | --------------------------------------------------------------- |
 | … nothing checks it reaches your server     | Use `verify-full`; on a network that is yours, allow it instead |
 | … doesn't encrypt connections               | Turn TLS on there; on a network that is yours, `disable` it     |

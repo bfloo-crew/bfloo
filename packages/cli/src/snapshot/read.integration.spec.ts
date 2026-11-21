@@ -6,6 +6,7 @@
 import { describe, expect, onTestFinished, spyOn, test } from 'bun:test';
 import { Client } from 'pg';
 
+import { failureSentence } from '@bfloo/database/connection/explain';
 import { openConnection } from '@bfloo/database/connection/open';
 import { readOnly } from '@bfloo/database/connection/session';
 import type { Settings } from '@bfloo/database/connection/settings';
@@ -40,7 +41,7 @@ async function snapshotOf(
 ): Promise<Snapshot> {
   const read = await readSnapshot(settingsOf(connection, undefined, login));
   if ('problem' in read) {
-    throw new Error(plain(read.problem));
+    throw new Error(plain(failureSentence(read.problem)));
   }
   return read.snapshot;
 }
@@ -48,9 +49,9 @@ async function snapshotOf(
 // The time limit on each statement of a read-only session, in milliseconds: ten seconds
 const LIMIT = 10_000;
 
-// The words of a read's problem as plain text; undefined for a read that gave a snapshot
+// A read's problem as a sentence in plain text; undefined for a read that gave a snapshot
 function problemOf(read: Awaited<ReturnType<typeof readSnapshot>>): string | undefined {
-  return 'problem' in read ? plain(read.problem) : undefined;
+  return 'problem' in read ? plain(failureSentence(read.problem)) : undefined;
 }
 
 // The oids of the built-in types a test reads, with the oid of the collation a column of each has
@@ -605,7 +606,7 @@ describePostgres("the run's server", () => {
       );
 
       expect({ said: problemOf(read), sessions: sessions.rows }).toEqual({
-        said: `${connection.host}:${connection.port} answered with an error: permission denied for table pg_attrdef`,
+        said: `${connection.host}:${connection.port} answered with an error: permission denied for table pg_attrdef.`,
         sessions: [{ n: 0 }]
       });
     });
@@ -1824,7 +1825,7 @@ describePostgres("the run's server", () => {
     ): Promise<Result> {
       const opened = await openConnection(settingsOf(connection));
       if ('problem' in opened) {
-        throw new Error(plain(opened.problem));
+        throw new Error(plain(failureSentence(opened.problem)));
       }
       try {
         return await readOnly(opened.client, work, LIMIT);
@@ -1902,7 +1903,7 @@ describePostgres("the run's server", () => {
     ) {
       const opened = await openConnection(settingsOf(connection, undefined, login));
       if ('problem' in opened) {
-        throw new Error(plain(opened.problem));
+        throw new Error(plain(failureSentence(opened.problem)));
       }
       const { client } = opened;
       try {
@@ -1962,7 +1963,7 @@ describePostgres("the run's server", () => {
     ) {
       const opened = await openConnection(settingsOf(connection));
       if ('problem' in opened) {
-        throw new Error(plain(opened.problem));
+        throw new Error(plain(failureSentence(opened.problem)));
       }
       try {
         for (const statement of statements) {
@@ -2039,7 +2040,7 @@ describePostgres("the run's server", () => {
     ) {
       const opened = await openConnection(settingsOf(connection, undefined, login));
       if ('problem' in opened) {
-        throw new Error(plain(opened.problem));
+        throw new Error(plain(failureSentence(opened.problem)));
       }
       const { client } = opened;
       try {
@@ -2106,7 +2107,7 @@ describe("readSnapshot, without the run's server", () => {
     const read = await readSnapshot(settings);
 
     expect(problemOf(read)).toBe(
-      `127.0.0.1:${port} refused the connection: is PostgreSQL running there?`
+      `127.0.0.1:${port} refused the connection: start PostgreSQL there, or check the host and port.`
     );
   });
 });

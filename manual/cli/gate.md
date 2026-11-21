@@ -598,9 +598,38 @@ target that is reached but cannot be read says `production could not be read` in
 
   database   main
   address    localhost:54999
-  why        localhost:54999 refused the connection: is PostgreSQL running there?
+  why        localhost:54999 refused the connection
+
+  Next: start PostgreSQL there, or check the host and port.
+```
+
+`why` is a short phrase, and `Next` is what the failure says to do. A failure with nothing more to
+say than to try again, such as a refused password, gets the two commands that check the connection
+instead:
+
+```text
+✗ bfloo gate could not be made: production could not be reached
+
+  database   main
+  address    127.0.0.1:54703
+  why        the server refused the password for postgres, or has no role by that name
 
   Next: bfloo ping --env production checks the connection; bfloo env --env production shows where its variables come from.
+```
+
+A connection that asks for TLS that checks nothing on another machine's server is refused before
+any connection, with the text to write in the config, shown to copy:
+
+```text
+✗ bfloo gate could not be made: production could not be reached
+
+  database   main
+  why        PRODUCTION_DATABASE_URL asks for sslmode=require: the connection is encrypted, but nothing checks it reaches your server. Use sslmode=verify-full, or allow it for this connection in the configuration file
+
+  Fix:
+  │ allow_unverified_tls: true
+
+  Next: add it to the connection main in the config, if you accept a connection that checks nothing on the server.
 ```
 
 The target answers but runs a PostgreSQL version the gate does not work with:
@@ -632,8 +661,9 @@ that cannot start the throwaway database are said as they are for
 record that cannot be written is `✗ bfloo gate could not write <file>`.
 
 ```text
-No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.
-Start one with 'bfloo init'.
+✗ No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it
+
+  Next: bfloo init starts one.
 ```
 
 ### A call that is wrong
@@ -643,7 +673,11 @@ bfloo gate --env staging --base main --migrate 'bun run scripts/migrate.ts'
 ```
 
 ```text
-Unknown environment 'staging': the environments are 'production'.
+✗ bfloo/config.yaml has no environment staging
+
+  environments   production
+
+  Next: bfloo env lists every environment and what it reads.
 ```
 
 The exit code is `2`.

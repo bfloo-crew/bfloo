@@ -162,7 +162,7 @@ export interface NotEmptyProblem {
 export interface UnreadableProblem {
   /** Which problem it is. */
   found: 'unreadable';
-  /** Its reason, as `@bfloo/database` says it. */
+  /** Its reason as a short phrase, as `@bfloo/database` says it (`Failure.what`). */
   why: Words;
 }
 

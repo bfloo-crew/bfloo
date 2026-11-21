@@ -112,7 +112,9 @@ describe('secretsOf', () => {
   });
 
   test.each([
-    { password: 'abc', secrets: ['postgresql://x'] },
+    // A short password is listed too: `blankOut` hides it only where it stands alone
+    { password: 'abc', secrets: ['postgresql://x', 'abc'] },
+    { password: 'p', secrets: ['postgresql://x', 'p'] },
     { password: 'abcd', secrets: ['postgresql://x', 'abcd'] },
     { password: '', secrets: ['postgresql://x'] },
     { password: undefined, secrets: ['postgresql://x'] }
@@ -130,7 +132,31 @@ describe('blankOut', () => {
     { text: 'abcd and abcd', secrets: ['abcd'], blanked: '*** and ***' },
     { text: 'a://b:abcd@h then abcd', secrets: ['a://b:abcd@h', 'abcd'], blanked: '*** then ***' },
     { text: 'abcd', secrets: [], blanked: 'abcd' },
-    { text: '', secrets: ['abcd'], blanked: '' }
+    { text: '', secrets: ['abcd'], blanked: '' },
+
+    // The rule every secret is hidden by (`hideSecrets`): a short one only where it stands alone,
+    // as a migrate command's output holds ordinary words, addresses and the secret in both
+    { text: 'permission denied', secrets: ['p'], blanked: 'permission denied' },
+    { text: 'permission denied for p', secrets: ['p'], blanked: 'permission denied for ***' },
+    { text: 'p', secrets: ['p'], blanked: '***' },
+    {
+      text: 'p at the start, p at the end: p',
+      secrets: ['p'],
+      blanked: '*** at the start, *** at the end: ***'
+    },
+    { text: 'postgres://u:p@host/d', secrets: ['p'], blanked: 'postgres://u:***@host/d' },
+    { text: 'a p1 and a 2p stay', secrets: ['p'], blanked: 'a p1 and a 2p stay' },
+    { text: 'abs and absent', secrets: ['abs'], blanked: '*** and absent' },
+    { text: 'xabcdx and abcd', secrets: ['abcd'], blanked: 'x***x and ***' },
+    { text: 'x!a', secrets: ['!a'], blanked: 'x***' },
+    { text: 'a!x', secrets: ['a!'], blanked: '***x' },
+    { text: 'end . here', secrets: ['.'], blanked: 'end *** here' },
+    { text: 'a.b', secrets: ['.'], blanked: 'a.b' },
+    {
+      text: 'connecting to postgresql://u:p@localhost/d: permission denied',
+      secrets: ['postgresql://u:p@localhost/d', 'p'],
+      blanked: 'connecting to ***: permission denied'
+    }
   ])('gives "$blanked" for "$text"', ({ text, secrets, blanked }) => {
     expect(blankOut(text, secrets)).toBe(blanked);
   });

@@ -68,7 +68,7 @@ const WEAK = 'postgres://app:secret@db.example.com/app?sslmode=require';
 const WEAK_SAID =
   'DATABASE_URL asks for sslmode=require: the connection is encrypted, but nothing checks it ' +
   'reaches your server. Use sslmode=verify-full, or allow it for this connection in the ' +
-  'configuration file with:';
+  'configuration file';
 
 // What the server's version is said as, in a line of the report
 const VERSION = String.raw`PostgreSQL 16\.\d+`;
@@ -132,7 +132,29 @@ describe('bfloo ping, without a server', () => {
 
     expect({ exitCode: outcome.exitCode, line: outcome.stdout.split('\n')[3] }).toEqual({
       exitCode: 1,
-      line: `  └─ ✗ main   DATABASE_URL's sslrootcert names ${join(root, 'certs', 'none.pem')}, which doesn't exist.`
+      line: `  └─ ✗ main   DATABASE_URL's sslrootcert names ${join(root, 'certs', 'none.pem')}, which doesn't exist`
+    });
+  });
+
+  // A port nothing listens on: the phrase and its next in the row, one sentence in the JSON
+  test('says a refused connection as a phrase and what to do, and as one sentence in JSON', async () => {
+    const shell = { DATABASE_URL: 'postgres://app:secret@127.0.0.1:1/app?sslmode=disable' };
+
+    const text = await ping(['--db', 'main', '--env', 'local'], project(), shell);
+    const asJson = await ping(['--db', 'main', '--env', 'local', '--json'], project(), shell);
+
+    expect({
+      exitCode: text.exitCode,
+      lines: text.stdout.split('\n').slice(3, 5),
+      message: JSON.parse(asJson.stdout).environments[0].connections[0].problem.message
+    }).toEqual({
+      exitCode: 1,
+      lines: [
+        '  └─ ✗ main   127.0.0.1:1 refused the connection',
+        '              Next: start PostgreSQL there, or check the host and port'
+      ],
+      message:
+        '127.0.0.1:1 refused the connection: start PostgreSQL there, or check the host and port.'
     });
   });
 
@@ -398,13 +420,42 @@ describePostgres('bfloo ping', () => {
         'bfloo ping · 1 failed · 0 of 1 database reached',
         '',
         '  local',
-        "  └─ ✗ main   The server refused the password for 'postgres', or has no role by that name.",
-        '              Next: bfloo env --env local shows where its variables come from',
+        '  └─ ✗ main   the server refused the password for postgres, or has no role by that name',
+        '              Next: check DATABASE_URL with bfloo env --env local',
         ''
       ].join('\n'),
       stderr: '',
       printed: false
     });
+  });
+
+  // A connection written in parts: the password's own variable is the one to check
+  test('names the password variable of a connection in parts for a password the server refuses', async () => {
+    const { connection } = await freshDatabase();
+    const config = [
+      'databases:',
+      '  main: { file: main.yaml }',
+      'environments:',
+      '  local:',
+      '    connections:',
+      '      main:',
+      `        host: ${connection.host}`,
+      `        port: ${connection.port}`,
+      `        name: ${connection.database}`,
+      `        user: ${connection.user}`,
+      '        password: { env: DB_PASSWORD }',
+      '        tls: { mode: disable }',
+      ''
+    ].join('\n');
+
+    const outcome = await ping(['--env', 'local'], project(config), {
+      DB_PASSWORD: 'not-the-password-7f3a'
+    });
+
+    expect(outcome.stdout.split('\n').slice(3, 5)).toEqual([
+      `  └─ ✗ main   the server refused the password for ${connection.user}, or has no role by that name`,
+      '              Next: check DB_PASSWORD with bfloo env --env local'
+    ]);
   });
 
   test('gives the report as one line of JSON with --json, what the config reached apart from what the server said', async () => {

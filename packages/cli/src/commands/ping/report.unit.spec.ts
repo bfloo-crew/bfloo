@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { ServerFacts } from '@bfloo/database/connection/session';
-import { asVariable, say } from '@bfloo/words';
+import { asCommand, asName, asVariable, say } from '@bfloo/words';
 
 import { render } from '../../output/terminal.ts';
 import {
@@ -70,7 +70,7 @@ describe('renderPing', () => {
               database: 'analytics',
               status: 'failed',
               kind: 'connection',
-              message: ['localhost:5433 refused the connection: is PostgreSQL running there?']
+              message: ['localhost:5433 refused the connection']
             }
           ]
         },
@@ -87,12 +87,61 @@ describe('renderPing', () => {
         '',
         '  local',
         '  ├─ ✓ main        PostgreSQL 16.4   localhost:5432/app   app   no TLS, this machine',
-        '  └─ ✗ analytics   localhost:5433 refused the connection: is PostgreSQL running there?',
+        '  └─ ✗ analytics   localhost:5433 refused the connection',
         '                   Next: bfloo env --env local shows where its variables come from',
         '  production',
         "  └─ – main        not set up here: PRODUCTION_DATABASE_URL isn't set",
         ''
       ].join('\n')
+    );
+  });
+
+  // A failed connection's phrase, and under it what to do: the failure's own, else where to look
+  test.each([
+    {
+      case: "the failure's own next",
+      extra: { next: ['start PostgreSQL there, or check the host and port'] },
+      lines: [
+        '  └─ ✗ main   localhost:5433 refused the connection',
+        '              Next: start PostgreSQL there, or check the host and port'
+      ]
+    },
+    {
+      case: 'a next with a command in it, as for a wrong password',
+      extra: {
+        next: say`check ${asVariable('DB_PASSWORD')} with ${asCommand('bfloo env --env local')}`
+      },
+      lines: [
+        '  └─ ✗ main   localhost:5433 refused the connection',
+        '              Next: check DB_PASSWORD with bfloo env --env local'
+      ]
+    },
+    {
+      case: 'no next of its own, where to look for its variables',
+      extra: {},
+      lines: [
+        '  └─ ✗ main   localhost:5433 refused the connection',
+        '              Next: bfloo env --env local shows where its variables come from'
+      ]
+    }
+  ])('shows a failed connection with $case', ({ extra, lines }) => {
+    expect(
+      shown([
+        {
+          name: 'local',
+          connections: [
+            {
+              database: 'main',
+              status: 'failed',
+              kind: 'connection',
+              message: ['localhost:5433 refused the connection'],
+              ...extra
+            }
+          ]
+        }
+      ])
+    ).toBe(
+      ['bfloo ping · 1 failed · 0 of 1 database reached', '', '  local', ...lines, ''].join('\n')
     );
   });
 
@@ -471,6 +520,66 @@ describe('outcomeOf', () => {
       expect(outcomeOf(environments, strict)).toEqual(counted);
     }
   );
+});
+
+describe('pingJson, the message of a failed connection', () => {
+  // A connection that failed with the phrase and next given, as its `--json` problem says it
+  const messageOf = (failed: Partial<Extract<Checked, { status: 'failed' }>>) => {
+    const [environment] = pingJson([
+      {
+        name: 'local',
+        connections: [
+          { database: 'main', status: 'failed', kind: 'connection', message: [], ...failed }
+        ]
+      }
+    ]).environments;
+    const [connection] = environment?.connections ?? [];
+    return connection?.status === 'failed' ? connection.problem.message : undefined;
+  };
+
+  test.each([
+    {
+      case: 'a phrase and what to do, as one sentence',
+      failed: {
+        message: ['127.0.0.1:1 refused the connection'],
+        next: ['start PostgreSQL there, or check the host and port']
+      },
+      message:
+        '127.0.0.1:1 refused the connection: start PostgreSQL there, or check the host and port.'
+    },
+    {
+      case: 'a phrase with no next, a sentence with a capital and a full stop',
+      failed: {
+        message: say`the server refused the password for ${asName('postgres')}, or has no role by that name`
+      },
+      message: 'The server refused the password for postgres, or has no role by that name.'
+    },
+    {
+      case: 'the next this report was given for a wrong password',
+      failed: {
+        message: say`the server refused the password for ${asName('postgres')}, or has no role by that name`,
+        next: say`check ${asVariable('DB_PASSWORD')} with ${asCommand('bfloo env --env local')}`
+      },
+      message:
+        'The server refused the password for postgres, or has no role by that name: check DB_PASSWORD with bfloo env --env local.'
+    }
+  ])('is $case', ({ failed, message }) => {
+    expect(messageOf(failed)).toBe(message);
+  });
+
+  // A failure of any other kind is a sentence already, as it has always been: no capital or full
+  // stop is made of it
+  test('leaves the message of another kind as it was written', () => {
+    expect(
+      messageOf({
+        kind: 'unsupported_version',
+        message: ['h:1 runs PostgreSQL 17.2: Bfloo supports PostgreSQL 16.']
+      })
+    ).toBe('h:1 runs PostgreSQL 17.2: Bfloo supports PostgreSQL 16.');
+    expect(messageOf({ kind: 'settings', message: ['it asks for x, with:'] })).toBe(
+      'it asks for x, with:'
+    );
+  });
 });
 
 describe('pingJson', () => {

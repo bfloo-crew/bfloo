@@ -116,6 +116,19 @@ describe('errorBlock', () => {
     expect(render(lines, 0)).toBe('✗ x\n\n  a   1\n\n  Output\n  │ o\n\n  Next: go\n');
   });
 
+  test('draws a fix as `Fix:` and its lines behind the edge, after the output, before next', () => {
+    const lines = errorBlock({
+      summary: ['x'],
+      output: { heading: 'Output', lines: ['o'], keep: 3 },
+      fix: ['a: true', '  b: 1'],
+      next: ['go']
+    });
+
+    expect(render(lines, 0)).toBe(
+      '✗ x\n\n  Output\n  │ o\n\n  Fix:\n  │ a: true\n  │   b: 1\n\n  Next: go\n'
+    );
+  });
+
   test('keeps a marked word in the sentence as it is, and wraps the sentence under its text', () => {
     const lines = errorBlock({
       summary: ['run ', asCommand('bun run x'), ' once more']

@@ -5,9 +5,18 @@
 
 import type { z } from 'zod';
 
+import type { Failure } from '@bfloo/database/connection/explain';
 import { readServer, versionProblem, type VersionRange } from '@bfloo/database/connection/session';
 import { placeOf, type Settings } from '@bfloo/database/connection/settings';
-import { asCommand, asKey, asName, asVariable, joinedWords, say, type Words } from '@bfloo/words';
+import {
+  asCommand,
+  asName,
+  asVariable,
+  joinedWords,
+  say,
+  sentence,
+  type Words
+} from '@bfloo/words';
 
 import type { Config_Schema } from '../../config/schema/file.ts';
 import { variablesIn } from '../../config/schema/values.ts';
@@ -34,25 +43,27 @@ function checkConnection(environment: string): Words {
  * @param environment - The environment's name.
  * @param database - The connection's name.
  * @param settings - How the target is reached; only its host and port are shown.
- * @param why - What `@bfloo/database` says of it, as it says it.
+ * @param failure - What `@bfloo/database` says of it ({@link Failure}): its `what` is the `why`
+ * field; its `next`, when it has one, is the block's next step, with a full stop.
  * @returns The problem: `production could not be reached` with the database, its address
- * (`host:port`, never a user or a password) and why.
+ * (`host:port`, never a user or a password) and why, and what to do: the failure's, else the two
+ * commands that check the connection and show where its variables come from.
  */
 export function targetProblem(
   doing: 'reached' | 'read',
   environment: string,
   database: string,
   settings: Settings,
-  why: Words
+  failure: Failure
 ): RunProblem {
   return {
     what: say`${asName(environment)} could not be ${doing}`,
     fields: [
       { label: 'database', value: [asName(database)] },
       { label: 'address', value: [placeOf(settings)] },
-      { label: 'why', value: why }
+      { label: 'why', value: failure.what }
     ],
-    next: checkConnection(environment)
+    next: failure.next === undefined ? checkConnection(environment) : sentence([failure.next, '.'])
   };
 }
 
@@ -188,10 +199,13 @@ export function targetSettingsOf(
           { label: 'database', value: [asName(database)] },
           { label: 'why', value: made.problem }
         ],
+        // The fix is text to copy, drawn by the error block as `bfloo ping` draws it (`fixLines`),
+        // not marked as keys
+        ...(fix.length === 0 ? {} : { fix }),
         next:
           fix.length === 0
             ? checkConnection(environment)
-            : say`add ${joinedWords(fix.map((line) => asKey(line)))} to the connection ${asName(database)} in the config, if you accept a connection that checks nothing on the server.`
+            : say`add it to the connection ${asName(database)} in the config, if you accept a connection that checks nothing on the server.`
       }
     };
   }
@@ -218,7 +232,7 @@ export function targetSettingsOf(
 export async function checkTarget(
   settings: Settings,
   supported: VersionRange = SUPPORTED_VERSIONS
-): Promise<{ checked: true } | { problem: Words; unsupported?: true }> {
+): Promise<{ checked: true } | { problem: Failure; unsupported?: true }> {
   // 1. The server, reached read-only and asked what it is
   const server = await readServer(settings);
   if ('problem' in server) {
@@ -229,7 +243,7 @@ export async function checkTarget(
   const unsupported = versionProblem(server.server, settings, supported);
   return unsupported === undefined
     ? { checked: true }
-    : { problem: [unsupported], unsupported: true };
+    : { problem: { what: [unsupported] }, unsupported: true };
 }
 
 /**
@@ -241,6 +255,6 @@ export async function checkTarget(
  */
 export function readTarget(
   settings: Settings
-): Promise<{ snapshot: Snapshot } | { problem: Words }> {
+): Promise<{ snapshot: Snapshot } | { problem: Failure }> {
   return readSnapshot(settings);
 }

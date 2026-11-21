@@ -16,10 +16,10 @@ import {
   tempFolder,
   testRole
 } from '@bfloo/test-harness';
-import { asKey, asPath, plain, say } from '@bfloo/words';
+import { asKey, asName, asPath, plain, say } from '@bfloo/words';
 
 import { closedPort, settingsOf } from '../test/postgres.fixtures.ts';
-import { explain } from './explain.ts';
+import { explain, failureSentence } from './explain.ts';
 import { openConnection } from './open.ts';
 import { readOnly, readServer } from './session.ts';
 import type { Names, Settings } from './settings.ts';
@@ -59,7 +59,7 @@ async function withConnection<Result>(
   // Opened as the code under test opens it, or the test failed with why
   const opened = await openConnection(settingsOf(connection));
   if ('problem' in opened) {
-    throw new Error(plain(opened.problem));
+    throw new Error(plain(failureSentence(opened.problem)));
   }
   try {
     return await work(opened.client);
@@ -218,8 +218,8 @@ describePostgres("the run's server", () => {
         )
       );
 
-      expect(plain(explain(thrown, settingsOf(connection), 'reading'))).toMatch(
-        /^127\.0\.0\.1:\d+ (ended the session: an administrator or a shutdown stopped it\. Try again\.|closed the connection partway: try again\.)$/
+      expect(plain(failureSentence(explain(thrown, settingsOf(connection), 'reading')))).toMatch(
+        /^127\.0\.0\.1:\d+ (ended the session, as an administrator or a shutdown stopped it|closed the connection partway): try again\.$/
       );
     });
 
@@ -307,7 +307,10 @@ describePostgres("the run's server", () => {
         failure: 'a wrong password',
         settings: (connection: DatabaseConnection) =>
           settingsOf(connection, undefined, { password: 'wrong' }),
-        said: () => ["The server refused the password for 'postgres', or has no role by that name."]
+        said: () => ({
+          what: say`the server refused the password for ${asName('postgres')}, or has no role by that name`,
+          code: '28P01'
+        })
       },
       {
         failure: 'a database the server lacks',
@@ -315,9 +318,11 @@ describePostgres("the run's server", () => {
           ...settingsOf(connection),
           database: 'nowhere'
         }),
-        said: (connection: DatabaseConnection) => [
-          `${connection.host}:${connection.port} has no database 'nowhere'.`
-        ]
+        said: (connection: DatabaseConnection) => ({
+          what: say`${connection.host}:${String(connection.port)} has no database ${asName('nowhere')}`,
+          next: ["create it, or check the database's name"],
+          code: '3D000'
+        })
       }
     ])('says $failure in words', async ({ settings, said }) => {
       const { connection } = await freshDatabase();
@@ -340,7 +345,11 @@ describePostgres(
           named(settingsOf(connection, { mode: 'verify-full', chosen: false, caFile: file }))
         )
       ).toEqual({
-        problem: say`The server's certificate isn't signed by an authority trusted here: set ${asKey('ca-key')} to the certificate of the authority that signed it.`
+        problem: {
+          what: ["the server's certificate isn't signed by an authority trusted here"],
+          next: say`set ${asKey('ca-key')} to the certificate of the authority that signed it`,
+          code: expect.stringMatching(/^(UNABLE_TO_|SELF_SIGNED|DEPTH_ZERO)/)
+        }
       });
     });
 
@@ -349,7 +358,10 @@ describePostgres(
       const role = await testRole(connection, sql, 'tls_only');
 
       expect(await readServer(named(settingsOf(connection, undefined, role)))).toEqual({
-        problem: say`${connection.host}:${String(connection.port)} only takes encrypted connections: set ${asKey('mode-key')} to 'verify-full'.`
+        problem: {
+          what: [`${connection.host}:${String(connection.port)} only takes encrypted connections`],
+          next: say`set ${asKey('mode-key')} to verify-full`
+        }
       });
     });
 
@@ -363,7 +375,11 @@ describePostgres(
       };
 
       expect(await readServer({ ...settingsOf(connection, tls), ...server })).toEqual({
-        problem: ["The server's certificate has expired: the server needs a new one."]
+        problem: {
+          what: ["the server's certificate has expired"],
+          next: ['the server needs a new one'],
+          code: 'CERT_HAS_EXPIRED'
+        }
       });
     });
 
@@ -391,12 +407,12 @@ describePostgres(
             named(settingsOf(connection, { mode: 'verify-full', chosen: false, caFile }))
           )
         ).toEqual({
-          problem: say`${asKey('ca-key')} names ${asPath(caFile)}, which ${said}.`
+          problem: { what: say`${asKey('ca-key')} names ${asPath(caFile)}, which ${said}` }
         });
       }
     );
 
-    // The neutral words start the sentence, so they carry a capital
+    // The neutral words start the phrase, in lowercase like any other
     test('says a certificate authority file that is missing in neutral words when no names are given', async () => {
       const { connection } = await freshDatabase();
       const caFile = join(tempFolder(), 'none.pem');
@@ -404,7 +420,9 @@ describePostgres(
       expect(
         await readServer(settingsOf(connection, { mode: 'verify-full', chosen: false, caFile }))
       ).toEqual({
-        problem: say`The certificate authority's file names ${asPath(caFile)}, which doesn't exist.`
+        problem: {
+          what: say`the certificate authority's file names ${asPath(caFile)}, which doesn't exist`
+        }
       });
     });
   },
@@ -431,7 +449,12 @@ describe("readServer, without the run's server", () => {
     const server = await standInServer();
 
     expect(await readServer(at(server.port, { mode: 'verify-full', chosen: true }))).toEqual({
-      problem: say`127.0.0.1:${String(server.port)} doesn't encrypt connections, and bfloo asks for TLS by default: turn TLS on at the server, or, if the network between is yours, set ${asKey('mode-key')} to 'disable'.`
+      problem: {
+        what: [
+          `127.0.0.1:${server.port} doesn't encrypt connections, and bfloo asks for TLS by default`
+        ],
+        next: say`turn TLS on at the server, or, if the network between is yours, set ${asKey('mode-key')} to disable`
+      }
     });
   });
 
@@ -439,7 +462,11 @@ describe("readServer, without the run's server", () => {
     const port = await closedPort();
 
     expect(await readServer(at(port, { mode: 'disable', chosen: true }))).toEqual({
-      problem: [`127.0.0.1:${port} refused the connection: is PostgreSQL running there?`]
+      problem: {
+        what: [`127.0.0.1:${port} refused the connection`],
+        next: ['start PostgreSQL there, or check the host and port'],
+        code: 'ECONNREFUSED'
+      }
     });
   });
 });

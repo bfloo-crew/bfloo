@@ -247,6 +247,16 @@ describe('refusal as JSON', () => {
     expect(text).not.toContain('│ b');
   });
 
+  test('says a fix as `Fix:` and its lines, in the text and in the message', () => {
+    const fixed = { ...SIMPLE, fix: ['allow_unverified_tls: true'] };
+
+    const json = render(refusal('target_failed', [fixed], 'json', 'gate').stdout, 0);
+    const text = render(refusal('target_failed', [fixed], 'text', 'gate').stderr, 0);
+
+    expect(json).toContain('\\nFix:\\nallow_unverified_tls: true\\nRun it inside');
+    expect(text).toContain('  Fix:\n  │ allow_unverified_tls: true\n\n  Next: run it inside');
+  });
+
   test('leaves out the output of a tool that printed nothing', () => {
     const outcome = refusal(
       'replay_failed',

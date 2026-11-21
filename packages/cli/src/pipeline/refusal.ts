@@ -42,8 +42,13 @@ function messageOf(problem: RunProblem, command: RunCommand): string {
       ? ''
       : `\n${output.heading}:\n${keptLines(output).join('\n')}\n`;
 
-  // 3. The next step, after the output on a line of its own, else after the sentences
-  return `${sentences}${shown === '' ? ' ' : shown}${capitalised(problem.next)}`;
+  // 3. The fix, as the text shows it: `Fix:` and each line to write, on lines of their own
+  const fix = problem.fix ?? [];
+  const fixed = fix.length === 0 ? '' : `\nFix:\n${fix.join('\n')}\n`;
+
+  // 4. The next step, after the output and the fix on a line of its own, else after the sentences
+  const apart = `${shown}${fixed}`;
+  return `${sentences}${apart === '' ? ' ' : apart}${capitalised(problem.next)}`;
 }
 
 // A problem as the lines of an error: its summary, fields, output and next step
@@ -52,6 +57,7 @@ function blockOf(problem: RunProblem, command: RunCommand): Line[] {
     summary: summaryOf(problem, command),
     ...(problem.fields === undefined ? {} : { fields: problem.fields }),
     ...(problem.output === undefined ? {} : { output: problem.output }),
+    ...(problem.fix === undefined ? {} : { fix: problem.fix }),
     next: problem.next
   });
 }

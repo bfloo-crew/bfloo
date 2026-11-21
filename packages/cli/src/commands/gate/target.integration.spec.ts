@@ -7,6 +7,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { failureSentence } from '@bfloo/database/connection/explain';
 import type { VersionRange } from '@bfloo/database/connection/session';
 import type { Settings } from '@bfloo/database/connection/settings';
 import { closedPort, settingsOf } from '@bfloo/database/test/postgres.fixtures';
@@ -18,22 +19,22 @@ import { checkTarget, readTarget } from './target.ts';
 // The snapshot the target gives, or the test fails with why not
 async function snapshotOf(settings: Settings) {
   const read = await readTarget(settings);
-  if ('problem' in read) throw new Error(plain(read.problem));
+  if ('problem' in read) throw new Error(plain(failureSentence(read.problem)));
   return read.snapshot;
 }
 
-// Why the target can't be checked, as text; the test fails when it could be
+// Why the target can't be checked, as a sentence in text; the test fails when it could be
 async function checkProblemOf(settings: Settings, supported?: VersionRange): Promise<string> {
   const checked = await checkTarget(settings, supported);
   if (!('problem' in checked)) throw new Error('Expected the target to be unreachable.');
-  return plain(checked.problem);
+  return plain(failureSentence(checked.problem));
 }
 
-// Why the target can't be read, as text; the test fails when it could be
+// Why the target can't be read, as a sentence in text; the test fails when it could be
 async function problemOf(settings: Settings): Promise<string> {
   const read = await readTarget(settings);
   if (!('problem' in read)) throw new Error('Expected the target to be unreadable.');
-  return plain(read.problem);
+  return plain(failureSentence(read.problem));
 }
 
 describePostgres("the run's server", () => {
@@ -70,7 +71,9 @@ describePostgres("the run's server", () => {
 
       const said = await checkProblemOf({ ...settingsOf(connection), port });
 
-      expect(said).toBe(`127.0.0.1:${port} refused the connection: is PostgreSQL running there?`);
+      expect(said).toBe(
+        `127.0.0.1:${port} refused the connection: start PostgreSQL there, or check the host and port.`
+      );
     });
 
     test('says a password the server refuses, without the password', async () => {
@@ -82,7 +85,7 @@ describePostgres("the run's server", () => {
       });
 
       expect(said).toBe(
-        `The server refused the password for '${connection.user}', or has no role by that name.`
+        `The server refused the password for ${connection.user}, or has no role by that name.`
       );
     });
   });
@@ -112,7 +115,9 @@ describePostgres("the run's server", () => {
 
       const said = await problemOf({ ...settingsOf(connection), port });
 
-      expect(said).toBe(`127.0.0.1:${port} refused the connection: is PostgreSQL running there?`);
+      expect(said).toBe(
+        `127.0.0.1:${port} refused the connection: start PostgreSQL there, or check the host and port.`
+      );
       expect(said).not.toContain(connection.password);
     });
   });

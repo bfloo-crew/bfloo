@@ -55,7 +55,7 @@ Another, from `bfloo ping --env nope --json` (exit code `2`):
   "problems": [
     {
       "kind": "unknown_environment",
-      "message": "Unknown environment 'nope': the environments are 'local'."
+      "message": "bfloo/config.yaml has no environment nope. The environments are local."
     }
   ]
 }
@@ -80,7 +80,9 @@ Only `kind` and `message` are always there. A `config` problem has its place (`f
 the config's `file`. The other kinds carry the message alone. Read `message` as text for a person;
 do not parse it. For a `review` or `gate` that could not be made, the message is the whole error
 of the text output in one string: what failed, each labelled line as `label: value.`, the end of a
-failed command's output on lines of its own after `The end of its output:`, then the step to take.
+failed command's output on lines of its own after `The end of its output:`, the text to write, when
+there is one (a gate refused for TLS that checks nothing), after `Fix:` the same way, then the step
+to take.
 
 Every `kind`:
 

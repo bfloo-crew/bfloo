@@ -424,7 +424,7 @@ describePostgres("libpq's PG* variables in the shell", () => {
 
     expect({ exitCode: run.exitCode, line: run.stdout.split('\n')[3] }).toEqual({
       exitCode: 1,
-      line: '  └─ ✗ main   The server asks for a password, and DATABASE_URL gives none.'
+      line: '  └─ ✗ main   the server asks for a password, and DATABASE_URL gives none'
     });
   }, 20_000);
 });

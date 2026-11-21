@@ -153,15 +153,13 @@ describe('replayProblemOf: the other ways a replay stops', () => {
     const problem = replayProblemOf(
       {
         found: 'unreadable',
-        why: say`localhost:1 refused the connection: is PostgreSQL running there?`
+        why: say`localhost:1 refused the connection`
       },
       NAMES
     );
 
     expect(plain(problem.what)).toBe('the throwaway database could not be read');
-    expect(fieldsOf(problem)).toEqual([
-      ['why', 'localhost:1 refused the connection: is PostgreSQL running there?']
-    ]);
+    expect(fieldsOf(problem)).toEqual([['why', 'localhost:1 refused the connection']]);
   });
 
   test('says there is no git, and to install it', () => {

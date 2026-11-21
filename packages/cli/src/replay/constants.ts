@@ -17,12 +17,6 @@ export const DEFAULT_URL_VARIABLE = 'DATABASE_URL';
 export const OUTPUT_KEPT = 64 * 1024;
 
 /**
- * The shortest password that is blanked out of a command's output. A shorter one would blank out
- * ordinary words; the whole address is blanked whatever its password.
- */
-export const SHORTEST_SECRET = 4;
-
-/**
  * The person's variables that libpq reads (`PGHOST`, `PGDATABASE`, `PGPASSWORD`, …) and are not
  * passed on: a tool that connects through libpq would otherwise reach the person's own database,
  * not the throwaway one.

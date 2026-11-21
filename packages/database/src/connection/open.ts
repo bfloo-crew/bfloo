@@ -6,15 +6,15 @@ import { readFileSync } from 'node:fs';
 import { Client } from 'pg';
 
 import { errorCode, reason } from '@bfloo/error-code';
-import { asPath, asVariable, say, startingSentence, type Words } from '@bfloo/words';
+import { asPath, asVariable, say } from '@bfloo/words';
 
 import { clientConfig } from './client-config.ts';
-import { explain } from './explain.ts';
+import { explain, type Failure } from './explain.ts';
 import { namesOf, type Settings } from './settings.ts';
 
 // The certificate authority the settings name, as PEM text, or why it can't be read or holds no
 // certificate, said in the words of the way the connection is written; none named, none read
-function authorityOf(settings: Settings): { ca?: string } | { problem: Words } {
+function authorityOf(settings: Settings): { ca?: string } | { problem: Failure } {
   // 1. None named: the authorities Bun trusts
   const { caFile } = settings.tls;
   if (caFile === undefined) {
@@ -22,10 +22,10 @@ function authorityOf(settings: Settings): { ca?: string } | { problem: Words } {
   }
 
   // 2. The file, read whole, or why it can't be; the program's name for the file starts the
-  // sentence (`namesOf`: neutral words when it gives none)
+  // phrase (`namesOf`: neutral words when it gives none)
   const named =
     settings.url === undefined
-      ? say`${startingSentence(namesOf(settings).caFile)} names ${asPath(caFile)}`
+      ? say`${namesOf(settings).caFile} names ${asPath(caFile)}`
       : say`${asVariable(settings.url)}'s sslrootcert names ${asPath(caFile)}`;
   let ca: string;
   try {
@@ -33,10 +33,12 @@ function authorityOf(settings: Settings): { ca?: string } | { problem: Words } {
   } catch (error) {
     const code = errorCode(error);
     return {
-      problem:
-        code === 'ENOENT'
-          ? say`${named}, which doesn't exist.`
-          : say`${named}, which can't be read: ${reason(code ?? String(error))}.`
+      problem: {
+        what:
+          code === 'ENOENT'
+            ? say`${named}, which doesn't exist`
+            : say`${named}, which can't be read: ${reason(code ?? String(error))}`
+      }
     };
   }
 
@@ -44,7 +46,7 @@ function authorityOf(settings: Settings): { ca?: string } | { problem: Words } {
   // authorities Bun trusts, in place of the one named
   return /-----BEGIN (TRUSTED |X509 )?CERTIFICATE-----/.test(ca)
     ? { ca }
-    : { problem: say`${named}, which holds no certificate.` };
+    : { problem: { what: say`${named}, which holds no certificate` } };
 }
 
 /**
@@ -56,11 +58,11 @@ function authorityOf(settings: Settings): { ca?: string } | { problem: Words } {
  *
  * @param settings - How the database is reached ({@link Settings}).
  * @returns The connection, open, for the caller to end; or why it couldn't be opened, in a
- * person's words (`explain`), with nothing left open.
+ * person's words (`explain`: a {@link Failure}), with nothing left open.
  */
 export async function openConnection(
   settings: Settings
-): Promise<{ client: Client } | { problem: Words }> {
+): Promise<{ client: Client } | { problem: Failure }> {
   // 1. The authority to check the server against
   const authority = authorityOf(settings);
   if ('problem' in authority) {

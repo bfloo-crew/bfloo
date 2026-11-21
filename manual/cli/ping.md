@@ -53,7 +53,8 @@ It names itself to the server as `bfloo` (`application_name`), so you can see it
 ### What it never does
 
 - It never prints a password. Its messages name variables, never values, and a password in a
-  library's error message is replaced by `***`.
+  library's error message is replaced by `***`: a password of four characters or more wherever it
+  appears, a shorter one only where it stands alone, so a word that contains it stays whole.
 - It never reads `~/.pgpass`, and never lets libpq's `PG*` variables (`PGHOST`, `PGPASSWORD`,
   `PGSSLMODE` ...) change how it connects. A connection is what the config says. A server that asks
   for a password the connection does not give is a failure that says so.
@@ -70,7 +71,8 @@ from the server's own answer, so a provider that runs PostgreSQL 16 passes.
 
 Connecting gets ten seconds, and so does each query (the transaction's start, the time limit, the
 `SELECT` and the rollback each have their own ten). A database that does not answer in time fails
-with `<host>:<port> didn't answer in time.` No option changes the limits.
+with `<host>:<port> didn't answer in time`, and `Next:` says to check the host, the port and the
+network. No option changes the limits.
 
 ### TLS
 
@@ -95,18 +97,19 @@ and the `sslmode` and `sslrootcert` of an address are in [the config file](confi
 
 ### What a database's line says
 
-On success: `PostgreSQL 16.15 · 127.0.0.1:54703/postgres, role postgres, superuser · no TLS (this
-machine)`: the server's version, the host and port from the config, the database and role as the
-server says them, `superuser` when the role is one, and how the session is encrypted:
+On success: `PostgreSQL 16.15   127.0.0.1:54703/postgres   postgres (superuser)   no TLS, this
+machine`: the server's version, the host and port from the config and the database as the server
+says it, the role as the server says it (`(superuser)` when it is one), and how the session is
+encrypted:
 
-| Words                                                    | Means                                                               |
-| -------------------------------------------------------- | ------------------------------------------------------------------- |
-| `no TLS (this machine)`                                  | No TLS, to this machine.                                            |
-| `TLS 1.3, server verified`                               | The certificate and the name were checked.                          |
-| `TLS 1.3, signer verified, name not checked`             | `verify-ca`.                                                        |
-| `TLS 1.3, server not verified (this machine)`            | `require`, to this machine.                                         |
-| `⚠ TLS 1.3, server not verified (allowed in the config)` | `require`, to another machine, allowed with `allow_unverified_tls`. |
-| `⚠ no TLS (allowed in the config)`                       | `disable`, to another machine, allowed.                             |
+| Words                                                 | Means                                                                                      |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `no TLS, this machine`                                | No TLS, to this machine.                                                                   |
+| `TLS 1.3, server verified`                            | The certificate and the name were checked.                                                 |
+| `TLS 1.3, signer verified, name not checked`          | `verify-ca`.                                                                               |
+| `TLS 1.3, server not verified, this machine`          | `require`, to this machine.                                                                |
+| `TLS 1.3, server not verified, allowed in the config` | `require`, to another machine, allowed with `allow_unverified_tls`: the row is marked `⚠`. |
+| `no TLS, allowed in the config`                       | `disable`, to another machine, allowed: the row is marked `⚠`.                             |
 
 `TLS (version not reported)` stands in for the version when the server gives none, as behind a
 connection pooler.
@@ -114,15 +117,22 @@ connection pooler.
 With `channel_binding=require`, a second line under the database's line says the binding is used
 only when the server offers it.
 
-On failure, the line is the message, with a fix under it when there is one. The message names the
-variable, never its value.
+On failure, the row is a short phrase that says what happened, such as `127.0.0.1:1 refused the
+connection` or `the server refused the password for postgres, or has no role by that name`. Every
+name in it (a host, a role, a database) is shown bold and never quoted. Under it is the step to
+take, behind `Next:`: what the failure itself says to do (`start PostgreSQL there, or check the host
+and port`), or, for a refused password, the variable to check (`check DB_PASSWORD with bfloo env
+--env local`, or the variable of the whole address for a connection written as a `url`), or, when
+there is nothing more to say, where the variables come from (`bfloo env --env <name>`). A fix to
+write in the config is shown as `Fix:` and the lines to copy. The text names variables, never their
+values. In `--json`, the same failure is one sentence in `problem.message`.
 
 A database whose variables have no value is `– not set up here: ...`; with `--env`, it is `✗`.
 
-The last line counts them, as in `1 connection is reachable.`, `All 3 connections are reachable.`
-or `1 of 2 connections failed.` A count of databases not set up follows, as in `; 1 connection
-isn't set up here.` The line is `Nothing could be checked here: no environment is set up.` when no
-database could be tried.
+The first line counts them, as in `bfloo ping · reached · the database reached`, `bfloo ping ·
+reached · all 3 databases reached` or `bfloo ping · 1 failed · 1 of 2 databases reached`. A count
+of databases not set up follows, as in `; 1 not set up here`. It is `bfloo ping · nothing checked ·
+no environment is set up here` when no database could be tried.
 
 Without a terminal, or in CI, no spinner is drawn. On a terminal outside CI, the Bfloo CLI shows a
 spinner on stderr while it connects, and erases it for the report on stdout.
@@ -186,7 +196,7 @@ When the config cannot be used, or `--env` or `--db` names nothing, it prints `{
           "status": "failed",
           "problem": {
             "kind": "connection",
-            "message": "The server refused the password for 'postgres', or has no role by that name."
+            "message": "The server refused the password for postgres, or has no role by that name: check ANALYTICS_PASSWORD with bfloo env --env local."
           }
         }
       ]
@@ -220,7 +230,7 @@ When the config cannot be used, or `--env` or `--db` names nothing, it prints `{
 | `tls.version`                    | string or null   | The TLS version of the session, `null` when the server reports none.                |
 | `tls.allowed_unverified`         | boolean          | `true` when another machine's server is left unchecked, and the config allowed it.  |
 | `problem.kind`                   | string           | `settings`, `weak_tls`, `connection` or `unsupported_version`.                      |
-| `problem.message`                | string           | What went wrong, in words.                                                          |
+| `problem.message`                | string           | What went wrong, as one sentence: the failure and, after a colon, what to do.       |
 | `problem.fix`                    | array of strings | What to write to fix it, when there is a fix, such as `allow_unverified_tls: true`. |
 | `variables`                      | array of strings | The variables with no value. Only with `not_set_up`.                                |
 
@@ -243,13 +253,14 @@ bfloo ping
 ```
 
 ```text
-local
-  main       ✓ PostgreSQL 16.15 · 127.0.0.1:54703/postgres, role postgres, superuser · no TLS (this machine)
-  analytics  ✗ The server refused the password for 'postgres', or has no role by that name.
-production
-  main       – not set up here: PROD_DB_HOST, PROD_DB_USER and PROD_DB_PASSWORD aren't set (bfloo env --env production shows where they're looked for)
+bfloo ping · 1 failed · 1 of 2 databases reached; 1 not set up here
 
-1 of 2 connections failed; 1 connection isn't set up here.
+  local
+  ├─ ✓ main        PostgreSQL 16.15   127.0.0.1:54703/postgres   postgres (superuser)   no TLS, this machine
+  └─ ✗ analytics   the server refused the password for postgres, or has no role by that name
+                   Next: check ANALYTICS_PASSWORD with bfloo env --env local
+  production
+  └─ – main        not set up here: PROD_DB_HOST, PROD_DB_USER and PROD_DB_PASSWORD aren't set
 ```
 
 The exit code is 1.
@@ -261,12 +272,12 @@ bfloo ping --db main
 ```
 
 ```text
-local
-  main  ✓ PostgreSQL 16.15 · 127.0.0.1:54703/postgres, role postgres, superuser · no TLS (this machine)
-production
-  main  – not set up here: PROD_DB_HOST, PROD_DB_USER and PROD_DB_PASSWORD aren't set (bfloo env --env production shows where they're looked for)
+bfloo ping · reached · the database reached; 1 not set up here
 
-1 connection is reachable; 1 connection isn't set up here.
+  local
+  └─ ✓ main   PostgreSQL 16.15   127.0.0.1:54703/postgres   postgres (superuser)   no TLS, this machine
+  production
+  └─ – main   not set up here: PROD_DB_HOST, PROD_DB_USER and PROD_DB_PASSWORD aren't set
 ```
 
 The exit code is 0.
@@ -278,10 +289,11 @@ bfloo ping --env production
 ```
 
 ```text
-production
-  main  ✗ PROD_DB_HOST, PROD_DB_USER and PROD_DB_PASSWORD aren't set (bfloo env --env production shows where they're looked for)
+bfloo ping · 1 failed · 0 of 1 database reached
 
-1 of 1 connection failed.
+  production
+  └─ ✗ main   PROD_DB_HOST, PROD_DB_USER and PROD_DB_PASSWORD aren't set
+              Next: bfloo env --env production shows where they're looked for
 ```
 
 The exit code is 1.
@@ -293,16 +305,22 @@ bfloo ping
 ```
 
 ```text
-check
-  a  ✗ 0.0.0.0:54703 doesn't encrypt connections, and bfloo asks for TLS by default: turn TLS on at the server, or, if the network between is yours, add sslmode=disable to OFF_HOST_URL and allow it with allow_unverified_tls: true.
-  b  ✗ REQUIRE_URL asks for sslmode=require: the connection is encrypted, but nothing checks it reaches your server. Use sslmode=verify-full, or allow it for this connection in the configuration file with:
-         allow_unverified_tls: true
-  c  ✗ PREFER_URL asks for sslmode=prefer, which may connect without encryption and never checks the server: use sslmode=verify-full.
-  d  ✗ 127.0.0.1:1 refused the connection: is PostgreSQL running there?
-  e  ✗ 127.0.0.1:54703 has no database 'shop'.
+bfloo ping · 5 failed · 0 of 5 databases reached
 
-5 of 5 connections failed.
+  check
+  ├─ ✗ a   0.0.0.0:54703 doesn't encrypt connections, and bfloo asks for TLS by default
+  │        Next: turn TLS on at the server, or, if the network between is yours, add sslmode=disable to OFF_HOST_URL and allow it with allow_unverified_tls: true
+  ├─ ✗ b   REQUIRE_URL asks for sslmode=require: the connection is encrypted, but nothing checks it reaches your server. Use sslmode=verify-full, or allow it for this connection in the configuration file
+  │        Fix:
+  │        │ allow_unverified_tls: true
+  ├─ ✗ c   PREFER_URL asks for sslmode=prefer, which may connect without encryption and never checks the server: use sslmode=verify-full.
+  ├─ ✗ d   127.0.0.1:1 refused the connection
+  │        Next: start PostgreSQL there, or check the host and port
+  └─ ✗ e   127.0.0.1:54703 has no database shop
+           Next: create it, or check the database's name
 ```
+
+The exit code is 1.
 
 Here `a` reaches a local server by `0.0.0.0`, which counts as another machine, so TLS is asked for.
 `b` and `c` are refused before any connection is made.
@@ -316,10 +334,25 @@ bfloo ping
 ```
 
 ```text
-local
-  main  ✗ The server asks for a password, and the connection gives none: add password: { env: … }.
+bfloo ping · 1 failed · 0 of 1 database reached
 
-1 of 1 connection failed.
+  local
+  └─ ✗ main   the server asks for a password, and the connection gives none
+              Next: add password: { env: … }
+```
+
+### A host that does not exist
+
+```bash
+bfloo ping --db a
+```
+
+```text
+bfloo ping · 1 failed · 0 of 1 database reached
+
+  check
+  └─ ✗ a   nosuchhost.invalid can't be found
+           Next: check the host's name, or the network
 ```
 
 ### A name the config does not have
@@ -329,7 +362,11 @@ bfloo ping --db nope
 ```
 
 ```text
-Unknown database 'nope': the databases are 'main' and 'analytics'.
+✗ bfloo/config.yaml has no database nope
+
+  databases   main and analytics
+
+  Next: bfloo env lists every database and what it reads.
 ```
 
 This goes to stderr, with exit 2.

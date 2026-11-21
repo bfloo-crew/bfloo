@@ -64,8 +64,9 @@ programs, holds what marks a word in a sentence as a path, a variable, a command
 for a file in words (`errorCode`, `reason`). `packages/database` (`@bfloo/database`, private, bundled likewise and
 meant to be shared with other programs) holds the connecting code: `src/connection` (an address
 taken apart, the settings a database is reached with, every decision about TLS, a read-only
-session, a failure in words) and `src/lib/postgres.ts` (what PostgreSQL and libpq define); a file
-is imported by its subpath, as `@bfloo/database/connection/session`, and its test-only fixtures
+session, a failure in words: a short phrase and what to do, `explain` and `failureSentence`, as of
+2026-11-21; and `hideSecrets`, the one rule a password is hidden by) and `src/lib/postgres.ts`
+(what PostgreSQL and libpq define); a file is imported by its subpath, as `@bfloo/database/connection/session`, and its test-only fixtures
 as `@bfloo/database/test/postgres.fixtures`. Every command's text marks what a word is, never
 what colour it is: paths cyan, variables purple, commands (never broken across lines) and config
 keys bold, a thing's name (`name`: a table, a column, a branch) bold and whole, a code or

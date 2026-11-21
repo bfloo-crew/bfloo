@@ -114,7 +114,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
             options.environment,
             target.database,
             target.settings,
-            checked.problem
+            checked.problem.what
           )
         : targetProblem(
             'reached',

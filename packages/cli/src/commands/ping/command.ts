@@ -2,9 +2,10 @@
 // on a server bfloo works with. The reading and connecting are done here, around the pure report
 // (`renderPing`)
 
+import { WRONG_PASSWORD } from '@bfloo/database/connection/constants';
 import { readServer, versionProblem } from '@bfloo/database/connection/session';
 import { unverified } from '@bfloo/database/connection/tls';
-import { plain } from '@bfloo/words';
+import { asCommand, asVariable, plain, say } from '@bfloo/words';
 
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
@@ -14,7 +15,11 @@ import { unknownTarget } from '../../program/unknown-target.ts';
 import { withoutConfig } from '../../program/without-config.ts';
 import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
-import { connectionSettings, unsetVariables } from '../../variables/connection-settings.ts';
+import {
+  connectionSettings,
+  passwordVariable,
+  unsetVariables
+} from '../../variables/connection-settings.ts';
 import { SUPPORTED_VERSIONS } from '../../variables/constants.ts';
 import { readEnvFiles } from '../../variables/env-files.ts';
 import { envFilesOf, resolveEnvironment } from '../../variables/resolve.ts';
@@ -32,6 +37,7 @@ import {
 // One database checked: its variables, its settings, then the server, which must run the
 // PostgreSQL bfloo works with
 async function checkOne(
+  environment: string,
   database: string,
   connection: Parameters<typeof connectionSettings>[0],
   values: ReadonlyMap<string, string>,
@@ -56,10 +62,23 @@ async function checkOne(
   }
   const { settings } = made;
 
-  // 3. What the server says of itself, read in a session that changes nothing
+  // 3. What the server says of itself, read in a session that changes nothing; a failure shows its
+  // phrase and what it says to do, or, for a wrong password, the variable to check
   const read = await readServer(settings);
   if ('problem' in read) {
-    return { database, status: 'failed', kind: 'connection', message: read.problem };
+    const { what, next, code } = read.problem;
+    const variable = code === WRONG_PASSWORD ? passwordVariable(connection) : undefined;
+    const advice =
+      variable === undefined
+        ? next
+        : say`check ${asVariable(variable)} with ${asCommand(`bfloo env --env ${environment}`)}`;
+    return {
+      database,
+      status: 'failed',
+      kind: 'connection',
+      message: what,
+      ...(advice === undefined ? {} : { next: advice })
+    };
   }
   const { server } = read;
 
@@ -149,7 +168,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
             if (connection === undefined) {
               throw new Error(`${name} has no connection '${db}', which targetsOf gave.`);
             }
-            const checked = await checkOne(db, connection, found, root);
+            const checked = await checkOne(name, db, connection, found, root);
             const { ending, words } = lineOf(checked, strict);
             watched[at]?.[index]?.[ending](plain(words));
             return checked;

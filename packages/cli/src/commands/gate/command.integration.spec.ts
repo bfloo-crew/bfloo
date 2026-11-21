@@ -727,9 +727,10 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).toStartWith(
         '✗ bfloo gate could not be made: production could not be reached\n\n  database   main\n  address    127.0.0.1:'
       );
-      expect(outcome.stderr).toContain('refused the connection');
+      expect(outcome.stderr).toContain('  why        127.0.0.1:');
+      expect(outcome.stderr).toContain(' refused the connection\n');
       expect(outcome.stderr).toEndWith(
-        '  Next: bfloo ping --env production checks the connection; bfloo env --env production shows where its variables come from.\n'
+        '  Next: start PostgreSQL there, or check the host and port.\n'
       );
       expect(outcome.stderr + outcome.stdout).not.toContain('app:');
       expect(outcome.stderr + outcome.stdout).not.toContain('hunter2secret');
@@ -765,6 +766,26 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(4);
       expect(JSON.parse(outcome.stdout).problems).toMatchObject([{ kind: 'target_failed' }]);
+      expect(outcome.stdout).not.toContain('hunter2secret');
+    });
+
+    test('says TLS that checks nothing with its fix on lines of their own with --json', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await gate(argsOf('--json'), repo, {
+        ...shell,
+        PRODUCTION_DATABASE_URL:
+          'postgresql://app:hunter2secret@db.example.com:5432/prod?sslmode=require'
+      });
+
+      expect(outcome.exitCode).toBe(4);
+      expect(JSON.parse(outcome.stdout).problems).toMatchObject([
+        {
+          kind: 'target_failed',
+          message:
+            'bfloo gate could not be made: production could not be reached. database: main. why: PRODUCTION_DATABASE_URL asks for sslmode=require: the connection is encrypted, but nothing checks it reaches your server. Use sslmode=verify-full, or allow it for this connection in the configuration file.\nFix:\nallow_unverified_tls: true\nAdd it to the connection main in the config, if you accept a connection that checks nothing on the server.'
+        }
+      ]);
       expect(outcome.stdout).not.toContain('hunter2secret');
     });
 

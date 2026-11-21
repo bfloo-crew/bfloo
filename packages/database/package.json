@@ -7,6 +7,7 @@
     "./connection/constants": "./src/connection/constants.ts",
     "./connection/explain": "./src/connection/explain.ts",
     "./connection/open": "./src/connection/open.ts",
+    "./connection/secret": "./src/connection/secret.ts",
     "./connection/session": "./src/connection/session.ts",
     "./connection/settings": "./src/connection/settings.ts",
     "./connection/tls": "./src/connection/tls.ts",

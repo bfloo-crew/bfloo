@@ -112,8 +112,9 @@ Your own migrate command runs in your shell's environment, with these changes:
   them.
 
 Everything else in your environment is passed on. The address and its password are replaced by
-`***` in every line of your command's output that the Bfloo CLI shows (a password shorter than
-four characters is not replaced on its own; the address always is).
+`***` in every line of your command's output that the Bfloo CLI shows (a password of four
+characters or more wherever it appears, a shorter one only where it stands alone; the address
+always is).
 
 `BFLOO_REPLAY_DATABASE_URL` is a variable and never an option, because an option, with its
 password, shows in the list of a machine's processes. Its TLS rules are those of a `url`
@@ -402,6 +403,17 @@ Docker missing, with no `BFLOO_REPLAY_DATABASE_URL` set:
   image   postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
 
   Next: start Docker, or set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database.
+```
+
+A `BFLOO_REPLAY_DATABASE_URL` that points at a database that does not answer. `why` is a short
+phrase, with the host and port of the server and never a user or a password:
+
+```text
+✗ bfloo review could not be made: the throwaway database could not be read
+
+  why   127.0.0.1:54999 refused the connection
+
+  Next: check the address in BFLOO_REPLAY_DATABASE_URL, or leave it unset for bfloo to start a throwaway PostgreSQL with Docker.
 ```
 
 A file that cannot be written. The review itself was made and is printed first, so the error
