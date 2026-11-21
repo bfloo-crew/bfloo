@@ -111,8 +111,19 @@ const JSON_REFUSALS: {
     exitCode: 1,
     problem: {
       kind: 'project_exists',
-      message: `bfloo/config.yaml is here already. bfloo env shows what it reads and bfloo ping tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`,
+      message: `bfloo/config.yaml is here already. bfloo env shows what it reads, bfloo ping tests it; to add a database or an environment, edit it. ${CONFIG_DOCS}`,
       file: 'bfloo/config.yaml'
+    }
+  },
+  {
+    case: 'a --dir inside .git',
+    files: {},
+    args: ['--dir', '.git/hooks'],
+    exitCode: 2,
+    problem: {
+      kind: 'invalid_option',
+      message:
+        "That folder is inside .git, git's own. Start the project in the repository's folder."
     }
   },
   {
@@ -123,7 +134,7 @@ const JSON_REFUSALS: {
     problem: {
       kind: 'inside_project',
       message:
-        'This folder already belongs to the bfloo project here (bfloo/config.yaml). bfloo works from here: run bfloo ping. A second project here would hide that one. To add a database or an environment, edit bfloo/config.yaml.',
+        'This folder belongs to the Bfloo project here already (bfloo/config.yaml). bfloo ping works from here. A second project here would hide that one.',
       file: 'bfloo/config.yaml'
     }
   },
@@ -134,7 +145,7 @@ const JSON_REFUSALS: {
     exitCode: 1,
     problem: {
       kind: 'write_failed',
-      message: "Can't write bfloo/config.yaml: bfloo here isn't a folder."
+      message: "Couldn't write bfloo/config.yaml: bfloo here isn't a folder."
     }
   },
   {
@@ -145,7 +156,7 @@ const JSON_REFUSALS: {
     problem: {
       kind: 'invalid_option',
       message:
-        "--env 'Prod' isn't a name bfloo takes. A name is lowercase letters, digits, '-' and '_', starting with a letter."
+        "--env Prod isn't a name bfloo takes. A name is lowercase letters, digits, '-' and '_', starting with a letter."
     }
   }
 ];
@@ -202,8 +213,10 @@ describe('bfloo init', () => {
       exitCode: 1,
       stdout: '',
       stderr: [
-        'bfloo/config.yaml is here already.',
-        `bfloo env shows what it reads and bfloo ping tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`,
+        '✗ bfloo/config.yaml is here already',
+        '',
+        '  Next: bfloo env shows what it reads, bfloo ping tests it; to add a database or an environment, edit it.',
+        `  ${CONFIG_DOCS}`,
         ''
       ].join('\n')
     });
@@ -223,9 +236,11 @@ describe('bfloo init', () => {
       exitCode: 1,
       stdout: '',
       stderr: [
-        'This folder already belongs to the bfloo project here (bfloo/config.yaml).',
-        'bfloo works from here: run bfloo ping. A second project here would hide that one.',
-        'To add a database or an environment, edit bfloo/config.yaml.',
+        '✗ This folder belongs to the Bfloo project here already',
+        '',
+        '  config   bfloo/config.yaml',
+        '',
+        '  Next: bfloo ping works from here. A second project here would hide that one.',
         ''
       ].join('\n')
     });
@@ -253,18 +268,53 @@ describe('bfloo init', () => {
     {
       case: 'a name that breaks the rule',
       args: ['--db', 'My Shop'],
-      said: "--db 'My Shop' isn't a name bfloo takes. A name is lowercase letters, digits, '-' and '_', starting with a letter.\n"
+      said: [
+        "✗ --db My Shop isn't a name bfloo takes",
+        '',
+        "  rule   A name is lowercase letters, digits, '-' and '_', starting with a letter.",
+        '',
+        '  Next: bfloo init --help lists every option.',
+        ''
+      ].join('\n')
     },
     {
       case: 'a --dir with nothing there',
       args: ['--dir', '~/shop'],
-      said: "--dir ~/shop: no folder is there. The shell didn't expand '~' here: write the folder's path in full.\n"
+      said: [
+        '✗ --dir ~/shop names no folder',
+        '',
+        "  hint   The shell didn't expand '~' here: write the folder's path in full.",
+        '',
+        '  Next: bfloo init --help lists every option.',
+        ''
+      ].join('\n')
     },
-    { case: 'an empty --dir', args: ['--dir', ''], said: "--dir needs a folder's path.\n" },
+    {
+      case: 'an empty --dir',
+      args: ['--dir', ''],
+      said: "✗ --dir needs a folder's path\n\n  Next: bfloo init --help lists every option.\n"
+    },
+    {
+      case: 'an empty --env',
+      args: ['--env', ''],
+      said: [
+        '✗ --env needs a name',
+        '',
+        "  rule   A name is lowercase letters, digits, '-' and '_', starting with a letter.",
+        '',
+        '  Next: bfloo init --help lists every option.',
+        ''
+      ].join('\n')
+    },
     {
       case: 'a --dir inside .git',
       args: ['--dir', '.git/hooks'],
-      said: "That folder is inside .git, git's own: start the project in the repository's folder.\n"
+      said: [
+        "✗ That folder is inside .git, git's own",
+        '',
+        "  Next: Start the project in the repository's folder.",
+        ''
+      ].join('\n')
     }
   ])('refuses $case as a wrong call on stderr, writing nothing', async ({ args, said }) => {
     const repo = repoWith({ '.env': `DATABASE_URL=${ADDRESS}\n` });
@@ -404,8 +454,8 @@ describe('bfloo init', () => {
   });
 
   test.each([
-    { case: 'the person says no', lines: ['n'], said: 'Nothing written.\n' },
-    { case: 'the input ends', lines: [], said: 'Nothing written: no answer came.\n' }
+    { case: 'the person says no', lines: ['n'], said: '– Nothing written: you answered no\n' },
+    { case: 'the input ends', lines: [], said: '– Nothing written: no answer came\n' }
   ])('writes nothing when $case', async ({ lines, said }) => {
     const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
     const before = tree(repo);
@@ -428,7 +478,7 @@ describe('bfloo init', () => {
     const ran = await init([], repo, { ask });
 
     expect(ran.exitCode).toBe(1);
-    expect(ran.stderr).toStartWith('bfloo/config.yaml is here already.\n');
+    expect(ran.stderr).toStartWith('✗ bfloo/config.yaml is here already\n');
     expect(readFileSync(join(repo, 'bfloo', 'config.yaml'), 'utf8')).toBe('the other init\n');
     expect(existsSync(join(repo, '.gitignore'))).toBe(false);
   });

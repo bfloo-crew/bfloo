@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { tempFolder } from '@bfloo/test-harness';
-import { asKey, asPath, say } from '@bfloo/words';
+import { asKey, say } from '@bfloo/words';
 
 import { SOUND } from '../test/config.fixtures.ts';
 import { loadConfig } from './load.ts';
@@ -63,7 +63,9 @@ describe('loadConfig', () => {
 
     expect(loadConfig(folder)).toEqual({
       found: 'unreadable',
-      message: say`Can't look for ${asPath('bfloo/config.yaml')} in '${asPath(folder)}': a symbolic link points back at itself.`
+      of: 'folder',
+      path: folder,
+      reason: 'a symbolic link points back at itself'
     });
   });
 
@@ -76,7 +78,9 @@ describe('loadConfig', () => {
 
     expect(loadConfig(folder)).toEqual({
       found: 'unreadable',
-      message: say`Can't read '${asPath(file)}': permission denied.`
+      of: 'config',
+      path: file,
+      reason: 'permission denied'
     });
   });
 });

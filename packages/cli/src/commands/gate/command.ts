@@ -15,21 +15,21 @@ import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { checklistOf, stepped } from '../../pipeline/checklist.ts';
 import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';
-import { pipelineOptions } from '../../pipeline/options.ts';
 import { refusal } from '../../pipeline/refusal.ts';
 import { replayShown } from '../../pipeline/replaying.ts';
 import { commitsOf, headNameOf, repositoryOf, throwawayOf } from '../../pipeline/repository.ts';
 import { writeOutput } from '../../pipeline/write.ts';
-import { formatOf, JSON_OPTION } from '../../program/options.ts';
+import { formatOf } from '../../program/options.ts';
 import type { Command, Context, OptionValues } from '../../program/types.ts';
 import { unknownTarget } from '../../program/unknown-target.ts';
 import { VERSION } from '../../program/version.ts';
 import { withoutConfig } from '../../program/without-config.ts';
+import { optionsHelp, wrongCall } from '../../program/wrong-call.ts';
 import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
 import { gateRecordOf } from '../../review/gate-record.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
-import { optionsOf } from './options.ts';
+import { GATE_OPTIONS, optionsOf } from './options.ts';
 import { exitCodeOf, renderGate } from './report.ts';
 import { checkingStep, readingStep } from './steps.ts';
 import { checkTarget, readTarget, targetSettingsOf } from './target.ts';
@@ -42,7 +42,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const format = formatOf(values);
   const options = optionsOf(values);
   if ('problems' in options) {
-    return refusal('invalid_option', options.problems, format, 2);
+    return wrongCall(options.problems, optionsHelp('gate'), format);
   }
 
   // 2. The project's config, or the outcome saying why there is none, and the environment `--env`
@@ -243,32 +243,6 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  */
 export const GATE: Command = {
   summary: 'Blocks a deploy to a database that has drifted, or a dangerous change',
-  options: {
-    env: {
-      type: 'string',
-      value: 'name',
-      description: 'The environment in the config whose database is the target',
-      required: true
-    },
-    base: {
-      type: 'string',
-      value: 'ref',
-      description:
-        'The commit already deployed to the target, whose migrations the target should hold',
-      required: true
-    },
-    ...pipelineOptions('The commit to deploy'),
-    'accept-danger': {
-      type: 'boolean',
-      description:
-        'Let danger findings through, only in a job a person approved, such as a GitHub environment with required reviewers; drift is never let through'
-    },
-    record: {
-      type: 'string',
-      value: 'file',
-      description: "Write the gate record's JSON to this file"
-    },
-    json: JSON_OPTION
-  },
+  options: GATE_OPTIONS,
   run
 };

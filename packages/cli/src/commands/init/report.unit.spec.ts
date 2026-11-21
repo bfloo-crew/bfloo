@@ -6,17 +6,17 @@
 import { describe, expect, test } from 'bun:test';
 
 import { HANG } from '@bfloo/terminal';
-import { asCommand, asKey, asPath, asVariable, say } from '@bfloo/words';
+import { asCommand, asKey, asName, asPath, asVariable, say } from '@bfloo/words';
 
 import { CONFIG_DOCS } from '../../config/constants.ts';
-import { asName, mark } from '../../output/spans.ts';
+import { mark } from '../../output/spans.ts';
 import { render } from '../../output/terminal.ts';
 import type { Text } from '../../output/types.ts';
 import { planWith, planWithNothingFound } from './plan.fixtures.ts';
 import {
-  existsWords,
+  existsRefusal,
   initJson,
-  insideWords,
+  insideRefusal,
   type JsonGit,
   planLines,
   planNotes,
@@ -722,24 +722,53 @@ describe('initJson', () => {
 });
 
 describe('the refusals', () => {
-  test('say a config is here, how to see and test it, and how to add to it', () => {
-    expect(existsWords('bfloo/config.yaml')).toEqual([
-      say`${asPath('bfloo/config.yaml')} is here already.`,
-      say`${asCommand('bfloo env')} shows what it reads and ${asCommand('bfloo ping')} tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`
-    ]);
+  test('say a config is here, how to see and test it, how to add to it, and where the manual is', () => {
+    const { text, message } = existsRefusal('bfloo/config.yaml');
+
+    expect(render(text, 0)).toBe(
+      [
+        '✗ bfloo/config.yaml is here already',
+        '',
+        '  Next: bfloo env shows what it reads, bfloo ping tests it; to add a database or an environment, edit it.',
+        `  ${CONFIG_DOCS}`,
+        ''
+      ].join('\n')
+    );
+    expect(message).toBe(
+      `bfloo/config.yaml is here already. bfloo env shows what it reads, bfloo ping tests it; to add a database or an environment, edit it. ${CONFIG_DOCS}`
+    );
   });
 
-  test('say the folder belongs to a project above, which bfloo already works in', () => {
-    expect(insideWords('../..', '../../bfloo/config.yaml')).toEqual([
-      say`This folder already belongs to the bfloo project in ${asPath('../..')} (${asPath('../../bfloo/config.yaml')}).`,
-      say`bfloo works from here: run ${asCommand('bfloo ping')}. A second project here would hide that one.`,
-      say`To add a database or an environment, edit ${asPath('../../bfloo/config.yaml')}.`
-    ]);
+  test('say the folder belongs to a project above, naming it in words and its config as a field', () => {
+    const { text, message } = insideRefusal('..', '../bfloo/config.yaml');
+
+    expect(render(text, 0)).toBe(
+      [
+        '✗ This folder belongs to the Bfloo project in the folder above already',
+        '',
+        '  config   ../bfloo/config.yaml',
+        '',
+        '  Next: bfloo ping works from here. A second project here would hide that one.',
+        ''
+      ].join('\n')
+    );
+    expect(message).toBe(
+      'This folder belongs to the Bfloo project in the folder above already (../bfloo/config.yaml). bfloo ping works from here. A second project here would hide that one.'
+    );
+  });
+
+  test('say the project is in a path when it is further above, marked as one', () => {
+    expect(render(insideRefusal('../..', '../../bfloo/config.yaml').text, 0)).toStartWith(
+      '✗ This folder belongs to the Bfloo project in ../.. already\n'
+    );
+    expect(insideRefusal('../..', '../../bfloo/config.yaml').text[0]).toContainEqual(
+      asPath('../..')
+    );
   });
 
   test('say the project is here, not "in .", when the folder is the one bfloo runs in', () => {
-    expect(insideWords('.', 'bfloo/config.yaml')[0]).toEqual(
-      say`This folder already belongs to the bfloo project here (${asPath('bfloo/config.yaml')}).`
+    expect(render(insideRefusal('.', 'bfloo/config.yaml').text, 0)).toStartWith(
+      '✗ This folder belongs to the Bfloo project here already\n'
     );
   });
 });

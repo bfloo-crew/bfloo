@@ -12,12 +12,14 @@ import { CONFIG_FILE } from './constants.ts';
 
 /**
  * The search for a project's config stopped at a folder whose config it couldn't check, such as
- * one bfloo isn't allowed into: saying there is no config would be a guess. Its words say where,
- * and why, for a person to read; its message, the same as plain text.
+ * one bfloo isn't allowed into: saying there is no config would be a guess. Its message says where,
+ * and why, in plain text; {@link searchStoppedWords} says it as a person is shown it.
  */
 export class ConfigSearchError extends Error {
-  /** Where the search stopped, and why, its paths marked. */
-  readonly words: Words;
+  /** The folder whose config couldn't be checked, absolute. */
+  readonly folder: string;
+  /** Why, in words, such as `permission denied`. */
+  readonly reason: string;
 
   /**
    * Says where the search stopped, and why.
@@ -26,10 +28,27 @@ export class ConfigSearchError extends Error {
    * @param code - The system's code for why, such as `EACCES`.
    */
   constructor(folder: string, code: string) {
-    const words = say`Can't look for ${asPath(CONFIG_FILE)} in '${asPath(folder)}': ${reason(code)}.`;
-    super(plain(words));
-    this.words = words;
+    const why = reason(code);
+    super(plain(say`Couldn't look for ${asPath(CONFIG_FILE)} in ${asPath(folder)}: ${why}`));
+    this.folder = folder;
+    this.reason = why;
   }
+}
+
+/**
+ * Says where a search for the config stopped, and why, as a person is shown it: the folder from
+ * where bfloo runs ({@link shownPath}, {@link folderWords}), with no full stop. The one sentence
+ * for every command, whichever way the search was met.
+ *
+ * @param cwd - The folder bfloo runs in.
+ * @param error - The search's error, or its folder and reason.
+ * @returns The words.
+ */
+export function searchStoppedWords(
+  cwd: string,
+  { folder, reason: why }: Pick<ConfigSearchError, 'folder' | 'reason'>
+): Words {
+  return say`Couldn't look for ${asPath(CONFIG_FILE)} in ${folderWords(shownPath(cwd, folder))}: ${why}`;
 }
 
 /**
@@ -76,6 +95,18 @@ export function configOf(root: string): string {
 export function shownPath(cwd: string, path: string): string {
   const from = relative(cwd, path);
   return from === '' ? '.' : isAbsolute(from) ? path : from.split(sep).join('/');
+}
+
+/**
+ * Names a folder in a sentence from the path a person is shown ({@link shownPath}): the folder
+ * bfloo runs in and the one above it in words, as a bare `.` or `..` in a sentence is a riddle;
+ * any other as its path, marked.
+ *
+ * @param shown - The folder's path, as {@link shownPath} gives it.
+ * @returns The words naming it.
+ */
+export function folderWords(shown: string): Words {
+  return shown === '.' ? ['this folder'] : shown === '..' ? ['the folder above'] : [asPath(shown)];
 }
 
 /**

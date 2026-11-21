@@ -5,7 +5,6 @@ import { readFileSync } from 'node:fs';
 import type { z } from 'zod';
 
 import { errorCode, reason } from '@bfloo/error-code';
-import { asPath, say, type Words } from '@bfloo/words';
 
 import { readConfig } from '../config/read.ts';
 import type { Config_Schema } from '../config/schema/file.ts';
@@ -22,8 +21,8 @@ import { ConfigSearchError, findConfig, projectFolder } from './find.ts';
  * | `problems`   | The file breaks a rule               |
  * | `config`     | The file is sound                    |
  *
- * What each case holds is beside it: the message, the file, its problems, the project's folder,
- * the config as {@link Config_Schema} gives it.
+ * What each case holds is beside it: what can't be read, the file, its problems, the project's
+ * folder, the config as {@link Config_Schema} gives it.
  */
 export type LoadedConfig =
   | {
@@ -33,8 +32,12 @@ export type LoadedConfig =
   | {
       /** The config, or a folder on the way to it, can't be read. */
       found: 'unreadable';
-      /** Where, and why, for a person to read. */
-      message: Words;
+      /** What can't be read: the `config` file, or a `folder` the search met on its way. */
+      of: 'config' | 'folder';
+      /** Its absolute path. */
+      path: string;
+      /** Why, in words, such as `permission denied`. */
+      reason: string;
     }
   | {
       /** The config breaks a rule. */
@@ -72,7 +75,7 @@ export function loadConfig(cwd: string): LoadedConfig {
     file = findConfig(cwd);
   } catch (error) {
     if (error instanceof ConfigSearchError) {
-      return { found: 'unreadable', message: error.words };
+      return { found: 'unreadable', of: 'folder', path: error.folder, reason: error.reason };
     }
     throw error;
   }
@@ -88,7 +91,7 @@ export function loadConfig(cwd: string): LoadedConfig {
     // An error with no system code is a bug, not the disk's state
     const code = errorCode(error);
     if (code !== undefined) {
-      return { found: 'unreadable', message: say`Can't read '${asPath(file)}': ${reason(code)}.` };
+      return { found: 'unreadable', of: 'config', path: file, reason: reason(code) };
     }
     throw error;
   }

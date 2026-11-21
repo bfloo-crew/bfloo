@@ -11,3 +11,14 @@
 export function withFullStop(sentence: string): string {
   return /[.?!]$/.test(sentence) ? sentence : `${sentence}.`;
 }
+
+/**
+ * Gives a sentence a small first letter, to carry it on after a colon: a description written as a
+ * sentence of its own, `The command that…`, read as `…: the command that…`.
+ *
+ * @param sentence - The sentence.
+ * @returns The sentence, its first letter lower case.
+ */
+export function lowercaseFirst(sentence: string): string {
+  return sentence.charAt(0).toLowerCase() + sentence.slice(1);
+}

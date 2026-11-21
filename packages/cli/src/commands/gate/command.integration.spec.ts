@@ -613,9 +613,13 @@ describePostgres("the run's server", () => {
         exitCode: 2,
         stdout: '',
         stderr: linesOf(
-          '--env is needed: the environment in the config whose database is the target.',
-          '--base is needed: the commit already deployed to the target.',
-          '--migrate is needed: the command that runs your migrations.'
+          '✗ bfloo gate needs 3 more options',
+          '',
+          '  --env <name>          the environment in the config whose database is the target',
+          '  --base <ref>          the commit already deployed to the target, whose migrations the target should hold',
+          '  --migrate <command>   the command that runs your migrations, run in a shell in each checkout',
+          '',
+          '  Next: bfloo gate --help lists every option.'
         )
       });
     });
@@ -625,8 +629,14 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(2);
       expect(
-        JSON.parse(outcome.stdout).problems.map((problem: { kind: string }) => problem.kind)
-      ).toEqual(['invalid_option', 'invalid_option', 'invalid_option', 'invalid_option']);
+        JSON.parse(outcome.stdout).problems.map((problem: { message: string }) => problem.message)
+      ).toEqual([
+        'bfloo gate needs 3 more options.',
+        '--env is needed: the environment in the config whose database is the target.',
+        '--base is needed: the commit already deployed to the target, whose migrations the target should hold.',
+        '--migrate is needed: the command that runs your migrations, run in a shell in each checkout.',
+        '--time-limit must be a whole number of minutes from 1 to 35791.'
+      ]);
     });
 
     test('says there is no project where there is no config, ending with 4', async () => {
@@ -634,7 +644,7 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
-      expect(outcome.stderr).toContain('No Bfloo project here');
+      expect(outcome.stderr).toStartWith('✗ No Bfloo project here');
     });
 
     test('says an environment the config does not have, ending with 2', async () => {
@@ -648,8 +658,9 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(2);
       expect(outcome.stdout).toBe('');
-      expect(outcome.stderr).toContain("environment 'prodution'");
-      expect(outcome.stderr).toContain('production');
+      expect(outcome.stderr).toStartWith(
+        '✗ bfloo/config.yaml has no environment prodution. Did you mean production?\n'
+      );
     });
 
     test('says the target is not set up when its variable has no value', async () => {

@@ -187,7 +187,12 @@ describe('bfloo env', () => {
     expect(await env(['--env', 'locl'], project())).toEqual({
       exitCode: 2,
       stdout: '',
-      stderr: "Unknown environment 'locl': did you mean 'local'?\n"
+      stderr: [
+        '✗ bfloo/config.yaml has no environment locl. Did you mean local?',
+        '',
+        '  Next: bfloo env lists every environment and what it reads.',
+        ''
+      ].join('\n')
     });
   });
 
@@ -195,7 +200,14 @@ describe('bfloo env', () => {
     expect(await env(['--env', 'staging'], project())).toEqual({
       exitCode: 2,
       stdout: '',
-      stderr: "Unknown environment 'staging': the environments are 'local' and 'production'.\n"
+      stderr: [
+        '✗ bfloo/config.yaml has no environment staging',
+        '',
+        '  environments   local and production',
+        '',
+        '  Next: bfloo env lists every environment and what it reads.',
+        ''
+      ].join('\n')
     });
   });
 
@@ -203,9 +215,12 @@ describe('bfloo env', () => {
     expect(await env([], tempFolder())).toEqual({
       exitCode: 1,
       stdout: '',
-      stderr:
-        'No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.\n' +
-        "Start one with 'bfloo init'.\n"
+      stderr: [
+        '✗ No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it',
+        '',
+        '  Next: bfloo init starts one.',
+        ''
+      ].join('\n')
     });
   });
 
@@ -321,7 +336,8 @@ describe('bfloo env --json', () => {
         problems: [
           {
             kind: 'unreadable',
-            message: `Can't look for bfloo/config.yaml in '${root}': a symbolic link points back at itself.`
+            message:
+              "Couldn't look for bfloo/config.yaml in this folder: a symbolic link points back at itself."
           }
         ]
       },
@@ -338,7 +354,7 @@ describe('bfloo env --json', () => {
         problems: [
           {
             kind: 'unknown_environment',
-            message: "Unknown environment 'prodution': did you mean 'production'?"
+            message: 'bfloo/config.yaml has no environment prodution. Did you mean production?'
           }
         ]
       },

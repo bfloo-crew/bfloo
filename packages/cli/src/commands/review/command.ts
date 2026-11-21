@@ -10,7 +10,6 @@ import { findingsOf } from '../../findings/rules.ts';
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { checklistOf } from '../../pipeline/checklist.ts';
-import { pipelineOptions } from '../../pipeline/options.ts';
 import { refusal } from '../../pipeline/refusal.ts';
 import { replayShown } from '../../pipeline/replaying.ts';
 import {
@@ -21,13 +20,14 @@ import {
   throwawayOf
 } from '../../pipeline/repository.ts';
 import { writeOutput } from '../../pipeline/write.ts';
-import { formatOf, JSON_OPTION } from '../../program/options.ts';
+import { formatOf } from '../../program/options.ts';
 import type { Command, Context, OptionValues } from '../../program/types.ts';
 import { VERSION } from '../../program/version.ts';
+import { optionsHelp, wrongCall } from '../../program/wrong-call.ts';
 import { commentOf } from '../../review/comment.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
 import { reviewRecordOf } from '../../review/record.ts';
-import { optionsOf } from './options.ts';
+import { optionsOf, REVIEW_OPTIONS } from './options.ts';
 import { exitCodeOf, renderReview, type WrittenFiles } from './report.ts';
 
 // `REVIEW`'s run: the repository, the throwaway database and the two commits found, the
@@ -38,7 +38,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const format = formatOf(values);
   const options = optionsOf(values, cwd);
   if ('problems' in options) {
-    return refusal('invalid_option', options.problems, format, 2);
+    return wrongCall(options.problems, optionsHelp('review'), format);
   }
 
   // 2. The git repository the folder is in; why there is none, said by what git answered
@@ -177,26 +177,6 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  */
 export const REVIEW: Command = {
   summary: "Replays a pull request's migrations and reviews what they do",
-  options: {
-    base: {
-      type: 'string',
-      value: 'ref',
-      description:
-        "The pull request's base, a branch or a commit; the review starts where the head branched off it",
-      required: true
-    },
-    ...pipelineOptions("The pull request's head"),
-    comment: {
-      type: 'string',
-      value: 'file',
-      description: "Write the pull request comment's Markdown to this file"
-    },
-    record: {
-      type: 'string',
-      value: 'file',
-      description: "Write the review record's JSON to this file"
-    },
-    json: JSON_OPTION
-  },
+  options: REVIEW_OPTIONS,
   run
 };

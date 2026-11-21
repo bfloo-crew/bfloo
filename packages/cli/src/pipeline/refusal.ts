@@ -44,23 +44,21 @@ function linesOf(words: Words): Line[] {
  * @param kind - What kind of problem it is, as a script can branch on.
  * @param problems - What is wrong and what to do about it, each in a person's words.
  * @param format - `text` for a person, `json` when the command was given `--json`.
- * @param exitCode - `2` for a call that was wrong; left out, `COULD_NOT_BE_MADE` (`4`) for a run
- *   that could not be made, so no call site spells it.
- * @returns What the command ends with.
+ * @returns What the command ends with: exit code `COULD_NOT_BE_MADE` (`4`). A call that was wrong
+ * is `wrongCall`'s.
  */
 export function refusal(
   kind: JsonProblem['kind'],
   problems: readonly Words[],
-  format: Format,
-  exitCode: 2 | typeof COULD_NOT_BE_MADE = COULD_NOT_BE_MADE
+  format: Format
 ): Outcome {
   // Said in the form asked for
   if (format === 'json') {
     return {
-      exitCode,
+      exitCode: COULD_NOT_BE_MADE,
       stdout: problemsJson(problems.map((words) => ({ kind, message: plain(words) }))),
       stderr: []
     };
   }
-  return { exitCode, stdout: [], stderr: problems.flatMap(linesOf) };
+  return { exitCode: COULD_NOT_BE_MADE, stdout: [], stderr: problems.flatMap(linesOf) };
 }

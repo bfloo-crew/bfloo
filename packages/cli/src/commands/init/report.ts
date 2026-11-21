@@ -6,6 +6,7 @@ import type { Label } from '@bfloo/terminal';
 import {
   asCommand,
   asKey,
+  asName,
   asPath,
   asVariable,
   joinedWords,
@@ -17,13 +18,16 @@ import {
 } from '@bfloo/words';
 
 import { CONFIG_DOCS } from '../../config/constants.ts';
-import { COLUMN_GAP, NEXT_WORD } from '../../output/constants.ts';
+import { COLUMN_GAP, ERROR_INDENT, NEXT_WORD } from '../../output/constants.ts';
+import { errorBlock } from '../../output/error-block.ts';
 import { footerLines } from '../../output/footer.ts';
 import { columnLine, edged, hung, indented } from '../../output/layout.ts';
+import { urlLink } from '../../output/links.ts';
 import { type NextStep, nextSteps } from '../../output/next-step.ts';
-import { asName, mark } from '../../output/spans.ts';
+import { mark } from '../../output/spans.ts';
 import type { Line, MarkName, Text } from '../../output/types.ts';
 import { verdictLine } from '../../output/verdict.ts';
+import { folderWords } from '../../project/find.ts';
 import { assembled, PART_INDENT } from '../../report/assemble.ts';
 import {
   ENV_FILE,
@@ -346,18 +350,29 @@ export function initJson(plan: Plan, ending: Ending): InitJson {
   };
 }
 
+/** What `bfloo init` says when it refuses: as an error for a person, and as a message for a script. */
+export interface Refusal {
+  /** The error, for stderr. */
+  text: Text;
+  /** What it says, as plain text, for a `--json` problem's `message`. */
+  message: string;
+}
+
 /**
  * Says that a config is here already, as `bfloo init` refuses to start another: how to see what
- * it reads and test it, and how to add to it.
+ * it reads and test it, how to add to it, and the manual's page on the config, on a line of its
+ * own.
  *
  * @param config - The config's path, as shown.
- * @returns The lines.
+ * @returns The refusal.
  */
-export function existsWords(config: string): Words[] {
-  return [
-    say`${asPath(config)} is here already.`,
-    say`${asCommand('bfloo env')} shows what it reads and ${asCommand('bfloo ping')} tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`
-  ];
+export function existsRefusal(config: string): Refusal {
+  const summary = say`${asPath(config)} is here already`;
+  const next = say`${asCommand('bfloo env')} shows what it reads, ${asCommand('bfloo ping')} tests it; to add a database or an environment, edit it.`;
+  return {
+    text: [...errorBlock({ summary, next }), indented([urlLink(CONFIG_DOCS)], ERROR_INDENT)],
+    message: `${plain(summary)}. ${plain(next)} ${CONFIG_DOCS}`
+  };
 }
 
 /**
@@ -366,15 +381,16 @@ export function existsWords(config: string): Words[] {
  *
  * @param folder - The other project's folder, as shown: `.` for the folder bfloo runs in.
  * @param config - Its config's path, as shown.
- * @returns The lines.
+ * @returns The refusal.
  */
-export function insideWords(folder: string, config: string): Words[] {
-  const where = folder === '.' ? ['here'] : say`in ${asPath(folder)}`;
-  return [
-    say`This folder already belongs to the bfloo project ${where} (${asPath(config)}).`,
-    say`bfloo works from here: run ${asCommand('bfloo ping')}. A second project here would hide that one.`,
-    say`To add a database or an environment, edit ${asPath(config)}.`
-  ];
+export function insideRefusal(folder: string, config: string): Refusal {
+  const where = folder === '.' ? ['here'] : say`in ${folderWords(folder)}`;
+  const summary = say`This folder belongs to the Bfloo project ${where} already`;
+  const next = say`${asCommand('bfloo ping')} works from here. A second project here would hide that one.`;
+  return {
+    text: errorBlock({ summary, fields: [{ label: 'config', value: [asPath(config)] }], next }),
+    message: `${plain(summary)} (${config}). ${plain(next)}`
+  };
 }
 
 // A note as a line of the summary: its mark, then its words, carrying on under them

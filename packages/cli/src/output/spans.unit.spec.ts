@@ -1,9 +1,12 @@
-// `asName`, `asCode`, `asDim` and `mark`: each span is marked by what it is, and the five marks
-// have one glyph, one meaning and one look each, as `render` shows them in colour and without
+// `asCode`, `asDim` and `mark`, and the look of a name (`@bfloo/words`' `asName`): each span is
+// marked by what it is, and the five marks have one glyph, one meaning and one look each, as
+// `render` shows them in colour and without
 
 import { describe, expect, test } from 'bun:test';
 
-import { asCode, asDim, asName, mark } from './spans.ts';
+import { asName } from '@bfloo/words';
+
+import { asCode, asDim, mark } from './spans.ts';
 import { render } from './terminal.ts';
 
 describe('asName, asCode and asDim', () => {

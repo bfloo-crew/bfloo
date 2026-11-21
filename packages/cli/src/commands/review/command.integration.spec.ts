@@ -810,7 +810,9 @@ describePostgres("the run's server", () => {
         exitCode: 2,
         stdout: '',
         stderr: linesOf(
-          '--comment and --record name the same file: the second would replace the first.'
+          '✗ --comment and --record name the same file: the second would replace the first',
+          '',
+          '  Next: bfloo review --help lists every option.'
         )
       });
       expect(existsSync(same)).toBe(false);
@@ -890,9 +892,14 @@ describePostgres("the run's server", () => {
         exitCode: 2,
         stdout: '',
         stderr: [
-          "--base is needed: the pull request's base, a branch or a commit.",
-          '--migrate is needed: the command that runs your migrations.',
-          '--time-limit is a whole number of minutes from 1 to 35791.',
+          '✗ bfloo review needs 2 more options',
+          '',
+          "  --base <ref>          the pull request's base, a branch or a commit; the review starts where the head branched off it",
+          '  --migrate <command>   the command that runs your migrations, run in a shell in each checkout',
+          '',
+          '✗ --time-limit must be a whole number of minutes from 1 to 35791',
+          '',
+          '  Next: bfloo review --help lists every option.',
           ''
         ].join('\n'),
         wrote: false
@@ -911,7 +918,12 @@ describePostgres("the run's server", () => {
       expect(outcome).toEqual({
         exitCode: 2,
         stdout: '',
-        stderr: '--time-limit is a whole number of minutes from 1 to 35791.\n',
+        stderr: [
+          '✗ --time-limit must be a whole number of minutes from 1 to 35791',
+          '',
+          '  Next: bfloo review --help lists every option.',
+          ''
+        ].join('\n'),
         wrote: false
       });
     });
@@ -939,7 +951,7 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(2);
       expect(outcome.stdout).toBe('');
-      expect(outcome.stderr).toStartWith("Unknown option '--database-url'");
+      expect(outcome.stderr).toStartWith('✗ bfloo review has no option --database-url\n');
       expect(outcome.stderr).not.toContain(connection.password);
       expect(outcome.wrote).toBe(false);
     });
@@ -1128,9 +1140,19 @@ describePostgres("the run's server", () => {
       const outcome = await review(['--json'], addingATable(), {});
 
       expect(outcome.exitCode).toBe(2);
-      expect(
-        JSON.parse(outcome.stdout).problems.map((problem: { kind: string }) => problem.kind)
-      ).toEqual(['invalid_option', 'invalid_option']);
+      expect(JSON.parse(outcome.stdout).problems).toEqual([
+        { kind: 'invalid_option', message: 'bfloo review needs 2 more options.' },
+        {
+          kind: 'invalid_option',
+          message:
+            "--base is needed: the pull request's base, a branch or a commit; the review starts where the head branched off it."
+        },
+        {
+          kind: 'invalid_option',
+          message:
+            '--migrate is needed: the command that runs your migrations, run in a shell in each checkout.'
+        }
+      ]);
     });
 
     test('says a database that is not empty as a replay_failed problem', async () => {

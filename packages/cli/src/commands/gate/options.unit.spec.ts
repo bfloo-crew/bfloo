@@ -5,16 +5,39 @@ import { describe, expect, test } from 'bun:test';
 
 import { plain } from '@bfloo/words';
 
+import { render } from '../../output/terminal.ts';
 import { DEFAULT_POSTGRES_IMAGE } from '../../pipeline/constants.ts';
 import { type GateOptions, optionsOf } from './options.ts';
 
 // The least a call needs
 const NEEDED = { env: 'production', base: 'v1', migrate: 'bun run migrate' };
 
-// The text of every problem of a call, or the options when it has none
+// A problem as a person reads it
+interface ShownProblem {
+  /** Its summary, as text. */
+  summary: string;
+  /** Each field: its label, and its value as text. */
+  fields: string[][];
+}
+
+// What `--json` says of every problem of a call, or the options when it has none
 function checked(values: Record<string, string | boolean>): GateOptions | string[] {
   const options = optionsOf(values);
-  return 'problems' in options ? options.problems.map(plain) : options;
+  return 'problems' in options
+    ? options.problems.flatMap(({ summary, messages }) => messages ?? [plain(summary)])
+    : options;
+}
+
+// Every problem of a call as a person reads it: its summary, and its fields' labels and values
+function shown(values: Record<string, string | boolean>): ShownProblem[] {
+  const options = optionsOf(values);
+  if (!('problems' in options)) {
+    throw new Error('Expected the call to have problems.');
+  }
+  return options.problems.map(({ summary, fields = [] }) => ({
+    summary: plain(summary),
+    fields: fields.map(({ label, value }) => [label, render([value], 0).trimEnd()])
+  }));
 }
 
 describe('optionsOf', () => {
@@ -56,12 +79,39 @@ describe('optionsOf', () => {
     });
   });
 
-  test('says every option left out or bad at once, --env first', () => {
+  test('says every option left out or bad at once, --env first, for a script', () => {
     expect(checked({ 'time-limit': 'x' })).toEqual([
+      'bfloo gate needs 3 more options.',
       '--env is needed: the environment in the config whose database is the target.',
-      '--base is needed: the commit already deployed to the target.',
-      '--migrate is needed: the command that runs your migrations.',
-      '--time-limit is a whole number of minutes from 1 to 35791.'
+      '--base is needed: the commit already deployed to the target, whose migrations the target should hold.',
+      '--migrate is needed: the command that runs your migrations, run in a shell in each checkout.',
+      '--time-limit must be a whole number of minutes from 1 to 35791'
+    ]);
+  });
+
+  test("says the options left out as one problem: their count, each with its help's value and words", () => {
+    expect(shown({ 'time-limit': 'x' })).toEqual([
+      {
+        summary: 'bfloo gate needs 3 more options',
+        fields: [
+          ['--env <name>', 'the environment in the config whose database is the target'],
+          [
+            '--base <ref>',
+            'the commit already deployed to the target, whose migrations the target should hold'
+          ],
+          [
+            '--migrate <command>',
+            'the command that runs your migrations, run in a shell in each checkout'
+          ]
+        ]
+      },
+      { summary: '--time-limit must be a whole number of minutes from 1 to 35791', fields: [] }
+    ]);
+  });
+
+  test('says one option left out as one more option', () => {
+    expect(shown({ env: 'production', base: 'v1' }).map(({ summary }) => summary)).toEqual([
+      'bfloo gate needs 1 more option'
     ]);
   });
 
@@ -76,6 +126,7 @@ describe('optionsOf', () => {
 
   test('reads an empty --env as left out', () => {
     expect(checked({ ...NEEDED, env: '' })).toEqual([
+      'bfloo gate needs 1 more option.',
       '--env is needed: the environment in the config whose database is the target.'
     ]);
   });

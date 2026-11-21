@@ -4,11 +4,12 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { plain, type Words } from '@bfloo/words';
+import { plain } from '@bfloo/words';
 
 import { render } from '../output/terminal.ts';
 import { commandHelp } from '../program/help.ts';
 import type { Command } from '../program/types.ts';
+import type { CallProblem } from '../program/wrong-call.ts';
 import { optionsOf as gateOptionsOf } from './gate/options.ts';
 import { COMMANDS } from './registry.ts';
 import { optionsOf as reviewOptionsOf } from './review/options.ts';
@@ -27,11 +28,13 @@ function requiredIn(name: string): string[] {
     .map(([option]) => option);
 }
 
-// The options a check of a call with none given says are needed, by name: `--base is needed: ...`
-function neededIn(checked: object): string[] {
-  const problems = 'problems' in checked && Array.isArray(checked.problems) ? checked.problems : [];
+// The options a check of a call with none given says are needed, by name, from what `--json`
+// says of them: `--base is needed: ...`
+function neededIn(checked: { problems: readonly CallProblem[] } | object): string[] {
+  const problems = 'problems' in checked ? checked.problems : [];
   return problems
-    .map((problem: Words) => /^--([a-z-]+) is needed:/.exec(plain(problem))?.[1])
+    .flatMap(({ messages = [] }: CallProblem) => messages)
+    .map((message) => /^--([a-z-]+) is needed:/.exec(message)?.[1])
     .filter((option): option is string => option !== undefined);
 }
 

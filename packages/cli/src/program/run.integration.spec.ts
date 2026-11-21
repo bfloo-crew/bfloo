@@ -102,7 +102,8 @@ describe('run with no arguments', () => {
     expect(await bare(folder)).toEqual({
       exitCode: 1,
       stdout: '',
-      stderr: `Can't look for bfloo/config.yaml in '${folder}': a symbolic link points back at itself.\n`
+      stderr:
+        "✗ Couldn't look for bfloo/config.yaml in this folder: a symbolic link points back at itself\n"
     });
   });
 });

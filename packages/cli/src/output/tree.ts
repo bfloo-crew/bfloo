@@ -3,9 +3,10 @@
 // looks like a new item
 
 import { continuation, displayWidth, HANG, printableLine, RIGHT } from '@bfloo/terminal';
+import { asName } from '@bfloo/words';
 
 import { COLUMN_GAP, MARK_SLOT_WIDTH, TREE_BRANCHES } from './constants.ts';
-import { asCode, asDim, asName, mark } from './spans.ts';
+import { asCode, asDim, mark } from './spans.ts';
 import type { Line, MarkName, Span } from './types.ts';
 
 /** One node of a {@link tree}: a thing, what is said of it, and what belongs to it. */

@@ -6,15 +6,21 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asCommand, asPath, asVariable } from '@bfloo/words';
+import { asCommand, asName, asPath, asVariable } from '@bfloo/words';
 
+import { GATE_OPTIONS } from '../commands/gate/options.ts';
+import { REVIEW_OPTIONS } from '../commands/review/options.ts';
+import { missingOptions } from '../pipeline/options.ts';
+import { parse } from '../program/parse.ts';
+import { optionsHelp } from '../program/wrong-call.ts';
 import { countsLine } from './counts.ts';
 import { directionLines } from './direction.ts';
+import { errorBlock } from './error-block.ts';
 import { footerLines } from './footer.ts';
 import { columnLine, hung, indented } from './layout.ts';
 import { urlLink } from './links.ts';
 import { nextStep, nextSteps } from './next-step.ts';
-import { asName, mark } from './spans.ts';
+import { mark } from './spans.ts';
 import { render } from './terminal.ts';
 import { tree } from './tree.ts';
 import type { Text } from './types.ts';
@@ -172,6 +178,63 @@ const INIT: Text = [
     { command: 'bfloo ping', meaning: ['connect, read-only, and check it'] }
   ]).map((line) => indented(line, 2))
 ];
+
+// The problem of a call to `bfloo gate` with no options, as the command says it, or none
+const MISSING_PROBLEM = missingOptions('gate', GATE_OPTIONS, {});
+
+// A gate called without the options it needs, as the design draws a wrong call, in the words the
+// command itself says: what is wrong, each option with its value as the help writes it and what
+// it is, and where the options are listed
+const MISSING_OPTIONS: Text = errorBlock({
+  summary: MISSING_PROBLEM?.summary ?? [],
+  fields: MISSING_PROBLEM?.fields ?? [],
+  next: optionsHelp('gate')
+});
+
+// What the parser says of a review called with an option it doesn't take
+const REFUSED_OPTION = parse(['--migrat', 'x'], REVIEW_OPTIONS, 'review');
+
+// That call as an error, the nearest option the review does take named in the sentence
+const UNKNOWN_OPTION: Text =
+  'problem' in REFUSED_OPTION
+    ? errorBlock({ summary: REFUSED_OPTION.problem.summary, next: REFUSED_OPTION.next })
+    : [];
+
+describe('the gallery of wrong calls', () => {
+  test('draws the options a call left out as one error: a field for each, the next step last, in a pipe', () => {
+    expect(render(MISSING_OPTIONS, 0)).toBe(
+      [
+        '✗ bfloo gate needs 3 more options',
+        '',
+        '  --env <name>          the environment in the config whose database is the target',
+        '  --base <ref>          the commit already deployed to the target, whose migrations the target should hold',
+        '  --migrate <command>   the command that runs your migrations, run in a shell in each checkout',
+        '',
+        '  Next: bfloo gate --help lists every option.',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('draws an unknown option with the nearest one, its name unquoted, in a pipe', () => {
+    expect(render(UNKNOWN_OPTION, 0)).toBe(
+      [
+        '✗ bfloo review has no option --migrat. Did you mean --migrate?',
+        '',
+        '  Next: bfloo review --help lists every option.',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('paints the summary bold after a red mark, its commands bold and whole, the labels dim, in 16 colours', () => {
+    const lines = render(MISSING_OPTIONS, 16, 80).split('\n');
+
+    expect(lines[0]).toBe('\x1b[31m✗\x1b[39m \x1b[1mbfloo gate needs 3 more options\x1b[22m');
+    expect(lines[2]).toStartWith('  \x1b[2m--env <name>\x1b[22m');
+    expect(lines.at(-2)).toBe('  Next: \x1b[1mbfloo gate --help\x1b[22m lists every option.');
+  });
+});
 
 describe('the gallery of ping, env and init', () => {
   test('draws a ping as the verdict and one tree of environments and databases, in a pipe', () => {

@@ -57,10 +57,10 @@ to anything but nothing, `0` or `false`, turns it on even for a pipe (256 colour
 isn't `dumb`. Forcing colour never turns on motion or links, and the spinner is off in CI (`CI` set
 to anything but nothing, `0` or `false`) even on a terminal. `packages/words`
 (`@bfloo/words`, one file, `words.ts`), bundled into the binary and meant to be shared with other
-programs, holds what marks a word in a sentence as a path, a variable, a command or a key (`say`,
-`asPath`, `plain`). `packages/error-code` (`@bfloo/error-code`, one file, `error-code.ts`), bundled
-likewise, reads the code an error carries and says the system's codes for a file in words
-(`errorCode`, `reason`). `packages/database` (`@bfloo/database`, private, bundled likewise and
+programs, holds what marks a word in a sentence as a path, a variable, a command, a key or a name
+(`say`, `asPath`, `asName`, `plain`). `packages/error-code` (`@bfloo/error-code`, one file,
+`error-code.ts`), bundled likewise, reads the code an error carries and says the system's codes
+for a file in words (`errorCode`, `reason`). `packages/database` (`@bfloo/database`, private, bundled likewise and
 meant to be shared with other programs) holds the connecting code: `src/connection` (an address
 taken apart, the settings a database is reached with, every decision about TLS, a read-only
 session, a failure in words) and `src/lib/postgres.ts` (what PostgreSQL and libpq define); a file
@@ -76,8 +76,13 @@ marks). A command builds its output from the shared pieces in `packages/cli/src/
 (`next-step.ts`), the footer (`footer.ts`) and links (`links.ts`). `review`, `gate`, `ping`,
 `env`, `init` and a bare `bfloo` build their text from them (`ping`, `env`, `init` and a bare
 `bfloo` as of 2026-11-21: a verdict line, one tree for what belongs to something, a note under a
-row, the next step last, and no summary line at the end); the errors, the wrong calls and the help
-do not yet. The rest is shared tooling:
+row, the next step last, and no summary line at the end). The wrong calls (an unknown command or
+option with its nearest, a value left out, given twice or to a switch, an argument no option
+takes, the options `review` and `gate` need, an `--env` or `--db` the config lacks, `init`'s
+names and `--dir`), a missing project, a config or a folder that can't be read, `init`'s refusals
+and the crash are drawn with the error block too, in our own words (`program/wrong-call.ts`,
+`program/parse.ts`), as of 2026-11-21; a config's problems, the texts of a `review` or `gate` that
+could not be made and the help do not yet. The rest is shared tooling:
 `packages/eslint-config`, `packages/typescript-config`, `packages/test-harness` (what every
 package's tests run with, and the playground script, `bun run playground`) and `packages/verify`,
 which runs every check and holds the specs of the scripts in `.husky/checks`, and the

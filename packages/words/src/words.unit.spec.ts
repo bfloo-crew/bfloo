@@ -7,6 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   asCommand,
   asKey,
+  asName,
   asPath,
   asVariable,
   joinedWords,
@@ -30,13 +31,20 @@ const COMMAND = asCommand('git status');
 const KEY = asKey('servers.main.port');
 
 describe('marks', () => {
-  test('mark text as a path, a variable, a command or a key', () => {
-    expect([FILE, VARIABLE, COMMAND, KEY]).toEqual([
+  test('mark text as a path, a variable, a command, a key or a name', () => {
+    expect([FILE, VARIABLE, COMMAND, KEY, asName('production')]).toEqual([
       { text: '.env.local', style: 'path' },
       { text: 'DATABASE_URL', style: 'variable' },
       { text: 'git status', style: 'command' },
-      { text: 'servers.main.port', style: 'key' }
+      { text: 'servers.main.port', style: 'key' },
+      { text: 'production', style: 'name' }
     ]);
+  });
+
+  test('read back as plain text with the name unquoted', () => {
+    expect(plain(say`The environment ${asName('prod')} isn't there.`)).toBe(
+      "The environment prod isn't there."
+    );
   });
 });
 

@@ -1,19 +1,9 @@
-// The spans every output is drawn from, each marked by what it is, never by its colour: a name, a
-// code, secondary text, and one of the five marks. The look of each is `output/terminal.ts`'s
+// The spans every output is drawn from, each marked by what it is, never by its colour: a code,
+// secondary text, and one of the five marks (a name is `@bfloo/words`' `asName`). The look of each
+// is `output/terminal.ts`'s
 
 import { OUTPUT_MARKS } from './constants.ts';
 import type { MarkName, StyledSpan } from './types.ts';
-
-/**
- * Marks text as a thing's name, such as a table, a column, an index, a branch or an environment:
- * bold, and never broken across lines.
- *
- * @param text - The name, as shown.
- * @returns The marked span.
- */
-export function asName(text: string): StyledSpan {
-  return { text, style: 'name' };
-}
 
 /**
  * Marks text as a code, such as a finding's, put at a line's right edge: dim.

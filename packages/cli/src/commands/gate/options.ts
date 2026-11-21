@@ -2,10 +2,49 @@
 // (`pipelineOptionsOf`), the target's environment, the switch that lets danger through and the
 // record's file. The run (`command.ts`) is given the result
 
-import { asKey, say, type Words } from '@bfloo/words';
+import {
+  type PipelineOptions,
+  pipelineOptions,
+  pipelineOptionsOf,
+  textOf
+} from '../../pipeline/options.ts';
+import { JSON_OPTION } from '../../program/options.ts';
+import type { CommandOptions, OptionValues } from '../../program/types.ts';
+import type { CallProblem } from '../../program/wrong-call.ts';
 
-import { type PipelineOptions, pipelineOptionsOf, textOf } from '../../pipeline/options.ts';
-import type { OptionValues } from '../../program/types.ts';
+/**
+ * Every option `bfloo gate` takes, in the order its help lists them: the target's environment and
+ * the base, the options it shares with `bfloo review` (`pipelineOptions`), the switch that lets
+ * danger through, the record's file and `--json`. Which are needed is read from here, so the words
+ * an error says of an option are the help's.
+ */
+export const GATE_OPTIONS: CommandOptions = {
+  env: {
+    type: 'string',
+    value: 'name',
+    description: 'The environment in the config whose database is the target',
+    required: true
+  },
+  base: {
+    type: 'string',
+    value: 'ref',
+    description:
+      'The commit already deployed to the target, whose migrations the target should hold',
+    required: true
+  },
+  ...pipelineOptions('The commit to deploy'),
+  'accept-danger': {
+    type: 'boolean',
+    description:
+      'Let danger findings through, only in a job a person approved, such as a GitHub environment with required reviewers; drift is never let through'
+  },
+  record: {
+    type: 'string',
+    value: 'file',
+    description: "Write the gate record's JSON to this file"
+  },
+  json: JSON_OPTION
+};
 
 /**
  * The options a run is given, checked: the target's environment, the commit deployed and the one
@@ -28,23 +67,15 @@ export interface GateOptions extends PipelineOptions {
  * @param values - The options as given.
  * @returns The options checked; or each problem, in a person's words.
  */
-export function optionsOf(values: OptionValues): GateOptions | { problems: Words[] } {
-  // 1. The target's environment, then the shared options
+export function optionsOf(values: OptionValues): GateOptions | { problems: CallProblem[] } {
+  // 1. The target's environment, then the shared options, which hold what is left out, the
+  // environment's first as it is the first option of the table
   const environment = textOf(values, 'env');
-  const checked = pipelineOptionsOf(
-    values,
-    say`${asKey('--base')} is needed: the commit already deployed to the target.`
-  );
+  const checked = pipelineOptionsOf('gate', GATE_OPTIONS, values);
 
-  // 2. Every problem at once, the environment's first as it is the first option
-  const problems = [...checked.problems];
-  if (environment === undefined) {
-    problems.unshift(
-      say`${asKey('--env')} is needed: the environment in the config whose database is the target.`
-    );
-  }
+  // 2. Every problem at once: the environment is required, so one left out is among them
   if (environment === undefined || checked.options === undefined) {
-    return { problems };
+    return { problems: checked.problems };
   }
 
   // 3. The options that may be left out

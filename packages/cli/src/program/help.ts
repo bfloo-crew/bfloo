@@ -5,7 +5,7 @@ import { asCommand, plain, say, type Word, type Words } from '@bfloo/words';
 
 import { hung } from '../output/layout.ts';
 import type { Line, Text } from '../output/types.ts';
-import { commandOptions, GLOBAL_OPTIONS } from './options.ts';
+import { commandOptions, GLOBAL_OPTIONS, optionLabel } from './options.ts';
 import type { Command, CommandOption, CommandOptions } from './types.ts';
 
 // What ends the description of a required option in the help
@@ -77,8 +77,7 @@ function columns(rows: readonly Row[]): Text {
 function optionRows(options: CommandOptions): Row[] {
   return Object.entries(options).map(([name, option]): Row => {
     const short = option.short === undefined ? '    ' : `-${option.short}, `;
-    const value = option.type === 'string' ? ` <${option.value ?? 'value'}>` : '';
-    return [`${short}--${name}${value}`, described(option)];
+    return [`${short}${optionLabel(name, option)}`, described(option)];
   });
 }
 

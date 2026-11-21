@@ -1,9 +1,12 @@
 // The options `bfloo review` and `bfloo gate` share, declared once for their help and checked once,
 // pure: the head, the team's commands, the time limit and the throwaway database's image
 
-import { asKey, say, type Words } from '@bfloo/words';
+import { asCommand, plain, say } from '@bfloo/words';
 
+import { lowercaseFirst, withFullStop } from '../lib/utils/english.ts';
+import { optionLabel } from '../program/options.ts';
 import type { CommandOptions, OptionValues } from '../program/types.ts';
+import { callOf, type CallProblem } from '../program/wrong-call.ts';
 import { MS_PER_MINUTE } from '../replay/constants.ts';
 import {
   DEFAULT_HEAD,
@@ -100,38 +103,93 @@ function minutesOf(value: string | boolean | undefined): number | undefined {
 }
 
 /**
- * Checks the options the two commands share. `--base` and `--migrate` are needed, `--time-limit`
- * is a whole number of minutes from 1 to {@link MAX_TIME_LIMIT_MINUTES} (10 when left out, an
- * empty one refused). An empty text option reads as left out.
+ * Says which of a command's required options a call left out, as one problem: how many, then each
+ * with its value and its description as the command's table gives them, so the words of an option
+ * have one source, the help's. `--json` gets the summary as a message, then one for each option.
  *
+ * @param command - The command's name, as typed after `bfloo`.
+ * @param table - The command's options, by long name.
+ * @param values - The options as given; an empty text reads as left out.
+ * @returns The problem; `undefined` when every required option was given.
+ */
+export function missingOptions(
+  command: string,
+  table: CommandOptions,
+  values: OptionValues
+): CallProblem | undefined {
+  // 1. The required options the call lacks, in the table's order
+  const missing = Object.entries(table).filter(
+    ([name, { required }]) => required === true && textOf(values, name) === undefined
+  );
+  if (missing.length === 0) {
+    return undefined;
+  }
+
+  // 2. One problem: the count in its summary, each option a field, and a message for each, the
+  // help's description read as a phrase after the option, so lowercase (a marked one is kept as
+  // it is, as its first word is a thing's own)
+  const count = `${missing.length} more ${missing.length === 1 ? 'option' : 'options'}`;
+  const summary = say`${asCommand(callOf(command))} needs ${count}`;
+  return {
+    summary,
+    fields: missing.map(([name, option]) => ({
+      label: optionLabel(name, option),
+      value:
+        typeof option.description === 'string'
+          ? [lowercaseFirst(option.description)]
+          : option.description
+    })),
+    messages: [
+      withFullStop(plain(summary)),
+      ...missing.map(
+        ([name, option]) =>
+          `--${name} is needed: ${withFullStop(lowercaseFirst(plain(say`${option.description}`)))}`
+      )
+    ]
+  };
+}
+
+/**
+ * Checks the options the two commands share. What is needed is what the command's table marks
+ * `required` (`missingOptions`: `--base` and `--migrate`, with any other it requires);
+ * `--time-limit` is a whole number of minutes from 1 to {@link MAX_TIME_LIMIT_MINUTES} (10 when
+ * left out, an empty one refused). An empty text option reads as left out.
+ *
+ * @param command - The command's name, as typed after `bfloo`.
+ * @param table - The command's options, by long name.
  * @param values - The options as given.
- * @param baseNeeded - What is said when `--base` is left out, which each command words for itself.
- * @returns The problems, in the order of the call (none when the options are sound), and the
- * options when there are none.
+ * @returns The problems, in the order of the call (none when the options are sound): what is left
+ * out as one, then each bad value; and the options when there are none.
  */
 export function pipelineOptionsOf(
-  values: OptionValues,
-  baseNeeded: Words
-): { problems: Words[]; options?: PipelineOptions } {
+  command: string,
+  table: CommandOptions,
+  values: OptionValues
+): { problems: CallProblem[]; options?: PipelineOptions } {
   // 1. What is needed, and the time limit
   const base = textOf(values, 'base');
   const migrate = textOf(values, 'migrate');
   const minutes = minutesOf(values['time-limit']);
 
-  // 2. Every problem at once
-  const problems: Words[] = [];
-  if (base === undefined) {
-    problems.push(baseNeeded);
-  }
-  if (migrate === undefined) {
-    problems.push(say`${asKey('--migrate')} is needed: the command that runs your migrations.`);
+  // 2. Every problem at once: what is left out, then the time limit
+  const problems: CallProblem[] = [];
+  const missing = missingOptions(command, table, values);
+  if (missing !== undefined) {
+    problems.push(missing);
   }
   if (minutes === undefined) {
-    problems.push(
-      say`${asKey('--time-limit')} is a whole number of minutes from 1 to ${String(MAX_TIME_LIMIT_MINUTES)}.`
-    );
+    problems.push({
+      summary: say`${asCommand('--time-limit')} must be a whole number of minutes from 1 to ${String(MAX_TIME_LIMIT_MINUTES)}`
+    });
   }
-  if (base === undefined || migrate === undefined || minutes === undefined) {
+  // Any problem ends it; `base` and `migrate` are checked again only to narrow them for the types,
+  // as the table's `required` is what says them missing
+  if (
+    missing !== undefined ||
+    base === undefined ||
+    migrate === undefined ||
+    minutes === undefined
+  ) {
     return { problems };
   }
 

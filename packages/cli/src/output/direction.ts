@@ -2,9 +2,10 @@
 // named with its commit when it has one
 
 import { RIGHT } from '@bfloo/terminal';
+import { asName } from '@bfloo/words';
 
 import { CHANGE_ARROW, DRIFT_SIGN, MATCH_WORD } from './constants.ts';
-import { asDim, asName } from './spans.ts';
+import { asDim } from './spans.ts';
 import type { Line, Span } from './types.ts';
 
 /** One end of a direction: a name, such as a branch or an environment, and the commit it is at. */

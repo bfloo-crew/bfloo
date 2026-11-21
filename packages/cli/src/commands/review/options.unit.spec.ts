@@ -6,6 +6,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { plain } from '@bfloo/words';
 
+import { render } from '../../output/terminal.ts';
 import { DEFAULT_POSTGRES_IMAGE } from '../../pipeline/constants.ts';
 import { optionsOf, type ReviewOptions } from './options.ts';
 
@@ -15,14 +16,41 @@ const CWD = '/work/repo';
 // The least a call needs
 const NEEDED = { base: 'main', migrate: 'bun run migrate' };
 
-// The text of every problem of a call, or the options when it has none
+// What `--json` says of every problem of a call, or the options when it has none
 function checked(values: Record<string, string | boolean>): ReviewOptions | string[] {
   const options = optionsOf(values, CWD);
-  return 'problems' in options ? options.problems.map(plain) : options;
+  return 'problems' in options
+    ? options.problems.flatMap(({ summary, messages }) => messages ?? [plain(summary)])
+    : options;
 }
 
+// A problem as a person reads it: its summary, and its fields' labels and values as text
+function shown(
+  values: Record<string, string | boolean>
+): { summary: string; fields: string[][] }[] {
+  const options = optionsOf(values, CWD);
+  if (!('problems' in options)) {
+    throw new Error('Expected the call to have problems.');
+  }
+  return options.problems.map(({ summary, fields = [] }) => ({
+    summary: plain(summary),
+    fields: fields.map(({ label, value }) => [label, render([value], 0).trimEnd()])
+  }));
+}
+
+// What `--json` says when `--base` is left out, as the help words it
+const BASE_NEEDED =
+  "--base is needed: the pull request's base, a branch or a commit; the review starts where the head branched off it.";
+// What `--json` says when `--migrate` is left out, as the help words it
+const MIGRATE_NEEDED =
+  '--migrate is needed: the command that runs your migrations, run in a shell in each checkout.';
+// What `--json` says first of the options left out: how many, with a full stop
+const TWO_NEEDED = 'bfloo review needs 2 more options.';
+// The same, when only `--base` is left out
+const ONE_NEEDED = 'bfloo review needs 1 more option.';
+
 // The problem a time limit of this text is refused with
-const LIMIT_PROBLEM = ['--time-limit is a whole number of minutes from 1 to 35791.'];
+const LIMIT_PROBLEM = ['--time-limit must be a whole number of minutes from 1 to 35791'];
 
 describe('optionsOf', () => {
   test('takes the least a call needs, with the head and the time limit at their defaults', () => {
@@ -60,19 +88,33 @@ describe('optionsOf', () => {
     });
   });
 
-  test('says every option left out or bad at once, in the order of the call', () => {
+  test('says every option left out or bad at once, in the order of the call, for a script', () => {
     expect(checked({ 'time-limit': 'x' })).toEqual([
-      "--base is needed: the pull request's base, a branch or a commit.",
-      '--migrate is needed: the command that runs your migrations.',
+      TWO_NEEDED,
+      BASE_NEEDED,
+      MIGRATE_NEEDED,
       ...LIMIT_PROBLEM
     ]);
   });
 
+  test("says the options left out as one problem: their count, each with its help's value and words", () => {
+    expect(shown({ 'time-limit': 'x' })[0]).toEqual({
+      summary: 'bfloo review needs 2 more options',
+      fields: [
+        [
+          '--base <ref>',
+          "the pull request's base, a branch or a commit; the review starts where the head branched off it"
+        ],
+        [
+          '--migrate <command>',
+          'the command that runs your migrations, run in a shell in each checkout'
+        ]
+      ]
+    });
+  });
+
   test('reads an empty text option as left out', () => {
-    expect(checked({ base: '', migrate: '' })).toEqual([
-      "--base is needed: the pull request's base, a branch or a commit.",
-      '--migrate is needed: the command that runs your migrations.'
-    ]);
+    expect(checked({ base: '', migrate: '' })).toEqual([TWO_NEEDED, BASE_NEEDED, MIGRATE_NEEDED]);
     expect(checked({ ...NEEDED, head: '', install: '', 'postgres-image': '' })).toEqual({
       base: 'main',
       head: 'HEAD',
@@ -116,7 +158,7 @@ describe('optionsOf', () => {
 
   test('refuses one file named for both the comment and the record, however it is written', () => {
     const problem = [
-      '--comment and --record name the same file: the second would replace the first.'
+      '--comment and --record name the same file: the second would replace the first'
     ];
 
     expect(checked({ ...NEEDED, comment: 'out.md', record: 'out.md' })).toEqual(problem);
@@ -130,8 +172,9 @@ describe('optionsOf', () => {
       record: 'b.md'
     });
     expect(checked({ migrate: 'm', comment: 'x', record: 'x' })).toEqual([
-      "--base is needed: the pull request's base, a branch or a commit.",
-      '--comment and --record name the same file: the second would replace the first.'
+      ONE_NEEDED,
+      BASE_NEEDED,
+      '--comment and --record name the same file: the second would replace the first'
     ]);
   });
 });

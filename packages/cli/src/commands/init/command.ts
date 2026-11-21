@@ -2,17 +2,22 @@
 // value: where a project may start, the guess, git asked, the questions on a terminal, the config
 // written whole, its `.env` files kept out of git, and the report, whose words are the report's
 
-import { asPath, plain, say, type Words } from '@bfloo/words';
+import { asCommand, asName, asPath, plain, say, type Words } from '@bfloo/words';
 
 import { firstConfig } from '../../config/first.ts';
 import { readConfig } from '../../config/read.ts';
 import { nameProblem } from '../../config/schema/mappings.ts';
 import { variablesIn } from '../../config/schema/values.ts';
 import { writeConfig } from '../../config/write.ts';
+import { withFullStop } from '../../lib/utils/english.ts';
+import { errorBlock } from '../../output/error-block.ts';
 import { json, type JsonProblem, problemsJson } from '../../output/json.ts';
+import { hung } from '../../output/layout.ts';
+import { mark } from '../../output/spans.ts';
 import type { ExitCode, Outcome } from '../../output/types.ts';
 import { formatOf, JSON_OPTION } from '../../program/options.ts';
 import type { Command, Context, Format, OptionValues } from '../../program/types.ts';
+import { type CallProblem, optionsHelp, wrongCall } from '../../program/wrong-call.ts';
 import { CONFIG_FILE } from '../../project/constants.ts';
 import { envFilesAbove, startPlace, writeNewConfig } from '../../project/create.ts';
 import { configOf, projectFolder, shownPath } from '../../project/find.ts';
@@ -27,7 +32,14 @@ import {
 } from '../../variables/guess.ts';
 import { DEFAULT_DATABASE, DEFAULT_ENVIRONMENT } from './constants.ts';
 import { askVariable, askWhichGuess, confirmPlan, withVariable } from './questions.ts';
-import { type Ending, existsWords, initJson, insideWords, renderInit } from './report.ts';
+import {
+  type Ending,
+  existsRefusal,
+  initJson,
+  insideRefusal,
+  type Refusal,
+  renderInit
+} from './report.ts';
 import type { Elsewhere, FileGit, Found, GitPlan, Plan } from './types.ts';
 
 // What the shell is told when `--dir` starts with a `~` it didn't expand, as in `--dir=~/shop`
@@ -46,12 +58,17 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
     ['--env', environment]
   ] as const) {
     const problem = name === undefined ? undefined : nameProblem(name);
-    if (problem !== undefined) {
-      return wrongCall([`${flag} '${name ?? ''}' isn't a name bfloo takes. ${problem}`], format);
+    if (name !== undefined && problem !== undefined) {
+      // The name refused, or its being empty, and the rule it breaks as a field
+      const summary =
+        name === ''
+          ? say`${asCommand(flag)} needs a name`
+          : say`${asCommand(flag)} ${asName(name)} isn't a name bfloo takes`;
+      return wrongOption(summary, format, { field: { label: 'rule', value: [problem] } });
     }
   }
   if (dir === '') {
-    return wrongCall(["--dir needs a folder's path."], format);
+    return wrongOption(say`${asCommand('--dir')} needs a folder's path`, format);
   }
 
   // 2. Where the project starts: a folder in no project, by its real path; a wrong `--dir` is a
@@ -59,25 +76,31 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
   const place = startPlace(cwd, dir);
   switch (place.found) {
     case 'missing':
-      return wrongCall(say`--dir ${asPath(dir ?? '')}: no folder is there.${tilde(dir)}`, format);
+      return wrongOption(
+        say`${asCommand('--dir')} ${asPath(dir ?? '')} names no folder`,
+        format,
+        dir?.startsWith('~') === true ? { field: { label: 'hint', value: [TILDE_HINT] } } : {}
+      );
     case 'not_folder':
-      return wrongCall(say`--dir ${asPath(dir ?? '')}: that is a file, not a folder.`, format);
-    case 'in_git_folder':
-      return wrongCall(
-        say`That folder is inside ${asPath('.git')}, git's own: start the project in the repository's folder.`,
+      return wrongOption(
+        say`${asCommand('--dir')} ${asPath(dir ?? '')} names a file, not a folder`,
         format
       );
+    case 'in_git_folder':
+      return wrongOption(say`That folder is inside ${asPath('.git')}, git's own`, format, {
+        next: say`Start the project in the repository's folder.`
+      });
     case 'exists': {
       const config = shownPath(cwd, place.file);
-      return refused('project_exists', existsWords(config), format, config);
+      return refused('project_exists', existsRefusal(config), format, config);
     }
     case 'inside': {
       const config = shownPath(cwd, place.file);
       const folder = shownPath(cwd, projectFolder(place.file));
-      return refused('inside_project', insideWords(folder, config), format, config);
+      return refused('inside_project', insideRefusal(folder, config), format, config);
     }
     case 'unreadable':
-      return refused('unreadable', [place.message], format);
+      return refused('unreadable', failure(place.message), format);
   }
   const { root } = place;
 
@@ -185,10 +208,10 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
   // 12. The config, written whole, or refused with nothing left behind
   const written = writeNewConfig(root, text);
   if (written.found === 'exists') {
-    return refused('project_exists', existsWords(plan.config), format, plan.config);
+    return refused('project_exists', existsRefusal(plan.config), format, plan.config);
   }
   if (written.found === 'failed') {
-    return refused('write_failed', [written.message], format);
+    return refused('write_failed', failure(written.message), format);
   }
 
   // 13. The `.env` files kept out of git, each checked again once its line is added
@@ -244,11 +267,6 @@ function foundOf({ connection, files }: FoundConnection): Found {
 // Names, each once, in the order first written
 function unique(names: readonly string[]): string[] {
   return [...new Set(names)];
-}
-
-// What `--dir` is told when it starts with a `~` the shell didn't expand
-function tilde(dir: string | undefined): string {
-  return dir?.startsWith('~') === true ? ` ${TILDE_HINT}` : '';
 }
 
 // Asks git about each `.env` file the config lists, and the config itself, changing nothing: the
@@ -368,21 +386,40 @@ function report(plan: Plan, ending: Ending, format: Format): Outcome {
   };
 }
 
-// A wrong call, exit code 2: on stderr as text, or as a `--json` problem
-function wrongCall(message: Words, format: Format): Outcome {
-  return format === 'json'
-    ? {
-        exitCode: 2,
-        stdout: problemsJson([{ kind: 'invalid_option', message: plain(message) }]),
-        stderr: []
-      }
-    : { exitCode: 2, stdout: [], stderr: [message] };
+// A wrong call, exit code 2: an error on stderr, or a `--json` problem. What more there is to
+// know is a labelled field, and a sentence of the problem's message; the next step is where the
+// options are listed, unless the problem has a step of its own, which the message then ends with
+function wrongOption(
+  summary: Words,
+  format: Format,
+  more: { field?: { label: string; value: Words }; next?: Words } = {}
+): Outcome {
+  // 1. The message: the summary, then the field's value or the problem's own step
+  const { field, next } = more;
+  const after = [field?.value, next].flatMap((words) =>
+    words === undefined ? [] : [plain(words)]
+  );
+  const problem: CallProblem = {
+    summary,
+    ...(field === undefined ? {} : { fields: [field] }),
+    ...(after.length === 0
+      ? {}
+      : { messages: [[withFullStop(plain(summary)), ...after].join(' ')] })
+  };
+
+  // 2. Said with the problem's step, or where the options are listed
+  return wrongCall([problem], next ?? optionsHelp('init'), format);
+}
+
+// A refusal that is one sentence, with nothing more to say
+function failure(summary: Words): Refusal {
+  return { text: errorBlock({ summary }), message: withFullStop(plain(summary)) };
 }
 
 // A refusal, exit code 1: on stderr as text, or as a `--json` problem with the config it names
 function refused(
   kind: JsonProblem['kind'],
-  lines: readonly Words[],
+  refusal: Refusal,
   format: Format,
   file?: string
 ): Outcome {
@@ -390,23 +427,20 @@ function refused(
     ? {
         exitCode: 1,
         stdout: problemsJson([
-          {
-            kind,
-            message: lines.map(plain).join(' '),
-            ...(file === undefined ? {} : { file })
-          }
+          { kind, message: refusal.message, ...(file === undefined ? {} : { file }) }
         ]),
         stderr: []
       }
-    : { exitCode: 1, stdout: [], stderr: lines };
+    : { exitCode: 1, stdout: [], stderr: refusal.text };
 }
 
-// The person said no, or no answer came, exit code 1 and nothing written; never with `--json`,
-// which asks nothing
+// The person said no, or no answer came, exit code 1 and nothing written: a choice, so a `–` line
+// and no error; never with `--json`, which asks nothing
 function nothingWritten(unanswered: boolean): Outcome {
+  const why = unanswered ? 'no answer came' : 'you answered no';
   return {
     exitCode: 1,
     stdout: [],
-    stderr: [[unanswered ? 'Nothing written: no answer came.' : 'Nothing written.']]
+    stderr: [hung([mark('skip'), ' '], say`Nothing written: ${why}`)]
   };
 }

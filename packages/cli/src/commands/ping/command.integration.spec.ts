@@ -179,12 +179,24 @@ describe('bfloo ping, without a server', () => {
     {
       call: '--db alone',
       args: ['--db', 'mian'],
-      said: "Unknown database 'mian': did you mean 'main'?"
+      said: [
+        '✗ bfloo/config.yaml has no database mian. Did you mean main?',
+        '',
+        '  Next: bfloo env lists every database and what it reads.',
+        ''
+      ].join('\n')
     },
     {
       call: '--db with an --env that lacks it',
       args: ['--env', 'production', '--db', 'analytics'],
-      said: "Unknown database 'analytics' in production: the databases are 'main'."
+      said: [
+        '✗ bfloo/config.yaml has no database analytics in production',
+        '',
+        '  databases   main',
+        '',
+        '  Next: bfloo env lists every database and what it reads.',
+        ''
+      ].join('\n')
     }
   ])(
     // Each row's arguments are copied out of the table, which Bun hands back read-only
@@ -193,7 +205,7 @@ describe('bfloo ping, without a server', () => {
       expect(await ping([...args], project())).toEqual({
         exitCode: 2,
         stdout: '',
-        stderr: `${said}\n`
+        stderr: said
       });
     }
   );
@@ -205,7 +217,10 @@ describe('bfloo ping, without a server', () => {
       exitCode: 2,
       stdout: {
         problems: [
-          { kind: 'unknown_database', message: "Unknown database 'mian': did you mean 'main'?" }
+          {
+            kind: 'unknown_database',
+            message: 'bfloo/config.yaml has no database mian. Did you mean main?'
+          }
         ]
       },
       stderr: ''
@@ -217,7 +232,7 @@ describe('bfloo ping, without a server', () => {
 
     expect({ exitCode: outcome.exitCode, stderr: outcome.stderr }).toEqual({
       exitCode: 1,
-      stderr: expect.stringMatching(/^No Bfloo project here/)
+      stderr: expect.stringMatching(/^✗ No Bfloo project here/)
     });
   });
 });

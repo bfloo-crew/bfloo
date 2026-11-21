@@ -18,7 +18,7 @@ import { errorCode, reason } from '@bfloo/error-code';
 import { asPath, say, type Words } from '@bfloo/words';
 
 import { CONFIG_FILE } from './constants.ts';
-import { ConfigSearchError, findConfig, projectFolder } from './find.ts';
+import { ConfigSearchError, findConfig, projectFolder, searchStoppedWords } from './find.ts';
 
 /**
  * Where a new project may start, as {@link startPlace} found it, by `found`.
@@ -69,7 +69,7 @@ export type StartPlace =
   | {
       /** A folder on the way can't be looked in. */
       found: 'unreadable';
-      /** Where, and why, for a person to read. */
+      /** Where, and why, for a person to read, with no full stop. */
       message: Words;
     };
 
@@ -102,7 +102,7 @@ export function startPlace(cwd: string, dir?: string): StartPlace {
     }
     return {
       found: 'unreadable',
-      message: say`Can't look at '${asPath(dir ?? cwd)}': ${reason(code)}.`
+      message: say`Couldn't look at ${asPath(dir ?? cwd)}: ${reason(code)}`
     };
   }
   if (!lstatSync(root).isDirectory()) {
@@ -120,7 +120,7 @@ export function startPlace(cwd: string, dir?: string): StartPlace {
     file = findConfig(root);
   } catch (error) {
     if (error instanceof ConfigSearchError) {
-      return { found: 'unreadable', message: error.words };
+      return { found: 'unreadable', message: searchStoppedWords(cwd, error) };
     }
     throw error;
   }
@@ -155,7 +155,7 @@ export type NewConfig =
   | {
       /** It couldn't be written, and nothing was left behind. */
       found: 'failed';
-      /** Why, for a person to read. */
+      /** Why, for a person to read, with no full stop. */
       message: Words;
     };
 
@@ -225,7 +225,7 @@ export function writeNewConfig(root: string, text: string, disk: ConfigDisk = DI
       if (there === 'other') {
         return {
           found: 'failed',
-          message: say`Can't write ${asPath(CONFIG_FILE)}: ${asPath('bfloo')} here isn't a folder.`
+          message: say`Couldn't write ${asPath(CONFIG_FILE)}: ${asPath('bfloo')} here isn't a folder`
         };
       }
       if (there === 'absent') {
@@ -258,7 +258,10 @@ export function writeNewConfig(root: string, text: string, disk: ConfigDisk = DI
       writingFile = false;
       return thereFirst(file);
     }
-    return { found: 'failed', message: say`Can't write ${asPath(CONFIG_FILE)}: ${reason(code)}.` };
+    return {
+      found: 'failed',
+      message: say`Couldn't write ${asPath(CONFIG_FILE)}: ${reason(code)}`
+    };
   } finally {
     // 5. Nothing left behind: the temporary file always; on a failure, the config half written
     // directly and the `bfloo/` folder this write made, when nothing else has filled it
@@ -304,7 +307,7 @@ function thereFirst(file: string): NewConfig {
   }
   return {
     found: 'failed',
-    message: say`Can't write ${asPath(CONFIG_FILE)}: something other than a config is at that path.`
+    message: say`Couldn't write ${asPath(CONFIG_FILE)}: something other than a config is at that path`
   };
 }
 

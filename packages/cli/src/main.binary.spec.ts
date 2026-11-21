@@ -138,7 +138,7 @@ describe('the compiled bfloo', () => {
       exitCode: 2,
       signal: null,
       stdout: '',
-      stderr: "Unknown command 'chekc'.\nRun 'bfloo --help' to see the commands.\n"
+      stderr: '✗ bfloo has no command chekc\n\n  Next: bfloo --help lists every command.\n'
     });
   });
 
@@ -149,8 +149,15 @@ describe('the compiled bfloo', () => {
       exitCode: 2,
       signal: null,
       stdout: '',
-      stderr:
-        "--base is needed: the pull request's base, a branch or a commit.\n--migrate is needed: the command that runs your migrations.\n"
+      stderr: [
+        '✗ bfloo review needs 2 more options',
+        '',
+        "  --base <ref>          the pull request's base, a branch or a commit; the review starts where the head branched off it",
+        '  --migrate <command>   the command that runs your migrations, run in a shell in each checkout',
+        '',
+        '  Next: bfloo review --help lists every option.',
+        ''
+      ].join('\n')
     });
   });
 
@@ -296,7 +303,7 @@ describe('bfloo init', () => {
       exitCode: 1,
       signal: null,
       stdout: '',
-      stderr: expect.stringMatching(/^bfloo\/config\.yaml is here already\.\n/)
+      stderr: expect.stringMatching(/^✗ bfloo\/config\.yaml is here already\n/)
     });
   });
 });

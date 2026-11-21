@@ -1,5 +1,5 @@
-// `refusal`: each problem as text on stderr and as a JSON document on stdout, with the code given,
-// a problem that holds line breaks, and the marked words kept
+// `refusal`: each problem as text on stderr and as a JSON document on stdout, with exit code 4, a
+// problem that holds line breaks, and the marked words kept
 
 import { describe, expect, test } from 'bun:test';
 
@@ -58,15 +58,15 @@ describe('refusal', () => {
   });
 
   test('says each problem in a JSON document on stdout, with its kind', () => {
-    const outcome = refusal('invalid_option', problems, 'json', 2);
+    const outcome = refusal('no_database', problems, 'json');
 
-    expect(outcome.exitCode).toBe(2);
+    expect(outcome.exitCode).toBe(4);
     expect(outcome.stderr).toEqual([]);
     expect(render(outcome.stdout, 0)).toBe(
       `${JSON.stringify({
         problems: [
-          { kind: 'invalid_option', message: "X isn't set." },
-          { kind: 'invalid_option', message: 'Another one.' }
+          { kind: 'no_database', message: "X isn't set." },
+          { kind: 'no_database', message: 'Another one.' }
         ]
       })}\n`
     );
