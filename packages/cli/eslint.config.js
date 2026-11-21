@@ -55,11 +55,15 @@ export default [
       replay: ['snapshot', 'lib/command.ts', 'lib/git.ts', 'lib/worktree.ts'],
       diff: ['snapshot'],
       findings: ['diff'],
-      // The version of bfloo is an input, as the version sits in `program`, not imported here
-      review: ['diff', 'findings', 'snapshot', 'lib/git.ts'],
+      // The version of bfloo is an input, as the version sits in `program`, not imported here;
+      // `output` for `MANUAL_FOLDER`, the folder every link to the manual starts with (as of
+      // 2026-11-21)
+      review: ['diff', 'findings', 'snapshot', 'output', 'lib/git.ts'],
       variables: ['config', 'project'],
       project: ['config', 'lib/problems.ts', 'lib/git.ts', 'lib/utils'],
-      config: ['lib/yaml', 'lib/problems.ts', 'lib/utils'],
+      // `output` for `MANUAL_FOLDER`, the folder every link to the manual starts with (as of
+      // 2026-11-21)
+      config: ['output', 'lib/yaml', 'lib/problems.ts', 'lib/utils'],
       output: ['lib/problems.ts'],
       'lib/yaml': ['lib/problems.ts', 'lib/utils'],
       'lib/git.ts': [],

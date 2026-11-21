@@ -105,7 +105,10 @@ this list: a change that adds, moves or removes a file updates it.
   arguments read against a command's options, every way they can be wrong said in our own words,
   never the runtime's), `wrong-call.ts` (what a wrong call ends with: an error block for each
   problem, the next step once, or `--json` problems), `run.ts` (a call answered, through
-  `parse.ts`, `help.ts` and `version.ts`), `without-config.ts` (what any command says without a
+  `parse.ts`, `help.ts` and `version.ts`), `constants.ts` (what `bfloo --help` says of `bfloo`
+  itself, and where the manual's pages are), `help.ts` (the help of `bfloo` and of each command, from
+  their declared summary, options, examples and exit codes; `help.fixtures.ts` holds what
+  `bfloo --help` prints, for the specs), `without-config.ts` (what any command says without a
   sound config), `unknown-target.ts` (what any command says of an `--env` or `--db` the config
   lacks), `crash.ts` (what a run that throws ends with, as an error).
 - **`commands`**: `registry.ts` (`COMMANDS`, in the order `bfloo --help` lists them),
@@ -217,7 +220,8 @@ this list: a change that adds, moves or removes a file updates it.
   use them (as of 2026-11-21); the wrong calls, a missing project, a config or folder that can't be
   read, `init`'s refusals and the crash use the error block too (`program/wrong-call.ts`), and so
   do a config's problems (`problem-list.ts`, as of 2026-11-21) and a `review` or `gate` that could
-  not be made (`pipeline/refusal.ts`, as of 2026-11-21); the help switches in its own commit.
+  not be made (`pipeline/refusal.ts`, as of 2026-11-21); and the help is laid out from the same
+  pieces (`program/help.ts`, as of 2026-11-21).
 - **`config`**, pure, text in and a config or every problem out, and a config out as text:
   `constants.ts` (where every option is told), `schema/` (the shape, mirroring the file's nesting:
   `said`, `mappings`, `renamed` (the fix that renames an unknown key), `values`, `connection`,

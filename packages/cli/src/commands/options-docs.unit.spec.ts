@@ -16,6 +16,8 @@ const MANUAL = join(import.meta.dirname, '../../../../manual/cli');
 // A command with one option of each kind, and a table that is right for it
 const SAMPLE = {
   summary: 'A sample',
+  examples: ['bfloo sample --from main'],
+  exitCodes: [[0, 'done']],
   options: {
     from: { type: 'string', value: 'ref', description: 'Where from', required: true },
     to: { type: 'string', description: 'Where to' },

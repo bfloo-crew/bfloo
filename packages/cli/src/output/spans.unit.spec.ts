@@ -1,4 +1,4 @@
-// `asCode`, `asDim` and `mark`, and the look of a name (`@bfloo/words`' `asName`): each span is
+// `asCode`, `asDim`, `asTogether` and `mark`, and the look of a name (`@bfloo/words`' `asName`): each span is
 // marked by what it is, and the five marks have one glyph, one meaning and one look each, as
 // `render` shows them in colour and without
 
@@ -6,7 +6,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { asName } from '@bfloo/words';
 
-import { asCode, asDim, mark } from './spans.ts';
+import { asCode, asDim, asTogether, mark } from './spans.ts';
 import { render } from './terminal.ts';
 
 describe('asName, asCode and asDim', () => {
@@ -22,6 +22,22 @@ describe('asName, asCode and asDim', () => {
     expect(render([[asName('a'), asCode('b'), asDim('c')]], 16)).toBe(
       '\x1b[1ma\x1b[22m\x1b[2mb\x1b[22m\x1b[2mc\x1b[22m\n'
     );
+  });
+});
+
+describe('asTogether', () => {
+  test('marks the text as plain and whole', () => {
+    expect(asTogether('1 a danger')).toEqual({ text: '1 a danger', style: 'together' });
+  });
+
+  test('paints plain, in colour too, with its spaces ordinary ones', () => {
+    expect(render([[asTogether('1 a danger')]], 16)).toBe('1 a danger\n');
+    expect(render([[asTogether('1 a danger')]], 0)).toBe('1 a danger\n');
+  });
+
+  test('moves to the next line whole where it does not fit, never broken at its spaces', () => {
+    expect(render([['go: ', asTogether('1 a danger')]], 0, 10)).toBe('go:\n1 a danger\n');
+    expect(render([['go: ', asDim('1 a danger')]], 0, 10)).toBe('go: 1 a\ndanger\n');
   });
 });
 

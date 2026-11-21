@@ -88,8 +88,15 @@ with its place, its message and the text that puts it right (`output/problem-lis
 2026-11-21), and so is a `review` or `gate` that could not be made (`pipeline/refusal.ts`, as of
 2026-11-21): each area that finds the cause builds one `RunProblem` (`pipeline/types.ts`: a short
 summary, labelled fields, a tool's output, one next step), the replay as data
-(`replay/types.ts`'s `ReplayProblem`, worded by `pipeline/replay-problem.ts`); the help does not yet.
-The rest is shared tooling: `packages/eslint-config`, `packages/typescript-config`, `packages/test-harness` (what every
+(`replay/types.ts`'s `ReplayProblem`, worded by `pipeline/replay-problem.ts`). The help is drawn in
+the design too (`program/help.ts`, as of 2026-11-21): a first line (`bfloo review: replay ...`, each
+command's summary in one lowercase imperative voice), `Usage` with the required options spelled
+out, `Required` and `Options` as two columns (a description wraps under its own column on a
+terminal), `Examples`, `Exit codes` on one line and `Manual` with the command's page whole; the
+examples, exit codes and summary are declared on each `Command` (`program/types.ts`) and a spec
+holds the examples to the command's options; the usage and each example are never broken across
+lines, and an exit code with its meaning is one unbreakable unit. The rest is shared tooling:
+`packages/eslint-config`, `packages/typescript-config`, `packages/test-harness` (what every
 package's tests run with, and the playground script, `bun run playground`) and `packages/verify`,
 which runs every check and holds the specs of the scripts in `.husky/checks`, and the
 workflow-safety rules (pinned third-party actions, no script injection) that every GitHub Actions

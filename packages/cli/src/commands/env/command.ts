@@ -66,7 +66,13 @@ async function run(values: OptionValues, { cwd, shell }: Context): Promise<Outco
  * in it as a `--json` problem, with the same exit codes.
  */
 export const ENV: Command = {
-  summary: "Show where the config's variables come from, never their values",
+  summary: "show where the config's variables come from, never their values",
+  examples: ['bfloo env', 'bfloo env --env production'],
+  exitCodes: [
+    [0, 'shown'],
+    [1, 'a variable not set or no sound project'],
+    [2, 'a wrong call']
+  ],
   options: {
     env: {
       type: 'string',

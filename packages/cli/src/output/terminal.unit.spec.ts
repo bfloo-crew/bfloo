@@ -136,6 +136,12 @@ describe('looks', () => {
     ]);
   });
 
+  test('marks plain text kept together whole, with no look of its own', () => {
+    expect(looks([{ text: '1 a danger', style: 'together' }])).toEqual([
+      { text: '1 a danger', look: [], whole: true }
+    ]);
+  });
+
   test('moves a command to the next line whole, and a heading breaks at its spaces', () => {
     const command = { text: 'bun run x', style: 'command' } as const;
     const heading = { text: 'bun run x', style: 'heading' } as const;

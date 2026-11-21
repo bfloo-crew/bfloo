@@ -914,8 +914,8 @@ describePostgres("the run's server", () => {
         stderr: [
           '✗ bfloo review needs 2 more options',
           '',
-          "  --base <ref>          the pull request's base, a branch or a commit; the review starts where the head branched off it",
-          '  --migrate <command>   the command that runs your migrations, run in a shell in each checkout',
+          "  --base <ref>          the pull request's base, a branch or a commit",
+          '  --migrate <command>   the command that runs your migrations',
           '',
           '✗ --time-limit must be a whole number of minutes from 1 to 35791',
           '',
@@ -1195,13 +1195,11 @@ describePostgres("the run's server", () => {
         { kind: 'invalid_option', message: 'bfloo review needs 2 more options.' },
         {
           kind: 'invalid_option',
-          message:
-            "--base is needed: the pull request's base, a branch or a commit; the review starts where the head branched off it."
+          message: "--base is needed: the pull request's base, a branch or a commit."
         },
         {
           kind: 'invalid_option',
-          message:
-            '--migrate is needed: the command that runs your migrations, run in a shell in each checkout.'
+          message: '--migrate is needed: the command that runs your migrations.'
         }
       ]);
     });

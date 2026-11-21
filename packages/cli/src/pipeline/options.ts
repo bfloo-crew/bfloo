@@ -16,6 +16,13 @@ import {
 } from './constants.ts';
 
 /**
+ * The default image as the help names it, without its digest: the name the digest pins (as of
+ * 2026-11-21); the whole reference stays in the manual and in `--json`. Always a string, the
+ * name alone when the reference has no digest.
+ */
+export const NAMED_POSTGRES_IMAGE = DEFAULT_POSTGRES_IMAGE.split('@', 1).join('');
+
+/**
  * The options both commands take besides their own, as the help lists them after `--base`. The
  * head is what each command says it is, so the rest is declared once.
  *
@@ -33,7 +40,7 @@ export function pipelineOptions(head: string): CommandOptions {
     migrate: {
       type: 'string',
       value: 'command',
-      description: 'The command that runs your migrations, run in a shell in each checkout',
+      description: 'The command that runs your migrations',
       required: true
     },
     install: {
@@ -50,12 +57,12 @@ export function pipelineOptions(head: string): CommandOptions {
     'time-limit': {
       type: 'string',
       value: 'minutes',
-      description: `Minutes each command may run, 1 to ${MAX_TIME_LIMIT_MINUTES}; ${DEFAULT_TIME_LIMIT_MINUTES} when left out`
+      description: `Minutes each command may run; ${DEFAULT_TIME_LIMIT_MINUTES} when left out`
     },
     'postgres-image': {
       type: 'string',
       value: 'image',
-      description: `The Docker image of the throwaway PostgreSQL, used when bfloo starts the database itself (BFLOO_REPLAY_DATABASE_URL is not set); ${DEFAULT_POSTGRES_IMAGE} when left out`
+      description: `The throwaway PostgreSQL's image; a pinned ${NAMED_POSTGRES_IMAGE} when left out`
     }
   };
 }

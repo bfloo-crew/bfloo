@@ -9,7 +9,6 @@ import { describe, expect, test } from 'bun:test';
 import { plain, say } from '@bfloo/words';
 
 import type { ReplayProblem } from '../replay/types.ts';
-import { MAX_TIME_LIMIT_MINUTES } from './constants.ts';
 import { limitWords, replayProblemOf } from './replay-problem.ts';
 import type { ReplayNames } from './types.ts';
 
@@ -79,9 +78,7 @@ describe('replayProblemOf: a command that failed', () => {
     );
 
     expect(fieldsOf(problem)[2]).toEqual(['ended', 'past its time limit of 1 minute']);
-    expect(plain(problem.next)).toBe(
-      `make it finish sooner, or raise --time-limit (1 to ${MAX_TIME_LIMIT_MINUTES} minutes).`
-    );
+    expect(plain(problem.next)).toBe('make it finish sooner, or raise --time-limit.');
   });
 
   test('says the signal that ended a command, or a signal when none is named', () => {

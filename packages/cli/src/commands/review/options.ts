@@ -25,8 +25,7 @@ export const REVIEW_OPTIONS: CommandOptions = {
   base: {
     type: 'string',
     value: 'ref',
-    description:
-      "The pull request's base, a branch or a commit; the review starts where the head branched off it",
+    description: "The pull request's base, a branch or a commit",
     required: true
   },
   ...pipelineOptions("The pull request's head"),

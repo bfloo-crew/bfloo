@@ -15,8 +15,9 @@ interface StyleLook {
 
 // The one table of colours: paths cyan, variables purple, keys and headings bold, commands and
 // names bold and never broken across lines, each mark in the spinner's colour for it, notes, a
-// skipped step's words and the marks' secondary text grey or dim, and a finding's code dim
-const LOOK_OF: Readonly<Record<Style, StyleLook>> = {
+// skipped step's words and the marks' secondary text grey or dim, and a finding's code dim; plain
+// text kept whole has no look of its own (`TOGETHER`, not in this table, as no `Look` is plain)
+const LOOK_OF: Readonly<Record<Exclude<Style, 'together'>, StyleLook>> = {
   path: { look: 'cyan' },
   variable: { look: 'purple' },
   command: { look: 'bold', whole: true },
@@ -32,6 +33,9 @@ const LOOK_OF: Readonly<Record<Style, StyleLook>> = {
   code: { look: 'dim' },
   dim: { look: 'dim' }
 };
+
+// What plain text kept whole is shown in: no look at all, and never broken by wrapping
+const TOGETHER = { look: [], whole: true } as const;
 
 /**
  * Renders text for a stream, each line wrapped to the width and ending with a line break
@@ -70,7 +74,7 @@ export function looks(line: Line): LookLine {
   return line.map((span) =>
     typeof span === 'string' || !('style' in span)
       ? span
-      : { text: span.text, ...LOOK_OF[span.style] }
+      : { text: span.text, ...(span.style === 'together' ? TOGETHER : LOOK_OF[span.style]) }
   );
 }
 
@@ -78,9 +82,9 @@ export function looks(line: Line): LookLine {
  * The look text of a style is shown in, for a piece `@bfloo/terminal` shows on its own, such as a
  * question's default (`TextOptions.defaultLook`).
  *
- * @param style - What the text is.
+ * @param style - What the text is: any but `together`, which has no look.
  * @returns Its look.
  */
-export function lookOf(style: Style): Look {
+export function lookOf(style: Exclude<Style, 'together'>): Look {
   return LOOK_OF[style].look;
 }

@@ -178,7 +178,17 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * review that could not be made is a `--json` problem (`JsonProblem`) instead.
  */
 export const REVIEW: Command = {
-  summary: "Replays a pull request's migrations and reviews what they do",
+  summary: "replay a pull request's migrations on a throwaway database and report what they do",
+  examples: [
+    'bfloo review --base main --migrate "npx prisma migrate deploy"',
+    'bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate" --comment comment.md'
+  ],
+  exitCodes: [
+    [0, 'passed'],
+    [1, 'a danger'],
+    [2, 'a wrong call'],
+    [4, 'could not be made']
+  ],
   options: REVIEW_OPTIONS,
   run
 };

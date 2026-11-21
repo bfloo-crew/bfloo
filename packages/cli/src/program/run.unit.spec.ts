@@ -4,8 +4,10 @@
 import { describe, expect, mock, test } from 'bun:test';
 
 import { COMMANDS } from '../commands/registry.ts';
+import { MANUAL_FOLDER } from '../output/constants.ts';
 import { render } from '../output/terminal.ts';
 import type { Outcome } from '../output/types.ts';
+import { BFLOO_HELP, exitCodesLine } from './help.fixtures.ts';
 import { JSON_OPTION } from './options.ts';
 import { run } from './run.ts';
 import type { Command, OptionValues } from './types.ts';
@@ -33,7 +35,12 @@ const runCheck = mock(async (values: OptionValues): Promise<Outcome> => ({
 
 // A command with a value and a switch, whose run is `runCheck`
 const CHECK: Command = {
-  summary: 'Check that every database can be reached',
+  summary: 'check that every database can be reached',
+  examples: ['bfloo check --env production'],
+  exitCodes: [
+    [0, 'reached'],
+    [1, 'one failed']
+  ],
   options: {
     env: { type: 'string', value: 'name', description: 'Only this environment' },
     quiet: { type: 'boolean', short: 'q', description: 'Print only what failed' }
@@ -47,7 +54,9 @@ const WITH_CHECK = new Map([['check', CHECK]]);
 // A command that says whether its context lets it ask, taking `--json` as a command that gives
 // JSON does
 const ASKING: Command = {
-  summary: 'Say whether questions can be asked',
+  summary: 'say whether questions can be asked',
+  examples: ['bfloo asking'],
+  exitCodes: [[0, 'said']],
   options: { json: JSON_OPTION },
   run: async (_, { ask }) => ({
     exitCode: 0,
@@ -59,35 +68,23 @@ const ASKING: Command = {
 // Questions a context offers, which no spec answers
 const NEVER_ASKED = () => Promise.reject(new Error('No question is answered in this spec.'));
 
-// What `bfloo --help` prints
-const BFLOO_HELP = [
-  'Usage: bfloo <command> [options]',
-  '',
-  'Commands:',
-  '  init    Start a project: its config, from the database address it already sets',
-  "  env     Show where the config's variables come from, never their values",
-  '  ping    Check that each database the config lists can be reached, safely',
-  "  review  Replays a pull request's migrations and reviews what they do",
-  '  gate    Blocks a deploy to a database that has drifted, or a dangerous change',
-  '',
-  'Options:',
-  '  -h, --help     Show this help',
-  "      --version  Show bfloo's version",
-  '',
-  "Run 'bfloo <command> --help' for a command's options.",
-  ''
-].join('\n');
-
-// `check`'s own help
+// `check`'s own help: its examples and exit codes as declared above, and its page
 const CHECK_HELP = [
-  'Usage: bfloo check [options]',
+  'bfloo check: check that every database can be reached',
   '',
-  'Check that every database can be reached',
+  'Usage',
+  '  bfloo check [options]',
   '',
-  'Options:',
-  '      --env <name>  Only this environment',
-  '  -q, --quiet       Print only what failed',
-  '  -h, --help        Show this help',
+  'Options',
+  '      --env <name>   Only this environment',
+  '  -q, --quiet        Print only what failed',
+  '  -h, --help         Show this help',
+  '',
+  'Examples',
+  '  bfloo check --env production',
+  '',
+  exitCodesLine('0 reached', '1 one failed'),
+  `Manual       ${MANUAL_FOLDER}check.md`,
   ''
 ].join('\n');
 

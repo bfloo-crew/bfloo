@@ -1,20 +1,25 @@
 // A small gallery of the design's mockups (feature 2b), built from the shared pieces and compared
 // whole, as plain text and in 16 colours, so a command that switches to the pieces can rely on
 // what they look like together: the review's verdict, direction, counts and a two-item tree, then
-// the next step and a footer, under a verdict that wraps like a terminal's; and the mockups of
-// `ping`, `env` and `init`, each as its command's report puts it together
+// the next step and a footer, under a verdict that wraps like a terminal's; the mockups of
+// `ping`, `env` and `init`, each as its command's report puts it together; and the help of
+// `review`
 
 import { describe, expect, test } from 'bun:test';
 
 import { asCommand, asKey, asName, asPath, asVariable, say } from '@bfloo/words';
 
 import { GATE_OPTIONS } from '../commands/gate/options.ts';
+import { REVIEW as REVIEW_COMMAND } from '../commands/review/command.ts';
 import { REVIEW_OPTIONS } from '../commands/review/options.ts';
 import { CONFIG_DOCS } from '../config/constants.ts';
 import type { Problem } from '../lib/problems.ts';
 import { missingOptions } from '../pipeline/options.ts';
+import { exitCodesLine } from '../program/help.fixtures.ts';
+import { commandHelp } from '../program/help.ts';
 import { parse } from '../program/parse.ts';
 import { optionsHelp } from '../program/wrong-call.ts';
+import { MANUAL_FOLDER } from './constants.ts';
 import { countsLine } from './counts.ts';
 import { directionLines } from './direction.ts';
 import { errorBlock } from './error-block.ts';
@@ -30,7 +35,7 @@ import type { Text } from './types.ts';
 import { verdictLine } from './verdict.ts';
 
 // The manual's page for the findings
-const FINDINGS = 'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md';
+const FINDINGS = `${MANUAL_FOLDER}findings.md`;
 
 // A failed review as the design draws it: the verdict, the direction, the counts, a table with a
 // danger and a note, what to do, a link, and a left-out table, each part moved in by the report
@@ -221,6 +226,69 @@ const UNKNOWN_OPTION: Text =
     ? errorBlock({ summary: REFUSED_OPTION.problem.summary, next: REFUSED_OPTION.next })
     : [];
 
+// The help of `bfloo review`, as the design draws it: from the command's own declarations
+const REVIEW_HELP: Text = commandHelp('review', REVIEW_COMMAND);
+
+describe('the gallery of help', () => {
+  test('draws the help of review in a pipe: a first line, usage, required, options, examples, exit codes, manual', () => {
+    expect(render(REVIEW_HELP, 0)).toBe(
+      [
+        "bfloo review: replay a pull request's migrations on a throwaway database and report what they do",
+        '',
+        'Usage',
+        '  bfloo review --base <ref> --migrate <command> [options]',
+        '',
+        'Required',
+        "  --base <ref>          The pull request's base, a branch or a commit",
+        '  --migrate <command>   The command that runs your migrations',
+        '',
+        'Options',
+        "      --head <ref>               The pull request's head; HEAD when left out",
+        "      --install <command>        A command to run first in each checkout, such as 'npm ci'",
+        '      --url-variable <name>      The variable your tool reads the database address from; DATABASE_URL when left out',
+        '      --time-limit <minutes>     Minutes each command may run; 10 when left out',
+        "      --postgres-image <image>   The throwaway PostgreSQL's image; a pinned postgres:16-alpine when left out",
+        "      --comment <file>           Write the pull request comment's Markdown to this file",
+        "      --record <file>            Write the review record's JSON to this file",
+        '      --json                     Print it as JSON, for scripts and agents',
+        '  -h, --help                     Show this help',
+        '',
+        'Examples',
+        '  bfloo review --base main --migrate "npx prisma migrate deploy"',
+        '  bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate" --comment comment.md',
+        '',
+        exitCodesLine('0 passed', '1 a danger', '2 a wrong call', '4 could not be made'),
+        `Manual       ${MANUAL_FOLDER}review.md`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('is painted in 16 colours at 100 columns: bold calls and options, dim labels, a link, a wrapped description under its column', () => {
+    const lines = render(REVIEW_HELP, 16, 100, true).split('\n');
+    const page = `${MANUAL_FOLDER}review.md`;
+    const urlLine = lines.findIndex((line) => line.includes('--url-variable <name>'));
+
+    expect(lines[0]).toStartWith('\x1b[1mbfloo review\x1b[22m: replay');
+    expect(lines).toContain(
+      '  \x1b[1mbfloo review --base <ref> --migrate <command>\x1b[22m [options]'
+    );
+    expect(lines).toContain(
+      "  \x1b[1m--base <ref>\x1b[22m          The pull request's base, a branch or a commit"
+    );
+    expect(lines[urlLine]).toBe(
+      '      \x1b[1m--url-variable <name>\x1b[22m      The variable your tool reads the database address from;'
+    );
+    expect(lines[urlLine + 1]).toBe('                                 DATABASE_URL when left out');
+    expect(lines).toContain(
+      `\x1b[2mExit codes\x1b[22m   ${exitCodesLine('0 passed', '1 a danger', '2 a wrong call', '4 could not be made').slice('Exit codes   '.length)}`
+    );
+    expect(lines).toContain(
+      `\x1b[2mManual\x1b[22m       \x1b]8;;${page}\x1b\\\x1b[4m\x1b[34m${page}\x1b[39m\x1b[24m\x1b]8;;\x1b\\`
+    );
+  });
+});
+
 describe('the gallery of wrong calls', () => {
   test('draws the options a call left out as one error: a field for each, the next step last, in a pipe', () => {
     expect(render(MISSING_OPTIONS, 0)).toBe(
@@ -228,8 +296,8 @@ describe('the gallery of wrong calls', () => {
         '✗ bfloo gate needs 3 more options',
         '',
         '  --env <name>          the environment in the config whose database is the target',
-        '  --base <ref>          the commit already deployed to the target, whose migrations the target should hold',
-        '  --migrate <command>   the command that runs your migrations, run in a shell in each checkout',
+        '  --base <ref>          the commit already deployed to the target',
+        '  --migrate <command>   the command that runs your migrations',
         '',
         '  Next: bfloo gate --help lists every option.',
         ''

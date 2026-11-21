@@ -364,7 +364,7 @@ bfloo review --base main --migrate 'sleep 100' --time-limit 1
   ended     past its time limit of 1 minute
   printed   nothing
 
-  Next: make it finish sooner, or raise --time-limit (1 to 35791 minutes).
+  Next: make it finish sooner, or raise --time-limit.
 ```
 
 The exit code is `4`.

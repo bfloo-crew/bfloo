@@ -208,7 +208,13 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * `--json` problem (`JsonProblem`) instead.
  */
 export const PING: Command = {
-  summary: 'Check that each database the config lists can be reached, safely',
+  summary: 'check that each database the config lists can be reached, safely',
+  examples: ['bfloo ping', 'bfloo ping --env production --db main'],
+  exitCodes: [
+    [0, 'all reached'],
+    [1, 'one failed, none checked or no sound project'],
+    [2, 'a wrong call']
+  ],
   options: {
     env: {
       type: 'string',

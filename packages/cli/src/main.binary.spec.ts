@@ -18,25 +18,7 @@ import {
 } from '@bfloo/test-harness';
 
 import { CONFIG_DOCS } from './config/constants.ts';
-
-// What `bfloo --help` prints
-const HELP = [
-  'Usage: bfloo <command> [options]',
-  '',
-  'Commands:',
-  '  init    Start a project: its config, from the database address it already sets',
-  "  env     Show where the config's variables come from, never their values",
-  '  ping    Check that each database the config lists can be reached, safely',
-  "  review  Replays a pull request's migrations and reviews what they do",
-  '  gate    Blocks a deploy to a database that has drifted, or a dangerous change',
-  '',
-  'Options:',
-  '  -h, --help     Show this help',
-  "      --version  Show bfloo's version",
-  '',
-  "Run 'bfloo <command> --help' for a command's options.",
-  ''
-].join('\n');
+import { BFLOO_HELP as HELP } from './program/help.fixtures.ts';
 
 // A project reaching its database by DATABASE_URL, which the config reads from the files listed in
 // `envFiles`, and a `.env` in its folder setting it
@@ -158,8 +140,8 @@ describe('the compiled bfloo', () => {
       stderr: [
         '✗ bfloo review needs 2 more options',
         '',
-        "  --base <ref>          the pull request's base, a branch or a commit; the review starts where the head branched off it",
-        '  --migrate <command>   the command that runs your migrations, run in a shell in each checkout',
+        "  --base <ref>          the pull request's base, a branch or a commit",
+        '  --migrate <command>   the command that runs your migrations',
         '',
         '  Next: bfloo review --help lists every option.',
         ''

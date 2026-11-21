@@ -83,8 +83,8 @@ describe('optionsOf', () => {
     expect(checked({ 'time-limit': 'x' })).toEqual([
       'bfloo gate needs 3 more options.',
       '--env is needed: the environment in the config whose database is the target.',
-      '--base is needed: the commit already deployed to the target, whose migrations the target should hold.',
-      '--migrate is needed: the command that runs your migrations, run in a shell in each checkout.',
+      '--base is needed: the commit already deployed to the target.',
+      '--migrate is needed: the command that runs your migrations.',
       '--time-limit must be a whole number of minutes from 1 to 35791'
     ]);
   });
@@ -95,14 +95,8 @@ describe('optionsOf', () => {
         summary: 'bfloo gate needs 3 more options',
         fields: [
           ['--env <name>', 'the environment in the config whose database is the target'],
-          [
-            '--base <ref>',
-            'the commit already deployed to the target, whose migrations the target should hold'
-          ],
-          [
-            '--migrate <command>',
-            'the command that runs your migrations, run in a shell in each checkout'
-          ]
+          ['--base <ref>', 'the commit already deployed to the target'],
+          ['--migrate <command>', 'the command that runs your migrations']
         ]
       },
       { summary: '--time-limit must be a whole number of minutes from 1 to 35791', fields: [] }

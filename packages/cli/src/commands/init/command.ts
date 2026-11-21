@@ -246,7 +246,13 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
  * problem, with the same exit codes. `--dry-run` writes nothing, and shows the file's text.
  */
 export const INIT: Command = {
-  summary: 'Start a project: its config, from the database address it already sets',
+  summary: "start a project's config from the database address it already sets",
+  examples: ['bfloo init', 'bfloo init --dry-run --yes'],
+  exitCodes: [
+    [0, 'written'],
+    [1, 'refused or failed'],
+    [2, 'a wrong call']
+  ],
   options: {
     dir: { type: 'string', value: 'folder', description: 'Start the project in this folder' },
     db: { type: 'string', value: 'name', description: "The database's name, main by default" },

@@ -39,11 +39,9 @@ function shown(
 }
 
 // What `--json` says when `--base` is left out, as the help words it
-const BASE_NEEDED =
-  "--base is needed: the pull request's base, a branch or a commit; the review starts where the head branched off it.";
+const BASE_NEEDED = "--base is needed: the pull request's base, a branch or a commit.";
 // What `--json` says when `--migrate` is left out, as the help words it
-const MIGRATE_NEEDED =
-  '--migrate is needed: the command that runs your migrations, run in a shell in each checkout.';
+const MIGRATE_NEEDED = '--migrate is needed: the command that runs your migrations.';
 // What `--json` says first of the options left out: how many, with a full stop
 const TWO_NEEDED = 'bfloo review needs 2 more options.';
 // The same, when only `--base` is left out
@@ -101,14 +99,8 @@ describe('optionsOf', () => {
     expect(shown({ 'time-limit': 'x' })[0]).toEqual({
       summary: 'bfloo review needs 2 more options',
       fields: [
-        [
-          '--base <ref>',
-          "the pull request's base, a branch or a commit; the review starts where the head branched off it"
-        ],
-        [
-          '--migrate <command>',
-          'the command that runs your migrations, run in a shell in each checkout'
-        ]
+        ['--base <ref>', "the pull request's base, a branch or a commit"],
+        ['--migrate <command>', 'the command that runs your migrations']
       ]
     });
   });

@@ -11,26 +11,8 @@ import { COMMANDS } from '../commands/registry.ts';
 import { CONFIG_DOCS } from '../config/constants.ts';
 import { render } from '../output/terminal.ts';
 import { SOUND } from '../test/config.fixtures.ts';
+import { BFLOO_HELP as HELP } from './help.fixtures.ts';
 import { run } from './run.ts';
-
-// What `bfloo --help` prints
-const HELP = [
-  'Usage: bfloo <command> [options]',
-  '',
-  'Commands:',
-  '  init    Start a project: its config, from the database address it already sets',
-  "  env     Show where the config's variables come from, never their values",
-  '  ping    Check that each database the config lists can be reached, safely',
-  "  review  Replays a pull request's migrations and reviews what they do",
-  '  gate    Blocks a deploy to a database that has drifted, or a dangerous change',
-  '',
-  'Options:',
-  '  -h, --help     Show this help',
-  "      --version  Show bfloo's version",
-  '',
-  "Run 'bfloo <command> --help' for a command's options.",
-  ''
-].join('\n');
 
 // A project at `folder` whose config holds `text`, with a `src` folder to run in
 function project(folder: string, text: string): string {

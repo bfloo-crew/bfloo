@@ -272,7 +272,17 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * gate that could not be made is a `--json` problem (`JsonProblem`) instead.
  */
 export const GATE: Command = {
-  summary: 'Blocks a deploy to a database that has drifted, or a dangerous change',
+  summary: 'block a deploy to a database that has drifted, or a dangerous change',
+  examples: [
+    'bfloo gate --env production --base v1.4.0 --migrate "npx drizzle-kit migrate"',
+    'bfloo gate --env production --base v1.4.0 --migrate "npx drizzle-kit migrate" --accept-danger'
+  ],
+  exitCodes: [
+    [0, 'passed'],
+    [1, 'blocked'],
+    [2, 'a wrong call'],
+    [4, 'could not be made']
+  ],
   options: GATE_OPTIONS,
   run
 };

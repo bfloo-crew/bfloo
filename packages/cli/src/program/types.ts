@@ -4,7 +4,7 @@
 import type { Answer, Progress, ProgressOptions, Question } from '@bfloo/terminal';
 import type { Words } from '@bfloo/words';
 
-import type { Outcome } from '../output/types.ts';
+import type { ExitCode, Outcome } from '../output/types.ts';
 
 /** An option, written `--name`, and `-x` too when it has a {@link CommandOption.short} letter. */
 export interface CommandOption {
@@ -22,8 +22,9 @@ export interface CommandOption {
    */
   description: string | Words;
   /**
-   * Whether a call must give it. The help marks it `(required)` after its description; the check
-   * that refuses a call without it is the command's own. Left out: the option may be left out.
+   * Whether a call must give it. The help lists it under Required, apart from the options that
+   * may be left out; the check that refuses a call without it is the command's own. Left out:
+   * the option may be left out.
    */
   required?: boolean;
 }
@@ -72,10 +73,29 @@ export interface Context {
 /** The form a command gives its result in: `text` for a person, `json` with `--json`. */
 export type Format = 'text' | 'json';
 
+/**
+ * What one exit code means for a command, as its help says it on one line: the code, and a few
+ * words ("1", "a danger").
+ */
+export type ExitCodeMeaning = readonly [code: ExitCode, meaning: string];
+
 /** A command, as `bfloo <name>`. */
 export interface Command {
-  /** What it does, in one line of `bfloo --help` and at the top of its own help. */
+  /**
+   * What it does, in one line of `bfloo --help` and after `bfloo <name>:` at the top of its own
+   * help: lowercase, an imperative ("replay a pull request's migrations"), no full stop.
+   */
   summary: string;
+  /**
+   * Calls that work, each written as typed, `bfloo <name> ...`, for the help's Examples; a spec
+   * holds each to the command's options.
+   */
+  examples: readonly string[];
+  /**
+   * What each exit code the command can end with means, in a few words each, for the help's Exit
+   * codes line (the crash's `3` is left out).
+   */
+  exitCodes: readonly ExitCodeMeaning[];
   /**
    * Its options, by long name, in the order its help lists them. Every command takes `--help`
    * (`HELP_OPTION`) as well, so it isn't listed here.

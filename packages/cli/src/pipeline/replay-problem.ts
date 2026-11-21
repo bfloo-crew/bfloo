@@ -7,12 +7,7 @@ import { asCommand, asName, asVariable, say, type Words } from '@bfloo/words';
 import { shortCommit } from '../lib/git.ts';
 import { MS_PER_MINUTE, MS_PER_SECOND } from '../replay/constants.ts';
 import type { Ended, ReplayProblem } from '../replay/types.ts';
-import {
-  COMMAND_OUTPUT_HEADING,
-  DATABASE_VARIABLE,
-  LINES_SHOWN,
-  MAX_TIME_LIMIT_MINUTES
-} from './constants.ts';
+import { COMMAND_OUTPUT_HEADING, DATABASE_VARIABLE, LINES_SHOWN } from './constants.ts';
 import { noGitProblem, unknownRefProblem } from './repository.ts';
 import type { ReplayNames, RunProblem } from './types.ts';
 
@@ -51,7 +46,7 @@ function endedWords(ended: Ended): Words {
 function commandNext(ended: Ended, name: string): Words {
   switch (ended.found) {
     case 'timed_out':
-      return say`make it finish sooner, or raise ${asCommand('--time-limit')} (1 to ${String(MAX_TIME_LIMIT_MINUTES)} minutes).`;
+      return say`make it finish sooner, or raise ${asCommand('--time-limit')}.`;
     case 'interrupted':
       return say`run it again.`;
     default:

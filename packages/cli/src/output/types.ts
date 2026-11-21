@@ -44,10 +44,11 @@ export type ExitCode = (typeof EXIT_CODES)[number];
  * | `note`     | A mark of information (•)                                                |
  * | `code`     | A finding's code, at a line's right edge: dim                            |
  * | `dim`      | Secondary text, such as a commit, a note under a line, a footer: dim     |
+ * | `together` | Plain text that wrapping keeps whole, such as a code with its meaning    |
  *
- * The `command` style, as `name`, is never broken across lines.
+ * The `command` style, as `name` and `together`, is never broken across lines.
  */
-export type Style = Meaning | 'heading' | Ending | 'skipped' | 'note' | 'code' | 'dim';
+export type Style = Meaning | 'heading' | Ending | 'skipped' | 'note' | 'code' | 'dim' | 'together';
 
 /**
  * The name of a mark: one of the {@link OUTPUT_MARKS}, which say what each means and how it looks.

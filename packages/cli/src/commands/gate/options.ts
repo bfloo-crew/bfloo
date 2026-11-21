@@ -28,15 +28,14 @@ export const GATE_OPTIONS: CommandOptions = {
   base: {
     type: 'string',
     value: 'ref',
-    description:
-      'The commit already deployed to the target, whose migrations the target should hold',
+    description: 'The commit already deployed to the target',
     required: true
   },
   ...pipelineOptions('The commit to deploy'),
   'accept-danger': {
     type: 'boolean',
     description:
-      'Let danger findings through, only in a job a person approved, such as a GitHub environment with required reviewers; drift is never let through'
+      'Let danger findings through, only in a job a person approved; drift is never let through'
   },
   record: {
     type: 'string',

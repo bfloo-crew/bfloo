@@ -3,6 +3,7 @@
 // left-out tables the terminal lists
 
 import type { FindingSeverity } from '../findings/types.ts';
+import { MANUAL_FOLDER } from '../output/constants.ts';
 
 /**
  * The version of the review record's format; a change to the record's shape raises it. The JSON's
@@ -44,10 +45,10 @@ export const SHOWN_LEFT_OUT = 20;
 
 /**
  * The page that tells every finding code and the safe way to write each step, as it is on GitHub
- * until the manual has a site. A finding's own link is this page and its code as the anchor
- * (`findingDocs`).
+ * until the manual has a site (as of 2026-11-21, built from `MANUAL_FOLDER`). A finding's own link
+ * is this page and its code as the anchor (`findingDocs`).
  */
-export const FINDINGS_DOCS = 'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md';
+export const FINDINGS_DOCS = `${MANUAL_FOLDER}findings.md`;
 
 /** The severities from the gravest to the lightest: the order the comment tells findings in. */
 export const SEVERITIES: FindingSeverity[] = ['danger', 'warning', 'note'];
