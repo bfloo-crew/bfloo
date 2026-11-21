@@ -1,150 +1,273 @@
-// `bun run verify`: the checks of the code and the lockfile, one at a time, as a checklist. A
-// passing check is one line; a failing one adds its output at the end. `-v` (`--verbose`) streams
-// each tool's own output instead, and CI is always verbose. Exit code: 0 when every check passed,
-// 1 when one failed, 130 when stopped with Ctrl+C, 143 when stopped with SIGTERM. The pre-push
-// hook runs it before each push, and CI on a pull request, with the checks that need the registry
-// or the pull request's commits. The checks themselves are `CHECKS`
+// `bun run verify`: the checks of the code and the lockfile, one at a time, as a checklist. On a
+// terminal each check shows a spinner and its time ticking while it runs, and the Tests line how
+// many tests have passed; where nothing can move (a pipe, a dumb terminal) it is one line per
+// check as it ends. A failing check's output follows the verdict, trimmed: the failing tests alone,
+// and at most 150 lines. Check names choose what runs (`bun run verify types lint`; the Bun version
+// always first), `-q` (`--quiet`) prints only the verdict and a failure's report, for an agent,
+// `-v` (`--verbose`) streams each tool's own output instead, and CI is always verbose, `-h` shows
+// the usage. Exit code: 0 when every check passed, 1 when one failed, 2 for a wrong call, 130 when
+// stopped with Ctrl+C, 143 when stopped with SIGTERM. The pre-push hook runs it bare, before each
+// push, and CI on a pull request, with the checks that need the registry or the pull request's
+// commits. The checks themselves are `CHECKS`; what it says is `report.ts`, how it is asked is
+// `options.ts`, and what a failure shows is `trim.ts`
 
 import { appendFileSync } from 'node:fs';
 
-import { wantsColour } from '@bfloo/terminal';
+import {
+  coloursOf,
+  durationText,
+  type Look,
+  MARKS,
+  paint,
+  progressOn,
+  wantsMotion
+} from '@bfloo/terminal';
 
-import { CHECKS, count, type Outcome, stopRunning } from './checklist.ts';
+import { CHECKS, type Outcome, stopRunning } from './checklist.ts';
+import { type Call, parseCall, usage } from './options.ts';
+import {
+  checkLine,
+  checkText,
+  exitCode,
+  failureHeading,
+  notRunReason,
+  quietFailure,
+  quietVerdict,
+  verboseVerdict,
+  verdict
+} from './report.ts';
+import { trimFailure } from './trim.ts';
 
 // Whether this runs in CI, where `CI` is set to anything but nothing, `0` or `false`
 const ci = !['', '0', 'false', undefined].includes(process.env.CI);
 
-// Whether each tool's own output streams as it runs: always in CI, where the log is all there is
-const verbose = ci || process.argv.includes('-v') || process.argv.includes('--verbose');
+// What the stream everything is written to can show: colour, and whether a spinner can move on it
+const facts = { isTTY: process.stdout.isTTY === true, env: process.env };
 
-// Colour only on a terminal that wants it, so a log file or the CI summary stays plain
-const coloured = wantsColour({ isTTY: process.stdout.isTTY === true, env: process.env });
+// How many colours it shows, none for a pipe or a file
+const colours = coloursOf(facts);
 
-// Text in an ANSI colour or weight, by its code, when the terminal is in colour
-const paint = (code: string, text: string) => (coloured ? `\x1b[${code}m${text}\x1b[0m` : text);
+// Text in a look, in the stream's colours; none where it shows none
+const looked = (text: string, look: Look) => paint(text, look, colours);
 
-// A duration as the checklist shows it: tenths of a second, and anything under one as `<0.1s`
+// A mark in its own colour, such as the `✓` that ends a check that passed
+const marked = (key: keyof typeof MARKS) => looked(MARKS[key].mark, MARKS[key].colour);
+
+// A duration as verbose runs show it, as they always have: tenths of a second, and anything under
+// one as `<0.1s`
 const seconds = (ms: number) => (ms < 100 ? '<0.1s' : `${(ms / 1000).toFixed(1)}s`);
 
-// Set by Ctrl+C or SIGTERM: verify stops once the running tool has stopped
-let stopped: 'SIGINT' | 'SIGTERM' | undefined;
+// Runs the checks a call asks for, and says how it ended
+async function run(call: Call): Promise<number> {
+  // 1. Which checks run, the Bun version always among them and first: it guards the others
+  const verbose = (ci || call.verbose) && !call.quiet;
+  const selected = CHECKS.filter(
+    (check) => check.name === 'bun' || call.names.length === 0 || call.names.includes(check.name)
+  );
+  const pointer = ['bun run verify', ...call.names, '-v'].join(' ');
 
-// 1. The signals. The running tool is sent the signal too, so it stops even when the signal reached
-// verify alone. On a terminal, Ctrl+C reaches the tool from the terminal as well; the tools here
-// stop on the first. A second Ctrl+C stops verify at once, for a tool that doesn't
-process.on('SIGINT', () => {
-  if (stopped) {
-    process.exit(130);
-  }
-  stopped = 'SIGINT';
-  stopRunning('SIGINT');
-});
-process.on('SIGTERM', () => {
-  stopped = 'SIGTERM';
-  stopRunning('SIGTERM');
-});
+  // 2. Where each check shows: a spinner on a terminal that can move, a line when it ends
+  // elsewhere, nothing before the verdict for `--quiet`, and each tool's own output for `-v`
+  const progress =
+    !verbose && !call.quiet && wantsMotion(facts)
+      ? progressOn(process.stdout, process.env, { transient: true, checklist: true })
+      : undefined;
 
-// When the run started, for its total time
-const started = performance.now();
+  // 3. The signals. The running tool is sent the signal too, so it stops even when the signal
+  // reached verify alone. On a terminal, Ctrl+C reaches the tool from the terminal as well; the
+  // tools here stop on the first. A second Ctrl+C stops verify at once, for a tool that doesn't,
+  // the cursor given back first
+  let stopped: 'SIGINT' | 'SIGTERM' | undefined;
+  process.on('SIGINT', () => {
+    if (stopped) {
+      progress?.stop();
+      process.exit(130);
+    }
+    stopped = 'SIGINT';
+    stopRunning('SIGINT');
+  });
+  process.on('SIGTERM', () => {
+    stopped = 'SIGTERM';
+    stopRunning('SIGTERM');
+  });
 
-// The checklist's lines, kept for the end of a verbose run and for GitHub's summary
-const lines: string[] = [];
+  // 4. What the run keeps: when it started, the checklist's lines for the end of a verbose run and
+  // for GitHub's summary, each failed check's report, and the width every label is padded to
+  const started = performance.now();
+  const lines: string[] = [];
+  const failures: { label: string; detail: string | undefined; output: string }[] = [];
+  const width = Math.max(...selected.map((check) => check.label.length));
 
-// Each failed check's label and what it printed, for the report under the checklist
-const failures: { label: string; output: string }[] = [];
+  // 5. A checklist line, printed at once unless verbose output is still streaming, or it is
+  // `--quiet`, or the spinner shows it
+  const record = (line: string) => {
+    lines.push(line);
+    if (!verbose && !call.quiet && progress === undefined) {
+      console.log(line);
+    }
+  };
 
-// The longest label, which every label is padded to so the details start in line
-const width = Math.max(...CHECKS.map((check) => check.label.length));
-
-// The checklist line, printed at once unless verbose output is still streaming
-function record(line: string) {
-  lines.push(line);
-  if (!verbose) {
-    console.log(line);
-  }
-}
-
-// 2. Each check in turn, a line for each
-for (const [index, check] of CHECKS.entries()) {
-  // A different Bun can fail every other check for reasons that aren't theirs
-  if (index > 0 && failures[0]?.label === 'Bun version') {
-    record(`  ${paint('33', '-')} ${check.label.padEnd(width)}  not run: the wrong Bun`);
-    continue;
-  }
-
-  // The check, timed. One that throws (a bun.lock with merge-conflict markers, a package.json gone)
-  // fails with what it threw, and the rest still run; a signal stops the run once it has stopped
-  const checkStarted = performance.now();
-  const outcome = await check.run(verbose).catch((error: unknown): Outcome => ({
-    passed: false,
-    detail: 'could not run',
-    output: String(error)
-  }));
-  if (stopped) {
-    break;
+  // 6. The run starts with a blank line, where there is a checklist to set apart
+  if (!verbose && !call.quiet) {
+    console.log();
   }
 
-  // Its line: passed or failed, its detail, and how long it took
-  const time = seconds(performance.now() - checkStarted);
-  const mark = outcome.passed ? paint('32', '✓') : paint('31', '✗');
-  record(`  ${mark} ${check.label.padEnd(width)}  ${(outcome.detail ?? '').padEnd(28)} ${time}`);
+  // 7. Each check in turn
+  let completed = false;
+  try {
+    for (const [index, check] of selected.entries()) {
+      // 7a. A different Bun can fail every other check for reasons that aren't theirs
+      const why = notRunReason(index, failures[0]?.label);
+      if (why !== undefined) {
+        progress?.task('', '  ').skip(checkText(check.label, width, why));
+        record(`  ${marked('skip')} ${check.label.padEnd(width)}  ${why}`);
+        continue;
+      }
 
-  // A failure kept for the report, its output pointed at when it streamed already
-  if (!outcome.passed) {
-    const output = outcome.streamed
-      ? '(its output is in the log, above the checklist)'
-      : (outcome.output ?? '');
-    failures.push({ label: check.label, output });
-    // Verbose output streamed already, but a check of verify's own prints nothing as it runs
-    if (verbose && !outcome.streamed) {
-      console.log(`✗ ${check.label}:\n${(outcome.output ?? '').replace(/^/gm, '  ')}`);
+      // 7b. The check, timed, on a line of its own while it runs. One that throws (a bun.lock with
+      // merge-conflict markers, a package.json gone) fails with what it threw, and the rest still
+      // run; a signal stops the run once it has stopped
+      const checkStarted = performance.now();
+      const task = progress?.task(checkText(check.label, width, undefined), '  ');
+      const outcome = await check
+        .run(
+          verbose,
+          // Told how far the check has come only where a line shows it: no task, no polling
+          task === undefined
+            ? undefined
+            : (detail) => task.update(checkText(check.label, width, detail))
+        )
+        .catch((error: unknown): Outcome => ({
+          passed: false,
+          detail: 'could not run',
+          output: String(error)
+        }));
+      if (stopped) {
+        break;
+      }
+
+      // 7c. Its line: passed or failed, its detail, and how long it took
+      const text = checkText(check.label, width, outcome.detail);
+      if (outcome.passed) {
+        task?.succeed(text);
+      } else {
+        task?.fail(text);
+      }
+      const mark = marked(outcome.passed ? 'succeed' : 'fail');
+      const ms = performance.now() - checkStarted;
+      record(
+        checkLine(
+          mark,
+          check.label,
+          width,
+          outcome.detail,
+          verbose ? seconds(ms) : durationText(ms)
+        )
+      );
+
+      // 7d. A failure kept for the report, its output pointed at when it streamed already, and
+      // otherwise trimmed to what failed
+      if (!outcome.passed) {
+        const output = outcome.streamed
+          ? '(its output is in the log, above the checklist)'
+          : outcome.shaped
+            ? (outcome.output ?? '')
+            : trimFailure(check.name, outcome.output ?? '', pointer);
+        failures.push({ label: check.label, detail: outcome.detail, output });
+        // Verbose output streamed already, but a check of verify's own prints nothing as it runs
+        if (verbose && !outcome.streamed) {
+          console.log(`✗ ${check.label}:\n${(outcome.output ?? '').replace(/^/gm, '  ')}`);
+        }
+      }
+    }
+    completed = true;
+  } finally {
+    // 8. A run that was stopped, or ended in an error, leaves the spinner's lines as they are, the
+    // check still running marked stopped, and gives the cursor back
+    if (stopped || !completed) {
+      progress?.stop();
     }
   }
-}
 
-// How long the whole run took
-const total = seconds(performance.now() - started);
+  // 9. A run that ended on its own: the last snake's pass finished, the cursor given back
+  await progress?.finish();
 
-// 3. The report. Verbose runs printed each tool's output as it came, so the checklist comes at
-// the end; otherwise each failure's output follows the checklist, under its label
-if (verbose) {
-  console.log(`\n${lines.join('\n')}`);
-} else {
-  for (const { label, output } of failures) {
-    console.log(`\n  ${paint('1', `── ${label} ${'─'.repeat(Math.max(0, 60 - label.length))}`)}`);
-    console.log(output.replace(/^/gm, '  '));
+  // 10. The verdict's words: stopped, or how the run ended
+  const took = durationText(performance.now() - started);
+  const end = {
+    all: CHECKS.length,
+    ran: selected.length,
+    failed: failures.map(({ label }) => label),
+    took
+  };
+  const passed = failures.length === 0;
+  const sentence = stopped
+    ? `Stopped after ${took}`
+    : call.quiet
+      ? quietVerdict(end)
+      : verdict(end);
+  const verdictLine = stopped
+    ? sentence
+    : `${marked(passed ? 'succeed' : 'fail')} ${looked(sentence, passed ? 'green' : 'red')}`;
+
+  // 11. The report. `--quiet`: each failed check, a blank line between two, then the verdict.
+  // Verbose runs printed each tool's output as it came, so the checklist comes at the end, with the
+  // verdict as it always was. Otherwise the checklist is above, and the verdict comes before each
+  // failure's output
+  let summary = sentence;
+  if (call.quiet) {
+    const reports = failures
+      .map(({ label, detail, output }) => quietFailure(marked('fail'), label, detail, output))
+      .join('\n\n');
+    console.log(reports === '' ? verdictLine : `${reports}\n${verdictLine}`);
+  } else if (verbose) {
+    const total = seconds(performance.now() - started);
+    summary = stopped ? `Stopped after ${total}` : verboseVerdict({ ...end, took: total });
+    console.log(`\n${lines.join('\n')}`);
+    console.log(`\n  ${summary}`);
+    if (!passed && !stopped) {
+      console.log('  Everything: bun run verify -v');
+    }
+  } else {
+    console.log(`\n${verdictLine}`);
+    for (const { label, output } of failures) {
+      const rule = looked(failureHeading(label), 'bold');
+      console.log(`\n  ${rule}`);
+      console.log(output.replace(/^/gm, '  '));
+    }
+    if (!passed && !stopped) {
+      console.log(`\nEverything: ${pointer}`);
+    }
   }
+
+  // 12. In GitHub Actions, the checklist and why each check failed also go on the run's summary
+  // page, without colour; a tool's own output stays in the log, where it streamed
+  const summaryFile = process.env.GITHUB_STEP_SUMMARY;
+  if (summaryFile) {
+    // eslint-disable-next-line no-control-regex -- colour codes start with the ESC control character
+    const plain = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, '');
+    const report = failures
+      .map(({ label, output }) => `── ${label}\n${plain(output)}`)
+      .join('\n\n');
+    appendFileSync(
+      summaryFile,
+      `\`\`\`\n${plain(lines.join('\n'))}\n\n  ${summary}\n${report ? `\n${report}\n` : ''}\`\`\`\n`
+    );
+  }
+
+  // 13. The exit code
+  return exitCode(stopped, passed);
 }
 
-// The run's last line: stopped, all passed, or how many failed
-const verdict = stopped
-  ? `Stopped after ${total}`
-  : failures.length === 0
-    ? `All checks passed in ${total}`
-    : `${count(failures.length, 'check')} failed in ${total}`;
-
-// 4. The verdict, and where to see everything after a failure
-console.log(`\n  ${verdict}`);
-if (failures.length > 0 && !verbose && !stopped) {
-  console.log('  Everything: bun run verify -v');
+// The call: a wrong one says what is wrong, above the usage, on standard error, with exit code 2;
+// `--help` prints the usage; anything else runs. The exit code is set as process.exitCode, not by
+// process.exit: on a pipe, exiting at once can cut off queued output
+const call = parseCall(process.argv.slice(2));
+if ('problem' in call) {
+  console.error(`${call.problem}\n\n${usage()}`);
+  process.exitCode = 2;
+} else if (call.kind === 'help') {
+  console.log(usage());
+} else {
+  process.exitCode = await run(call);
 }
-
-// The file GitHub Actions shows on the run's summary page, when there is one
-const summaryFile = process.env.GITHUB_STEP_SUMMARY;
-
-// 5. In GitHub Actions, the checklist and why each check failed also go on the run's summary page,
-// without colour; a tool's own output stays in the log, where it streamed
-if (summaryFile) {
-  // eslint-disable-next-line no-control-regex -- colour codes start with the ESC control character
-  const plain = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, '');
-  const report = failures.map(({ label, output }) => `── ${label}\n${plain(output)}`).join('\n\n');
-  appendFileSync(
-    summaryFile,
-    `\`\`\`\n${plain(lines.join('\n'))}\n\n  ${verdict}\n${report ? `\n${report}\n` : ''}\`\`\`\n`
-  );
-}
-
-// 6. The exit code, set as process.exitCode, not by process.exit: on a pipe, exiting at once can
-// cut off queued output
-process.exitCode =
-  stopped === 'SIGINT' ? 130 : stopped === 'SIGTERM' ? 143 : failures.length > 0 ? 1 : 0;

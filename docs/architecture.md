@@ -73,6 +73,23 @@ the rules that need no code (`manual.ts`, `manual.unit.spec.ts`, `manual.integra
 relative link leads to a file, each anchor to a heading, one H1 a page, no dated note). What the
 manual is planned to gain is listed in `docs/manual-todo.md`, never in a page.
 
+`bun run verify` is `packages/verify`'s `main.ts` (as of 2026-11-21), which runs the checks of
+`checklist.ts` in order and prints them; around it, in the order the work flows: `options.ts` (the
+call: `-v`, `-q`, `-h` and the check names, a wrong call as a value), `test-notes.ts` (the files the
+test script is given: its notes and its progress), `test-progress.ts` (how far the tests have come,
+read from the progress file the harness's `setup.ts` adds to as each test ends and from the lines
+`bun run --workspaces` carries; only what the run itself knows, never a count remembered from an
+earlier run, so it reads the same locally and in CI; it shows no count of spec files yet, as the
+harness doesn't list the files it runs, as of 2026-11-21), `workspace-lines.ts` (the shape of
+what `bun run test` prints, which it and `trim.ts` read), `plain-text.ts` (control codes taken
+out of what a tool printed), `trim.ts` (a failure's output cut to the failing tests and 150
+lines), `count.ts` (how many of something, in words) and `report.ts` (the words of a check's
+line, the verdict, a failure's heading and `-q`'s lines, and the run's plain decisions: why a check
+is not run, the exit code). It reads and draws with `@bfloo/terminal`, and its other files check the lockfile, the
+manual, the release age of the packages and the workflows. The harness's `setup.ts` adds one
+line to the file named by `BFLOO_TEST_PROGRESS` as each test ends, when `verify` sets it, and
+writes nothing otherwise.
+
 The connecting code, `connection/` and `lib/postgres.ts`, is not in this tree: it is the
 workspace package `@bfloo/database` (`packages/database`, below).
 
@@ -621,7 +638,8 @@ to a width at its hang, with a continuation prefix, whole spans and a right part
 colours show them: the one painter, the spinner's, and a line made safe, wrapped and painted,
 a question's and the CLI's output alike), `snake.ts` (the snake's frames, pure), `slot.ts` (a
 mark padded to the spinner's slot), `duration.ts` (how long a step took, in words),
-`progress.ts` (the spinner drawn on a stream, and kept as a checklist when told),
+`progress.ts` (the spinner drawn on a stream, and kept as a checklist when told: each task's time
+at the right edge, ticking while it runs, as of 2026-11-21),
 `progress-on.ts` (a spinner on a stream as it is, in one line); then the questions: `questions/` (one file per kind: `text.ts`, `confirm.ts`,
 `choose.ts`, each making a `Question`, pure), `prompt.ts` (the prompter, which asks any kind and
 asks again while the answer won't do), `prompt-on.ts` (a prompter reading a stream such as stdin,

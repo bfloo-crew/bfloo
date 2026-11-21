@@ -561,7 +561,81 @@ describe('createProgress, as a checklist, on a terminal', () => {
     expect(shown.lines()).toEqual(['✓ Pulled a v…  2.1s']);
   });
 
-  test('shows no time while a task runs or after it is stopped', () => {
+  test('shows the time a running task has run, ticking each frame, at the right edge', () => {
+    const { progress, shown, time, at } = atTimes({}, { columns: 30 });
+    progress.task('Testing…');
+
+    const first = shown.lines();
+    at(1200);
+    time.tick(1);
+    const second = shown.lines();
+    at(63_000);
+    time.tick(1);
+
+    expect({ first, second, third: shown.lines() }).toEqual({
+      first: [`⠁ Testing…${' '.repeat(15)}0.0s`],
+      second: [`⠉ Testing…${' '.repeat(15)}1.2s`],
+      third: [`⠙ Testing…${' '.repeat(13)}1m 03s`]
+    });
+  });
+
+  test('keeps a running time in the place the ended time takes, so the line does not jump', () => {
+    const { progress, shown, time, at } = atTimes({}, { columns: 30 });
+    const task = progress.task('Testing…');
+    at(2100);
+    time.tick(1);
+    const running = shown.lines()[0];
+    const where = (line: string | undefined) => line?.lastIndexOf('2.1s');
+
+    task.succeed('Tested.');
+    time.tick(SETTLED);
+
+    // The time starts at the same column, and the line ends there as well
+    const ended = shown.lines()[0];
+
+    expect({ running: where(running), ended: where(ended) }).toEqual({ running: 25, ended: 25 });
+    expect({ running: running?.length, ended: ended?.length }).toEqual({ running: 29, ended: 29 });
+  });
+
+  test('freezes the time of a task that has ended while its snake finishes its pass', () => {
+    const { progress, shown, time, at } = atTimes({}, { columns: 30 });
+    const task = progress.task('Testing…');
+    at(2100);
+    task.succeed('Tested.');
+
+    at(9000);
+    time.tick(1);
+
+    expect(shown.lines()[0]?.endsWith('2.1s')).toBe(true);
+  });
+
+  test('cuts a running task’s text to leave room for its time, two spaces between', () => {
+    const { progress, shown, at } = atTimes({}, { columns: 20 });
+    progress.task('Testing a very long package name');
+    at(2100);
+
+    progress.task('Other…');
+
+    expect(shown.lines()[0]).toBe('⠁ Testing a …  2.1s');
+  });
+
+  test('shows no running time where the stream shows no motion', () => {
+    const { progress, text } = written({ checklist: true });
+
+    progress.task('Testing…');
+
+    expect(text()).toBe('  Testing…\n');
+  });
+
+  test('shows no running time when it is not a checklist', () => {
+    const { progress, shown } = onScreen({}, { columns: 30 });
+
+    progress.task('Testing…');
+
+    expect(shown.lines()).toEqual(['⠁ Testing…']);
+  });
+
+  test('shows no time while a task is stopped', () => {
     const { progress, shown, at } = atTimes({}, { columns: 30 });
     progress.task('One…');
     at(5000);

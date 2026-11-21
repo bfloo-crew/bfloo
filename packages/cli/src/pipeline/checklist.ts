@@ -1,6 +1,7 @@
 // The checklist `bfloo review` and `bfloo gate` show on stderr while they work: each step that
-// finishes stays as a line with its mark and its time, on a terminal only. Whether it shows is the
-// terminal layer's call (`progress`): nothing in a pipe, in CI or with `--json`
+// finishes stays as a line with its mark and its time, and the step running shows its time ticking
+// at the right edge (as of 2026-11-21), on a terminal only. Whether it shows is the terminal
+// layer's call (`progress`): nothing in a pipe, in CI or with `--json`
 
 import type { Context, Format } from '../program/types.ts';
 

@@ -1,10 +1,34 @@
 // Test only: the setup every spec file gets, loaded by the test script (run.ts) with --preload.
-// Under --isolate it runs again for each file, so each file gets its own copy of these hooks
+// Under --isolate it runs again for each file, so each file gets its own copy of these hooks. When
+// `verify` runs the tests it also asks (PROGRESS_VARIABLE) for a line in a file as each test ends
 
 import { afterEach, beforeEach, expect, jest, mock, setSystemTime } from 'bun:test';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 
+import { PROGRESS_VARIABLE } from './harness-env.ts';
 import { removeFolders } from './temp-folder.ts';
 import { beginTest, endTest } from './test-state.ts';
+
+// Where each test's end is noted for `verify`, when it asked: the file, or none
+const progressFile = process.env[PROGRESS_VARIABLE];
+
+// The package the run is in, by the name its package.json gives (its folder's name where there is
+// none to read), read now, as a test may change the working folder
+function packageName(): string {
+  try {
+    const manifest: unknown = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8'));
+    if (typeof manifest === 'object' && manifest !== null && 'name' in manifest) {
+      return typeof manifest.name === 'string' ? manifest.name : basename(process.cwd());
+    }
+  } catch {
+    // No readable package.json: the folder's name stands
+  }
+  return basename(process.cwd());
+}
+
+// The line noted for each test: the name of the package the run is in
+const progressLine = `${packageName()}\n`;
 
 // Before each test: an assertion required, the last test's leftovers gone, the test marked running
 beforeEach(() => {
@@ -27,4 +51,9 @@ afterEach(() => {
   // 3. The real timers and the real date, whatever the test faked
   jest.useRealTimers();
   setSystemTime();
+  // 4. The test's end noted for `verify`, when it asked: one short append, so the lines of spec
+  // files running in other processes never mix
+  if (progressFile !== undefined) {
+    appendFileSync(progressFile, progressLine);
+  }
 });

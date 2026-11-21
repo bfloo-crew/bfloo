@@ -2,7 +2,12 @@
 
 export { eventually, type EventuallyOptions } from './eventually.ts';
 export { createRepo, git, gitEnvironment } from './git.ts';
-export { type ExpiredCertificate, NOTES_VARIABLE, type ServerTls } from './harness-env.ts';
+export {
+  type ExpiredCertificate,
+  NOTES_VARIABLE,
+  PROGRESS_VARIABLE,
+  type ServerTls
+} from './harness-env.ts';
 export {
   describePostgres,
   freshDatabase,

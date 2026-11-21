@@ -75,6 +75,13 @@ export const SKIP_LOG_VARIABLE = 'BFLOO_TEST_SKIP_LOG';
  */
 export const NOTES_VARIABLE = 'BFLOO_TEST_NOTES';
 
+/**
+ * The variable holding the file where every spec file's setup adds a line, the package's name, as
+ * each test ends, so `verify` can show how far the run has come (as of 2026-11-21: Bun
+ * prints nothing about passing tests when its output isn't a terminal). `verify` sets it.
+ */
+export const PROGRESS_VARIABLE = 'BFLOO_TEST_PROGRESS';
+
 /** The command that runs a package's tests through the test script. */
 export const TEST_COMMAND = 'bun run test';
 

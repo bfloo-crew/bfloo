@@ -158,7 +158,10 @@ A test sits beside the code it covers, under `src/`, and its name says which kin
   ([AGENTS.md](../../AGENTS.md)). A package may expose such a file to other packages' specs, in its
   `exports`: `@bfloo/database/test/postgres.fixtures` is the settings of a test's database.
 - **What every package's tests share** lives in `@bfloo/test-harness`: the test script, the setup
-  every spec file gets, and the helpers for temporary folders, PostgreSQL and the binary.
+  every spec file gets, and the helpers for temporary folders, PostgreSQL and the binary. When
+  `bun run verify` runs the tests, the setup also adds a line to a file `verify` names
+  (`BFLOO_TEST_PROGRESS`) as each test ends, so `verify` can show how many have passed; it writes
+  nothing otherwise.
 
 ## Commands
 
@@ -168,6 +171,7 @@ bun run --filter @bfloo/cli test                    # one package
 bun run --filter @bfloo/cli test src/config/read.unit.spec.ts   # one spec file
 bun run --filter @bfloo/cli test --test-name-pattern 'password' # tests whose name matches
 bun run verify                                      # format, types, lint, lockfile, every test
+bun run verify types lint -q                        # only those checks, only the verdict
 ```
 
 A package's `test` script is the harness's test script, never a bare `bun test`: it gives each

@@ -49,7 +49,8 @@ pull request's base and head on a throwaway database and reads a snapshot after 
 and shared with the tooling, holds what a stream can show (colour, how many colours, motion,
 links, width), the looks text is painted in (dim, underline and the accent blue among them, one
 span with several), labels and links, text made safe for a terminal and wrapped to its width, that
-spinner, and the questions a command asks a person at a terminal. Colour (`wantsColour`, as of
+spinner (as a checklist, each task's time ticking at the right edge while it runs, as of
+2026-11-21), and the questions a command asks a person at a terminal. Colour (`wantsColour`, as of
 2026-11-20): `NO_COLOR` set to anything but nothing turns it off, always; `FORCE_COLOR` set to `0`
 or `false` turns it off; `CLICOLOR_FORCE` set to anything but nothing or `0`, or `FORCE_COLOR` set
 to anything but nothing, `0` or `false`, turns it on even for a pipe (256 colours when
@@ -122,11 +123,15 @@ writes the job summary and one PR comment kept up to date, and fails the check o
   playground's container and deletes the folders it marked as its own.
 - `bun run verify` — the checks of the code and the lockfile, one at a time: the Bun version
   against `packageManager`, the lockfile (`bun.lock` only, every package from the npm registry, in
-  step with each package.json), formatting, types, lint and the tests. A line per check and the
-  output of the failed ones; `-v` for everything. The pre-push hook runs it. CI runs it with the
-  checks that need the registry or the pull request's commits: `bun audit`, the age of every
-  package version the pull request adds, and the credential and sign-off checks
-  (`.github/workflows/ci.yml`).
+  step with each package.json), formatting, types, lint and the tests. A line per check, and on a
+  terminal a spinner with its time and, for the tests, the count passed so far (this run's own,
+  never one remembered from an earlier run). The output of a failed check is trimmed to the
+  failing tests and 150 lines. `-v` shows everything, `-q` only the verdict and the failures (the
+  form for an agent). Check names run some: `bun run verify types lint`, from `bun`, `lockfile`,
+  `formatting`, `types`, `lint` and `tests`, the Bun version always first. The pre-push hook runs
+  it bare. CI runs it with the checks that need the registry or the pull request's commits:
+  `bun audit`, the age of every package version the pull request adds, and the credential and
+  sign-off checks (`.github/workflows/ci.yml`). Its files are listed in `docs/architecture.md`.
 - One package: `bun run --filter <name> <script>`.
 
 ## Conventions

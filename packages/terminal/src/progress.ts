@@ -1,7 +1,8 @@
 // The spinner: lines of progress drawn on a terminal, each task a snake weaving through one cell,
 // which finishes its pass and gives way to its mark when the task ends, or, where the stream
-// can't show motion, each line written once; as a checklist, an ended task keeps its line, its
-// time at the right edge (as `RIGHT` puts text) and an unfinished one marked stopped
+// can't show motion, each line written once; as a checklist, a task's time shows at the right edge
+// (as `RIGHT` puts text), ticking while it runs, an ended task keeps its line, and an unfinished
+// one is marked stopped
 
 import { FRAME_MS, MARKS, MAX_WIDTH, RIGHT_GAP, SLOT_WIDTH } from './constants.ts';
 import { durationText } from './duration.ts';
@@ -51,7 +52,9 @@ export interface ProgressOptions {
   transient?: boolean;
   /**
    * Whether it is kept as a checklist where the stream shows motion: each task that ends shows
-   * how long it took, dim at the right edge (`2.1s`, `1m 03s`), a skipped task's mark dim, and
+   * how long it took, and a task that runs how long it has run, ticking each frame, dim at the
+   * right edge (`2.1s`, `1m 03s`: the same place and format, so a line doesn't jump when its task
+   * ends), a skipped task's mark dim, and
    * once a transient progress finishes, it leaves those tasks as lines in place of erasing
    * everything (a heading line, and a task stopped, still go). Where the stream shows no motion,
    * nothing changes. Left out: `false`, the task's line without a time.
@@ -234,8 +237,9 @@ function cut(text: string, room: number): string {
  * line it ended with, so a log reads like the finished screen; a transient progress writes
  * nothing there. Text is shown as `printableLine` makes it.
  *
- * As a checklist (`ProgressOptions.checklist`), a moving task that ended shows its time at the
- * right edge, and a transient progress, once finished, leaves its ended tasks on screen.
+ * As a checklist (`ProgressOptions.checklist`), a moving task shows its time at the right edge,
+ * ticking each frame while it runs and fixed once it ended, and a transient progress, once
+ * finished, leaves its ended tasks on screen.
  *
  * @param output - The stream, and what it can show.
  * @param options - Whether its lines go once it finishes, whether it is kept as a checklist, and
@@ -270,12 +274,13 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
     return moving && columns > 0 ? columns - 1 - before : Infinity;
   };
 
-  // 3b. A checklist's ended task: its words, then its time dim at the right edge (the width the
-  // terminal gives, at most `MAX_WIDTH`, less the column a moving line never uses), two spaces
-  // between at least; the words cut to leave room for it. Where the terminal gives no width, only
-  // the two spaces
-  const timed = (row: TaskRow, before: number, words: string, look: Look | undefined) => {
-    const took = durationText(row.took ?? 0);
+  // 3b. A checklist's task: its words, then its time (how long it took once ended, how long it has
+  // run until then) dim at the right edge (the width the terminal gives, at most `MAX_WIDTH`, less
+  // the column a moving line never uses), two spaces between at least; the words cut to leave room
+  // for it. Where the terminal gives no width, only the two spaces. A running task's time is
+  // in the same place and format as the one it ends with, so its line doesn't jump
+  const timed = (ms: number, before: number, words: string, look: Look | undefined) => {
+    const took = durationText(ms);
     const columns = output.columns?.() ?? 0;
     const text = cut(printableLine(words), roomAfter(before + took.length + RIGHT_GAP));
     // The checklist's right edge is one column short of `RIGHT`'s: a moving line never uses the
@@ -314,13 +319,20 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
     if (row.done && row.ending !== undefined) {
       const look = row.ending === 'skip' ? 'gray' : undefined;
       if (checklist && moving) {
-        return `${label}${slot(row.ending)} ${timed(row, before, row.final ?? '', look)}`;
+        return `${label}${slot(row.ending)} ${timed(row.took ?? 0, before, row.final ?? '', look)}`;
       }
       const text = cut(printableLine(row.final ?? ''), roomAfter(before));
       return `${label}${slot(row.ending)} ${look === undefined ? text : painted(look, text)}`;
     }
 
-    // 4e. Running, or finishing its pass: its snake, and its running text
+    // 4e. Running, or finishing its pass, as a checklist on a terminal: its snake, its running
+    // text and its time, ticking each frame until the task ends, then the time it took
+    if (checklist && moving) {
+      const elapsed = row.took ?? now() - row.startedAt;
+      return `${label}${painted('cyan', snakeAt(row.at))} ${timed(elapsed, before, row.text, undefined)}`;
+    }
+
+    // 4f. Running, or finishing its pass: its snake, and its running text
     const text = cut(printableLine(row.text), roomAfter(before));
     return `${label}${painted('cyan', snakeAt(row.at))} ${text}`;
   };

@@ -16,6 +16,7 @@ export {
   type WidthFacts
 } from './capabilities.ts';
 export { HANG, MARKS, RIGHT, SLOT_WIDTH, VERBATIM } from './constants.ts';
+export { durationText } from './duration.ts';
 export { continuation } from './layout.ts';
 export { paint, paintWrapped } from './paint.ts';
 export { printable, printableLine } from './printable.ts';

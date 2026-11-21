@@ -1,10 +1,15 @@
 // The checks `bun run verify` runs, in order, and how each one runs: a root package.json script, or
 // a check of verify's own. The run itself, the checklist it prints and its exit code are main.ts's
 
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { count } from './count.ts';
 import { lockedPackages, lockfileProblems, readManifests, strayLockfiles } from './lockfile.ts';
-import { withNotes, withTestNotes } from './test-notes.ts';
+import type { CheckName } from './options.ts';
+import { withoutControlCodes } from './plain-text.ts';
+import { TEST_PROGRESS_VARIABLE, withNotes, withTestNotes } from './test-notes.ts';
+import { createTestProgress, type TestResult, testsDetail } from './test-progress.ts';
 
 // The repository's root, where every script runs and the files checked sit
 const ROOT = join(import.meta.dirname, '..', '..', '..');
@@ -19,43 +24,39 @@ export interface Outcome {
   output?: string;
   /** Whether the output already went to the terminal as the tool wrote it. */
   streamed?: boolean;
+  /** Whether the output is already laid out for the report, so it is shown whole, never trimmed. */
+  shaped?: boolean;
 }
 
-/** One check: its label on the checklist, and how it runs. */
+/** One check: its name, its label on the checklist, and how it runs. */
 export interface Check {
+  /** The name a person types to ask for it, such as `lockfile`. */
+  name: CheckName;
   /** The label, such as `Lockfile`. */
   label: string;
   /**
    * Runs the check.
    *
    * @param verbose - Whether a tool's own output streams to the terminal as it runs.
+   * @param live - Told how far the check has come, as a few words for its line, while it runs; left
+   * out where nothing shows them. Only the tests have any.
    * @returns What it ended with.
    */
-  run: (verbose: boolean) => Promise<Outcome>;
+  run: (verbose: boolean, live?: (detail: string) => void) => Promise<Outcome>;
 }
 
-/**
- * Says how many of something there are, the noun in the plural unless there is one:
- * `1 file`, `3 problems`.
- *
- * @param n - How many.
- * @param noun - The noun, in the singular.
- * @returns The count and the noun.
- */
-export const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
-
 // What a tool printed, kept to its final state: a progress line rewritten with `\r` keeps its last
-// version, and cursor moves are dropped, so the failure report reads like a plain log. Windows
-// line endings go first, or their `\r` would empty every line
+// version, and every control code is dropped (colours too), so the failure report reads like a
+// plain log and a name in it can't act on the terminal. Windows line endings go first, or their
+// `\r` would empty every line
 const sanitize = (text: string) =>
-  text
-    .replace(/\r\n/g, '\n')
-    // eslint-disable-next-line no-control-regex -- terminal escape codes start with the ESC control character
-    .replace(/\x1b\[\?25[hl]|\x1b\[\d*[ABCDEFGJK]/g, '')
-    .split('\n')
-    .map((line) => line.split('\r').at(-1) ?? '')
-    .join('\n')
-    .trim();
+  withoutControlCodes(
+    text
+      .replace(/\r\n/g, '\n')
+      .split('\n')
+      .map((line) => line.split('\r').at(-1) ?? '')
+      .join('\n')
+  ).trim();
 
 // The tool running now, if any, for a signal to reach (`stopRunning`)
 let running: ReturnType<typeof Bun.spawn> | undefined;
@@ -70,17 +71,66 @@ export function stopRunning(signal: 'SIGINT' | 'SIGTERM'): void {
   running?.kill(signal);
 }
 
+// Reads a pipe of the tool as it writes, and returns all it wrote; `onPiece` is told each piece as
+// it comes. A stream that isn't a pipe (a tool that streams to the terminal) has nothing to read
+async function readPipe(stream: unknown, onPiece: (text: string) => void): Promise<string> {
+  // 1. Nothing to read from a stream that isn't a pipe
+  if (!(stream instanceof ReadableStream)) {
+    return '';
+  }
+
+  // 2. Each chunk decoded, a character cut between two chunks held for the next
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    const piece = decoder.decode(value, { stream: true });
+    text += piece;
+    onPiece(piece);
+  }
+
+  // 3. Whatever the decoder still held
+  const rest = decoder.decode();
+  onPiece(rest);
+  return text + rest;
+}
+
 // Runs a root package.json script, so verify runs exactly what `bun run <script>` does, with
-// `env` added to verify's own environment
+// `env` added to verify's own environment; `onOutput` is told what the script writes as it comes
 async function script(
   name: string,
   beVerbose: boolean,
-  env: Record<string, string> = {}
+  env: Record<string, string> = {},
+  onOutput?: (source: 'stdout' | 'stderr', text: string) => void
 ): Promise<Outcome> {
-  // 1. The script, by the Bun running verify, its output streamed when verbose and kept otherwise;
-  // kept as the running tool for a signal to reach
-  const child = Bun.spawn([process.execPath, 'run', name], {
-    cwd: ROOT,
+  return runTool([process.execPath, 'run', name], ROOT, beVerbose, env, onOutput);
+}
+
+/**
+ * Runs a tool and says how it ended, its output made safe for the report.
+ *
+ * @param command - The command and its arguments.
+ * @param cwd - The folder it runs in.
+ * @param beVerbose - Whether its output streams to the terminal as it runs, and is not kept.
+ * @param env - What is added to verify's own environment.
+ * @param onOutput - Told what it writes as it comes.
+ * @returns Passed when it exited 0, with what it printed cleaned up.
+ */
+export async function runTool(
+  command: string[],
+  cwd: string,
+  beVerbose: boolean,
+  env: Record<string, string> = {},
+  onOutput?: (source: 'stdout' | 'stderr', text: string) => void
+): Promise<Outcome> {
+  // 1. The tool, its output streamed when verbose and kept otherwise; kept as the running tool for
+  // a signal to reach
+  const child = Bun.spawn(command, {
+    cwd,
     env: { ...process.env, ...env },
     stdin: 'ignore',
     stdout: beVerbose ? 'inherit' : 'pipe',
@@ -89,11 +139,10 @@ async function script(
   running = child;
 
   // 2. Both pipes are read as the tool writes: one left unread fills up and stalls the tool
-  const [stdout, stderr] = await Promise.all(
-    [child.stdout, child.stderr].map((stream) =>
-      stream instanceof ReadableStream ? new Response(stream).text() : Promise.resolve('')
-    )
-  );
+  const [stdout, stderr] = await Promise.all([
+    readPipe(child.stdout, (text) => onOutput?.('stdout', text)),
+    readPipe(child.stderr, (text) => onOutput?.('stderr', text))
+  ]);
   const code = await child.exited;
   running = undefined;
 
@@ -177,29 +226,81 @@ async function formatting(beVerbose: boolean): Promise<Outcome> {
     return outcome;
   }
 
-  // 3. The files, the errors, and the command that fixes them
+  // 3. The files, the errors, and the command that fixes them: a list shown whole
   return {
     passed: false,
     detail: count(files.length, 'file'),
     output: [files.join('\n'), errors.join('\n'), 'Fix with: bun run format']
       .filter(Boolean)
-      .join('\n\n')
+      .join('\n\n'),
+    shaped: true
   };
 }
 
-// What the test script noted about the run, such as the PostgreSQL suites it skipped without
-// Docker, goes on the Tests line, passed or not: a skip must not pass unseen
-async function tests(beVerbose: boolean): Promise<Outcome> {
-  const { result, notes } = await withTestNotes((env) => script('test', beVerbose, env));
-  return withNotes(result, notes);
+// How often the progress file is read while the tests run, in milliseconds
+const PROGRESS_POLL_MS = 250;
+
+// The tests, with how far they have come told to `live` as they run. What the test script noted
+// about the run, such as the PostgreSQL suites it skipped without Docker, goes on the Tests line
+// after the count, passed or not: a skip must not pass unseen
+async function tests(beVerbose: boolean, live?: (detail: string) => void): Promise<Outcome> {
+  // 1. A reader of what the run writes; verbose output goes straight to the terminal, so there is
+  // nothing to read. It knows only what this run does: never a count remembered from an earlier one
+  const progress = createTestProgress();
+
+  // 2. The run, its progress file read every few hundred milliseconds while it runs
+  const { result, notes } = await withTestNotes(async (env) => {
+    const file = env[TEST_PROGRESS_VARIABLE];
+    const poll = () => {
+      if (file !== undefined && existsSync(file)) {
+        progress.ticks(readFileSync(file, 'utf8'));
+        const detail = progress.live();
+        if (detail !== undefined) {
+          live?.(detail);
+        }
+      }
+    };
+    const timer = live === undefined || beVerbose ? undefined : setInterval(poll, PROGRESS_POLL_MS);
+    try {
+      return await script('test', beVerbose, env, progress.output);
+    } finally {
+      clearInterval(timer);
+    }
+  });
+  return finishTests(result, progress.result(), notes, beVerbose);
+}
+
+/**
+ * The Tests check's outcome: the run's own, with the Tests line's count and the script's notes.
+ *
+ * @param result - How the test script ended.
+ * @param summary - What the packages' summaries came to.
+ * @param notes - The lines the script noted.
+ * @param beVerbose - Whether the output streamed, so there is no count to show.
+ * @returns The outcome.
+ */
+export function finishTests(
+  result: Outcome,
+  summary: TestResult,
+  notes: readonly string[],
+  beVerbose: boolean
+): Outcome {
+  // 1. Verbose output went to the terminal: only the notes are added
+  if (beVerbose) {
+    return withNotes(result, notes);
+  }
+
+  // 2. What it came to: the Tests line's count. A run that failed with no test counted as failed
+  // (a build, a file that didn't load) says so, or its count alone would read as a pass
+  return withNotes({ ...result, detail: testsDetail(result.passed, summary) }, notes);
 }
 
 /** The checks, in the order they run and are listed. */
 export const CHECKS: Check[] = [
-  { label: 'Bun version', run: bunVersion },
-  { label: 'Lockfile', run: lockfile },
-  { label: 'Formatting', run: formatting },
-  { label: 'Types', run: (beVerbose) => script('check', beVerbose) },
-  { label: 'Lint', run: (beVerbose) => script('lint', beVerbose) },
-  { label: 'Tests', run: tests }
+  { name: 'bun', label: 'Bun version', run: bunVersion },
+  { name: 'lockfile', label: 'Lockfile', run: lockfile },
+  { name: 'formatting', label: 'Formatting', run: formatting },
+  { name: 'types', label: 'Types', run: (beVerbose) => script('check', beVerbose) },
+  { name: 'lint', label: 'Lint', run: (beVerbose) => script('lint', beVerbose) },
+  { name: 'tests', label: 'Tests', run: tests }
 ];

@@ -5,7 +5,7 @@
 import { describe, expect, onTestFinished, test } from 'bun:test';
 import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { eventually } from './eventually.ts';
 import { describePostgres } from './postgres.ts';
@@ -520,6 +520,58 @@ describe('the test script', () => {
 
       expect(run.exitCode).toBe(0);
       expect(existsSync(join(folder, 'builds.log'))).toBe(false);
+    },
+    SLOW
+  );
+
+  test(
+    'notes each test by the name its package.json gives, which may differ from the folder’s',
+    async () => {
+      const folder = project({
+        'package.json': '{ "name": "@bfloo/fixture", "private": true }\n',
+        'src/a.unit.spec.ts':
+          "import { expect, test } from 'bun:test';\n" +
+          "test('one', () => { expect(1).toBe(1); });\n"
+      });
+      const progress = join(tempFolder(), 'progress.txt');
+
+      const run = await testScript(folder, [], { BFLOO_TEST_PROGRESS: progress });
+
+      expect(run.exitCode).toBe(0);
+      expect(readFileSync(progress, 'utf8')).toBe('@bfloo/fixture\n');
+    },
+    SLOW
+  );
+
+  test(
+    'notes each test that ends in the progress file it is given, a line with the package folder when there is no name',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts':
+          "import { expect, test } from 'bun:test';\n" +
+          "test('one', () => { expect(1).toBe(1); });\n" +
+          "test('two', () => { expect(1).toBe(1); });\n",
+        'src/b.unit.spec.ts': markingSpec('b')
+      });
+      const progress = join(tempFolder(), 'progress.txt');
+
+      const run = await testScript(folder, [], { BFLOO_TEST_PROGRESS: progress });
+
+      expect(run.exitCode).toBe(0);
+      expect(readFileSync(progress, 'utf8')).toBe(`${basename(folder)}\n`.repeat(3));
+    },
+    SLOW
+  );
+
+  test(
+    'writes no progress file unless it is given one',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': markingSpec('a') });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(0);
+      expect(existsSync(join(folder, 'progress.txt'))).toBe(false);
     },
     SLOW
   );
