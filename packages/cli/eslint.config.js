@@ -48,7 +48,9 @@ export default [
         'lib/git.ts',
         'lib/utils'
       ],
-      program: ['project', 'output', 'lib/utils'],
+      // `config` for `config/constants.ts`: the link to every option, which a config's problems
+      // end with (as of 2026-11-21)
+      program: ['project', 'config', 'output', 'lib/utils'],
       snapshot: [],
       replay: ['snapshot', 'lib/command.ts', 'lib/git.ts', 'lib/worktree.ts'],
       diff: ['snapshot'],

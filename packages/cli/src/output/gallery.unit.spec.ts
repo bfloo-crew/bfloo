@@ -6,10 +6,12 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asCommand, asName, asPath, asVariable } from '@bfloo/words';
+import { asCommand, asKey, asName, asPath, asVariable, say } from '@bfloo/words';
 
 import { GATE_OPTIONS } from '../commands/gate/options.ts';
 import { REVIEW_OPTIONS } from '../commands/review/options.ts';
+import { CONFIG_DOCS } from '../config/constants.ts';
+import type { Problem } from '../lib/problems.ts';
 import { missingOptions } from '../pipeline/options.ts';
 import { parse } from '../program/parse.ts';
 import { optionsHelp } from '../program/wrong-call.ts';
@@ -20,6 +22,7 @@ import { footerLines } from './footer.ts';
 import { columnLine, hung, indented } from './layout.ts';
 import { urlLink } from './links.ts';
 import { nextStep, nextSteps } from './next-step.ts';
+import { renderProblems } from './problem-list.ts';
 import { mark } from './spans.ts';
 import { render } from './terminal.ts';
 import { tree } from './tree.ts';
@@ -153,6 +156,24 @@ const ENV: Text = [
     ]),
     2
   )
+];
+
+// The problems of a config as the design draws them: an unknown key with the text that renames it,
+// and a port in quotes
+const CONFIG_PROBLEMS: Problem[] = [
+  {
+    line: 5,
+    column: 5,
+    path: 'environments.local.env_file',
+    message: say`Unknown key ${asKey('env_file')}: did you mean ${asKey('env_files')}?`,
+    fix: ['env_files:', '  - .env']
+  },
+  {
+    line: 9,
+    column: 7,
+    path: 'environments.local.connections.main.port',
+    message: ['The port is a number, such as 5432: "5432" in quotes is text.']
+  }
 ];
 
 // An init that wrote its config, as the design draws it: the verdict, the rows and what git did,
@@ -293,6 +314,43 @@ describe('the gallery of ping, env and init', () => {
     );
     expect(lines[3]).toContain('\x1b[2m├─ \x1b[22m\x1b[32m✓\x1b[39m \x1b[1mmain\x1b[22m');
     expect(lines[4]).toContain('\x1b[31m✗\x1b[39m \x1b[1manalytics\x1b[22m');
+  });
+});
+
+describe('the gallery of a config with problems', () => {
+  test('draws the problems as the design says in a pipe: numbered, with a fix, and the next step', () => {
+    expect(render(renderProblems('bfloo/config.yaml', CONFIG_PROBLEMS, CONFIG_DOCS), 0)).toBe(
+      [
+        '✗ bfloo/config.yaml has 2 problems',
+        '',
+        '  1  bfloo/config.yaml:5:5  environments.local.env_file',
+        '     Unknown key env_file: did you mean env_files?',
+        '     Fix:',
+        '     │ env_files:',
+        '     │   - .env',
+        '',
+        '  2  bfloo/config.yaml:9:7  environments.local.connections.main.port',
+        '     The port is a number, such as 5432: "5432" in quotes is text.',
+        '',
+        `  Next: put them right in bfloo/config.yaml; every option: ${CONFIG_DOCS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('paints it on a terminal 100 columns wide in 16 colours: a bold heading, paths, keys, a dim edge, a link', () => {
+    const lines = render(
+      renderProblems('bfloo/config.yaml', CONFIG_PROBLEMS, CONFIG_DOCS),
+      16,
+      100,
+      true
+    ).split('\n');
+
+    expect(lines[0]).toBe(
+      '\x1b[31m✗\x1b[39m \x1b[36mbfloo/config.yaml\x1b[39m\x1b[1m has 2 problems\x1b[22m'
+    );
+    expect(lines[5]).toBe('     \x1b[2m│ \x1b[22menv_files:');
+    expect(lines.at(-2)).toContain(`\x1b]8;;${CONFIG_DOCS}`);
   });
 });
 

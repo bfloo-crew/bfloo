@@ -1,5 +1,6 @@
-// `renderProblems`: a file's problems laid out with their places, messages and fixes, and those
-// past the limit counted
+// `renderProblems`: a file's problems drawn as an error: its heading with the count, each problem
+// numbered with its place, message and fix, those past the limit counted, and the next step with
+// the link to every option
 
 import { describe, expect, test } from 'bun:test';
 
@@ -9,25 +10,28 @@ import type { Problem } from '../lib/problems.ts';
 import { renderProblems } from './problem-list.ts';
 import { render } from './terminal.ts';
 
-// A problem with a key path and a fix
-const PASSWORD: Problem = {
-  line: 12,
-  column: 9,
-  path: 'environments.production.connections.main.password',
-  message: ["A password can't be written in this file: read it from a variable."],
-  fix: ['password: { env: DB_PASSWORD }']
-};
+// The page that tells every option, as a test link
+const DOCS = 'https://example.test/config.md';
 
-// A problem in the text itself, with neither
-const BRACKET: Problem = { line: 3, column: 1, message: ['A list is never closed.'] };
-
-// A problem whose message names a key
+// A problem with a key path and a fix of two lines
 const UNKNOWN: Problem = {
-  line: 7,
-  column: 1,
-  path: 'colour',
-  message: say`Unknown key '${asKey('colour')}'.`
+  line: 5,
+  column: 5,
+  path: 'environments.local.env_file',
+  message: say`Unknown key ${asKey('env_file')}: did you mean ${asKey('env_files')}?`,
+  fix: ['env_files:', '  - .env']
 };
+
+// A problem with a key path and no fix
+const PORT: Problem = {
+  line: 9,
+  column: 7,
+  path: 'environments.local.connections.main.port',
+  message: ['The port is a number, such as 5432: "5432" in quotes is text.']
+};
+
+// A problem in the text itself, with no key path and no fix
+const BRACKET: Problem = { line: 3, column: 1, message: ['A [ is never closed.'] };
 
 // Problems on lines 1 to `count`, each saying only that it is wrong
 function wrongLines(count: number): Problem[] {
@@ -39,55 +43,135 @@ function wrongLines(count: number): Problem[] {
 }
 
 describe('renderProblems', () => {
-  test('writes each problem at its place, its message under it, its fix under that', () => {
-    const text = render(renderProblems('bfloo/config.yaml', [BRACKET, PASSWORD]), 0);
+  test('draws the owner’s mockup: heading, numbered problems, the fix, the next step', () => {
+    const text = render(renderProblems('bfloo/config.yaml', [UNKNOWN, PORT], DOCS), 0);
 
     expect(text).toBe(
       [
-        'bfloo/config.yaml:3:1',
-        '  A list is never closed.',
+        '✗ bfloo/config.yaml has 2 problems',
         '',
-        'bfloo/config.yaml:12:9  environments.production.connections.main.password',
-        "  A password can't be written in this file: read it from a variable.",
-        '    password: { env: DB_PASSWORD }',
+        '  1  bfloo/config.yaml:5:5  environments.local.env_file',
+        '     Unknown key env_file: did you mean env_files?',
+        '     Fix:',
+        '     │ env_files:',
+        '     │   - .env',
+        '',
+        '  2  bfloo/config.yaml:9:7  environments.local.connections.main.port',
+        '     The port is a number, such as 5432: "5432" in quotes is text.',
+        '',
+        '  Next: put them right in bfloo/config.yaml; every option: https://example.test/config.md',
         ''
       ].join('\n')
     );
   });
 
-  test('marks the place as a path, an editor can jump to it', () => {
-    expect(renderProblems('bfloo/config.yaml', [BRACKET])).toEqual([
-      [{ text: 'bfloo/config.yaml:3:1', style: 'path' }],
-      ['  A list is never closed.']
+  test('says one problem in the singular, and the next step for it', () => {
+    const lines = render(renderProblems('bfloo/config.yaml', [BRACKET], DOCS), 0).split('\n');
+
+    expect([lines[0], lines.at(-2)]).toEqual([
+      '✗ bfloo/config.yaml has 1 problem',
+      '  Next: put it right in bfloo/config.yaml; every option: https://example.test/config.md'
     ]);
   });
 
-  test('marks the key path, and each key the message names, as keys', () => {
-    expect(renderProblems('bfloo/config.yaml', [UNKNOWN])).toEqual([
-      [{ text: 'bfloo/config.yaml:7:1', style: 'path' }, '  ', { text: 'colour', style: 'key' }],
-      ["  Unknown key '", { text: 'colour', style: 'key' }, "'."]
+  test('draws a problem with no key path as its place alone', () => {
+    const text = render(renderProblems('x.yaml', [BRACKET], DOCS), 0);
+
+    expect(text.split('\n').slice(2, 4)).toEqual(['  1  x.yaml:3:1', '     A [ is never closed.']);
+  });
+
+  test('marks the file and the place as paths, the key path and each key as keys', () => {
+    const [heading, , place, message] = renderProblems('bfloo/config.yaml', [UNKNOWN], DOCS);
+
+    expect([heading?.slice(-2), place?.slice(-3), message?.slice(-5)]).toEqual([
+      [
+        { text: 'bfloo/config.yaml', style: 'path' },
+        { text: ' has 1 problem', style: 'heading' }
+      ],
+      [
+        { text: 'bfloo/config.yaml:5:5', style: 'path' },
+        '  ',
+        { text: 'environments.local.env_file', style: 'key' }
+      ],
+      [
+        'Unknown key ',
+        { text: 'env_file', style: 'key' },
+        ': did you mean ',
+        { text: 'env_files', style: 'key' },
+        '?'
+      ]
     ]);
   });
 
-  test('shows twenty problems, and counts the rest', () => {
-    const lines = render(renderProblems('x', wrongLines(22)), 0).split('\n');
+  test('keeps the alignment under two-digit numbers', () => {
+    const lines = render(renderProblems('x', wrongLines(12), DOCS), 0).split('\n');
 
-    expect(lines.slice(-6)).toEqual(['', 'x:20:1', '  Wrong.', '', 'And 2 more problems.', '']);
+    expect(lines.slice(2, 5)).toEqual(['  1   x:1:1', '      Wrong.', '']);
+    expect(lines.slice(-5, -3)).toEqual(['  12  x:12:1', '      Wrong.']);
+  });
+
+  test('wraps a long message under itself, never under the number', () => {
+    const message = Array.from({ length: 12 }, () => 'word').join(' ');
+    const problem: Problem = { line: 1, column: 1, message: [message] };
+
+    const lines = render(renderProblems('x', [problem], DOCS), 0, 30).split('\n');
+
+    expect(lines.slice(2, 5)).toEqual([
+      '  1  x:1:1',
+      '     word word word word word',
+      '     word word word word word'
+    ]);
+  });
+
+  test('never wraps a fix, as it is copied', () => {
+    const long = `url: { env: ${'A'.repeat(60)} }`;
+    const problem: Problem = { line: 1, column: 1, message: ['Wrong.'], fix: [long] };
+
+    const lines = render(renderProblems('x', [problem], DOCS), 0, 30).split('\n');
+
+    expect(lines.slice(3, 6)).toEqual(['     Wrong.', '     Fix:', `     │ ${long}`]);
+  });
+
+  test('shows twenty problems and counts the rest, the heading counting them all', () => {
+    const lines = render(renderProblems('x', wrongLines(27), DOCS), 0).split('\n');
+
+    expect(lines[0]).toBe('✗ x has 27 problems');
+    expect(lines.slice(-6)).toEqual([
+      '      Wrong.',
+      '',
+      '  And 7 more problems.',
+      '',
+      '  Next: put them right in x; every option: https://example.test/config.md',
+      ''
+    ]);
+    expect(lines).toContain('  20  x:20:1');
+    expect(lines.some((line) => line.includes('x:21:1'))).toBe(false);
   });
 
   test('counts one problem past twenty as one', () => {
-    const lines = render(renderProblems('x', wrongLines(21)), 0).split('\n');
+    const lines = render(renderProblems('x', wrongLines(21), DOCS), 0).split('\n');
 
-    expect(lines.slice(-3)).toEqual(['', 'And 1 more problem.', '']);
+    expect(lines).toContain('  And 1 more problem.');
   });
 
   test('shows twenty problems with no count', () => {
-    const lines = render(renderProblems('x', wrongLines(20)), 0).split('\n');
+    const lines = render(renderProblems('x', wrongLines(20), DOCS), 0).split('\n');
 
-    expect(lines.slice(-3)).toEqual(['x:20:1', '  Wrong.', '']);
+    expect(lines.some((line) => line.startsWith('  And '))).toBe(false);
+  });
+
+  test('draws the link as a link where the stream shows links, the URL whole', () => {
+    const text = render(renderProblems('x', [BRACKET], DOCS), 16, Infinity, true);
+
+    expect(text).toContain(`\u001B]8;;${DOCS}`);
+    expect(text).toContain(DOCS);
+  });
+
+  test('ends with the next step as the last line', () => {
+    expect(renderProblems('x', [BRACKET], DOCS).at(-1)?.slice(0, 2)).toEqual(['  ', 'Next: ']);
   });
 
   test('writes nothing for no problems', () => {
-    expect(renderProblems('bfloo/config.yaml', [])).toEqual([]);
+    expect(renderProblems('bfloo/config.yaml', [], DOCS)).toEqual([]);
   });
 });

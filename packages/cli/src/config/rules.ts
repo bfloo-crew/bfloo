@@ -56,8 +56,8 @@ export function unlistedDatabases({ value, at }: YamlFile): Problem[] {
           path: keyPath(path),
           message:
             meant === undefined
-              ? say`'${asKey(name)}' isn't one of the databases, which are ${listedKeys(databases)}.`
-              : say`'${asKey(name)}' isn't one of the databases: did you mean '${asKey(meant)}'?`
+              ? say`${asKey(name)} isn't one of the databases, which are ${listedKeys(databases)}.`
+              : say`${asKey(name)} isn't one of the databases: did you mean ${asKey(meant)}?`
         };
       });
   });
@@ -100,7 +100,7 @@ export function reservedKeys({ value, at }: YamlFile): Problem[] {
     .map(({ path }) => ({
       ...at(path).key,
       path: keyPath(path),
-      message: say`'${asKey('__proto__')}' can't be a key in this file: rename it.`
+      message: say`${asKey('__proto__')} can't be a key in this file: rename it.`
     }));
 }
 

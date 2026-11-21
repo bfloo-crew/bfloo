@@ -82,9 +82,10 @@ option with its nearest, a value left out, given twice or to a switch, an argume
 takes, the options `review` and `gate` need, an `--env` or `--db` the config lacks, `init`'s
 names and `--dir`), a missing project, a config or a folder that can't be read, `init`'s refusals
 and the crash are drawn with the error block too, in our own words (`program/wrong-call.ts`,
-`program/parse.ts`), as of 2026-11-21; a config's problems, the texts of a `review` or `gate` that
-could not be made and the help do not yet. The rest is shared tooling:
-`packages/eslint-config`, `packages/typescript-config`, `packages/test-harness` (what every
+`program/parse.ts`), as of 2026-11-21, and so are a config's problems, counted and numbered, each
+with its place, its message and the text that puts it right (`output/problem-list.ts`, as of
+2026-11-21); the texts of a `review` or `gate` that could not be made and the help do not yet.
+The rest is shared tooling: `packages/eslint-config`, `packages/typescript-config`, `packages/test-harness` (what every
 package's tests run with, and the playground script, `bun run playground`) and `packages/verify`,
 which runs every check and holds the specs of the scripts in `.husky/checks`, and the
 workflow-safety rules (pinned third-party actions, no script injection) that every GitHub Actions

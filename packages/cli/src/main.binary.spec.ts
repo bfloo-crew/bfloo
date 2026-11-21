@@ -17,6 +17,8 @@ import {
   tempFolder
 } from '@bfloo/test-harness';
 
+import { CONFIG_DOCS } from './config/constants.ts';
+
 // What `bfloo --help` prints
 const HELP = [
   'Usage: bfloo <command> [options]',
@@ -110,8 +112,12 @@ describe('the compiled bfloo', () => {
       signal: null,
       stdout: '',
       stderr: [
-        '../bfloo/config.yaml:5:5  environments.local.conections',
-        "  Unknown key 'conections': did you mean 'connections'?",
+        '✗ ../bfloo/config.yaml has 1 problem',
+        '',
+        '  1  ../bfloo/config.yaml:5:5  environments.local.conections',
+        '     Unknown key conections: did you mean connections?',
+        '',
+        '  Next: put it right in ../bfloo/config.yaml; every option: ' + CONFIG_DOCS,
         ''
       ].join('\n')
     });

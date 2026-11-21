@@ -46,7 +46,7 @@ describe('loadConfig', () => {
           line: 7,
           column: 1,
           path: 'colour',
-          message: say`Unknown key '${asKey('colour')}': the keys here are '${asKey('env_files')}', '${asKey('databases')}' and '${asKey('environments')}'.`
+          message: say`Unknown key ${asKey('colour')}: the keys here are ${asKey('env_files')}, ${asKey('databases')} and ${asKey('environments')}.`
         }
       ]
     });

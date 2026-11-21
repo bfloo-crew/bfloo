@@ -187,7 +187,8 @@ this list: a change that adds, moves or removes a file updates it.
   `exit-codes-docs.fixtures.ts` and its spec (`manual/cli/exit-codes.md` lists exactly those
   codes), `layout.ts` (where a line's continuation lines start, a line never wrapped, text
   behind an edge, a line moved right: `hung`, `columnLine`, `verbatim`, `edged`, `indented`),
-  `problem-list.ts` (a file's problems laid out), `json.ts` (the `--json` line), `terminal.ts` (the look of each style, one table, and text
+  `problem-list.ts` (a file's problems as one numbered error, ending with the link to every
+  option), `fix.ts` (`Fix:` and the text to write, behind an edge), `json.ts` (the `--json` line), `terminal.ts` (the look of each style, one table, and text
   rendered safely for a stream, each line wrapped to its width; how many colours it shows, how
   wide a line may be, the wrapping and the painting are `@bfloo/terminal`'s). Then the pieces every
   command's output is built from (as of 2026-11-20), each a pure function returning lines or
@@ -203,12 +204,13 @@ this list: a change that adds, moves or removes a file updates it.
   steps such as a line to add to a file), `footer.ts` (secondary facts, dim) and `links.ts` (a URL
   as a link whose text is the URL). `review`, `gate`, `ping`, `env`, `init` and a bare `bfloo`
   use them (as of 2026-11-21); the wrong calls, a missing project, a config or folder that can't be
-  read, `init`'s refusals and the crash use the error block too (`program/wrong-call.ts`); the
-  config's problems, the texts of a `review` or `gate` that could not be made and the help switch
-  in their own commits.
+  read, `init`'s refusals and the crash use the error block too (`program/wrong-call.ts`), and so
+  do a config's problems (`problem-list.ts`, as of 2026-11-21); the texts of a `review` or `gate`
+  that could not be made and the help switch in their own commits.
 - **`config`**, pure, text in and a config or every problem out, and a config out as text:
   `constants.ts` (where every option is told), `schema/` (the shape, mirroring the file's nesting:
-  `said`, `mappings`, `values`, `connection`, `file`), `rules.ts` (what the schema can't see),
+  `said`, `mappings`, `renamed` (the fix that renames an unknown key), `values`, `connection`,
+  `file`), `rules.ts` (what the schema can't see),
   `read.ts` (YAML, then the schema, then the rules), `first.ts` (a project's first config, built
   from its names and connection), `write.ts` (a config as the file's text, with its comments).
 - **`project`**: `constants.ts` (where the config sits), `find.ts` (the config found upward from
@@ -423,8 +425,8 @@ this list: a change that adds, moves or removes a file updates it.
   pull request's base and its migration, are in `test/stacks/<tool>/` (folders `prisma/`,
   `drizzle/`, `rails/`, `django/` and `plain-sql/`, each with `base.sql` and `migration.sql`, as of 2026-11-12).
 - **`lib/yaml`**: `constants.ts` (the depth limit), `refusals.ts` (what is never read), `keys.ts`
-  (where each key is written), `read.ts` (the reading), `write.ts` (a value as text, with
-  comments).
+  (where each key is written), `yaml-errors.ts` (the `yaml` package's error codes said in our
+  words, as of 2026-11-21), `read.ts` (the reading), `write.ts` (a value as text, with comments).
 - **`lib/utils`**, one topic a file: `constants.ts` (their settings), `english.ts` (text written as
   a sentence is), `nearest.ts` (what a mistyped word meant).
 
@@ -452,7 +454,7 @@ keeps to the areas, but is free of the modules column.
 | `findings`        | diff                                                                                                                           |                                                                                                               |
 | `review`          | diff, findings, snapshot, lib/git.ts                                                                                           |                                                                                                               |
 | `report`          | output, review, findings, diff, snapshot                                                                                       | `@bfloo/words`                                                                                                |
-| `program`         | project, output, lib/utils                                                                                                     | `@bfloo/error-code`, `@bfloo/words`, `node:util`, `node:path`                                                 |
+| `program`         | project, config, output, lib/utils                                                                                             | `@bfloo/error-code`, `@bfloo/words`, `node:util`, `node:path`                                                 |
 | `pipeline`        | program, variables, replay, output, lib/docker.ts, lib/git.ts, lib/utils                                                       | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/words`, `node:crypto`, `node:fs`, `node:path`, `node:process` |
 | `commands`        | program, project, variables, config, snapshot, replay, diff, findings, review, report, pipeline, output, lib/git.ts, lib/utils | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`, `node:fs`, `node:path`                                  |
 | `main.ts`         | program, commands, output                                                                                                      | the `process` global, `@bfloo/error-code`, `@bfloo/terminal`                                                  |
@@ -542,7 +544,10 @@ variable, a command or a key a person reads is `Words`, built with `say` (`@bflo
 so the terminal shows each its own way: what connection, project, program and the commands say,
 and every problem a file has (`Problem`), its place a path and its key path a key. zod carries a
 message as text alone, so a schema rule registers its words where it stands (`said`, in
-`config/schema/said.ts`) and `readConfig` finds them again by the text. Where text must be plain,
+`config/schema/said.ts`) and `readConfig` finds them again by the text, and with them the fix that
+puts the problem right: lines, or a function of the value written for a fix that keeps it (an
+unknown key renamed). A key in a message is marked, never quoted. The `yaml` package's error codes are
+said in our words in `lib/yaml/yaml-errors.ts`. Where text must be plain,
 it is read with `plain`: `--json`, an `Error`'s message, the spinner's words, and what
 `@bfloo/terminal` takes as text (a question's answer problem); a question's default takes a look
 of its own (`lookOf`).

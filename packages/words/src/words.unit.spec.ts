@@ -106,13 +106,13 @@ describe('joinedWords', () => {
 describe('listedKeys', () => {
   test.each([
     { keys: [], listed: [] },
-    { keys: ['host'], listed: ["'", asKey('host'), "'"] },
-    { keys: ['host', 'user'], listed: ["'", asKey('host'), "' and '", asKey('user'), "'"] },
+    { keys: ['host'], listed: [asKey('host')] },
+    { keys: ['host', 'user'], listed: [asKey('host'), ' and ', asKey('user')] },
     {
       keys: ['a', 'b', 'c'],
-      listed: ["'", asKey('a'), "', '", asKey('b'), "' and '", asKey('c'), "'"]
+      listed: [asKey('a'), ', ', asKey('b'), ' and ', asKey('c')]
     }
-  ])('lists $keys, each quoted and marked as a key', ({ keys, listed }) => {
+  ])('lists $keys, each marked as a key and never quoted', ({ keys, listed }) => {
     expect(listedKeys(keys)).toEqual(listed);
   });
 });

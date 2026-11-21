@@ -38,7 +38,8 @@ When a command could not do what was asked, it prints a problems document:
       "line": 5,
       "column": 5,
       "path": "environments.local.env_file",
-      "message": "Unknown key 'env_file': did you mean 'env_files'?"
+      "message": "Unknown key env_file: did you mean env_files?",
+      "fix": ["env_files:", "  - .env"]
     }
   ]
 }

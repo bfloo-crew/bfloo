@@ -227,6 +227,25 @@ describe('bfloo ping, without a server', () => {
     });
   });
 
+  test("says the config's problems with their heading and next step, with exit code 1", async () => {
+    const root = project(`${CONFIG}colour: red\n`);
+
+    const outcome = await ping([], root);
+
+    expect({
+      exitCode: outcome.exitCode,
+      stdout: outcome.stdout,
+      lines: outcome.stderr.split('\n').filter((line) => /has 1 problem|Next:/.test(line))
+    }).toEqual({
+      exitCode: 1,
+      stdout: '',
+      lines: [
+        '✗ bfloo/config.yaml has 1 problem',
+        expect.stringMatching(/^ {2}Next: put it right in bfloo\/config\.yaml; every option: /)
+      ]
+    });
+  });
+
   test('says no project is here, with exit code 1', async () => {
     const outcome = await ping([], tempFolder());
 

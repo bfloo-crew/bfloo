@@ -32,12 +32,12 @@ const FILE_RULE = 'A file is named by its path, as text.';
 
 // `.env` files to read variables from, relative to the project's root
 const EnvFiles = z.array(z.string({ error: FILE_RULE }).min(1, { error: FILE_RULE }), {
-  error: said(say`'${asKey('env_files')}' lists .env files.`, ['env_files: [.env]'])
+  error: said(say`${asKey('env_files')} lists .env files.`, ['env_files: [.env]'])
 });
 
 // What a database's file written as something else than text says
 const FILE_TEXT = said(
-  say`'${asKey('file')}' is the schema file's path, relative to ${BFLOO_FOLDER}, as text.`
+  say`${asKey('file')} is the schema file's path, relative to ${BFLOO_FOLDER}, as text.`
 );
 
 // One database: its schema file
@@ -48,7 +48,7 @@ const Database = strict(
         error: (issue) =>
           issue.input === undefined
             ? said(
-                say`A database names its schema file, relative to ${BFLOO_FOLDER}, under '${asKey('file')}'.`,
+                say`A database names its schema file, relative to ${BFLOO_FOLDER}, under ${asKey('file')}.`,
                 ['file: main.yaml']
               )
             : FILE_TEXT
@@ -75,17 +75,17 @@ const Environment = strict(
         error: (issue) =>
           issue.input === undefined
             ? said(
-                say`An environment lists how to reach its databases under '${CONNECTIONS}'.`,
+                say`An environment lists how to reach its databases under ${CONNECTIONS}.`,
                 CONNECTION_FIX
               )
             : said(
-                say`'${CONNECTIONS}' maps each database's name to how to reach it.`,
+                say`${CONNECTIONS} maps each database's name to how to reach it.`,
                 CONNECTION_FIX
               )
       })
       .refine((connections) => Object.keys(connections).length > 0, {
         error: said(
-          say`An environment lists at least one connection under '${CONNECTIONS}'.`,
+          say`An environment lists at least one connection under ${CONNECTIONS}.`,
           CONNECTION_FIX
         )
       }),
@@ -120,27 +120,27 @@ export const Config_Schema = strict(
   {
     env_files: EnvFiles.optional(),
     databases: named(Database, {
-      missing: said(say`The config lists its databases under '${DATABASES}'.`, DATABASES_FIX),
-      wrong: said(say`'${DATABASES}' maps each database's name to its schema file.`, DATABASES_FIX),
-      empty: said(say`The config lists at least one database under '${DATABASES}'.`, DATABASES_FIX)
+      missing: said(say`The config lists its databases under ${DATABASES}.`, DATABASES_FIX),
+      wrong: said(say`${DATABASES} maps each database's name to its schema file.`, DATABASES_FIX),
+      empty: said(say`The config lists at least one database under ${DATABASES}.`, DATABASES_FIX)
     }),
     environments: named(Environment, {
       missing: said(
-        say`The config lists where its databases run under '${ENVIRONMENTS}'.`,
+        say`The config lists where its databases run under ${ENVIRONMENTS}.`,
         ENVIRONMENTS_FIX
       ),
       wrong: said(
-        say`'${ENVIRONMENTS}' maps each environment's name to its connections.`,
+        say`${ENVIRONMENTS} maps each environment's name to its connections.`,
         ENVIRONMENTS_FIX
       ),
       empty: said(
-        say`The config lists at least one environment under '${ENVIRONMENTS}'.`,
+        say`The config lists at least one environment under ${ENVIRONMENTS}.`,
         ENVIRONMENTS_FIX
       )
     })
   },
   {
-    wrong: said(say`The file holds the project's '${DATABASES}' and '${ENVIRONMENTS}'.`, [
+    wrong: said(say`The file holds the project's ${DATABASES} and ${ENVIRONMENTS}.`, [
       ...DATABASES_FIX,
       ...ENVIRONMENTS_FIX
     ])

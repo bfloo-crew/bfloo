@@ -635,6 +635,29 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).toStartWith('✗ No Bfloo project here');
     });
 
+    test("says the config's problems with their heading and next step, ending with 4", async () => {
+      const { repo, shell } = await deploy(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' },
+        `${CONFIG}colour: red\n`
+      );
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect({
+        exitCode: outcome.exitCode,
+        stdout: outcome.stdout,
+        lines: outcome.stderr.split('\n').filter((line) => /has 1 problem|Next:/.test(line))
+      }).toEqual({
+        exitCode: 4,
+        stdout: '',
+        lines: [
+          '✗ bfloo/config.yaml has 1 problem',
+          expect.stringMatching(/^ {2}Next: put it right in bfloo\/config\.yaml; every option: /)
+        ]
+      });
+    });
+
     test('says an environment the config does not have, ending with 2', async () => {
       const { repo, shell } = await addingATable();
 

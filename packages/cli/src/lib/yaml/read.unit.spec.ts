@@ -151,7 +151,7 @@ describe('readYaml', () => {
           line: 3,
           column: 3,
           path: 'databases.main',
-          message: ["'", asKey('main'), "' is written twice in the same block: keep one."]
+          message: ['The key ', asKey('main'), ' appears twice in this map: keep one.']
         }
       ]
     });
@@ -166,7 +166,7 @@ describe('readYaml', () => {
           line: 3,
           column: 5,
           path: 'env_files[0].a',
-          message: ["'", asKey('a'), "' is written twice in the same block: keep one."]
+          message: ['The key ', asKey('a'), ' appears twice in this map: keep one.']
         }
       ]
     });
@@ -290,16 +290,17 @@ describe('readYaml', () => {
       text: 'databases:\n\tmain: {}\n',
       line: 2,
       column: 1,
-      message: 'Tabs are not allowed as indentation.'
+      message: 'A tab indents this line: YAML indents with spaces.'
     },
     {
       problem: 'a list never closed',
       text: 'env_files: [\n',
       line: 2,
       column: 1,
-      message: 'Flow sequence in block collection must be sufficiently indented and end with a ].'
+      message:
+        'A [ list must end with a ] and stay indented under its key: close it, or indent this line.'
     }
-  ])('refuses $problem, in the words of the yaml package', ({ text, line, column, message }) => {
+  ])('refuses $problem, in our words (`yamlWords`)', ({ text, line, column, message }) => {
     expect(readYaml(text)).toEqual({ problems: [{ line, column, message: [message] }] });
   });
 

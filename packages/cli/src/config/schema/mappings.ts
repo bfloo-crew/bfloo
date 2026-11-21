@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { asKey, listedKeys, say } from '@bfloo/words';
 
 import { nearest } from '../../lib/utils/nearest.ts';
+import { renamedKey, valueKind } from './renamed.ts';
 import { said } from './said.ts';
 
 // The rule a name a person picks keeps to
@@ -43,7 +44,8 @@ export interface Messages {
 
 /**
  * A mapping with only these keys, its messages ours: an unknown key is named, with the known one it
- * most likely meant among those not yet written.
+ * most likely meant among those not yet written, and the lines that rename it where its value is
+ * a plain scalar (`renamedKey`).
  *
  * @typeParam Shape - The mapping's keys and what each holds.
  * @param shape - The mapping's keys and what each holds.
@@ -63,7 +65,7 @@ export function strict<Shape extends z.ZodRawShape>(shape: Shape, messages: Mess
       if (issue.code === 'unrecognized_keys') {
         const written = typeof issue.input === 'object' && issue.input !== null ? issue.input : {};
         const open = known.filter((key) => !(key in written));
-        return messages.unknown?.(issue.keys) ?? unknownKeys(issue.keys, known, open);
+        return messages.unknown?.(issue.keys) ?? unknownKeys(issue.keys, known, open, shape);
       }
 
       // The mapping itself, left out or something else written in its place
@@ -74,22 +76,31 @@ export function strict<Shape extends z.ZodRawShape>(shape: Shape, messages: Mess
   });
 }
 
-// What a mapping says of keys it doesn't know: one, with what it likely meant; several, listed
+// What a mapping says of keys it doesn't know: one, with what it likely meant, and the fix that
+// renames it where its value can be written back; several, listed
 function unknownKeys(
   keys: readonly string[],
   known: readonly string[],
-  open: readonly string[]
+  open: readonly string[],
+  shape: z.ZodRawShape
 ): string {
-  // One: what it likely meant, or else every key the mapping knows
+  // 1. One: what it likely meant, or else every key the mapping knows
   const [key] = keys;
   if (keys.length === 1 && key !== undefined) {
     const meant = nearest(key, open);
-    return meant === undefined
-      ? said(say`Unknown key '${asKey(key)}': the keys here are ${listedKeys(known)}.`)
-      : said(say`Unknown key '${asKey(key)}': did you mean '${asKey(meant)}'?`);
+    const meantSchema = meant === undefined ? undefined : shape[meant];
+    if (meant === undefined || meantSchema === undefined) {
+      return said(say`Unknown key ${asKey(key)}: the keys here are ${listedKeys(known)}.`);
+    }
+
+    // 2. The key it meant, with the line renamed as the fix, kept exactly as written
+    return said(
+      say`Unknown key ${asKey(key)}: did you mean ${asKey(meant)}?`,
+      renamedKey(key, meant, valueKind(meantSchema))
+    );
   }
 
-  // Several: each named, and every key the mapping knows
+  // 3. Several: each named, and every key the mapping knows
   return said(say`Unknown keys ${listedKeys(keys)}: the keys here are ${listedKeys(known)}.`);
 }
 

@@ -9,7 +9,7 @@ import { displayWidth, type Label, padTo } from '@bfloo/terminal';
 import { asCommand, asVariable, joinedWords, plain, say, type Words } from '@bfloo/words';
 
 import { COLUMN_GAP } from '../../output/constants.ts';
-import { edged } from '../../output/layout.ts';
+import { fixLines } from '../../output/fix.ts';
 import { nextStep } from '../../output/next-step.ts';
 import { tree, type TreeNode } from '../../output/tree.ts';
 import type { Line, MarkName, Text } from '../../output/types.ts';
@@ -318,7 +318,7 @@ function failureLines(
 ): Line[] {
   const fix = checked.fix ?? [];
   if (fix.length > 0) {
-    return [['Fix:'], ...fix.map(edged)];
+    return fixLines(fix);
   }
   return checked.kind === 'connection'
     ? [

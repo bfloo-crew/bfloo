@@ -7,6 +7,11 @@ import { asKey, say } from '@bfloo/words';
 
 import { fixFor, said, wordsFor } from './said.ts';
 
+// A fix that is a function: the lines that write a text, none for any other value
+function writtenText(input: unknown): readonly string[] | undefined {
+  return typeof input === 'string' ? [`key: ${input}`] : undefined;
+}
+
 describe('said', () => {
   test('gives the message as text, and keeps its words and fix for the reader', () => {
     const message = said(say`'${asKey('port')}' is a test message.`, ['port: 5432']);
@@ -40,6 +45,23 @@ describe('said', () => {
       asKey("b' and 'c"),
       "'."
     ]);
+  });
+
+  test('gives a fix that is a function the value the issue is about', () => {
+    const message = said('A test message with a fix that reads the value.', writtenText);
+
+    expect([fixFor(message, 'one'), fixFor(message, 5), fixFor(message)]).toEqual([
+      ['key: one'],
+      undefined,
+      undefined
+    ]);
+  });
+
+  test('keeps the latest function for a text, and takes a function where lines were', () => {
+    said('A test message that changes its fix.', ['key: lines']);
+    const message = said('A test message that changes its fix.', () => ['key: function']);
+
+    expect(fixFor(message)).toEqual(['key: function']);
   });
 
   test('refuses a second, different fix for the same text', () => {

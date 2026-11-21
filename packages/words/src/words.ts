@@ -136,14 +136,15 @@ export function joinedWords(items: readonly (Word | Words)[], last = 'and'): Wor
 }
 
 /**
- * Lists keys the way a sentence does: each in single quotes, marked as a key, the last joined by
- * "and": `'host'`, `'host' and 'user'`, `'a', 'b' and 'c'`.
+ * Lists keys the way a sentence does: each marked as a key, never in quotes (the mark is what
+ * sets a key apart, as of 2026-11-21), the last joined by "and": `host`, `host and user`,
+ * `a, b and c`.
  *
  * @param keys - The keys, in the order to list them.
  * @returns The list. Empty for no keys.
  */
 export function listedKeys(keys: readonly string[]): Words {
-  return joinedWords(keys.map((key) => say`'${asKey(key)}'`));
+  return joinedWords(keys.map((key) => asKey(key)));
 }
 
 /**

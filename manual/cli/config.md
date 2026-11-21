@@ -181,7 +181,8 @@ environments:
 starting with a letter: `main`, `analytics`, `local`, `staging-eu`.
 
 A key the file doesn't know is refused, named with the one it most likely meant: `env_file` is
-told `did you mean 'env_files'?`.
+told `Unknown key env_file: did you mean env_files?`, with the lines to write instead
+([Checking it](#checking-it)).
 
 ### Databases
 
@@ -404,9 +405,37 @@ Comments are welcome anywhere.
 
 - `bfloo`, run bare, checks the file. When it is sound, it says so (`bfloo/config.yaml is fine.`,
   the file's path from the folder you run in) and shows the help; outside any project it says so,
-  tells you to start one with `bfloo init`, and shows the help. When it is not sound, it shows its
-  problems all at once (the first 20, then how many more), each at its `file:line:column`, the
-  file's path from the folder you run in, with the text that puts it right where there is one.
+  tells you to start one with `bfloo init`, and shows the help. When it is not sound, it counts
+  its problems and shows them all at once (the first 20, then how many more), numbered, each at
+  its `file:line:column`, the file's path from the folder you run in, with the text that puts it
+  right where there is one, and ends with a link to this page. A config with a misspelled key, a
+  port in quotes and a password written in the file reads:
+
+  ```text
+  ✗ bfloo/config.yaml has 3 problems
+
+    1  bfloo/config.yaml:5:5  environments.local.env_file
+       Unknown key env_file: did you mean env_files?
+       Fix:
+       │ env_files:
+       │   - .env
+
+    2  bfloo/config.yaml:9:15  environments.local.connections.main.port
+       The port is a number, such as 5432: "5432" in quotes is text.
+       Fix:
+       │ port: 5432
+
+    3  bfloo/config.yaml:12:19  environments.local.connections.main.password
+       A password can't be written in this file: read it from a variable.
+       Fix:
+       │ password: { env: DB_PASSWORD }
+
+    Next: put them right in bfloo/config.yaml; every option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+  ```
+
+  A file that is not YAML at all says what is wrong with it in plain words, such as
+  `A { map must end with a } and stay indented under its key: close it, or indent this line.`, at the line the reading stopped on.
+
 - `bfloo env` shows where each variable the file reads comes from.
 - `bfloo ping` connects to each database, read-only, in a transaction it rolls back, and says
   whether it can be reached, safely: the server's version, the role, whether it is a superuser,

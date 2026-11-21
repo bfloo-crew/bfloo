@@ -6,6 +6,7 @@ import { relative } from 'node:path';
 
 import { asCommand, asPath, plain, say, type Words } from '@bfloo/words';
 
+import { CONFIG_DOCS } from '../config/constants.ts';
 import { withFullStop } from '../lib/utils/english.ts';
 import type { COULD_NOT_BE_MADE } from '../output/constants.ts';
 import { errorBlock } from '../output/error-block.ts';
@@ -32,7 +33,7 @@ export const NO_PROJECT = say`No Bfloo project here: no ${asPath(CONFIG_FILE)} i
  * | ------------ | ------------------------------------------------------------ | ------------ |
  * | `none`       | {@link NO_PROJECT}, and how to start one (text only)         | `no_project` |
  * | `unreadable` | What can't be read, its path from where bfloo runs, and why  | `unreadable` |
- * | `problems`   | Every problem, its file relative to the folder bfloo runs in | `config`     |
+ * | `problems`   | Every problem, numbered, as an error that ends with the link to every option (`renderProblems`), its file relative to the folder bfloo runs in | `config`     |
  *
  * @param loaded - What `loadConfig` found, short of a config ({@link LoadedConfig}).
  * @param cwd - The folder bfloo runs in, which the config's path is shown from.
@@ -72,7 +73,7 @@ export function withoutConfig(
       return {
         exitCode,
         stdout: [],
-        stderr: renderProblems(relative(cwd, loaded.file), loaded.problems)
+        stderr: renderProblems(relative(cwd, loaded.file), loaded.problems, CONFIG_DOCS)
       };
   }
 }

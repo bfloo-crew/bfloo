@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { tempFolder } from '@bfloo/test-harness';
 
 import { COMMANDS } from '../commands/registry.ts';
+import { CONFIG_DOCS } from '../config/constants.ts';
 import { render } from '../output/terminal.ts';
 import { SOUND } from '../test/config.fixtures.ts';
 import { run } from './run.ts';
@@ -77,9 +78,15 @@ describe('run with no arguments', () => {
     expect(await bare(src)).toEqual({
       exitCode: 1,
       stdout: '',
-      stderr:
-        '../bfloo/config.yaml:7:1  colour\n' +
-        "  Unknown key 'colour': the keys here are 'env_files', 'databases' and 'environments'.\n"
+      stderr: [
+        '✗ ../bfloo/config.yaml has 1 problem',
+        '',
+        '  1  ../bfloo/config.yaml:7:1  colour',
+        '     Unknown key colour: the keys here are env_files, databases and environments.',
+        '',
+        '  Next: put it right in ../bfloo/config.yaml; every option: ' + CONFIG_DOCS,
+        ''
+      ].join('\n')
     });
   });
 
