@@ -177,7 +177,9 @@ describe('the compiled bfloo', () => {
       signal: null,
       stdout: ''
     });
-    expect(run.stderr).toContain('bfloo review runs inside a git repository');
+    expect(run.stderr).toStartWith(
+      '✗ bfloo review could not be made: this folder is in no git repository\n'
+    );
   });
 });
 

@@ -3,8 +3,6 @@
 // record. The repository and the files are handled here, around the pure report (`renderReview`)
 // and the checked options (`optionsOf`)
 
-import type { Words } from '@bfloo/words';
-
 import { diffSnapshots } from '../../diff/compare.ts';
 import { findingsOf } from '../../findings/rules.ts';
 import { json } from '../../output/json.ts';
@@ -19,6 +17,7 @@ import {
   repositoryOf,
   throwawayOf
 } from '../../pipeline/repository.ts';
+import type { RunProblem } from '../../pipeline/types.ts';
 import { writeOutput } from '../../pipeline/write.ts';
 import { formatOf } from '../../program/options.ts';
 import type { Command, Context, OptionValues } from '../../program/types.ts';
@@ -42,9 +41,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   }
 
   // 2. The git repository the folder is in; why there is none, said by what git answered
-  const repository = repositoryOf(cwd, shell, 'review');
+  const repository = repositoryOf(cwd, shell);
   if ('problem' in repository) {
-    return refusal('no_repository', [repository.problem], format);
+    return refusal('no_repository', [repository.problem], format, 'review');
   }
   const { root } = repository;
 
@@ -52,7 +51,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // made: its TLS rules apply. With no address, bfloo starts a database itself in step 5
   const throwaway = throwawayOf(shell, cwd);
   if ('problem' in throwaway) {
-    return refusal('no_database', [throwaway.problem], format);
+    return refusal('no_database', [throwaway.problem], format, 'review');
   }
 
   // 4. The commit each side names, then the merge base of the two: the review starts where the
@@ -60,11 +59,11 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // head's replay
   const commits = commitsOf(root, options.base, options.head, shell);
   if ('problem' in commits) {
-    return refusal('unknown_ref', [commits.problem], format);
+    return refusal('unknown_ref', [commits.problem], format, 'review');
   }
   const branch = branchPointOf(root, options, commits, shell);
   if ('problem' in branch) {
-    return refusal('unknown_ref', [branch.problem], format);
+    return refusal('unknown_ref', [branch.problem], format, 'review');
   }
   const { mergeBase } = branch;
 
@@ -76,7 +75,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     {
       repo: root,
       base: mergeBase,
-      head: options.head,
+      head: commits.headCommit,
       command: options.migrate,
       shell,
       timeLimit: options.timeLimit,
@@ -90,7 +89,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   );
   await shown?.finish();
   if ('problem' in replayed) {
-    return refusal(replayed.kind, [replayed.problem], format);
+    return refusal(replayed.kind, [replayed.problem], format, 'review', shown?.shows() === true);
   }
 
   // 6. What the head's migrations did, judged, and the record made of it. The record's base keeps
@@ -121,7 +120,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     });
   }
   const written: WrittenFiles = {};
-  const failures: Words[] = [];
+  const failures: RunProblem[] = [];
   for (const { kind, path, text } of wanted) {
     const failed = writeOutput(cwd, path, text);
     if (failed === undefined) {
@@ -135,7 +134,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // (as a `--json` document, instead of the record, with --json); else the report or the record,
   // and the code: 1 when the check failed. The report shows the branch's name for a head given
   // as `HEAD`; the record keeps the ref as typed
-  const unwritten = failures.length === 0 ? undefined : refusal('write_failed', failures, format);
+  const unwritten =
+    failures.length === 0
+      ? undefined
+      : refusal('write_failed', failures, format, 'review', shown?.shows() === true);
   if (unwritten !== undefined && format === 'json') return unwritten;
   return {
     exitCode: unwritten?.exitCode ?? exitCodeOf(record),

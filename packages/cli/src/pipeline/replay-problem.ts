@@ -1,0 +1,122 @@
+// A replay that stopped, said in a person's words as a problem of the run (`RunProblem`): which of
+// the team's commands failed and how it ended, a database that isn't empty or can't be read, a
+// commit git can't check out
+
+import { asCommand, asName, asVariable, say, type Words } from '@bfloo/words';
+
+import { shortCommit } from '../lib/git.ts';
+import { MS_PER_MINUTE, MS_PER_SECOND } from '../replay/constants.ts';
+import type { Ended, ReplayProblem } from '../replay/types.ts';
+import {
+  COMMAND_OUTPUT_HEADING,
+  DATABASE_VARIABLE,
+  LINES_SHOWN,
+  MAX_TIME_LIMIT_MINUTES
+} from './constants.ts';
+import { noGitProblem, unknownRefProblem } from './repository.ts';
+import type { ReplayNames, RunProblem } from './types.ts';
+
+/**
+ * A time limit in the unit `--time-limit` takes: whole minutes, as `10 minutes` or `1 minute`. A
+ * limit that is not a whole number of minutes (a caller other than `--time-limit`) is said in
+ * seconds, never as a fraction of a minute.
+ *
+ * @param limit - The limit in milliseconds.
+ * @returns The limit in words, such as `10 minutes`, `1 minute` or `1 s`.
+ */
+export function limitWords(limit: number): string {
+  const minutes = limit / MS_PER_MINUTE;
+  if (Number.isInteger(minutes) && minutes > 0) {
+    return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+  }
+  return `${limit / MS_PER_SECOND} s`;
+}
+
+// How a command that did not succeed ended, as the value of the `ended` field
+function endedWords(ended: Ended): Words {
+  switch (ended.found) {
+    case 'exit':
+      return say`exit code ${String(ended.code)}`;
+    case 'timed_out':
+      return say`past its time limit of ${limitWords(ended.limit)}`;
+    case 'signal':
+      return ended.signal === null ? say`a signal` : say`a signal (${ended.signal})`;
+    case 'interrupted':
+      return say`stopped, as the run was interrupted`;
+  }
+}
+
+// What to do about a command that did not succeed: the time limit's, when it ran past it; to run
+// again, when the run was interrupted; else to run the command by itself where it failed
+function commandNext(ended: Ended, name: string): Words {
+  switch (ended.found) {
+    case 'timed_out':
+      return say`make it finish sooner, or raise ${asCommand('--time-limit')} (1 to ${String(MAX_TIME_LIMIT_MINUTES)} minutes).`;
+    case 'interrupted':
+      return say`run it again.`;
+    default:
+      return say`run the command in a clean checkout of ${asName(name)} to see why.`;
+  }
+}
+
+/**
+ * Says why a replay stopped, as a problem of the run.
+ *
+ * @param problem - Why, as data ({@link ReplayProblem}).
+ * @param names - What the base and the head are called, which the commit of a failed command is
+ * shown with: `ea37cc3 (main)`.
+ * @returns The problem: for a command, its line, commit and end, and the last lines of its output
+ * (`LINES_SHOWN`); when it printed nothing, no block, and the field `printed: nothing`.
+ */
+export function replayProblemOf(problem: ReplayProblem, names: ReplayNames): RunProblem {
+  switch (problem.found) {
+    case 'command': {
+      // The commit as a person knows it: its short hash, and the name it was asked for by
+      const name = names[problem.at];
+      const short = shortCommit(problem.ref);
+      const lines = problem.output === '' ? [] : problem.output.split('\n');
+      return {
+        what: say`the ${problem.step} command failed at the ${problem.at} commit`,
+        fields: [
+          { label: 'command', value: [asCommand(problem.command)] },
+          { label: 'commit', value: [short === name ? short : `${short} (${name})`] },
+          { label: 'ended', value: endedWords(problem.ended) },
+          ...(lines.length === 0 ? [{ label: 'printed', value: ['nothing'] }] : [])
+        ],
+        output: { heading: COMMAND_OUTPUT_HEADING, lines, keep: LINES_SHOWN },
+        next: commandNext(problem.ended, name)
+      };
+    }
+    case 'not_empty':
+      return {
+        what: say`the throwaway database is not empty`,
+        fields: [
+          { label: 'database', value: [asName(problem.database)] },
+          { label: 'address', value: [problem.place] },
+          {
+            label: 'holds',
+            value: [problem.tables === 1 ? 'a table' : `${problem.tables} tables`]
+          }
+        ],
+        next: say`set ${asVariable(DATABASE_VARIABLE)} to an empty PostgreSQL database: the replay runs your migrations on it.`
+      };
+    case 'unreadable':
+      return {
+        what: say`the throwaway database could not be read`,
+        fields: [{ label: 'why', value: problem.why }],
+        next: say`check the address in ${asVariable(DATABASE_VARIABLE)}, or leave it unset for bfloo to start a throwaway PostgreSQL with Docker.`
+      };
+    case 'no_git':
+      return noGitProblem();
+    case 'missing':
+      // Both commands pass full hashes (`commitsOf` resolved them), so a ref is gone only in a
+      // race, never for a shallow clone: no shallow hint is needed
+      return unknownRefProblem(problem.ref, undefined, false);
+    case 'checkout_failed':
+      return {
+        what: say`git could not check out the commits`,
+        fields: [{ label: 'why', value: [problem.message] }],
+        next: say`check the repository with ${asCommand('git fsck')}, then run it again.`
+      };
+  }
+}

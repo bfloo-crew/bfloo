@@ -589,7 +589,8 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toStartWith('bfloo gate · passed · nothing blocks this deploy\n');
-      expect(outcome.stderr).toContain(`Couldn't write ${record}`);
+      expect(outcome.stderr).toContain(`✗ bfloo gate could not write ${record}\n`);
+      expect(outcome.stderr).toContain('  why   nothing is at that path\n');
     });
   });
 
@@ -682,7 +683,11 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(4);
       expect(JSON.parse(outcome.stdout).problems).toMatchObject([
-        { kind: 'target_failed', message: expect.stringContaining('PRODUCTION_DATABASE_URL isn') }
+        {
+          kind: 'target_failed',
+          message:
+            'bfloo gate could not be made: production could not be reached. database: main. variable: PRODUCTION_DATABASE_URL (not set). Set PRODUCTION_DATABASE_URL in the shell or a file the environment reads.'
+        }
       ]);
     });
 
@@ -698,7 +703,13 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).toBe(
-        "The environment 'both' lists 2 databases (main and analytics): the gate checks one database per run.\n"
+        linesOf(
+          '✗ bfloo gate could not be made: the environment both lists 2 databases',
+          '',
+          '  databases   main and analytics',
+          '',
+          '  Next: the gate checks one database per run: list one for the environment, or choose another environment with --env.'
+        )
       );
     });
 
@@ -713,7 +724,14 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
-      expect(outcome.stderr).toContain('127.0.0.1');
+      expect(outcome.stderr).toStartWith(
+        '✗ bfloo gate could not be made: production could not be reached\n\n  database   main\n  address    127.0.0.1:'
+      );
+      expect(outcome.stderr).toContain('refused the connection');
+      expect(outcome.stderr).toEndWith(
+        '  Next: bfloo ping --env production checks the connection; bfloo env --env production shows where its variables come from.\n'
+      );
+      expect(outcome.stderr + outcome.stdout).not.toContain('app:');
       expect(outcome.stderr + outcome.stdout).not.toContain('hunter2secret');
       expect(outcome.stderr + outcome.stdout).not.toContain(unreachable);
 
@@ -760,7 +778,9 @@ describePostgres("the run's server", () => {
       );
 
       expect(outcome.exitCode).toBe(4);
-      expect(outcome.stderr).toContain("'nowhere' names no commit in this repository.");
+      expect(outcome.stderr).toStartWith(
+        '✗ bfloo gate could not be made: nowhere names no commit here\n\n  ref      nowhere\n  option   --base\n'
+      );
     });
   });
 
@@ -1013,7 +1033,12 @@ describePostgres("the run's server", () => {
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).toBe(
         linesOf(
-          'BFLOO_REPLAY_DATABASE_URL names the target database: the replay runs migrations, so it needs a separate empty throwaway database.'
+          '✗ bfloo gate could not be made: the throwaway database is the target',
+          '',
+          '  variable   BFLOO_REPLAY_DATABASE_URL',
+          '  target     main of production',
+          '',
+          '  Next: the replay runs migrations: set BFLOO_REPLAY_DATABASE_URL to a separate empty PostgreSQL database.'
         )
       );
       expect(outcome.wrote).toBe(false);
@@ -1034,7 +1059,8 @@ describePostgres("the run's server", () => {
         problems: [
           {
             kind: 'no_database',
-            message: expect.stringContaining('names the target database')
+            message:
+              'bfloo gate could not be made: the throwaway database is the target. variable: BFLOO_REPLAY_DATABASE_URL. target: main of production. The replay runs migrations: set BFLOO_REPLAY_DATABASE_URL to a separate empty PostgreSQL database.'
           }
         ]
       });
@@ -1052,11 +1078,18 @@ describePostgres("the run's server", () => {
       const asJson = await gate(argsOf('--json'), repo, shellWith);
 
       expect(text.exitCode).toBe(4);
-      expect(text.stderr).toContain('the database must be empty');
+      expect(text.stderr).toStartWith(
+        '✗ bfloo gate could not be made: the throwaway database is not empty\n'
+      );
       expect(text.wrote).toBe(false);
       expect(JSON.parse(asJson.stdout)).toEqual({
         problems: [
-          { kind: 'replay_failed', message: expect.stringContaining('the database must be empty') }
+          {
+            kind: 'replay_failed',
+            message: expect.stringContaining(
+              'bfloo gate could not be made: the throwaway database is not empty. database: '
+            )
+          }
         ]
       });
 
@@ -1110,7 +1143,9 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
-      expect(outcome.stderr).toContain("'nowhere' names no commit in this repository.");
+      expect(outcome.stderr).toStartWith(
+        '✗ bfloo gate could not be made: nowhere names no commit here\n\n  ref      nowhere\n  option   --head\n'
+      );
       expect(outcome.wrote).toBe(false);
     });
 
@@ -1124,7 +1159,13 @@ describePostgres("the run's server", () => {
       expect(outcome).toEqual({
         exitCode: 4,
         stdout: '',
-        stderr: linesOf(`bfloo gate runs inside a git repository, and ${folder} is in none.`),
+        stderr: linesOf(
+          '✗ bfloo gate could not be made: this folder is in no git repository',
+          '',
+          '  folder   .',
+          '',
+          '  Next: run it inside the repository of the migrations.'
+        ),
         wrote: false
       });
     });
@@ -1143,7 +1184,7 @@ describePostgres("the run's server", () => {
       });
 
       expect(outcome.exitCode).toBe(4);
-      expect(render(outcome.stderr, 0)).toContain('PRODUCTION_DATABASE_URL isn');
+      expect(render(outcome.stderr, 0)).toContain('PRODUCTION_DATABASE_URL (not set)');
       expect(render(outcome.stderr, 0)).not.toContain('git repository');
       expect(shown.events).toEqual([]);
     });
@@ -1183,7 +1224,10 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).toBe('');
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [
-          { kind: 'write_failed', message: `Couldn't write ${missing}: nothing is at that path.` }
+          {
+            kind: 'write_failed',
+            message: `bfloo gate could not write ${missing}. why: nothing is at that path. Check that the folder exists and can be written to, then run it again.`
+          }
         ]
       });
     });
@@ -1244,7 +1288,7 @@ describePostgres("the run's server", () => {
       const { repo, shell } = await addingATable();
       const shown = recordedProgress();
 
-      await run(['gate', ...argsOf('--install', 'exit 1')], COMMANDS, {
+      const outcome = await run(['gate', ...argsOf('--install', 'exit 1')], COMMANDS, {
         cwd: repo,
         shell,
         progress: shown.start
@@ -1255,6 +1299,10 @@ describePostgres("the run's server", () => {
         'fail The migrations at main~1 failed',
         'finish'
       ]);
+      // A blank line first, which sets the error apart from the checklist above it
+      expect(render(outcome.stderr, 0)).toStartWith(
+        '\n✗ bfloo gate could not be made: the install command failed at the base commit\n'
+      );
     });
 
     test('names the head by the branch for a head left out, in the step and in the report', async () => {

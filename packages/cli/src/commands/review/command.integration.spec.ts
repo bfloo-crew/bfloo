@@ -160,6 +160,18 @@ function linesOf(...lines: string[]): string {
   return `${lines.join('\n')}\n`;
 }
 
+// What a file that can't be written because its folder is missing is said as, on stderr: the error
+// of a run that was made, whose file could not be written
+function couldNotWrite(path: string): string {
+  return linesOf(
+    `✗ bfloo review could not write ${path}`,
+    '',
+    '  why   nothing is at that path',
+    '',
+    '  Next: check that the folder exists and can be written to, then run it again.'
+  );
+}
+
 // The record of a `--json` run, parsed
 function recordIn(stdout: string): {
   findings: { code: string; severity: string }[];
@@ -476,7 +488,12 @@ describePostgres("the run's server", () => {
         exitCode: 4,
         stdout: '',
         stderr: linesOf(
-          "'main' and 'unrelated' share no commit this repository holds, so there is no point where the head branched off. A shallow clone lacks the history before its newest commit: in CI, fetch the full history (actions/checkout with fetch-depth: 0)."
+          '✗ bfloo review could not be made: main and unrelated share no commit here',
+          '',
+          '  base   main',
+          '  head   unrelated',
+          '',
+          '  Next: check that unrelated was made from main.'
         )
       });
     });
@@ -771,7 +788,7 @@ describePostgres("the run's server", () => {
       expect(outcome.stdout).toEndWith(
         linesOf(...LEFT_OUT_LINES, `  Wrote the comment to ${good}.`)
       );
-      expect(outcome.stderr).toBe(linesOf(`Couldn't write ${missing}: nothing is at that path.`));
+      expect(outcome.stderr).toBe(couldNotWrite(missing));
       expect(existsSync(good)).toBe(true);
     });
 
@@ -792,7 +809,7 @@ describePostgres("the run's server", () => {
       expect(outcome.stdout).toEndWith(
         linesOf(...LEFT_OUT_LINES, `  Wrote the record to ${record}.`)
       );
-      expect(outcome.stderr).toBe(linesOf(`Couldn't write ${missing}: nothing is at that path.`));
+      expect(outcome.stderr).toBe(couldNotWrite(missing));
       expect(existsSync(record)).toBe(true);
     });
 
@@ -855,7 +872,10 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toEqual([]);
-      expect(render(outcome.stderr, 0)).toStartWith('The install command');
+      // A blank line first, which sets the error apart from the checklist above it
+      expect(render(outcome.stderr, 0)).toStartWith(
+        '\n✗ bfloo review could not be made: the install command failed at the base commit\n'
+      );
       expect(shown.events.slice(-3)).toEqual([
         'task Running the migrations at main~1…',
         'fail The migrations at main~1 failed',
@@ -989,7 +1009,13 @@ describePostgres("the run's server", () => {
       expect(outcome).toEqual({
         exitCode: 4,
         stdout: '',
-        stderr: linesOf(`bfloo review runs inside a git repository, and ${folder} is in none.`),
+        stderr: linesOf(
+          '✗ bfloo review could not be made: this folder is in no git repository',
+          '',
+          '  folder   .',
+          '',
+          '  Next: run it inside the repository of the migrations.'
+        ),
         wrote: false
       });
     });
@@ -1006,26 +1032,31 @@ describePostgres("the run's server", () => {
       expect(outcome).toEqual({
         exitCode: 4,
         stdout: '',
-        stderr: linesOf('The review needs git, and there is no git on the PATH.'),
+        stderr: linesOf(
+          '✗ bfloo review could not be made: git could not be run',
+          '',
+          '  why   there is no git on the PATH',
+          '',
+          '  Next: install git.'
+        ),
         wrote: false
       });
     });
 
-    test('says what git said when it cannot tell the repository', async () => {
+    test('says a .git that points to a folder that is gone, as git’s `(null)` says nothing', async () => {
       const { connection } = await freshDatabase();
       const folder = tempFolder();
       writeFileSync(join(folder, '.git'), 'gitdir: /nowhere/at/all\n');
 
       const outcome = await refused(argsOf(), folder, shellOf(connection));
 
-      // Git's own words differ by its version and platform, so only bfloo's words are held
-      const folderInRegExp = folder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
+      // Git's own words differ by its version and platform: a git that says more than `(null)`
+      // gets the general words, which hold git's reason
       expect(outcome).toEqual({
         exitCode: 4,
         stdout: '',
         stderr: expect.stringMatching(
-          new RegExp(`^git couldn't say which repository ${folderInRegExp} is in: .+\\n$`)
+          /^✗ bfloo review could not be made: (the \.git here points to a folder that does not exist\n\n {2}folder {3}\.\n\n {2}Next: fix or remove the \.git file here\.|git could not say which repository this folder is in\n\n {2}folder {3}\.\n {2}why {6}.+\n\n {2}Next: run it inside the repository of the migrations\.)\n$/
         ),
         wrote: false
       });
@@ -1044,7 +1075,12 @@ describePostgres("the run's server", () => {
         exitCode: 4,
         stdout: '',
         stderr: linesOf(
-          "'nowhere' names no commit in this repository. A shallow clone lacks the history before its newest commit: in CI, fetch the full history (actions/checkout with fetch-depth: 0)."
+          '✗ bfloo review could not be made: nowhere names no commit here',
+          '',
+          '  ref      nowhere',
+          '  option   --base',
+          '',
+          '  Next: git branch -a lists the branches, git log the commits.'
         ),
         wrote: false
       });
@@ -1063,7 +1099,12 @@ describePostgres("the run's server", () => {
         exitCode: 4,
         stdout: '',
         stderr: linesOf(
-          "'nowhere' names no commit in this repository. A shallow clone lacks the history before its newest commit: in CI, fetch the full history (actions/checkout with fetch-depth: 0)."
+          '✗ bfloo review could not be made: nowhere names no commit here',
+          '',
+          '  ref      nowhere',
+          '  option   --head',
+          '',
+          '  Next: git branch -a lists the branches, git log the commits.'
         ),
         wrote: false
       });
@@ -1076,7 +1117,10 @@ describePostgres("the run's server", () => {
       const outcome = await refused(argsOf(), addingATable(), shellOf(connection));
 
       expect(outcome.exitCode).toBe(4);
-      expect(outcome.stderr).toContain('the database must be empty');
+      expect(outcome.stderr).toStartWith(
+        '✗ bfloo review could not be made: the throwaway database is not empty\n'
+      );
+      expect(outcome.stderr).toContain(`  holds      a table\n`);
       expect(outcome.stderr).not.toContain(connection.password);
       expect(outcome.wrote).toBe(false);
 
@@ -1112,8 +1156,9 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).not.toContain('\\u000a');
-      expect(outcome.stderr.split('\n')).toContain('first');
-      expect(outcome.stderr.split('\n')).toContain('second');
+      expect(outcome.stderr.split('\n')).toContain('  │ first');
+      expect(outcome.stderr.split('\n')).toContain('  │ second');
+      expect(outcome.stderr).toContain('  ended     exit code 1\n');
     });
   });
 
@@ -1131,7 +1176,13 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toBe('');
       expect(JSON.parse(outcome.stdout)).toEqual({
-        problems: [{ kind: 'unknown_ref', message: expect.stringContaining("'nowhere'") }]
+        problems: [
+          {
+            kind: 'unknown_ref',
+            message:
+              'bfloo review could not be made: nowhere names no commit here. ref: nowhere. option: --base. git branch -a lists the branches, git log the commits.'
+          }
+        ]
       });
       expect(outcome.stdout).not.toContain(connection.password);
     });
@@ -1165,7 +1216,12 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).toBe('');
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [
-          { kind: 'replay_failed', message: expect.stringContaining('the database must be empty') }
+          {
+            kind: 'replay_failed',
+            message: expect.stringContaining(
+              'bfloo review could not be made: the throwaway database is not empty. database: '
+            )
+          }
         ]
       });
     });
@@ -1182,7 +1238,8 @@ describePostgres("the run's server", () => {
         problems: [
           {
             kind: 'no_repository',
-            message: `bfloo review runs inside a git repository, and ${folder} is in none.`
+            message:
+              'bfloo review could not be made: this folder is in no git repository. folder: . Run it inside the repository of the migrations.'
           }
         ]
       });
@@ -1202,7 +1259,10 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).toBe('');
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [
-          { kind: 'write_failed', message: `Couldn't write ${missing}: nothing is at that path.` }
+          {
+            kind: 'write_failed',
+            message: `bfloo review could not write ${missing}. why: nothing is at that path. Check that the folder exists and can be written to, then run it again.`
+          }
         ]
       });
     });

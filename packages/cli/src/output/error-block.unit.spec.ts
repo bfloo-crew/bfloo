@@ -1,11 +1,11 @@
 // `errorBlock`: an error in rustc's shape, as a pipe and a terminal in colour show it, each part
-// there or left out
+// there or left out; `keptLines`: the last lines of a tool's output an error shows
 
 import { describe, expect, test } from 'bun:test';
 
 import { asCommand } from '@bfloo/words';
 
-import { errorBlock } from './error-block.ts';
+import { errorBlock, keptLines } from './error-block.ts';
 import { render } from './terminal.ts';
 
 describe('errorBlock', () => {
@@ -143,5 +143,20 @@ describe('errorBlock', () => {
     });
 
     expect(render(lines, 0)).toContain('  │ \\u001b[31mred\n');
+  });
+});
+
+describe('keptLines', () => {
+  test('keeps the last lines asked for, each without a trailing carriage return', () => {
+    expect(keptLines({ heading: 'h', lines: ['a', 'b\r', 'c\r'], keep: 2 })).toEqual(['b', 'c']);
+  });
+
+  test('keeps none when none are asked for, not all as `slice(-0)` would', () => {
+    expect(keptLines({ heading: 'h', lines: ['a', 'b'], keep: 0 })).toEqual([]);
+  });
+
+  test('keeps all of them when it is asked for more, and a whole number of them for a fraction', () => {
+    expect(keptLines({ heading: 'h', lines: ['a', 'b'], keep: 5 })).toEqual(['a', 'b']);
+    expect(keptLines({ heading: 'h', lines: ['a', 'b'], keep: 1.9 })).toEqual(['b']);
   });
 });

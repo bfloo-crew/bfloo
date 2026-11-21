@@ -20,6 +20,7 @@ import {
 } from '@bfloo/test-harness';
 
 import { render } from '../../output/terminal.ts';
+import { DEFAULT_POSTGRES_IMAGE } from '../../pipeline/constants.ts';
 import { run } from '../../program/run.ts';
 import { dockerShell, PINNED_IMAGE, throwawayContainers } from '../../test/docker.fixtures.ts';
 import { type RecordedProgress, recordedProgress } from '../../test/progress.fixtures.ts';
@@ -27,6 +28,17 @@ import { COMMANDS } from '../registry.ts';
 
 // The time a test that starts a container may take
 const START = 90_000;
+
+// What `bfloo review` says on stderr when there is no address and no docker to start a database
+const NO_DOCKER_TEXT = [
+  '✗ bfloo review could not be made: the throwaway PostgreSQL could not be started',
+  '',
+  '  why     there is no docker on the PATH',
+  `  image   ${DEFAULT_POSTGRES_IMAGE}`,
+  '',
+  '  Next: start Docker, or set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database.',
+  ''
+].join('\n');
 
 // The test migrator, run with the bun that runs the tests, by absolute paths
 const MIGRATOR = `"${process.execPath}" "${join(import.meta.dirname, '../../test/migrator.fixtures.ts')}"`;
@@ -268,8 +280,7 @@ describePostgres('bfloo review with no database address', () => {
       expect(outcome).toEqual({
         exitCode: 4,
         stdout: '',
-        stderr:
-          "BFLOO_REPLAY_DATABASE_URL isn't set, so bfloo starts a throwaway PostgreSQL with Docker, and there is no docker on the PATH. Either set BFLOO_REPLAY_DATABASE_URL to the address of an empty PostgreSQL database, or install or start Docker.\n"
+        stderr: NO_DOCKER_TEXT
       });
     });
 
@@ -279,8 +290,7 @@ describePostgres('bfloo review with no database address', () => {
       expect(outcome).toEqual({
         exitCode: 4,
         stdout: '',
-        stderr:
-          "BFLOO_REPLAY_DATABASE_URL isn't set, so bfloo starts a throwaway PostgreSQL with Docker, and there is no docker on the PATH. Either set BFLOO_REPLAY_DATABASE_URL to the address of an empty PostgreSQL database, or install or start Docker.\n"
+        stderr: NO_DOCKER_TEXT
       });
     });
 
@@ -297,8 +307,7 @@ describePostgres('bfloo review with no database address', () => {
         problems: [
           {
             kind: 'no_database',
-            message:
-              "BFLOO_REPLAY_DATABASE_URL isn't set, so bfloo starts a throwaway PostgreSQL with Docker, and there is no docker on the PATH. Either set BFLOO_REPLAY_DATABASE_URL to the address of an empty PostgreSQL database, or install or start Docker."
+            message: `bfloo review could not be made: the throwaway PostgreSQL could not be started. why: there is no docker on the PATH. image: ${DEFAULT_POSTGRES_IMAGE}. Start Docker, or set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database.`
           }
         ]
       });

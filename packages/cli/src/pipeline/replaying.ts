@@ -3,31 +3,24 @@
 // removed after when bfloo started it
 
 import type { Settings } from '@bfloo/database/connection/settings';
-import type { Words } from '@bfloo/words';
 
 import { replayMigrations } from '../replay/replay.ts';
-import type { Replayed, ReplayInput, Side } from '../replay/types.ts';
+import type { Replayed, ReplayInput, ReplayProblem, Side } from '../replay/types.ts';
 import { type Checklist, stepped, type StepWords } from './checklist.ts';
 import { DATABASE_VARIABLE } from './constants.ts';
+import { replayProblemOf } from './replay-problem.ts';
 import { type StartedThrowaway, startThrowaway } from './throwaway.ts';
+import type { ReplayNames, RunProblem } from './types.ts';
 
 /**
  * Why a replay could not be made: `no_database` when there was no throwaway database to replay on,
  * `replay_failed` when the replay itself stopped (the `--json` kinds of `JsonProblem`).
  */
-export interface ReplayProblem {
+export interface ReplayFailure {
   /** What kind of problem it is. */
   kind: 'no_database' | 'replay_failed';
-  /** What is wrong and what to do about it, in a person's words. */
-  problem: Words;
-}
-
-/** What the steps of a replay are called: the base and the head, as a person names them. */
-export interface ReplayNames {
-  /** The base, as typed: `main`. */
-  base: string;
-  /** The head, as shown: the branch's name for a head given as `HEAD`. */
-  head: string;
+  /** What is wrong and what to do about it, as a `RunProblem`. */
+  problem: RunProblem;
 }
 
 // The words of the step that starts a throwaway database: as pulling the image can take minutes,
@@ -82,7 +75,7 @@ export async function replayShown(
   image: string,
   shown: Checklist | undefined,
   names: ReplayNames
-): Promise<Replayed | ReplayProblem> {
+): Promise<Replayed | ReplayFailure> {
   // 1. The database: the one given, said as used, or one started
   let started: StartedThrowaway | undefined;
   let database: { url: string; settings: Settings };
@@ -109,7 +102,7 @@ export async function replayShown(
     const task = shown?.task(words.running);
     running.end = (failed) => (failed ? task?.fail(words.failed) : task?.succeed(words.done));
   };
-  let replayed: Replayed | { problem: Words };
+  let replayed: Replayed | { problem: ReplayProblem };
   try {
     replayed = await replayMigrations({
       ...input,
@@ -130,6 +123,8 @@ export async function replayShown(
     await started?.remove();
   }
 
-  // 3. A replay that stopped is said by its caller, after the failed step
-  return 'problem' in replayed ? { kind: 'replay_failed', problem: replayed.problem } : replayed;
+  // 3. A replay that stopped is said by its caller, after the failed step, in words
+  return 'problem' in replayed
+    ? { kind: 'replay_failed', problem: replayProblemOf(replayed.problem, names) }
+    : replayed;
 }

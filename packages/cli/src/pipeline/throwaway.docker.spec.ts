@@ -27,6 +27,7 @@ import {
 } from '../test/docker.fixtures.ts';
 import { DEFAULT_POSTGRES_IMAGE } from './constants.ts';
 import { type StartedThrowaway, startThrowaway } from './throwaway.ts';
+import type { RunProblem } from './types.ts';
 
 // The time a test that starts a container may take, which Docker's start and PostgreSQL's setup
 // fill
@@ -66,10 +67,34 @@ async function commandOf(id: string): Promise<string> {
 async function startedOn(shell: Record<string, string>, image: string): Promise<StartedThrowaway> {
   const started = await startThrowaway(shell, image);
   if ('problem' in started) {
-    throw new Error(plain(started.problem));
+    throw new Error(textOf(started.problem));
   }
   return started;
 }
+
+// A problem as plain text, a line for each part: what failed, each field as `label: value`, the
+// lines of the tool's output after `output:`, and the next step
+function textOf(problem: RunProblem): string {
+  return [
+    plain(problem.what),
+    ...(problem.fields ?? []).map(({ label, value }) => `${label}: ${plain(value)}`),
+    ...(problem.output === undefined || problem.output.lines.length === 0
+      ? []
+      : [`${problem.output.heading}: ${problem.output.lines.join(' / ')}`]),
+    `next: ${plain(problem.next)}`
+  ].join('\n');
+}
+
+// The summary of every problem of a throwaway that could not be started
+const NOT_STARTED = 'the throwaway PostgreSQL could not be started';
+
+// The next step of a problem whose way out is Docker or an address, as `textOf` shows it
+const START_DOCKER =
+  'next: start Docker, or set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database.';
+
+// The next step of an image that could not be pulled or a container that did not start
+const CHECK_IMAGE =
+  "next: check the image's name and the network, or set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database.";
 
 // The problem a start that is expected to fail gives, as plain text; the limits shortened where
 // a spec waits for one
@@ -80,7 +105,7 @@ async function problemOf(
 ): Promise<string> {
   const started = await startThrowaway(shell, image, limits);
   if ('problem' in started) {
-    return plain(started.problem);
+    return textOf(started.problem);
   }
   await started.remove();
   throw new Error('The database started.');
@@ -225,7 +250,7 @@ describePostgres('startThrowaway', () => {
     const problem = await problemOf({ PATH: tempFolder() }, PINNED_IMAGE);
 
     expect(problem).toBe(
-      "BFLOO_REPLAY_DATABASE_URL isn't set, so bfloo starts a throwaway PostgreSQL with Docker, and there is no docker on the PATH. Either set BFLOO_REPLAY_DATABASE_URL to the address of an empty PostgreSQL database, or install or start Docker."
+      `${NOT_STARTED}\nwhy: there is no docker on the PATH\nimage: ${PINNED_IMAGE}\n${START_DOCKER}`
     );
   });
 
@@ -236,7 +261,7 @@ describePostgres('startThrowaway', () => {
     );
 
     expect(problem).toBe(
-      "BFLOO_REPLAY_DATABASE_URL isn't set, so bfloo starts a throwaway PostgreSQL with Docker, and the Docker daemon isn't running. Either set BFLOO_REPLAY_DATABASE_URL to the address of an empty PostgreSQL database, or install or start Docker."
+      `${NOT_STARTED}\nwhy: the Docker daemon isn't running\nimage: ${PINNED_IMAGE}\n${START_DOCKER}`
     );
   });
 
@@ -246,8 +271,9 @@ describePostgres('startThrowaway', () => {
       const problem = await problemOf(dockerShell(), 'localhost:1/bfloo-no-such-image:0');
 
       expect(problem).toStartWith(
-        "Docker couldn't start a throwaway PostgreSQL from the image 'localhost:1/bfloo-no-such-image:0': pulling the image or starting the container failed. Check the image's name and the network, or set BFLOO_REPLAY_DATABASE_URL to the address of an empty PostgreSQL database.\nThe end of what Docker said:\n"
+        `${NOT_STARTED}\nwhy: pulling the image or starting the container failed\nimage: localhost:1/bfloo-no-such-image:0\nThe end of what Docker said: `
       );
+      expect(problem).toEndWith(`\n${CHECK_IMAGE}`);
       expect(await throwawayContainers()).toEqual([]);
     },
     START
@@ -271,7 +297,7 @@ describe('startThrowaway, with a fake docker and no daemon', () => {
     const problem = await problemOf(docker.shell, 'some:image', SHORT);
 
     expect(problem).toBe(
-      "BFLOO_REPLAY_DATABASE_URL isn't set, so bfloo starts a throwaway PostgreSQL with Docker, and the Docker daemon isn't running. Either set BFLOO_REPLAY_DATABASE_URL to the address of an empty PostgreSQL database, or install or start Docker."
+      `${NOT_STARTED}\nwhy: the Docker daemon isn't running\nimage: some:image\n${START_DOCKER}`
     );
   });
 
@@ -281,7 +307,7 @@ describe('startThrowaway, with a fake docker and no daemon', () => {
     const problem = await problemOf(docker.shell, 'some:image', SHORT);
 
     expect(problem).toStartWith(
-      "Docker couldn't start a throwaway PostgreSQL from the image 'some:image'"
+      `${NOT_STARTED}\nwhy: pulling the image or starting the container failed\nimage: some:image`
     );
     expect(problem).not.toContain('or took more than');
     expect(
@@ -305,7 +331,7 @@ describe('startThrowaway, with a fake docker and no daemon', () => {
 
     const problem = await problemOf(docker.shell, 'some:image', SHORT);
 
-    expect(problem).toEndWith('\nThe end of what Docker said:\nno space');
+    expect(problem).toContain('\nThe end of what Docker said: no space\n');
     expect(docker.calls()).toContain('rm --force --volumes leftover1');
   });
 
@@ -315,7 +341,7 @@ describe('startThrowaway, with a fake docker and no daemon', () => {
     const problem = await problemOf(docker.shell, 'some:image', SHORT);
 
     expect(problem).toBe(
-      "Docker started the container but named no port on localhost for it, so the throwaway PostgreSQL can't be reached."
+      `${NOT_STARTED}\nwhy: Docker started the container but named no port on localhost for it\nimage: some:image\n${START_DOCKER}`
     );
     expect(docker.calls().filter((call) => call.startsWith('run '))).toHaveLength(1);
   });
@@ -326,7 +352,7 @@ describe('startThrowaway, with a fake docker and no daemon', () => {
     const problem = await problemOf(docker.shell, 'some:image', SHORT);
 
     expect(problem).toBe(
-      "Docker started the container but named no port on localhost for it, so the throwaway PostgreSQL can't be reached."
+      `${NOT_STARTED}\nwhy: Docker started the container but named no port on localhost for it\nimage: some:image\n${START_DOCKER}`
     );
     expect(docker.calls()).toContain('rm --force --volumes cid1');
   });
@@ -339,7 +365,7 @@ describe('startThrowaway, with a fake docker and no daemon', () => {
     const problem = await problemOf(docker.shell, 'some:image', SHORT);
 
     expect(problem).toBe(
-      "The throwaway PostgreSQL did not answer within 0.5 seconds after its container started from the image 'some:image'.\nThe end of what Docker said:\nthe log line"
+      `${NOT_STARTED}\nwhy: the server did not answer within 0.5 seconds after its container started\nimage: some:image\nThe end of what Docker said: the log line\n${START_DOCKER}`
     );
     expect(docker.calls()).toContain('rm --force --volumes cid1');
   });

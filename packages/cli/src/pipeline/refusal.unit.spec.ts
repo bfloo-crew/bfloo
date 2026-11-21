@@ -1,74 +1,277 @@
-// `refusal`: each problem as text on stderr and as a JSON document on stdout, with exit code 4, a
-// problem that holds line breaks, and the marked words kept
+// `refusal`: each problem drawn as an error on stderr (the summary after the command's name, the
+// fields, the end of a tool's output, one `Next:`) and as a `--json` message in one string, with
+// exit code 4, and what the problems of both commands share
 
 import { describe, expect, test } from 'bun:test';
 
-import { asVariable, say } from '@bfloo/words';
+import { asCommand, asName, asPath, asVariable, say } from '@bfloo/words';
 
 import { render } from '../output/terminal.ts';
 import { refusal } from './refusal.ts';
+import type { RunProblem } from './types.ts';
 
-describe('refusal', () => {
-  const problems = [say`${asVariable('X')} isn't set.`, say`Another one.`];
+// A failed command's problem, as the replay says one
+const FAILED: RunProblem = {
+  what: say`the migrate command failed at the base commit`,
+  fields: [
+    { label: 'command', value: [asCommand('bun run scripts/nope.ts')] },
+    { label: 'commit', value: ['ea37cc3 (main)'] },
+    { label: 'ended', value: ['exit code 1'] }
+  ],
+  output: {
+    heading: 'The end of its output',
+    lines: ['one', 'two', 'error: Module not found "scripts/nope.ts"'],
+    keep: 2
+  },
+  next: say`run the command in a clean checkout of ${asName('main')} to see why.`
+};
 
-  test('says each problem on stderr as text, with exit code 4 when no code is given', () => {
-    const outcome = refusal('no_database', problems, 'text');
+// A problem of one sentence and a next step, as most are
+const SIMPLE: RunProblem = {
+  what: say`this folder is in no git repository`,
+  fields: [{ label: 'folder', value: [asPath('.')] }],
+  next: say`run it inside the repository of the migrations.`
+};
+
+describe('refusal as text', () => {
+  test('draws the owner’s mockup: summary, fields, the end of the output, one next step', () => {
+    const outcome = refusal('replay_failed', [FAILED], 'text', 'review');
 
     expect(outcome.exitCode).toBe(4);
     expect(outcome.stdout).toEqual([]);
-    expect(render(outcome.stderr, 0)).toBe("X isn't set.\nAnother one.\n");
+    expect(render(outcome.stderr, 0)).toBe(
+      [
+        '✗ bfloo review could not be made: the migrate command failed at the base commit',
+        '',
+        '  command   bun run scripts/nope.ts',
+        '  commit    ea37cc3 (main)',
+        '  ended     exit code 1',
+        '',
+        '  The end of its output',
+        '  │ ... 1 earlier line',
+        '  │ two',
+        '  │ error: Module not found "scripts/nope.ts"',
+        '',
+        '  Next: run the command in a clean checkout of main to see why.',
+        ''
+      ].join('\n')
+    );
   });
 
-  test('says a run that could not be made with exit code 4 in a JSON document too', () => {
-    const outcome = refusal('no_database', problems, 'json');
+  test('names the command in the summary: `bfloo gate` for the gate', () => {
+    const outcome = refusal('no_repository', [SIMPLE], 'text', 'gate');
+
+    expect(render(outcome.stderr, 0)).toStartWith(
+      '✗ bfloo gate could not be made: this folder is in no git repository\n'
+    );
+  });
+
+  test('leaves out what a problem has none of: no fields, no output', () => {
+    const outcome = refusal(
+      'no_repository',
+      [{ what: say`git could not be run`, next: say`install git.` }],
+      'text',
+      'review'
+    );
+
+    expect(render(outcome.stderr, 0)).toBe(
+      '✗ bfloo review could not be made: git could not be run\n\n  Next: install git.\n'
+    );
+  });
+
+  test('keeps the marks of the words, so a terminal shows a name bold and a command whole', () => {
+    const outcome = refusal('no_repository', [SIMPLE], 'text', 'review');
+
+    expect(outcome.stderr.flat()).toContainEqual({ text: '.', style: 'path' });
+  });
+
+  test('says a problem that stands on its own after `bfloo review `, not as one not made', () => {
+    const outcome = refusal(
+      'write_failed',
+      [
+        {
+          what: say`could not write ${asPath('out.json')}`,
+          standalone: true,
+          fields: [{ label: 'why', value: ['permission denied'] }],
+          next: say`check the folder.`
+        }
+      ],
+      'text',
+      'review'
+    );
 
     expect(outcome.exitCode).toBe(4);
-    expect(outcome.stderr).toEqual([]);
+    expect(render(outcome.stderr, 0)).toStartWith('✗ bfloo review could not write out.json\n');
   });
 
-  test('says a problem that holds line breaks a line each, with no escaped break', () => {
-    const outcome = refusal(
-      'replay_failed',
-      [say`It failed.\nThe end of its output:\n   severity: "ERROR"`, say`Another one.`],
-      'text'
-    );
+  test('starts with no blank line when the error is the first thing on stderr', () => {
+    const outcome = refusal('no_repository', [SIMPLE], 'text', 'review');
 
-    expect(outcome.stderr).toHaveLength(4);
-    expect(render(outcome.stderr, 0)).toBe(
-      'It failed.\nThe end of its output:\n   severity: "ERROR"\nAnother one.\n'
-    );
-    expect(render(outcome.stderr, 0)).not.toContain('\\u000a');
+    expect(outcome.stderr[0]).not.toEqual([]);
+    expect(render(outcome.stderr, 0)).toStartWith('✗ ');
   });
 
-  test('keeps the marked words of a problem that holds line breaks', () => {
-    const outcome = refusal('replay_failed', [say`See ${asVariable('X')}.\nThen stop.`], 'text');
+  test('starts with a blank line when a checklist was shown above it', () => {
+    const outcome = refusal('replay_failed', [FAILED], 'text', 'gate', true);
 
+    expect(outcome.stderr[0]).toEqual([]);
+    expect(render(outcome.stderr, 0)).toStartWith('\n✗ bfloo gate could not be made: ');
     expect(outcome.stderr).toEqual([
-      ['See ', { text: 'X', style: 'variable' }, '.'],
-      ['Then stop.']
+      [],
+      ...refusal('replay_failed', [FAILED], 'text', 'gate').stderr
     ]);
   });
 
-  test('keeps the line breaks of a problem in a JSON document', () => {
-    const outcome = refusal('replay_failed', [say`One.\nTwo.`], 'json');
+  test('draws several problems apart by a blank line, each with its own next step', () => {
+    const outcome = refusal('write_failed', [SIMPLE, SIMPLE], 'text', 'review');
+    const text = render(outcome.stderr, 0);
 
-    expect(render(outcome.stdout, 0)).toBe(
-      `${JSON.stringify({ problems: [{ kind: 'replay_failed', message: 'One.\nTwo.' }] })}\n`
-    );
+    expect(text.match(/✗ bfloo review/g)).toHaveLength(2);
+    expect(text.match(/Next:/g)).toHaveLength(2);
+    expect(text).toContain('\n\n✗ bfloo review');
   });
+});
 
-  test('says each problem in a JSON document on stdout, with its kind', () => {
-    const outcome = refusal('no_database', problems, 'json');
+describe('refusal as JSON', () => {
+  test('keeps the shape: problems of a kind and a message, exit code 4, nothing on stderr', () => {
+    const outcome = refusal('no_repository', [SIMPLE], 'json', 'review');
 
     expect(outcome.exitCode).toBe(4);
     expect(outcome.stderr).toEqual([]);
     expect(render(outcome.stdout, 0)).toBe(
       `${JSON.stringify({
         problems: [
-          { kind: 'no_database', message: "X isn't set." },
-          { kind: 'no_database', message: 'Another one.' }
+          {
+            kind: 'no_repository',
+            message:
+              'bfloo review could not be made: this folder is in no git repository. folder: .' +
+              ' Run it inside the repository of the migrations.'
+          }
         ]
       })}\n`
     );
+  });
+
+  test('writes the summary, each field, the heading and last lines of the output, then the next step', () => {
+    const outcome = refusal('replay_failed', [FAILED], 'json', 'gate');
+
+    expect(render(outcome.stdout, 0)).toBe(
+      `${JSON.stringify({
+        problems: [
+          {
+            kind: 'replay_failed',
+            message:
+              'bfloo gate could not be made: the migrate command failed at the base commit.' +
+              ' command: bun run scripts/nope.ts. commit: ea37cc3 (main). ended: exit code 1.\n' +
+              'The end of its output:\ntwo\nerror: Module not found "scripts/nope.ts"\n' +
+              'Run the command in a clean checkout of main to see why.'
+          }
+        ]
+      })}\n`
+    );
+  });
+
+  test('keeps a next step that starts with a command as typed, not capitalised', () => {
+    const outcome = refusal(
+      'target_failed',
+      [
+        {
+          what: say`production could not be reached`,
+          next: say`${asCommand('bfloo ping')} checks it.`
+        }
+      ],
+      'json',
+      'gate'
+    );
+
+    expect(render(outcome.stdout, 0)).toContain('bfloo ping checks it.');
+  });
+
+  test('says each problem apart with its kind, and a problem that stands on its own as it is', () => {
+    const outcome = refusal(
+      'write_failed',
+      [
+        { what: say`could not write ${asPath('a')}`, standalone: true, next: say`retry.` },
+        { what: say`could not write ${asPath('b')}`, standalone: true, next: say`retry.` }
+      ],
+      'json',
+      'review'
+    );
+
+    expect(render(outcome.stdout, 0)).toBe(
+      `${JSON.stringify({
+        problems: [
+          { kind: 'write_failed', message: 'bfloo review could not write a. Retry.' },
+          { kind: 'write_failed', message: 'bfloo review could not write b. Retry.' }
+        ]
+      })}\n`
+    );
+  });
+
+  test('ends a field that carries its own stop or question mark with it, not with two', () => {
+    const outcome = refusal(
+      'target_failed',
+      [
+        {
+          what: say`production could not be reached`,
+          fields: [{ label: 'why', value: ['is PostgreSQL running there?'] }],
+          next: say`retry.`
+        }
+      ],
+      'json',
+      'gate'
+    );
+
+    expect(render(outcome.stdout, 0)).toContain('why: is PostgreSQL running there? Retry.');
+  });
+
+  test('is the same after a checklist: the blank line is for a person’s stderr alone', () => {
+    const plainJson = refusal('replay_failed', [FAILED], 'json', 'review');
+    const afterChecklist = refusal('replay_failed', [FAILED], 'json', 'review', true);
+
+    expect(afterChecklist).toEqual(plainJson);
+  });
+
+  test('writes no output lines when none are kept, as the text shows none', () => {
+    const none = {
+      ...FAILED,
+      output: { heading: 'The end of its output', lines: ['a', 'b'], keep: 0 }
+    };
+
+    const json = render(refusal('replay_failed', [none], 'json', 'review').stdout, 0);
+    const text = render(refusal('replay_failed', [none], 'text', 'review').stderr, 0);
+
+    expect(json).toContain('The end of its output:\\n\\nRun the command');
+    expect(json).not.toContain('a\\nb');
+    expect(text).not.toContain('│ a');
+    expect(text).not.toContain('│ b');
+  });
+
+  test('leaves out the output of a tool that printed nothing', () => {
+    const outcome = refusal(
+      'replay_failed',
+      [{ ...FAILED, output: { heading: 'The end of its output', lines: [], keep: 20 } }],
+      'json',
+      'review'
+    );
+
+    expect(render(outcome.stdout, 0)).not.toContain('The end of its output');
+  });
+
+  test('keeps a variable’s name and no address of the throwaway in any message', () => {
+    const outcome = refusal(
+      'no_database',
+      [
+        {
+          what: say`the throwaway database is the target`,
+          fields: [{ label: 'variable', value: [asVariable('BFLOO_REPLAY_DATABASE_URL')] }],
+          next: say`set it.`
+        }
+      ],
+      'json',
+      'gate'
+    );
+
+    expect(render(outcome.stdout, 0)).toContain('variable: BFLOO_REPLAY_DATABASE_URL.');
   });
 });

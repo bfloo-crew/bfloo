@@ -1,7 +1,7 @@
 // `gitPath`: what git says of a file in throwaway repositories: outside one, tracked or not, and
 // which rule ignores it, shared or only on this machine; `gitRoot`: a folder's repository; and
-// `commitOf`: the commit a ref names; `mergeBaseOf`: where one commit branched off another; and
-// `currentBranchOf`: the branch `HEAD` is on
+// `commitOf`: the commit a ref names; `mergeBaseOf`: where one commit branched off another;
+// `isShallow`: whether a clone lacks history; and `currentBranchOf`: the branch `HEAD` is on
 
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 import { createRepo, git, gitEnvironment, tempFolder } from '@bfloo/test-harness';
 
-import { commitOf, currentBranchOf, gitPath, gitRoot, mergeBaseOf } from './git.ts';
+import { commitOf, currentBranchOf, gitPath, gitRoot, isShallow, mergeBaseOf } from './git.ts';
 
 // A repository whose files hold these texts, by their paths from its root
 function repoWith(files: Readonly<Record<string, string>>): string {
@@ -192,6 +192,29 @@ describe('mergeBaseOf', () => {
     expect(mergeBaseOf(repo, 'main', 'nowhere', gitEnvironment())).toBeUndefined();
     expect(mergeBaseOf(repo, '--all', 'main', gitEnvironment())).toBeUndefined();
     expect(mergeBaseOf(tempFolder(), 'main', 'main', gitEnvironment())).toBeUndefined();
+  });
+});
+
+describe('isShallow', () => {
+  test('says a full repository is not shallow', () => {
+    const repo = createRepo();
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
+
+    expect(isShallow(repo, gitEnvironment())).toBe(false);
+  });
+
+  test('says a clone of one commit of the history is shallow', () => {
+    const repo = createRepo();
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'second');
+    const clone = join(tempFolder(), 'clone');
+    git(tempFolder(), 'clone', '-q', '--depth', '1', `file://${repo}`, clone);
+
+    expect(isShallow(clone, gitEnvironment())).toBe(true);
+  });
+
+  test('says a folder outside any repository is not shallow', () => {
+    expect(isShallow(tempFolder(), gitEnvironment())).toBe(false);
   });
 });
 

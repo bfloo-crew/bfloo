@@ -64,7 +64,8 @@ export function recordedProgress(): RecordedProgress {
           events.push('stop');
           used = true;
         },
-        running: () => !used
+        running: () => !used,
+        shows: () => true
       };
     }
   };

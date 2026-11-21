@@ -1,17 +1,26 @@
 // `targetSettingsOf`: the one database of an environment made into settings: an environment with
 // no database or several, a variable not set, one found only in a `.env` file or in the shell too,
 // an address that cannot be used (never printed), and TLS that checks nothing, refused with its fix
-// as `bfloo ping` says it
+// as `bfloo ping` says it; `targetProblem`, `unsupportedVersionProblem` and `throwawayIsTarget`:
+// the problems of a target that could not be reached or read, one that runs a PostgreSQL bfloo
+// does not support, and a throwaway that is the target, never with a password
 
 import { describe, expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { Settings } from '@bfloo/database/connection/settings';
 import { tempFolder } from '@bfloo/test-harness';
-import { plain } from '@bfloo/words';
+import { plain, say } from '@bfloo/words';
 
+import type { RunProblem } from '../../pipeline/types.ts';
 import { connectionSettings } from '../../variables/connection-settings.ts';
-import { targetSettingsOf } from './target.ts';
+import {
+  targetProblem,
+  targetSettingsOf,
+  throwawayIsTarget,
+  unsupportedVersionProblem
+} from './target.ts';
 
 // A config whose `production` reaches its databases by the variables given, with `.env` listed
 function configWith(connections: Record<string, { url: { env: string } }>) {
@@ -35,7 +44,17 @@ function projectWith(env: string): string {
 // What `targetSettingsOf` says is wrong, as text; fails when it made settings
 function problemOf(result: ReturnType<typeof targetSettingsOf>): string {
   if (!('problem' in result)) throw new Error('Expected a problem.');
-  return plain(result.problem);
+  return textOf(result.problem);
+}
+
+// A problem as plain text, a line for each part: what failed, each field as `label: value`, and the
+// next step
+function textOf(problem: RunProblem): string {
+  return [
+    plain(problem.what),
+    ...(problem.fields ?? []).map(({ label, value }) => `${label}: ${plain(value)}`),
+    `next: ${plain(problem.next)}`
+  ].join('\n');
 }
 
 // The sentence `bfloo ping` says of an address it refuses, from the same `connectionSettings`;
@@ -65,7 +84,9 @@ describe('targetSettingsOf', () => {
   test('refuses an environment with no database, naming the environment', () => {
     const result = targetSettingsOf(configWith({}), tempFolder(), 'production', {});
 
-    expect(problemOf(result)).toBe("The environment 'production' lists no database.");
+    expect(problemOf(result)).toBe(
+      'the environment production lists no database\nnext: list the database the gate checks for the environment in the config.'
+    );
   });
 
   test('refuses an environment with several databases, naming them in the config order', () => {
@@ -75,7 +96,7 @@ describe('targetSettingsOf', () => {
     });
 
     expect(problemOf(targetSettingsOf(config, tempFolder(), 'production', {}))).toBe(
-      "The environment 'production' lists 2 databases (main and analytics): the gate checks one database per run."
+      'the environment production lists 2 databases\ndatabases: main and analytics\nnext: the gate checks one database per run: list one for the environment, or choose another environment with --env.'
     );
   });
 
@@ -83,8 +104,13 @@ describe('targetSettingsOf', () => {
     const result = targetSettingsOf(ONE, tempFolder(), 'production', {});
 
     expect(problemOf(result)).toBe(
-      "DATABASE_URL isn't set, which the connection 'main' of the environment 'production' reads."
+      'production could not be reached\ndatabase: main\nvariable: DATABASE_URL (not set)\nnext: set DATABASE_URL in the shell or a file the environment reads.'
     );
+    expect(result).toMatchObject({
+      problem: {
+        fields: [{}, { value: [{ text: 'DATABASE_URL', style: 'variable' }, ' (not set)'] }]
+      }
+    });
   });
 
   test('takes a variable set only in a .env file from the file', () => {
@@ -119,6 +145,10 @@ describe('targetSettingsOf', () => {
     );
 
     expect(said).toContain('DATABASE_URL');
+    expect(said).toStartWith('production could not be reached\ndatabase: main\nwhy: ');
+    expect(said).toEndWith(
+      'next: bfloo ping --env production checks the connection; bfloo env --env production shows where its variables come from.'
+    );
     expect(said).not.toContain('hunter2secret');
     expect(said).not.toContain(address);
   });
@@ -131,7 +161,118 @@ describe('targetSettingsOf', () => {
       targetSettingsOf(ONE, tempFolder(), 'production', { DATABASE_URL: address })
     );
 
-    expect(said).toBe(`${asPingSaysIt}\n  allow_unverified_tls: true`);
+    expect(said).toBe(
+      `production could not be reached\ndatabase: main\nwhy: ${asPingSaysIt}\nnext: add allow_unverified_tls: true to the connection main in the config, if you accept a connection that checks nothing on the server.`
+    );
     expect(said).not.toContain('secret@');
+  });
+});
+
+// The settings of a target whose user and password must never be shown
+const SETTINGS: Settings = {
+  host: 'db.example.com',
+  port: 5432,
+  database: 'prod',
+  user: 'app_user',
+  password: 'hunter2secret',
+  tls: { mode: 'verify-full', chosen: true },
+  channelBinding: 'prefer',
+  ignored: [],
+  limits: { connect: 1, query: 1 }
+};
+
+describe('targetProblem', () => {
+  test('says the target could not be reached, with its database, its place and why', () => {
+    const problem = targetProblem(
+      'reached',
+      'production',
+      'main',
+      SETTINGS,
+      say`db.example.com:5432 refused the connection: is PostgreSQL running there?`
+    );
+
+    expect(textOf(problem)).toBe(
+      [
+        'production could not be reached',
+        'database: main',
+        'address: db.example.com:5432',
+        'why: db.example.com:5432 refused the connection: is PostgreSQL running there?',
+        'next: bfloo ping --env production checks the connection; bfloo env --env production shows where its variables come from.'
+      ].join('\n')
+    );
+    expect(problem.what).toContainEqual({ text: 'production', style: 'name' });
+    expect(problem.next).toContainEqual({ text: 'bfloo ping --env production', style: 'command' });
+  });
+
+  test('says the target could not be read', () => {
+    const problem = targetProblem('read', 'production', 'main', SETTINGS, say`it timed out`);
+
+    expect(plain(problem.what)).toBe('production could not be read');
+  });
+
+  test('never shows the user or the password of the settings', () => {
+    const text = textOf(targetProblem('reached', 'production', 'main', SETTINGS, say`failed`));
+
+    expect(text).not.toContain('hunter2secret');
+    expect(text).not.toContain('app_user');
+  });
+
+  test('puts an IPv6 host in brackets, so its port can’t be read as part of it', () => {
+    const problem = targetProblem(
+      'reached',
+      'production',
+      'main',
+      { ...SETTINGS, host: '::1' },
+      say`failed`
+    );
+
+    expect(textOf(problem)).toContain('address: [::1]:5432');
+  });
+});
+
+describe('unsupportedVersionProblem', () => {
+  test('says the target runs a version bfloo does not support, not that it was not reached', () => {
+    const problem = unsupportedVersionProblem(
+      'production',
+      'main',
+      SETTINGS,
+      say`db.example.com:5432 runs PostgreSQL 17.2: Bfloo supports PostgreSQL 16.`
+    );
+
+    expect(textOf(problem)).toBe(
+      [
+        'production runs a PostgreSQL version bfloo does not support',
+        'database: main',
+        'address: db.example.com:5432',
+        'why: db.example.com:5432 runs PostgreSQL 17.2: Bfloo supports PostgreSQL 16.',
+        'next: use a database on PostgreSQL 16, the versions the gate works with.'
+      ].join('\n')
+    );
+    expect(problem.what).toContainEqual({ text: 'production', style: 'name' });
+  });
+
+  test('names a range of versions as from and to, and never shows a user or a password', () => {
+    const problem = unsupportedVersionProblem('production', 'main', SETTINGS, say`why`, {
+      from: 15,
+      to: 17
+    });
+
+    expect(plain(problem.next)).toContain('PostgreSQL 15 to 17');
+    expect(textOf(problem)).not.toContain('hunter2secret');
+  });
+});
+
+describe('throwawayIsTarget', () => {
+  test('says the throwaway database is the target, naming the variable and the target', () => {
+    const problem = throwawayIsTarget('production', 'main');
+
+    expect(textOf(problem)).toBe(
+      [
+        'the throwaway database is the target',
+        'variable: BFLOO_REPLAY_DATABASE_URL',
+        'target: main of production',
+        'next: the replay runs migrations: set BFLOO_REPLAY_DATABASE_URL to a separate empty PostgreSQL database.'
+      ].join('\n')
+    );
   });
 });

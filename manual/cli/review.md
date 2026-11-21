@@ -139,7 +139,7 @@ The review could not be made (`4`) when:
   it), or the two share no commit;
 - the throwaway database is not empty or cannot be reached;
 - your install or migrate command exits with any code but 0, runs past `--time-limit`, or is ended
-  by a signal. The message names the command, the commit and the last 20 lines of its output;
+  by a signal. The error names the command, the commit and the last 20 lines of its output;
 - a file asked for with `--comment` or `--record` cannot be written. The review is still printed,
   and the other file is still written.
 
@@ -304,7 +304,13 @@ BFLOO_REPLAY_DATABASE_URL=postgres://postgres:postgres@localhost:54712/replay \
 On a database that holds tables, it stops with exit code `4` and this on stderr:
 
 ```text
-The replay runs your migrations on its database, so the database must be empty: 'replay' on localhost:54712 holds 2 tables.
+✗ bfloo review could not be made: the throwaway database is not empty
+
+  database   replay
+  address    localhost:54712
+  holds      2 tables
+
+  Next: set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database: the replay runs your migrations on it.
 ```
 
 ### A migrate command that fails
@@ -314,20 +320,30 @@ bfloo review --base main --migrate 'bun run scripts/nope.ts'
 ```
 
 ```text
-The migrate command bun run scripts/nope.ts failed at the base commit 'ea37cc3': it exited with code 1.
-The end of its output:
-error: Module not found "scripts/nope.ts"
+✗ bfloo review could not be made: the migrate command failed at the base commit
+
+  command   bun run scripts/nope.ts
+  commit    ea37cc3 (main)
+  ended     exit code 1
+
+  The end of its output
+  │ error: Module not found "scripts/nope.ts"
+
+  Next: run the command in a clean checkout of main to see why.
 ```
 
-The exit code is `4`. With `--json`, the problem is printed on stdout as a document; this one is
-from a migrate command that printed `oops` and exited with code 3:
+On a terminal, the checklist of the steps that ran comes first, and a blank line sets the error
+apart from it. The exit code is `4`. The error names the command, the commit (its short hash and the name you gave
+it), how the command ended, the last 20 lines of its output, and what to do. With `--json`, the
+problem is printed on stdout as a document, its `message` the same error in one string; this one
+is from a migrate command that printed `oops` and exited with code 3:
 
 ```json
 {
   "problems": [
     {
       "kind": "replay_failed",
-      "message": "The migrate command echo oops >&2; exit 3 failed at the base commit 'ea37cc3': it exited with code 3.\nThe end of its output:\noops"
+      "message": "bfloo review could not be made: the migrate command failed at the base commit. command: echo oops >&2; exit 3. commit: ea37cc3 (main). ended: exit code 3.\nThe end of its output:\noops\nRun the command in a clean checkout of main to see why."
     }
   ]
 }
@@ -340,10 +356,68 @@ bfloo review --base main --migrate 'sleep 100' --time-limit 1
 ```
 
 ```text
-The migrate command sleep 100 failed at the base commit 'ea37cc3': it ran past its time limit of 1 minute and was stopped. It printed nothing.
+✗ bfloo review could not be made: the migrate command failed at the base commit
+
+  command   sleep 100
+  commit    ea37cc3 (main)
+  ended     past its time limit of 1 minute
+  printed   nothing
+
+  Next: make it finish sooner, or raise --time-limit (1 to 35791 minutes).
 ```
 
 The exit code is `4`.
+
+### Other reasons a review could not be made
+
+Each ends with exit code `4`, in the same shape: what failed, where and why in a few labelled
+lines, and one step to take. A folder in no git repository:
+
+```text
+✗ bfloo review could not be made: this folder is in no git repository
+
+  folder   .
+
+  Next: run it inside the repository of the migrations.
+```
+
+A `--base` that names no commit. In a shallow clone (CI's default checkout), the step is to fetch
+the full history instead: `in CI, fetch the full history (actions/checkout with fetch-depth: 0).`
+
+```text
+✗ bfloo review could not be made: nope names no commit here
+
+  ref      nope
+  option   --base
+
+  Next: git branch -a lists the branches, git log the commits.
+```
+
+Docker missing, with no `BFLOO_REPLAY_DATABASE_URL` set:
+
+```text
+✗ bfloo review could not be made: the throwaway PostgreSQL could not be started
+
+  why     there is no docker on the PATH
+  image   postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+
+  Next: start Docker, or set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database.
+```
+
+A file that cannot be written. The review itself was made and is printed first, so the error
+starts `bfloo review could not write` and not `could not be made`:
+
+```text
+✗ bfloo review could not write /nope/c.md
+
+  why   nothing is at that path
+
+  Next: check that the folder exists and can be written to, then run it again.
+```
+
+When Docker's own output explains a failure (an image that cannot be pulled, a server that does
+not answer), its last lines are shown under `The end of what Docker said`, as a failed command's
+output is.
 
 ### A call that is wrong
 

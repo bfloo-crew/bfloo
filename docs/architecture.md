@@ -54,8 +54,8 @@ src/
 │   ├── docker.ts    the docker command run with an argument list, never a shell: its output kept,
 │   │                a time limit, Docker's absence and its stopped daemon told apart
 │   ├── git.ts       what git says: a folder's repository, a ref's commit, the branch HEAD is on,
-│   │                where two commits branched apart, a file tracked or ignored; a commit as a
-│   │                person reads it
+│   │                where two commits branched apart, whether a clone is shallow, a file tracked
+│   │                or ignored; a commit as a person reads it
 │   ├── worktree.ts  commits checked out as worktrees in a temporary folder, removed after
 │   ├── problems.ts  the one shape every reader reports a problem in
 │   ├── yaml/        YAML 1.2 with places, refusing what isn't plain; and written, with comments
@@ -145,7 +145,9 @@ this list: a change that adds, moves or removes a file updates it.
   `pipeline`.
 - **`pipeline`**: `constants.ts` (the variable the throwaway database's address is read from, the
   defaults of the options left out, the time limit's bounds, the label, image and time limits of
-  the throwaway PostgreSQL bfloo starts; its image is the Action's, a spec holds the two equal),
+  the throwaway PostgreSQL bfloo starts; its image is the Action's, a spec holds the two equal;
+  the lines of a tool's output an error shows, `LINES_SHOWN` and `DOCKER_LINES_SHOWN`, and the
+  headings over them),
   `options.ts` (the options both commands take, declared once for the help and checked: the head,
   which each command words for itself, the team's commands, the time limit, the image; and the
   options a call left out, read from the command's own option table so an error says what the help
@@ -158,13 +160,21 @@ this list: a change that adds, moves or removes a file updates it.
   PostgreSQL with Docker when no address is given: sweeps the containers labelled
   `bfloo.throwaway` whose bfloo process is gone, starts one with a random password given through
   docker's environment and its port published on `127.0.0.1` alone, waits until it answers, and
-  hands back a way to remove it; Docker missing or stopped is a problem naming both ways out),
+  hands back a way to remove it; Docker missing or stopped is a problem with the image and both
+  ways out),
   `checklist.ts` (the checklist a person watches on stderr: started for the text format only, as
   a transient progress kept as a checklist, and `stepped`, one step of it ended as done or failed),
   `replaying.ts` (the database given or started, and `replayMigrations` with a step of the
   checklist for each: the database, the migrations at the base, the migrations at the head; the
-  started container removed after on every path), `refusal.ts` (a run that could
-  not be made, as text or `--json`, with exit code 4), `write.ts` (a file written, or why not). It
+  started container removed after on every path), `types.ts` (`RunProblem`: a run that could not
+  be made as a short summary, labelled fields, a tool's output and one next step, built where the
+  cause is found, as of 2026-11-21; `RunCommand`, and `ReplayNames`), `replay-problem.ts` (says why a replay
+  stopped, which `replay` gives as data, as a `RunProblem`: the failed command, the commit as
+  `<hash> (<name>)`, how it ended, the end of its output; and `limitWords`, a time limit in
+  minutes), `refusal.ts` (a run that could not be made, each problem drawn with the error block or
+  written as a `--json` message, exit code 4; a blank line first when a checklist was shown),
+  `write.ts` (a file written, or why not, as a problem of its own). Docker's and git's problems are
+  built in `throwaway.ts` and `repository.ts`, the gate's target's in `commands/gate/target.ts`. It
   sits between `commands` and `replay` and `@bfloo/database` (as of 2026-11-12), so `bfloo review`
   and `bfloo gate`, which never import each other, run the same steps up to the diff.
 - **`report`**: what the texts of `bfloo review` and `bfloo gate` share, as the two never import
@@ -205,8 +215,8 @@ this list: a change that adds, moves or removes a file updates it.
   as a link whose text is the URL). `review`, `gate`, `ping`, `env`, `init` and a bare `bfloo`
   use them (as of 2026-11-21); the wrong calls, a missing project, a config or folder that can't be
   read, `init`'s refusals and the crash use the error block too (`program/wrong-call.ts`), and so
-  do a config's problems (`problem-list.ts`, as of 2026-11-21); the texts of a `review` or `gate`
-  that could not be made and the help switch in their own commits.
+  do a config's problems (`problem-list.ts`, as of 2026-11-21) and a `review` or `gate` that could
+  not be made (`pipeline/refusal.ts`, as of 2026-11-21); the help switches in its own commit.
 - **`config`**, pure, text in and a config or every problem out, and a config out as text:
   `constants.ts` (where every option is told), `schema/` (the shape, mirroring the file's nesting:
   `said`, `mappings`, `renamed` (the fix that renames an unknown key), `values`, `connection`,
@@ -260,10 +270,10 @@ this list: a change that adds, moves or removes a file updates it.
   connection in the flow: the gate will read a snapshot of the base and of the head (as of
   2026-11-12).
 - **`replay`**: `constants.ts` (the milliseconds in a minute and a second, the variable the address
-  goes in, the output kept and shown, the variables left out), `types.ts` (what a replay is given
-  and gives back), `environment.ts` (the environment the team's commands run in, and the address
-  and password blanked out of their output), `step.ts` (one command run in a checkout, and a failure said with the end of its
-  output), `replay.ts` (`replayMigrations`: the database checked to hold no tables, the base and
+  goes in, the output kept, the variables left out), `types.ts` (what a replay is given and gives
+  back, and why one stopped as data: `ReplayProblem`, and `Ended`, how a command ended), `environment.ts` (the environment the team's commands run in, and the address
+  and password blanked out of their output), `step.ts` (one command run in a checkout, and a failure told as data: which command,
+  where, how it ended, its output; `pipeline/replay-problem.ts` says it in words, as of 2026-11-21), `replay.ts` (`replayMigrations`: the database checked to hold no tables, the base and
   head checked out, the team's install and migrate commands run at each, a snapshot read after
   each; a schema, type, view or function the database holds besides is not looked for; an
   `onStart` the caller gives is told as each commit's run begins, which is how `pipeline` shows a

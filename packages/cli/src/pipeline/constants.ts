@@ -1,6 +1,7 @@
 // The settings of the pipeline `bfloo review` and `bfloo gate` share: where the throwaway
 // database's address is read from, the defaults of the options left out, the time limit's bounds,
-// and the throwaway PostgreSQL bfloo starts with Docker when no address is given
+// the throwaway PostgreSQL bfloo starts with Docker when no address is given, and how many lines
+// of a tool's output an error shows, under which heading
 
 import { MS_PER_MINUTE } from '../replay/constants.ts';
 
@@ -69,3 +70,22 @@ export const READY_RETRY = 100;
 
 /** The bytes of random in the generated password, written as twice as many hex digits. */
 export const PASSWORD_BYTES = 24;
+
+/**
+ * The most lines of a failed command's output an error shows (as of 2026-11-21): the last ones,
+ * the earlier ones counted. What Docker said is cut by `DOCKER_LINES_SHOWN`.
+ */
+export const LINES_SHOWN = 20;
+
+/**
+ * The most lines of what Docker said a problem shows (as of 2026-11-21): the last ones, which is
+ * where Docker says why it failed. The end of a failed migrate command's output is shown by
+ * `LINES_SHOWN`.
+ */
+export const DOCKER_LINES_SHOWN = 10;
+
+/** The heading over the end of a failed command's output in an error. */
+export const COMMAND_OUTPUT_HEADING = 'The end of its output';
+
+/** The heading over the end of what Docker said in an error. */
+export const DOCKER_OUTPUT_HEADING = 'The end of what Docker said';

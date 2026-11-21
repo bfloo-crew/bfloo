@@ -78,7 +78,9 @@ A problem has these fields:
 Only `kind` and `message` are always there. A `config` problem has its place (`file`, `line`,
 `column`, `path`) and, when there is one, its `fix`. `project_exists` and `inside_project` carry
 the config's `file`. The other kinds carry the message alone. Read `message` as text for a person;
-do not parse it.
+do not parse it. For a `review` or `gate` that could not be made, the message is the whole error
+of the text output in one string: what failed, each labelled line as `label: value.`, the end of a
+failed command's output on lines of its own after `The end of its output:`, then the step to take.
 
 Every `kind`:
 

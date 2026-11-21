@@ -577,19 +577,59 @@ all of them. The same limit of 20 applies to the findings.
 
 ### The gate could not be made
 
-Each of these ends with exit code `4`, and says why on stderr:
+Each of these ends with exit code `4`, and says why on stderr as an error: what failed, where and
+why in labelled lines, and one step to take. On a terminal, the checklist of the steps that ran
+comes first, and a blank line sets the error apart from it. A variable the target's connection reads is not set:
 
 ```text
-PRODUCTION_DATABASE_URL isn't set, which the connection 'main' of the environment 'production' reads.
+✗ bfloo gate could not be made: production could not be reached
+
+  database   main
+  variable   PRODUCTION_DATABASE_URL (not set)
+
+  Next: set PRODUCTION_DATABASE_URL in the shell or a file the environment reads.
 ```
 
-```text
-localhost:54999 refused the connection: is PostgreSQL running there?
-```
+The target does not answer. The address is the host and port only, never a user or a password. A
+target that is reached but cannot be read says `production could not be read` in the same shape.
 
 ```text
-BFLOO_REPLAY_DATABASE_URL names the target database: the replay runs migrations, so it needs a separate empty throwaway database.
+✗ bfloo gate could not be made: production could not be reached
+
+  database   main
+  address    localhost:54999
+  why        localhost:54999 refused the connection: is PostgreSQL running there?
+
+  Next: bfloo ping --env production checks the connection; bfloo env --env production shows where its variables come from.
 ```
+
+The target answers but runs a PostgreSQL version the gate does not work with:
+
+```text
+✗ bfloo gate could not be made: production runs a PostgreSQL version bfloo does not support
+
+  database   main
+  address    localhost:54999
+  why        localhost:54999 runs PostgreSQL 17.2: Bfloo supports PostgreSQL 16.
+
+  Next: use a database on PostgreSQL 16, the versions the gate works with.
+```
+
+The throwaway database is the target:
+
+```text
+✗ bfloo gate could not be made: the throwaway database is the target
+
+  variable   BFLOO_REPLAY_DATABASE_URL
+  target     main of production
+
+  Next: the replay runs migrations: set BFLOO_REPLAY_DATABASE_URL to a separate empty PostgreSQL database.
+```
+
+A failed migrate command, a folder in no git repository, a ref that names no commit and Docker
+that cannot start the throwaway database are said as they are for
+[`bfloo review`](review.md#a-migrate-command-that-fails), with `bfloo gate` in the first line. A
+record that cannot be written is `✗ bfloo gate could not write <file>`.
 
 ```text
 No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.

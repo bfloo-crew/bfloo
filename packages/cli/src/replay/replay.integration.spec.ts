@@ -21,11 +21,10 @@ import {
   gitEnvironment,
   tempFolder
 } from '@bfloo/test-harness';
-import { plain, type Words } from '@bfloo/words';
 
 import { diffSnapshots } from '../diff/compare.ts';
 import { replayMigrations } from './replay.ts';
-import type { ReplayInput } from './types.ts';
+import type { ReplayInput, ReplayProblem } from './types.ts';
 
 // The test migrator, run with the bun that runs the tests, by absolute paths
 const MIGRATE = `"${process.execPath}" "${join(import.meta.dirname, '../test/migrator.fixtures.ts')}"`;
@@ -102,23 +101,24 @@ function leftBehind(repo: string, where: string): string[] {
   return [...folders.filter((folder) => existsSync(folder)), ...listed];
 }
 
-// The words of a replay's problem; the test fails when the replay gave runs
-function wordsOf(replayed: Awaited<ReturnType<typeof replayMigrations>>): Words {
+// A replay's problem, as data; the test fails when the replay gave runs
+function dataOf(replayed: Awaited<ReturnType<typeof replayMigrations>>): ReplayProblem {
   if (!('problem' in replayed)) {
     throw new Error('The replay gave runs, not a problem.');
   }
   return replayed.problem;
 }
 
-// The words of a replay's problem as plain text
+// A replay's problem as one text, every part of it, so a test can check what it holds and what it
+// does not (an address, a password)
 function problemOf(replayed: Awaited<ReturnType<typeof replayMigrations>>): string {
-  return plain(wordsOf(replayed));
+  return JSON.stringify(dataOf(replayed));
 }
 
 // The runs of a replay; the test fails with the problem when it gave one
 function runsOf(replayed: Awaited<ReturnType<typeof replayMigrations>>) {
   if ('problem' in replayed) {
-    throw new Error(plain(replayed.problem));
+    throw new Error(JSON.stringify(replayed.problem));
   }
   return replayed;
 }
@@ -283,11 +283,15 @@ describePostgres("the run's server", () => {
 
       const replayed = await replayMigrations(inputFor(connection, repo, where));
 
-      expect(problemOf(replayed)).toStartWith(
-        `The migrate command ${MIGRATE} failed at the base commit 'main~1': it exited with code 1.\nThe end of its output:\n`
-      );
+      expect(dataOf(replayed)).toMatchObject({
+        found: 'command',
+        step: 'migrate',
+        at: 'base',
+        ref: 'main~1',
+        command: MIGRATE,
+        ended: { found: 'exit', code: 1 }
+      });
       expect(problemOf(replayed)).toContain('failed 001.sql: 42601');
-      expect(wordsOf(replayed)).toContainEqual({ text: MIGRATE, style: 'command' });
       expect(leftBehind(repo, where)).toEqual([]);
     });
 
@@ -301,9 +305,14 @@ describePostgres("the run's server", () => {
 
       const replayed = await replayMigrations(inputFor(connection, repo, where));
 
-      expect(problemOf(replayed)).toStartWith(
-        `The migrate command ${MIGRATE} failed at the head commit 'main': it exited with code 1.\nThe end of its output:\n`
-      );
+      expect(dataOf(replayed)).toMatchObject({
+        found: 'command',
+        step: 'migrate',
+        at: 'head',
+        ref: 'main',
+        command: MIGRATE,
+        ended: { found: 'exit', code: 1 }
+      });
       expect(problemOf(replayed)).toContain('failed 002.sql: 42P01');
       expect((await sql.query('SELECT count(*)::int AS n FROM users')).rows[0]?.n).toBe(0);
       expect(leftBehind(repo, where)).toEqual([]);
@@ -333,10 +342,15 @@ describePostgres("the run's server", () => {
 
       const replayed = await replayMigrations(inputFor(connection, repo, where, { install }));
 
-      expect(problemOf(replayed)).toBe(
-        `The install command ${install} failed at the base commit 'main~1': it exited with code 7.\nThe end of its output:\nno registry`
-      );
-      expect(wordsOf(replayed)).toContainEqual({ text: install, style: 'command' });
+      expect(dataOf(replayed)).toEqual({
+        found: 'command',
+        step: 'install',
+        at: 'base',
+        ref: 'main~1',
+        command: install,
+        ended: { found: 'exit', code: 7 },
+        output: 'no registry'
+      });
       expect(ranIn(where)).toHaveLength(1);
       expect(await publicTables(sql)).toBe(0);
       expect(leftBehind(repo, where)).toEqual([]);
@@ -353,9 +367,15 @@ describePostgres("the run's server", () => {
         inputFor(connection, repo, where, { install, extraEnvironment: { MARKER: marker } })
       );
 
-      expect(problemOf(replayed)).toBe(
-        `The install command ${install} failed at the head commit 'main': it exited with code 7. It printed nothing.`
-      );
+      expect(dataOf(replayed)).toEqual({
+        found: 'command',
+        step: 'install',
+        at: 'head',
+        ref: 'main',
+        command: install,
+        ended: { found: 'exit', code: 7 },
+        output: ''
+      });
       expect('before' in replayed).toBe(false);
       expect(await publicTables(sql)).toBe(2);
       expect(leftBehind(repo, where)).toEqual([]);
@@ -371,9 +391,12 @@ describePostgres("the run's server", () => {
         inputFor(connection, repo, where, { command, timeLimit: 1000 })
       );
 
-      expect(problemOf(replayed)).toBe(
-        `The migrate command ${command} failed at the base commit 'main~1': it ran past its time limit of 1 s and was stopped. It printed nothing.`
-      );
+      expect(dataOf(replayed)).toMatchObject({
+        found: 'command',
+        command,
+        ended: { found: 'timed_out', limit: 1000 },
+        output: ''
+      });
       expect(leftBehind(repo, where)).toEqual([]);
     });
 
@@ -398,9 +421,12 @@ describePostgres("the run's server", () => {
       interrupt.abort();
       const replayed = await replaying;
 
-      expect(problemOf(replayed)).toBe(
-        `The migrate command ${command} failed at the base commit 'main~1': it was stopped because the run was interrupted. It printed nothing.`
-      );
+      expect(dataOf(replayed)).toMatchObject({
+        found: 'command',
+        command,
+        ended: { found: 'interrupted' },
+        output: ''
+      });
       expect(leftBehind(repo, where)).toEqual([]);
     });
 
@@ -412,9 +438,12 @@ describePostgres("the run's server", () => {
 
       const replayed = await replayMigrations(inputFor(connection, repo, where));
 
-      expect(problemOf(replayed)).toBe(
-        `The replay runs your migrations on its database, so the database must be empty: '${connection.database}' on ${placeOf(connection)} holds a table.`
-      );
+      expect(dataOf(replayed)).toEqual({
+        found: 'not_empty',
+        database: connection.database,
+        place: placeOf(connection),
+        tables: 1
+      });
       expect(existsSync(where)).toBe(false);
     });
 
@@ -426,9 +455,12 @@ describePostgres("the run's server", () => {
 
       const replayed = await replayMigrations(inputFor(connection, repo, where));
 
-      expect(problemOf(replayed)).toBe(
-        `The replay runs your migrations on its database, so the database must be empty: '${connection.database}' on ${placeOf(connection)} holds a table.`
-      );
+      expect(dataOf(replayed)).toEqual({
+        found: 'not_empty',
+        database: connection.database,
+        place: placeOf(connection),
+        tables: 1
+      });
       expect(existsSync(where)).toBe(false);
     });
 
@@ -441,9 +473,12 @@ describePostgres("the run's server", () => {
 
       const replayed = await replayMigrations(inputFor(connection, repo, where));
 
-      expect(problemOf(replayed)).toBe(
-        `The replay runs your migrations on its database, so the database must be empty: '${connection.database}' on ${placeOf(connection)} holds 2 tables.`
-      );
+      expect(dataOf(replayed)).toEqual({
+        found: 'not_empty',
+        database: connection.database,
+        place: placeOf(connection),
+        tables: 2
+      });
       expect(existsSync(where)).toBe(false);
     });
 
@@ -466,7 +501,8 @@ describePostgres("the run's server", () => {
 
       const replayed = await replayMigrations(inputFor(unreachable, repo, where));
 
-      expect(problemOf(replayed)).toBe(
+      expect(dataOf(replayed)).toMatchObject({ found: 'unreadable' });
+      expect(problemOf(replayed)).toContain(
         `${placeOf(unreachable)} refused the connection: is PostgreSQL running there?`
       );
       expect(problemOf(replayed)).not.toContain(urlOf(unreachable));
@@ -487,8 +523,9 @@ describePostgres("the run's server", () => {
         `${MIGRATE} && ${LOCK_OUT}`
       );
 
-      expect(problemOf(replayed)).toBe(
-        `Couldn't connect to ${placeOf(connection)}: database "${connection.database}" is not currently accepting connections`
+      expect(dataOf(replayed)).toMatchObject({ found: 'unreadable' });
+      expect(problemOf(replayed)).toContain(
+        `Couldn't connect to ${placeOf(connection)}: database \\"${connection.database}\\" is not currently accepting connections`
       );
       expect(problemOf(replayed)).not.toContain(urlOf(connection));
       expect(problemOf(replayed)).not.toContain(connection.password);
@@ -513,8 +550,9 @@ describePostgres("the run's server", () => {
         `${MIGRATE} && { test ! -f lock-here || ${LOCK_OUT}; }`
       );
 
-      expect(problemOf(replayed)).toBe(
-        `Couldn't connect to ${placeOf(connection)}: database "${connection.database}" is not currently accepting connections`
+      expect(dataOf(replayed)).toMatchObject({ found: 'unreadable' });
+      expect(problemOf(replayed)).toContain(
+        `Couldn't connect to ${placeOf(connection)}: database \\"${connection.database}\\" is not currently accepting connections`
       );
       expect(problemOf(replayed)).not.toContain(urlOf(connection));
       expect(problemOf(replayed)).not.toContain(connection.password);
@@ -523,7 +561,7 @@ describePostgres("the run's server", () => {
       expect(leftBehind(repo, where)).toEqual([]);
     });
 
-    test('refuses a ref that does not exist, and says to fetch the full history', async () => {
+    test('refuses a ref that does not exist, and names it', async () => {
       const { connection } = await freshDatabase();
       const repo = repoWith({ 'migrations/001.sql': USERS }, {});
       const where = join(tempFolder(), 'where');
@@ -532,10 +570,7 @@ describePostgres("the run's server", () => {
         inputFor(connection, repo, where, { base: 'origin/gone' })
       );
 
-      expect(problemOf(replayed)).toBe(
-        "'origin/gone' names no commit in this repository. A shallow clone lacks the history before its newest commit: in CI, fetch the full history (actions/checkout with fetch-depth: 0)."
-      );
-      expect(wordsOf(replayed)).toContainEqual({ text: 'actions/checkout', style: 'command' });
+      expect(dataOf(replayed)).toEqual({ found: 'missing', ref: 'origin/gone' });
       expect(existsSync(where)).toBe(false);
       expect(leftBehind(repo, where)).toEqual([]);
     });
@@ -547,7 +582,7 @@ describePostgres("the run's server", () => {
 
       const replayed = await replayMigrations(inputFor(connection, repo, where, { head: 'nope' }));
 
-      expect(problemOf(replayed)).toContain("'nope' names no commit in this repository.");
+      expect(dataOf(replayed)).toEqual({ found: 'missing', ref: 'nope' });
       expect(existsSync(where)).toBe(false);
     });
 
@@ -565,8 +600,7 @@ describePostgres("the run's server", () => {
         inputFor(connection, clone, where, { base: 'HEAD~1', head: 'HEAD' })
       );
 
-      expect(problemOf(replayed)).toContain("'HEAD~1' names no commit in this repository.");
-      expect(problemOf(replayed)).toContain('fetch-depth: 0');
+      expect(dataOf(replayed)).toEqual({ found: 'missing', ref: 'HEAD~1' });
       expect(existsSync(where)).toBe(false);
     });
 
@@ -579,7 +613,7 @@ describePostgres("the run's server", () => {
         inputFor(connection, repo, where, { shell: { PATH: tempFolder() } })
       );
 
-      expect(problemOf(replayed)).toBe('The replay needs git, and there is no git on the PATH.');
+      expect(dataOf(replayed)).toEqual({ found: 'no_git' });
       expect(existsSync(where)).toBe(false);
     });
 
@@ -591,9 +625,10 @@ describePostgres("the run's server", () => {
         inputFor(connection, tempFolder(), where, { base: 'main', head: 'main' })
       );
 
-      expect(problemOf(replayed)).toMatch(
-        /^git couldn't check out the commits: not a git repository/
-      );
+      expect(dataOf(replayed)).toMatchObject({
+        found: 'checkout_failed',
+        message: expect.stringMatching(/^not a git repository/)
+      });
       expect(existsSync(where)).toBe(false);
     });
 
@@ -638,7 +673,7 @@ describePostgres("the run's server", () => {
 
       const problem = problemOf(await replayMigrations(input));
 
-      expect(problem).toContain('it exited with code 3.');
+      expect(problem).toContain('"code":3');
       expect(problem).toContain('url ***');
       expect(problem).not.toContain(input.url);
       expect(problem).not.toContain(connection.password);

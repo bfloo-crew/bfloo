@@ -162,6 +162,14 @@ export interface Progress {
    * @returns `true` until `finish` has finished or `stop` was called; `false` after.
    */
   running: () => boolean;
+  /**
+   * Whether it writes anything to its stream: a transient progress on a stream that can't show
+   * motion (a pipe, a file, CI) writes nothing, so what follows it needs no blank line to stand
+   * apart from it.
+   *
+   * @returns `true` when its lines are, or were, on the stream.
+   */
+  shows: () => boolean;
 }
 
 // How many frames apart the snakes of tasks shown together start, so they don't move in step
@@ -571,6 +579,10 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
       release();
     },
 
-    running: () => !used
+    running: () => !used,
+
+    // Shown unless it is transient on a stream that can't show motion, which writes nothing; fixed
+    // when it is made, as finishing stops the motion
+    shows: () => output.motion || options.transient !== true
   };
 }

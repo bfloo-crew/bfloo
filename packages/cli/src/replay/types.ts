@@ -1,6 +1,7 @@
 // The shape of a replay: what it is given, and what it gives back for the base and the head
 
 import type { Settings } from '@bfloo/database/connection/settings';
+import type { Words } from '@bfloo/words';
 
 import type { Snapshot } from '../snapshot/types.ts';
 
@@ -67,3 +68,122 @@ export type Side = 'base' | 'head';
 
 /** Which command: the install one, or the migrate one. */
 export type StepName = 'install' | 'migrate';
+
+/**
+ * How a command that did not succeed ended (as of 2026-11-21). `exit` carries the code it exited
+ * with, `signal` the signal that ended it (`null` when the system named none), `timed_out` the
+ * limit it ran past, in milliseconds, and `interrupted` that the run was aborted
+ * (`ReplayInput.signal`) and the command stopped with it.
+ */
+export type Ended = EndedByExit | EndedBySignal | EndedByTimeLimit | EndedByInterrupt;
+
+/** A command that exited with a code other than 0. */
+export interface EndedByExit {
+  /** Which ending it is. */
+  found: 'exit';
+  /** The code it exited with. */
+  code: number;
+}
+
+/** A command that a signal ended. */
+export interface EndedBySignal {
+  /** Which ending it is. */
+  found: 'signal';
+  /** The signal's name, such as `SIGKILL`; `null` when the system named none. */
+  signal: string | null;
+}
+
+/** A command that ran past its time limit and was stopped. */
+export interface EndedByTimeLimit {
+  /** Which ending it is. */
+  found: 'timed_out';
+  /** The limit it ran past, in milliseconds. */
+  limit: number;
+}
+
+/** A command stopped because the run was interrupted. */
+export interface EndedByInterrupt {
+  /** Which ending it is. */
+  found: 'interrupted';
+}
+
+/**
+ * Why a replay stopped, as data (as of 2026-11-21): the area has no words of its own, so the
+ * caller (`pipeline/replay-problem.ts`) says each in a person's words. `found` tells which.
+ *
+ * | `found`           | When                                                                        |
+ * | ----------------- | --------------------------------------------------------------------------- |
+ * | `command`         | A command failed, ran past its time limit, was ended by a signal or stopped |
+ * | `not_empty`       | The database holds a table, so the migrations would run on someone's data   |
+ * | `unreadable`      | The database could not be read; `why` is its reason, in words               |
+ * | `no_git`          | There is no `git` on the PATH                                               |
+ * | `missing`         | A ref names no commit in the repository                                     |
+ * | `checkout_failed` | git could not check the commits out; `message` is what it said              |
+ */
+export type ReplayProblem =
+  | CommandProblem
+  | NotEmptyProblem
+  | UnreadableProblem
+  | NoGitProblem
+  | MissingProblem
+  | CheckoutFailedProblem;
+
+/** A command that did not succeed. */
+export interface CommandProblem {
+  /** Which problem it is. */
+  found: 'command';
+  /** Which command it was. */
+  step: StepName;
+  /** Which commit it ran at. */
+  at: Side;
+  /** The commit as the replay was given it: a full hash from the commands. */
+  ref: string;
+  /** The command line, as given. */
+  command: string;
+  /** How it ended. */
+  ended: Ended;
+  /** The end of its output, the address and password blanked out; empty when it printed nothing. */
+  output: string;
+}
+
+/** A database that holds tables. */
+export interface NotEmptyProblem {
+  /** Which problem it is. */
+  found: 'not_empty';
+  /** The database's name. */
+  database: string;
+  /** Where its server is, as `host:port`. */
+  place: string;
+  /** How many tables it holds, the ones left out of every comparison included. */
+  tables: number;
+}
+
+/** A database that could not be read. */
+export interface UnreadableProblem {
+  /** Which problem it is. */
+  found: 'unreadable';
+  /** Its reason, as `@bfloo/database` says it. */
+  why: Words;
+}
+
+/** A PATH with no `git` on it. */
+export interface NoGitProblem {
+  /** Which problem it is. */
+  found: 'no_git';
+}
+
+/** A ref that names no commit. */
+export interface MissingProblem {
+  /** Which problem it is. */
+  found: 'missing';
+  /** The ref. */
+  ref: string;
+}
+
+/** A checkout git could not make. */
+export interface CheckoutFailedProblem {
+  /** Which problem it is. */
+  found: 'checkout_failed';
+  /** What git said. */
+  message: string;
+}

@@ -203,14 +203,15 @@ runs:
 
         # 4. A review that failed before it wrote its comment gets one saying why, starting with
         # the marker so it replaces an earlier run's comment (a stale "passed"). The last lines of
-        # stderr go in a code block, with backticks removed so the text can't end it
+        # stderr go in a code block, with backticks removed so the text can't end it: forty, so an
+        # error that shows twenty lines of a failed command's output keeps its summary on top
         if [ "$code" -ne 0 ] && [ ! -s "$out/comment.md" ]; then
           {
             echo "$MARKER"
             echo "## Bfloo could not review this pull request"
             echo
             echo '```text'
-            tail -n 20 "$out/problem.txt" | cut -c 1-500 | tr -d '`'
+            tail -n 40 "$out/problem.txt" | cut -c 1-500 | tr -d '`'
             echo '```'
           } > "$out/comment.md"
         fi

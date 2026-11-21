@@ -54,6 +54,16 @@ describePostgres("the run's server", () => {
       );
     });
 
+    test('marks only an unsupported version, so it is not said as a target not reached', async () => {
+      const { connection } = await freshDatabase();
+
+      const version = await checkTarget(settingsOf(connection), { from: 15, to: 15 });
+      const refused = await checkTarget({ ...settingsOf(connection), port: await closedPort() });
+
+      expect('unsupported' in version && version.unsupported).toBe(true);
+      expect('unsupported' in refused).toBe(false);
+    });
+
     test('says a port nothing listens on refused, without the password', async () => {
       const { connection } = await freshDatabase();
       const port = await closedPort();

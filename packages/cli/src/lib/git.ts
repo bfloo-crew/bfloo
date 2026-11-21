@@ -272,6 +272,24 @@ export function mergeBaseOf(
 }
 
 /**
+ * Tells whether a repository is a shallow clone: one whose history before its newest commits was
+ * left out (as of 2026-11-21), which is why a ref may name no commit there.
+ *
+ * @param folder - A folder of the repository, which exists.
+ * @param env - The environment git runs with: the person's own.
+ * @returns `true` when git says the repository is shallow; `false` when it says it is not, and
+ * when git can't answer (a version too old to know the question, or no repository).
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function isShallow(
+  folder: string,
+  env: Readonly<Record<string, string | undefined>>
+): boolean {
+  const asked = runGit(folder, ['rev-parse', '--is-shallow-repository'], env);
+  return asked !== undefined && asked.status === 0 && asked.stdout.trim() === 'true';
+}
+
+/**
  * Runs git in a folder, in English, as the person has it installed: with their environment less
  * the variables that would send it to another repository, and with no limit on what it prints.
  *

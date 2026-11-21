@@ -47,13 +47,26 @@ function bolded(line: Line): Line {
   );
 }
 
+/**
+ * The lines of a tool's output an error shows: the last `keep` of them (a whole number; none when
+ * it is 0), each without the `\r` a tool that ended it with `\r\n` leaves, which would show. The
+ * text and the `--json` message both cut the output with this.
+ *
+ * @param output - The tool's output ({@link ToolOutput}).
+ * @returns The lines kept.
+ */
+export function keptLines({ lines, keep }: ToolOutput): string[] {
+  // A count of lines, whole; `slice(-0)` would keep them all, so none is its own case
+  const shown = Math.max(0, Math.floor(keep));
+  return (shown === 0 ? [] : lines.slice(-shown)).map((line) => line.replace(/\r$/, ''));
+}
+
 // The block of a tool's output: its heading, then its last `keep` lines each behind a dim edge,
 // and a dim count first of the ones left out
-function outputLines({ heading, lines, keep }: ToolOutput): Line[] {
-  // A count of lines, whole; and a line a tool ended with `\r\n` without its `\r`, which would show
-  const shown = Math.max(0, Math.floor(keep));
-  const cut = Math.max(0, lines.length - shown);
-  const kept = (shown === 0 ? [] : lines.slice(-shown)).map((line) => line.replace(/\r$/, ''));
+function outputLines(output: ToolOutput): Line[] {
+  const { heading, lines } = output;
+  const kept = keptLines(output);
+  const cut = lines.length - kept.length;
   // One line of the block behind its edge, indented
   const row = (text: string): Line => indented(edged(text), ERROR_INDENT);
   const count = `... ${cut} earlier ${cut === 1 ? 'line' : 'lines'}`;

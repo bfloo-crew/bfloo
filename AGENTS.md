@@ -84,7 +84,10 @@ names and `--dir`), a missing project, a config or a folder that can't be read, 
 and the crash are drawn with the error block too, in our own words (`program/wrong-call.ts`,
 `program/parse.ts`), as of 2026-11-21, and so are a config's problems, counted and numbered, each
 with its place, its message and the text that puts it right (`output/problem-list.ts`, as of
-2026-11-21); the texts of a `review` or `gate` that could not be made and the help do not yet.
+2026-11-21), and so is a `review` or `gate` that could not be made (`pipeline/refusal.ts`, as of
+2026-11-21): each area that finds the cause builds one `RunProblem` (`pipeline/types.ts`: a short
+summary, labelled fields, a tool's output, one next step), the replay as data
+(`replay/types.ts`'s `ReplayProblem`, worded by `pipeline/replay-problem.ts`); the help does not yet.
 The rest is shared tooling: `packages/eslint-config`, `packages/typescript-config`, `packages/test-harness` (what every
 package's tests run with, and the playground script, `bun run playground`) and `packages/verify`,
 which runs every check and holds the specs of the scripts in `.husky/checks`, and the

@@ -718,3 +718,28 @@ describe('createProgress, as a checklist, off a terminal', () => {
     expect(text()).toBe('  One…\n✓ One.\n');
   });
 });
+
+describe('createProgress, whether it shows', () => {
+  test('shows on a terminal, transient or not, and still after it finished', async () => {
+    const kept = onScreen();
+    const transient = onScreen({ transient: true });
+
+    transient.progress.task('One…').succeed('One.');
+    transient.time.tick(SETTLED);
+    await transient.progress.finish();
+
+    expect(kept.progress.shows()).toBe(true);
+    expect(transient.progress.shows()).toBe(true);
+  });
+
+  test('shows where the stream has no motion, unless it is transient, which writes nothing', () => {
+    const kept = written();
+    const transient = written({ transient: true });
+
+    transient.progress.task('One…').succeed('One.');
+
+    expect(kept.progress.shows()).toBe(true);
+    expect(transient.progress.shows()).toBe(false);
+    expect(transient.text()).toBe('');
+  });
+});

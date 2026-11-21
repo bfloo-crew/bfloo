@@ -232,6 +232,27 @@ describe('Review the migrations', () => {
     expect(comment).not.toContain('`deadbeef`');
   });
 
+  test('keeps the summary of an error that shows twenty lines of a failed command’s output', () => {
+    const run = runStep(
+      step,
+      reviewEnv(
+        [
+          "echo '✗ bfloo review could not be made: the migrate command failed at the base commit' >&2",
+          "echo >&2; echo '  command   make migrate' >&2; echo >&2",
+          "echo '  The end of its output' >&2",
+          'for n in $(seq 1 20); do echo "  │ line $n" >&2; done',
+          "echo >&2; echo '  Next: run the command in a clean checkout of main to see why.' >&2",
+          'exit 4'
+        ].join('\n')
+      )
+    );
+    const comment = commentOf(run);
+
+    expect(comment).toContain('✗ bfloo review could not be made: the migrate command failed');
+    expect(comment).toContain('  │ line 20');
+    expect(comment).toContain('  Next: run the command in a clean checkout of main to see why.');
+  });
+
   test('leaves the comment bfloo wrote when a migration is dangerous', () => {
     const run = runStep(
       step,
