@@ -1,0 +1,978 @@
+// `commentOf`: the marker first, the heading per verdict, the direction, the counts table, the
+// findings grouped by table and ordered as the terminal's tree orders them, the changes when there
+// are no findings, the next step, the collapsed blocks, the size limit, and hostile names that must
+// not break the comment
+
+import { describe, expect, test } from 'bun:test';
+
+import type { Change } from '../diff/types.ts';
+import { FINDING_CODES } from '../findings/codes.fixtures.ts';
+import type { Finding } from '../findings/types.ts';
+import { COMMENT_MAX_CHARS, FINDINGS_DOCS } from '../review/constants.ts';
+import { inlineCode } from '../review/inline-code.ts';
+import {
+  at,
+  CHANGES,
+  column,
+  constraint,
+  FINDINGS,
+  found,
+  foundConstraint,
+  foundIndex,
+  indexOf,
+  recordOf,
+  revision
+} from '../review/review.fixtures.ts';
+import type { SnapshotLeftOut } from '../snapshot/types.ts';
+import { commentOf } from './comment.ts';
+import { COMMENT_WRAP_WIDTH } from './constants.ts';
+import { changeEntries, findingEntries } from './tree-entries.ts';
+
+// A finding with its table, schema, column and every text fact replaced by the given text
+function hostileFinding(finding: Finding, text: string): Finding {
+  const facts = Object.entries(finding.facts).map(([key, value]) => [
+    key,
+    typeof value === 'string' ? text : value
+  ]);
+  if ('enumType' in finding) {
+    return { ...finding, enumType: at(text, text), facts: Object.fromEntries(facts) };
+  }
+  if ('constraint' in finding) {
+    return {
+      ...finding,
+      table: at(text, text),
+      constraint: text,
+      facts: Object.fromEntries(facts)
+    };
+  }
+  if ('index' in finding) {
+    return { ...finding, table: at(text, text), index: text, facts: Object.fromEntries(facts) };
+  }
+  return {
+    ...finding,
+    table: at(text, text),
+    column: finding.column === null ? null : text,
+    facts: Object.fromEntries(facts)
+  };
+}
+
+// What a finding's bullet ends with: its code as a link to its section of the findings page
+function link(code: string): string {
+  return `([${code}](${FINDINGS_DOCS}#${code}))`;
+}
+
+// A table's or an enum type's heading as the comment writes it: the name in a code span, an enum
+// type after the word `type`
+function headingOf({ kind, name }: { kind: 'table' | 'type'; name: string }): string {
+  return `### ${kind === 'type' ? 'type ' : ''}\`${name}\``;
+}
+
+// A comment with each wrapped bullet joined into the one line it is on the page: a line that starts
+// with two spaces continues the line before it
+function flat(comment: string): string {
+  return comment.replace(/\n {2}(?=\S)/g, ' ');
+}
+
+// The lines of a comment that start a heading, a tag or a mention: the only lines that may do more
+// than continue a paragraph or a list
+function structural(comment: string): string[] {
+  return comment.split('\n').filter((line) => /^[<#@]/.test(line));
+}
+
+// The review the design draws: a danger and a note in `users`, a table added, a table left out
+const DESIGNED = recordOf({
+  base: revision('main', '6d062a8e43eb0f1c2d3e4f5a6b7c8d9e0f1a2b3c'),
+  head: revision('drop-nickname', '751f309f67c86198971eab48df152efce3b5771c'),
+  findings: [
+    found('column-dropped', 'danger', 'nickname', { type: 'text' }),
+    foundIndex('index-added', 'note', { unique: false }, 'users_email_idx')
+  ],
+  changes: [
+    { type: 'column-removed', table: at('users'), column: column('nickname', 'text') },
+    {
+      type: 'index-added',
+      table: at('users'),
+      index: indexOf('users_email_idx', 'CREATE INDEX users_email_idx ON public.users (email)')
+    }
+  ],
+  baseLeftOut: [{ namespace: 'bfloo', name: 'runs', why: 'bfloo' }]
+});
+
+describe('commentOf', () => {
+  test('starts with the marker on its own first line and ends with one newline', () => {
+    const comment = commentOf(recordOf());
+
+    expect(comment.split('\n')[0]).toBe('<!-- bfloo:review -->');
+    expect(comment.endsWith('\n')).toBe(true);
+    expect(comment.endsWith('\n\n')).toBe(false);
+  });
+
+  test('draws the whole review of the design', () => {
+    expect(commentOf(DESIGNED, 'drop-nickname')).toBe(
+      [
+        '<!-- bfloo:review -->',
+        '## ❌ bfloo review: failed: 1 danger blocks this pull request',
+        '',
+        '`main` 6d062a8 → `drop-nickname` 751f309',
+        '',
+        '_from where `drop-nickname` branched off `main`_',
+        '',
+        '| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |',
+        '| ------- | ---------- | ----------- | -------- |',
+        '| 2       | 1          | 0           | 1        |',
+        '',
+        '### `users`',
+        '',
+        '- ❌ **`nickname`**: dropped: its data is lost',
+        `  ${link('column-dropped')}`,
+        '- ℹ️ **`users_email_idx`**: index added: writes to `users` wait while it is built, unless it is',
+        '  built CONCURRENTLY',
+        `  ${link('index-added')}`,
+        '',
+        '**Next:** fix the danger, or have a person accept it at deploy (`bfloo gate --accept-danger`).',
+        '',
+        '<details>',
+        '<summary>All changes (2)</summary>',
+        '',
+        '### `users`',
+        '',
+        '- `-` **`nickname`**: column removed',
+        '- `+` **`users_email_idx`**: index added',
+        '',
+        '</details>',
+        '',
+        '<details>',
+        '<summary>Not compared (1)</summary>',
+        '',
+        'bfloo did not compare these tables.',
+        '',
+        "- `bfloo.runs`: bfloo's own table.",
+        '',
+        '</details>',
+        ''
+      ].join('\n')
+    );
+  });
+
+  describe('the heading', () => {
+    test('marks a failed review with a cross and says what blocks the pull request', () => {
+      const comment = commentOf(recordOf({ findings: [FINDINGS['column-dropped']] }));
+
+      expect(comment.split('\n')[1]).toBe(
+        '## ❌ bfloo review: failed: 1 danger blocks this pull request'
+      );
+    });
+
+    test('puts the dangers in the plural when there are several', () => {
+      const comment = commentOf(
+        recordOf({ findings: [FINDINGS['column-dropped'], FINDINGS['table-dropped']] })
+      );
+
+      expect(comment.split('\n')[1]).toBe(
+        '## ❌ bfloo review: failed: 2 dangers block this pull request'
+      );
+    });
+
+    test('marks a passed review with a tick, and says there are no schema changes', () => {
+      expect(commentOf(recordOf()).split('\n')[1]).toBe(
+        '## ✅ bfloo review: passed: no schema changes'
+      );
+    });
+
+    test('says a pass with changes and no findings found no destructive or risky steps', () => {
+      const comment = commentOf(recordOf({ changes: [CHANGES['table-added']] }));
+
+      expect(comment.split('\n')[1]).toBe(
+        '## ✅ bfloo review: passed: no destructive or risky steps'
+      );
+    });
+
+    test('says what is left to read after a pass with findings, only the kinds there are', () => {
+      const warning = commentOf(recordOf({ findings: [FINDINGS['table-renamed']] }));
+      const both = commentOf(
+        recordOf({ findings: [FINDINGS['table-renamed'], FINDINGS['identity-added']] })
+      );
+
+      expect(warning.split('\n')[1]).toBe(
+        '## ✅ bfloo review: passed: no dangers; 1 warning to read'
+      );
+      expect(both.split('\n')[1]).toBe(
+        '## ✅ bfloo review: passed: no dangers; 1 warning and 1 note to read'
+      );
+    });
+  });
+
+  describe('the direction', () => {
+    test('names each side in a code span with its short commit, and the arrow between', () => {
+      const comment = commentOf(
+        recordOf({
+          base: revision('main', '6d062a8e43eb0f1c2d3e4f5a6b7c8d9e0f1a2b3c'),
+          head: revision('feat/x', '0123456789abcdef0123456789abcdef01234567')
+        })
+      );
+
+      expect(comment).toContain('\n`main` 6d062a8 → `feat/x` 0123456\n');
+    });
+
+    test('says the head branched off the base, as the terminal does', () => {
+      expect(commentOf(recordOf())).toContain('\n_from where `feat/x` branched off `main`_\n');
+    });
+
+    test('shows the name given for the head, which is the branch for a head given as HEAD', () => {
+      const comment = commentOf(recordOf({ head: revision('HEAD', 'b'.repeat(40)) }), 'feat/y');
+
+      expect(comment).toContain('→ `feat/y` bbbbbbb\n');
+      expect(comment).toContain('_from where `feat/y` branched off `main`_');
+    });
+
+    test("shows the head's ref as typed when no name is given", () => {
+      expect(commentOf(recordOf({ head: revision('HEAD', 'b'.repeat(40)) }))).toContain(
+        '→ `HEAD` bbbbbbb\n'
+      );
+    });
+  });
+
+  describe('the counts', () => {
+    test('are a one-row table: the changes, then each severity, a zero shown as 0', () => {
+      const comment = commentOf(recordOf({ changes: [CHANGES['table-added']] }));
+
+      expect(comment).toContain(
+        [
+          '| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |',
+          '| ------- | ---------- | ----------- | -------- |',
+          '| 1       | 0          | 0           | 0        |'
+        ].join('\n')
+      );
+    });
+
+    test('count each severity of the findings and every change', () => {
+      const comment = commentOf(
+        recordOf({
+          findings: [
+            FINDINGS['column-dropped'],
+            FINDINGS['table-renamed'],
+            FINDINGS['index-added']
+          ],
+          changes: Object.values(CHANGES)
+        })
+      );
+
+      expect(comment).toContain('| 29      | 1          | 1           | 1        |');
+    });
+
+    test('are one row under one heading row, whatever the counts', () => {
+      const comment = commentOf(
+        recordOf({
+          findings: Object.values(FINDINGS),
+          changes: Object.values(CHANGES)
+        })
+      );
+      const rows = comment.split('\n').filter((line) => line.startsWith('|'));
+
+      expect(rows.length).toBe(3);
+      expect(rows[1]).toMatch(/^\| -+ \| -+ \| -+ \| -+ \|$/);
+      expect(rows[2]).toMatch(/^\| \d+ +\| \d+ +\| \d+ +\| \d+ +\|$/);
+    });
+  });
+
+  describe('the findings', () => {
+    test('are grouped by table under a heading with the table in a code span', () => {
+      const comment = commentOf(
+        recordOf({
+          findings: [
+            found('column-dropped', 'danger', 'a'),
+            found('column-dropped', 'danger', 'b', {}, at('orders'))
+          ]
+        })
+      );
+
+      expect(flat(comment)).toContain(
+        [
+          '### `users`',
+          '',
+          `- ❌ **\`a\`**: dropped: its data is lost ${link('column-dropped')}`,
+          '',
+          '### `orders`',
+          '',
+          `- ❌ **\`b\`**: dropped: its data is lost ${link('column-dropped')}`
+        ].join('\n')
+      );
+    });
+
+    test('name a table of another schema with its schema', () => {
+      const comment = commentOf(
+        recordOf({ findings: [found('column-dropped', 'danger', 'a', {}, at('events', 'audit'))] })
+      );
+
+      expect(comment).toContain('### `audit.events`\n');
+    });
+
+    test('put the tables holding a danger first, then a warning, then only notes', () => {
+      const comment = commentOf(
+        recordOf({
+          findings: [
+            found('identity-added', 'note', 'id', { kind: 'by default' }, at('notes')),
+            found('table-renamed', 'warning', null, { before: 'a' }, at('warns')),
+            found('column-dropped', 'danger', 'c', {}, at('dangers'))
+          ]
+        })
+      );
+      const headings = comment.split('\n').filter((line) => line.startsWith('### '));
+
+      expect(headings).toEqual(['### `dangers`', '### `warns`', '### `notes`']);
+    });
+
+    test('put the gravest first within a table, the rest in the diff’s order', () => {
+      const comment = commentOf(
+        recordOf({
+          findings: [
+            foundIndex('index-added', 'note', { unique: false }, 'first_note'),
+            found('default-removed', 'note', 'second_note', { before: '1' }),
+            found('column-dropped', 'danger', 'the_danger')
+          ]
+        })
+      );
+      const objects = comment
+        .split('\n')
+        .filter((line) => line.startsWith('- '))
+        .map((line) => /\*\*`(.*?)`\*\*/.exec(line)?.[1]);
+
+      expect(objects).toEqual(['the_danger', 'first_note', 'second_note']);
+    });
+
+    test('keep the order the terminal’s tree gives them', () => {
+      const findings = [
+        FINDINGS['default-removed'],
+        FINDINGS['table-renamed'],
+        FINDINGS['column-dropped'],
+        FINDINGS['table-dropped'],
+        FINDINGS['index-added']
+      ];
+      const comment = commentOf(recordOf({ findings }));
+      const objects = findingEntries(findings).map(({ object }) => object);
+      const shown = comment
+        .split('\n')
+        .filter((line) => line.startsWith('- '))
+        .map((line) => /\*\*`(.*?)`\*\*/.exec(line)?.[1] ?? null);
+
+      // Every finding is a bullet, and each with an object shows it, so two misses of the pattern
+      // cannot pass for two findings without one
+      expect(shown).toHaveLength(findings.length);
+      expect(shown.filter((object) => object !== null)).toHaveLength(
+        objects.filter((object) => object !== null).length
+      );
+      expect(shown).toEqual(objects);
+    });
+
+    test('tell a finding about the table itself without an object', () => {
+      const comment = commentOf(recordOf({ findings: [FINDINGS['table-dropped']] }));
+
+      expect(flat(comment)).toContain(`- ❌ dropped: its data is lost ${link('table-dropped')}`);
+    });
+
+    test('tell the names in a finding’s words in code spans', () => {
+      const comment = commentOf(
+        recordOf({
+          findings: [
+            foundIndex('index-added', 'note', { unique: false }, 'users_email_idx'),
+            found('table-renamed', 'warning', null, { before: 'users' }, at('people'))
+          ]
+        })
+      );
+
+      expect(comment).toContain('index added: writes to `users` wait while it is built');
+      expect(comment).toContain('renamed from `users`: code that still uses the old name fails');
+    });
+
+    test('put an enum type under a heading after the word type, its label as the object', () => {
+      const comment = commentOf(recordOf({ findings: [FINDINGS['enum-label-removed']] }));
+
+      expect(flat(comment)).toContain(
+        `### type \`status\`\n\n- ❌ **\`ARCHIVED\`**: label removed: the migration fails if any row still holds it ${link('enum-label-removed')}\n`
+      );
+    });
+
+    test('tell a constraint finding by the constraint’s name, its definition in a code span', () => {
+      const comment = commentOf(recordOf({ findings: [FINDINGS['constraint-replaced']] }));
+
+      expect(comment).toContain('- ⚠️ **`c`**: check constraint changes from');
+      expect(comment).toContain('`CHECK ((age > 0))` to `CHECK ((age > 18))`');
+    });
+
+    test('link each finding’s code to its own section of the findings page', () => {
+      const comment = commentOf(recordOf({ findings: [FINDINGS['column-dropped']] }));
+
+      expect(comment).toContain(
+        '([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))'
+      );
+    });
+
+    test('link a finding whose record holds no link to its section of the findings page', () => {
+      // A record from elsewhere, its finding without the `docs` the record would have written
+      const record = recordOf({ findings: [FINDINGS['column-dropped']] });
+      const bare = JSON.parse(JSON.stringify(record));
+      delete bare.findings[0].docs;
+
+      expect(commentOf(bare)).toContain(link('column-dropped'));
+      expect(commentOf(bare)).not.toContain('()');
+    });
+
+    test.each(FINDING_CODES.map((code) => ({ code })))(
+      'links $code to its own section',
+      ({ code }) => {
+        expect(commentOf(recordOf({ findings: [FINDINGS[code]] }))).toContain(link(code));
+      }
+    );
+
+    test('wrap a long bullet at the width with two spaces under its text', () => {
+      const comment = commentOf(recordOf({ findings: [FINDINGS['partition-attached']] }));
+      const lines = comment.split('\n');
+      const start = lines.findIndex((line) => line.startsWith('- ⚠️ '));
+      const end = lines.findIndex((line, at) => at > start && line === '');
+      const bullet = lines.slice(start, end);
+
+      expect(bullet.length).toBeGreaterThan(2);
+      expect(
+        bullet.slice(1).every((line) => line.startsWith('  ') && !line.startsWith('   '))
+      ).toBe(true);
+      // Joined again, the bullet is the one line it was
+      expect(bullet.map((line) => line.trim()).join(' ')).toContain(
+        'the migration fails if a row does not fit, and the table is locked'
+      );
+      expect(bullet.slice(0, -1).every((line) => line.length <= COMMENT_WRAP_WIDTH)).toBe(true);
+    });
+  });
+
+  describe('the next step', () => {
+    test('is the terminal’s words for a failed review, its command in a code span', () => {
+      const comment = commentOf(recordOf({ findings: [FINDINGS['column-dropped']] }));
+
+      expect(comment).toContain(
+        '\n**Next:** fix the danger, or have a person accept it at deploy (`bfloo gate --accept-danger`).\n'
+      );
+    });
+
+    test('puts the dangers in the plural when there are several', () => {
+      const comment = commentOf(
+        recordOf({ findings: [FINDINGS['column-dropped'], FINDINGS['table-dropped']] })
+      );
+
+      expect(comment).toContain(
+        '**Next:** fix the dangers, or have a person accept them at deploy'
+      );
+    });
+
+    test('comes after the findings and before the collapsed blocks', () => {
+      const comment = commentOf(DESIGNED);
+
+      expect(comment.indexOf('### `users`')).toBeLessThan(comment.indexOf('**Next:**'));
+      expect(comment.indexOf('**Next:**')).toBeLessThan(comment.indexOf('<details>'));
+    });
+
+    test('is left out when the review passed', () => {
+      expect(commentOf(recordOf({ findings: [FINDINGS['table-renamed']] }))).not.toContain('Next:');
+    });
+
+    test('does not repeat the old sentence that the check fails', () => {
+      const comment = commentOf(recordOf({ findings: [FINDINGS['column-dropped']] }));
+
+      expect(comment).not.toContain('The check fails');
+      expect(comment).not.toContain('Findings: danger');
+    });
+  });
+
+  describe('with no findings', () => {
+    test('list the changes grouped by table, each with its sign, and no block repeats them', () => {
+      const comment = commentOf(
+        recordOf({
+          changes: [CHANGES['table-added'], CHANGES['column-removed'], CHANGES['index-added']]
+        })
+      );
+
+      expect(comment).toContain(
+        [
+          '### `users`',
+          '',
+          '- `+` table added',
+          '- `-` **`email`**: column removed',
+          '',
+          '### `pet`',
+          '',
+          '- `+` **`pet_species_idx`**: index added'
+        ].join('\n')
+      );
+      expect(comment).not.toContain('<details>');
+      expect(comment).not.toContain('Next:');
+    });
+
+    test('keep the order of the diff, as the terminal’s tree of changes does', () => {
+      const changes = [CHANGES['column-removed'], CHANGES['table-added'], CHANGES['enum-added']];
+      const comment = commentOf(recordOf({ changes }));
+      const shown = comment.split('\n').filter((line) => line.startsWith('### '));
+      const groups = [...new Set(changeEntries(changes).map(({ group }) => headingOf(group)))];
+
+      expect(shown).toEqual(groups);
+    });
+
+    test('tell the names in a change’s words in code spans', () => {
+      const comment = commentOf(
+        recordOf({ changes: [CHANGES['table-renamed'], CHANGES['column-added']] })
+      );
+
+      expect(comment).toContain('- `~` renamed from `users`');
+      expect(comment).toContain('column added (');
+    });
+
+    test('say there are no schema changes in one line when there is nothing at all', () => {
+      const comment = commentOf(recordOf());
+
+      expect(comment).toContain('No schema changes.\n');
+      expect(comment).not.toContain('###');
+      expect(comment).not.toContain('<details>');
+    });
+  });
+
+  describe('the collapsed blocks', () => {
+    test('list every change by table when there are findings', () => {
+      const comment = commentOf(
+        recordOf({
+          findings: [FINDINGS['column-dropped']],
+          changes: [CHANGES['table-added'], CHANGES['column-removed']]
+        })
+      );
+
+      expect(comment).toContain(
+        [
+          '<details>',
+          '<summary>All changes (2)</summary>',
+          '',
+          '### `users`',
+          '',
+          '- `+` table added',
+          '- `-` **`email`**: column removed',
+          '',
+          '</details>'
+        ].join('\n')
+      );
+    });
+
+    test('have no block of changes when the findings have no changes', () => {
+      const comment = commentOf(recordOf({ findings: [FINDINGS['column-dropped']] }));
+
+      expect(comment).not.toContain('No schema changes.');
+      expect(comment).not.toContain('<details>');
+    });
+
+    test('list the tables left out, each in its words, in a block of their own', () => {
+      const comment = commentOf(
+        recordOf({
+          baseLeftOut: [
+            { namespace: 'bfloo', name: 'runs', why: 'bfloo' },
+            { namespace: 'public', name: '_prisma_migrations', why: 'bookkeeping', tool: 'Prisma' },
+            { namespace: 'public', name: 'spatial_ref_sys', why: 'extension', extension: 'postgis' }
+          ]
+        })
+      );
+
+      expect(comment).toContain('<summary>Not compared (3)</summary>');
+      expect(comment).toContain('bfloo did not compare these tables.');
+      expect(comment).toContain("- `bfloo.runs`: bfloo's own table.");
+      expect(comment).toContain(
+        "- `_prisma_migrations`: named as a migration tool's own table (`Prisma`)."
+      );
+      expect(comment).toContain('- `spatial_ref_sys`: created by the extension `postgis`.');
+    });
+
+    test('wrap a long left-out bullet with two spaces under its text, keeping its code span whole', () => {
+      const tool = 'Prisma, Drizzle, Flyway, Liquibase, Knex, Sequelize, TypeORM, Alembic, Django';
+      const comment = commentOf(
+        recordOf({
+          baseLeftOut: [{ namespace: 'public', name: 'migrations', why: 'bookkeeping', tool }]
+        })
+      );
+      const bullet = comment.split('\n').findIndex((line) => line.startsWith('- `migrations`: '));
+      const lines = comment.split('\n').slice(bullet);
+
+      expect(bullet).toBeGreaterThan(-1);
+      expect(lines[1]).toStartWith('  ');
+      expect(lines[1]).not.toStartWith('   ');
+      expect(lines.slice(0, 2).every((line) => line.length <= COMMENT_WRAP_WIDTH)).toBe(true);
+      expect(comment).toContain(`(${inlineCode(tool)})`);
+    });
+
+    test('name every tool that shares a left-out table name', () => {
+      const comment = commentOf(
+        recordOf({
+          baseLeftOut: [
+            {
+              namespace: 'public',
+              name: 'schema_migrations',
+              why: 'bookkeeping',
+              tool: 'Rails, golang-migrate, dbmate and Ecto'
+            }
+          ]
+        })
+      );
+
+      expect(flat(comment)).toContain(
+        "- `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`)."
+      );
+    });
+
+    test('tell a record with only left-out tables as no changes, with the block', () => {
+      const comment = commentOf(
+        recordOf({ baseLeftOut: [{ namespace: 'bfloo', name: 'runs', why: 'bfloo' }] })
+      );
+
+      expect(comment).toContain('No schema changes.');
+      expect(comment).toContain('<summary>Not compared (1)</summary>');
+      expect(comment.split('<details>').length - 1).toBe(1);
+    });
+  });
+
+  describe('size limit', () => {
+    // A change that adds a table with the given number in its name
+    const added = (n: number): Change => ({
+      type: 'table-added',
+      table: at(`table_number_${n}`),
+      tableKind: 'table'
+    });
+
+    test('stays within the budget with a link on every finding', () => {
+      expect(commentOf(recordOf({ findings: Object.values(FINDINGS) })).length).toBeLessThanOrEqual(
+        COMMENT_MAX_CHARS
+      );
+    });
+
+    test('cuts the list of changes to the budget and says how many more there are', () => {
+      const changes = Array.from({ length: 3000 }, (_, n) => added(n));
+      const comment = commentOf(recordOf({ changes }));
+
+      expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
+      expect(comment.split('\n')[0]).toBe('<!-- bfloo:review -->');
+      expect(comment).toContain('| 3000    |');
+      expect(comment).toMatch(/\n- and \d+ more, see the review record\n/);
+    });
+
+    test('keeps the gravest findings and cuts the lightest, with every block under budget', () => {
+      const danger = Array.from({ length: 200 }, (_, n) =>
+        found('column-dropped', 'danger', `c${n}`)
+      );
+      const notes = Array.from({ length: 1500 }, (_, n) =>
+        found('default-removed', 'note', `d${n}`, { before: '1' })
+      );
+      const leftOut = Array.from({ length: 3000 }, (_, n): SnapshotLeftOut => ({
+        namespace: 'bfloo',
+        name: `t${n}`,
+        why: 'bfloo'
+      }));
+      const comment = commentOf(
+        recordOf({
+          findings: [...notes, ...danger],
+          changes: Array.from({ length: 3000 }, (_, n) => added(n)),
+          baseLeftOut: leftOut
+        })
+      );
+
+      expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
+      expect(comment).toContain('| 3000    | 200        | 0           | 1500     |');
+      expect(comment.split('dropped: its data is lost').length - 1).toBe(200);
+      expect(comment).toMatch(/\n- and \d+ more, see the review record\n/);
+      expect(comment).toContain('<summary>Not compared (3000)</summary>');
+      expect(comment).toContain('**Next:**');
+      expect(comment.split('</details>').length - 1).toBe(2);
+    });
+
+    test('keeps a small finding after partition findings whose very long bounds are cut', () => {
+      // Each longer than the whole comment may be, so an uncut row would stop the list
+      const bound = `FOR VALUES IN (${'1, '.repeat(25000)}1)`;
+      const huge = (n: number): Finding =>
+        found(
+          'partition-attached',
+          'warning',
+          null,
+          { parentNamespace: 'public', parentName: 'events', bound },
+          at(`events_${n}`)
+        );
+      const comment = commentOf(
+        recordOf({
+          findings: [
+            found('column-dropped', 'danger', 'gone', {}, at('users')),
+            huge(1),
+            huge(2),
+            huge(3),
+            FINDINGS['index-removed']
+          ]
+        })
+      );
+
+      expect(comment).toContain('index removed: queries that used it may get slower');
+      expect(comment).not.toContain(' more, see the review record');
+      expect(comment.length).toBeLessThan(5000);
+    });
+
+    test('holds the budget when every change carries a very long partition bound', () => {
+      // 400 partitions attached, each with bounds of 5,000 characters: too long to list all
+      const bound = `FOR VALUES IN (${'1, '.repeat(1700)}1)`;
+      const changes = Array.from({ length: 400 }, (_, n): Change => ({
+        type: 'partition-attached',
+        table: at(`events_${n}`),
+        parent: at('events'),
+        bound
+      }));
+      const comment = commentOf(recordOf({ changes }));
+
+      expect(bound.length).toBeGreaterThan(4900);
+      expect(comment.length).toBeLessThanOrEqual(COMMENT_MAX_CHARS);
+      expect(comment).toMatch(/\n- and \d+ more, see the review record\n/);
+    });
+
+    test('says nothing of more when everything fits', () => {
+      const comment = commentOf(recordOf({ changes: [added(1), added(2)] }));
+
+      expect(comment).not.toContain('more, see the review record');
+    });
+  });
+
+  describe('hostile names', () => {
+    // One name holding a backtick, a closing tag, a pipe, a newline, a heading, a mention and a tag
+    const hostile = 'a`b</details>|c\n# @octocat <img src=x onerror=alert(1)>';
+
+    // That name as a code span in one line, as the comment writes it
+    const span = '``a`b</details>|c\\n# @octocat <img src=x onerror=alert(1)>``';
+
+    test('keeps a hostile column in one code span on one line', () => {
+      const finding = found('column-dropped', 'danger', hostile, {}, at('t'));
+      const comment = commentOf(recordOf({ findings: [finding] }));
+
+      expect(comment).toContain(`- ❌ **${span}**: dropped: its data is lost`);
+    });
+
+    test('keeps a hostile table in the heading in one code span', () => {
+      const finding = found('column-dropped', 'danger', 'c', {}, at(hostile));
+      const comment = commentOf(recordOf({ findings: [finding] }));
+
+      expect(comment).toContain(`\n### ${span}\n`);
+    });
+
+    test('adds no line, tag or block of its own', () => {
+      const finding = found('column-dropped', 'danger', hostile, {}, at(hostile));
+      const change = { ...CHANGES['column-removed'], table: at(hostile) };
+      const comment = commentOf(recordOf({ findings: [finding], changes: [change] }));
+
+      // Only the comment's own lines start a block, a heading or a tag
+      expect(structural(comment)).toEqual([
+        '<!-- bfloo:review -->',
+        `## ❌ bfloo review: failed: 1 danger blocks this pull request`,
+        `### ${span}`,
+        '<details>',
+        '<summary>All changes (1)</summary>',
+        `### ${span}`,
+        '</details>'
+      ]);
+    });
+
+    test('adds no line, tag or heading wherever a finding, change or left-out entry holds it', () => {
+      // Every text field of every finding, change and left-out entry is the hostile text
+      const findings = Object.values(FINDINGS).map((finding) => hostileFinding(finding, hostile));
+      const hostileTable = at(hostile, hostile);
+      const hostileColumn = { ...column(hostile, hostile), default: hostile };
+      const changes: Change[] = [
+        { type: 'table-added', table: hostileTable, tableKind: 'table' },
+        { type: 'table-removed', table: hostileTable, tableKind: 'partitioned' },
+        { type: 'table-renamed', before: hostileTable, after: at(hostile, hostile + 'x') },
+        { type: 'table-moved', before: hostileTable, after: at(hostile) },
+        {
+          type: 'table-kind-changed',
+          table: hostileTable,
+          tableKind: { before: 'table', after: 'partitioned' }
+        },
+        { type: 'column-added', table: hostileTable, column: hostileColumn },
+        { type: 'column-removed', table: hostileTable, column: hostileColumn },
+        {
+          type: 'column-renamed',
+          table: hostileTable,
+          attnum: 1,
+          before: hostile,
+          after: hostile + 'x'
+        },
+        {
+          type: 'column-changed',
+          table: hostileTable,
+          column: hostile,
+          fields: {
+            type: { before: hostile, after: hostile + 'x' },
+            default: { before: hostile, after: hostile + 'x' },
+            generated: { before: hostile, after: hostile + 'x' },
+            collation: { before: hostile, after: hostile + 'x' }
+          }
+        },
+        { type: 'enum-added', enumType: hostileTable, labels: [hostile, hostile] },
+        { type: 'enum-removed', enumType: hostileTable, labels: [hostile] },
+        { type: 'enum-renamed', before: hostileTable, after: at(hostile, hostile + 'x') },
+        { type: 'enum-moved', before: hostileTable, after: at(hostile) },
+        {
+          type: 'enum-label-added',
+          enumType: hostileTable,
+          label: hostile,
+          index: 1,
+          precededBy: hostile
+        },
+        { type: 'enum-label-removed', enumType: hostileTable, label: hostile, index: 0 },
+        {
+          type: 'enum-label-renamed',
+          enumType: hostileTable,
+          oid: 1,
+          before: hostile,
+          after: hostile + 'x'
+        },
+        {
+          type: 'enum-labels-reordered',
+          enumType: hostileTable,
+          labels: { before: [hostile], after: [hostile + 'x'] }
+        },
+        {
+          type: 'constraint-added',
+          table: hostileTable,
+          constraint: constraint(hostile, hostile, { kind: 'check', validated: false })
+        },
+        {
+          type: 'constraint-removed',
+          table: hostileTable,
+          constraint: constraint(hostile, hostile)
+        },
+        {
+          type: 'constraint-renamed',
+          table: hostileTable,
+          oid: 1,
+          before: hostile,
+          after: hostile + 'x'
+        },
+        {
+          type: 'constraint-made-again',
+          table: hostileTable,
+          before: constraint(hostile, hostile),
+          after: constraint(hostile + 'x', hostile)
+        },
+        {
+          type: 'constraint-changed',
+          table: hostileTable,
+          before: constraint(hostile, hostile),
+          after: constraint(hostile, hostile + 'x', { deferrable: true }),
+          fields: ['definition', 'deferrable']
+        },
+        { type: 'index-added', table: hostileTable, index: indexOf(hostile, hostile) },
+        { type: 'index-removed', table: hostileTable, index: indexOf(hostile, hostile) },
+        {
+          type: 'index-renamed',
+          table: hostileTable,
+          oid: 1,
+          before: hostile,
+          after: hostile + 'x'
+        },
+        {
+          type: 'index-changed',
+          table: hostileTable,
+          before: indexOf(hostile, hostile),
+          after: indexOf(hostile, hostile + 'x'),
+          fields: ['definition']
+        }
+      ];
+      const leftOut: SnapshotLeftOut[] = [
+        { namespace: hostile, name: hostile, why: 'bfloo' },
+        { namespace: hostile, name: hostile, why: 'extension', extension: hostile },
+        { namespace: hostile, name: hostile, why: 'bookkeeping', tool: hostile }
+      ];
+      const comment = commentOf(
+        recordOf({
+          base: revision(hostile, hostile),
+          head: revision(hostile, hostile),
+          findings,
+          changes,
+          baseLeftOut: leftOut
+        }),
+        hostile
+      );
+      const lines = comment.split('\n');
+      // The comment's own lines, the only ones that may start with a tag, heading or mention: a
+      // heading is the marker, the verdict, a table's name in a code span, or a block's own
+      const own = [
+        /^<!-- bfloo:review -->$/,
+        /^## ❌ bfloo review: failed: \d+ dangers block this pull request$/,
+        /^### (type )?`/,
+        /^<details>$/,
+        /^<summary>(All changes|Not compared) \(\d+\)<\/summary>$/,
+        /^<\/details>$/
+      ];
+      const stray = structural(comment).filter(
+        (line) => !own.some((pattern) => pattern.test(line))
+      );
+
+      expect(stray).toEqual([]);
+      // Only the two blocks' own tags open or close anything
+      expect(lines.filter((line) => /^<\/?details>$/.test(line)).length).toBe(4);
+    });
+
+    test('keeps the earlier name of a constraint made again under a new name in a code span', () => {
+      const was = 'a`</details>b';
+      const finding = foundConstraint(
+        'constraint-made-again',
+        'warning',
+        {
+          kind: 'unique',
+          beforeName: was,
+          afterName: 'new_name',
+          referencesNamespace: null,
+          referencesName: null
+        },
+        'new_name'
+      );
+      const comment = commentOf(recordOf({ findings: [finding] }));
+
+      expect(flat(comment)).toContain('(it was ``a`</details>b``)');
+      expect(structural(comment).filter((line) => line.includes('</details>'))).toEqual([]);
+    });
+
+    test('keeps a dropped field value of a changed column in one code span on one line', () => {
+      // A long value with a backtick, a closing tag and spaces, so a wrap could split its span
+      const before = `x\`</details> ${'long word '.repeat(30)}`;
+      const changed: Change = {
+        type: 'column-changed',
+        table: at('t'),
+        column: 'c',
+        fields: { default: { before, after: null } }
+      };
+      const comment = commentOf(recordOf({ changes: [changed] }));
+      const span = inlineCode(before);
+
+      expect(span.startsWith('``x`</details> ')).toBe(true);
+      expect(flat(comment)).toContain(`default dropped: ${span}`);
+      // The span is whole on one line of the source, as wrapping never breaks inside one
+      expect(comment.split('\n')).toContain(`  ${span}`);
+      expect(structural(comment).filter((line) => line.includes('</details>'))).toEqual([]);
+    });
+
+    test('keeps a hostile ref, type, default and left-out name in code spans', () => {
+      const added: Change = {
+        type: 'column-added',
+        table: at('t'),
+        column: { ...column('c', 'x`</details>'), default: '|\n<b>' }
+      };
+      const comment = commentOf(
+        recordOf({
+          base: revision('</details>', '1234567890123456789012345678901234567890'),
+          changes: [added],
+          baseLeftOut: [{ namespace: 'x', name: 'y', why: 'extension', extension: '</details>' }]
+        })
+      );
+
+      expect(comment).toContain('`</details>` 1234567 →');
+      expect(comment).toContain(
+        '- `+` **`c`**: column added (``x`</details>``, default `|\\n<b>`)'
+      );
+      expect(comment).toContain('- `x.y`: created by the extension `</details>`.');
+      // The one block's own closing tag is the only line that closes anything
+      expect(comment.split('\n').filter((line) => line.startsWith('</')).length).toBe(1);
+    });
+  });
+});

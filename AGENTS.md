@@ -34,13 +34,21 @@ snapshots, telling a rename from a drop by PostgreSQL's ids. `packages/cli/src/f
 destructive and risky steps from the diff's changes (about a table or column, an enum type, a
 constraint or an index; a constraint, index or partition change is a warning or a note, never a
 danger, as of 2026-11-13). `packages/cli/src/review` builds the
-review record and the PR comment from it, telling every change, constraints, indexes and enum
+review record from the changes and findings, telling every change, constraints, indexes and enum
 types included, and gate's drift in words of a comparison of two databases for every kind of
 difference that can appear across two databases, as sentences (`drift-words.ts`) and as the
 tree's short parts (`drift-parts.ts`; as of 2026-11-20). `packages/cli/src/report` holds what the
 texts of `bfloo review` and `bfloo gate` share, which commands may not share between them: the
 tree of findings, changes or drift by table, its cut, the counts line, the footer (as of
-2026-11-20). The
+2026-11-20), and, as of 2026-11-22, the PR comment (`comment.ts`) in the design of the terminal's
+report: a heading with the verdict (`❌`/`✅`), the direction, the counts as a table, the findings
+or changes by table with their marks (`❌` `⚠️` `ℹ️`), `**Next:**`, and the rest in collapsed blocks,
+every name in a code span (`inlineCode`) and every bullet wrapped (`markdown-wrap.ts`); its words
+(the verdict's sentence, the next step, the note under the direction) are the terminal's, from
+`review-words.ts`, and a finding's or a change's parts are the terminal tree's (`findingParts`,
+`changeParts`) told with the code-span `Marks`. The GitHub Action's comment for a review that could
+not be made has the heading `## ⚠️ bfloo review: could not review this pull request` and the
+error's text in a block. The
 records' fields are camelCase in the code; their JSON (`--json`, `--record`) has snake_case keys at
 every depth, made once by `recordJson` (`record-json.ts`), as every command's JSON has (as of
 2026-11-19). `packages/cli/src/replay` runs a team's migrate command at a

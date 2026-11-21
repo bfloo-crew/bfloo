@@ -1,0 +1,294 @@
+// The pull request comment, in Markdown, rendered from a review record in the design of the
+// terminal's report (as of 2026-11-22): a heading with the verdict, the direction, the counts as a
+// table, the findings (or the changes) grouped by table, the next step, and the rest collapsed.
+// Its words are the terminal's (`report/review-words.ts`, `finding-parts.ts`, `change-parts.ts`);
+// here every name is in a code span and the marks are emoji
+
+import { displayWidth } from '@bfloo/terminal';
+
+import { shortCommit } from '../lib/git.ts';
+import {
+  BLOCK_RESERVE_CHARS,
+  COMMENT_MARKER,
+  COMMENT_MAX_CHARS,
+  FINDINGS_DOCS
+} from '../review/constants.ts';
+import { CODE_MARKS } from '../review/finding-marks.ts';
+import type { FindingGroup } from '../review/finding-parts.ts';
+import { inlineCode } from '../review/inline-code.ts';
+import { LEFT_OUT_INTRO, leftOutSentence } from '../review/report-words.ts';
+import type { ReviewRecord } from '../review/types.ts';
+import { COMMENT_CONTINUATION, COMMENT_MARKS, COMMENT_WRAP_WIDTH } from './constants.ts';
+import type { TreeEntry } from './grouped-tree.ts';
+import { markdownWords } from './markdown-words.ts';
+import { wrappedMarkdown } from './markdown-wrap.ts';
+import { branchNote, nextWords, verdictSentence } from './review-words.ts';
+import { changeEntries, findingEntries } from './tree-entries.ts';
+
+// One bullet of a list, wrapped, with the table it is under. Its fields: `key`, which table or enum
+// type it is under, so a heading is shown when this changes; `heading`, that table's heading
+// (`### `users``), shown once above the table's first bullet; and `lines`, the bullet's lines, the
+// first with its `- `, the others under its text
+interface Row {
+  key: string;
+  heading: string;
+  lines: string[];
+}
+
+// The line that stands for the bullets a cut list leaves out
+function moreLine(count: number): string {
+  return `- and ${count} more, see the review record`;
+}
+
+// How many leading items fit in the room, with space kept for the "more" line when some are cut
+function fitCount(items: string[], room: number): number {
+  // 1. Everything fits
+  const total = items.reduce((sum, item) => sum + item.length + 1, 0);
+  if (total <= room) return items.length;
+
+  // 2. The leading items that fit beside the "more" line (counted for all items: never too short)
+  const limit = room - moreLine(items.length).length - 1;
+  let used = 0;
+  let count = 0;
+  for (const item of items) {
+    used += item.length + 1;
+    if (used > limit) break;
+    count += 1;
+  }
+  return count;
+}
+
+// The items that fit in the room, then a "more" line for the rest when some were cut
+function fitted(items: string[], room: number): string[] {
+  const count = fitCount(items, room);
+  if (count === items.length) return items;
+  return [...items.slice(0, count), moreLine(items.length - count)];
+}
+
+// The room left for items in the comment so far, with the given number of collapsed blocks still
+// to come kept back
+function roomLeft(lines: string[], blocks: number): number {
+  return COMMENT_MAX_CHARS - (lines.join('\n').length + 1) - blocks * BLOCK_RESERVE_CHARS;
+}
+
+// A table or an enum type as the heading over its bullets: its name in a code span, an enum type
+// after the word `type`, as the terminal's tree has it
+function headingOf({ kind, name }: FindingGroup): string {
+  return `### ${kind === 'type' ? 'type ' : ''}${inlineCode(name)}`;
+}
+
+// A row's words as one string: the plain text of its line (a row from the report's entries holds
+// only text)
+function textOf(entry: TreeEntry): string {
+  return entry.text.filter((span) => typeof span === 'string').join('');
+}
+
+// An entry as a row: its bullet wrapped, under its table's heading
+function rowOf(entry: TreeEntry, bullet: string): Row {
+  return {
+    key: `${entry.group.kind}:${entry.group.name}`,
+    heading: headingOf(entry.group),
+    lines: wrappedMarkdown(bullet, COMMENT_WRAP_WIDTH, COMMENT_CONTINUATION)
+  };
+}
+
+// What a row says of what it is about under its table, bold in a code span with a colon after it;
+// nothing for a row about the table itself, which the heading names
+function aboutOf(entry: TreeEntry): string {
+  return entry.object === null ? '' : `**${inlineCode(entry.object)}**: `;
+}
+
+// A finding as a row: its mark, what it is about, its words, and its code as a link to its section
+// of the findings page (`docs`, from the record's findings)
+function findingRow(entry: TreeEntry, docs: ReadonlyMap<string, string>): Row {
+  const mark = COMMENT_MARKS[entry.mark ?? 'note'];
+  const code = entry.code;
+  const link =
+    code === undefined ? '' : ` ([${code}](${docs.get(code) ?? `${FINDINGS_DOCS}#${code}`}))`;
+  return rowOf(entry, `- ${mark} ${aboutOf(entry)}${textOf(entry)}${link}`);
+}
+
+// A change as a row: its sign in a code span, what it is about, and its words
+function changeRow(entry: TreeEntry): Row {
+  const sign = entry.sign === undefined ? '' : `${inlineCode(entry.sign)} `;
+  return rowOf(entry, `- ${sign}${aboutOf(entry)}${textOf(entry)}`);
+}
+
+// The rows as lines: each table's heading, a blank line, its bullets, a blank line after the last.
+// Only the leading rows that fit the room are kept, and a "more" line counts the rest
+function listLines(rows: Row[], room: number): string[] {
+  // 1. What each row costs: its lines, and the heading when it starts its table
+  const costs = rows.map((row, at) => {
+    const starts = rows[at - 1]?.key !== row.key;
+    return row.lines.reduce(
+      (sum, line) => sum + line.length + 1,
+      starts ? row.heading.length + 3 : 0
+    );
+  });
+
+  // 2. How many leading rows fit, with space kept for the "more" line when some are cut
+  const total = costs.reduce((sum, cost) => sum + cost, 0);
+  const limit = total <= room ? total : room - moreLine(rows.length).length - 1;
+  let used = 0;
+  let count = 0;
+  for (const cost of costs) {
+    used += cost;
+    if (used > limit) break;
+    count += 1;
+  }
+
+  // 3. The kept rows under their headings, then the count of the rest
+  const lines: string[] = [];
+  rows.slice(0, count).forEach((row, at) => {
+    if (rows[at - 1]?.key !== row.key) {
+      if (at > 0) lines.push('');
+      lines.push(row.heading, '');
+    }
+    lines.push(...row.lines);
+  });
+  if (count < rows.length) lines.push(moreLine(rows.length - count));
+  return [...lines, ''];
+}
+
+// A collapsed block: the summary line, a blank line (so the list renders as Markdown), the lines
+function details(summary: string, lines: string[]): string[] {
+  return ['<details>', `<summary>${summary}</summary>`, '', ...lines, '</details>', ''];
+}
+
+// The first line of the comment after its marker: the mark of the outcome, the command, the
+// outcome, and the verdict's sentence, which the terminal's verdict line says too
+function headingLine(record: ReviewRecord): string {
+  const mark = record.outcome === 'failed' ? COMMENT_MARKS.fail : COMMENT_MARKS.ok;
+  return `## ${mark} bfloo review: ${record.outcome}: ${verdictSentence(record)}`;
+}
+
+// A commit's short form as the direction shows it: plain, as git writes it; a commit that is not
+// hexadecimal (a record from elsewhere) is put in a code span, so nothing in it reaches the page
+function commitText(commit: string): string {
+  const short = shortCommit(commit);
+  return /^[0-9a-f]+$/i.test(short) ? short : inlineCode(short);
+}
+
+// The direction: the base's name and the merge base's commit, an arrow, the head's name and commit,
+// then the note saying the head branched off the base, as the terminal's direction says it
+function directionMarkdown(record: ReviewRecord, headName: string): string[] {
+  const from = `${inlineCode(record.base.ref)} ${commitText(record.base.commit)}`;
+  const to = `${inlineCode(headName)} ${commitText(record.head.commit)}`;
+  return [`${from} → ${to}`, '', `_${branchNote(headName, record.base.ref, inlineCode)}_`];
+}
+
+// The counts as a one-row table, a zero shown as 0, its cells padded so the source lines up
+function countsTable(record: ReviewRecord): string[] {
+  const { danger, warning, note } = record.counts;
+  const columns = [
+    ['Changes', record.changes.length],
+    [`${COMMENT_MARKS.fail} Dangers`, danger],
+    [`${COMMENT_MARKS.warn} Warnings`, warning],
+    [`${COMMENT_MARKS.note} Notes`, note]
+  ] as const;
+
+  // Each column as wide as the wider of its heading and its count, as the emoji in a heading are
+  // drawn (a cross is two columns wide)
+  const widths = columns.map(([title, count]) =>
+    Math.max(displayWidth(title), displayWidth(`${count}`))
+  );
+  const row = (cells: string[]) =>
+    `| ${cells.map((cell, at) => cell + ' '.repeat((widths[at] ?? 0) - displayWidth(cell))).join(' | ')} |`;
+  return [
+    row(columns.map(([title]) => title)),
+    `| ${widths.map((width) => '-'.repeat(width)).join(' | ')} |`,
+    row(columns.map(([, count]) => `${count}`))
+  ];
+}
+
+/**
+ * Renders the pull request comment from a record, in the design of the terminal's report. Its
+ * first line is `COMMENT_MARKER`, so a later run edits this comment instead of adding another.
+ * Then, each part a blank line apart:
+ *
+ * - the heading, `## ❌ bfloo review: failed: 1 danger blocks this pull request`: the verdict's
+ *   mark, `bfloo review`, the outcome and the terminal's verdict sentence (`verdictSentence`);
+ * - the direction, `` `main` 6d062a8 → `drop-nickname` 751f309 ``, and the note that the head
+ *   branched off the base;
+ * - the counts as a one-row table, a zero shown as 0;
+ * - the findings grouped by table (`### `users``), the tables holding a danger first, then a
+ *   warning, then only notes, and within a table the gravest first, as the terminal's tree orders
+ *   them; each a bullet with its mark, what it is about in bold, the terminal's words for it, and
+ *   its code linked to its section of the findings page. With no findings, the changes the same
+ *   way, with their signs; with neither, `No schema changes.`;
+ * - on a failed review, `**Next:**` and the terminal's next step;
+ * - every change, by table, collapsed, when there are findings above it; and the tables left out,
+ *   collapsed.
+ *
+ * Every name and type a team wrote is in a code span, so none can break the comment or add HTML.
+ * A bullet is wrapped at `COMMENT_WRAP_WIDTH` with two spaces under its text.
+ *
+ * The body stays within `COMMENT_MAX_CHARS`, as GitHub refuses a longer one. The marker, heading,
+ * direction, counts and next step always stay. The findings come first, the gravest first, and are
+ * cut if they alone are too many; the changes and the left-out tables fill what room is left. A
+ * list that is cut ends with `- and N more, see the review record`.
+ *
+ * @param record - The review record.
+ * @param headName - The name to show for the head: the current branch for a head given as `HEAD`,
+ * as the terminal shows it; left out: the head's ref as typed.
+ * @returns The comment's Markdown, ending with a newline.
+ */
+export function commentOf(record: ReviewRecord, headName: string = record.head.ref): string {
+  // 1. The marker, the heading, the direction and the counts
+  const lines = [
+    COMMENT_MARKER,
+    headingLine(record),
+    '',
+    ...directionMarkdown(record, headName),
+    '',
+    ...countsTable(record),
+    ''
+  ];
+
+  // 2. What is left to say after the list: the next step, then the collapsed blocks. With findings
+  // the changes are collapsed; with none they are the list, so no block repeats them
+  const next = nextWords(record);
+  const nextLines =
+    next === undefined
+      ? []
+      : [...wrappedMarkdown(`**Next:** ${markdownWords(next)}`, COMMENT_WRAP_WIDTH, ''), ''];
+  const findings = record.findings.length > 0;
+  const blocks = [findings && record.changes.length > 0, record.leftOut.length > 0].filter(
+    Boolean
+  ).length;
+
+  // 3. The findings, or the changes when there are none, or why there is nothing to list
+  if (record.changes.length === 0 && !findings) {
+    lines.push('No schema changes.', '');
+  } else {
+    const docs = new Map(record.findings.map((found) => [found.code, found.docs]));
+    const rows = findings
+      ? findingEntries(record.findings, [], CODE_MARKS).map((entry) => findingRow(entry, docs))
+      : changeEntries(record.changes, CODE_MARKS).map(changeRow);
+    const room = roomLeft(lines, blocks) - nextLines.join('\n').length - 1;
+    lines.push(...listLines(rows, room));
+  }
+  lines.push(...nextLines);
+
+  // 4. Every change, collapsed, as many as the room holds
+  if (findings && record.changes.length > 0) {
+    const rows = changeEntries(record.changes, CODE_MARKS).map(changeRow);
+    lines.push(
+      ...details(`All changes (${record.changes.length})`, listLines(rows, roomLeft(lines, blocks)))
+    );
+  }
+
+  // 5. What the snapshots left out, collapsed, as many as the room holds
+  if (record.leftOut.length > 0) {
+    const out = record.leftOut.map((item) =>
+      wrappedMarkdown(`- ${leftOutSentence(item)}`, COMMENT_WRAP_WIDTH, COMMENT_CONTINUATION).join(
+        '\n'
+      )
+    );
+    const shown = fitted(out, roomLeft(lines, 1));
+    lines.push(
+      ...details(`Not compared (${record.leftOut.length})`, [LEFT_OUT_INTRO, '', ...shown, ''])
+    );
+  }
+  return `${lines.join('\n').trimEnd()}\n`;
+}

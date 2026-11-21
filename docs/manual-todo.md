@@ -54,6 +54,7 @@ and the item leaves this list.
 The pages quote the CLI's messages as they are. When these change, the pages that quote them
 change in the same commit:
 
-- "No Bfloo project here", "Bfloo supports PostgreSQL 16", "bfloo did not compare these tables",
-  "Bfloo could not review this pull request": the product named as the Bfloo CLI.
+- "No Bfloo project here", "Bfloo supports PostgreSQL 16", "bfloo did not compare these tables":
+  the product named as the Bfloo CLI. ("Bfloo could not review this pull request" is now the
+  comment's heading `bfloo review: could not review this pull request`, as of 2026-11-22.)
 - The left-out line that puts a list of tools in one code span.

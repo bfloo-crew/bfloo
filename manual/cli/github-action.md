@@ -30,6 +30,70 @@ On each run, in your job:
    The comment is posted only on a `pull_request` event, and not for a fork's pull request; on
    other events the review is in the job summary and the outputs.
 
+## What the comment looks like
+
+The comment is the one [`bfloo review --comment`](review.md#the-pull-request-comment) writes: the
+verdict as a heading, the two sides compared, the counts as a table, the findings under the table
+each is about, and what to do next. For a pull request that drops a column:
+
+```text
+<!-- bfloo:review -->
+## ❌ bfloo review: failed: 1 danger blocks this pull request
+
+`main` f47ebac → `drop-nickname` bb525e1
+
+_from where `drop-nickname` branched off `main`_
+
+| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |
+| ------- | ---------- | ----------- | -------- |
+| 1       | 1          | 0           | 0        |
+
+### `users`
+
+- ❌ **`nickname`**: dropped: its data is lost
+  ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))
+
+**Next:** fix the danger, or have a person accept it at deploy (`bfloo gate --accept-danger`).
+
+<details>
+<summary>All changes (1)</summary>
+
+### `users`
+
+- `-` **`nickname`**: column removed
+
+</details>
+
+<details>
+<summary>Not compared (1)</summary>
+
+bfloo did not compare these tables.
+
+- `drizzle.__drizzle_migrations`: named as a migration tool's own table (`Drizzle`).
+
+</details>
+```
+
+The first line is a marker GitHub does not show, which the Action finds its comment by, so each
+push edits the one comment. The job summary holds the same text.
+
+When the review could not be made, the comment is this instead, with what the Bfloo CLI printed in
+a block (here a `--base` that names no commit):
+
+````text
+<!-- bfloo:review -->
+## ⚠️ bfloo review: could not review this pull request
+
+```text
+✗ bfloo review could not be made: nope names no commit here
+
+  ref      nope
+  option   --base
+
+  Next: git branch -a lists the branches, git log the commits.
+```
+````
+
 The Bfloo CLI sees only the database's structure at the merge base and at the head, so a migration
 done in two steps is told as one change: see
 [what the Bfloo CLI sees and does not](findings.md#what-the-bfloo-cli-sees-and-what-it-does-not).
@@ -87,10 +151,10 @@ fetched, a time limit passed, a database that could not be reached). The job end
 code of `bfloo review` ([all the codes](exit-codes.md)), and the `outcome` output tells the two
 apart too: a dangerous migration ends with code 1 and `failed`; a review that could not be made
 ends with code 4 and `could-not-review`; a wrong call (a bad `time-limit`, say) ends with code 2.
-For a problem, the comment reads "Bfloo could not review this pull request" and shows the last
-lines of what the Bfloo CLI said; it replaces the comment an earlier run left, so a stale "passed"
-never stays beside a red check. The whole message is in the log of the "Review the migrations"
-step.
+For a problem, the comment's heading reads "bfloo review: could not review this pull request" and
+it shows the last lines of what the Bfloo CLI said, which end with its next step; it replaces the
+comment an earlier run left, so a stale "passed" never stays beside a red check. The whole message
+is in the log of the "Review the migrations" step.
 
 The Action can be used more than once in a job (two migration tools, two folders): each use starts
 its own database and removes it, and empties `BFLOO_REPLAY_DATABASE_URL` afterwards. A database you

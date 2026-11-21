@@ -97,6 +97,79 @@ files written.
 The check fails (`failed`, exit code 1) when there is a `danger` finding. A `warning` or a `note`
 is shown and never fails it.
 
+### The pull request comment
+
+`--comment` writes the same review as Markdown, for GitHub to draw. This is a comment as the
+command writes it (your commit ids differ), for a pull request that drops a column, adds an index
+and adds a table:
+
+```text
+<!-- bfloo:review -->
+## ❌ bfloo review: failed: 1 danger blocks this pull request
+
+`main` 4d91e2e → `drop-nickname` 62ad87d
+
+_from where `drop-nickname` branched off `main`_
+
+| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |
+| ------- | ---------- | ----------- | -------- |
+| 3       | 1          | 0           | 1        |
+
+### `users`
+
+- ❌ **`nickname`**: dropped: its data is lost
+  ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))
+- ℹ️ **`users_email_idx`**: index added: writes to `users` wait while it is built, unless it is
+  built CONCURRENTLY
+  ([index-added](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#index-added))
+
+**Next:** fix the danger, or have a person accept it at deploy (`bfloo gate --accept-danger`).
+
+<details>
+<summary>All changes (3)</summary>
+
+### `orders`
+
+- `+` table added
+
+### `users`
+
+- `-` **`nickname`**: column removed
+- `+` **`users_email_idx`**: index added
+
+</details>
+
+<details>
+<summary>Not compared (1)</summary>
+
+bfloo did not compare these tables.
+
+- `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`).
+
+</details>
+```
+
+Its parts, in order:
+
+- The first line is the marker the Bfloo CLI and the [GitHub Action](github-action.md) find the
+  comment by, which GitHub does not show. The heading is the mark of the outcome (`✅` passed, `❌`
+  failed), the outcome and the same sentence the text's first line has.
+- The two sides compared: the base as the merge base's commit, then the head, each name in a code
+  span, and where the head branched off.
+- The counts as a table, a zero shown as `0`.
+- The findings by table, the tables holding a danger first, then a warning, then only notes, and
+  within a table the gravest first. Each has its mark (`❌` danger, `⚠️` warning, `ℹ️` note), what it
+  is about in bold, what happens to it, and its code, a link to its section of
+  [Findings](findings.md). A finding about a table itself has no name in bold. With no findings,
+  the changes are listed the same way, each with a sign: `+` added, `-` removed, `~` changed.
+- `Next:` after a failed review, the same step the text gives.
+- Every change by table, and the tables left out, each folded away until opened. A long list is
+  cut to what GitHub allows in one comment (65,536 characters) and ends with
+  `- and N more, see the review record`.
+
+Every name from your database, a table, a column, an index or a type, is in a code span, so a name
+that holds Markdown or HTML shows as it is written. The record and `--json` do not change.
+
 ## Environment variables
 
 | Variable                    | What it does                                                                        |

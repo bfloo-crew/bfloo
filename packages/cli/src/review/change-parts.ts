@@ -1,7 +1,8 @@
-// A change told in short words for the terminal's tree of changes, which `bfloo review` shows when a
-// pull request has changes and no findings: where it sits, a sign for whether something was added,
-// removed or changed, and a few words, with no Markdown. The longer line the comment lists is
-// `change-words.ts`'s
+// A change told in short words for a report's list of changes, which `bfloo review` shows when a
+// pull request has changes and no findings, and the pull request comment lists in full: where it
+// sits, a sign for whether something was added, removed or changed, and a few words. The terminal
+// shows its names as plain text, the comment in code spans (as of 2026-11-22). The longer line the
+// record's readers get is `change-words.ts`'s
 
 import type { Change, ColumnFieldChanges, EnumName, TableName } from '../diff/types.ts';
 import {
@@ -13,7 +14,7 @@ import {
   labelList
 } from './change-words.ts';
 import { constraintNoun } from './constraint-words.ts';
-import { PLAIN_MARKS } from './finding-marks.ts';
+import { type Marks, PLAIN_MARKS } from './finding-marks.ts';
 import type { FindingGroup } from './finding-parts.ts';
 import { tableText } from './names.ts';
 
@@ -52,46 +53,57 @@ function inType(
   return { group: { kind: 'type', name: tableText(enumType) }, object, sign, text };
 }
 
-// A field that can be absent, told as added, dropped or changed: `default added: 0`
-function fieldWords(label: string, before: string | null, after: string | null): string {
-  if (before === null) return `${label} added: ${after ?? ''}`;
-  if (after === null) return `${label} dropped: ${before}`;
-  return `${label} changed: ${before} to ${after}`;
+// A field that can be absent, told as added, dropped or changed: `default added: 0`, its values
+// shown as the marks show them
+function fieldWords(
+  label: string,
+  before: string | null,
+  after: string | null,
+  marks: Marks
+): string {
+  if (before === null) return `${label} added: ${marks.text(after ?? '')}`;
+  if (after === null) return `${label} dropped: ${marks.text(before)}`;
+  return `${label} changed: ${marks.text(before)} to ${marks.text(after)}`;
 }
 
 // What a changed column's fields come to, one part for each, in the order a column's keys are
 // written
-function columnFieldWords(fields: ColumnFieldChanges): string {
+function columnFieldWords(fields: ColumnFieldChanges, marks: Marks): string {
   const parts: string[] = [];
   if (fields.type !== undefined) {
-    parts.push(`type changed: ${fields.type.before} to ${fields.type.after}`);
+    parts.push(
+      `type changed: ${marks.text(fields.type.before)} to ${marks.text(fields.type.after)}`
+    );
   }
   if (fields.notNull !== undefined) {
     parts.push(fields.notNull.after ? 'NOT NULL added' : 'NOT NULL dropped');
   }
   if (fields.default !== undefined) {
-    parts.push(fieldWords('default', fields.default.before, fields.default.after));
+    parts.push(fieldWords('default', fields.default.before, fields.default.after, marks));
   }
   if (fields.identity !== undefined) {
-    parts.push(fieldWords('identity', fields.identity.before, fields.identity.after));
+    parts.push(fieldWords('identity', fields.identity.before, fields.identity.after, marks));
   }
   if (fields.generated !== undefined) {
-    parts.push(fieldWords('expression', fields.generated.before, fields.generated.after));
+    parts.push(fieldWords('expression', fields.generated.before, fields.generated.after, marks));
   }
   if (fields.collation !== undefined) {
-    parts.push(fieldWords('collation', fields.collation.before, fields.collation.after));
+    parts.push(fieldWords('collation', fields.collation.before, fields.collation.after, marks));
   }
   return parts.join('; ');
 }
 
 /**
- * Tells one change in the parts the terminal's tree of changes shows: its table or enum type, the
- * column, constraint, index or label it is about, a sign, and a few words.
+ * Tells one change in the parts a report's list of changes shows: its table or enum type, the
+ * column, constraint, index or label it is about, a sign, and a few words. The group and the
+ * object are plain names; the names, types and definitions inside the words are shown as `marks`
+ * show them.
  *
  * @param change - The change.
+ * @param marks - How those are shown; left out: as plain text, for the terminal's tree.
  * @returns Its group, object, sign and words.
  */
-export function changeParts(change: Change): ChangeParts {
+export function changeParts(change: Change, marks: Marks = PLAIN_MARKS): ChangeParts {
   switch (change.type) {
     case 'table-added':
       return inTable(change.table, '+', null, `${kindNoun(change.tableKind).toLowerCase()} added`);
@@ -103,9 +115,9 @@ export function changeParts(change: Change): ChangeParts {
         `${kindNoun(change.tableKind).toLowerCase()} removed`
       );
     case 'table-renamed':
-      return inTable(change.after, '~', null, `renamed from ${tableText(change.before)}`);
+      return inTable(change.after, '~', null, `renamed from ${marks.table(change.before)}`);
     case 'table-moved':
-      return inTable(change.after, '~', null, `moved from ${tableText(change.before)}`);
+      return inTable(change.after, '~', null, `moved from ${marks.table(change.before)}`);
     case 'table-kind-changed': {
       const { before, after } = change.tableKind;
       return inTable(
@@ -120,48 +132,43 @@ export function changeParts(change: Change): ChangeParts {
         change.table,
         '~',
         null,
-        `attached to ${tableText(change.parent)} as a partition ${PLAIN_MARKS.definition(change.bound)}`
+        `attached to ${marks.table(change.parent)} as a partition ${marks.definition(change.bound)}`
       );
     case 'partition-bound-changed':
       return inTable(
         change.table,
         '~',
         null,
-        `partition of ${tableText(change.parent)} changes its bounds from ${PLAIN_MARKS.definition(change.bound.before)} to ${PLAIN_MARKS.definition(change.bound.after)}`
+        `partition of ${marks.table(change.parent)} changes its bounds from ${marks.definition(change.bound.before)} to ${marks.definition(change.bound.after)}`
       );
     case 'partition-detached':
       return inTable(
         change.table,
         '~',
         null,
-        `detached from ${tableText(change.parent)}: it is a table of its own now`
+        `detached from ${marks.table(change.parent)}: it is a table of its own now`
       );
     case 'column-added':
       return inTable(
         change.table,
         '+',
         change.column.name,
-        `column added (${columnTraits(change.column, PLAIN_MARKS)})`
+        `column added (${columnTraits(change.column, marks)})`
       );
     case 'column-removed':
       return inTable(change.table, '-', change.column.name, 'column removed');
     case 'column-renamed':
-      return inTable(change.table, '~', change.after, `renamed from ${change.before}`);
+      return inTable(change.table, '~', change.after, `renamed from ${marks.text(change.before)}`);
     case 'column-changed':
-      return inTable(change.table, '~', change.column, columnFieldWords(change.fields));
+      return inTable(change.table, '~', change.column, columnFieldWords(change.fields, marks));
     case 'enum-added':
-      return inType(
-        change.enumType,
-        '+',
-        null,
-        `added with ${labelList(change.labels, PLAIN_MARKS)}`
-      );
+      return inType(change.enumType, '+', null, `added with ${labelList(change.labels, marks)}`);
     case 'enum-removed':
       return inType(change.enumType, '-', null, 'removed');
     case 'enum-renamed':
-      return inType(change.after, '~', null, `renamed from ${tableText(change.before)}`);
+      return inType(change.after, '~', null, `renamed from ${marks.table(change.before)}`);
     case 'enum-moved':
-      return inType(change.after, '~', null, `moved from ${tableText(change.before)}`);
+      return inType(change.after, '~', null, `moved from ${marks.table(change.before)}`);
     case 'enum-label-added':
       return inType(
         change.enumType,
@@ -169,19 +176,24 @@ export function changeParts(change: Change): ChangeParts {
         change.label,
         change.precededBy === null
           ? 'label added as the first label'
-          : `label added after ${change.precededBy}`
+          : `label added after ${marks.text(change.precededBy)}`
       );
     case 'enum-label-removed':
       return inType(change.enumType, '-', change.label, 'label removed');
     case 'enum-label-renamed':
-      return inType(change.enumType, '~', change.after, `label renamed from ${change.before}`);
+      return inType(
+        change.enumType,
+        '~',
+        change.after,
+        `label renamed from ${marks.text(change.before)}`
+      );
     case 'enum-labels-reordered': {
       const { before, after } = change.labels;
       return inType(
         change.enumType,
         '~',
         null,
-        `labels change order from ${labelList(before, PLAIN_MARKS)} to ${labelList(after, PLAIN_MARKS)}`
+        `labels change order from ${labelList(before, marks)} to ${labelList(after, marks)}`
       );
     }
     case 'constraint-added':
@@ -199,7 +211,12 @@ export function changeParts(change: Change): ChangeParts {
       );
     }
     case 'constraint-renamed':
-      return inTable(change.table, '~', change.after, `constraint renamed from ${change.before}`);
+      return inTable(
+        change.table,
+        '~',
+        change.after,
+        `constraint renamed from ${marks.text(change.before)}`
+      );
     case 'constraint-made-again': {
       const { before, after } = change;
       const noun = constraintNoun(after.kind).toLowerCase();
@@ -209,7 +226,7 @@ export function changeParts(change: Change): ChangeParts {
         after.name,
         before.name === after.name
           ? `${noun} made again, the same rule`
-          : `${noun} dropped and added again, the same rule (it was ${before.name})`
+          : `${noun} dropped and added again, the same rule (it was ${marks.text(before.name)})`
       );
     }
     case 'constraint-changed': {
@@ -218,7 +235,7 @@ export function changeParts(change: Change): ChangeParts {
         change.table,
         '~',
         change.after.name,
-        `${noun} changes: ${constraintChangeTold(change, PLAIN_MARKS)}`
+        `${noun} changes: ${constraintChangeTold(change, marks)}`
       );
     }
     case 'index-added':
@@ -236,14 +253,19 @@ export function changeParts(change: Change): ChangeParts {
       );
     }
     case 'index-renamed':
-      return inTable(change.table, '~', change.after, `index renamed from ${change.before}`);
+      return inTable(
+        change.table,
+        '~',
+        change.after,
+        `index renamed from ${marks.text(change.before)}`
+      );
     case 'index-changed': {
       const noun = change.after.unique ? 'unique index' : 'index';
       return inTable(
         change.table,
         '~',
         change.after.name,
-        `${noun} changes: ${indexChangeTold(change, PLAIN_MARKS)}`
+        `${noun} changes: ${indexChangeTold(change, marks)}`
       );
     }
     default: {

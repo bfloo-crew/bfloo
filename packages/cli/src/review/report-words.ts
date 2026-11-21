@@ -1,48 +1,14 @@
-// The sentences of the pull request comment: what was compared, what fails the check, and what was
-// left out. Its `comparedSentence`, `failsSentence` and `leftOutSentence` are the comment's alone
-// (as of 2026-11-20, the terminal's texts of `bfloo review` and `bfloo gate` are built from the
-// output pieces, and tell a left-out table in `leftOutName` and `leftOutReason`); the comment
-// links each finding instead
+// How a table a snapshot left out is told: in short words for the terminal's footer
+// (`leftOutName`, `leftOutReason`) and as a sentence with every name in a code span for the pull
+// request comment (`leftOutSentence`). The rest of what the two texts say, the verdict, the
+// direction note and the next step, is in `report/review-words.ts` (as of 2026-11-22)
 
-import { shortCommit } from '../lib/git.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
-import { FAILING_SEVERITIES } from './constants.ts';
 import { inlineCode } from './inline-code.ts';
 import { tableCode, tableText } from './names.ts';
-import type { ReviewRecord } from './types.ts';
-
-/** How a ref or a commit is marked in a sentence: the plain marker the specs use; the comment uses a code span. */
-export type Marker = (text: string) => string;
 
 /** The line over the tables a record left out, which the comment and the terminal both start with. */
 export const LEFT_OUT_INTRO = 'bfloo did not compare these tables.';
-
-/**
- * The sentence saying what two sides a review compared: the merge base's short commit and the ref
- * it was found from, then the head's ref and short commit. The review starts where the head
- * branched off the base, so the base is told as the merge base.
- *
- * @param record - The review record, whose base holds the merge base's commit.
- * @param mark - How each ref and commit is marked: as typed in a terminal, in a code span in the
- * comment.
- * @returns The sentence, such as `Compared 6d062a8 (merge base of HEAD~1) with HEAD (47b8b45).`
- */
-export function comparedSentence(
-  record: Pick<ReviewRecord, 'base' | 'head'>,
-  mark: Marker
-): string {
-  const { base, head } = record;
-  return `Compared ${mark(shortCommit(base.commit))} (merge base of ${mark(base.ref)}) with ${mark(head.ref)} (${mark(shortCommit(head.commit))}).`;
-}
-
-/**
- * The sentence saying a failed review fails the check, and until when.
- *
- * @returns The sentence: `The check fails until the danger findings are fixed.`
- */
-export function failsSentence(): string {
-  return `The check fails until the ${FAILING_SEVERITIES.join(' and ')} findings are fixed.`;
-}
 
 /**
  * Where a left-out table is, for the terminal's footer, as every other table is named: `users` in

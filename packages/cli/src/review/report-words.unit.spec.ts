@@ -1,43 +1,9 @@
-// The sentences the comment and the terminal share: what was compared, said plain or in code spans,
-// what fails the check, and each kind of left-out table
+// The words of a left-out table, short for the terminal's footer and as a sentence with every name
+// in a code span for the comment, for each kind of left-out table
 
 import { describe, expect, test } from 'bun:test';
 
-import { inlineCode } from './inline-code.ts';
-import {
-  comparedSentence,
-  failsSentence,
-  leftOutName,
-  leftOutReason,
-  leftOutSentence
-} from './report-words.ts';
-import { recordOf, revision } from './review.fixtures.ts';
-
-// A review of `HEAD~1`'s merge base with `HEAD`
-const RECORD = recordOf({
-  base: revision('HEAD~1', '6d062a8e43eb0f1c2d3e4f5a6b7c8d9e0f1a2b3c'),
-  head: revision('HEAD', '47b8b45a1b2c3d4e5f60718293a4b5c6d7e8f901')
-});
-
-describe('comparedSentence', () => {
-  test('says the merge base first, then the head, as the terminal reads it', () => {
-    expect(comparedSentence(RECORD, (text) => text)).toBe(
-      'Compared 6d062a8 (merge base of HEAD~1) with HEAD (47b8b45).'
-    );
-  });
-
-  test('says the same in code spans for the comment', () => {
-    expect(comparedSentence(RECORD, inlineCode)).toBe(
-      'Compared `6d062a8` (merge base of `HEAD~1`) with `HEAD` (`47b8b45`).'
-    );
-  });
-});
-
-describe('failsSentence', () => {
-  test('says the check fails until the danger findings are fixed', () => {
-    expect(failsSentence()).toBe('The check fails until the danger findings are fixed.');
-  });
-});
+import { leftOutName, leftOutReason, leftOutSentence } from './report-words.ts';
 
 describe('leftOutName and leftOutReason', () => {
   test('name the table as every table is named: with its schema, unless that is public', () => {

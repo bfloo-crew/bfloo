@@ -3,7 +3,7 @@
 // out and the files written, each part under the verdict as the design draws it. The pieces it
 // shares with `bfloo gate` are in `report/`. The unit spec checks it whole
 
-import { asCommand, asPath, say } from '@bfloo/words';
+import { asPath, say } from '@bfloo/words';
 
 import { shortCommit } from '../../lib/git.ts';
 import { directionLines } from '../../output/direction.ts';
@@ -16,7 +16,7 @@ import { recordCounts } from '../../report/counts.ts';
 import { findingsLink } from '../../report/findings-link.ts';
 import { reportFooter } from '../../report/footer.ts';
 import { listed } from '../../report/listing.ts';
-import { howMany } from '../../report/plural.ts';
+import { branchNote, nextWords, verdictSentence } from '../../report/review-words.ts';
 import { changeEntries, findingEntries } from '../../report/tree-entries.ts';
 import type { ReviewRecord } from '../../review/types.ts';
 
@@ -26,28 +26,6 @@ export interface WrittenFiles {
   comment?: string;
   /** The review record's JSON, when `--record` named a file. */
   record?: string;
-}
-
-// The sentence of the verdict: what blocks the pull request, or what is left to read, or why there
-// is nothing to
-function verdictSentence(record: ReviewRecord): string {
-  // 1. A failed review: the dangers that block, in the singular or the plural of the verb
-  const { danger, warning, note } = record.counts;
-  if (record.outcome === 'failed') {
-    return `${danger} ${danger === 1 ? 'danger blocks' : 'dangers block'} this pull request`;
-  }
-
-  // 2. A pass with findings: the kinds there are to read, only those
-  if (record.findings.length > 0) {
-    const kinds = [
-      ...(warning > 0 ? [howMany(warning, 'warning')] : []),
-      ...(note > 0 ? [howMany(note, 'note')] : [])
-    ];
-    return `no dangers; ${kinds.join(' and ')} to read`;
-  }
-
-  // 3. A pass with none: changes that hold nothing risky, or no changes
-  return record.changes.length === 0 ? 'no schema changes' : 'no destructive or risky steps';
 }
 
 // What the review lists under its counts: the findings by table, the first ones and how many more
@@ -62,15 +40,9 @@ function listing(record: ReviewRecord): Line[] {
 // What to do and where each finding is told: the next step on a failed review, and a link to the
 // page that tells every finding when there is any
 function advice(record: ReviewRecord): Line[] {
-  const dangers = record.counts.danger;
+  const next = nextWords(record);
   return [
-    ...(record.outcome === 'failed'
-      ? [
-          nextStep(
-            say`fix the ${dangers === 1 ? 'danger' : 'dangers'}, or have a person accept ${dangers === 1 ? 'it' : 'them'} at deploy (${asCommand('bfloo gate --accept-danger')}).`
-          )
-        ]
-      : []),
+    ...(next === undefined ? [] : [nextStep(next)]),
     ...(record.findings.length > 0 ? [findingsLink()] : [])
   ];
 }
@@ -102,8 +74,9 @@ function footer(record: ReviewRecord, written: WrittenFiles): Line[] {
  * - the footer, dim: the tables left out (the first `SHOWN_LEFT_OUT`, the rest counted), and
  *   where the files were written.
  *
- * No Markdown shows: a name is bold. The sentences the comment shares are in
- * `review/report-words.ts`; a finding's words for the tree are `findingParts`'s.
+ * No Markdown shows: a name is bold. The words the pull request comment shares (the verdict's
+ * sentence, the next step, the note under the direction) are in `report/review-words.ts`; a
+ * finding's words for the tree are `findingParts`'s.
  *
  * @param record - The review record (its base is the merge base of the ref it names and the head).
  * @param written - The files that were written.
@@ -131,7 +104,7 @@ export function renderReview(
       from: { name: record.base.ref, commit: shortCommit(record.base.commit) },
       to: { name: headName, commit: shortCommit(record.head.commit) },
       kind: 'change',
-      note: `from where ${headName} branched off ${record.base.ref}`
+      note: branchNote(headName, record.base.ref)
     }),
     [recordCounts(record)],
     listing(record),

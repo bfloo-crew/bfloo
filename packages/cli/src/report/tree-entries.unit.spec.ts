@@ -4,6 +4,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { CODE_MARKS } from '../review/finding-marks.ts';
 import { at, CHANGES, FINDINGS, found, foundEnum } from '../review/review.fixtures.ts';
 import { changeEntries, driftEntries, findingEntries } from './tree-entries.ts';
 
@@ -106,6 +107,35 @@ describe('findingEntries', () => {
 
   test('gives none for no findings', () => {
     expect(findingEntries([])).toEqual([]);
+  });
+});
+
+describe('findingEntries with the comment’s marks', () => {
+  test('tells each predicate with its names in code spans, the place and the order unchanged', () => {
+    const findings = [FINDINGS['index-added'], FINDINGS['table-renamed']];
+    const plain = findingEntries(findings);
+    const coded = findingEntries(findings, [], CODE_MARKS);
+
+    expect(coded.map(({ group, object, mark, code }) => [group, object, mark, code])).toEqual(
+      plain.map(({ group, object, mark, code }) => [group, object, mark, code])
+    );
+    expect(coded.map(({ text }) => text)).toEqual([
+      ['renamed from `users`: code that still uses the old name fails'],
+      ['index added: writes to `users` wait while it is built, unless it is built CONCURRENTLY']
+    ]);
+  });
+});
+
+describe('changeEntries with the comment’s marks', () => {
+  test('tells each change’s words with its names in code spans', () => {
+    expect(changeEntries([CHANGES['table-renamed']], CODE_MARKS)).toEqual([
+      {
+        group: { kind: 'table', name: 'people' },
+        object: null,
+        sign: '~',
+        text: ['renamed from `users`']
+      }
+    ]);
   });
 });
 

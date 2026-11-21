@@ -33,7 +33,13 @@ const USERS = 'CREATE TABLE users (id integer PRIMARY KEY, email text NOT NULL);
 
 // A finding's closing link in the comment: its code, linked to its section of the findings page
 function codeLink(code: string): string {
-  return `[${code}](${FINDINGS_DOCS}#${code})`;
+  return `([${code}](${FINDINGS_DOCS}#${code}))`;
+}
+
+// A comment with each wrapped bullet joined into the one line it is on the page: a line that
+// starts with two spaces continues the line before it
+function flat(comment: string): string {
+  return comment.replace(/\n {2}(?=\S)/g, ' ');
 }
 
 // What the footer says of the tables left out: every run here leaves out the migration tool's table
@@ -214,7 +220,10 @@ describePostgres("the run's server", () => {
         stderr: ''
       });
       expect(readFileSync(comment, 'utf8')).toStartWith('<!-- bfloo:review -->\n');
-      expect(readFileSync(comment, 'utf8')).toContain('No destructive or risky steps found.');
+      expect(readFileSync(comment, 'utf8')).toContain(
+        '## ✅ bfloo review: passed: no destructive or risky steps\n'
+      );
+      expect(readFileSync(comment, 'utf8')).toContain('### `posts`\n\n- `+` table added\n');
 
       const written = JSON.parse(readFileSync(record, 'utf8'));
 
@@ -327,13 +336,18 @@ describePostgres("the run's server", () => {
       const again = await freshDatabase();
       const repo = addingATable();
       git(repo, 'switch', '-q', '-c', 'add-posts');
+      const comment = join(tempFolder(), 'comment.md');
       const args = ['--base', 'main~1', '--migrate', MIGRATE];
 
-      const text = await review(args, repo, shellOf(connection));
+      const text = await review([...args, '--comment', comment], repo, shellOf(connection));
       const record = await review([...args, '--json'], repo, shellOf(again.connection));
 
       expect(text.stdout).toContain(
         `  main~1 ${shortOf(repo, 'main~1')} ──▶ add-posts ${shortOf(repo, 'HEAD')}\n  from where add-posts branched off main~1\n`
+      );
+      // The comment names the branch too, as the terminal does, not `HEAD`
+      expect(readFileSync(comment, 'utf8')).toContain(
+        `\`main~1\` ${shortOf(repo, 'main~1')} → \`add-posts\` ${shortOf(repo, 'HEAD')}\n`
       );
       expect(JSON.parse(record.stdout).head.ref).toBe('HEAD');
     });
@@ -579,44 +593,67 @@ describePostgres("the run's server", () => {
       expect(readFileSync(comment, 'utf8')).toBe(
         linesOf(
           '<!-- bfloo:review -->',
-          '## bfloo review: failed',
+          '## ❌ bfloo review: failed: 1 danger blocks this pull request',
           '',
-          `Compared \`${shortOf(repo, 'main~1')}\` (merge base of \`main~1\`) with \`main\` (\`${shortOf(repo, 'main')}\`).`,
+          `\`main~1\` ${shortOf(repo, 'main~1')} → \`main\` ${shortOf(repo, 'main')}`,
           '',
-          'Findings: danger: 1, warning: 2, note: 1.',
+          '_from where `main` branched off `main~1`_',
           '',
-          'The check fails until the danger findings are fixed.',
+          '| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |',
+          '| ------- | ---------- | ----------- | -------- |',
+          '| 5       | 1          | 2           | 1        |',
           '',
-          '### Danger',
+          '### type `staff_role`',
           '',
-          `- Label \`INTERN\` is removed from enum type \`staff_role\`: the migration fails if any row still holds it. ${codeLink('enum-label-removed')}`,
+          '- ❌ **`INTERN`**: label removed: the migration fails if any row still holds it',
+          `  ${codeLink('enum-label-removed')}`,
           '',
-          '### Warnings',
+          '### `clinic`',
           '',
-          `- Unique constraint \`clinic_name_key\` on \`clinic\` is removed: the database no longer enforces it. ${codeLink('constraint-removed')}`,
-          `- Foreign key \`pet_clinic_id_fkey\` on \`pet\` is added: the migration fails if a row points at no row of \`clinic\`. Unless it was added NOT VALID and validated after, writes to both tables wait while the rows are checked. ${codeLink('constraint-added')}`,
+          '- ⚠️ **`clinic_name_key`**: unique constraint removed: the database no longer enforces it',
+          `  ${codeLink('constraint-removed')}`,
           '',
-          '### Notes',
+          '### `pet`',
           '',
-          `- Index \`pet_species_idx\` on \`pet\` is added: unless it is built CONCURRENTLY, writes to \`pet\` wait while it is built. ${codeLink('index-added')}`,
+          '- ⚠️ **`pet_clinic_id_fkey`**: foreign key added: the migration fails if a row points at no row of',
+          '  `clinic`. Unless it was added NOT VALID and validated after, writes to both tables wait while the',
+          '  rows are checked',
+          `  ${codeLink('constraint-added')}`,
+          '- ℹ️ **`pet_species_idx`**: index added: writes to `pet` wait while it is built, unless it is built',
+          '  CONCURRENTLY',
+          `  ${codeLink('index-added')}`,
+          '',
+          '**Next:** fix the danger, or have a person accept it at deploy (`bfloo gate --accept-danger`).',
           '',
           '<details>',
           '<summary>All changes (5)</summary>',
           '',
-          '- Label `NO_SHOW` is added to enum type `appointment_status`, after `DONE`.',
-          '- Label `INTERN` is removed from enum type `staff_role`.',
-          '- Unique constraint `clinic_name_key` on `clinic` is removed: `UNIQUE (name)`.',
-          '- Foreign key `pet_clinic_id_fkey` on `pet` is added: `FOREIGN KEY (clinic_id) REFERENCES public.clinic(id) ON DELETE CASCADE`.',
-          '- Index `pet_species_idx` on `pet` is added: `CREATE INDEX pet_species_idx ON public.pet USING btree (species)`.',
+          '### type `appointment_status`',
+          '',
+          '- `+` **`NO_SHOW`**: label added after `DONE`',
+          '',
+          '### type `staff_role`',
+          '',
+          '- `-` **`INTERN`**: label removed',
+          '',
+          '### `clinic`',
+          '',
+          '- `-` **`clinic_name_key`**: unique constraint removed',
+          '',
+          '### `pet`',
+          '',
+          '- `+` **`pet_clinic_id_fkey`**: foreign key added',
+          '- `+` **`pet_species_idx`**: index added',
           '',
           '</details>',
           '',
           '<details>',
-          '<summary>Left out (1)</summary>',
+          '<summary>Not compared (1)</summary>',
           '',
           'bfloo did not compare these tables.',
           '',
-          "- `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`).",
+          "- `schema_migrations`: named as a migration tool's own table",
+          '  (`Rails, golang-migrate, dbmate and Ecto`).',
           '',
           '</details>'
         )
@@ -643,13 +680,15 @@ describePostgres("the run's server", () => {
       const written = readFileSync(comment, 'utf8');
 
       expect(outcome.exitCode).toBe(0);
-      expect(written).toContain('## bfloo review: passed');
-      expect(written).toContain('Findings: danger: 0, warning: 1, note: 1.');
       expect(written).toContain(
-        '- Unique constraint `users_email_key` on `users` is added: the migration fails if two rows share a value. Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built.'
+        '## ✅ bfloo review: passed: no dangers; 1 warning and 1 note to read\n'
       );
-      expect(written).toContain(
-        '- Foreign key `users_team_id_fkey` on `users` is added over only new columns: a row can break it only if the migration fills them first. Unless it was added NOT VALID and validated after, writes to both tables wait while `users` is scanned.'
+      expect(written).toContain('| 4       | 0          | 1           | 1        |');
+      expect(flat(written)).toContain(
+        '- ⚠️ **`users_email_key`**: unique constraint added: the migration fails if two rows share a value. Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built ([constraint-added]'
+      );
+      expect(flat(written)).toContain(
+        '- ℹ️ **`users_team_id_fkey`**: foreign key added over only new columns: a row can break it only if the migration fills them first. Unless it was added NOT VALID and validated after, writes to both tables wait while `users` is scanned ([constraint-added-on-new-columns]'
       );
     });
 

@@ -23,7 +23,7 @@ import { formatOf } from '../../program/options.ts';
 import type { Command, Context, OptionValues } from '../../program/types.ts';
 import { VERSION } from '../../program/version.ts';
 import { optionsHelp, wrongCall } from '../../program/wrong-call.ts';
-import { commentOf } from '../../review/comment.ts';
+import { commentOf } from '../../report/comment.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
 import { reviewRecordOf } from '../../review/record.ts';
 import { optionsOf, REVIEW_OPTIONS } from './options.ts';
@@ -110,7 +110,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // can't be written is a problem naming its path, beside the files that were
   const wanted: { kind: keyof WrittenFiles; path: string; text: string }[] = [];
   if (options.comment !== undefined) {
-    wanted.push({ kind: 'comment', path: options.comment, text: commentOf(record) });
+    wanted.push({ kind: 'comment', path: options.comment, text: commentOf(record, headName) });
   }
   if (options.record !== undefined) {
     wanted.push({

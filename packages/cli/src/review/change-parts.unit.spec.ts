@@ -5,6 +5,7 @@ import { describe, expect, test } from 'bun:test';
 
 import type { Change } from '../diff/types.ts';
 import { changeParts, type ChangeParts } from './change-parts.ts';
+import { CODE_MARKS } from './finding-marks.ts';
 import { at, CHANGES, column, constraint, enumAt, indexOf } from './review.fixtures.ts';
 
 // A table's group
@@ -274,5 +275,63 @@ describe('changeParts', () => {
     expect(changeParts(first).text).toBe('label added as the first label');
     expect(changeParts(dropped).text).toBe('NOT NULL dropped');
     expect(changeParts(added).text).toBe('column added (text)');
+  });
+
+  describe('with the comment’s marks', () => {
+    test.each(Object.values(CHANGES).map((change) => ({ type: change.type, change })))(
+      'tells $type in the same words, the names inside it in code spans, the place unchanged',
+      ({ change }) => {
+        const plain = changeParts(change);
+        const coded = changeParts(change, CODE_MARKS);
+
+        expect(coded.group).toEqual(plain.group);
+        expect(coded.object).toBe(plain.object);
+        expect(coded.sign).toBe(plain.sign);
+        expect(coded.text.replaceAll('`', '')).toBe(plain.text);
+      }
+    );
+
+    test('puts a renamed table, a type, a default and a label in code spans', () => {
+      const changed: Change = {
+        type: 'column-changed',
+        table: at('users'),
+        column: 'age',
+        fields: {
+          type: { before: 'text', after: 'integer' },
+          default: { before: null, after: '0' }
+        }
+      };
+      const label: Change = {
+        type: 'enum-label-added',
+        enumType: enumAt('status'),
+        label: 'B',
+        index: 1,
+        precededBy: 'A'
+      };
+
+      expect(changeParts(CHANGES['table-renamed'], CODE_MARKS).text).toBe('renamed from `users`');
+      expect(changeParts(changed, CODE_MARKS).text).toBe(
+        'type changed: `text` to `integer`; default added: `0`'
+      );
+      expect(changeParts(label, CODE_MARKS).text).toBe('label added after `A`');
+    });
+
+    test('keeps what a team wrote in one code span on one line, and the group and object plain', () => {
+      const hostile = 'a`b\nc';
+      const renamed: Change = {
+        type: 'column-renamed',
+        table: at(hostile),
+        attnum: 1,
+        before: hostile,
+        after: 'x'
+      };
+
+      expect(changeParts(renamed, CODE_MARKS)).toEqual({
+        group: table(hostile),
+        object: 'x',
+        sign: '~',
+        text: 'renamed from ``a`b\\nc``'
+      });
+    });
   });
 });

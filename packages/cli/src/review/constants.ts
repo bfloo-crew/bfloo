@@ -32,8 +32,9 @@ export const BLOCK_RESERVE_CHARS = 250;
 
 /**
  * The most characters of a constraint's or index's definition a finding's sentence shows; a longer
- * one is cut and ends with an ellipsis, so one sentence cannot fill the comment (as of
- * 2026-11-13). The finding's facts and the review record keep the whole definition.
+ * one is cut and ends with an ellipsis, so one sentence cannot fill the record's sentence or a
+ * partition row of the comment (as of 2026-11-22). The finding's facts and the review record keep
+ * the whole definition.
  */
 export const DEFINITION_MAX_CHARS = 300;
 

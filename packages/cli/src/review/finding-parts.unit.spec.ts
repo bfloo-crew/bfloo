@@ -6,6 +6,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { FINDING_CODES } from '../findings/codes.fixtures.ts';
 import type { FindingCode } from '../findings/types.ts';
+import { CODE_MARKS } from './finding-marks.ts';
 import { findingParts, type FindingParts } from './finding-parts.ts';
 import { findingSentence } from './finding-words.ts';
 import { at, FINDINGS, found, foundConstraint, foundIndex } from './review.fixtures.ts';
@@ -315,5 +316,59 @@ describe('findingParts', () => {
     });
 
     expect(findingParts(finding).predicate).toContain(`CHECK (${'x'.repeat(293)}… to CHECK (y)`);
+  });
+
+  describe('with the comment’s marks', () => {
+    test.each(FINDING_CODES)(
+      'tells %s in the same words, the names inside it in code spans, the place unchanged',
+      (code) => {
+        const plain = findingParts(FINDINGS[code]);
+        const coded = findingParts(FINDINGS[code], CODE_MARKS);
+
+        expect(coded.group).toEqual(plain.group);
+        expect(coded.object).toBe(plain.object);
+        expect(coded.predicate.replaceAll('`', '')).toBe(plain.predicate);
+      }
+    );
+
+    test('puts the table, a type, a default and a constraint’s definition in code spans', () => {
+      const index = foundIndex('index-added', 'note', { unique: false });
+      const renamed = FINDINGS['table-renamed'];
+      const removed = FINDINGS['default-removed'];
+      const replaced = FINDINGS['constraint-replaced'];
+
+      expect(findingParts(index, CODE_MARKS).predicate).toBe(
+        'index added: writes to `users` wait while it is built, unless it is built CONCURRENTLY'
+      );
+      expect(findingParts(renamed, CODE_MARKS).predicate).toBe(
+        'renamed from `users`: code that still uses the old name fails'
+      );
+      expect(findingParts(removed, CODE_MARKS).predicate).toStartWith(
+        "loses its default `'new'::text`: "
+      );
+      expect(findingParts(replaced, CODE_MARKS).predicate).toContain(
+        'changes from `CHECK ((age > 0))` to `CHECK ((age > 18))`'
+      );
+    });
+
+    test('keeps what a team wrote in one code span on one line, and the group and object plain', () => {
+      const hostile = 'a`b\nc';
+      const finding = found('column-renamed', 'warning', hostile, { before: hostile }, at(hostile));
+
+      expect(findingParts(finding, CODE_MARKS)).toEqual({
+        group: table(hostile),
+        object: hostile,
+        predicate: 'renamed from ``a`b\\nc``: code that still uses the old name fails'
+      });
+    });
+
+    test('shows an enum type’s moved-from table and a partition’s parent as the marks show a table', () => {
+      expect(findingParts(FINDINGS['enum-moved'], CODE_MARKS).predicate).toBe(
+        'moved from `status`: code that still uses the old name fails'
+      );
+      expect(findingParts(FINDINGS['partition-detached'], CODE_MARKS).predicate).toBe(
+        'detached from `events`: its rows stay here and are no longer in `events`'
+      );
+    });
   });
 });

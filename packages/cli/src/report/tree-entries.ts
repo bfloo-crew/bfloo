@@ -7,6 +7,7 @@ import type { MarkName } from '../output/types.ts';
 import { changeParts } from '../review/change-parts.ts';
 import { SEVERITIES } from '../review/constants.ts';
 import { driftParts } from '../review/drift-parts.ts';
+import { type Marks, PLAIN_MARKS } from '../review/finding-marks.ts';
 import { findingParts } from '../review/finding-parts.ts';
 import type { TreeEntry } from './grouped-tree.ts';
 
@@ -45,16 +46,19 @@ interface RankedGroup {
  * @param findings - The findings of a record, in the diff's order.
  * @param accepted - The findings that were accepted (`--accept-danger`), compared by identity:
  * each one's text ends with `(accepted)`; left out: none.
+ * @param marks - How the names inside each row's words are shown; left out: as plain text, for the
+ * terminal (the comment passes its code spans).
  * @returns The rows, each group's rows together.
  */
 export function findingEntries(
   findings: readonly Finding[],
-  accepted: readonly Finding[] = []
+  accepted: readonly Finding[] = [],
+  marks: Marks = PLAIN_MARKS
 ): TreeEntry[] {
   // 1. Each finding as a row, in its group
   const groups = new Map<string, RankedGroup>();
   findings.forEach((finding, at) => {
-    const { group, object, predicate } = findingParts(finding);
+    const { group, object, predicate } = findingParts(finding, marks);
     const entry: TreeEntry = {
       group,
       object,
@@ -86,11 +90,13 @@ export function findingEntries(
  * The rows of the changes, in the diff's order, each with its sign and a few words.
  *
  * @param changes - The changes of a record.
+ * @param marks - How the names inside each row's words are shown; left out: as plain text, for the
+ * terminal (the comment passes its code spans).
  * @returns The rows.
  */
-export function changeEntries(changes: readonly Change[]): TreeEntry[] {
+export function changeEntries(changes: readonly Change[], marks: Marks = PLAIN_MARKS): TreeEntry[] {
   return changes.map((change) => {
-    const { group, object, sign, text } = changeParts(change);
+    const { group, object, sign, text } = changeParts(change, marks);
     return { group, object, sign, text: [text] };
   });
 }

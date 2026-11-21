@@ -190,9 +190,18 @@ this list: a change that adds, moves or removes a file updates it.
   `counts.ts` (the changes and each severity, the dangers saying how many were accepted),
   `plural.ts` (a count and its word), `findings-link.ts` (the line to the page that tells each
   finding), `footer.ts` (the tables left out and the files written, dim) and `assemble.ts` (the
-  verdict, then each part under it, set apart by a blank line). It may import `output`, `review`,
-  `findings`, `diff` and `snapshot`: the rows are told in `review`'s words and drawn with
-  `output`'s pieces.
+  verdict, then each part under it, set apart by a blank line). Added on 2026-11-22: `review-words.ts`
+  (what a review says, once, for both texts: the verdict's sentence, the next step after a
+  failure, the note under the direction), and the pull request comment: `comment.ts`
+  (`commentOf`: the comment's Markdown, its marker first, then the verdict heading with `❌` or
+  `✅`, the direction, the counts as a table, the findings (or the changes, with no findings) by
+  table in the terminal tree's order with the marks `COMMENT_MARKS`, each bullet ending with its
+  code as a link to the findings page, `**Next:**`, every change in a collapsed block and the
+  tables left out in another, cut to `COMMENT_MAX_CHARS`), `markdown-words.ts` (marked words as
+  Markdown, every marked word in a code span) and `markdown-wrap.ts` (a line of source wrapped
+  only where it changes nothing on the page). It may import `output`, `review`, `findings`,
+  `diff`, `snapshot` and `lib/git.ts` (a commit's short form): the rows are told in `review`'s
+  words and drawn with `output`'s pieces, or written as Markdown.
 - **`output`**: `types.ts` (the text, each span a piece of plain text, a styled word marked by
   what it is, a label, a link or a layout mark, and the outcome), `constants.ts` (how much is
   shown, the list of exit codes `ExitCode` is made from, the codes signals give, the exit code of a
@@ -403,22 +412,22 @@ this list: a change that adds, moves or removes a file updates it.
   or a partition bound, cut to `DEFINITION_MAX_CHARS` for a finding's sentence, or as plain text
   for the tree), `finding-marks.ts` (how the words of a finding or a change show what a team
   wrote: in a code span for the sentence and the comment, as plain text for the terminal's tree),
-  `finding-parts.ts` (a finding in two parts for the tree: the table or enum type and the column,
-  constraint, index or label under it, and what happens to it with no name repeated and no
-  Markdown; the constraint and index findings' are in `constraint-finding-parts.ts` and
-  `index-finding-parts.ts`, which share their effects with the sentences, the sentences staying
-  as they were: the record's `sentence` and the comment do not change), `change-parts.ts` (a
-  change in short words with a sign `+`, `-` or `~`, for the tree of changes of a review with no
-  finding), `report-words.ts` (the sentences the comment and the terminal text share, so each says
-  the same in the same words: what two sides were compared, what fails the check, why a table was
-  left out, in full for the gate and in short words for the review's footer, and where the
-  findings page is), `comment.ts` (`commentOf`: the Markdown of the pull request comment, with
-  its marker first, each finding ending with its code as a link to the page), `gate-record.ts`
+  `finding-parts.ts` (a finding in two parts for a report's rows: the table or enum type and the
+  column, constraint, index or label under it, and what happens to it with no name repeated; the
+  names inside it are shown as the `Marks` given show them, plain for the terminal's tree and in
+  code spans for the comment, as of 2026-11-22; the constraint and index findings' are in
+  `constraint-finding-parts.ts` and `index-finding-parts.ts`, which share their effects with the
+  sentences, the sentences staying as they were: the record's `sentence` does not change),
+  `change-parts.ts` (a change in short words with a sign `+`, `-` or `~`, told the same way, for
+  the terminal's tree of changes of a review with no finding and the comment's lists of changes),
+  `report-words.ts` (a left-out table told in short words for the review's footer and as a
+  sentence with every name in a code span for the comment, and the line over them), `gate-record.ts`
   (`gateRecordOf`: the review record's fields plus the gate's environment, the target's drift, the
   danger findings `--accept-danger` let through, and its own outcome, `blocked` or `passed`; the
   review record's format is unchanged, so its format version stays). It sits after `findings` in the flow: replay the migrations, read a snapshot,
-  compare, tell the risky steps, then record the run and render the comment from the record (as
-  of 2026-11-12). The version of bfloo is an input, as `program` is not imported.
+  compare, tell the risky steps, then record the run; the comment is rendered from the record by
+  `report/comment.ts` (as of 2026-11-22; before that `review/comment.ts`). The version of bfloo is
+  an input, as `program` is not imported.
 - **The GitHub Action** (as of 2026-11-12), outside `packages/cli/src`: `action.yml` at the root
   (a composite action: build bfloo, start a throwaway PostgreSQL, run `bfloo review`, write the
   job summary, keep one PR comment up to date, remove the database, fail the job on danger),
@@ -470,7 +479,7 @@ keeps to the areas, but is free of the modules column.
 | `diff`            | snapshot                                                                                                                       |                                                                                                               |
 | `findings`        | diff                                                                                                                           |                                                                                                               |
 | `review`          | diff, findings, snapshot, lib/git.ts                                                                                           |                                                                                                               |
-| `report`          | output, review, findings, diff, snapshot                                                                                       | `@bfloo/words`                                                                                                |
+| `report`          | output, review, findings, diff, snapshot, lib/git.ts                                                                           | `@bfloo/terminal`, `@bfloo/words`                                                                             |
 | `program`         | project, config, output, lib/utils                                                                                             | `@bfloo/error-code`, `@bfloo/words`, `node:util`, `node:path`                                                 |
 | `pipeline`        | program, variables, replay, output, lib/docker.ts, lib/git.ts, lib/utils                                                       | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/words`, `node:crypto`, `node:fs`, `node:path`, `node:process` |
 | `commands`        | program, project, variables, config, snapshot, replay, diff, findings, review, report, pipeline, output, lib/git.ts, lib/utils | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`, `node:fs`, `node:path`                                  |

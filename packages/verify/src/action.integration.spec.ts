@@ -84,13 +84,20 @@ beforeEach(() => {
   // 3. openssl: a random value that shows how long it was asked to be
   stub(bin, 'openssl', 'echo "pw-$3"');
 
-  // 4. gh: logs its call; a write succeeds; a read is refused, or answers with the pages given
+  // 4. gh: logs its call; a write succeeds, or is refused; a read is refused, or answers with the
+  // pages given
   stub(
     bin,
     'gh',
     [
       'echo "gh $*" >> "$STUB_LOG"',
-      'case "$*" in *--method*) exit 0 ;; esac',
+      'case "$*" in *--method*)',
+      '  if [ "${STUB_POST:-}" = denied ]; then',
+      '    echo "HTTP 403: Resource not accessible by integration" >&2',
+      '    exit 1',
+      '  fi',
+      '  exit 0 ;;',
+      'esac',
       'if [ "${STUB_GET:-}" = denied ]; then',
       '  echo "HTTP 403: Resource not accessible by integration" >&2',
       '  exit 1',
@@ -225,11 +232,30 @@ describe('Review the migrations', () => {
 
     expect(run.exitCode).toBe(0);
     expect(run.outputs).toContain('exit-code=4\n');
-    expect(comment.startsWith(`${MARKER}\n## Bfloo could not review this pull request\n`)).toBe(
-      true
-    );
-    expect(comment).toContain('base deadbeef names no commit');
+    expect(
+      comment.startsWith(`${MARKER}\n## ⚠️ bfloo review: could not review this pull request\n`)
+    ).toBe(true);
+    expect(comment).toContain('```text\nbase deadbeef names no commit\n```');
     expect(comment).not.toContain('`deadbeef`');
+    // The error carries its own next step, so the comment adds none
+    expect(comment).not.toContain('**Next:**');
+  });
+
+  test('shows the error’s own next step once, inside its text', () => {
+    const run = runStep(
+      step,
+      reviewEnv(
+        [
+          "echo '✗ bfloo review could not be made: main names no commit here' >&2",
+          "echo >&2; echo '  Next: git branch -a lists the branches.' >&2",
+          'exit 4'
+        ].join('\n')
+      )
+    );
+    const comment = commentOf(run);
+
+    expect(comment.split('Next:').length - 1).toBe(1);
+    expect(comment).toContain('  Next: git branch -a lists the branches.\n```');
   });
 
   test('keeps the summary of an error that shows twenty lines of a failed command’s output', () => {
@@ -298,12 +324,27 @@ describe('Comment on the pull request', () => {
     };
   }
 
+  test('says in the job summary that the Bfloo CLI wrote no comment when there is none', () => {
+    const run = runStep(step, commentEnv({ COMMENT_FILE: '' }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).not.toContain('--method');
+    expect(readFileSync(join(work, 'summary'), 'utf8')).toContain('The Bfloo CLI wrote no comment');
+  });
+
   test('only warns when the comments can not be read, and posts nothing', () => {
     const run = runStep(step, commentEnv({ STUB_GET: 'denied' }));
 
     expect(run.exitCode).toBe(0);
-    expect(run.stdout).toContain('::warning::bfloo could not read');
+    expect(run.stdout).toContain('::warning::The Bfloo CLI could not read');
     expect(run.calls).not.toContain('--method');
+  });
+
+  test('only warns when the comment can not be posted, naming the Bfloo CLI', () => {
+    const run = runStep(step, commentEnv({ STUB_PAGES: '[]', STUB_POST: 'denied' }));
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain('::warning::The Bfloo CLI could not post its comment');
   });
 
   test('updates the comment an earlier run posted, found on a later page', () => {

@@ -212,20 +212,29 @@ bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate" 
 
 ```text
 <!-- bfloo:review -->
-## bfloo review: failed
+## ❌ bfloo review: failed: 1 danger blocks this pull request
 
-Compared `93988a3` (merge base of `main`) with `HEAD` (`751f309`).
+`main` f47ebac → `drop-nickname` bb525e1
 
-Findings: danger: 1, warning: 0, note: 0.
+_from where `drop-nickname` branched off `main`_
 
-The check fails until the danger findings are fixed.
+| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |
+| ------- | ---------- | ----------- | -------- |
+| 1       | 1          | 0           | 0        |
 
-### Danger
+### `users`
 
-- `users.nickname` is dropped: its data is lost. [column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)
+- ❌ **`nickname`**: dropped: its data is lost
+  ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))
+
+**Next:** fix the danger, or have a person accept it at deploy (`bfloo gate --accept-danger`).
 
 ...
 ```
+
+On GitHub it shows as a heading, a table of counts and one list of findings under each table, so
+the dangers are the first thing a reviewer sees. [`bfloo review`](review.md#the-pull-request-comment)
+describes each part.
 
 `record.json` is the same review for programs. Its start and end:
 

@@ -1,18 +1,19 @@
-// A finding told in two parts for the terminal's tree: where it sits (the table, or the enum type,
-// and the column, constraint, index or label under it) and what happens to it, without repeating
-// the name and without Markdown. The full sentence the record and the comment hold is
-// `finding-words.ts`'s
+// A finding told in two parts for a report's rows: where it sits (the table, or the enum type, and
+// the column, constraint, index or label under it) and what happens to it, without repeating the
+// name. The terminal's tree shows it as plain text, the pull request comment with every name in a
+// code span (as of 2026-11-22). The full sentence the record holds is `finding-words.ts`'s
 
 import type {
   EnumFinding,
   EnumFindingCode,
   Finding,
+  FindingFacts,
   TableFinding,
   TableFindingCode
 } from '../findings/types.ts';
 import { constraintPredicate } from './constraint-finding-parts.ts';
 import { fact } from './finding-facts.ts';
-import { PLAIN_MARKS } from './finding-marks.ts';
+import { type Marks, PLAIN_MARKS } from './finding-marks.ts';
 import { identityEffect, typeEffect } from './finding-words.ts';
 import { indexPredicate } from './index-finding-parts.ts';
 import { tableText } from './names.ts';
@@ -34,72 +35,84 @@ export interface FindingParts {
    * is about the group itself (a table dropped or renamed, an enum type renamed).
    */
   object: string | null;
-  /** What happens to it, without its name and without a code span or a closing stop. */
+  /** What happens to it, without its name and without a closing stop. */
   predicate: string;
 }
 
-// A partition finding's parent table as a person writes it
-function parentText(finding: TableFinding): string {
-  return tableText({
+// A partition finding's parent table, shown as the marks show a table
+function parentText(finding: TableFinding, marks: Marks): string {
+  return marks.table({
     namespace: fact(finding, 'parentNamespace'),
     name: fact(finding, 'parentName')
   });
 }
 
-// What renaming says: the earlier name, and what breaks
-function renamedFrom(before: string): string {
-  return `renamed from ${before}: code that still uses the old name fails`;
+// The table a moved table or enum type came from, shown as the marks show a table
+function movedFrom(finding: { facts: FindingFacts }, marks: Marks): string {
+  return marks.table({
+    namespace: fact(finding, 'beforeNamespace'),
+    name: fact(finding, 'beforeName')
+  });
 }
 
-// The predicates of the findings about a table or column, one function per code. A `Record` over
-// every code, so a code added to the findings without words here is a type error, and a test holds
-// each one's two parts
-const TABLE_PREDICATES: Record<TableFindingCode, (finding: TableFinding) => string> = {
-  'table-dropped': () => 'dropped: its data is lost',
-  'column-dropped': () => 'dropped: its data is lost',
-  'column-replaced': (finding) => {
-    const before = fact(finding, 'before');
-    const after = fact(finding, 'after');
-    // The type's change, told only when the type differs
-    const typed = before === after ? '' : `, its type changing from ${before} to ${after}`;
-    return `dropped and added again${typed}: its data is lost`;
-  },
-  'not-null-added': () => 'gets NOT NULL: the migration fails if any row holds NULL',
-  'type-changed': (finding) =>
-    `type changes from ${fact(finding, 'before')} to ${fact(finding, 'after')}: ${typeEffect(finding)}`,
-  'type-changed-unknown': (finding) =>
-    `type changes from ${fact(finding, 'before')} to ${fact(finding, 'after')}: bfloo cannot tell whether this loses data or rewrites the table`,
-  'table-renamed': (finding) => renamedFrom(fact(finding, 'before')),
-  'table-moved': (finding) =>
-    `moved from ${tableText({ namespace: fact(finding, 'beforeNamespace'), name: fact(finding, 'beforeName') })}: code that still uses the old name fails`,
-  'column-renamed': (finding) => renamedFrom(fact(finding, 'before')),
-  'identity-added': (finding) => {
-    const { kind, effect } = identityEffect(finding);
-    return `becomes an identity column, GENERATED ${kind}: ${effect}`;
-  },
-  'identity-removed': () => 'is no longer an identity column',
-  'generated-added': (finding) =>
-    `becomes a generated column, computed from ${fact(finding, 'expression')}: inserts and updates cannot set it`,
-  'generated-removed': (finding) =>
-    `is no longer generated from ${fact(finding, 'expression')}: it keeps its values but is not computed any more`,
-  'default-removed': (finding) =>
-    `loses its default ${fact(finding, 'before')}: an insert that leaves it out no longer gets that value`,
-  'partition-detached': (finding) =>
-    `detached from ${parentText(finding)}: its rows stay here and are no longer in ${parentText(finding)}`,
-  'partition-attached': (finding) =>
-    `attached to ${parentText(finding)} as a partition ${PLAIN_MARKS.definition(fact(finding, 'bound'))}: the migration fails if a row does not fit, and the table is locked while its rows are checked unless a check constraint already proves they fit`,
-  'partition-bound-changed': (finding) =>
-    `partition of ${parentText(finding)} changes its bounds from ${PLAIN_MARKS.definition(fact(finding, 'before'))} to ${PLAIN_MARKS.definition(fact(finding, 'after'))}: the migration fails if a row does not fit the new bounds`
-};
+// What renaming says: the earlier name, and what breaks
+function renamedFrom(finding: { facts: FindingFacts }, marks: Marks): string {
+  return `renamed from ${marks.text(fact(finding, 'before'))}: code that still uses the old name fails`;
+}
+
+// The predicates of the findings about a table or column, one function per code, told with the
+// given marks. A `Record` over every code, so a code added to the findings without words here is
+// a type error, and a test holds each one's two parts
+const TABLE_PREDICATES: Record<TableFindingCode, (finding: TableFinding, marks: Marks) => string> =
+  {
+    'table-dropped': () => 'dropped: its data is lost',
+    'column-dropped': () => 'dropped: its data is lost',
+    'column-replaced': (finding, marks) => {
+      const before = fact(finding, 'before');
+      const after = fact(finding, 'after');
+      // The type's change, told only when the type differs
+      const typed =
+        before === after
+          ? ''
+          : `, its type changing from ${marks.text(before)} to ${marks.text(after)}`;
+      return `dropped and added again${typed}: its data is lost`;
+    },
+    'not-null-added': () => 'gets NOT NULL: the migration fails if any row holds NULL',
+    'type-changed': (finding, marks) =>
+      `type changes from ${marks.text(fact(finding, 'before'))} to ${marks.text(fact(finding, 'after'))}: ${typeEffect(finding)}`,
+    'type-changed-unknown': (finding, marks) =>
+      `type changes from ${marks.text(fact(finding, 'before'))} to ${marks.text(fact(finding, 'after'))}: bfloo cannot tell whether this loses data or rewrites the table`,
+    'table-renamed': renamedFrom,
+    'table-moved': (finding, marks) =>
+      `moved from ${movedFrom(finding, marks)}: code that still uses the old name fails`,
+    'column-renamed': renamedFrom,
+    'identity-added': (finding) => {
+      const { kind, effect } = identityEffect(finding);
+      return `becomes an identity column, GENERATED ${kind}: ${effect}`;
+    },
+    'identity-removed': () => 'is no longer an identity column',
+    'generated-added': (finding, marks) =>
+      `becomes a generated column, computed from ${marks.text(fact(finding, 'expression'))}: inserts and updates cannot set it`,
+    'generated-removed': (finding, marks) =>
+      `is no longer generated from ${marks.text(fact(finding, 'expression'))}: it keeps its values but is not computed any more`,
+    'default-removed': (finding, marks) =>
+      `loses its default ${marks.text(fact(finding, 'before'))}: an insert that leaves it out no longer gets that value`,
+    'partition-detached': (finding, marks) =>
+      `detached from ${parentText(finding, marks)}: its rows stay here and are no longer in ${parentText(finding, marks)}`,
+    'partition-attached': (finding, marks) =>
+      `attached to ${parentText(finding, marks)} as a partition ${marks.definition(fact(finding, 'bound'))}: the migration fails if a row does not fit, and the table is locked while its rows are checked unless a check constraint already proves they fit`,
+    'partition-bound-changed': (finding, marks) =>
+      `partition of ${parentText(finding, marks)} changes its bounds from ${marks.definition(fact(finding, 'before'))} to ${marks.definition(fact(finding, 'after'))}: the migration fails if a row does not fit the new bounds`
+  };
 
 // The predicates of the findings about an enum type, held as the table's are
-const ENUM_PREDICATES: Record<EnumFindingCode, (finding: EnumFinding) => string> = {
-  'enum-renamed': (finding) => renamedFrom(fact(finding, 'before')),
-  'enum-moved': (finding) =>
-    `moved from ${tableText({ namespace: fact(finding, 'beforeNamespace'), name: fact(finding, 'beforeName') })}: code that still uses the old name fails`,
+const ENUM_PREDICATES: Record<EnumFindingCode, (finding: EnumFinding, marks: Marks) => string> = {
+  'enum-renamed': renamedFrom,
+  'enum-moved': (finding, marks) =>
+    `moved from ${movedFrom(finding, marks)}: code that still uses the old name fails`,
   'enum-label-removed': () => 'label removed: the migration fails if any row still holds it',
-  'enum-label-renamed': (finding) =>
-    `label renamed from ${fact(finding, 'before')}: code that still writes the old label fails`,
+  'enum-label-renamed': (finding, marks) =>
+    `label renamed from ${marks.text(fact(finding, 'before'))}: code that still writes the old label fails`,
   'enum-labels-reordered': () =>
     'labels change order: comparisons and ORDER BY on it follow the new order'
 };
@@ -118,33 +131,40 @@ function labelOf(finding: EnumFinding): string | null {
 }
 
 /**
- * Tells one finding in the two parts the terminal's tree shows: where it sits, and what happens to
- * it. The predicate says nothing the object's name already does, and carries no Markdown. The
- * record's `sentence`, which tells the same whole with every name in a code span, is
- * `findingSentence`'s.
+ * Tells one finding in the two parts a report shows: where it sits, and what happens to it. The
+ * predicate says nothing the object's name already does. The group and the object are always
+ * plain names; the names inside the predicate are shown as `marks` show them, so the terminal's
+ * tree has no Markdown and the comment has each in a code span. The record's `sentence`, which
+ * tells the same whole in one sentence, is `findingSentence`'s.
  *
  * @param finding - The finding.
+ * @param marks - How the names, types and definitions in the predicate are shown; left out: as
+ * plain text, for the terminal.
  * @returns Its group, its object and its predicate.
  */
-export function findingParts(finding: Finding): FindingParts {
+export function findingParts(finding: Finding, marks: Marks = PLAIN_MARKS): FindingParts {
   // 1. An enum type's finding: under the type, about a label or the type itself
   if ('enumType' in finding) {
     return {
       group: { kind: 'type', name: tableText(finding.enumType) },
       object: labelOf(finding),
-      predicate: ENUM_PREDICATES[finding.code](finding)
+      predicate: ENUM_PREDICATES[finding.code](finding, marks)
     };
   }
   const group: FindingGroup = { kind: 'table', name: tableText(finding.table) };
 
   // 2. A constraint's or an index's: under its table, named by its own name
   if ('constraint' in finding) {
-    return { group, object: finding.constraint, predicate: constraintPredicate(finding) };
+    return { group, object: finding.constraint, predicate: constraintPredicate(finding, marks) };
   }
   if ('index' in finding) {
-    return { group, object: finding.index, predicate: indexPredicate(finding) };
+    return { group, object: finding.index, predicate: indexPredicate(finding, marks) };
   }
 
   // 3. A table's or a column's: about the column, or the table itself when it has none
-  return { group, object: finding.column, predicate: TABLE_PREDICATES[finding.code](finding) };
+  return {
+    group,
+    object: finding.column,
+    predicate: TABLE_PREDICATES[finding.code](finding, marks)
+  };
 }
