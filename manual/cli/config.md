@@ -438,7 +438,8 @@ Comments are welcome anywhere.
        Fix:
        │ password: { env: DB_PASSWORD }
 
-    Next: put them right in bfloo/config.yaml; every option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+    Next: put them right in bfloo/config.yaml.
+    See every config option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
   ```
 
   A file that is not YAML at all says what is wrong with it in plain words, such as

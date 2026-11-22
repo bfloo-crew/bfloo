@@ -257,13 +257,14 @@ describe('bfloo ping, without a server', () => {
     expect({
       exitCode: outcome.exitCode,
       stdout: outcome.stdout,
-      lines: outcome.stderr.split('\n').filter((line) => /has 1 problem|Next:/.test(line))
+      lines: outcome.stderr.split('\n').filter((line) => /has 1 problem|Next:|See every/.test(line))
     }).toEqual({
       exitCode: 1,
       stdout: '',
       lines: [
         '✗ bfloo/config.yaml has 1 problem',
-        expect.stringMatching(/^ {2}Next: put it right in bfloo\/config\.yaml; every option: /)
+        '  Next: put it right in bfloo/config.yaml.',
+        expect.stringMatching(/^ {2}See every config option: /)
       ]
     });
   });

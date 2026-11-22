@@ -117,10 +117,9 @@ export interface CheckedEnvironment {
  */
 export interface CheckedLine {
   /**
-   * `succeed` when reachable; `fail` when it failed, or isn't set up here when `--env` named its
-   * environment; `skip` when it isn't set up here otherwise. It is `succeed` even when the report
-   * marks the row ⚠ (TLS left unchecked but allowed in the config): the spinner has no warning
-   * ending.
+   * `succeed` when reachable, whether or not its TLS leaves the server unchecked as the config
+   * allows; `fail` when it failed, or isn't set up here when `--env` named its environment; `skip`
+   * when it isn't set up here otherwise.
    */
   ending: 'succeed' | 'fail' | 'skip';
   /**
@@ -201,15 +200,15 @@ export function outcomeOf(
  * command shares (`verdictLine`, `tree`, `nextStep`, `assembled`):
  *
  * - the verdict line: `bfloo ping`, a label (`N failed` in red; `nothing checked` in red;
- *   `reached`, in yellow when a database reached is allowed an unchecked server, else green), and
- *   a sentence: how many of the databases checked were reached, and how many aren't set up here
- *   ({@link verdictSentence});
+ *   `reached`, in green), and a sentence: how many of the databases checked were reached, and
+ *   how many aren't set up here ({@link verdictSentence});
  * - under it, one tree: each environment a root, each database under it with its mark, its name
  *   and what it came to:
  *   - `✓` reachable: the server's version, where it is, the role (a superuser said so), then its
- *     TLS in words, by its mode (the server may report no TLS of its own behind a pooler); `⚠`
- *     instead when the connection allows the server to be left unchecked, said in the words;
- *     a line below when the address asks for channel binding, which pg can't insist on;
+ *     TLS in words, by its mode (the server may report no TLS of its own behind a pooler), which
+ *     says the config allows it when the connection leaves the server unchecked (as of
+ *     2026-11-22 that row is `✓` like any other reached database); a line below when the address
+ *     asks for channel binding, which pg can't insist on;
  *   - `✗` failed: why, as a short phrase; below it the text that puts it right (`Fix:` and each
  *     line behind an edge, never wrapped), or what to do (`next`), or, for a connection that
  *     failed with neither, where to look next;
@@ -223,9 +222,7 @@ export function outcomeOf(
 export function renderPing(environments: readonly CheckedEnvironment[], strict: boolean): Text {
   // 1. The outcome, said as the verdict
   const outcome = outcomeOf(environments, strict);
-  const verdict = verdictLine('ping', verdictLabel(environments, outcome), [
-    verdictSentence(outcome)
-  ]);
+  const verdict = verdictLine('ping', verdictLabel(outcome), [verdictSentence(outcome)]);
 
   // 2. Each environment a root, each of its databases under it
   const nodes = environments.map(({ name, connections }): TreeNode => ({
@@ -236,20 +233,11 @@ export function renderPing(environments: readonly CheckedEnvironment[], strict: 
 }
 
 // The verdict's label: how many failed, or that nothing was checked, in red; else that the
-// databases were reached, in yellow when one is allowed an unchecked server
-function verdictLabel(
-  environments: readonly CheckedEnvironment[],
-  { checked, failed }: PingOutcome
-): Label {
+// databases were reached, in green
+function verdictLabel({ checked, failed }: PingOutcome): Label {
   if (failed > 0) return { label: `${failed} failed`, tone: 'red' };
   if (checked === 0) return { label: 'nothing checked', tone: 'red' };
-  const warned = environments.some(({ connections }) => connections.some(isWarned));
-  return { label: 'reached', tone: warned ? 'yellow' : 'green' };
-}
-
-// Whether a database was reached, with TLS that leaves the server unchecked, as the config allows
-function isWarned(checked: Checked): boolean {
-  return checked.status === 'reachable' && checked.reached.unverified;
+  return { label: 'reached', tone: 'green' };
 }
 
 // The verdict's sentence: how many of the databases checked were reached, and how many aren't set
@@ -276,15 +264,15 @@ function verdictSentence({ checked, failed, notSetUp }: PingOutcome): string {
 
 // One database's row of the tree: its mark, its name, what it came to, and the lines below it
 function rowOf(checked: Checked, environment: string, strict: boolean): TreeNode {
-  // 1. Reachable: ✓, or ⚠ when its TLS leaves the server unchecked, as the config allows; the
-  // note on channel binding below, which pg can't insist on
+  // 1. Reachable: ✓, its words saying so when its TLS leaves the server unchecked, as the config
+  // allows; the note on channel binding below, which pg can't insist on
   if (checked.status === 'reachable') {
     const binding =
       checked.reached.channelBinding === 'require'
         ? [['channel binding: required, but it is used only when the server offers it']]
         : [];
     return {
-      mark: checked.reached.unverified ? 'warn' : 'ok',
+      mark: 'ok',
       name: checked.database,
       text: wordsOf(checked, strict),
       after: binding

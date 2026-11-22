@@ -40,8 +40,24 @@ export function verdictSentence(record: ReviewFacts): string {
 }
 
 /**
- * What to do after a failed review: fix the dangers, or have a person accept them at deploy, with
- * the command that accepts them marked as a command.
+ * What to do about dangers that block: fix them, or have a person accept them at deploy, with the
+ * command that accepts them marked as a command. The one place every text that says how a danger
+ * is let through takes its words from: a review's next step (terminal and pull request comment)
+ * and the gate's (as of 2026-11-22).
+ *
+ * @param dangers - How many dangers block; 1 gives the singular.
+ * @returns The words, ended with a stop: `fix the danger, or have a person accept it at deploy
+ * (bfloo gate --accept-danger).`
+ */
+export function acceptDangerWords(dangers: number): Words {
+  // TODO(accept-danger): feature 2c adds accepting a danger in the pull request itself (an
+  // accepted-dangers file approved in the PR's review); reword this next step then to say exactly
+  // what a person does.
+  return say`fix the ${dangers === 1 ? 'danger' : 'dangers'}, or have a person accept ${dangers === 1 ? 'it' : 'them'} at deploy (${asCommand('bfloo gate --accept-danger')}).`;
+}
+
+/**
+ * What to do after a failed review: {@link acceptDangerWords}, for the dangers it found.
  *
  * @param record - The review record.
  * @returns The words, ended with a stop; `undefined` when the review passed, which has nothing to
@@ -49,8 +65,7 @@ export function verdictSentence(record: ReviewFacts): string {
  */
 export function nextWords(record: Pick<ReviewRecord, 'outcome' | 'counts'>): Words | undefined {
   if (record.outcome !== 'failed') return undefined;
-  const dangers = record.counts.danger;
-  return say`fix the ${dangers === 1 ? 'danger' : 'dangers'}, or have a person accept ${dangers === 1 ? 'it' : 'them'} at deploy (${asCommand('bfloo gate --accept-danger')}).`;
+  return acceptDangerWords(record.counts.danger);
 }
 
 /**

@@ -396,7 +396,7 @@ describe('renderGate: the findings and the changes', () => {
         '  ├─ ✗ email    dropped: its data is lost  column-dropped',
         "  └─ • status   loses its default 'new'::text: an insert that leaves it out no longer gets that value  default-removed",
         '',
-        '  Next: fix the danger, or let a person accept it in the deploy job (bfloo gate --accept-danger).',
+        '  Next: fix the danger, or have a person accept it at deploy (bfloo gate --accept-danger).',
         DOCS_LINE,
         ''
       ].join('\n')
@@ -473,16 +473,14 @@ describe('renderGate: what to do next and the links', () => {
   });
 
   test.each([
-    { dangers: 1, step: 'fix the danger, or let a person accept it' },
-    { dangers: 2, step: 'fix the dangers, or let a person accept them' }
+    { dangers: 1, step: 'fix the danger, or have a person accept it' },
+    { dangers: 2, step: 'fix the dangers, or have a person accept them' }
   ])('says the danger’s step without drift, for $dangers danger(s)', ({ dangers, step }) => {
     const record = gateRecordWith({
       findings: Array.from({ length: dangers }, () => FINDINGS['column-dropped'])
     });
 
-    expect(shown(record)).toContain(
-      `  Next: ${step} in the deploy job (bfloo gate --accept-danger).\n`
-    );
+    expect(shown(record)).toContain(`  Next: ${step} at deploy (bfloo gate --accept-danger).\n`);
   });
 
   test('says no next step when it passed, with or without a danger accepted', () => {

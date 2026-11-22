@@ -2,6 +2,7 @@
 // the team's commands failed and how it ended, a database that isn't empty or can't be read, a
 // commit git can't check out
 
+import { withoutEscapes } from '@bfloo/terminal';
 import { asCommand, asName, asVariable, say, type Words } from '@bfloo/words';
 
 import { shortCommit } from '../lib/git.ts';
@@ -69,7 +70,9 @@ export function replayProblemOf(problem: ReplayProblem, names: ReplayNames): Run
       // The commit as a person knows it: its short hash, and the name it was asked for by
       const name = names[problem.at];
       const short = shortCommit(problem.ref);
-      const lines = problem.output === '' ? [] : problem.output.split('\n');
+      // What it printed once the escapes are out, none of it when only blanks and codes remain
+      const printed = problem.output.split('\n').map(withoutEscapes);
+      const lines = printed.every((line) => line.trim() === '') ? [] : printed;
       return {
         what: say`the ${problem.step} command failed at the ${problem.at} commit`,
         fields: [

@@ -125,8 +125,9 @@ export function wantsMotion({ isTTY, env }: StreamFacts): boolean {
 
 /**
  * Whether a stream can show clickable links (OSC 8): a terminal that shows colour. A pipe, a file,
- * `TERM=dumb`, and a stream with colour off get the link's text only, and forcing colour into a
- * pipe never makes one a link.
+ * `TERM=dumb`, and a stream with colour off get no clickable link, and forcing colour into a
+ * pipe never makes one clickable. A link's text is still painted as a link wherever there is
+ * colour (`paintLine`; as of 2026-11-22).
  *
  * @param facts - The stream's facts.
  * @returns `true` when the stream can show links.

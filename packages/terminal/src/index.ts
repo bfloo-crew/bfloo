@@ -19,7 +19,7 @@ export { HANG, MARKS, RIGHT, SLOT_WIDTH, VERBATIM } from './constants.ts';
 export { durationText } from './duration.ts';
 export { continuation } from './layout.ts';
 export { paint, paintWrapped } from './paint.ts';
-export { printable, printableLine } from './printable.ts';
+export { printable, printableLine, withoutEscapes } from './printable.ts';
 export { progressOn, type ProgressStream } from './progress-on.ts';
 export { promptOn, type PromptStream } from './prompt-on.ts';
 export {

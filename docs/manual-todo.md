@@ -43,6 +43,13 @@ and the item leaves this list.
 - What a wrong call prints with `--json`: text on stderr today. A JSON problem document instead is a
   change to the CLI, not yet decided.
 
+## Accepting a danger
+
+- A section on accepting a danger in the pull request itself (an accepted-dangers file approved in
+  the PR's review), once feature 2c adds it: exactly what a person does, in `review.md`, `gate.md`
+  and `github-action.md`. Until then the next step the CLI prints says today's way, at deploy
+  (`TODO(accept-danger)` in `report/review-words.ts`).
+
 ## Migrate commands (`migrate-command.md`)
 
 - Prisma 8 and Drizzle 1.0, once the CLI is tried with them.

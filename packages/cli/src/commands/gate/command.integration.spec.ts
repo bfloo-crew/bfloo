@@ -479,7 +479,7 @@ describePostgres("the run's server", () => {
           '  users',
           '  └─ ✗ email   dropped: its data is lost  column-dropped',
           '',
-          '  Next: fix the danger, or let a person accept it in the deploy job (bfloo gate --accept-danger).'
+          '  Next: fix the danger, or have a person accept it at deploy (bfloo gate --accept-danger).'
         )
       );
     });
@@ -648,13 +648,16 @@ describePostgres("the run's server", () => {
       expect({
         exitCode: outcome.exitCode,
         stdout: outcome.stdout,
-        lines: outcome.stderr.split('\n').filter((line) => /has 1 problem|Next:/.test(line))
+        lines: outcome.stderr
+          .split('\n')
+          .filter((line) => /has 1 problem|Next:|See every/.test(line))
       }).toEqual({
         exitCode: 4,
         stdout: '',
         lines: [
           '✗ bfloo/config.yaml has 1 problem',
-          expect.stringMatching(/^ {2}Next: put it right in bfloo\/config\.yaml; every option: /)
+          '  Next: put it right in bfloo/config.yaml.',
+          expect.stringMatching(/^ {2}See every config option: /)
         ]
       });
     });

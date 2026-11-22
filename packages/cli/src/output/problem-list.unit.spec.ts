@@ -59,7 +59,8 @@ describe('renderProblems', () => {
         '  2  bfloo/config.yaml:9:7  environments.local.connections.main.port',
         '     The port is a number, such as 5432: "5432" in quotes is text.',
         '',
-        '  Next: put them right in bfloo/config.yaml; every option: https://example.test/config.md',
+        '  Next: put them right in bfloo/config.yaml.',
+        '  See every config option: https://example.test/config.md',
         ''
       ].join('\n')
     );
@@ -68,9 +69,10 @@ describe('renderProblems', () => {
   test('says one problem in the singular, and the next step for it', () => {
     const lines = render(renderProblems('bfloo/config.yaml', [BRACKET], DOCS), 0).split('\n');
 
-    expect([lines[0], lines.at(-2)]).toEqual([
+    expect([lines[0], lines.at(-3), lines.at(-2)]).toEqual([
       '✗ bfloo/config.yaml has 1 problem',
-      '  Next: put it right in bfloo/config.yaml; every option: https://example.test/config.md'
+      '  Next: put it right in bfloo/config.yaml.',
+      '  See every config option: https://example.test/config.md'
     ]);
   });
 
@@ -107,7 +109,7 @@ describe('renderProblems', () => {
     const lines = render(renderProblems('x', wrongLines(12), DOCS), 0).split('\n');
 
     expect(lines.slice(2, 5)).toEqual(['  1   x:1:1', '      Wrong.', '']);
-    expect(lines.slice(-5, -3)).toEqual(['  12  x:12:1', '      Wrong.']);
+    expect(lines.slice(-6, -4)).toEqual(['  12  x:12:1', '      Wrong.']);
   });
 
   test('wraps a long message under itself, never under the number', () => {
@@ -136,12 +138,13 @@ describe('renderProblems', () => {
     const lines = render(renderProblems('x', wrongLines(27), DOCS), 0).split('\n');
 
     expect(lines[0]).toBe('✗ x has 27 problems');
-    expect(lines.slice(-6)).toEqual([
+    expect(lines.slice(-7)).toEqual([
       '      Wrong.',
       '',
       '  And 7 more problems.',
       '',
-      '  Next: put them right in x; every option: https://example.test/config.md',
+      '  Next: put them right in x.',
+      '  See every config option: https://example.test/config.md',
       ''
     ]);
     expect(lines).toContain('  20  x:20:1');
@@ -167,8 +170,26 @@ describe('renderProblems', () => {
     expect(text).toContain(DOCS);
   });
 
-  test('ends with the next step as the last line', () => {
-    expect(renderProblems('x', [BRACKET], DOCS).at(-1)?.slice(0, 2)).toEqual(['  ', 'Next: ']);
+  test('ends with the next step, then the link to every option as the last line', () => {
+    const lines = renderProblems('x', [BRACKET], DOCS);
+
+    expect(lines.at(-2)?.slice(0, 2)).toEqual(['  ', 'Next: ']);
+    expect(lines.at(-1)?.slice(0, 1)).toEqual(['  ']);
+    expect(lines.at(-1)?.slice(-2)).toEqual([
+      'See every config option: ',
+      { link: DOCS, href: DOCS }
+    ]);
+  });
+
+  test('wraps the link line at a narrow width with its continuation at the indent of `See`', () => {
+    const docs = 'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md';
+    const text = render(renderProblems('x', [BRACKET], docs), 0, 40);
+    const last = text.trimEnd().split('\n');
+    const start = last.findIndex((line) => line.startsWith('  See every'));
+
+    expect(start).toBeGreaterThan(-1);
+    expect(last.slice(start + 1).length).toBeGreaterThan(0);
+    expect(last.slice(start + 1).every((line) => /^ {2}\S/.test(line))).toBe(true);
   });
 
   test('writes nothing for no problems', () => {

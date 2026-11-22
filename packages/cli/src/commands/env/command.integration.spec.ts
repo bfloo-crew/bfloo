@@ -237,7 +237,8 @@ describe('bfloo env', () => {
         '  1  bfloo/config.yaml:11:1  colour',
         '     Unknown key colour: the keys here are env_files, databases and environments.',
         '',
-        '  Next: put it right in bfloo/config.yaml; every option: ' + CONFIG_DOCS,
+        '  Next: put it right in bfloo/config.yaml.',
+        '  See every config option: ' + CONFIG_DOCS,
         ''
       ].join('\n')
     });

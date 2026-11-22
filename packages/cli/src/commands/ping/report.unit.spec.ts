@@ -173,7 +173,7 @@ describe('renderPing', () => {
     );
   });
 
-  test('marks a row ⚠ and says the config allows it, for TLS that leaves the server unchecked, the verdict yellow', () => {
+  test('marks a row ✓ and says the config allows it, for TLS that leaves the server unchecked, the verdict green', () => {
     const lines = renderPing(
       [
         {
@@ -194,11 +194,11 @@ describe('renderPing', () => {
         'bfloo ping · reached · the database reached',
         '',
         '  staging',
-        '  └─ ⚠ main   PostgreSQL 16.4   localhost:5432/app   app   TLS 1.3, server not verified, allowed in the config',
+        '  └─ ✓ main   PostgreSQL 16.4   localhost:5432/app   app   TLS 1.3, server not verified, allowed in the config',
         ''
       ].join('\n')
     );
-    expect(lines[0]).toContainEqual({ label: 'reached', tone: 'yellow' });
+    expect(lines[0]).toContainEqual({ label: 'reached', tone: 'green' });
   });
 
   // Behind a pooler, the server's own session may be plain while bfloo's is encrypted: the mode,
@@ -216,7 +216,7 @@ describe('renderPing', () => {
     ).toContain('TLS (version not reported), server verified');
   });
 
-  test('says no TLS, as the connection allows, with a ⚠ row and no glyph in the words', () => {
+  test('says no TLS, as the connection allows, with a ✓ row and no glyph in the words', () => {
     expect(
       shown([
         {
@@ -227,7 +227,7 @@ describe('renderPing', () => {
         }
       ])
     ).toContain(
-      '  └─ ⚠ main   PostgreSQL 16.4   db:5432/app   app   no TLS, allowed in the config\n'
+      '  └─ ✓ main   PostgreSQL 16.4   db:5432/app   app   no TLS, allowed in the config\n'
     );
   });
 

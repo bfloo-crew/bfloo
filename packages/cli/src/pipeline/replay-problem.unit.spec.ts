@@ -103,6 +103,13 @@ describe('replayProblemOf: a command that failed', () => {
     expect(problem.output?.lines).toEqual([]);
   });
 
+  test('says a command whose output is only escape codes printed nothing too', () => {
+    const problem = replayProblemOf(failed({ output: '\x1b[0m' }), NAMES);
+
+    expect(fieldsOf(problem).at(-1)).toEqual(['printed', 'nothing']);
+    expect(problem.output?.lines).toEqual([]);
+  });
+
   test('gives every line of the output, which the error cuts to the last 20', () => {
     const output = Array.from({ length: 25 }, (_, index) => `${index + 1}`).join('\n');
 

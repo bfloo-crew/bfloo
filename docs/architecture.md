@@ -210,8 +210,9 @@ this list: a change that adds, moves or removes a file updates it.
   `exit-codes-docs.fixtures.ts` and its spec (`manual/cli/exit-codes.md` lists exactly those
   codes), `layout.ts` (where a line's continuation lines start, a line never wrapped, text
   behind an edge, a line moved right: `hung`, `columnLine`, `verbatim`, `edged`, `indented`),
-  `problem-list.ts` (a file's problems as one numbered error, ending with the link to every
-  option), `fix.ts` (`Fix:` and the text to write, behind an edge), `json.ts` (the `--json` line), `terminal.ts` (the look of each style, one table, and text
+  `problem-list.ts` (a file's problems as one numbered error, ending with the `Next:` line and
+  the `See every config option:` line), `fix.ts` (`Fix:` and the text to write, behind an edge),
+  `json.ts` (the `--json` line), `terminal.ts` (the look of each style, one table, and text
   rendered safely for a stream, each line wrapped to its width; how many colours it shows, how
   wide a line may be, the wrapping and the painting are `@bfloo/terminal`'s). Then the pieces every
   command's output is built from (as of 2026-11-20), each a pure function returning lines or
@@ -222,8 +223,9 @@ this list: a change that adds, moves or removes a file updates it.
   a name that may keep a look of its own, a text, a code at the right, lines after them and
   children, drawn with `├─ ` and `└─ `, a wrapped text carrying the branch on, the names lined up
   among siblings or across a whole depth), `error-block.ts`
-  (rustc's shape: what happened, labelled fields, the end of a tool's output behind a `│`, a next
-  step), `next-step.ts` (the `Next:` line and the numbered `Next` list, of commands and of other
+  (rustc's shape: what happened, labelled fields, the end of a tool's output behind a `│`, which
+  takes the escapes out of it (`keptLines`), a next step and a closing `see` line, such as a link,
+  hung under its own start), `next-step.ts` (the `Next:` line and the numbered `Next` list, of commands and of other
   steps such as a line to add to a file), `footer.ts` (secondary facts, dim) and `links.ts` (a URL
   as a link whose text is the URL). `review`, `gate`, `ping`, `env`, `init` and a bare `bfloo`
   use them (as of 2026-11-21); the wrong calls, a missing project, a config or folder that can't be
@@ -461,29 +463,29 @@ this list: a change that adds, moves or removes a file updates it.
 The table is in `packages/cli/eslint.config.js`, and `bfloo/area-imports` holds it. `import type`
 keeps to the areas, but is free of the modules column.
 
-| Area              | May import                                                                                                                     | Runtime modules                                                                                               |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `lib/utils`       | nothing                                                                                                                        |                                                                                                               |
-| `lib/problems.ts` | nothing                                                                                                                        |                                                                                                               |
-| `lib/yaml`        | lib/problems.ts, lib/utils                                                                                                     | `@bfloo/words`, `yaml`                                                                                        |
-| `lib/git.ts`      | nothing                                                                                                                        | `@bfloo/error-code`, `node:child_process`, `node:path`                                                        |
-| `lib/command.ts`  | nothing                                                                                                                        | `node:child_process`, `node:process`                                                                          |
-| `lib/docker.ts`   | nothing                                                                                                                        | `node:child_process`                                                                                          |
-| `lib/worktree.ts` | lib/git.ts                                                                                                                     | `node:fs`, `node:os`, `node:path`                                                                             |
-| `output`          | lib/problems.ts                                                                                                                | `@bfloo/terminal`, `@bfloo/words`                                                                             |
-| `config`          | lib/yaml, lib/problems.ts, lib/utils                                                                                           | `@bfloo/database`, `@bfloo/words`, `zod`                                                                      |
-| `project`         | config, lib/problems.ts, lib/git.ts, lib/utils                                                                                 | `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:path`                                                   |
-| `variables`       | config, project                                                                                                                | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:util`                                |
-| `snapshot`        | nothing                                                                                                                        | `@bfloo/database`, `@bfloo/words`                                                                             |
-| `replay`          | snapshot, lib/command.ts, lib/git.ts, lib/worktree.ts                                                                          | `@bfloo/database`, `@bfloo/words`                                                                             |
-| `diff`            | snapshot                                                                                                                       |                                                                                                               |
-| `findings`        | diff                                                                                                                           |                                                                                                               |
-| `review`          | diff, findings, snapshot, lib/git.ts                                                                                           |                                                                                                               |
-| `report`          | output, review, findings, diff, snapshot, lib/git.ts                                                                           | `@bfloo/terminal`, `@bfloo/words`                                                                             |
-| `program`         | project, config, output, lib/utils                                                                                             | `@bfloo/error-code`, `@bfloo/words`, `node:util`, `node:path`                                                 |
-| `pipeline`        | program, variables, replay, output, lib/docker.ts, lib/git.ts, lib/utils                                                       | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/words`, `node:crypto`, `node:fs`, `node:path`, `node:process` |
-| `commands`        | program, project, variables, config, snapshot, replay, diff, findings, review, report, pipeline, output, lib/git.ts, lib/utils | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`, `node:fs`, `node:path`                                  |
-| `main.ts`         | program, commands, output                                                                                                      | the `process` global, `@bfloo/error-code`, `@bfloo/terminal`                                                  |
+| Area              | May import                                                                                                                     | Runtime modules                                                                                                                  |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `lib/utils`       | nothing                                                                                                                        |                                                                                                                                  |
+| `lib/problems.ts` | nothing                                                                                                                        |                                                                                                                                  |
+| `lib/yaml`        | lib/problems.ts, lib/utils                                                                                                     | `@bfloo/words`, `yaml`                                                                                                           |
+| `lib/git.ts`      | nothing                                                                                                                        | `@bfloo/error-code`, `node:child_process`, `node:path`                                                                           |
+| `lib/command.ts`  | nothing                                                                                                                        | `node:child_process`, `node:process`                                                                                             |
+| `lib/docker.ts`   | nothing                                                                                                                        | `node:child_process`                                                                                                             |
+| `lib/worktree.ts` | lib/git.ts                                                                                                                     | `node:fs`, `node:os`, `node:path`                                                                                                |
+| `output`          | lib/problems.ts                                                                                                                | `@bfloo/terminal`, `@bfloo/words`                                                                                                |
+| `config`          | lib/yaml, lib/problems.ts, lib/utils                                                                                           | `@bfloo/database`, `@bfloo/words`, `zod`                                                                                         |
+| `project`         | config, lib/problems.ts, lib/git.ts, lib/utils                                                                                 | `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:path`                                                                      |
+| `variables`       | config, project                                                                                                                | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:util`                                                   |
+| `snapshot`        | nothing                                                                                                                        | `@bfloo/database`, `@bfloo/words`                                                                                                |
+| `replay`          | snapshot, lib/command.ts, lib/git.ts, lib/worktree.ts                                                                          | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`                                                                             |
+| `diff`            | snapshot                                                                                                                       |                                                                                                                                  |
+| `findings`        | diff                                                                                                                           |                                                                                                                                  |
+| `review`          | diff, findings, snapshot, lib/git.ts                                                                                           |                                                                                                                                  |
+| `report`          | output, review, findings, diff, snapshot, lib/git.ts                                                                           | `@bfloo/terminal`, `@bfloo/words`                                                                                                |
+| `program`         | project, config, output, lib/utils                                                                                             | `@bfloo/error-code`, `@bfloo/words`, `node:util`, `node:path`                                                                    |
+| `pipeline`        | program, variables, replay, output, lib/docker.ts, lib/git.ts, lib/utils                                                       | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/terminal`, `@bfloo/words`, `node:crypto`, `node:fs`, `node:path`, `node:process` |
+| `commands`        | program, project, variables, config, snapshot, replay, diff, findings, review, report, pipeline, output, lib/git.ts, lib/utils | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`, `node:fs`, `node:path`                                                     |
+| `main.ts`         | program, commands, output                                                                                                      | the `process` global, `@bfloo/error-code`, `@bfloo/terminal`                                                                     |
 
 - `@bfloo/terminal` is the workspace's own package for what a stream can show (colour, motion,
   width), text made safe for a terminal and wrapped to its width, the spinner, and questions. A
@@ -618,8 +620,11 @@ these into the verdict line, the tree and the rest (`output/tree.ts`, `output/ve
 anything but nothing turns it off; `FORCE_COLOR` set to `0` or `false` turns it off;
 `CLICOLOR_FORCE` set to anything but nothing or `0`, or `FORCE_COLOR` set to anything but nothing,
 `0` or `false`, turns it on even for a pipe; otherwise a terminal whose `TERM` isn't `dumb`. Forcing never turns on
-motion or links. Motion (the spinner) takes a terminal whose `TERM` isn't `dumb`, outside CI (`CI`
-set to anything but nothing, `0` or `false`); links (`wantsLinks`), a terminal in colour.
+motion or clickable links. Motion (the spinner) takes a terminal whose `TERM` isn't `dumb`, outside
+CI (`CI` set to anything but nothing, `0` or `false`); clickable links (`wantsLinks`), a terminal in
+colour. A link's text is painted as a link (underline, accent blue) wherever there is colour, a
+pipe with colour forced included, and is wrapped in the clickable sequence only where `wantsLinks`
+says so (as of 2026-11-22).
 
 ## Adding
 
@@ -664,7 +669,10 @@ task ends, what a question is), `capabilities.ts` (whether a stream shows colour
 and how many, motion, links, how wide a line may be, and whether a person can be asked),
 `layout.ts` (the layout marks that carry something, `continuation`), `spans.ts` (which kind a
 span is), `label.ts` (how a label shows, a badge or between dots), `link.ts` (which URLs may go
-in a hyperlink, and the OSC 8 sequence), `printable.ts` (text made safe for a terminal),
+in a hyperlink, and the OSC 8 sequence), `printable.ts` (text made safe for a terminal: every control written as its code, and
+`withoutEscapes`, which takes a tool's escape sequences out of its output and is the one grammar of
+them: the CLI's error output, the replay's kept output and `@bfloo/verify`'s `withoutControlCodes`
+use it),
 `width.ts` (text's width in a terminal's columns, and padding by it), `wrap.ts` (a line wrapped
 to a width at its hang, with a continuation prefix, whole spans and a right part, pure layout),
 `paint.ts` (text and lines in their looks, as a stream's

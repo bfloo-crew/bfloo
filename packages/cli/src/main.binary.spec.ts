@@ -99,7 +99,8 @@ describe('the compiled bfloo', () => {
         '  1  ../bfloo/config.yaml:5:5  environments.local.conections',
         '     Unknown key conections: did you mean connections?',
         '',
-        '  Next: put it right in ../bfloo/config.yaml; every option: ' + CONFIG_DOCS,
+        '  Next: put it right in ../bfloo/config.yaml.',
+        '  See every config option: ' + CONFIG_DOCS,
         ''
       ].join('\n')
     });

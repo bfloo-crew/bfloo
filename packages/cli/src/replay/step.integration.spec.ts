@@ -159,6 +159,21 @@ describe('runStep', () => {
     expect(ran).toEqual({ exit: 0, output: '***\npw ***\n' });
   });
 
+  test('blanks a secret a colour code was written inside of', async () => {
+    const context = contextWith({ secrets: ['postgresql://u:hunter2@localhost/d'] });
+
+    const ran = await runStep(
+      'migrate',
+      'base',
+      'main',
+      "printf 'postgresql://u:hun\\033[0mter2@localhost/d\\n'",
+      tempFolder(),
+      context
+    );
+
+    expect(ran).toEqual({ exit: 0, output: '***\n' });
+  });
+
   test('blanks the secrets out of the output a problem gives', async () => {
     const context = contextWith({ secrets: ['hunter2'] });
 

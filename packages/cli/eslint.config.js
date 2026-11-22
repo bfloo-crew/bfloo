@@ -82,7 +82,10 @@ export default [
       // The workspace's own: what a stream shows, its looks, safe text, the spinner and questions;
       // `report` for `displayWidth`, which lines up the pull request comment's table in its source
       // as the emoji in its headings are drawn (as of 2026-11-22)
-      '@bfloo/terminal': ['main.ts', 'output', 'commands', 'report'],
+      // `pipeline` and `replay` for `withoutEscapes`, which takes a tool's colour codes out of
+      // the output they keep and say, so a secret is blanked whole and a line of codes alone is no
+      // output (as of 2026-11-22)
+      '@bfloo/terminal': ['main.ts', 'output', 'commands', 'report', 'pipeline', 'replay'],
       // The workspace's own: connecting to a database, the settings of one, and what PostgreSQL
       // defines (TLS modes, schemes, the default port)
       '@bfloo/database': ['commands', 'config', 'pipeline', 'replay', 'snapshot', 'variables'],

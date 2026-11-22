@@ -66,7 +66,8 @@ describe('run with no arguments', () => {
         '  1  ../bfloo/config.yaml:7:1  colour',
         '     Unknown key colour: the keys here are env_files, databases and environments.',
         '',
-        '  Next: put it right in ../bfloo/config.yaml; every option: ' + CONFIG_DOCS,
+        '  Next: put it right in ../bfloo/config.yaml.',
+        '  See every config option: ' + CONFIG_DOCS,
         ''
       ].join('\n')
     });

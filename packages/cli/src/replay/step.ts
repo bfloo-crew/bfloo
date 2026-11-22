@@ -1,6 +1,8 @@
 // One of the team's commands run in one checkout: its end told as a value, and a failure as data
 // with the end of its output (`pipeline/replay-problem.ts` says it in a person's words)
 
+import { withoutEscapes } from '@bfloo/terminal';
+
 import { runCommand } from '../lib/command.ts';
 import { OUTPUT_KEPT } from './constants.ts';
 import { blankOut } from './environment.ts';
@@ -66,7 +68,9 @@ export async function runStep(
     keep: OUTPUT_KEPT,
     ...(context.signal === undefined ? {} : { signal: context.signal })
   });
-  const output = blankOut(run.output, context.secrets);
+  // The escapes taken out first, so a colour code written inside a secret can't hide it from
+  // `blankOut`
+  const output = blankOut(withoutEscapes(run.output), context.secrets);
 
   // 2. A success: it exited with 0 by itself
   if (run.exit === 0 && !run.timedOut && !run.aborted) {

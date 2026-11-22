@@ -22,6 +22,10 @@ describe('withoutControlCodes', () => {
     expect(withoutControlCodes('(fail) \x1b]0;x\x07\x1b[31mname\x1b[0m')).toBe('(fail) name');
   });
 
+  test('takes a charset switch out whole, keeping the text after it', () => {
+    expect(withoutControlCodes('a\x1b(Bx')).toBe('ax');
+  });
+
   test('takes the other control characters out but keeps newlines and tabs', () => {
     expect(withoutControlCodes('a\x00b\x07c\x7fd\te\nf')).toBe('abcd\te\nf');
   });

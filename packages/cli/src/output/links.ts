@@ -4,9 +4,10 @@
 import type { Link } from '@bfloo/terminal';
 
 /**
- * A link span whose text is the URL itself. Where the stream shows links (`wantsLinks`) it is
- * underlined, in the accent colour and clickable; anywhere else the URL is written plain, so it is
- * never lost. Only an `http` or `https` URL with no control character or space is made clickable.
+ * A link span whose text is the URL itself. Wherever the stream has colour it is underlined, in
+ * the accent colour; where it shows links (`wantsLinks`) it is clickable too. With no colour the
+ * URL is written plain, so it is never lost. Only an `http` or `https` URL with no control
+ * character or space is made clickable.
  *
  * @param url - The URL.
  * @returns The span.

@@ -33,7 +33,8 @@ function problemWord(count: number): string {
  *   message starts in one column;
  * - past the first {@link SHOWN_PROBLEMS}, the rest are counted on a line under the last shown:
  *   `And 7 more problems.`;
- * - the next step, `Next: put them right in <file>; every option: <link>`, the link whole.
+ * - the next step, `Next: put them right in <file>.`, and under it, at the same indent,
+ *   `See every config option: <link>`, the link whole and drawn as a link (`errorBlock`'s `see`).
  *
  * @param file - The file, as the person should see it: relative to the folder they are in.
  * @param problems - The problems, in the order to show them.
@@ -49,12 +50,8 @@ export function renderProblems(file: string, problems: readonly Problem[], docs:
   // 2. The heading and the next step, from the error block: the count is the total of problems
   const [heading, ...next] = errorBlock({
     summary: [asPath(file), ` has ${problems.length} ${problemWord(problems.length)}`],
-    next: [
-      `put ${problems.length === 1 ? 'it' : 'them'} right in `,
-      asPath(file),
-      '; every option: ',
-      urlLink(docs)
-    ]
+    next: [`put ${problems.length === 1 ? 'it' : 'them'} right in `, asPath(file), '.'],
+    see: ['See every config option: ', urlLink(docs)]
   });
 
   // 3. The columns: the widest number padded to, and where the place and message start

@@ -51,7 +51,8 @@ export function paint(text: string, look: Looks, colours: Colours): string {
 }
 
 // A span as written: its text made safe and painted, a label as its badge or its dots, a link as
-// a hyperlink only where the stream shows links and its URL is one that may go in the sequence
+// in the link's look wherever the stream has colour, and wrapped in a hyperlink only where the
+// stream shows links and its URL is one that may go in the sequence
 function paintSpan(
   span: LookSpan,
   colours: Colours,
@@ -72,12 +73,12 @@ function paintSpan(
     return typeof shown === 'string' ? shown : paint(shown.text, shown.look, colours);
   }
 
-  // 3. A link: its text alone, plain, unless it can be clicked, which takes colour too
+  // 3. A link: its text in the link's look wherever there is colour, so it looks like a link even
+  // where it can't be clicked, and made clickable only where the stream shows links and the URL
+  // may go in the sequence; plain with no colour
   if (isLink(span)) {
-    const text = safe(span.link);
-    return links && colours !== 0 && isLinkable(span.href)
-      ? hyperlink(paint(text, LINK_LOOKS, colours), span.href)
-      : text;
+    const text = paint(safe(span.link), LINK_LOOKS, colours);
+    return links && colours !== 0 && isLinkable(span.href) ? hyperlink(text, span.href) : text;
   }
 
   // 4. A layout mark writes nothing
@@ -89,9 +90,12 @@ function paintSpan(
  * a file wrote can't recolour or rewrite the terminal. Layout marks write nothing: a line is
  * wrapped by them first, where it is (`paintWrapped`).
  *
- * A label is painted as a badge in colour and between dots without. A link is painted as a
+ * A label is painted as a badge in colour and between dots without. A link is painted in
+ * {@link LINK_LOOKS} (underline, the accent blue) whenever the stream has colour, so it looks like
+ * a link even where it can't be clicked (a pipe or CI with colour forced); it is wrapped in a
  * hyperlink only when `links` says the stream shows them and its URL is safe to put in the
- * sequence (`http` or `https`, no control character or space); otherwise as its text, plain.
+ * sequence (`http` or `https`, no control character or space); with no colour it is its text,
+ * plain (as of 2026-11-22).
  *
  * @param line - The line.
  * @param colours - How many colours the stream shows (`coloursOf`).

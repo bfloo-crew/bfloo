@@ -2,7 +2,7 @@
 // why as short labelled fields; a tool's own output, its last lines only, in a block with an edge;
 // then the text that puts it right, then what to do
 
-import { displayWidth, printableLine } from '@bfloo/terminal';
+import { displayWidth, printableLine, withoutEscapes } from '@bfloo/terminal';
 
 import { COLUMN_GAP, ERROR_INDENT, OUTPUT_EDGE } from './constants.ts';
 import { fixLines } from './fix.ts';
@@ -41,6 +41,11 @@ export interface ErrorBlock {
   fix?: readonly string[];
   /** What to do, the words after `Next: ` (`nextStep`); left out: none. */
   next?: Line;
+  /**
+   * A closing line drawn last, on the line under the next step at the same indent, such as `See
+   * every config option: <link>` (as of 2026-11-22); left out: none.
+   */
+  see?: Line;
 }
 
 // A line's plain text made bold, its marked words as they are
@@ -52,8 +57,11 @@ function bolded(line: Line): Line {
 
 /**
  * The lines of a tool's output an error shows: the last `keep` of them (a whole number; none when
- * it is 0), each without the `\r` a tool that ended it with `\r\n` leaves, which would show. The
- * text and the `--json` message both cut the output with this.
+ * it is 0), each without the terminal escape sequences the tool wrote (its colours and cursor
+ * moves, `withoutEscapes`) and without the `\r` a tool that ended it with `\r\n` leaves, which
+ * would show. The text and the `--json` message both cut the output with this, so the one place
+ * every path that shows a tool's output (a migrate command's, Docker's) takes the escapes out
+ * (as of 2026-11-22).
  *
  * @param output - The tool's output ({@link ToolOutput}).
  * @returns The lines kept.
@@ -61,7 +69,9 @@ function bolded(line: Line): Line {
 export function keptLines({ lines, keep }: ToolOutput): string[] {
   // A count of lines, whole; `slice(-0)` would keep them all, so none is its own case
   const shown = Math.max(0, Math.floor(keep));
-  return (shown === 0 ? [] : lines.slice(-shown)).map((line) => line.replace(/\r$/, ''));
+  return (shown === 0 ? [] : lines.slice(-shown)).map((line) =>
+    withoutEscapes(line).replace(/\r$/, '')
+  );
 }
 
 // The block of a tool's output: its heading, then its last `keep` lines each behind a dim edge,
@@ -88,14 +98,24 @@ function outputLines(output: ToolOutput): Line[] {
  *   under themselves where they wrap;
  * - the output block shows the last `keep` lines of what the tool wrote, each behind a dim `│`
  *   and never wrapped, and says how many earlier ones it left out (`... 37 earlier lines`);
- * - the next step is `Next: ` and the words given (`nextStep`).
+ * - the next step is `Next: ` and the words given (`nextStep`);
+ * - the closing line, `see`, is drawn as given on the line under the next step, at its indent,
+ *   with no blank line between, and where it wraps its continuation lines start at that indent
+ *   too; with no next step it is a part of its own.
  *
  * The block is lines, so the caller puts it on the stream it chooses (an error's is stderr).
  *
  * @param error - What to draw.
  * @returns The lines.
  */
-export function errorBlock({ summary, fields = [], output, fix = [], next }: ErrorBlock): Line[] {
+export function errorBlock({
+  summary,
+  fields = [],
+  output,
+  fix = [],
+  next,
+  see
+}: ErrorBlock): Line[] {
   // 1. The first line: the mark, and the sentence in bold, carrying on under itself
   const first = hung([mark('fail'), ' '], bolded(summary));
 
@@ -114,7 +134,15 @@ export function errorBlock({ summary, fields = [], output, fix = [], next }: Err
     ...(fieldLines.length === 0 ? [] : [fieldLines]),
     ...(output === undefined || output.lines.length === 0 ? [] : [outputLines(output)]),
     ...(fix.length === 0 ? [] : [fixLines(fix).map((line) => indented(line, ERROR_INDENT))]),
-    ...(next === undefined ? [] : [[indented(nextStep(next), ERROR_INDENT)]])
+    ...(next === undefined && see === undefined
+      ? []
+      : [
+          [
+            ...(next === undefined ? [] : [indented(nextStep(next), ERROR_INDENT)]),
+            // The closing line hangs from its start, so a long link wraps under the `See`
+            ...(see === undefined ? [] : [indented(hung([], see), ERROR_INDENT)])
+          ]
+        ])
   ];
   return [first, ...parts.flatMap((part) => [[], ...part])];
 }

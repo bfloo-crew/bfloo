@@ -63,9 +63,10 @@ spinner (as a checklist, each task's time ticking at the right edge while it run
 or `false` turns it off; `CLICOLOR_FORCE` set to anything but nothing or `0`, or `FORCE_COLOR` set
 to anything but nothing, `0` or `false`, turns it on even for a pipe (256 colours when
 `FORCE_COLOR` is `2` or `3` or the terminal's variables say so); otherwise a terminal whose `TERM`
-isn't `dumb`. Forcing colour never turns on motion or links, and the spinner is off in CI (`CI` set
-to anything but nothing, `0` or `false`) even on a terminal. `packages/words`
-(`@bfloo/words`, one file, `words.ts`), bundled into the binary and meant to be shared with other
+isn't `dumb`. Forcing colour never turns on motion or clickable links, though a link's text is
+painted as a link (underline, accent blue) wherever there is colour (as of 2026-11-22), and the
+spinner is off in CI (`CI` set to anything but nothing, `0` or `false`) even on a terminal.
+`packages/words` (`@bfloo/words`, one file, `words.ts`), bundled into the binary and meant to be shared with other
 programs, holds what marks a word in a sentence as a path, a variable, a command, a key or a name
 (`say`, `asPath`, `asName`, `plain`). `packages/error-code` (`@bfloo/error-code`, one file,
 `error-code.ts`), bundled likewise, reads the code an error carries and says the system's codes

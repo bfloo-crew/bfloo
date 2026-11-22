@@ -44,10 +44,10 @@ describe('render', () => {
     );
   });
 
-  test('writes a link as its text alone where the stream shows no links, colour or not', () => {
+  test('writes a link as its text, painted as a link only where there is colour, and never clickable where the stream shows no links', () => {
     const link = { link: 'https://bfloo.com', href: 'https://bfloo.com' };
 
-    expect(render([[link]], 16)).toBe('https://bfloo.com\n');
+    expect(render([[link]], 16)).toBe('\x1b[4m\x1b[34mhttps://bfloo.com\x1b[39m\x1b[24m\n');
     expect(render([[link]], 0, 80, true)).toBe('https://bfloo.com\n');
   });
 

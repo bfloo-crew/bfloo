@@ -5,7 +5,7 @@
 // review` are in `report/`. The unit spec checks it whole
 
 import type { Label } from '@bfloo/terminal';
-import { asCommand, asKey, asPath, say } from '@bfloo/words';
+import { asKey, asPath, say } from '@bfloo/words';
 
 import { shortCommit } from '../../lib/git.ts';
 import { directionLines } from '../../output/direction.ts';
@@ -19,7 +19,8 @@ import { recordCounts } from '../../report/counts.ts';
 import { findingsLink } from '../../report/findings-link.ts';
 import { reportFooter } from '../../report/footer.ts';
 import { listed } from '../../report/listing.ts';
-import { howMany, wordFor } from '../../report/plural.ts';
+import { howMany } from '../../report/plural.ts';
+import { acceptDangerWords } from '../../report/review-words.ts';
 import { changeEntries, driftEntries, findingEntries } from '../../report/tree-entries.ts';
 import type { GateRecord } from '../../review/types.ts';
 import { SHOWN_DRIFT } from './constants.ts';
@@ -122,11 +123,7 @@ function advice(record: GateRecord): Line[] {
       ])
     );
   } else if (refused > 0) {
-    next.push(
-      nextStep(
-        say`fix the ${wordFor(refused, 'danger')}, or let a person accept ${refused === 1 ? 'it' : 'them'} in the deploy job (${asCommand('bfloo gate --accept-danger')}).`
-      )
-    );
+    next.push(nextStep(acceptDangerWords(refused)));
   }
   return [...next, ...(record.findings.length > 0 ? [findingsLink()] : [])];
 }

@@ -7,7 +7,7 @@ import { asCommand } from '@bfloo/words';
 
 import { inlineCode } from '../review/inline-code.ts';
 import { CHANGES, FINDINGS, recordOf } from '../review/review.fixtures.ts';
-import { branchNote, nextWords, verdictSentence } from './review-words.ts';
+import { acceptDangerWords, branchNote, nextWords, verdictSentence } from './review-words.ts';
 
 describe('verdictSentence', () => {
   test('says one danger blocks the pull request', () => {
@@ -52,6 +52,19 @@ describe('verdictSentence', () => {
 
   test('says there are no schema changes when there is nothing', () => {
     expect(verdictSentence(recordOf())).toBe('no schema changes');
+  });
+});
+
+describe('acceptDangerWords', () => {
+  test.each([
+    { dangers: 1, step: 'fix the danger, or have a person accept it at deploy (' },
+    { dangers: 3, step: 'fix the dangers, or have a person accept them at deploy (' }
+  ])('names today’s way to accept, for $dangers danger(s)', ({ dangers, step }) => {
+    expect(acceptDangerWords(dangers)).toEqual([
+      step,
+      asCommand('bfloo gate --accept-danger'),
+      ').'
+    ]);
   });
 });
 

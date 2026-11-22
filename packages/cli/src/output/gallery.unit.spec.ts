@@ -400,7 +400,8 @@ describe('the gallery of a config with problems', () => {
         '  2  bfloo/config.yaml:9:7  environments.local.connections.main.port',
         '     The port is a number, such as 5432: "5432" in quotes is text.',
         '',
-        `  Next: put them right in bfloo/config.yaml; every option: ${CONFIG_DOCS}`,
+        '  Next: put them right in bfloo/config.yaml.',
+        `  See every config option: ${CONFIG_DOCS}`,
         ''
       ].join('\n')
     );

@@ -151,8 +151,14 @@ describe('paintLine, links', () => {
     ).toBe(`${OPEN}\x1b[4m\x1b[34mthe manual\x1b[39m\x1b[24m${CLOSE}`);
   });
 
-  test('writes only the visible text, plain, where the stream shows no links', () => {
-    expect(paintLine(['See ', LINK], 16)).toBe('See https://example.com/a');
+  test('paints a link in its look, with no hyperlink, where the stream has colour but shows no links', () => {
+    expect(paintLine(['See ', LINK], 16)).toBe(
+      'See \x1b[4m\x1b[34mhttps://example.com/a\x1b[39m\x1b[24m'
+    );
+    expect(paintLine(['See ', LINK], 256, undefined, false)).not.toContain('\x1b]8');
+  });
+
+  test('writes only the visible text, plain, where the stream has no colour', () => {
     expect(paintLine(['See ', LINK], 0, undefined, false)).toBe('See https://example.com/a');
   });
 
@@ -160,8 +166,10 @@ describe('paintLine, links', () => {
     expect(paintLine(['See ', LINK], 0, undefined, true)).toBe('See https://example.com/a');
   });
 
-  test('writes only the visible text where colour is forced into a stream that shows no links', () => {
-    expect(paintLine([LINK], 16, undefined, false)).toBe('https://example.com/a');
+  test('paints the visible text in the link look, not clickable, where colour is forced into a stream that shows no links', () => {
+    expect(paintLine([LINK], 16, undefined, false)).toBe(
+      '\x1b[4m\x1b[34mhttps://example.com/a\x1b[39m\x1b[24m'
+    );
   });
 
   test.each([
@@ -177,8 +185,11 @@ describe('paintLine, links', () => {
     { why: 'a bidi control', href: 'https://example.com/‮' },
     { why: 'a line separator', href: 'https://example.com/ ' },
     { why: 'nothing after the scheme', href: 'https://' }
-  ])('puts a URL with $why in no escape sequence, the text shown plain', ({ href }) => {
-    expect(paintLine([{ link: 'the page', href }], 256, undefined, true)).toBe('the page');
+  ])('puts a URL with $why in no escape sequence, the text painted as a link', ({ href }) => {
+    const shown = paintLine([{ link: 'the page', href }], 16, undefined, true);
+
+    expect(shown).toBe('\x1b[4m\x1b[34mthe page\x1b[39m\x1b[24m');
+    expect(paintLine([{ link: 'the page', href }], 0, undefined, true)).toBe('the page');
   });
 
   test('puts an uppercase scheme of http or https in a hyperlink', () => {

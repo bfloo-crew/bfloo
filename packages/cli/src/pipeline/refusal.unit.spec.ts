@@ -232,6 +232,43 @@ describe('refusal as JSON', () => {
     expect(afterChecklist).toEqual(plainJson);
   });
 
+  test('takes a tool’s escape sequences out of the output, in the message and in the text', () => {
+    const coloured = {
+      ...FAILED,
+      output: {
+        heading: 'The end of its output',
+        lines: ['\x1b[0m\x1b[31mmigration 003_broken.sql failed\x1b[0m', '\x1b]0;owned\x07done'],
+        keep: 5
+      }
+    };
+
+    const json = render(refusal('replay_failed', [coloured], 'json', 'review').stdout, 0);
+    const text = render(refusal('replay_failed', [coloured], 'text', 'review').stderr, 0);
+
+    expect(json).toContain('migration 003_broken.sql failed\\ndone\\n');
+    expect(json).not.toContain('\\u001b');
+    expect(json.includes('\x1b')).toBe(false);
+    expect(text).toContain('│ migration 003_broken.sql failed\n');
+    expect(text).not.toContain('u001b');
+  });
+
+  test('leaves no escape in the message when taking one sequence out would join another', () => {
+    const joined = {
+      ...FAILED,
+      output: {
+        heading: 'The end of its output',
+        lines: ['\x1b\x1b[0m[31mhi'],
+        keep: 5
+      }
+    };
+
+    const json = render(refusal('replay_failed', [joined], 'json', 'review').stdout, 0);
+
+    expect(json).toContain('hi');
+    expect(json).not.toContain('\\u001b');
+    expect(json.includes('\x1b')).toBe(false);
+  });
+
   test('writes no output lines when none are kept, as the text shows none', () => {
     const none = {
       ...FAILED,

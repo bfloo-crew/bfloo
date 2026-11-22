@@ -83,8 +83,8 @@ Those three get no TLS (`disable`). Any other name counts as another machine, `1
 
 - `allow` and `prefer`, which may connect without encryption, are refused.
 - `require` and `disable` leave another machine's server unchecked. The Bfloo CLI refuses them
-  before connecting, unless the connection has `allow_unverified_tls: true`. The report then marks
-  the line with a warning.
+  before connecting, unless the connection has `allow_unverified_tls: true`. The report then
+  shows the database as reached like any other, and its line says the config allows it.
 - A server that does not speak TLS, reached with the default for another machine, fails with a
   message that says how to turn TLS on, or how to allow no TLS.
 - A certificate that is not signed by a trusted authority, is not for the name, has expired or has
@@ -102,14 +102,14 @@ machine`: the server's version, the host and port from the config and the databa
 says it, the role as the server says it (`(superuser)` when it is one), and how the session is
 encrypted:
 
-| Words                                                 | Means                                                                                      |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `no TLS, this machine`                                | No TLS, to this machine.                                                                   |
-| `TLS 1.3, server verified`                            | The certificate and the name were checked.                                                 |
-| `TLS 1.3, signer verified, name not checked`          | `verify-ca`.                                                                               |
-| `TLS 1.3, server not verified, this machine`          | `require`, to this machine.                                                                |
-| `TLS 1.3, server not verified, allowed in the config` | `require`, to another machine, allowed with `allow_unverified_tls`: the row is marked `⚠`. |
-| `no TLS, allowed in the config`                       | `disable`, to another machine, allowed: the row is marked `⚠`.                             |
+| Words                                                 | Means                                                               |
+| ----------------------------------------------------- | ------------------------------------------------------------------- |
+| `no TLS, this machine`                                | No TLS, to this machine.                                            |
+| `TLS 1.3, server verified`                            | The certificate and the name were checked.                          |
+| `TLS 1.3, signer verified, name not checked`          | `verify-ca`.                                                        |
+| `TLS 1.3, server not verified, this machine`          | `require`, to this machine.                                         |
+| `TLS 1.3, server not verified, allowed in the config` | `require`, to another machine, allowed with `allow_unverified_tls`. |
+| `no TLS, allowed in the config`                       | `disable`, to another machine, allowed with `allow_unverified_tls`. |
 
 `TLS (version not reported)` stands in for the version when the server gives none, as behind a
 connection pooler.

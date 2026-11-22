@@ -17,7 +17,7 @@ export const FORCE_256: readonly string[] = ['2', '3'];
  */
 export const RIGHT_GAP = 2;
 
-/** The looks of a link's text where it is clickable: underlined, in the accent colour. */
+/** The looks of a link's text wherever the stream has colour: underlined, in the accent colour. */
 export const LINK_LOOKS: readonly Look[] = ['underline', 'blue'];
 
 /**
