@@ -1,33 +1,95 @@
-// `readTarget` against the run's PostgreSQL 16: the structure of a database read, what it leaves
-// out told, and a port nothing listens on said in words without a password. A server that runs
-// another PostgreSQL than 16 is not tried here: the run has no other server, and the stand-in
-// plays only a connection's first step, so the gate's use of `versionProblem` is held by
-// the `@bfloo/database` package's `session.unit.spec.ts` alone
+// `checkTarget` and `readTarget` against the run's PostgreSQL 16: a database reached and checked, a
+// password refused, the structure of a database read, what it leaves out told, and a port nothing
+// listens on said in words without a password. A server that runs
+// another PostgreSQL than 16 is tried by asking for another version than the run's, as the run
+// has no other server; `versionProblem`'s own cases are in the `@bfloo/database` package's
+// `session.unit.spec.ts`
 
 import { describe, expect, test } from 'bun:test';
 
+import { failureSentence } from '@bfloo/database/connection/explain';
+import type { VersionRange } from '@bfloo/database/connection/session';
 import type { Settings } from '@bfloo/database/connection/settings';
 import { closedPort, settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import { describePostgres, freshDatabase } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
-import { readTarget } from './target.ts';
+import { checkTarget, readTarget } from './target.ts';
 
 // The snapshot the target gives, or the test fails with why not
 async function snapshotOf(settings: Settings) {
   const read = await readTarget(settings);
-  if ('problem' in read) throw new Error(plain(read.problem));
+  if ('problem' in read) throw new Error(plain(failureSentence(read.problem)));
   return read.snapshot;
 }
 
-// Why the target can't be read, as text; the test fails when it could be
+// Why the target can't be checked, as a sentence in text; the test fails when it could be
+async function checkProblemOf(settings: Settings, supported?: VersionRange): Promise<string> {
+  const checked = await checkTarget(settings, supported);
+  if (!('problem' in checked)) throw new Error('Expected the target to be unreachable.');
+  return plain(failureSentence(checked.problem));
+}
+
+// Why the target can't be read, as a sentence in text; the test fails when it could be
 async function problemOf(settings: Settings): Promise<string> {
   const read = await readTarget(settings);
   if (!('problem' in read)) throw new Error('Expected the target to be unreadable.');
-  return plain(read.problem);
+  return plain(failureSentence(read.problem));
 }
 
 describePostgres("the run's server", () => {
+  describe('checkTarget', () => {
+    test('says a database it can reach, on the PostgreSQL bfloo works with, is checked', async () => {
+      const { connection } = await freshDatabase();
+
+      expect(await checkTarget(settingsOf(connection))).toEqual({ checked: true });
+    });
+
+    test('says a server that runs a PostgreSQL outside the supported versions refused', async () => {
+      const { connection } = await freshDatabase();
+
+      const said = await checkProblemOf(settingsOf(connection), { from: 15, to: 15 });
+
+      expect(said).toMatch(
+        /^127\.0\.0\.1:\d+ runs PostgreSQL 16\.\d+: Bfloo supports PostgreSQL 15\.$/
+      );
+    });
+
+    test('marks only an unsupported version, so it is not said as a target not reached', async () => {
+      const { connection } = await freshDatabase();
+
+      const version = await checkTarget(settingsOf(connection), { from: 15, to: 15 });
+      const refused = await checkTarget({ ...settingsOf(connection), port: await closedPort() });
+
+      expect('unsupported' in version && version.unsupported).toBe(true);
+      expect('unsupported' in refused).toBe(false);
+    });
+
+    test('says a port nothing listens on refused, without the password', async () => {
+      const { connection } = await freshDatabase();
+      const port = await closedPort();
+
+      const said = await checkProblemOf({ ...settingsOf(connection), port });
+
+      expect(said).toBe(
+        `127.0.0.1:${port} refused the connection: start PostgreSQL there, or check the host and port.`
+      );
+    });
+
+    test('says a password the server refuses, without the password', async () => {
+      const { connection } = await freshDatabase();
+
+      const said = await checkProblemOf({
+        ...settingsOf(connection),
+        password: 'not-the-password'
+      });
+
+      expect(said).toBe(
+        `The server refused the password for ${connection.user}, or has no role by that name.`
+      );
+    });
+  });
+
   describe('readTarget', () => {
     test('reads the tables of the database and what it leaves out', async () => {
       const { connection, sql } = await freshDatabase();
@@ -53,7 +115,9 @@ describePostgres("the run's server", () => {
 
       const said = await problemOf({ ...settingsOf(connection), port });
 
-      expect(said).toBe(`127.0.0.1:${port} refused the connection: is PostgreSQL running there?`);
+      expect(said).toBe(
+        `127.0.0.1:${port} refused the connection: start PostgreSQL there, or check the host and port.`
+      );
       expect(said).not.toContain(connection.password);
     });
   });

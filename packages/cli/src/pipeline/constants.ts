@@ -1,6 +1,7 @@
 // The settings of the pipeline `bfloo review` and `bfloo gate` share: where the throwaway
 // database's address is read from, the defaults of the options left out, the time limit's bounds,
-// and the throwaway PostgreSQL bfloo starts with Docker when no address is given
+// the throwaway PostgreSQL bfloo starts with Docker when no address is given, and how many lines
+// of a tool's output an error shows, under which heading
 
 import { MS_PER_MINUTE } from '../replay/constants.ts';
 
@@ -50,7 +51,12 @@ export const START_TIME_LIMIT = 5 * MS_PER_MINUTE;
 /** The milliseconds the quick docker commands (list, port, remove) may take each. */
 export const QUICK_TIME_LIMIT = 30_000;
 
-/** The milliseconds Docker may take to name the port it picked, which it can do a moment late. */
+/**
+ * The milliseconds Docker may take to name the port it picked, which it can do a moment late. As of
+ * 2026-11-21 it named the port 26 ms after `docker run` returned at the most with eight containers
+ * started at once, and 59 ms with 24 busy processes on 12 cores as well, so 5 s is about 85 times
+ * the worst seen.
+ */
 export const PORT_TIME_LIMIT = 5000;
 
 /** The milliseconds between two asks of Docker for the port it picked. */
@@ -64,3 +70,22 @@ export const READY_RETRY = 100;
 
 /** The bytes of random in the generated password, written as twice as many hex digits. */
 export const PASSWORD_BYTES = 24;
+
+/**
+ * The most lines of a failed command's output an error shows (as of 2026-11-21): the last ones,
+ * the earlier ones counted. What Docker said is cut by `DOCKER_LINES_SHOWN`.
+ */
+export const LINES_SHOWN = 20;
+
+/**
+ * The most lines of what Docker said a problem shows (as of 2026-11-21): the last ones, which is
+ * where Docker says why it failed. The end of a failed migrate command's output is shown by
+ * `LINES_SHOWN`.
+ */
+export const DOCKER_LINES_SHOWN = 10;
+
+/** The heading over the end of a failed command's output in an error. */
+export const COMMAND_OUTPUT_HEADING = 'The end of its output';
+
+/** The heading over the end of what Docker said in an error. */
+export const DOCKER_OUTPUT_HEADING = 'The end of what Docker said';

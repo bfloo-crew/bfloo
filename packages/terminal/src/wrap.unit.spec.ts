@@ -1,9 +1,11 @@
 // `wrapLine`: a line broken at spaces to a width, its continuation lines at its hang, a word
-// never cut, the spaces after its last word kept, and a verbatim line or one with no limit whole
+// never cut, the spaces after its last word kept, and a verbatim line or one with no limit whole;
+// a continuation prefix, whole spans, labels, links, and the right part
 
 import { describe, expect, test } from 'bun:test';
 
-import { HANG, VERBATIM } from './constants.ts';
+import { HANG, RIGHT, VERBATIM } from './constants.ts';
+import { continuation } from './layout.ts';
 import { wrapLine } from './wrap.ts';
 
 // A mark in its look, as a report's line starts with one
@@ -96,5 +98,216 @@ describe('wrapLine', () => {
 
   test('gives a blank line as one blank line', () => {
     expect(wrapLine([], 10)).toEqual([[]]);
+  });
+});
+
+describe('wrapLine, continuation prefix', () => {
+  // A tree's branch, its text after a hang of three columns
+  const BRANCH = ['├─ ', continuation('│  '), HANG] as const;
+
+  test('starts each continuation line with the prefix dim, then up to the hang', () => {
+    expect(wrapLine([...BRANCH, 'aa bb cc dd'], 8)).toEqual([
+      ['├─ aa bb'],
+      [{ text: '│  ', look: 'dim' }, 'cc dd']
+    ]);
+  });
+
+  test('pads the prefix with spaces up to a hang further than it', () => {
+    expect(wrapLine(['├─ ✗ ', continuation('│  '), HANG, 'aa bb cc'], 8)).toEqual([
+      ['├─ ✗ aa'],
+      [{ text: '│  ', look: 'dim' }, '  bb'],
+      [{ text: '│  ', look: 'dim' }, '  cc']
+    ]);
+  });
+
+  test('measures a wide character in the prefix and the text by its columns', () => {
+    expect(wrapLine(['表 ', continuation('│ '), HANG, '表表 表表 表表'], 8)).toEqual([
+      ['表 表表'],
+      [{ text: '│ ', look: 'dim' }, ' 表表'],
+      [{ text: '│ ', look: 'dim' }, ' 表表']
+    ]);
+  });
+
+  test('leaves the first line without it, and a line that fits whole', () => {
+    expect(wrapLine([...BRANCH, 'aa bb'], 20)).toEqual([['├─ aa bb']]);
+  });
+
+  test('keeps each look of a word, a continuation line after it as on any line', () => {
+    expect(wrapLine([...BRANCH, 'aa ', { text: 'bold word', look: 'bold' }], 8)).toEqual([
+      ['├─ aa'],
+      [
+        { text: '│  ', look: 'dim' },
+        { text: 'bold', look: 'bold' }
+      ],
+      [
+        { text: '│  ', look: 'dim' },
+        { text: 'word', look: 'bold' }
+      ]
+    ]);
+  });
+
+  test('gives way to none where it leaves no room, as a hang does', () => {
+    expect(wrapLine([continuation('│       '), 'aa bb cc'], 5)).toEqual([['aa bb'], ['cc']]);
+  });
+
+  test('is left out where it is wider than the hang, the text still under the first line text', () => {
+    expect(wrapLine(['├─ ', continuation('│     '), HANG, 'aa bb cc'], 8)).toEqual([
+      ['├─ aa bb'],
+      ['   cc']
+    ]);
+  });
+
+  test('is left out where the line has no hang, however narrow the prefix', () => {
+    expect(wrapLine([continuation('│'), 'aa bb cc'], 5)).toEqual([['aa bb'], ['cc']]);
+  });
+
+  test('leaves a line without the mark with spaces only, as before', () => {
+    expect(wrapLine(['├─ ', HANG, 'aa bb cc dd'], 8)).toEqual([['├─ aa bb'], ['   cc dd']]);
+  });
+});
+
+describe('wrapLine, whole spans', () => {
+  const COMMAND = { text: 'bfloo env --env x', look: 'bold', whole: true } as const;
+
+  test('moves a whole span to the next line, as one word, where it would break', () => {
+    expect(wrapLine(['Please run ', COMMAND, ' now'], 22)).toEqual([
+      ['Please run'],
+      [{ text: 'bfloo env --env x', look: 'bold' }, ' now']
+    ]);
+  });
+
+  test('keeps a whole span at the end of a line from breaking', () => {
+    expect(wrapLine(['Next: ', COMMAND], 20)).toEqual([
+      ['Next:'],
+      [{ text: 'bfloo env --env x', look: 'bold' }]
+    ]);
+  });
+
+  test('keeps a whole span on the line where it fits', () => {
+    expect(wrapLine(['Next: ', COMMAND], 30)).toEqual([
+      ['Next: ', { text: 'bfloo env --env x', look: 'bold' }]
+    ]);
+  });
+
+  test('joins a whole span to the text touching it, as one word', () => {
+    expect(wrapLine(['run (', COMMAND, '), ok'], 22)).toEqual([
+      ['run'],
+      ['(', { text: 'bfloo env --env x', look: 'bold' }, '),'],
+      ['ok']
+    ]);
+  });
+
+  test('breaks a whole span that alone is wider than the line, at its spaces as today', () => {
+    expect(wrapLine(['Run ', COMMAND], 9)).toEqual([
+      ['Run ', { text: 'bfloo', look: 'bold' }],
+      [{ text: 'env --env', look: 'bold' }],
+      [{ text: 'x', look: 'bold' }]
+    ]);
+  });
+
+  test('breaks a span not marked whole at its spaces, as before', () => {
+    expect(wrapLine(['Next: ', { text: 'bfloo env --env x', look: 'bold' }], 20)).toEqual([
+      ['Next: ', { text: 'bfloo env', look: 'bold' }],
+      [{ text: '--env x', look: 'bold' }]
+    ]);
+  });
+});
+
+describe('wrapLine, labels', () => {
+  const FAILED = { label: 'failed', tone: 'red' } as const;
+
+  test('measures a label as a badge in colour, a space each side', () => {
+    expect(wrapLine(['bfloo ', FAILED], 14, 16)).toEqual([['bfloo ', FAILED]]);
+    expect(wrapLine(['bfloo ', FAILED], 13, 16)).toEqual([['bfloo'], [FAILED]]);
+  });
+
+  test('measures a label as dots without colour', () => {
+    expect(wrapLine(['bfloo ', FAILED], 16, 0)).toEqual([['bfloo ', FAILED]]);
+    expect(wrapLine(['bfloo ', FAILED], 15, 0)).toEqual([['bfloo'], [FAILED]]);
+  });
+
+  test('never breaks a label, even one wider than the line', () => {
+    expect(wrapLine([{ label: 'done with a warning', tone: 'yellow' }, ' ok'], 8, 16)).toEqual([
+      [{ label: 'done with a warning', tone: 'yellow' }],
+      ['ok']
+    ]);
+  });
+});
+
+describe('wrapLine, links', () => {
+  test('keeps a link a link on the line it lands on, and its text unbroken', () => {
+    const link = { link: 'https://example.com/a', href: 'https://example.com/a' };
+
+    expect(wrapLine(['See ', link, ' now'], 12)).toEqual([['See'], [link], ['now']]);
+  });
+
+  test('breaks a link of several words at its spaces, each part keeping its URL', () => {
+    expect(wrapLine([{ link: 'the long manual', href: 'https://example.com/a' }], 9)).toEqual([
+      [{ link: 'the long', href: 'https://example.com/a' }],
+      [{ link: 'manual', href: 'https://example.com/a' }]
+    ]);
+  });
+});
+
+describe('wrapLine, right part', () => {
+  test('puts the right part at the right edge of a wide line', () => {
+    expect(wrapLine(['column dropped', RIGHT, 'column-dropped'], 40)).toEqual([
+      ['column dropped', ' '.repeat(12), 'column-dropped']
+    ]);
+  });
+
+  test('ends the line at the width exactly', () => {
+    expect(wrapLine(['  ✗ nickname', RIGHT, { text: 'code', look: 'dim' }], 30)).toEqual([
+      ['  ✗ nickname', ' '.repeat(14), { text: 'code', look: 'dim' }]
+    ]);
+  });
+
+  test('puts it at the right edge of the last line of text that wraps', () => {
+    expect(wrapLine(['aa bb cc dd', RIGHT, 'code'], 8)).toEqual([
+      ['aa bb cc'],
+      ['dd', '  ', 'code']
+    ]);
+  });
+
+  test('puts it after the rest, two spaces between, where the line is too narrow', () => {
+    expect(wrapLine(['column dropped', RIGHT, 'column-dropped'], 30)).toEqual([
+      ['column dropped', '  ', 'column-dropped']
+    ]);
+  });
+
+  test('wraps the rest and the right part together where the right part does not fit', () => {
+    expect(wrapLine(['column dropped', RIGHT, 'column-dropped'], 20)).toEqual([
+      ['column dropped'],
+      ['column-dropped']
+    ]);
+  });
+
+  test('puts it after the rest, two spaces between, where the width has no limit, as a pipe', () => {
+    expect(wrapLine(['column dropped', RIGHT, 'column-dropped'], Infinity)).toEqual([
+      ['column dropped', '  ', 'column-dropped']
+    ]);
+  });
+
+  test('aligns it where exactly two columns are spare', () => {
+    expect(wrapLine(['aa', RIGHT, 'bbbb'], 8)).toEqual([['aa', '  ', 'bbbb']]);
+  });
+
+  test('wraps it with the rest where only one column is spare', () => {
+    expect(wrapLine(['aa', RIGHT, 'bbbb'], 7)).toEqual([['aa'], ['bbbb']]);
+  });
+
+  test('puts it at the edge when the text has wide characters, measured in columns', () => {
+    expect(wrapLine(['表表', RIGHT, 'ab'], 10)).toEqual([['表表', ' '.repeat(4), 'ab']]);
+  });
+
+  test('never loses it, whatever the rest', () => {
+    expect(wrapLine([RIGHT, 'code'], 10)).toEqual([[' '.repeat(6), 'code']]);
+    expect(wrapLine(['xxxxxxxxxxxx', RIGHT, 'code'], 10)).toEqual([['xxxxxxxxxxxx'], ['code']]);
+  });
+
+  test('keeps its looks, and the left part its hang', () => {
+    expect(wrapLine(['- ', HANG, 'aa bb cc dd', RIGHT, { text: 'code', look: 'dim' }], 12)).toEqual(
+      [['- aa bb cc'], ['  dd', '    ', { text: 'code', look: 'dim' }]]
+    );
   });
 });

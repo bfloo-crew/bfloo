@@ -3,6 +3,7 @@
 // left-out tables the terminal lists
 
 import type { FindingSeverity } from '../findings/types.ts';
+import { MANUAL_FOLDER } from '../output/constants.ts';
 
 /**
  * The version of the review record's format; a change to the record's shape raises it. The JSON's
@@ -31,23 +32,24 @@ export const BLOCK_RESERVE_CHARS = 250;
 
 /**
  * The most characters of a constraint's or index's definition a finding's sentence shows; a longer
- * one is cut and ends with an ellipsis, so one sentence cannot fill the comment (as of
- * 2026-11-13). The finding's facts and the review record keep the whole definition.
+ * one is cut and ends with an ellipsis, so one sentence cannot fill the record's sentence or a
+ * partition row of the comment (as of 2026-11-22). The finding's facts and the review record keep
+ * the whole definition.
  */
 export const DEFINITION_MAX_CHARS = 300;
 
 /**
- * The most left-out tables the terminal text of `review` and of `gate` lists; the rest are
- * counted, and all are in the record.
+ * The most left-out tables the terminal text of `review` and of `gate` lists, the same cut for
+ * both though each words its lines its own way; the rest are counted, and all are in the record.
  */
 export const SHOWN_LEFT_OUT = 20;
 
 /**
  * The page that tells every finding code and the safe way to write each step, as it is on GitHub
- * until the manual has a site. A finding's own link is this page and its code as the anchor
- * (`findingDocs`).
+ * until the manual has a site (as of 2026-11-21, built from `MANUAL_FOLDER`). A finding's own link
+ * is this page and its code as the anchor (`findingDocs`).
  */
-export const FINDINGS_DOCS = 'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md';
+export const FINDINGS_DOCS = `${MANUAL_FOLDER}findings.md`;
 
 /** The severities from the gravest to the lightest: the order the comment tells findings in. */
 export const SEVERITIES: FindingSeverity[] = ['danger', 'warning', 'note'];

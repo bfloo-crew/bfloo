@@ -1,20 +1,22 @@
-// `driftLine`: the exact line of each drift change of tables, columns and enum types, each clause
-// of a column that differs, and the types still told in `changeLine`'s words
+// `driftLine`: the exact line of each drift change of tables, columns, enum types, constraints,
+// indexes and partitions, each clause of a column that differs, and the types that never appear
+// across two databases, told in `changeLine`'s words
 
 import { describe, expect, test } from 'bun:test';
 
-import type { Change, ColumnFieldChanges } from '../diff/types.ts';
+import type { Change, ColumnFieldChanges, ConstraintField } from '../diff/types.ts';
+import type { SnapshotConstraint } from '../snapshot/types.ts';
 import { changeLine } from './change-words.ts';
 import { driftLine } from './drift-words.ts';
-import { at, CHANGES, enumAt } from './review.fixtures.ts';
+import { at, CHANGES, constraint, enumAt, indexOf } from './review.fixtures.ts';
 
 // A column of `t` that differs by the given fields
 function differs(fields: ColumnFieldChanges): Change {
   return { type: 'column-changed', table: at('t'), column: 'c', fields };
 }
 
-// One row for each drift change of a table, a column or an enum type: its type and the line it is
-// told as
+// One row for each drift change of a table, a column, an enum type, a constraint, an index or a
+// partition: its type and the line it is told as
 const ROWS: [Change['type'], string][] = [
   ['table-added', 'Table `users` exists only on the target.'],
   ['table-removed', 'Partitioned table `events` is missing on the target.'],
@@ -41,21 +43,57 @@ const ROWS: [Change['type'], string][] = [
   [
     'enum-labels-reordered',
     'The shared labels of enum type `status` differ in order: `DONE`, `NEW` on the target, `NEW`, `DONE` expected.'
+  ],
+  [
+    'constraint-added',
+    'Foreign key `pet_clinic_fkey` on `pet` exists only on the target: `FOREIGN KEY (clinic_id) REFERENCES clinic(id)`.'
+  ],
+  [
+    'constraint-removed',
+    'Unique constraint `clinic_name_key` on `clinic` is missing on the target: `UNIQUE (name)`.'
+  ],
+  [
+    'constraint-changed',
+    'Foreign key `pet_clinic_fkey` on `pet` differs: definition `FOREIGN KEY (clinic_id) REFERENCES clinic(id) ON DELETE CASCADE DEFERRABLE` on the target, `FOREIGN KEY (clinic_id) REFERENCES clinic(id)` expected; deferrable on the target, not deferrable expected.'
+  ],
+  [
+    'index-added',
+    'Index `pet_species_idx` on `pet` exists only on the target: `CREATE INDEX pet_species_idx ON public.pet USING btree (species)`.'
+  ],
+  [
+    'index-removed',
+    'Unique index `pet_name_key` on `pet` is missing on the target: `CREATE UNIQUE INDEX pet_name_key ON public.pet USING btree (name)`.'
+  ],
+  [
+    'index-changed',
+    'Index `pet_species_idx` on `pet` differs: definition `CREATE INDEX pet_species_idx ON public.pet USING btree (species, name)` on the target, `CREATE INDEX pet_species_idx ON public.pet USING btree (species)` expected.'
+  ],
+  [
+    'partition-attached',
+    'Table `events_2026` differs: a partition of `events` `FOR VALUES FROM (1) TO (10)` on the target, not a partition expected.'
+  ],
+  [
+    'partition-bound-changed',
+    'Table `events_2026` differs: a partition of `events` with bounds `FOR VALUES FROM (1) TO (20)` on the target, `FOR VALUES FROM (1) TO (10)` expected.'
+  ],
+  [
+    'partition-detached',
+    'Table `events_2026` differs: not a partition on the target, a partition of `events` expected.'
   ]
 ];
 
-// The types told in `changeLine`'s words until the TODO(drift-words) in `driftLine` is done:
-// constraints, indexes and partitions
+// The types that never appear across two databases, where nothing is paired by identity: told in
+// `changeLine`'s words
 const FALLBACK_TYPES: Change['type'][] = [
-  'constraint-added',
-  'constraint-removed',
-  'constraint-changed',
-  'index-added',
-  'index-removed',
-  'index-changed',
-  'partition-attached',
-  'partition-bound-changed',
-  'partition-detached'
+  'table-renamed',
+  'table-moved',
+  'column-renamed',
+  'enum-renamed',
+  'enum-moved',
+  'enum-label-renamed',
+  'constraint-renamed',
+  'constraint-made-again',
+  'index-renamed'
 ];
 
 describe('driftLine', () => {
@@ -145,6 +183,70 @@ describe('driftLine', () => {
       })
     ).toBe(
       'Label `FIRST` of enum type `billing.status` exists only on the target, as its first label.'
+    );
+  });
+
+  test('tells an index that is invalid on the target and valid at the base by its validity alone', () => {
+    const valid = indexOf('i', 'CREATE INDEX i ON public.t (a)');
+    const invalid = indexOf('i', 'CREATE INDEX i ON public.t (a)', { valid: false });
+
+    expect(
+      driftLine({
+        type: 'index-changed',
+        table: at('t'),
+        before: valid,
+        after: invalid,
+        fields: ['valid']
+      })
+    ).toBe('Index `i` on `t` differs: INVALID on the target, valid expected.');
+    expect(
+      driftLine({
+        type: 'index-changed',
+        table: at('t'),
+        before: invalid,
+        after: valid,
+        fields: ['valid']
+      })
+    ).toBe('Index `i` on `t` differs: valid on the target, INVALID expected.');
+  });
+
+  test('tells an index only the target has, and holds invalid, as INVALID', () => {
+    expect(
+      driftLine({
+        type: 'index-added',
+        table: at('t'),
+        index: indexOf('i', 'CREATE INDEX i ON public.t (a)', { valid: false })
+      })
+    ).toBe(
+      'Index `i` on `t` exists only on the target as INVALID: `CREATE INDEX i ON public.t (a)`.'
+    );
+  });
+
+  test('tells each flag of a constraint that differs, in the way it stands on the target', () => {
+    const base = constraint('c', 'CHECK (a > 0)', { kind: 'check' });
+    const told = (after: Partial<SnapshotConstraint>, fields: ConstraintField[]) =>
+      driftLine({
+        type: 'constraint-changed',
+        table: at('t'),
+        before: base,
+        after: { ...base, ...after },
+        fields
+      });
+
+    expect(told({ deferrable: true }, ['deferrable'])).toBe(
+      'Check constraint `c` on `t` differs: deferrable on the target, not deferrable expected.'
+    );
+    expect(told({ deferred: true }, ['deferred'])).toBe(
+      'Check constraint `c` on `t` differs: initially deferred on the target, initially immediate expected.'
+    );
+    expect(told({ validated: false }, ['validated'])).toBe(
+      'Check constraint `c` on `t` differs: NOT VALID on the target, validated expected.'
+    );
+    expect(told({}, ['onDelete'])).toBe(
+      'Check constraint `c` on `t` differs: its ON DELETE action changes.'
+    );
+    expect(told({}, ['definition'])).toBe(
+      'Check constraint `c` on `t` differs: its stored form changes.'
     );
   });
 

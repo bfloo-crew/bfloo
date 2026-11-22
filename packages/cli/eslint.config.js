@@ -30,22 +30,42 @@ export default [
         'diff',
         'findings',
         'review',
+        'report',
         'pipeline',
         'output',
-        'lib/git.ts'
+        'lib/git.ts',
+        'lib/utils'
       ],
+      // What the texts of `bfloo review` and `bfloo gate` share, as commands never import each
+      // other; `lib/git.ts` for a commit's short form, which the pull request comment (as of
+      // 2026-11-22) shows beside each side's name
+      report: ['output', 'review', 'findings', 'diff', 'snapshot', 'lib/git.ts'],
       // What `bfloo review` and `bfloo gate` share, as commands never import each other
-      pipeline: ['program', 'variables', 'replay', 'output', 'lib/docker.ts', 'lib/git.ts'],
-      program: ['project', 'output', 'lib/utils'],
+      pipeline: [
+        'program',
+        'variables',
+        'replay',
+        'output',
+        'lib/docker.ts',
+        'lib/git.ts',
+        'lib/utils'
+      ],
+      // `config` for `config/constants.ts`: the link to every option, which a config's problems
+      // end with (as of 2026-11-21)
+      program: ['project', 'config', 'output', 'lib/utils'],
       snapshot: [],
       replay: ['snapshot', 'lib/command.ts', 'lib/git.ts', 'lib/worktree.ts'],
       diff: ['snapshot'],
       findings: ['diff'],
-      // The version of bfloo is an input, as the version sits in `program`, not imported here
-      review: ['diff', 'findings', 'snapshot', 'lib/git.ts'],
+      // The version of bfloo is an input, as the version sits in `program`, not imported here;
+      // `output` for `MANUAL_FOLDER`, the folder every link to the manual starts with (as of
+      // 2026-11-21)
+      review: ['diff', 'findings', 'snapshot', 'output', 'lib/git.ts'],
       variables: ['config', 'project'],
       project: ['config', 'lib/problems.ts', 'lib/git.ts', 'lib/utils'],
-      config: ['lib/yaml', 'lib/problems.ts', 'lib/utils'],
+      // `output` for `MANUAL_FOLDER`, the folder every link to the manual starts with (as of
+      // 2026-11-21)
+      config: ['output', 'lib/yaml', 'lib/problems.ts', 'lib/utils'],
       output: ['lib/problems.ts'],
       'lib/yaml': ['lib/problems.ts', 'lib/utils'],
       'lib/git.ts': [],
@@ -59,8 +79,13 @@ export default [
     separate: ['commands'],
     // Every module a runtime import may name, with the areas that may; one not listed is refused
     modules: {
-      // The workspace's own: what a stream shows, its looks, safe text, the spinner and questions
-      '@bfloo/terminal': ['main.ts', 'output', 'commands'],
+      // The workspace's own: what a stream shows, its looks, safe text, the spinner and questions;
+      // `report` for `displayWidth`, which lines up the pull request comment's table in its source
+      // as the emoji in its headings are drawn (as of 2026-11-22)
+      // `pipeline` and `replay` for `withoutEscapes`, which takes a tool's colour codes out of
+      // the output they keep and say, so a secret is blanked whole and a line of codes alone is no
+      // output (as of 2026-11-22)
+      '@bfloo/terminal': ['main.ts', 'output', 'commands', 'report', 'pipeline', 'replay'],
       // The workspace's own: connecting to a database, the settings of one, and what PostgreSQL
       // defines (TLS modes, schemes, the default port)
       '@bfloo/database': ['commands', 'config', 'pipeline', 'replay', 'snapshot', 'variables'],
@@ -76,6 +101,7 @@ export default [
         'program',
         'project',
         'replay',
+        'report',
         'snapshot',
         'variables'
       ],
@@ -86,7 +112,8 @@ export default [
       // The password of the throwaway database bfloo starts, made at random
       'node:crypto': ['pipeline'],
       // The files `bfloo review` and `bfloo gate` write (--comment, --record) are the commands' own,
-      // written through `pipeline`
+      // written through `pipeline`, which also reads a `.git` file that may point nowhere
+      // (`pipeline/repository.ts`, as of 2026-11-22)
       'node:fs': ['project', 'variables', 'lib/worktree.ts', 'commands', 'pipeline'],
       // The temporary folder checkouts are made in
       'node:os': ['lib/worktree.ts'],

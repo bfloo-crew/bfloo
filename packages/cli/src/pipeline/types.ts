@@ -1,0 +1,57 @@
+// The shapes `bfloo review` and `bfloo gate` share: a run that could not be made, as one structured
+// problem every area builds where it finds the cause, and `refusal` draws
+
+import type { Words } from '@bfloo/words';
+
+import type { ToolOutput } from '../output/error-block.ts';
+
+/** The command a run belongs to, as typed after `bfloo`: what a problem's summary names. */
+export type RunCommand = 'review' | 'gate';
+
+/** One labelled field of a problem: where or why, as words, so a marked word keeps its mark. */
+export interface RunField {
+  /** What it is, shown dim, such as `command`. */
+  label: string;
+  /** Its value. */
+  value: Words;
+}
+
+/** What the steps of a replay are called: the base and the head, as a person names them. */
+export interface ReplayNames {
+  /** The base, as typed: `main`. */
+  base: string;
+  /** The head, as shown: the branch's name for a head given as `HEAD`. */
+  head: string;
+}
+
+/**
+ * Why a run could not be made, as the parts an error is drawn from (`errorBlock`) and a `--json`
+ * message is written from (`refusal`), built where the cause is found (as of 2026-11-21). Every
+ * part is words, so a name, a command, a path or a variable keeps its mark.
+ *
+ * | Field        | Holds                                                                         |
+ * | ------------ | ----------------------------------------------------------------------------- |
+ * | `what`       | What failed, short and lowercase: `the migrate command failed at the base commit` |
+ * | `standalone` | Left out: `what` follows `bfloo review could not be made: `; `true`: it follows `bfloo review ` |
+ * | `fields`     | Where and why, each a label and a value: `command`, `commit`, `ended`, `why`  |
+ * | `output`     | A tool's own output, its last lines shown; left out: none                     |
+ * | `next`       | What to do, one sentence, lowercase, which `Next: ` is put before             |
+ */
+export interface RunProblem {
+  /** What failed, short, lowercase and without a full stop. */
+  what: Words;
+  /**
+   * `true` when `what` is the rest of the summary after `bfloo review ` (`could not write
+   * out.json`), not after `bfloo review could not be made: `: a run that was made, whose file
+   * could not be written. Left out: the run could not be made.
+   */
+  standalone?: boolean;
+  /** Where and why, as labelled fields; left out: none. */
+  fields?: readonly RunField[];
+  /** A tool's own output, as an error shows the end of it; left out: none. */
+  output?: ToolOutput;
+  /** Text to write to put it right, a line each, shown as `Fix:`; left out: none. */
+  fix?: readonly string[];
+  /** What to do, in lowercase and with a full stop: the words after `Next: `. */
+  next: Words;
+}

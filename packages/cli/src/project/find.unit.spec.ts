@@ -33,7 +33,13 @@ describe('ConfigSearchError', () => {
     { code: 'EIO', reason: 'EIO' }
   ])('says where the search stopped, and why, for $code', ({ code, reason }) => {
     expect(new ConfigSearchError('/work/app', code).message).toBe(
-      `Can't look for bfloo/config.yaml in '/work/app': ${reason}.`
+      `Couldn't look for bfloo/config.yaml in /work/app: ${reason}`
     );
+  });
+
+  test('holds the folder and the reason apart, for a message that shows the folder its own way', () => {
+    const error = new ConfigSearchError('/work/app', 'EACCES');
+
+    expect([error.folder, error.reason]).toEqual(['/work/app', 'permission denied']);
   });
 });

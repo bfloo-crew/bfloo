@@ -31,9 +31,10 @@ all three built as of 2026-10-20; a bare `bfloo` checks the project's `bfloo/con
   - every GitHub Actions file against the workflow-safety rules
     (`workflow-safety.integration.spec.ts`);
   - the manual (`manual/cli/`): each command page's options against the command's help
-    (`commands/options-docs.unit.spec.ts`), `exit-codes.md` against the exit codes
-    (`output/exit-codes-docs.unit.spec.ts`), the findings page against the finding codes, and
-    every page's links, anchors and headings (`manual.integration.spec.ts` in `packages/verify`).
+    (`commands/options-docs.unit.spec.ts`), each help's exit codes against its page and
+    `exit-codes.md` (`commands/exit-codes-help-docs.unit.spec.ts`), `exit-codes.md` against the
+    exit codes (`output/exit-codes-docs.unit.spec.ts`), the findings page against the finding
+    codes, and every page's links, anchors and headings (`manual.integration.spec.ts` in `packages/verify`).
     A check that reads the CLI's code lives in the CLI's package; one that reads only committed
     files lives in `packages/verify`.
 
@@ -143,22 +144,34 @@ noticed, would measure this; none runs here yet (as of 2026-10-17).
 
 A test sits beside the code it covers, under `src/`, and its name says which kind it is:
 
-| File                    | What it is                                                   |
-| ----------------------- | ------------------------------------------------------------ |
-| `x.unit.spec.ts`        | a unit test of `x.ts`                                        |
-| `x.integration.spec.ts` | an integration test of `x.ts`: real files, git or PostgreSQL |
-| `x.binary.spec.ts`      | a binary test: the compiled `bfloo`, run as a process        |
+| File                    | What it is                                                                    |
+| ----------------------- | ----------------------------------------------------------------------------- |
+| `x.unit.spec.ts`        | a unit test of `x.ts`                                                         |
+| `x.integration.spec.ts` | an integration test of `x.ts`: real files, git or PostgreSQL                  |
+| `x.docker.spec.ts`      | an integration test that runs `docker` itself, to start containers of its own |
+| `x.binary.spec.ts`      | a binary test: the compiled `bfloo`, run as a process                         |
 
 - **The kind in the name is the house rule, and lint holds it:** a spec named anything else, or
   sitting outside `src/`, is refused. Bun itself would run any `*.spec.ts` or `*.test.ts` it
   finds, anywhere.
+- **`.docker.spec.ts` says which lane the file runs in** ([Lanes](#lanes-and-workers)): a spec that
+  runs the `docker` command, or code that does, to start a container of its own (the throwaway
+  database `bfloo review` and `bfloo gate` start, the harness's own container) is named so, and
+  runs one file at a time after the others. A spec that only uses the run's PostgreSQL
+  (`describePostgres`) is not one: that server is the harness's, started once before every file. A
+  spec named any other way that runs `docker` fails, saying to rename it.
 - **Test-only code** lives in a package's `src/test/` or in a `<name>.fixtures.ts` beside the specs
   that share it, and opens with a `// Test only:` line saying what uses it. Shipped code can't
   import it, nor `bun:test` or `@bfloo/test-harness`: lint refuses all three
   ([AGENTS.md](../../AGENTS.md)). A package may expose such a file to other packages' specs, in its
   `exports`: `@bfloo/database/test/postgres.fixtures` is the settings of a test's database.
 - **What every package's tests share** lives in `@bfloo/test-harness`: the test script, the setup
-  every spec file gets, and the helpers for temporary folders, PostgreSQL and the binary.
+  every spec file gets, and the helpers for temporary folders, PostgreSQL and the binary. When
+  `bun run verify` runs the tests, the test script writes to a file `verify` names
+  (`BFLOO_TEST_PROGRESS`) how many spec files both lanes will run, once, as the first lane starts,
+  and the setup adds a line as each test ends and as each spec file ends, so `verify` can show the
+  tests passed and the files done out of the total (`@bfloo/cli · 1,367 passed · 42 of 127 files`); they write nothing
+  otherwise.
 
 ## Commands
 
@@ -168,6 +181,7 @@ bun run --filter @bfloo/cli test                    # one package
 bun run --filter @bfloo/cli test src/config/read.unit.spec.ts   # one spec file
 bun run --filter @bfloo/cli test --test-name-pattern 'password' # tests whose name matches
 bun run verify                                      # format, types, lint, lockfile, every test
+bun run verify types lint -q                        # only those checks, only the verdict
 ```
 
 A package's `test` script is the harness's test script, never a bare `bun test`: it gives each
@@ -175,6 +189,44 @@ spec file a fresh process state and keeps `.env` files out; in a package whose s
 also builds the binary once and starts PostgreSQL once, before the first spec file
 ([integration.md](integration.md#where-tests-live-and-run)). A bare `bun test` skips all of that;
 the PostgreSQL and binary specs notice and fail with one message saying so.
+
+### Lanes and workers
+
+The script lists the package's spec files itself and runs them in two lanes, each as its own
+`bun test`, saying on stderr which starts and how many files it runs:
+
+- **The quick lane** holds every file that starts no container of its own, and runs them
+  **together**, in worker processes, each file in a fresh process state of its own. The workers
+  are as many as the machine has cores (`availableParallelism()`: about 12 on a laptop, 2 on
+  GitHub's runner), or the number in **`BFLOO_TEST_WORKERS`**, a positive whole number, such as
+  `BFLOO_TEST_WORKERS=2` to try CI's setting at home. Anything else is refused before anything
+  starts, with exit code 1. The results never depend on the number, only the time. The number is
+  the only way to set the workers: a `--parallel` flag, with or without a number, is refused the
+  same way, as it would reach both lanes and parallelise the container lane too.
+- **The container lane** holds the `*.docker.spec.ts` files, and runs after the quick lane, **one
+  file at a time**, so Docker never boots more than one file's containers at once. It runs also
+  when the quick lane failed, so one run shows every failure.
+- **A lane with no file is not run.** The script's exit code is the first lane's that failed; a
+  signal stops the run, and no lane starts after it. The package's PostgreSQL container, started
+  once before both, is removed however the lanes end.
+- **A guard keeps docker out of the quick lane.** The quick lane runs with a stand-in `docker` first
+  on its `PATH`, made in a temporary folder for the run and removed after it, which writes "This
+  spec runs docker: name it \*.docker.spec.ts, so it runs in the container lane." to stderr and
+  exits with 1. A spec that sets its own `PATH`, or brings its own fake `docker`, is unaffected.
+  The stand-in is a shell script, and on Windows a `docker.cmd` beside it, so it stops docker found
+  through a shell (Git Bash) and the command line; a program that starts `docker.exe` without a
+  shell is not stopped there (nothing here runs on Windows yet, as of 2026-11-21).
+- **The arguments pass on.** A word that is not a flag filters the files by Bun's own rule, in each
+  lane: a substring of the file's path, except a word that starts with `./` or `/`, which names
+  one file exactly (or, for a folder, the files under it). A filter that selects no file ends the
+  run with exit code 1, running nothing. The flags (`--test-name-pattern`, `--randomize`,
+  `--timings=…`) go to both lanes, except `--parallel`, refused as above. A test name pattern
+  (`-t`, `--test-name-pattern`) usually matches in one lane only, so the script adds
+  `--pass-with-no-tests` to both lanes: a lane the pattern matches nothing in passes. The cost: a
+  pattern that matches no test anywhere also exits with 0, so read the counts Bun prints.
+- **Every spec file runs at the same time as others**, so it shares nothing with them but the
+  package's one PostgreSQL server and the machine: see
+  [integration.md](integration.md#speed-and-flakiness) for what that asks of a spec.
 
 ## When each runs
 

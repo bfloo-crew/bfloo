@@ -3,12 +3,10 @@
 
 import { LineCounter, parseDocument, Parser, type YAMLError } from 'yaml';
 
-import { asKey, say } from '@bfloo/words';
-
 import { keyPath, type Position, type Problem } from '../problems.ts';
-import { withFullStop } from '../utils/english.ts';
 import { offsetsOf, scanKeys, type WrittenKey } from './keys.ts';
 import { scanTokens } from './refusals.ts';
+import { repeatedKeyWords, yamlWords } from './yaml-errors.ts';
 
 /** Where a key and its value are written: what a problem about either points at. */
 export interface YamlPlace {
@@ -89,10 +87,16 @@ export function readYaml(source: string): YamlFile | YamlProblems {
   // 4. Every problem at once, in the order of the text: the yaml package's, the refused tokens and
   // the keys that aren't plain text
   const keys = scanKeys(document, place);
+  // Where the package says a map is nested in a compact one: it says the same fault again there
+  // as a key over more than one line, which is one problem, not two
+  const nestedAt = new Set(
+    document.errors.filter(({ code }) => code === 'BLOCK_AS_IMPLICIT_KEY').map(({ pos }) => pos[0])
+  );
   const problems = [
     ...[...document.errors, ...document.warnings]
       // A tag is refused from the tokens, wherever it is
       .filter(({ code }) => code !== 'TAG_RESOLVE_FAILED')
+      .filter(({ code, pos }) => code !== 'MULTILINE_IMPLICIT_KEY' || !nestedAt.has(pos[0]))
       .map((error) => fromYaml(error, keys.written, place)),
     ...tokens.problems,
     ...keys.problems
@@ -125,7 +129,7 @@ function fromYaml(
     return {
       ...place(offset),
       path: keyPath(repeated.path),
-      message: say`'${asKey(repeated.key)}' is written twice in the same block: keep one.`
+      message: repeatedKeyWords(repeated.key)
     };
   }
 
@@ -137,6 +141,6 @@ function fromYaml(
     };
   }
 
-  // 3. Any other, in the package's own words, ended as a sentence
-  return { ...place(offset), message: [withFullStop(message)] };
+  // 3. Any other, in our words where `yamlWords` has them, the package's own otherwise
+  return { ...place(offset), message: yamlWords(code, message) };
 }

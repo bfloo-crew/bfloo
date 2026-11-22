@@ -27,7 +27,7 @@ function mergedLeftOut(base: SnapshotLeftOut[], head: SnapshotLeftOut[]): Snapsh
 }
 
 // A finding with the sentence a person reads and the link to its section of the findings page: the
-// one place the words of a finding are made for the record, the comment and the terminal
+// one place the sentence of a finding is made, for the record, the comment and the gate's text
 function recordFindingOf(finding: Finding): RecordFinding {
   return { ...finding, sentence: findingSentence(finding), docs: findingDocs(finding.code) };
 }

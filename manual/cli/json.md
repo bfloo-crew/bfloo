@@ -18,9 +18,10 @@ review and gate records.
 - **Every key is snake_case,** at every depth: `format_version`, `left_out`, `not_null`.
 - **Nothing else is on stdout.** On a terminal, stderr may show progress while a command works.
 
-> **Note:** A wrong call (an unknown command or option, an option given twice or without its value)
-> is told as text on stderr, even with `--json`, and ends with `2`. A script that reads stdout
-> gets nothing then, so check the exit code.
+> **Note:** A wrong call of the kind the parser itself finds (an unknown command or option, an
+> option given twice or without its value) is told as an error on stderr, even with `--json`, and
+> ends with `2`. A script that reads stdout gets nothing then, so check the exit code. A value that
+> breaks its rule, or a required option left out, is a problems document, as below.
 
 The documents of [`init`](init.md#json-output), [`env`](env.md#json-output) and
 [`ping`](ping.md#json-output) are told on their pages. This page holds what the commands share.
@@ -35,10 +36,11 @@ When a command could not do what was asked, it prints a problems document:
     {
       "kind": "config",
       "file": "bfloo/config.yaml",
-      "line": 5,
+      "line": 6,
       "column": 5,
       "path": "environments.local.env_file",
-      "message": "Unknown key 'env_file': did you mean 'env_files'?"
+      "message": "Unknown key env_file: did you mean env_files?",
+      "fix": ["env_files:", "  - .env"]
     }
   ]
 }
@@ -54,7 +56,7 @@ Another, from `bfloo ping --env nope --json` (exit code `2`):
   "problems": [
     {
       "kind": "unknown_environment",
-      "message": "Unknown environment 'nope': the environments are 'local'."
+      "message": "bfloo/config.yaml has no environment nope. The environments are local."
     }
   ]
 }
@@ -77,7 +79,11 @@ A problem has these fields:
 Only `kind` and `message` are always there. A `config` problem has its place (`file`, `line`,
 `column`, `path`) and, when there is one, its `fix`. `project_exists` and `inside_project` carry
 the config's `file`. The other kinds carry the message alone. Read `message` as text for a person;
-do not parse it.
+do not parse it. For a `review` or `gate` that could not be made, the message is the whole error
+of the text output in one string: what failed, each labelled line as `label: value.`, the end of a
+failed command's output on lines of its own after `The end of its output:`, the text to write, when
+there is one (a gate refused for TLS that checks nothing), after `Fix:` the same way, then the step
+to take.
 
 Every `kind`:
 
@@ -88,7 +94,7 @@ Every `kind`:
 | `config`              | The config breaks a rule                                                                                        |
 | `unknown_environment` | `--env` names an environment the config doesn't have                                                            |
 | `unknown_database`    | `--db` names a database no environment covered lists                                                            |
-| `invalid_option`      | An option's value breaks its rule, as a name or a folder                                                        |
+| `invalid_option`      | An option's value breaks its rule, as a name or a folder, or a required option is left out                      |
 | `project_exists`      | `bfloo init` where a project is already                                                                         |
 | `inside_project`      | `bfloo init` in a folder of another project, above                                                              |
 | `write_failed`        | `bfloo init` couldn't write the config; `review` or `gate` a file                                               |
@@ -115,11 +121,11 @@ drops a column, from a real run (written over several lines here):
   "bfloo_version": "0.0.0-dev",
   "base": {
     "ref": "HEAD~1",
-    "commit": "f7493379067a1a2ac315bec27db5518556e0935a"
+    "commit": "5c7c1acae8b2e08a1dc643e459196d472bebea2c"
   },
   "head": {
     "ref": "HEAD",
-    "commit": "937a68ec863f53057f39befbb3e2bf353604db8c"
+    "commit": "8bedb7f437315ebc55041b6c350643cd2c66bf91"
   },
   "changes": [
     {
@@ -296,7 +302,7 @@ before `counts` are left out):
 ```json
 {
   ...
-  "environment": "local",
+  "environment": "production",
   "drift": [
     {
       "type": "column-added",

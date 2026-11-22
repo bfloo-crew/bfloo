@@ -8,6 +8,7 @@ import { join } from 'node:path';
 
 import { tempFolder } from '@bfloo/test-harness';
 
+import { CONFIG_DOCS } from '../../config/constants.ts';
 import { render } from '../../output/terminal.ts';
 import { run } from '../../program/run.ts';
 import { COMMANDS } from '../registry.ts';
@@ -52,21 +53,33 @@ describe('bfloo env', () => {
     expect(await env([], project())).toEqual({
       exitCode: 0,
       stdout: [
-        'local',
-        '  DATABASE_URL             .env, line 1',
-        'production',
-        '  PRODUCTION_DATABASE_URL  not set: looked in the shell and .env',
+        'bfloo env · 1 not set · 2 environments read 2 variables',
+        '',
+        '  local        reads .env',
+        '  └─ ✓ DATABASE_URL              .env, line 1',
+        '  production   reads .env',
+        '  └─ ✗ PRODUCTION_DATABASE_URL   not set: looked in the shell and .env',
+        '',
+        '  Next: set it in the shell or in a file the environment reads, then bfloo ping',
         ''
       ].join('\n'),
       stderr: ''
     });
   });
 
-  test('fails for the environment --env names when a variable is not set, saying so', async () => {
+  test('fails for the environment --env names when a variable is not set, the verdict saying so, nothing on stderr', async () => {
     expect(await env(['--env', 'production'], project())).toEqual({
       exitCode: 1,
-      stdout: 'production\n  PRODUCTION_DATABASE_URL  not set: looked in the shell and .env\n',
-      stderr: "1 variable isn't set in production.\n"
+      stdout: [
+        'bfloo env · 1 not set · production reads 1 variable',
+        '',
+        '  production   reads .env',
+        '  └─ ✗ PRODUCTION_DATABASE_URL   not set: looked in the shell and .env',
+        '',
+        '  Next: set it in the shell or in a file the environment reads, then bfloo ping --env production',
+        ''
+      ].join('\n'),
+      stderr: ''
     });
   });
 
@@ -75,8 +88,16 @@ describe('bfloo env', () => {
 
     expect(outcome).toEqual({
       exitCode: 1,
-      stdout: 'production\n  PRODUCTION_DATABASE_URL  set but empty in the shell\n',
-      stderr: "1 variable isn't set in production.\n"
+      stdout: [
+        'bfloo env · 1 not set · production reads 1 variable',
+        '',
+        '  production   reads .env',
+        '  └─ ✗ PRODUCTION_DATABASE_URL   set but empty in the shell',
+        '',
+        '  Next: set it in the shell or in a file the environment reads, then bfloo ping --env production',
+        ''
+      ].join('\n'),
+      stderr: ''
     });
   });
 
@@ -87,7 +108,13 @@ describe('bfloo env', () => {
 
     expect(outcome).toEqual({
       exitCode: 0,
-      stdout: 'production\n  PRODUCTION_DATABASE_URL  the shell\n',
+      stdout: [
+        'bfloo env · all set · production reads 1 variable',
+        '',
+        '  production   reads .env',
+        '  └─ ✓ PRODUCTION_DATABASE_URL   the shell',
+        ''
+      ].join('\n'),
       stderr: ''
     });
   });
@@ -101,7 +128,13 @@ describe('bfloo env', () => {
 
     expect(await env(['--env', 'production'], root)).toEqual({
       exitCode: 0,
-      stdout: 'production\n  PRODUCTION_DATABASE_URL  .env.production, line 1\n',
+      stdout: [
+        'bfloo env · all set · production reads 1 variable',
+        '',
+        '  production   reads .env.production, then .env',
+        '  └─ ✓ PRODUCTION_DATABASE_URL   .env.production, line 1',
+        ''
+      ].join('\n'),
       stderr: ''
     });
   });
@@ -115,7 +148,13 @@ describe('bfloo env', () => {
 
     expect(await env(['--env', 'local'], root)).toEqual({
       exitCode: 0,
-      stdout: 'local\n  DATABASE_URL  .env, line 1\n',
+      stdout: [
+        'bfloo env · all set · local reads 1 variable',
+        '',
+        '  local   reads .env',
+        '  └─ ✓ DATABASE_URL   .env, line 1',
+        ''
+      ].join('\n'),
       stderr: ''
     });
     expect(reads.mock.calls.map(([path]) => path)).not.toContain(join(root, '.env.production'));
@@ -131,13 +170,14 @@ describe('bfloo env', () => {
     expect(await env(['--env', 'local'], root)).toEqual({
       exitCode: 0,
       stdout: [
-        'local',
-        '  DATABASE_URL  .env, line 1',
+        'bfloo env · all set · local reads 1 variable',
         '',
-        ".env.local is listed but doesn't exist.",
-        ".env.d can't be read: it is a folder.",
-        "DATABASE_URL in .env, line 1: the value stops at '#', and the rest is read as a comment. " +
-          'Quote the value to keep it.',
+        '  local   reads .env, then .env.local, then .env.d',
+        '  └─ ⚠ DATABASE_URL   .env, line 1',
+        "                      the value stops at '#', and the rest is read as a comment. Quote the value to keep it.",
+        '',
+        "  • .env.local is listed but doesn't exist",
+        "  ⚠ .env.d can't be read: it is a folder",
         ''
       ].join('\n'),
       stderr: ''
@@ -148,7 +188,12 @@ describe('bfloo env', () => {
     expect(await env(['--env', 'locl'], project())).toEqual({
       exitCode: 2,
       stdout: '',
-      stderr: "Unknown environment 'locl': did you mean 'local'?\n"
+      stderr: [
+        '✗ bfloo/config.yaml has no environment locl. Did you mean local?',
+        '',
+        '  Next: bfloo env lists every environment and what it reads.',
+        ''
+      ].join('\n')
     });
   });
 
@@ -156,7 +201,14 @@ describe('bfloo env', () => {
     expect(await env(['--env', 'staging'], project())).toEqual({
       exitCode: 2,
       stdout: '',
-      stderr: "Unknown environment 'staging': the environments are 'local' and 'production'.\n"
+      stderr: [
+        '✗ bfloo/config.yaml has no environment staging',
+        '',
+        '  environments   local and production',
+        '',
+        '  Next: bfloo env lists every environment and what it reads.',
+        ''
+      ].join('\n')
     });
   });
 
@@ -164,9 +216,12 @@ describe('bfloo env', () => {
     expect(await env([], tempFolder())).toEqual({
       exitCode: 1,
       stdout: '',
-      stderr:
-        'No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.\n' +
-        "Start one with 'bfloo init'.\n"
+      stderr: [
+        '✗ No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it',
+        '',
+        '  Next: bfloo init starts one.',
+        ''
+      ].join('\n')
     });
   });
 
@@ -176,9 +231,16 @@ describe('bfloo env', () => {
     expect(await env([], root)).toEqual({
       exitCode: 1,
       stdout: '',
-      stderr:
-        'bfloo/config.yaml:11:1  colour\n' +
-        "  Unknown key 'colour': the keys here are 'env_files', 'databases' and 'environments'.\n"
+      stderr: [
+        '✗ bfloo/config.yaml has 1 problem',
+        '',
+        '  1  bfloo/config.yaml:11:1  colour',
+        '     Unknown key colour: the keys here are env_files, databases and environments.',
+        '',
+        '  Next: put it right in bfloo/config.yaml.',
+        '  See every config option: ' + CONFIG_DOCS,
+        ''
+      ].join('\n')
     });
   });
 });
@@ -282,7 +344,8 @@ describe('bfloo env --json', () => {
         problems: [
           {
             kind: 'unreadable',
-            message: `Can't look for bfloo/config.yaml in '${root}': a symbolic link points back at itself.`
+            message:
+              "Couldn't look for bfloo/config.yaml in this folder: a symbolic link points back at itself."
           }
         ]
       },
@@ -299,7 +362,7 @@ describe('bfloo env --json', () => {
         problems: [
           {
             kind: 'unknown_environment',
-            message: "Unknown environment 'prodution': did you mean 'production'?"
+            message: 'bfloo/config.yaml has no environment prodution. Did you mean production?'
           }
         ]
       },
@@ -338,8 +401,7 @@ describe('bfloo env --json', () => {
             line: 11,
             column: 1,
             path: 'colour',
-            message:
-              "Unknown key 'colour': the keys here are 'env_files', 'databases' and 'environments'."
+            message: 'Unknown key colour: the keys here are env_files, databases and environments.'
           }
         ]
       },

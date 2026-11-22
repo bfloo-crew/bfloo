@@ -5,10 +5,9 @@
 import type { Client } from 'pg';
 
 import { errorCode } from '@bfloo/error-code';
-import { say, type Words } from '@bfloo/words';
 
 import { MAX_STATEMENT_TIMEOUT } from './constants.ts';
-import { explain } from './explain.ts';
+import { explain, type Failure } from './explain.ts';
 import { openConnection } from './open.ts';
 import { placeOf, type Settings } from './settings.ts';
 
@@ -174,11 +173,12 @@ export async function readOnly<Result>(
  * said so in words, apart from a connection that couldn't be made.
  *
  * @param settings - How the database is reached ({@link Settings}).
- * @returns What the server said; or why it couldn't be asked, in a person's words (`explain`).
+ * @returns What the server said; or why it couldn't be asked, in a person's words (`explain`: a
+ * {@link Failure}).
  */
 export async function readServer(
   settings: Settings
-): Promise<{ server: ServerFacts } | { problem: Words }> {
+): Promise<{ server: ServerFacts } | { problem: Failure }> {
   // 1. The connection, or why it couldn't be opened
   const opened = await openConnection(settings);
   if ('problem' in opened) {
@@ -208,7 +208,10 @@ export async function readServer(
   // is a server that only looks like it
   if (row === undefined) {
     return {
-      problem: say`${placeOf(settings)} gave no answer to what it is: is it a PostgreSQL server?`
+      problem: {
+        what: [`${placeOf(settings)} gave no answer to what it is`],
+        next: ['check that it is a PostgreSQL server']
+      }
     };
   }
   return {

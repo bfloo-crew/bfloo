@@ -40,18 +40,26 @@ each common tool. If your command meets every rule below, the Bfloo CLI can use 
 
 ## What you see when it fails
 
-The run stops, with exit code 4. The message names the command (`install` or `migrate`), the
+The run stops, with exit code 4. The error names the command (`install` or `migrate`), the
 commit it ran at, how it ended, and the last 20 lines of its output (standard output and standard
-error together):
+error together), then what to do:
 
 ```text
-The migrate command bun run scripts/nope.ts failed at the base commit 'ea37cc3': it exited with code 1.
-The end of its output:
-error: Module not found "scripts/nope.ts"
+✗ bfloo review could not be made: the migrate command failed at the base commit
+
+  command   bun run scripts/nope.ts
+  commit    5c7c1ac (main)
+  ended     exit code 1
+
+  The end of its output
+  │ error: Module not found "scripts/nope.ts"
+
+  Next: run the command in a clean checkout of main to see why.
 ```
 
-A command that runs too long is reported as having run past its time limit and been stopped, and
-one that a signal ended as ended by that signal. A command that printed nothing says so.
+A command that runs too long ends `past its time limit of 1 minute`, and one that a signal ended
+ends `a signal (SIGKILL)`; for the time limit, the step says how to raise `--time-limit`. A command
+that printed nothing has the line `printed   nothing` and no output block.
 The Bfloo CLI keeps the last 64 KB of the output. The throwaway database's address and password
 are replaced by `***` wherever they appear in it.
 

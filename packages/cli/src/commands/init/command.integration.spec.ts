@@ -111,8 +111,19 @@ const JSON_REFUSALS: {
     exitCode: 1,
     problem: {
       kind: 'project_exists',
-      message: `bfloo/config.yaml is here already. bfloo env shows what it reads and bfloo ping tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`,
+      message: `bfloo/config.yaml is here already. bfloo env shows what it reads, bfloo ping tests it; to add a database or an environment, edit it. ${CONFIG_DOCS}`,
       file: 'bfloo/config.yaml'
+    }
+  },
+  {
+    case: 'a --dir inside .git',
+    files: {},
+    args: ['--dir', '.git/hooks'],
+    exitCode: 2,
+    problem: {
+      kind: 'invalid_option',
+      message:
+        "That folder is inside .git, git's own. Start the project in the repository's folder."
     }
   },
   {
@@ -123,7 +134,7 @@ const JSON_REFUSALS: {
     problem: {
       kind: 'inside_project',
       message:
-        'This folder already belongs to the bfloo project here (bfloo/config.yaml). bfloo works from here: run bfloo ping. A second project here would hide that one. To add a database or an environment, edit bfloo/config.yaml.',
+        'This folder belongs to the Bfloo project here already (bfloo/config.yaml). bfloo ping works from here. A second project here would hide that one.',
       file: 'bfloo/config.yaml'
     }
   },
@@ -134,7 +145,7 @@ const JSON_REFUSALS: {
     exitCode: 1,
     problem: {
       kind: 'write_failed',
-      message: "Can't write bfloo/config.yaml: bfloo here isn't a folder."
+      message: "Couldn't write bfloo/config.yaml: bfloo here isn't a folder."
     }
   },
   {
@@ -145,7 +156,7 @@ const JSON_REFUSALS: {
     problem: {
       kind: 'invalid_option',
       message:
-        "--env 'Prod' isn't a name bfloo takes. A name is lowercase letters, digits, '-' and '_', starting with a letter."
+        "--env Prod isn't a name bfloo takes. A name is lowercase letters, digits, '-' and '_', starting with a letter."
     }
   }
 ];
@@ -159,15 +170,15 @@ describe('bfloo init', () => {
     expect(ran).toEqual({
       exitCode: 0,
       stdout: [
-        '✓ Wrote bfloo/config.yaml',
-        '  engine       PostgreSQL 16',
-        '  database     main',
-        '  environment  local reads DATABASE_URL from .env.local',
-        '✓ Made .gitignore with .env.local',
+        'bfloo init · done · wrote bfloo/config.yaml',
         '',
-        'Next:',
-        '  bfloo env     where each variable comes from',
-        '  bfloo ping    connect, read-only, and check it',
+        '  database      main, PostgreSQL 16',
+        '  environment   local, reads DATABASE_URL from .env.local',
+        '  ✓ .gitignore made, with .env.local',
+        '',
+        '  Next',
+        '  1. bfloo env    where each variable comes from',
+        '  2. bfloo ping   connect, read-only, and check it',
         ''
       ].join('\n'),
       stderr: ''
@@ -202,8 +213,10 @@ describe('bfloo init', () => {
       exitCode: 1,
       stdout: '',
       stderr: [
-        'bfloo/config.yaml is here already.',
-        `bfloo env shows what it reads and bfloo ping tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`,
+        '✗ bfloo/config.yaml is here already',
+        '',
+        '  Next: bfloo env shows what it reads, bfloo ping tests it; to add a database or an environment, edit it.',
+        `  ${CONFIG_DOCS}`,
         ''
       ].join('\n')
     });
@@ -223,9 +236,11 @@ describe('bfloo init', () => {
       exitCode: 1,
       stdout: '',
       stderr: [
-        'This folder already belongs to the bfloo project here (bfloo/config.yaml).',
-        'bfloo works from here: run bfloo ping. A second project here would hide that one.',
-        'To add a database or an environment, edit bfloo/config.yaml.',
+        '✗ This folder belongs to the Bfloo project here already',
+        '',
+        '  config   bfloo/config.yaml',
+        '',
+        '  Next: bfloo ping works from here. A second project here would hide that one.',
         ''
       ].join('\n')
     });
@@ -253,18 +268,53 @@ describe('bfloo init', () => {
     {
       case: 'a name that breaks the rule',
       args: ['--db', 'My Shop'],
-      said: "--db 'My Shop' isn't a name bfloo takes. A name is lowercase letters, digits, '-' and '_', starting with a letter.\n"
+      said: [
+        "✗ --db My Shop isn't a name bfloo takes",
+        '',
+        "  rule   A name is lowercase letters, digits, '-' and '_', starting with a letter.",
+        '',
+        '  Next: bfloo init --help lists every option.',
+        ''
+      ].join('\n')
     },
     {
       case: 'a --dir with nothing there',
       args: ['--dir', '~/shop'],
-      said: "--dir ~/shop: no folder is there. The shell didn't expand '~' here: write the folder's path in full.\n"
+      said: [
+        '✗ --dir ~/shop names no folder',
+        '',
+        "  hint   The shell didn't expand '~' here: write the folder's path in full.",
+        '',
+        '  Next: bfloo init --help lists every option.',
+        ''
+      ].join('\n')
     },
-    { case: 'an empty --dir', args: ['--dir', ''], said: "--dir needs a folder's path.\n" },
+    {
+      case: 'an empty --dir',
+      args: ['--dir', ''],
+      said: "✗ --dir needs a folder's path\n\n  Next: bfloo init --help lists every option.\n"
+    },
+    {
+      case: 'an empty --env',
+      args: ['--env', ''],
+      said: [
+        '✗ --env needs a name',
+        '',
+        "  rule   A name is lowercase letters, digits, '-' and '_', starting with a letter.",
+        '',
+        '  Next: bfloo init --help lists every option.',
+        ''
+      ].join('\n')
+    },
     {
       case: 'a --dir inside .git',
       args: ['--dir', '.git/hooks'],
-      said: "That folder is inside .git, git's own: start the project in the repository's folder.\n"
+      said: [
+        "✗ That folder is inside .git, git's own",
+        '',
+        "  Next: Start the project in the repository's folder.",
+        ''
+      ].join('\n')
     }
   ])('refuses $case as a wrong call on stderr, writing nothing', async ({ args, said }) => {
     const repo = repoWith({ '.env': `DATABASE_URL=${ADDRESS}\n` });
@@ -283,8 +333,9 @@ describe('bfloo init', () => {
     const ran = await init(['--dry-run'], repo);
 
     expect(ran.exitCode).toBe(0);
-    expect(ran.stdout).toContain('– Would add .env.local to .gitignore\n');
-    expect(ran.stdout).toEndWith('Nothing written (--dry-run).\n');
+    expect(ran.stdout).toStartWith('bfloo init · dry run · would write bfloo/config.yaml\n');
+    expect(ran.stdout).toContain('  – Would add .env.local to .gitignore\n');
+    expect(ran.stdout).toEndWith('\n  Nothing written (--dry-run).\n');
     expect(tree(repo)).toEqual(before);
   });
 
@@ -331,7 +382,7 @@ describe('bfloo init', () => {
     const ran = await init([], repo);
 
     expect(ran.stdout).toContain(
-      '  environment  local reads DATABASE_URL from .env.local\n– Also found POSTGRES_URL in .env, not used: edit the connection in bfloo/config.yaml to use it\n'
+      '  environment   local, reads DATABASE_URL from .env.local\n  • Also found POSTGRES_URL in .env, not used: edit the connection in bfloo/config.yaml to use it\n'
     );
   });
 
@@ -347,12 +398,13 @@ describe('bfloo init', () => {
     expect(ran).toEqual({
       exitCode: 0,
       stdout: [
-        '✓ Wrote bfloo/config.yaml',
-        '✓ Made .gitignore with .env',
+        'bfloo init · done · wrote bfloo/config.yaml',
         '',
-        'Next:',
-        '  bfloo env     where each variable comes from',
-        '  bfloo ping    connect, read-only, and check it',
+        '  ✓ .gitignore made, with .env',
+        '',
+        '  Next',
+        '  1. bfloo env    where each variable comes from',
+        '  2. bfloo ping   connect, read-only, and check it',
         ''
       ].join('\n'),
       stderr: ''
@@ -402,8 +454,8 @@ describe('bfloo init', () => {
   });
 
   test.each([
-    { case: 'the person says no', lines: ['n'], said: 'Nothing written.\n' },
-    { case: 'the input ends', lines: [], said: 'Nothing written: no answer came.\n' }
+    { case: 'the person says no', lines: ['n'], said: '– Nothing written: you answered no\n' },
+    { case: 'the input ends', lines: [], said: '– Nothing written: no answer came\n' }
   ])('writes nothing when $case', async ({ lines, said }) => {
     const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
     const before = tree(repo);
@@ -426,7 +478,7 @@ describe('bfloo init', () => {
     const ran = await init([], repo, { ask });
 
     expect(ran.exitCode).toBe(1);
-    expect(ran.stderr).toStartWith('bfloo/config.yaml is here already.\n');
+    expect(ran.stderr).toStartWith('✗ bfloo/config.yaml is here already\n');
     expect(readFileSync(join(repo, 'bfloo', 'config.yaml'), 'utf8')).toBe('the other init\n');
     expect(existsSync(join(repo, '.gitignore'))).toBe(false);
   });
@@ -438,7 +490,7 @@ describe('bfloo init', () => {
     const ran = await init([], repo);
 
     expect(ran.stdout).toContain(
-      "⚠ .env is committed to git: if it holds a password, move DATABASE_URL to .env.local, list .env.local in env_files, keep it out of git, and rotate the password, as git's history keeps it\n"
+      "  ⚠ .env is committed to git: if it holds a password, move DATABASE_URL to .env.local, list .env.local in env_files, keep it out of git, and rotate the password, as git's history keeps it\n"
     );
     expect(existsSync(join(repo, '.gitignore'))).toBe(false);
   });
@@ -449,7 +501,9 @@ describe('bfloo init', () => {
 
     const ran = await init([], repo);
 
-    expect(ran.stdout).toContain('– .env is committed to git, so the address goes in .env.local\n');
+    expect(ran.stdout).toContain(
+      '  • .env is committed to git, so the address goes in .env.local\n'
+    );
     expect(configIn(repo)).toEqual(configReading({ url: { env: 'DATABASE_URL' } }, ['.env.local']));
     expect(readFileSync(join(repo, '.gitignore'), 'utf8')).toBe('.env.local\n');
   });
@@ -460,7 +514,7 @@ describe('bfloo init', () => {
     const ran = await init(['--no-gitignore'], repo);
 
     expect(ran.stdout).toContain(
-      '⚠ Left .gitignore alone (--no-gitignore): add .env.local to it\n'
+      '  ⚠ Left .gitignore alone (--no-gitignore): add .env.local to it\n'
     );
     expect(existsSync(join(repo, '.gitignore'))).toBe(false);
   });
@@ -473,7 +527,7 @@ describe('bfloo init', () => {
 
     expect(ran.exitCode).toBe(1);
     expect(ran.stdout).toContain(
-      "✗ Couldn't keep .env.local out of git: .gitignore is a symbolic link, which git doesn't read. Add it to .gitignore yourself before you commit.\n"
+      "  ✗ Couldn't keep .env.local out of git: .gitignore is a symbolic link, which git doesn't read. Add it to .gitignore yourself before you commit.\n"
     );
     expect(existsSync(join(repo, 'bfloo', 'config.yaml'))).toBe(true);
   });
@@ -498,7 +552,7 @@ describe('bfloo init', () => {
     const ran = await init([], repo);
 
     expect(ran.stdout).toContain(
-      'Next:\n  1. Add DATABASE_URL to .env:\n       DATABASE_URL=postgres://user:password@localhost:5432/database\n'
+      '  Next\n  1. Add DATABASE_URL to .env:\n     DATABASE_URL=postgres://user:password@localhost:5432/database\n'
     );
     expect(configIn(repo)).toEqual(configReading({ url: { env: 'DATABASE_URL' } }, ['.env']));
   });
@@ -521,7 +575,7 @@ describe('bfloo init', () => {
     const ran = await init(['--dir', 'apps/api'], repo);
 
     expect(ran.stdout).toContain(
-      '– ../../.env sets DATABASE_URL: list it in env_files if bfloo should read it\n'
+      '  • ../../.env sets DATABASE_URL: list it in env_files if bfloo should read it\n'
     );
   });
 
@@ -531,7 +585,7 @@ describe('bfloo init', () => {
     const ran = await init([], repo);
 
     expect(ran.stdout).toContain(
-      "⚠ git keeps bfloo/config.yaml out, by *.yaml (.gitignore): it won't be committed\n"
+      "  ⚠ git keeps bfloo/config.yaml out, by *.yaml (.gitignore): it won't be committed\n"
     );
   });
 });

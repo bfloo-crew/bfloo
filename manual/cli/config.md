@@ -153,9 +153,17 @@ environments:
 
 ## When the Bfloo CLI refuses a connection
 
-`bfloo ping` says what went wrong, and what to do, beside the connection. The ones about TLS:
+`bfloo ping` says what went wrong as a short phrase, and under it, behind `Next:`, what to do. For
+a server that does not do TLS, reached with the default for another machine:
 
-| The message says                            | What to do                                                      |
+```text
+  └─ ✗ a   0.0.0.0:54703 doesn't encrypt connections, and bfloo asks for TLS by default
+           Next: turn TLS on at the server, or, if the network between is yours, add sslmode=disable to OFF_HOST_URL and allow it with allow_unverified_tls: true
+```
+
+The phrases about TLS:
+
+| The phrase says                             | What to do                                                      |
 | ------------------------------------------- | --------------------------------------------------------------- |
 | … nothing checks it reaches your server     | Use `verify-full`; on a network that is yours, allow it instead |
 | … doesn't encrypt connections               | Turn TLS on there; on a network that is yours, `disable` it     |
@@ -181,7 +189,7 @@ environments:
 starting with a letter: `main`, `analytics`, `local`, `staging-eu`.
 
 A key the file doesn't know is refused, named with the one it most likely meant: `env_file` is
-told `did you mean 'env_files'?`.
+told `Unknown key env_file: did you mean env_files?` ([Checking it](#checking-it)).
 
 ### Databases
 
@@ -343,7 +351,7 @@ connections:
 ```
 
 `allow_unverified_tls` sits beside the connection's other keys, in either shape, never inside
-`tls`. `true` lets the connection go unchecked, and `bfloo ping` marks it with `⚠`; `false`, or
+`tls`. `true` lets the connection go unchecked, and `bfloo ping` says in the database's line that the config allows it; `false`, or
 leaving it out, refuses it. On this machine it is never needed.
 
 ### Variables
@@ -402,11 +410,39 @@ Comments are welcome anywhere.
 
 ### Checking it
 
-- `bfloo`, run bare, checks the file. When it is sound, it says so (`bfloo/config.yaml is fine.`,
-  the file's path from the folder you run in) and shows the help; outside any project it says so,
-  tells you to start one with `bfloo init`, and shows the help. When it is not sound, it shows its
-  problems all at once (the first 20, then how many more), each at its `file:line:column`, the
-  file's path from the folder you run in, with the text that puts it right where there is one.
+- `bfloo`, run bare, checks the file. When it is sound, it says so (`✓ bfloo/config.yaml is fine`,
+  the file's path from the folder you run in) and shows the help; outside any project it says so
+  (`– No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.`), tells
+  you to start one with `bfloo init`, and shows the help. When it is not sound, it counts
+  its problems and shows them all at once (the first 20, then how many more), numbered, each at
+  its `file:line:column`, the file's path from the folder you run in, with the text that puts it
+  right where there is one, and ends with a link to this page. A config with a misspelled key, a
+  port in quotes and a password written in the file reads:
+
+  ```text
+  ✗ bfloo/config.yaml has 3 problems
+
+    1  bfloo/config.yaml:5:5  environments.local.env_file
+       Unknown key env_file: did you mean env_files?
+
+    2  bfloo/config.yaml:10:15  environments.local.connections.main.port
+       The port is a number, such as 5432: "5432" in quotes is text.
+       Fix:
+       │ port: 5432
+
+    3  bfloo/config.yaml:13:19  environments.local.connections.main.password
+       A password can't be written in this file: read it from a variable.
+       Fix:
+       │ password: { env: DB_PASSWORD }
+
+    Next: put them right in bfloo/config.yaml.
+    See every config option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+  ```
+
+  A file that is not YAML at all says what is wrong with it in plain words, such as
+  `A { map must end with a } and stay indented under its key: close it, or indent this line.`, at
+  the line the reading stopped on, such as `bfloo/config.yaml:3:1`.
+
 - `bfloo env` shows where each variable the file reads comes from.
 - `bfloo ping` connects to each database, read-only, in a transaction it rolls back, and says
   whether it can be reached, safely: the server's version, the role, whether it is a superuser,

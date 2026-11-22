@@ -11,6 +11,7 @@ import {
   type ProgressOptions,
   promptOn,
   type Question,
+  wantsLinks,
   wantsQuestions,
   widthOf
 } from '@bfloo/terminal';
@@ -131,7 +132,8 @@ for (const [stream, text] of [
 ] as const) {
   const isTTY = stream.isTTY === true;
   const width = widthOf({ isTTY, columns: stream.columns });
-  stream.write(render(text, coloursOf({ isTTY, env: process.env }), width));
+  const facts = { isTTY, env: process.env };
+  stream.write(render(text, coloursOf(facts), width, wantsLinks(facts)));
 }
 
 // 7. The exit code, set, never passed to process.exit: in Bun, an exit right after a large write

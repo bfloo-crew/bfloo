@@ -87,15 +87,103 @@ tables it cannot judge as your schema, and lists them at the end of its report:
 
 ### What the text shows
 
-The text names the outcome (`passed` or `failed`), the two commits compared, and the counts. Each
-finding is one line, `severity: sentence (code)`. The first 20 findings are listed and the rest are
-counted (`And 3 more findings.`); the record holds all of them. When there are findings, a line
-points to [Findings](findings.md), which tells what each code means and the safe way to write the
-step. The tables left out follow, the first 20 listed and the rest counted. The text ends with the
-files written.
+The first line names the command, the outcome (`passed` or `failed`) and why, in one sentence.
+Under it:
+
+- The two sides compared, `base ──▶ head`, each as a name and a short commit hash, and where the
+  head branched off.
+- The counts, each with its mark: `✗` danger, `⚠` warning, `•` note.
+- The findings as a tree by table, the tables holding a danger first, and within a table the
+  gravest first. Each row has its mark, what it is about (a column, an index, a constraint, or
+  the table itself), what happens to it, and its code in dim text. The first 20 findings are
+  listed and the rest are counted (`and 5 more findings in the record`); the record holds all of
+  them. With no findings, the changes are listed instead, each with a sign: `+` added, `-` removed,
+  `~` changed.
+- After a failed review, `Next:` and the step to take. When there are findings, a line points to
+  [Findings](findings.md), which tells what each code means and the safe way to write the step.
+- The tables left out (`Not compared`), the first 20 listed and the rest counted, then the files
+  written.
+
+On a terminal, the steps that ran are shown as a checklist on stderr while the command works, and
+the colours mark what a word is: paths, commands, names. In a pipe, or with `NO_COLOR` set, the
+text is plain.
 
 The check fails (`failed`, exit code 1) when there is a `danger` finding. A `warning` or a `note`
 is shown and never fails it.
+
+### The pull request comment
+
+`--comment` writes the same review as Markdown, for GitHub to draw. This is a comment as the
+command writes it (your commit ids differ), for a pull request that drops a column, adds an index
+and adds a table:
+
+```text
+<!-- bfloo:review -->
+## ❌ bfloo review: failed: 1 danger blocks this pull request
+
+`main` 5c7c1ac → `drop-nickname` abc2d9b
+
+_from where `drop-nickname` branched off `main`_
+
+| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |
+| ------- | ---------- | ----------- | -------- |
+| 3       | 1          | 0           | 1        |
+
+### `users`
+
+- ❌ **`nickname`**: dropped: its data is lost
+  ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))
+- ℹ️ **`users_email_idx`**: index added: writes to `users` wait while it is built, unless it is
+  built CONCURRENTLY
+  ([index-added](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#index-added))
+
+**Next:** fix the danger, or have a person accept it at deploy (`bfloo gate --accept-danger`).
+
+<details>
+<summary>All changes (3)</summary>
+
+### `orders`
+
+- `+` table added
+
+### `users`
+
+- `-` **`nickname`**: column removed
+- `+` **`users_email_idx`**: index added
+
+</details>
+
+<details>
+<summary>Not compared (1)</summary>
+
+bfloo did not compare these tables.
+
+- `schema_migrations`: named as a migration tool's own table
+  (`Rails, golang-migrate, dbmate and Ecto`).
+
+</details>
+```
+
+Its parts, in order:
+
+- The first line is the marker the Bfloo CLI and the [GitHub Action](github-action.md) find the
+  comment by, which GitHub does not show. The heading is the mark of the outcome (`✅` passed, `❌`
+  failed), the outcome and the same sentence the text's first line has.
+- The two sides compared: the base as the merge base's commit, then the head, each name in a code
+  span, and where the head branched off.
+- The counts as a table, a zero shown as `0`.
+- The findings by table, the tables holding a danger first, then a warning, then only notes, and
+  within a table the gravest first. Each has its mark (`❌` danger, `⚠️` warning, `ℹ️` note), what it
+  is about in bold, what happens to it, and its code, a link to its section of
+  [Findings](findings.md). A finding about a table itself has no name in bold. With no findings,
+  the changes are listed the same way, each with a sign: `+` added, `-` removed, `~` changed.
+- `Next:` after a failed review, the same step the text gives.
+- Every change by table, and the tables left out, each folded away until opened. A long list is
+  cut to what GitHub allows in one comment (65,536 characters) and ends with
+  `- and N more, see the review record`.
+
+Every name from your database, a table, a column, an index or a type, is in a code span, so a name
+that holds Markdown or HTML shows as it is written. The record and `--json` do not change.
 
 ## Environment variables
 
@@ -112,8 +200,9 @@ Your own migrate command runs in your shell's environment, with these changes:
   them.
 
 Everything else in your environment is passed on. The address and its password are replaced by
-`***` in every line of your command's output that the Bfloo CLI shows (a password shorter than
-four characters is not replaced on its own; the address always is).
+`***` in every line of your command's output that the Bfloo CLI shows (a password of four
+characters or more wherever it appears, a shorter one only where it stands alone; the address
+always is).
 
 `BFLOO_REPLAY_DATABASE_URL` is a variable and never an option, because an option, with its
 password, shows in the list of a machine's processes. Its TLS rules are those of a `url`
@@ -139,7 +228,7 @@ The review could not be made (`4`) when:
   it), or the two share no commit;
 - the throwaway database is not empty or cannot be reached;
 - your install or migrate command exits with any code but 0, runs past `--time-limit`, or is ended
-  by a signal. The message names the command, the commit and the last 20 lines of its output;
+  by a signal. The error names the command, the commit and the last 20 lines of its output;
 - a file asked for with `--comment` or `--record` cannot be written. The review is still printed,
   and the other file is still written.
 
@@ -159,11 +248,11 @@ that drops one column, formatted here for reading:
   "bfloo_version": "0.0.0-dev",
   "base": {
     "ref": "main",
-    "commit": "ea37cc308ed94e0327ca3f1ee3bb5c275ab24aea"
+    "commit": "5c7c1acae8b2e08a1dc643e459196d472bebea2c"
   },
   "head": {
     "ref": "HEAD",
-    "commit": "4d2eab1c432569f25b9ecbe5a1ba53cfc2006434"
+    "commit": "8bedb7f437315ebc55041b6c350643cd2c66bf91"
   },
   "changes": [
     {
@@ -255,23 +344,27 @@ bfloo review --base main --migrate 'bun run scripts/migrate.ts' --comment commen
 ```
 
 ```text
-bfloo review: failed
-The check fails until the danger findings are fixed.
-Compared ea37cc3 (merge base of main) with HEAD (f03ddc1).
-Changes: 2. Findings: danger 1, warning 0, note 1.
+bfloo review · failed · 1 danger blocks this pull request
 
-danger: `users.nickname` is dropped: its data is lost. (column-dropped)
-note: Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built. (index-added)
-What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  main 5c7c1ac ──▶ drop-nickname abc2d9b
+  from where drop-nickname branched off main
 
-bfloo did not compare these tables.
-  `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`).
+  3 changes   ✗ 1 danger   ⚠ 0 warnings   • 1 note
 
-Wrote the comment to comment.md.
-Wrote the record to record.json.
+  users
+  ├─ ✗ nickname          dropped: its data is lost  column-dropped
+  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+
+  Next: fix the danger, or have a person accept it at deploy (bfloo gate --accept-danger).
+  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+  Wrote the comment to comment.md.
+  Wrote the record to record.json.
 ```
 
-The exit code is `1`. While it runs, a spinner is shown on stderr (not with `--json`).
+The exit code is `1`. While it runs, a checklist of the steps is shown on stderr, each with its time
+(not with `--json`, in a pipe or in CI, where `CI` is set to anything but nothing, `0` or `false`).
 
 ### A review with nothing to report
 
@@ -280,30 +373,36 @@ bfloo review --base HEAD --migrate 'bun run scripts/migrate.ts'
 ```
 
 ```text
-bfloo review: passed
-Compared f03ddc1 (merge base of HEAD) with HEAD (f03ddc1).
-Changes: 0. Findings: danger 0, warning 0, note 0.
+bfloo review · passed · no schema changes
 
-No schema changes.
+  HEAD 5c7c1ac ──▶ main 5c7c1ac
+  from where main branched off HEAD
 
-bfloo did not compare these tables.
-  `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`).
+  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
-The exit code is `0`. When there are changes but no findings, the line says that no destructive or
-risky steps were found.
+The exit code is `0`. When there are changes but no findings, the first line says that no
+destructive or risky steps were found, and the changes are listed.
 
 ### Use a database you started yourself
 
 ```bash
-BFLOO_REPLAY_DATABASE_URL=postgres://postgres:postgres@localhost:54712/replay \
+BFLOO_REPLAY_DATABASE_URL=postgres://postgres:postgres@localhost:54329/replay \
   bfloo review --base main --migrate 'bun run scripts/migrate.ts'
 ```
 
 On a database that holds tables, it stops with exit code `4` and this on stderr:
 
 ```text
-The replay runs your migrations on its database, so the database must be empty: 'replay' on localhost:54712 holds 2 tables.
+✗ bfloo review could not be made: the throwaway database is not empty
+
+  database   replay
+  address    localhost:54329
+  holds      2 tables
+
+  Next: set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database: the replay runs your migrations on it.
 ```
 
 ### A migrate command that fails
@@ -313,20 +412,30 @@ bfloo review --base main --migrate 'bun run scripts/nope.ts'
 ```
 
 ```text
-The migrate command bun run scripts/nope.ts failed at the base commit 'ea37cc3': it exited with code 1.
-The end of its output:
-error: Module not found "scripts/nope.ts"
+✗ bfloo review could not be made: the migrate command failed at the base commit
+
+  command   bun run scripts/nope.ts
+  commit    5c7c1ac (main)
+  ended     exit code 1
+
+  The end of its output
+  │ error: Module not found "scripts/nope.ts"
+
+  Next: run the command in a clean checkout of main to see why.
 ```
 
-The exit code is `4`. With `--json`, the problem is printed on stdout as a document; this one is
-from a migrate command that printed `oops` and exited with code 3:
+On a terminal, the checklist of the steps that ran comes first, and a blank line sets the error
+apart from it. The exit code is `4`. The error names the command, the commit (its short hash and the name you gave
+it), how the command ended, the last 20 lines of its output, and what to do. With `--json`, the
+problem is printed on stdout as a document, its `message` the same error in one string; this one
+is from a migrate command that printed `oops` and exited with code 3:
 
 ```json
 {
   "problems": [
     {
       "kind": "replay_failed",
-      "message": "The migrate command echo oops >&2; exit 3 failed at the base commit 'ea37cc3': it exited with code 3.\nThe end of its output:\noops"
+      "message": "bfloo review could not be made: the migrate command failed at the base commit. command: echo oops >&2; exit 3. commit: 5c7c1ac (main). ended: exit code 3.\nThe end of its output:\noops\nRun the command in a clean checkout of main to see why."
     }
   ]
 }
@@ -339,10 +448,79 @@ bfloo review --base main --migrate 'sleep 100' --time-limit 1
 ```
 
 ```text
-The migrate command sleep 100 failed at the base commit 'ea37cc3': it ran past its time limit of 1 minute and was stopped. It printed nothing.
+✗ bfloo review could not be made: the migrate command failed at the base commit
+
+  command   sleep 100
+  commit    5c7c1ac (main)
+  ended     past its time limit of 1 minute
+  printed   nothing
+
+  Next: make it finish sooner, or raise --time-limit.
 ```
 
 The exit code is `4`.
+
+### Other reasons a review could not be made
+
+Each ends with exit code `4`, in the same shape: what failed, where and why in a few labelled
+lines, and one step to take. A folder in no git repository:
+
+```text
+✗ bfloo review could not be made: this folder is in no git repository
+
+  folder   .
+
+  Next: run it inside the repository of the migrations.
+```
+
+A `--base` that names no commit. In a shallow clone (CI's default checkout), the step is to fetch
+the full history instead: `in CI, fetch the full history (actions/checkout with fetch-depth: 0).`
+
+```text
+✗ bfloo review could not be made: nope names no commit here
+
+  ref      nope
+  option   --base
+
+  Next: git branch -a lists the branches, git log the commits.
+```
+
+Docker missing, with no `BFLOO_REPLAY_DATABASE_URL` set:
+
+```text
+✗ bfloo review could not be made: the throwaway PostgreSQL could not be started
+
+  why     there is no docker on the PATH
+  image   postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+
+  Next: start Docker, or set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database.
+```
+
+A `BFLOO_REPLAY_DATABASE_URL` that points at a database that does not answer. `why` is a short
+phrase, with the host and port of the server and never a user or a password:
+
+```text
+✗ bfloo review could not be made: the throwaway database could not be read
+
+  why   127.0.0.1:54999 refused the connection
+
+  Next: check the address in BFLOO_REPLAY_DATABASE_URL, or leave it unset for bfloo to start a throwaway PostgreSQL with Docker.
+```
+
+A file that cannot be written. The review itself was made and is printed first, so the error
+starts `bfloo review could not write` and not `could not be made`:
+
+```text
+✗ bfloo review could not write /nope/c.md
+
+  why   nothing is at that path
+
+  Next: check that the folder exists and can be written to, then run it again.
+```
+
+When Docker's own output explains a failure (an image that cannot be pulled, a server that does
+not answer), its last lines are shown under `The end of what Docker said`, as a failed command's
+output is.
 
 ### A call that is wrong
 
@@ -351,11 +529,15 @@ bfloo review --base main --migrate x --time-limit 0 --comment a --record a
 ```
 
 ```text
---time-limit is a whole number of minutes from 1 to 35791.
---comment and --record name the same file: the second would replace the first.
+✗ --time-limit must be a whole number of minutes from 1 to 35791
+
+✗ --comment and --record name the same file: the second would replace the first
+
+  Next: bfloo review --help lists every option.
 ```
 
-The exit code is `2`.
+The exit code is `2`. With `--json`, a wrong value or a missing required option is a problems
+document on stdout (`invalid_option`, [JSON output](json.md)), and the exit code is the same.
 
 ## See also
 

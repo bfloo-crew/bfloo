@@ -8,9 +8,9 @@ import { NO_PASSWORD } from '@bfloo/database/connection/constants';
 import { explain } from '@bfloo/database/connection/explain';
 import { openConnection } from '@bfloo/database/connection/open';
 import type { Names, Settings } from '@bfloo/database/connection/settings';
-import { asKey, asPath, asVariable, say } from '@bfloo/words';
+import { asKey, asName, asPath, asVariable, say } from '@bfloo/words';
 
-import { connectionSettings, unsetVariables } from './connection-settings.ts';
+import { connectionSettings, passwordVariable, unsetVariables } from './connection-settings.ts';
 
 // The project's folder, which a relative file is found from
 const ROOT = '/work/app';
@@ -306,7 +306,7 @@ describe('connectionSettings', () => {
       );
 
       expect(result).toEqual({
-        problem: ["The host '/run/postgresql' is a Unix socket: bfloo connects over TCP."]
+        problem: say`The host ${asName('/run/postgresql')} is a Unix socket: bfloo connects over TCP.`
       });
     });
   });
@@ -328,25 +328,25 @@ describe('connectionSettings', () => {
         case: 'parts with require',
         connection: { host: 'db.example.com', name: 'app', user: 'app', tls: { mode: 'require' } },
         address: '',
-        problem: say`${asKey('tls.mode')} is require: the connection is encrypted, but nothing checks it reaches your server. Set ${asKey('tls.mode')} to verify-full, or allow it for this connection in the configuration file with:`
+        problem: say`${asKey('tls.mode')} is require: the connection is encrypted, but nothing checks it reaches your server. Set ${asKey('tls.mode')} to verify-full, or allow it for this connection in the configuration file`
       },
       {
         case: 'parts with disable, to a docker-compose name',
         connection: { host: 'db', name: 'app', user: 'app', tls: { mode: 'disable' } },
         address: '',
-        problem: say`${asKey('tls.mode')} is disable: the connection isn't encrypted, and nothing checks it reaches your server. Set ${asKey('tls.mode')} to verify-full, or allow it for this connection in the configuration file with:`
+        problem: say`${asKey('tls.mode')} is disable: the connection isn't encrypted, and nothing checks it reaches your server. Set ${asKey('tls.mode')} to verify-full, or allow it for this connection in the configuration file`
       },
       {
         case: 'an address with sslmode=require',
         connection: URL_CONNECTION,
         address: 'postgres://app@db.example.com/app?sslmode=require',
-        problem: say`${URL_VARIABLE} asks for sslmode=require: the connection is encrypted, but nothing checks it reaches your server. Use sslmode=verify-full, or allow it for this connection in the configuration file with:`
+        problem: say`${URL_VARIABLE} asks for sslmode=require: the connection is encrypted, but nothing checks it reaches your server. Use sslmode=verify-full, or allow it for this connection in the configuration file`
       },
       {
         case: 'an address with sslmode=disable',
         connection: URL_CONNECTION,
         address: 'postgres://app@db.example.com/app?sslmode=disable',
-        problem: say`${URL_VARIABLE} asks for sslmode=disable: the connection isn't encrypted, and nothing checks it reaches your server. Use sslmode=verify-full, or allow it for this connection in the configuration file with:`
+        problem: say`${URL_VARIABLE} asks for sslmode=disable: the connection isn't encrypted, and nothing checks it reaches your server. Use sslmode=verify-full, or allow it for this connection in the configuration file`
       }
     ] as const)(
       'refuses $case, with the key that allows it',
@@ -370,7 +370,7 @@ describe('connectionSettings', () => {
       );
 
       expect(result).toEqual({
-        problem: say`${asKey('tls.mode')} is require: the connection is encrypted, but nothing checks it reaches your server. Set ${asKey('tls.mode')} to verify-full, or allow it for this connection in the configuration file with:`,
+        problem: say`${asKey('tls.mode')} is require: the connection is encrypted, but nothing checks it reaches your server. Set ${asKey('tls.mode')} to verify-full, or allow it for this connection in the configuration file`,
         fix: ['allow_unverified_tls: true'],
         unverified: true
       });
@@ -469,16 +469,48 @@ describe('the messages of the settings it makes', () => {
       missingAuthority: await openConnection(settingsOf({ tls: { ca_file: 'certs/none.pem' } }))
     };
 
-    expect(messages).toEqual({
-      password: say`The server asks for a password, and the connection gives none: add password: { env: … }.`,
-      caFile: say`The server's certificate isn't signed by an authority trusted here: set ${asKey('tls.ca_file')} to the certificate of the authority that signed it.`,
-      serverName: say`The server's certificate isn't for 'db.example.com': set ${asKey('tls.server_name')} to the name it is for.`,
-      noTls: say`db.example.com:5432 doesn't encrypt connections, and the connection asks for TLS: turn TLS on at the server, or, if the network between is yours, set ${asKey('tls.mode')} to 'disable' and allow it with ${asKey('allow_unverified_tls')}: true.`,
-      onlyTls: say`db.example.com:5432 only takes encrypted connections: set ${asKey('tls.mode')} to 'verify-full'.`,
+    // What to do, the words after a failure's phrase; the phrases are `explain`'s own spec's
+    expect({
+      password: messages.password.next,
+      caFile: messages.caFile.next,
+      serverName: messages.serverName.next,
+      noTls: messages.noTls.next,
+      onlyTls: messages.onlyTls.next,
+      missingAuthority: messages.missingAuthority
+    }).toEqual({
+      password: ['add password: { env: … }'],
+      caFile: say`set ${asKey('tls.ca_file')} to the certificate of the authority that signed it`,
+      serverName: say`set ${asKey('tls.server_name')} to the name it is for`,
+      noTls: say`turn TLS on at the server, or, if the network between is yours, set ${asKey('tls.mode')} to disable and allow it with ${asKey('allow_unverified_tls')}: true`,
+      onlyTls: say`set ${asKey('tls.mode')} to verify-full`,
       missingAuthority: {
-        problem: say`${asKey('tls.ca_file')} names ${asPath('/work/app/certs/none.pem')}, which doesn't exist.`
+        problem: {
+          what: say`${asKey('tls.ca_file')} names ${asPath('/work/app/certs/none.pem')}, which doesn't exist`
+        }
       }
     });
+  });
+});
+
+describe('passwordVariable', () => {
+  test.each([
+    {
+      connection: 'an address',
+      written: { url: { env: 'PROD_URL' } },
+      variable: 'PROD_URL'
+    },
+    {
+      connection: 'parts with a password read from a variable',
+      written: { host: 'h', name: 'n', user: 'u', password: { env: 'DB_PASSWORD' } },
+      variable: 'DB_PASSWORD'
+    },
+    {
+      connection: 'parts with no password',
+      written: { host: 'h', name: 'n', user: 'u' },
+      variable: undefined
+    }
+  ])('names the variable of $connection', ({ written, variable }) => {
+    expect(passwordVariable(written)).toBe(variable);
   });
 });
 

@@ -4,9 +4,9 @@
 import type { ConstraintFinding, ConstraintFindingCode } from '../findings/types.ts';
 import { constraintNoun, STORED_CHANGE, storedCauses } from './constraint-words.ts';
 import { fact } from './finding-facts.ts';
+import { CODE_MARKS, type Marks } from './finding-marks.ts';
 import { inlineCode } from './inline-code.ts';
 import { tableCode } from './names.ts';
-import { shownDefinition } from './shown-definition.ts';
 
 // The constraint with its kind's noun and table: "Unique constraint `x` on `t`"
 function subject(finding: ConstraintFinding): string {
@@ -14,22 +14,32 @@ function subject(finding: ConstraintFinding): string {
   return `${noun} ${inlineCode(finding.constraint)} on ${tableCode(finding.table)}`;
 }
 
-// What adding a constraint does, by its kind: how the migration can fail and what waits, as a
-// condition, as bfloo sees only the two snapshots and not how the step was written
-function addedEffect(finding: ConstraintFinding): string {
-  const table = tableCode(finding.table);
+// The table a foreign key points at, from the finding's facts
+function referencedOf(finding: ConstraintFinding): { namespace: string; name: string } {
+  return {
+    namespace: fact(finding, 'referencesNamespace'),
+    name: fact(finding, 'referencesName')
+  };
+}
+
+/**
+ * What adding a constraint does, by its kind: how the migration can fail and what waits, as a
+ * condition, as bfloo sees only the two snapshots and not how the step was written. The effect of
+ * the sentence of `constraint-added` and of its row in the tree.
+ *
+ * @param finding - A `constraint-added` finding.
+ * @param marks - How a table is shown: in a code span for the sentence, as text for the tree.
+ * @returns The effect, ended with its stop.
+ */
+export function addedEffect(finding: ConstraintFinding, marks: Marks = CODE_MARKS): string {
+  const table = marks.table(finding.table);
   switch (fact(finding, 'kind')) {
     case 'primary-key':
       return `the migration fails if a row holds NULL or two rows share a value. Reads and writes of ${table} wait while its index is built (unless built CONCURRENTLY) and while it is scanned for NULLs (unless already NOT NULL).`;
     case 'unique':
       return `the migration fails if two rows share a value. Unless it was added from an index built CONCURRENTLY, reads and writes of ${table} wait while its index is built.`;
-    case 'foreign-key': {
-      const referenced = {
-        namespace: fact(finding, 'referencesNamespace'),
-        name: fact(finding, 'referencesName')
-      };
-      return `the migration fails if a row points at no row of ${tableCode(referenced)}. Unless it was added NOT VALID and validated after, writes to both tables wait while the rows are checked.`;
-    }
+    case 'foreign-key':
+      return `the migration fails if a row points at no row of ${marks.table(referencedOf(finding))}. Unless it was added NOT VALID and validated after, writes to both tables wait while the rows are checked.`;
     case 'check':
       return `the migration fails if a row breaks it. Unless it was added NOT VALID and validated after, reads and writes of ${table} wait while the rows are checked.`;
     case 'exclusion':
@@ -39,11 +49,18 @@ function addedEffect(finding: ConstraintFinding): string {
   }
 }
 
-// What adding a constraint over only new columns does: a row can break it only if the migration
-// fills them first, but PostgreSQL still scans the table for a foreign key and builds the index of
-// a unique constraint
-function onNewColumnsEffect(finding: ConstraintFinding): string {
-  const table = tableCode(finding.table);
+/**
+ * What adding a constraint over only new columns does: a row can break it only if the migration
+ * fills them first, but PostgreSQL still scans the table for a foreign key and builds the index of
+ * a unique constraint. The effect of the sentence of `constraint-added-on-new-columns` and of its
+ * row in the tree.
+ *
+ * @param finding - A `constraint-added-on-new-columns` finding.
+ * @param marks - How a table is shown.
+ * @returns The effect, ended with its stop.
+ */
+export function onNewColumnsEffect(finding: ConstraintFinding, marks: Marks = CODE_MARKS): string {
+  const table = marks.table(finding.table);
   if (fact(finding, 'kind') === 'foreign-key') {
     return `a row can break it only if the migration fills them first. Unless it was added NOT VALID and validated after, writes to both tables wait while ${table} is scanned.`;
   }
@@ -60,57 +77,80 @@ function madeAgain(finding: ConstraintFinding): string {
   return was === finding.constraint ? madeAgainUnderOneName(finding) : madeAgainRenamed(finding);
 }
 
-// The sentence of a constraint made again under one name: what is known, then the wait as a
-// condition, by kind
-function madeAgainUnderOneName(finding: ConstraintFinding): string {
-  const table = tableCode(finding.table);
-  const first = `${subject(finding)} is made again, the same rule. If the migration dropped and added it,`;
+/**
+ * What waits while a constraint made again under one name is checked or built again, by kind, as a
+ * condition ("If the migration dropped and added it"). It follows that condition in the sentence of
+ * `constraint-made-again` and in its row in the tree.
+ *
+ * @param finding - A `constraint-made-again` finding whose name did not change.
+ * @param marks - How a table is shown.
+ * @returns What waits, ended with its stop.
+ */
+export function madeAgainWait(finding: ConstraintFinding, marks: Marks = CODE_MARKS): string {
+  const table = marks.table(finding.table);
   switch (fact(finding, 'kind')) {
-    case 'foreign-key': {
-      // The table the key points at, which waits beside the key's own table
-      const referenced = {
-        namespace: fact(finding, 'referencesNamespace'),
-        name: fact(finding, 'referencesName')
-      };
-      return `${first} writes to ${table} and ${tableCode(referenced)} wait while its rows are checked again.`;
-    }
+    case 'foreign-key':
+      // The table the key points at waits beside the key's own table
+      return `writes to ${table} and ${marks.table(referencedOf(finding))} wait while its rows are checked again.`;
     case 'check':
-      return `${first} reads and writes of ${table} wait while its rows are checked again.`;
+      return `reads and writes of ${table} wait while its rows are checked again.`;
     default:
-      return `${first} reads and writes of ${table} wait while its index is built again.`;
+      return `reads and writes of ${table} wait while its index is built again.`;
+  }
+}
+
+// The sentence of a constraint made again under one name: what is known, then the wait
+function madeAgainUnderOneName(finding: ConstraintFinding): string {
+  const first = `${subject(finding)} is made again, the same rule. If the migration dropped and added it,`;
+  return `${first} ${madeAgainWait(finding)}`;
+}
+
+/**
+ * What waits while a constraint dropped and added again under a new name is checked or built
+ * again, by kind, as a condition: bfloo sees only the two snapshots. It follows "dropped and added
+ * again under a new name, the same rule" in the sentence of `constraint-made-again` and in its row
+ * in the tree.
+ *
+ * @param finding - A `constraint-made-again` finding whose name changed.
+ * @param marks - How a table is shown.
+ * @returns What waits, as a sentence with its stop.
+ */
+export function madeAgainRenamedWait(
+  finding: ConstraintFinding,
+  marks: Marks = CODE_MARKS
+): string {
+  const table = marks.table(finding.table);
+  switch (fact(finding, 'kind')) {
+    case 'foreign-key':
+      // The table the key points at waits beside the key's own table
+      return `Unless it was added NOT VALID and validated after, writes to ${table} and ${marks.table(referencedOf(finding))} wait while its rows are checked again.`;
+    case 'check':
+      return `Unless it was added NOT VALID and validated after, reads and writes of ${table} wait while its rows are checked again.`;
+    case 'exclusion':
+      return `Reads and writes of ${table} wait while its index is built again.`;
+    default:
+      return `Unless it was added from an index built CONCURRENTLY, reads and writes of ${table} wait while its index is built again.`;
   }
 }
 
 // The sentence of a constraint dropped and added again under a new name, as the same rule
 function madeAgainRenamed(finding: ConstraintFinding): string {
-  // 1. What happened
   const was = fact(finding, 'beforeName');
   const first = `${subject(finding)}, before ${inlineCode(was)}, is dropped and added again under a new name, the same rule.`;
-
-  // 2. What waits, by kind, as a condition: bfloo sees only the two snapshots
-  const table = tableCode(finding.table);
-  switch (fact(finding, 'kind')) {
-    case 'foreign-key': {
-      // The table the key points at, which waits beside the key's own table
-      const referenced = {
-        namespace: fact(finding, 'referencesNamespace'),
-        name: fact(finding, 'referencesName')
-      };
-      return `${first} Unless it was added NOT VALID and validated after, writes to ${table} and ${tableCode(referenced)} wait while its rows are checked again.`;
-    }
-    case 'check':
-      return `${first} Unless it was added NOT VALID and validated after, reads and writes of ${table} wait while its rows are checked again.`;
-    case 'exclusion':
-      return `${first} Reads and writes of ${table} wait while its index is built again.`;
-    default:
-      return `${first} Unless it was added from an index built CONCURRENTLY, reads and writes of ${table} wait while its index is built again.`;
-  }
+  return `${first} ${madeAgainRenamedWait(finding)}`;
 }
 
-// The sentence of a constraint replaced by another rule. It shows the definition before and after;
-// where those print the same (a column or table made again under its name) it names the cause the
-// change's line names. A rule that is NOT VALID checks no row already there
-function replaced(finding: ConstraintFinding): string {
+/**
+ * What a constraint replaced by another rule says after its name: the definition before and after;
+ * where those print the same (a column or table made again under its name) the cause the change's
+ * line names. A rule that is NOT VALID checks no row already there. It follows the constraint in
+ * the sentence of `constraint-replaced` and in its row in the tree.
+ *
+ * @param finding - A `constraint-replaced` finding.
+ * @param marks - How a definition is shown.
+ * @returns What happens to the constraint, ended with its stop.
+ */
+export function replacedRest(finding: ConstraintFinding, marks: Marks = CODE_MARKS): string {
   // 1. What the migration does to the rows
   const validated = finding.facts.validated === true;
   const effect = validated
@@ -121,28 +161,40 @@ function replaced(finding: ConstraintFinding): string {
   const before = fact(finding, 'before');
   const after = fact(finding, 'after');
   if (before !== after) {
-    return `${subject(finding)} changes from ${shownDefinition(before)} to ${shownDefinition(after)}: ${effect}.`;
+    return `changes from ${marks.definition(before)} to ${marks.definition(after)}: ${effect}.`;
   }
   const fields = fact(finding, 'fields').split(',');
   const causes = storedCauses(fields);
   const cause = causes.length > 0 ? causes.join('; ') : STORED_CHANGE;
   const notValid = validated ? '' : ', and it is NOT VALID';
-  return `${subject(finding)} changes, because ${cause}${notValid}: ${effect}.`;
+  return `changes, because ${cause}${notValid}: ${effect}.`;
 }
 
-// The sentence of a check PostgreSQL re-wrote for its column's new type: the two printed forms, and
-// that bfloo cannot tell whether the migration also edited it (as of 2026-11-14)
-function retyped(finding: ConstraintFinding): string {
-  const before = shownDefinition(fact(finding, 'before'));
-  const after = shownDefinition(fact(finding, 'after'));
-  return `${subject(finding)} changes from ${before} to ${after}: PostgreSQL re-writes a check when its column's type changes. bfloo cannot tell whether the migration edited it too.`;
+/**
+ * What a check PostgreSQL re-wrote for its column's new type says after its name: the two printed
+ * forms, and that bfloo cannot tell whether the migration also edited it (as of 2026-11-14).
+ *
+ * @param finding - A `constraint-retyped` finding.
+ * @param marks - How a definition is shown.
+ * @returns What happens to the constraint, ended with its stop.
+ */
+export function retypedRest(finding: ConstraintFinding, marks: Marks = CODE_MARKS): string {
+  const before = marks.definition(fact(finding, 'before'));
+  const after = marks.definition(fact(finding, 'after'));
+  return `changes from ${before} to ${after}: PostgreSQL re-writes a check when its column's type changes. bfloo cannot tell whether the migration edited it too.`;
 }
 
-// The sentence of a constraint whose deferral changed, from the flags before and after, as
-// PostgreSQL treats them: only a unique, primary key or exclusion constraint can be the arbiter of
-// INSERT ... ON CONFLICT, which refuses a deferrable one in a DO UPDATE or when it names the
-// constraint. A record from before the flags were facts holds none, and gets the plain sentence
-function deferralChanged(finding: ConstraintFinding): string {
+/**
+ * What a constraint whose deferral changed says after its name, from the flags before and after,
+ * as PostgreSQL treats them: only a unique, primary key or exclusion constraint can be the arbiter
+ * of INSERT ... ON CONFLICT, which refuses a deferrable one in a DO UPDATE or when it names the
+ * constraint. A record from before the flags were facts holds none, and gets the plain words.
+ *
+ * @param finding - A `constraint-deferral-changed` finding.
+ * @param marks - How a definition is shown.
+ * @returns What happens to the constraint, ended with its stop.
+ */
+export function deferralRest(finding: ConstraintFinding, marks: Marks = CODE_MARKS): string {
   // 1. The flags before and after, and whether the kind can be an ON CONFLICT arbiter
   const wasDeferrable = finding.facts.deferrableBefore === true;
   const deferrable = finding.facts.deferrableAfter === true;
@@ -154,23 +206,23 @@ function deferralChanged(finding: ConstraintFinding): string {
     const effect = arbiter
       ? 'it can be checked at commit, and INSERT ... ON CONFLICT DO UPDATE, or one naming it, fails'
       : 'it can be checked at commit, not at each statement';
-    return `${subject(finding)} becomes DEFERRABLE: ${effect}.`;
+    return `becomes DEFERRABLE: ${effect}.`;
   }
 
   // 3. No longer deferrable: it is checked at each statement
   if (wasDeferrable && !deferrable) {
-    return `${subject(finding)} is no longer deferrable: a transaction that relied on checking it at commit fails at the statement.`;
+    return 'is no longer deferrable: a transaction that relied on checking it at commit fails at the statement.';
   }
 
   // 4. Still deferrable, with the default moved: where a violation shows up
   if (deferrable && finding.facts.deferredBefore !== deferred) {
     return deferred
-      ? `${subject(finding)} is now checked at commit, not at each statement: a violation shows up at commit.`
-      : `${subject(finding)} is now checked at each statement, not at commit: a transaction that relied on the later check fails at the statement.`;
+      ? 'is now checked at commit, not at each statement: a violation shows up at commit.'
+      : 'is now checked at each statement, not at commit: a transaction that relied on the later check fails at the statement.';
   }
 
   // 5. Facts that say nothing moved (an older record): the two printed forms
-  return `${subject(finding)} changes when it is checked, from ${shownDefinition(fact(finding, 'before'))} to ${shownDefinition(fact(finding, 'after'))}.`;
+  return `changes when it is checked, from ${marks.definition(fact(finding, 'before'))} to ${marks.definition(fact(finding, 'after'))}.`;
 }
 
 // The sentences of the findings about a constraint, one function per code. A `Record` over every
@@ -188,9 +240,9 @@ const CONSTRAINT_SENTENCES: Record<ConstraintFindingCode, (finding: ConstraintFi
     'constraint-not-valid': (finding) =>
       `${subject(finding)} becomes NOT VALID: the rows already there are no longer known to hold it.`,
     'constraint-made-again': madeAgain,
-    'constraint-replaced': replaced,
-    'constraint-retyped': retyped,
-    'constraint-deferral-changed': deferralChanged,
+    'constraint-replaced': (finding) => `${subject(finding)} ${replacedRest(finding)}`,
+    'constraint-retyped': (finding) => `${subject(finding)} ${retypedRest(finding)}`,
+    'constraint-deferral-changed': (finding) => `${subject(finding)} ${deferralRest(finding)}`,
     'constraint-removed': (finding) =>
       `${subject(finding)} is removed: the database no longer enforces it.`
   };

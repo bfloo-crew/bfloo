@@ -4,10 +4,43 @@
 
 import { resolve } from 'node:path';
 
-import { asKey, say, type Words } from '@bfloo/words';
+import { asCommand, say } from '@bfloo/words';
 
-import { type PipelineOptions, pipelineOptionsOf, textOf } from '../../pipeline/options.ts';
-import type { OptionValues } from '../../program/types.ts';
+import {
+  type PipelineOptions,
+  pipelineOptions,
+  pipelineOptionsOf,
+  textOf
+} from '../../pipeline/options.ts';
+import { JSON_OPTION } from '../../program/options.ts';
+import type { CommandOptions, OptionValues } from '../../program/types.ts';
+import type { CallProblem } from '../../program/wrong-call.ts';
+
+/**
+ * Every option `bfloo review` takes, in the order its help lists them: the base, the options it
+ * shares with `bfloo gate` (`pipelineOptions`), the two files it writes and `--json`. Which are
+ * needed is read from here, so the words an error says of an option are the help's.
+ */
+export const REVIEW_OPTIONS: CommandOptions = {
+  base: {
+    type: 'string',
+    value: 'ref',
+    description: "The pull request's base, a branch or a commit",
+    required: true
+  },
+  ...pipelineOptions("The pull request's head"),
+  comment: {
+    type: 'string',
+    value: 'file',
+    description: "Write the pull request comment's Markdown to this file"
+  },
+  record: {
+    type: 'string',
+    value: 'file',
+    description: "Write the review record's JSON to this file"
+  },
+  json: JSON_OPTION
+};
 
 /**
  * The options a run is given, checked: the pull request's two refs, the team's commands, the time
@@ -32,12 +65,9 @@ export interface ReviewOptions extends PipelineOptions {
 export function optionsOf(
   values: OptionValues,
   cwd: string
-): ReviewOptions | { problems: Words[] } {
+): ReviewOptions | { problems: CallProblem[] } {
   // 1. The shared options, and the output files
-  const checked = pipelineOptionsOf(
-    values,
-    say`${asKey('--base')} is needed: the pull request's base, a branch or a commit.`
-  );
+  const checked = pipelineOptionsOf('review', REVIEW_OPTIONS, values);
   const comment = textOf(values, 'comment');
   const record = textOf(values, 'record');
 
@@ -48,9 +78,9 @@ export function optionsOf(
     record !== undefined &&
     resolve(cwd, comment) === resolve(cwd, record)
   ) {
-    problems.push(
-      say`${asKey('--comment')} and ${asKey('--record')} name the same file: the second would replace the first.`
-    );
+    problems.push({
+      summary: say`${asCommand('--comment')} and ${asCommand('--record')} name the same file: the second would replace the first`
+    });
   }
   if (checked.options === undefined || problems.length > 0) {
     return { problems };

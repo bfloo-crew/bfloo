@@ -75,6 +75,46 @@ export const SKIP_LOG_VARIABLE = 'BFLOO_TEST_SKIP_LOG';
  */
 export const NOTES_VARIABLE = 'BFLOO_TEST_NOTES';
 
+/**
+ * The variable holding the file where the test script and every spec file's setup add lines, so
+ * `verify` can show how far the run has come (as of 2026-11-21: Bun prints nothing about passing
+ * tests when its output isn't a terminal). `verify` sets it. A line is the package's name, a tab,
+ * and what happened: {@link PROGRESS_TEST} as a test ends, {@link PROGRESS_FILE} as a spec file
+ * ends, and {@link PROGRESS_FILES}, a tab and a number when the test script starts a lane that
+ * will run that many files.
+ */
+export const PROGRESS_VARIABLE = 'BFLOO_TEST_PROGRESS';
+
+/** What a progress line says when a test ended. */
+export const PROGRESS_TEST = 'test';
+
+/** What a progress line says when a spec file ended. */
+export const PROGRESS_FILE = 'file';
+
+/** What a progress line says, before a number, as a run starts: how many files its lanes will run. */
+export const PROGRESS_FILES = 'files';
+
+/**
+ * The variable that sets how many worker processes run the quick lane's spec files together,
+ * a positive whole number: left out, as many as the machine has cores (`availableParallelism()`).
+ * The results never depend on it, only the time.
+ */
+export const WORKERS_VARIABLE = 'BFLOO_TEST_WORKERS';
+
+/**
+ * What the name of every role a spec makes with `testRole` begins with. Roles belong to the
+ * server, not to a database, and the spec files of a run, run by several workers, share one
+ * server, so a spec that reads every role (`pg_roles`) leaves out the ones that begin with this:
+ * they are other tests' to make and drop (as of 2026-11-21).
+ */
+export const TEST_ROLE_PREFIX = 'bfloo_test_';
+
+/**
+ * What the name of a role begins with for the server to refuse it without TLS, the test script's
+ * access rules: `testRole`'s kind `tls_only`.
+ */
+export const TLS_ONLY_ROLE_PREFIX = `${TEST_ROLE_PREFIX}tls_only_`;
+
 /** The command that runs a package's tests through the test script. */
 export const TEST_COMMAND = 'bun run test';
 

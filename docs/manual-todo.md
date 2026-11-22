@@ -43,6 +43,13 @@ and the item leaves this list.
 - What a wrong call prints with `--json`: text on stderr today. A JSON problem document instead is a
   change to the CLI, not yet decided.
 
+## Accepting a danger
+
+- A section on accepting a danger in the pull request itself (an accepted-dangers file approved in
+  the PR's review), once feature 2c adds it: exactly what a person does, in `review.md`, `gate.md`
+  and `github-action.md`. Until then the next step the CLI prints says today's way, at deploy
+  (`TODO(accept-danger)` in `report/review-words.ts`).
+
 ## Migrate commands (`migrate-command.md`)
 
 - Prisma 8 and Drizzle 1.0, once the CLI is tried with them.
@@ -54,6 +61,7 @@ and the item leaves this list.
 The pages quote the CLI's messages as they are. When these change, the pages that quote them
 change in the same commit:
 
-- "No Bfloo project here", "Bfloo supports PostgreSQL 16", "bfloo did not compare these tables",
-  "Bfloo could not review this pull request": the product named as the Bfloo CLI.
+- "No Bfloo project here", "Bfloo supports PostgreSQL 16", "bfloo did not compare these tables":
+  the product named as the Bfloo CLI. ("Bfloo could not review this pull request" is now the
+  comment's heading `bfloo review: could not review this pull request`, as of 2026-11-22.)
 - The left-out line that puts a list of tools in one code span.

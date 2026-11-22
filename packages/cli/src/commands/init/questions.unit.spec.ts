@@ -17,14 +17,13 @@ const BOTH_GIVEN = { database: true, environment: true };
 // The plan as shown above "Write it?", for the common plan
 const PLAN_SHOWN = [
   'bfloo init will write bfloo/config.yaml',
-  '  engine       PostgreSQL 16',
-  '  database     main',
-  '  environment  local reads DATABASE_URL from .env.local',
-  '  .gitignore   gets .env.local'
+  '  database      main, PostgreSQL 16',
+  '  environment   local, reads DATABASE_URL from .env.local',
+  '  .gitignore    gets .env.local'
 ];
 
 // What a plan with no address found notes above its first question
-const NOTHING_FOUND = '– No PostgreSQL address in .env.local, .env.development, .env or your shell';
+const NOTHING_FOUND = '• No PostgreSQL address in .env.local, .env.development, .env or your shell';
 
 describe('askWhichGuess', () => {
   test('lists each address with its variables and files, the likeliest the default', async () => {
@@ -131,9 +130,9 @@ describe('confirmPlan', () => {
         .slice(PLAN_SHOWN.length, PLAN_SHOWN.length + 4)
     ).toEqual([
       '? Write it? (Y/n, e to edit) ? Database name (main) ? Environment name (local) bfloo init will write bfloo/config.yaml',
-      '  engine       PostgreSQL 16',
-      '  database     shop',
-      '  environment  dev reads DATABASE_URL from .env.local'
+      '  database      shop, PostgreSQL 16',
+      '  environment   dev, reads DATABASE_URL from .env.local',
+      '  .gitignore    gets .env.local'
     ]);
     expect(scripted.left()).toBe(0);
   });

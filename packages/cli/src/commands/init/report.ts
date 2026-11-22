@@ -2,10 +2,11 @@
 // would be, with `--dry-run`), the refusals' words, and the same facts as `--json` data. The unit
 // specs check each whole
 
-import { markSlot } from '@bfloo/terminal';
+import type { Label } from '@bfloo/terminal';
 import {
   asCommand,
   asKey,
+  asName,
   asPath,
   asVariable,
   joinedWords,
@@ -17,8 +18,17 @@ import {
 } from '@bfloo/words';
 
 import { CONFIG_DOCS } from '../../config/constants.ts';
-import { columnLine, hung, verbatim } from '../../output/layout.ts';
-import type { Line, Text } from '../../output/types.ts';
+import { COLUMN_GAP, ERROR_INDENT, NEXT_WORD } from '../../output/constants.ts';
+import { errorBlock } from '../../output/error-block.ts';
+import { footerLines } from '../../output/footer.ts';
+import { columnLine, edged, hung, indented } from '../../output/layout.ts';
+import { urlLink } from '../../output/links.ts';
+import { type NextStep, nextSteps } from '../../output/next-step.ts';
+import { mark } from '../../output/spans.ts';
+import type { Line, MarkName, Text } from '../../output/types.ts';
+import { verdictLine } from '../../output/verdict.ts';
+import { folderWords } from '../../project/find.ts';
+import { assembled, PART_INDENT } from '../../report/assemble.ts';
 import {
   ENV_FILE,
   GUESSED_ENV_FILES,
@@ -42,21 +52,20 @@ export interface Ending {
   text: string;
 }
 
-// A note's mark, as the spinner's marks are: something done, something to know, a failure, or
-// something left as it was
-type Mark = 'succeed' | 'warn' | 'fail' | 'skip';
-
-// One note below the plan's rows: its mark, and its words
+// One note below the plan's rows: its mark, and its words. The marks have one meaning each: `ok`
+// something done, `fail` something that failed, `warn` something to put right or to know, `note`
+// information, `skip` something not done, or that does not apply
 interface Note {
-  mark: Mark;
+  mark: MarkName;
   words: Words;
 }
 
 // One row of the plan: its label, and its value
-type Row = readonly [Word, Words];
+type Row = readonly [Word, Line];
 
-// How wide the rows' labels are padded, so their values start in line
-const LABEL_WIDTH = 13;
+// How wide the rows' labels are padded, so their values start in line: the longest label, and the
+// gap
+const LABEL_WIDTH = 'environment'.length + COLUMN_GAP;
 
 /**
  * Says what a found connection reads and from where, in a few words: `DATABASE_URL in .env.local
@@ -70,9 +79,10 @@ export function foundWords({ variables, files }: Found): Words {
 }
 
 /**
- * Gives the lines shown above "Write it?": what would be written, where, for which engine, how the
- * environment reaches the database, what the `.gitignore` gets, and the notes a person should
- * read before saying yes, unless an earlier question showed them.
+ * Gives the lines shown above "Write it?": what would be written, where, the database and its
+ * engine, how the environment reaches the database, what the `.gitignore` gets, and the notes a
+ * person should read before saying yes, unless an earlier question showed them, each in the mark
+ * the summary gives it.
  *
  * @param plan - What init plans to write ({@link Plan}).
  * @param withNotes - Whether to give the notes too; left out: yes.
@@ -88,7 +98,7 @@ export function planLines(plan: Plan, withNotes = true): Line[] {
       : [[asPath('.gitignore'), say`gets ${joinedWords(adding.map(({ file }) => asPath(file)))}`]];
   return [
     say`bfloo init will write ${asPath(plan.config)}`,
-    ...[...rows(plan), ...gitignore].map(rowLine),
+    ...[...rows(plan), ...gitignore].map((row) => indented(rowLine(row), PART_INDENT)),
     ...(withNotes ? planNotes(plan) : [])
   ];
 }
@@ -106,46 +116,73 @@ export function planNotes(plan: Plan): Line[] {
 }
 
 /**
- * Renders what a run of `bfloo init` came to, on stdout:
+ * Renders what a run of `bfloo init` came to, on stdout, in the design every command shares
+ * (`verdictLine`, `nextSteps`, `footerLines`, `assembled`):
  *
- * - the first line, `✓ Wrote` the config, or `– Would write` it with `--dry-run`;
- * - its rows (engine, database, environment) and the notes about what was found, unless the person
- *   confirmed the plan, which showed them;
- * - what git says and init did, a line each, marked as the spinner's tasks are;
- * - with `--dry-run`, the file's text, then that nothing was written;
- * - otherwise what to run next, from the project's folder: the commands; when no address was found,
- *   the line to add first, or the file to make readable.
+ * - the verdict line: `bfloo init`, `done` in green (`done, with a warning` in yellow when a note
+ *   is a warning or a failure; `dry run` in yellow with `--dry-run`) and `wrote` the config, or
+ *   `would write` it;
+ * - the notes that are failures, then those that are warnings, right under it;
+ * - the rows (database, environment) and the other notes (what was found, what git says and init
+ *   did), unless the person confirmed the plan, which showed what was found and the rows (a
+ *   confirmed run shows only what git said once the config was written);
+ * - with `--dry-run`, the file's text, a line each behind an edge and never wrapped, and a dim
+ *   line that nothing was written;
+ * - otherwise what to run next, from the project's folder: the commands; when no address was
+ *   found, the line to add first, or the file to make readable.
+ *
+ * Each note's mark has one meaning: `✓` done, `✗` failed, `⚠` a warning, `•` information, `–` not
+ * done or not applicable.
  *
  * @param plan - What init planned ({@link Plan}).
  * @param ending - How the run ended ({@link Ending}).
  * @returns The lines to print.
  */
 export function renderInit(plan: Plan, ending: Ending): Text {
-  // 1. What was written, and how, unless the person saw it already
-  const first: Line = ending.written
-    ? hung([mark('succeed'), ' '], ['Wrote ', asPath(plan.config)])
-    : hung([mark('skip'), ' '], ['Would write ', asPath(plan.config)]);
-  const shown = ending.confirmed
-    ? []
-    : [...rows(plan).map(rowLine), ...notesBefore(plan).map(noteLine)];
+  // 1. Every note: what was found, then what git said, and init did. The person who confirmed
+  // the plan saw the first; the verdict still counts them
+  const found = notesBefore(plan);
+  const git = gitNotes(plan);
+  const shown = ending.confirmed ? git : [...found, ...git];
+  const worrying = (note: Note) => note.mark === 'fail' || note.mark === 'warn';
 
-  // 2. What git said, and init did
-  const git = gitNotes(plan).map(noteLine);
+  // 2. The verdict: what was done, or would be, and whether a note is a warning or a failure
+  const verdict = verdictLine(
+    'init',
+    verdictLabel(ending.written, [...found, ...git].some(worrying)),
+    say`${ending.written ? 'wrote' : 'would write'} ${asPath(plan.config)}`
+  );
 
-  // 3. With `--dry-run`, the file's text, never wrapped, as it would be written, and that nothing
-  // was written; otherwise what's next
-  const after: Line[] = ending.written
-    ? nextLines(plan)
-    : [
-        [],
-        ...ending.text
-          .replace(/\n$/, '')
-          .split('\n')
-          .map((line): Line => (line === '' ? [] : verbatim([`  ${line}`]))),
-        [],
-        ['Nothing written (--dry-run).']
-      ];
-  return [first, ...shown, ...git, ...after];
+  // 3. The failures, then the warnings, in their own part; then the rows and the other notes
+  const graver = [
+    ...shown.filter(({ mark: key }) => key === 'fail'),
+    ...shown.filter(({ mark: key }) => key === 'warn')
+  ];
+  const rest = [
+    ...(ending.confirmed ? [] : rows(plan).map(rowLine)),
+    ...shown.filter((note) => !worrying(note)).map(noteLine)
+  ];
+
+  // 4. A dry run's file text and that nothing was written; otherwise what's next
+  return assembled(verdict, [
+    graver.map(noteLine),
+    rest,
+    ...(ending.written
+      ? [nextLines(plan)]
+      : [
+          ending.text.replace(/\n$/, '').split('\n').map(edged),
+          footerLines([['Nothing written (--dry-run).']])
+        ])
+  ]);
+}
+
+// The verdict's label: done, in green or, with a warning among the notes, in yellow; a dry run in
+// yellow, as nothing is written
+function verdictLabel(written: boolean, warned: boolean): Label {
+  if (!written) return { label: 'dry run', tone: 'yellow' };
+  return warned
+    ? { label: 'done, with a warning', tone: 'yellow' }
+    : { label: 'done', tone: 'green' };
 }
 
 /** One `.env` file in `bfloo init --json`'s `git.files`. */
@@ -313,18 +350,29 @@ export function initJson(plan: Plan, ending: Ending): InitJson {
   };
 }
 
+/** What `bfloo init` says when it refuses: as an error for a person, and as a message for a script. */
+export interface Refusal {
+  /** The error, for stderr. */
+  text: Text;
+  /** What it says, as plain text, for a `--json` problem's `message`. */
+  message: string;
+}
+
 /**
  * Says that a config is here already, as `bfloo init` refuses to start another: how to see what
- * it reads and test it, and how to add to it.
+ * it reads and test it, how to add to it, and the manual's page on the config, on a line of its
+ * own.
  *
  * @param config - The config's path, as shown.
- * @returns The lines.
+ * @returns The refusal.
  */
-export function existsWords(config: string): Words[] {
-  return [
-    say`${asPath(config)} is here already.`,
-    say`${asCommand('bfloo env')} shows what it reads and ${asCommand('bfloo ping')} tests it; to add a database or an environment, edit it: ${CONFIG_DOCS}`
-  ];
+export function existsRefusal(config: string): Refusal {
+  const summary = say`${asPath(config)} is here already`;
+  const next = say`${asCommand('bfloo env')} shows what it reads, ${asCommand('bfloo ping')} tests it; to add a database or an environment, edit it.`;
+  return {
+    text: [...errorBlock({ summary, next }), indented([urlLink(CONFIG_DOCS)], ERROR_INDENT)],
+    message: `${plain(summary)}. ${plain(next)} ${CONFIG_DOCS}`
+  };
 }
 
 /**
@@ -333,26 +381,24 @@ export function existsWords(config: string): Words[] {
  *
  * @param folder - The other project's folder, as shown: `.` for the folder bfloo runs in.
  * @param config - Its config's path, as shown.
- * @returns The lines.
+ * @returns The refusal.
  */
-export function insideWords(folder: string, config: string): Words[] {
-  const where = folder === '.' ? ['here'] : say`in ${asPath(folder)}`;
-  return [
-    say`This folder already belongs to the bfloo project ${where} (${asPath(config)}).`,
-    say`bfloo works from here: run ${asCommand('bfloo ping')}. A second project here would hide that one.`,
-    say`To add a database or an environment, edit ${asPath(config)}.`
-  ];
+export function insideRefusal(folder: string, config: string): Refusal {
+  const where = folder === '.' ? ['here'] : say`in ${folderWords(folder)}`;
+  const summary = say`This folder belongs to the Bfloo project ${where} already`;
+  const next = say`${asCommand('bfloo ping')} works from here. A second project here would hide that one.`;
+  return {
+    text: errorBlock({ summary, fields: [{ label: 'config', value: [asPath(config)] }], next }),
+    message: `${plain(summary)} (${config}). ${plain(next)}`
+  };
 }
-
-// A mark in the spinner's slot, styled as that mark, as the summary's lines start with
-const mark = (key: Mark) => ({ text: markSlot(key), style: key });
 
 // A note as a line of the summary: its mark, then its words, carrying on under them
 const noteLine = ({ mark: key, words }: Note): Line => hung([mark(key), ' '], words);
 
-// A row as a line of the plan: indented, its label padded so the values start in line, a value
-// carrying on under its start
-const rowLine = ([label, value]: Row): Line => columnLine(['  ', label], 2 + LABEL_WIDTH, value);
+// A row as a line of the plan: its label padded so the values start in line, a value carrying on
+// under its start
+const rowLine = ([label, value]: Row): Line => columnLine([label], LABEL_WIDTH, value);
 
 // A list of variables as a sentence lists them: `A`, `A and B`, `A, B and C`
 const variablesWords = (variables: readonly string[]) => joinedWords(variables.map(asVariable));
@@ -371,8 +417,8 @@ function gitignoreOf(plan: Plan): Word {
   return asPath(plan.where === '.' ? '.gitignore' : `${plan.where}/.gitignore`);
 }
 
-// The plan's rows: the engine, the database, and how the environment reads its variables, in the
-// order of its files, or from the shell, or from the file the person is to set them in
+// The plan's rows: the database and its engine, and how the environment reads its variables, in
+// the order of its files, or from the shell, or from the file the person is to set them in
 function rows(plan: Plan): Row[] {
   // 1. Where the variables are read from
   const { found } = plan;
@@ -392,11 +438,17 @@ function rows(plan: Plan): Row[] {
         ? " (can't be read)"
         : ' (not set yet)';
   return [
-    ['engine', [`PostgreSQL ${SUPPORTED_MAJOR}`]],
-    ['database', [plan.database]],
+    ['database', [asName(plan.database), `, PostgreSQL ${SUPPORTED_MAJOR}`]],
     [
       'environment',
-      say`${plan.environment} reads ${variablesWords(found.variables)} from ${where}${unset}`
+      [
+        asName(plan.environment),
+        ', reads ',
+        ...variablesWords(found.variables),
+        ' from ',
+        ...where,
+        unset
+      ]
     ]
   ];
 }
@@ -422,7 +474,7 @@ function notesBefore(plan: Plan): Note[] {
             words: say`${asVariable(name)} in your shell isn't a PostgreSQL address, and hides the one in ${filesWords(plan.found.files)} while it is set`
           }
         : {
-            mark: 'skip',
+            mark: 'note',
             words: say`${asVariable(name)} in ${file === undefined ? 'your shell' : asPath(file)} isn't a PostgreSQL address, so it wasn't used`
           }
     );
@@ -434,18 +486,18 @@ function notesBefore(plan: Plan): Note[] {
       unreadableFiles(plan).length > 0
         ? ['the files bfloo could read, or your shell']
         : joinedWords([...GUESSED_ENV_FILES.map(asPath), 'your shell'], 'or');
-    notes.push({ mark: 'skip', words: say`No PostgreSQL address in ${looked}` });
+    notes.push({ mark: 'note', words: say`No PostgreSQL address in ${looked}` });
   }
   if (plan.envPassedOver !== undefined) {
     const why = plan.envPassedOver === 'folder' ? 'is a folder' : 'is committed to git';
     notes.push({
-      mark: 'skip',
+      mark: 'note',
       words: say`${asPath(ENV_FILE)} ${why}, so the address goes in ${asPath(LOCAL_ENV_FILE)}`
     });
   }
   for (const { file, variables } of plan.elsewhere) {
     notes.push({
-      mark: 'skip',
+      mark: 'note',
       words: say`${asPath(file)} sets ${variablesWords(variables)}: list it in ${asKey('env_files')} if bfloo should read it`
     });
   }
@@ -455,11 +507,11 @@ function notesBefore(plan: Plan): Note[] {
     const names = plan.alsoSet.flatMap(({ variables }, at) =>
       at === 0 ? [variablesWords(variables)] : [', and in ', variablesWords(variables)]
     );
-    notes.push({ mark: 'skip', words: say`Same address also in ${sentence(names)}` });
+    notes.push({ mark: 'note', words: say`Same address also in ${sentence(names)}` });
   }
   for (const other of plan.alternatives) {
     notes.push({
-      mark: 'skip',
+      mark: 'note',
       words: say`Also found ${foundWords(other)}, not used: edit the connection in ${asPath(plan.config)} to use it`
     });
   }
@@ -504,15 +556,15 @@ function gitNotes(plan: Plan): Note[] {
   const ignored = filesThat('ignored');
   if (ignored.length > 0) {
     const verb = ignored.length === 1 ? 'is' : 'are';
-    notes.push({ mark: 'succeed', words: say`${filesWords(ignored)} ${verb} kept out of git` });
+    notes.push({ mark: 'ok', words: say`${filesWords(ignored)} ${verb} kept out of git` });
   }
   const added = filesThat('added');
   if (added.length > 0) {
     notes.push({
-      mark: 'succeed',
+      mark: 'ok',
       words: git.created
-        ? say`Made ${gitignore} with ${filesWords(added)}`
-        : say`Added ${filesWords(added)} to ${gitignore}`
+        ? say`${gitignore} made, with ${filesWords(added)}`
+        : say`${filesWords(added)} added to ${gitignore}`
     });
   }
   const adding = filesThat('add');
@@ -568,40 +620,43 @@ function trackedNote(plan: Plan, file: string): Note {
 // What to run next, from the project's folder: the commands; with no address found, the line to
 // add first and then the ping; with a file that couldn't be read, that file first
 function nextLines(plan: Plan): Line[] {
-  // 1. Where: the project's folder, when bfloo ran elsewhere; the commands lined up, what each
-  // does carrying on under its start
-  const heading = plan.where === '.' ? ['Next:'] : say`Next, in ${asPath(plan.where)}:`;
-  const width = Math.max(...NEXT_COMMANDS.map(({ command }) => command.length)) + 4;
-  const command = ({ command: name, does }: (typeof NEXT_COMMANDS)[number]) =>
-    columnLine([asCommand(name)], width, [does]);
+  // 1. Where: the project's folder, when bfloo ran elsewhere; the commands, each with what it does
+  const heading: Line =
+    plan.where === '.'
+      ? [{ text: NEXT_WORD, style: 'heading' }]
+      : [
+          { text: `${NEXT_WORD}, in `, style: 'heading' },
+          asPath(plan.where),
+          { text: ':', style: 'heading' }
+        ];
+  const command = ({ command: name, does }: (typeof NEXT_COMMANDS)[number]): NextStep => ({
+    command: name,
+    meaning: [does]
+  });
 
   // 2. An address found: the commands
   if (plan.source !== 'none') {
-    return [[], heading, ...NEXT_COMMANDS.map((each): Line => ['  ', ...command(each)])];
+    return nextSteps(NEXT_COMMANDS.map(command), heading);
   }
 
   // 3. None, and a file couldn't be read: that file first, then where each variable comes from
   const unreadable = unreadableFiles(plan);
   if (unreadable.length > 0) {
-    return [
-      [],
-      heading,
-      hung(
-        ['  1. '],
-        say`Make ${filesWords(unreadable.map(({ file }) => file))} readable: bfloo couldn't look in it`
-      ),
-      ...NEXT_COMMANDS.map((each, at): Line => [`  ${at + 2}. `, ...command(each)])
-    ];
+    const make = say`Make ${filesWords(unreadable.map(({ file }) => file))} readable: bfloo couldn't look in it`;
+    return nextSteps([{ action: make }, ...NEXT_COMMANDS.map(command)], heading);
   }
 
-  // 4. None: the line to add, never wrapped, as it is copied, then the ping
+  // 4. None: the line to add, as it is copied, then the ping
   const variable = asVariable(plan.found.variables[0] ?? '');
   const ping = NEXT_COMMANDS.find(({ command: name }) => name === 'bfloo ping');
-  return [
-    [],
-    heading,
-    hung(['  1. '], say`Add ${variable} to ${asPath(plan.found.files[0] ?? '')}:`),
-    verbatim(say`       ${variable}=${PLACEHOLDER_ADDRESS}`),
-    ...(ping === undefined ? [] : [['  2. ', ...command(ping)]])
-  ];
+  return nextSteps(
+    [
+      {
+        action: say`Add ${variable} to ${asPath(plan.found.files[0] ?? '')}:`,
+        copy: say`${variable}=${PLACEHOLDER_ADDRESS}`
+      },
+      ...(ping === undefined ? [] : [command(ping)])
+    ],
+    heading
+  );
 }

@@ -46,7 +46,11 @@ export interface JsonProblem {
     | 'unknown_ref'
     | 'replay_failed'
     | 'target_failed';
-  /** What is wrong and what to do about it, as the text output says it. */
+  /**
+   * What is wrong and what to do about it, as the text output says it. For a `review` or `gate`
+   * that could not be made, the whole error in one string (`pipeline/refusal.ts`): the summary,
+   * each `label: value.`, the end of a tool's output on lines of its own, then the next step.
+   */
   message: string;
   /** The file it is in, relative to the folder bfloo runs in. */
   file?: string;

@@ -1,7 +1,9 @@
 // The environment the team's commands run in, and the secrets kept out of what bfloo shows of
 // their output
 
-import { DEFAULT_URL_VARIABLE, LIBPQ_VARIABLE, SHORTEST_SECRET } from './constants.ts';
+import { hideSecrets } from '@bfloo/database/connection/secret';
+
+import { DEFAULT_URL_VARIABLE, LIBPQ_VARIABLE } from './constants.ts';
 import type { ReplayInput } from './types.ts';
 
 /**
@@ -24,26 +26,26 @@ export function commandEnvironment(input: ReplayInput): Record<string, string | 
 }
 
 /**
- * Lists what must never be shown of a command's output: the address, and the password when it is
- * long enough to be told from ordinary words.
+ * Lists what must never be shown of a command's output: the address, and the password when it
+ * has one. A short password is listed too: `blankOut` hides it only where it stands alone, so it
+ * cuts no ordinary word.
  *
  * @param input - The replay's input.
  * @returns The secrets, the address first.
  */
 export function secretsOf(input: ReplayInput): string[] {
   const password = input.settings.password;
-  return password !== undefined && password.length >= SHORTEST_SECRET
-    ? [input.url, password]
-    : [input.url];
+  return password !== undefined && password !== '' ? [input.url, password] : [input.url];
 }
 
 /**
- * Blanks secrets out of text, wherever they appear.
+ * Blanks secrets out of text by the rule every secret is hidden by (`hideSecrets`): one of four
+ * characters or more wherever it appears, a shorter one only where it stands alone.
  *
  * @param text - The text, such as a command's output.
  * @param secrets - What to blank out ({@link secretsOf}).
  * @returns The text with each secret replaced by `***`.
  */
 export function blankOut(text: string, secrets: readonly string[]): string {
-  return secrets.reduce((blanked, secret) => blanked.replaceAll(secret, '***'), text);
+  return hideSecrets(text, secrets);
 }

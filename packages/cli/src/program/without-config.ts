@@ -4,24 +4,25 @@
 
 import { relative } from 'node:path';
 
-import { asCommand, asPath, plain, say } from '@bfloo/words';
+import { asCommand, asPath, plain, say, type Words } from '@bfloo/words';
 
+import { CONFIG_DOCS } from '../config/constants.ts';
+import { withFullStop } from '../lib/utils/english.ts';
 import type { COULD_NOT_BE_MADE } from '../output/constants.ts';
+import { errorBlock } from '../output/error-block.ts';
 import { type JsonProblem, problemsJson } from '../output/json.ts';
 import { renderProblems } from '../output/problem-list.ts';
 import type { Outcome } from '../output/types.ts';
 import { CONFIG_FILE } from '../project/constants.ts';
+import { searchStoppedWords, shownPath } from '../project/find.ts';
 import type { LoadedConfig } from '../project/load.ts';
 import type { Format } from './types.ts';
 
-/** The message for a folder that belongs to no project. */
-export const NO_PROJECT = say`No Bfloo project here: no ${asPath(CONFIG_FILE)} in this folder or any folder above it.`;
-
 /**
- * What is said after {@link NO_PROJECT}, as text: how to start one. `env` and `ping` say it on
- * stderr, a bare `bfloo` on stdout above its help; the JSON is for a program and leaves it out.
+ * The message for a folder that belongs to no project, with no full stop: an error's summary, and
+ * a bare `bfloo`'s line, which ends it.
  */
-export const START_ONE = say`Start one with '${asCommand('bfloo init')}'.`;
+export const NO_PROJECT = say`No Bfloo project here: no ${asPath(CONFIG_FILE)} in this folder or any folder above it`;
 
 /**
  * Says why a command can't have its project's config, with exit code 1 (or `COULD_NOT_BE_MADE`,
@@ -30,9 +31,9 @@ export const START_ONE = say`Start one with '${asCommand('bfloo init')}'.`;
  *
  * | `found`      | Says                                                         | JSON `kind`  |
  * | ------------ | ------------------------------------------------------------ | ------------ |
- * | `none`       | {@link NO_PROJECT}, then how to start one (text only)        | `no_project` |
- * | `unreadable` | Where, and why                                               | `unreadable` |
- * | `problems`   | Every problem, its file relative to the folder bfloo runs in | `config`     |
+ * | `none`       | {@link NO_PROJECT}, and how to start one (text only)         | `no_project` |
+ * | `unreadable` | What can't be read, its path from where bfloo runs, and why  | `unreadable` |
+ * | `problems`   | Every problem, numbered, as an error that ends with the link to every option (`renderProblems`), its file relative to the folder bfloo runs in | `config`     |
  *
  * @param loaded - What `loadConfig` found, short of a config ({@link LoadedConfig}).
  * @param cwd - The folder bfloo runs in, which the config's path is shown from.
@@ -54,16 +55,38 @@ export function withoutConfig(
   // As text, each case in its own words
   switch (loaded.found) {
     case 'none':
-      return { exitCode, stdout: [], stderr: [NO_PROJECT, START_ONE] };
+      return {
+        exitCode,
+        stdout: [],
+        stderr: errorBlock({
+          summary: NO_PROJECT,
+          next: say`${asCommand('bfloo init')} starts one.`
+        })
+      };
     case 'unreadable':
-      return { exitCode, stdout: [], stderr: [loaded.message] };
+      return {
+        exitCode,
+        stdout: [],
+        stderr: errorBlock({ summary: unreadableWords(loaded, cwd) })
+      };
     case 'problems':
       return {
         exitCode,
         stdout: [],
-        stderr: renderProblems(relative(cwd, loaded.file), loaded.problems)
+        stderr: renderProblems(relative(cwd, loaded.file), loaded.problems, CONFIG_DOCS)
       };
   }
+}
+
+// What can't be read and why, its path as a person is shown it, from the folder bfloo runs in: the
+// config, or the folder the search for it stopped in
+function unreadableWords(
+  { of, path, reason }: Extract<LoadedConfig, { found: 'unreadable' }>,
+  cwd: string
+): Words {
+  return of === 'config'
+    ? say`${asPath(shownPath(cwd, path))} can't be read: ${reason}`
+    : searchStoppedWords(cwd, { folder: path, reason });
 }
 
 // Why a command can't have its config, as a `--json` document's problems: one for no project or a
@@ -74,9 +97,9 @@ function jsonProblems(
 ): JsonProblem[] {
   switch (loaded.found) {
     case 'none':
-      return [{ kind: 'no_project', message: plain(NO_PROJECT) }];
+      return [{ kind: 'no_project', message: withFullStop(plain(NO_PROJECT)) }];
     case 'unreadable':
-      return [{ kind: 'unreadable', message: plain(loaded.message) }];
+      return [{ kind: 'unreadable', message: withFullStop(plain(unreadableWords(loaded, cwd))) }];
     case 'problems': {
       const file = relative(cwd, loaded.file);
       return loaded.problems.map(({ line, column, path, message, fix }) => ({

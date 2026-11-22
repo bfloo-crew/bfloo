@@ -202,15 +202,18 @@ runs:
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
 
         # 4. A review that failed before it wrote its comment gets one saying why, starting with
-        # the marker so it replaces an earlier run's comment (a stale "passed"). The last lines of
-        # stderr go in a code block, with backticks removed so the text can't end it
+        # the marker so it replaces an earlier run's comment (a stale "passed"), then the heading
+        # the review's own comment has (`## <mark> bfloo review: <what happened>`). The last lines
+        # of stderr go in a code block, with backticks removed so the text can't end it: forty, so
+        # an error that shows twenty lines of a failed command's output keeps its summary on top.
+        # The error says its own next step (the `Next:` line of its text), so none is added
         if [ "$code" -ne 0 ] && [ ! -s "$out/comment.md" ]; then
           {
             echo "$MARKER"
-            echo "## Bfloo could not review this pull request"
+            echo "## ⚠️ bfloo review: could not review this pull request"
             echo
             echo '```text'
-            tail -n 20 "$out/problem.txt" | cut -c 1-500 | tr -d '`'
+            tail -n 40 "$out/problem.txt" | cut -c 1-500 | tr -d '`'
             echo '```'
           } > "$out/comment.md"
         fi
@@ -250,7 +253,7 @@ runs:
           exit 0
         fi
         if [ -z "$COMMENT_FILE" ] || [ ! -s "$COMMENT_FILE" ]; then
-          echo "The review wrote no comment: nothing to post." >> "$GITHUB_STEP_SUMMARY"
+          echo "The Bfloo CLI wrote no comment, so none is posted." >> "$GITHUB_STEP_SUMMARY"
           exit 0
         fi
 
@@ -264,7 +267,7 @@ runs:
         if ! existing="$(gh api --paginate "repos/$REPOSITORY/issues/$PULL_NUMBER/comments" \
           | jq -rs --arg marker "$MARKER" \
             '[.[][] | select(.body | startswith($marker)) | .id] | first // empty')"; then
-          echo "::warning::bfloo could not read the pull request's comments (does the job have pull-requests: write?). The review is in the job summary."
+          echo "::warning::The Bfloo CLI could not read the pull request's comments (does the job have pull-requests: write?). The review is in the job summary."
           exit 0
         fi
 
@@ -276,7 +279,7 @@ runs:
           post=(gh api --method POST "repos/$REPOSITORY/issues/$PULL_NUMBER/comments" --input "$body")
         fi
         if ! "${post[@]}" > /dev/null; then
-          echo "::warning::bfloo could not post its comment (does the job have pull-requests: write?). The review is in the job summary."
+          echo "::warning::The Bfloo CLI could not post its comment (does the job have pull-requests: write?). The review is in the job summary."
         fi
 
     - name: Remove the throwaway PostgreSQL

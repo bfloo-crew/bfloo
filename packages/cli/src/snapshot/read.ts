@@ -4,11 +4,10 @@
 
 import type { Client } from 'pg';
 
-import { explain } from '@bfloo/database/connection/explain';
+import { explain, type Failure } from '@bfloo/database/connection/explain';
 import { openConnection } from '@bfloo/database/connection/open';
 import { readOnly } from '@bfloo/database/connection/session';
 import type { Settings } from '@bfloo/database/connection/settings';
-import { type Words } from '@bfloo/words';
 
 import {
   type CloneRow,
@@ -233,11 +232,12 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
  * requires, it reads PostgreSQL 16's catalogs and leaves the version to the caller.
  *
  * @param settings - How the database is reached (`connectionSettings`).
- * @returns The snapshot; or why it couldn't be read, in a person's words (`explain`).
+ * @returns The snapshot; or why it couldn't be read, in a person's words (`explain`: a
+ * {@link Failure}, which `failureSentence` makes a sentence).
  */
 export async function readSnapshot(
   settings: Settings
-): Promise<{ snapshot: Snapshot } | { problem: Words }> {
+): Promise<{ snapshot: Snapshot } | { problem: Failure }> {
   // 1. The connection, or why it couldn't be opened
   const opened = await openConnection(settings);
   if ('problem' in opened) {

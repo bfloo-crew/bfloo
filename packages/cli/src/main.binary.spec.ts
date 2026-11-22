@@ -17,24 +17,8 @@ import {
   tempFolder
 } from '@bfloo/test-harness';
 
-// What `bfloo --help` prints
-const HELP = [
-  'Usage: bfloo <command> [options]',
-  '',
-  'Commands:',
-  '  init    Start a project: its config, from the database address it already sets',
-  "  env     Show where the config's variables come from, never their values",
-  '  ping    Check that each database the config lists can be reached, safely',
-  "  review  Replays a pull request's migrations and reviews what they do",
-  '  gate    Blocks a deploy to a database that has drifted, or a dangerous change',
-  '',
-  'Options:',
-  '  -h, --help     Show this help',
-  "      --version  Show bfloo's version",
-  '',
-  "Run 'bfloo <command> --help' for a command's options.",
-  ''
-].join('\n');
+import { CONFIG_DOCS } from './config/constants.ts';
+import { BFLOO_HELP as HELP } from './program/help.fixtures.ts';
 
 // A project reaching its database by DATABASE_URL, which the config reads from the files listed in
 // `envFiles`, and a `.env` in its folder setting it
@@ -81,7 +65,7 @@ describe('the compiled bfloo', () => {
     expect(run).toEqual({
       exitCode: 0,
       signal: null,
-      stdout: `bfloo/config.yaml is fine.\n\n${HELP}`,
+      stdout: `✓ bfloo/config.yaml is fine\n\n${HELP}`,
       stderr: ''
     });
   });
@@ -110,8 +94,13 @@ describe('the compiled bfloo', () => {
       signal: null,
       stdout: '',
       stderr: [
-        '../bfloo/config.yaml:5:5  environments.local.conections',
-        "  Unknown key 'conections': did you mean 'connections'?",
+        '✗ ../bfloo/config.yaml has 1 problem',
+        '',
+        '  1  ../bfloo/config.yaml:5:5  environments.local.conections',
+        '     Unknown key conections: did you mean connections?',
+        '',
+        '  Next: put it right in ../bfloo/config.yaml.',
+        '  See every config option: ' + CONFIG_DOCS,
         ''
       ].join('\n')
     });
@@ -124,8 +113,8 @@ describe('the compiled bfloo', () => {
       exitCode: 0,
       signal: null,
       stdout:
-        'No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.\n' +
-        "Start one with 'bfloo init'.\n\n" +
+        '– No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.\n' +
+        'Next: bfloo init starts one.\n\n' +
         HELP,
       stderr: ''
     });
@@ -138,7 +127,7 @@ describe('the compiled bfloo', () => {
       exitCode: 2,
       signal: null,
       stdout: '',
-      stderr: "Unknown command 'chekc'.\nRun 'bfloo --help' to see the commands.\n"
+      stderr: '✗ bfloo has no command chekc\n\n  Next: bfloo --help lists every command.\n'
     });
   });
 
@@ -149,8 +138,15 @@ describe('the compiled bfloo', () => {
       exitCode: 2,
       signal: null,
       stdout: '',
-      stderr:
-        "--base is needed: the pull request's base, a branch or a commit.\n--migrate is needed: the command that runs your migrations.\n"
+      stderr: [
+        '✗ bfloo review needs 2 more options',
+        '',
+        "  --base <ref>          the pull request's base, a branch or a commit",
+        '  --migrate <command>   the command that runs your migrations',
+        '',
+        '  Next: bfloo review --help lists every option.',
+        ''
+      ].join('\n')
     });
   });
 
@@ -164,7 +160,9 @@ describe('the compiled bfloo', () => {
       signal: null,
       stdout: ''
     });
-    expect(run.stderr).toContain('bfloo review runs inside a git repository');
+    expect(run.stderr).toStartWith(
+      '✗ bfloo review could not be made: this folder is in no git repository\n'
+    );
   });
 });
 
@@ -209,7 +207,13 @@ describe('bfloo env', () => {
     expect(run).toEqual({
       exitCode: 0,
       signal: null,
-      stdout: 'local\n  DATABASE_URL  .env, line 1\n',
+      stdout: [
+        'bfloo env · all set · local reads 1 variable',
+        '',
+        '  local   reads .env',
+        '  └─ ✓ DATABASE_URL   .env, line 1',
+        ''
+      ].join('\n'),
       stderr: ''
     });
   });
@@ -223,7 +227,13 @@ describe('bfloo env', () => {
     expect(run).toEqual({
       exitCode: 0,
       signal: null,
-      stdout: 'local\n  DATABASE_URL  the shell (.env, line 1, has another value, not used)\n',
+      stdout: [
+        'bfloo env · all set · local reads 1 variable',
+        '',
+        '  local   reads .env',
+        '  └─ ✓ DATABASE_URL   the shell (.env, line 1, has another value, not used)',
+        ''
+      ].join('\n'),
       stderr: ''
     });
   });
@@ -247,15 +257,15 @@ describe('bfloo init', () => {
       exitCode: 0,
       signal: null,
       stdout: [
-        '✓ Wrote bfloo/config.yaml',
-        '  engine       PostgreSQL 16',
-        '  database     main',
-        '  environment  local reads DATABASE_URL from .env.local',
-        '✓ Made .gitignore with .env.local',
+        'bfloo init · done · wrote bfloo/config.yaml',
         '',
-        'Next:',
-        '  bfloo env     where each variable comes from',
-        '  bfloo ping    connect, read-only, and check it',
+        '  database      main, PostgreSQL 16',
+        '  environment   local, reads DATABASE_URL from .env.local',
+        '  ✓ .gitignore made, with .env.local',
+        '',
+        '  Next',
+        '  1. bfloo env    where each variable comes from',
+        '  2. bfloo ping   connect, read-only, and check it',
         ''
       ].join('\n'),
       stderr: ''
@@ -284,7 +294,7 @@ describe('bfloo init', () => {
       exitCode: 1,
       signal: null,
       stdout: '',
-      stderr: expect.stringMatching(/^bfloo\/config\.yaml is here already\.\n/)
+      stderr: expect.stringMatching(/^✗ bfloo\/config\.yaml is here already\n/)
     });
   });
 });
@@ -309,7 +319,15 @@ describe('a .env in the folder', () => {
     expect(run).toEqual({
       exitCode: 0,
       signal: null,
-      stdout: 'local\n  DATABASE_URL  not set: looked in the shell\n',
+      stdout: [
+        'bfloo env · 1 not set · local reads 1 variable',
+        '',
+        '  local   reads only the shell',
+        '  └─ ✗ DATABASE_URL   not set: looked in the shell',
+        '',
+        '  Next: set it in the shell or in a file the environment reads, then bfloo ping',
+        ''
+      ].join('\n'),
       stderr: ''
     });
   });
@@ -366,9 +384,9 @@ describePostgres("libpq's PG* variables in the shell", () => {
       timeout: 15_000
     });
 
-    expect({ exitCode: run.exitCode, line: run.stdout.split('\n')[1] }).toEqual({
+    expect({ exitCode: run.exitCode, line: run.stdout.split('\n')[3] }).toEqual({
       exitCode: 0,
-      line: expect.stringMatching(/, role postgres, superuser · no TLS \(this machine\)$/)
+      line: expect.stringMatching(/ {3}postgres \(superuser\) {3}no TLS, this machine$/)
     });
   }, 20_000);
 
@@ -387,9 +405,9 @@ describePostgres("libpq's PG* variables in the shell", () => {
       timeout: 15_000
     });
 
-    expect({ exitCode: run.exitCode, line: run.stdout.split('\n')[1] }).toEqual({
+    expect({ exitCode: run.exitCode, line: run.stdout.split('\n')[3] }).toEqual({
       exitCode: 1,
-      line: '  main  ✗ The server asks for a password, and DATABASE_URL gives none.'
+      line: '  └─ ✗ main   the server asks for a password, and DATABASE_URL gives none'
     });
   }, 20_000);
 });

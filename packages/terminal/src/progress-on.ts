@@ -21,9 +21,10 @@ export interface ProgressStream {
  * stream and the environment (`wantsMotion`, `coloursOf`), its width and height read each frame.
  *
  * @param stream - The stream, such as `process.stderr`.
- * @param env - The process's environment, for `NO_COLOR`, `TERM` and the terminal's other
- * variables.
- * @param options - Whether its lines go once it finishes, and how it keeps time.
+ * @param env - The process's environment, for the colour switches (`NO_COLOR`, `FORCE_COLOR`,
+ * `CLICOLOR_FORCE`), `CI`, `TERM` and the terminal's other variables.
+ * @param options - Whether its lines go once it finishes, whether it is kept as a checklist, and
+ * how it keeps time.
  * @returns The progress, empty.
  */
 export function progressOn(

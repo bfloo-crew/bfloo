@@ -127,9 +127,9 @@ Drift compares the target with the base, not with the head.
 - It removes the throwaway it started. A database you gave in `BFLOO_REPLAY_DATABASE_URL` is not
   cleaned afterwards: use a database made for the run.
 - It never prints a password. A password cannot be written in `bfloo/config.yaml`: it is read from
-  a variable. The throwaway's address, and its password when it has four characters or more, are
-  replaced by `***` in the output of your commands that the Bfloo CLI shows. A password shorter
-  than four characters is not blanked on its own; the address always is.
+  a variable. The throwaway's address and its password are replaced by `***` in the output of your
+  commands that the Bfloo CLI shows. A password of four characters or more is blanked wherever it
+  appears, a shorter one only where it stands alone; the address always is.
 - The binary does not load the `.env` or `bunfig.toml` of the folder it runs in. A variable
   reaches the Bfloo CLI only from your shell, or from the `.env` files your config names in
   `env_files`.

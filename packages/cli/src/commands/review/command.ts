@@ -3,24 +3,30 @@
 // record. The repository and the files are handled here, around the pure report (`renderReview`)
 // and the checked options (`optionsOf`)
 
-import type { Words } from '@bfloo/words';
-
 import { diffSnapshots } from '../../diff/compare.ts';
 import { findingsOf } from '../../findings/rules.ts';
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
-import { pipelineOptions } from '../../pipeline/options.ts';
+import { checklistOf } from '../../pipeline/checklist.ts';
 import { refusal } from '../../pipeline/refusal.ts';
 import { replayShown } from '../../pipeline/replaying.ts';
-import { branchPointOf, commitsOf, repositoryOf, throwawayOf } from '../../pipeline/repository.ts';
+import {
+  branchPointOf,
+  commitsOf,
+  headNameOf,
+  repositoryOf,
+  throwawayOf
+} from '../../pipeline/repository.ts';
+import type { RunProblem } from '../../pipeline/types.ts';
 import { writeOutput } from '../../pipeline/write.ts';
-import { formatOf, JSON_OPTION } from '../../program/options.ts';
+import { formatOf } from '../../program/options.ts';
 import type { Command, Context, OptionValues } from '../../program/types.ts';
 import { VERSION } from '../../program/version.ts';
-import { commentOf } from '../../review/comment.ts';
+import { optionsHelp, wrongCall } from '../../program/wrong-call.ts';
+import { commentOf } from '../../report/comment.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
 import { reviewRecordOf } from '../../review/record.ts';
-import { optionsOf } from './options.ts';
+import { optionsOf, REVIEW_OPTIONS } from './options.ts';
 import { exitCodeOf, renderReview, type WrittenFiles } from './report.ts';
 
 // `REVIEW`'s run: the repository, the throwaway database and the two commits found, the
@@ -31,13 +37,13 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const format = formatOf(values);
   const options = optionsOf(values, cwd);
   if ('problems' in options) {
-    return refusal('invalid_option', options.problems, format, 2);
+    return wrongCall(options.problems, optionsHelp('review'), format);
   }
 
   // 2. The git repository the folder is in; why there is none, said by what git answered
-  const repository = repositoryOf(cwd, shell, 'review');
+  const repository = repositoryOf(cwd, shell);
   if ('problem' in repository) {
-    return refusal('no_repository', [repository.problem], format);
+    return refusal('no_repository', [repository.problem], format, 'review');
   }
   const { root } = repository;
 
@@ -45,7 +51,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // made: its TLS rules apply. With no address, bfloo starts a database itself in step 5
   const throwaway = throwawayOf(shell, cwd);
   if ('problem' in throwaway) {
-    return refusal('no_database', [throwaway.problem], format);
+    return refusal('no_database', [throwaway.problem], format, 'review');
   }
 
   // 4. The commit each side names, then the merge base of the two: the review starts where the
@@ -53,21 +59,23 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // head's replay
   const commits = commitsOf(root, options.base, options.head, shell);
   if ('problem' in commits) {
-    return refusal('unknown_ref', [commits.problem], format);
+    return refusal('unknown_ref', [commits.problem], format, 'review');
   }
   const branch = branchPointOf(root, options, commits, shell);
   if ('problem' in branch) {
-    return refusal('unknown_ref', [branch.problem], format);
+    return refusal('unknown_ref', [branch.problem], format, 'review');
   }
   const { mergeBase } = branch;
 
-  // 5. The migrations replayed from the merge base on the database given or started, a spinner for
-  // a person while they run
+  // 5. The migrations replayed from the merge base on the database given or started, a checklist
+  // for a person while they run, each step kept as a line. The head is named as the report names it
+  const headName = headNameOf(root, options.head, shell);
+  const shown = checklistOf(format, progress);
   const replayed = await replayShown(
     {
       repo: root,
       base: mergeBase,
-      head: options.head,
+      head: commits.headCommit,
       command: options.migrate,
       shell,
       timeLimit: options.timeLimit,
@@ -76,11 +84,12 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     },
     throwaway,
     options.postgresImage,
-    format,
-    progress
+    shown,
+    { base: options.base, head: headName }
   );
+  await shown?.finish();
   if ('problem' in replayed) {
-    return refusal(replayed.kind, [replayed.problem], format);
+    return refusal(replayed.kind, [replayed.problem], format, 'review', shown?.shows() === true);
   }
 
   // 6. What the head's migrations did, judged, and the record made of it. The record's base keeps
@@ -101,7 +110,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // can't be written is a problem naming its path, beside the files that were
   const wanted: { kind: keyof WrittenFiles; path: string; text: string }[] = [];
   if (options.comment !== undefined) {
-    wanted.push({ kind: 'comment', path: options.comment, text: commentOf(record) });
+    wanted.push({ kind: 'comment', path: options.comment, text: commentOf(record, headName) });
   }
   if (options.record !== undefined) {
     wanted.push({
@@ -111,7 +120,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     });
   }
   const written: WrittenFiles = {};
-  const failures: Words[] = [];
+  const failures: RunProblem[] = [];
   for (const { kind, path, text } of wanted) {
     const failed = writeOutput(cwd, path, text);
     if (failed === undefined) {
@@ -123,12 +132,16 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
 
   // 8. A write that failed ends the run with 4, as a review that could not be made, and is said
   // (as a `--json` document, instead of the record, with --json); else the report or the record,
-  // and the code: 1 when the check failed
-  const unwritten = failures.length === 0 ? undefined : refusal('write_failed', failures, format);
+  // and the code: 1 when the check failed. The report shows the branch's name for a head given
+  // as `HEAD`; the record keeps the ref as typed
+  const unwritten =
+    failures.length === 0
+      ? undefined
+      : refusal('write_failed', failures, format, 'review', shown?.shows() === true);
   if (unwritten !== undefined && format === 'json') return unwritten;
   return {
     exitCode: unwritten?.exitCode ?? exitCodeOf(record),
-    stdout: format === 'json' ? json(recordJson(record)) : renderReview(record, written),
+    stdout: format === 'json' ? json(recordJson(record)) : renderReview(record, written, headName),
     stderr: unwritten?.stderr ?? []
   };
 }
@@ -165,27 +178,17 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * review that could not be made is a `--json` problem (`JsonProblem`) instead.
  */
 export const REVIEW: Command = {
-  summary: "Replays a pull request's migrations and reviews what they do",
-  options: {
-    base: {
-      type: 'string',
-      value: 'ref',
-      description:
-        "The pull request's base, a branch or a commit; the review starts where the head branched off it",
-      required: true
-    },
-    ...pipelineOptions("The pull request's head"),
-    comment: {
-      type: 'string',
-      value: 'file',
-      description: "Write the pull request comment's Markdown to this file"
-    },
-    record: {
-      type: 'string',
-      value: 'file',
-      description: "Write the review record's JSON to this file"
-    },
-    json: JSON_OPTION
-  },
+  summary: "replay a pull request's migrations on a throwaway database and report what they do",
+  examples: [
+    'bfloo review --base main --migrate "npx prisma migrate deploy"',
+    'bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate" --comment comment.md'
+  ],
+  exitCodes: [
+    [0, 'passed'],
+    [1, 'a danger'],
+    [2, 'a wrong call'],
+    [4, 'could not be made']
+  ],
+  options: REVIEW_OPTIONS,
   run
 };

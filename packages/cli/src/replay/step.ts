@@ -1,13 +1,12 @@
-// One of the team's commands run in one checkout: its end told as a value, and a failure said in a
-// person's words with the end of its output
+// One of the team's commands run in one checkout: its end told as a value, and a failure as data
+// with the end of its output (`pipeline/replay-problem.ts` says it in a person's words)
 
-import { asCommand, say, sentence, type Words } from '@bfloo/words';
+import { withoutEscapes } from '@bfloo/terminal';
 
 import { runCommand } from '../lib/command.ts';
-import { shortCommit } from '../lib/git.ts';
-import { LINES_SHOWN, MS_PER_MINUTE, MS_PER_SECOND, OUTPUT_KEPT } from './constants.ts';
+import { OUTPUT_KEPT } from './constants.ts';
 import { blankOut } from './environment.ts';
-import type { Side, StepName } from './types.ts';
+import type { Ended, ReplayProblem, Side, StepName } from './types.ts';
 
 /** What a command is run with, the same for every command of a replay. */
 export interface StepContext {
@@ -21,44 +20,20 @@ export interface StepContext {
   signal?: AbortSignal;
 }
 
-/**
- * A time limit in the unit `--time-limit` takes: whole minutes, as `10 minutes` or `1 minute`. A
- * limit that is not a whole number of minutes (a caller other than `--time-limit`) is said in
- * seconds, never as a fraction of a minute.
- *
- * @param limit - The limit in milliseconds.
- * @returns The limit in words, such as `10 minutes`, `1 minute` or `1 s`.
- */
-export function limitWords(limit: number): string {
-  const minutes = limit / MS_PER_MINUTE;
-  if (Number.isInteger(minutes) && minutes > 0) {
-    return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
-  }
-  return `${limit / MS_PER_SECOND} s`;
-}
-
-// How a command that did not succeed ended, in words
+// How a command that did not succeed ended, as data
 function endedAs(
   run: { exit: number | null; signal: string | null; timedOut: boolean; aborted: boolean },
   limit: number
-) {
+): Ended {
   if (run.timedOut) {
-    return `it ran past its time limit of ${limitWords(limit)} and was stopped`;
+    return { found: 'timed_out', limit };
   }
   if (run.aborted) {
-    return 'it was stopped because the run was interrupted';
+    return { found: 'interrupted' };
   }
   return run.exit === null
-    ? `it was ended by ${run.signal ?? 'a signal'}`
-    : `it exited with code ${run.exit}`;
-}
-
-// The last lines of an output as a sentence's tail: the lines themselves, or that there were none
-function endOf(output: string): string {
-  const lines = output.trimEnd().split('\n');
-  return output.trim() === ''
-    ? ' It printed nothing.'
-    : `\nThe end of its output:\n${lines.slice(-LINES_SHOWN).join('\n')}`;
+    ? { found: 'signal', signal: run.signal }
+    : { found: 'exit', code: run.exit };
 }
 
 /**
@@ -66,14 +41,14 @@ function endOf(output: string): string {
  * code 0 within its time limit and without being interrupted. The address and password are
  * blanked out of its output.
  *
- * @param step - Which command it is, for the words of a failure.
+ * @param step - Which command it is, for the problem of a failure.
  * @param at - Which commit it runs at.
- * @param ref - The commit as the caller named it; a full hash is said in its short form.
+ * @param ref - The commit as the caller named it.
  * @param command - The command line.
  * @param folder - The checkout it runs in.
  * @param context - The environment, secrets and time limit.
- * @returns Its exit code and the end of its output; or why it failed, in a person's words with the
- * last lines of its output.
+ * @returns Its exit code and the end of its output; or why it failed, as data
+ * ({@link ReplayProblem}) with its output, which the caller words.
  * @throws {Error} When the shell can't be started (`runCommand`): a bug.
  */
 export async function runStep(
@@ -83,7 +58,7 @@ export async function runStep(
   command: string,
   folder: string,
   context: StepContext
-): Promise<{ exit: number; output: string } | { problem: Words }> {
+): Promise<{ exit: number; output: string } | { problem: ReplayProblem }> {
   // 1. The command run, its output kept to the last bytes and cleared of secrets
   const run = await runCommand({
     command,
@@ -93,20 +68,26 @@ export async function runStep(
     keep: OUTPUT_KEPT,
     ...(context.signal === undefined ? {} : { signal: context.signal })
   });
-  const output = blankOut(run.output, context.secrets);
+  // The escapes taken out first, so a colour code written inside a secret can't hide it from
+  // `blankOut`
+  const output = blankOut(withoutEscapes(run.output), context.secrets);
 
   // 2. A success: it exited with 0 by itself
   if (run.exit === 0 && !run.timedOut && !run.aborted) {
     return { exit: 0, output };
   }
 
-  // 3. A failure, in words: which command, where, how it ended, and the end of its output
+  // 3. A failure as data: which command, where, how it ended, and its output (empty when it
+  // printed nothing)
   return {
-    problem: sentence([
-      say`The ${step} command ${asCommand(command)} failed at the ${at} commit '${shortCommit(ref)}': `,
-      endedAs(run, context.timeLimit),
-      '.',
-      endOf(output)
-    ])
+    problem: {
+      found: 'command',
+      step,
+      at,
+      ref,
+      command,
+      ended: endedAs(run, context.timeLimit),
+      output: output.trim() === '' ? '' : output.trimEnd()
+    }
   };
 }

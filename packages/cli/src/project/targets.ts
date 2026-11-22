@@ -3,10 +3,11 @@
 
 import type { z } from 'zod';
 
-import { asKey, listedKeys, say, type Words } from '@bfloo/words';
+import { asCommand, asName, asPath, joinedWords, say, type Words } from '@bfloo/words';
 
 import type { Config_Schema } from '../config/schema/file.ts';
 import { nearest } from '../lib/utils/nearest.ts';
+import { CONFIG_FILE } from './constants.ts';
 
 /** One environment a command covers: its name, and its databases, in the config's order. */
 export interface Target {
@@ -20,8 +21,22 @@ export interface Target {
 export interface UnknownTarget {
   /** Which option named it: `unknown_environment` or `unknown_database`, as `--json` says it. */
   kind: 'unknown_environment' | 'unknown_database';
-  /** What to say, with the name it likely meant, or else every name there is, each a key. */
+  /** What is wrong, one sentence with no full stop, ending with the name it likely meant. */
   problem: Words;
+  /**
+   * Every name there is, for a person to pick from, when none is near the one refused: what they
+   * are (`environments` or `databases`) and the names, listed. Left out when a name is meant, or
+   * there is none to list.
+   */
+  known?: KnownNames;
+}
+
+/** Every name the config has of one kind, for a person to pick from. */
+export interface KnownNames {
+  /** What they are: `environments` or `databases`. */
+  label: string;
+  /** The names, listed as a sentence lists them, each a name. */
+  names: Words;
 }
 
 /**
@@ -35,7 +50,8 @@ export interface UnknownTarget {
  * | Both                      | That database, in that environment                  |
  *
  * An environment the config doesn't have, or a database no covered environment lists, is refused
- * with the name it likely meant ({@link nearest}), or else every name there is.
+ * with the name it likely meant ({@link nearest}), or else every name there is; an empty name is
+ * refused as the option needing one (`--env needs a name`), with every name there is.
  *
  * @param config - The project's config.
  * @param asked - The environment `--env` names and the database `--db` names; each left out when
@@ -52,11 +68,12 @@ export function targetsOf(
   if (environment !== undefined && !environments.includes(environment)) {
     return {
       kind: 'unknown_environment',
-      problem: unknownName(
-        say`environment '${asKey(environment)}'`,
+      ...unknownName(
+        say`environment ${asName(environment)}`,
         environment,
         environments,
-        'environments'
+        'environments',
+        '--env'
       )
     };
   }
@@ -80,17 +97,29 @@ export function targetsOf(
     return { targets };
   }
   const names = [...new Set(listing.flatMap(({ databases }) => databases))];
-  const where = environment === undefined ? '' : say` in ${asKey(environment)}`;
+  const where = environment === undefined ? '' : say` in ${asName(environment)}`;
   return {
     kind: 'unknown_database',
-    problem: unknownName(say`database '${asKey(database)}'${where}`, database, names, 'databases')
+    ...unknownName(say`database ${asName(database)}${where}`, database, names, 'databases', '--db')
   };
 }
 
-// A name the config doesn't have, said with the one it likely meant, or else every name there is
-function unknownName(what: Words, name: string, known: readonly string[], plural: string): Words {
+// A name the config doesn't have, said with the one it likely meant, or else with every name there
+// is to pick from; an empty one is no name at all, said as the option needing one
+function unknownName(
+  what: Words,
+  name: string,
+  known: readonly string[],
+  label: string,
+  flag: string
+): Pick<UnknownTarget, 'problem' | 'known'> {
   const meant = nearest(name, known);
-  return meant === undefined
-    ? say`Unknown ${what}: the ${plural} are ${listedKeys(known)}.`
-    : say`Unknown ${what}: did you mean '${asKey(meant)}'?`;
+  const problem =
+    name === '' ? say`${asCommand(flag)} needs a name` : say`${asPath(CONFIG_FILE)} has no ${what}`;
+  if (meant !== undefined && name !== '') {
+    return { problem: say`${problem}. Did you mean ${asName(meant)}?` };
+  }
+  return known.length === 0
+    ? { problem }
+    : { problem, known: { label, names: joinedWords(known.map(asName)) } };
 }

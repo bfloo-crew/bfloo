@@ -87,8 +87,9 @@ the target right, or deploy what it holds.
 such as a column drop after its code was removed. The Bfloo CLI does not ask who you are: the
 approval is your pipeline's. Set the switch only in a job a person approved, such as a GitHub
 environment with required reviewers, and never in the job that runs on every push. A run with it
-says how many findings it let through, and lists them as `danger (accepted)`. With drift present,
-it says the drift still blocks.
+says how many findings it let through, in the first line when the gate passes and in the counts
+(`1 danger (1 accepted)`), and marks each of them `(accepted)`. With drift present, the gate is
+still blocked, and its first line says the drift is why.
 
 ### Knowing which commit is deployed
 
@@ -405,18 +406,18 @@ drift, formatted here for reading:
   "bfloo_version": "0.0.0-dev",
   "base": {
     "ref": "main",
-    "commit": "ea37cc308ed94e0327ca3f1ee3bb5c275ab24aea"
+    "commit": "5c7c1acae8b2e08a1dc643e459196d472bebea2c"
   },
   "head": {
     "ref": "HEAD",
-    "commit": "5d36b3bdb86809e581b432e893631bcb48c1febb"
+    "commit": "cf11e7082c8b9fb65b639f0339ed95d1a4d4e6e1"
   },
   "changes": [
     {
       "type": "index-added",
       "table": { "namespace": "public", "name": "users" },
       "index": {
-        "oid": 16399,
+        "oid": 16400,
         "name": "users_email_idx",
         "definition": "CREATE INDEX users_email_idx ON public.users USING btree (email)",
         "method": "btree",
@@ -442,7 +443,7 @@ drift, formatted here for reading:
           "type": "index-added",
           "table": { "namespace": "public", "name": "users" },
           "index": {
-            "oid": 16399,
+            "oid": 16400,
             "name": "users_email_idx",
             "definition": "CREATE INDEX users_email_idx ON public.users USING btree (email)",
             "method": "btree",
@@ -505,22 +506,29 @@ bfloo gate --env production --base main --migrate 'bun run scripts/migrate.ts' -
 ```
 
 ```text
-bfloo gate: blocked
-Blocked: 1 danger finding. --accept-danger, set only in a job a person approved, lets them through.
-Checked the production database against main (ea37cc3), deploying HEAD (f03ddc1).
-Drift: 0. Changes: 2. Findings: danger 1, warning 0, note 1.
+bfloo gate · blocked · 1 danger is not accepted
 
-danger: `users.nickname` is dropped: its data is lost. (column-dropped)
-note: Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built. (index-added)
-What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  production matches main 5c7c1ac  ✓ no drift
+  main 5c7c1ac ──▶ drop-nickname abc2d9b
 
-bfloo did not compare these tables.
-  `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`).
+  3 changes   ✗ 1 danger   ⚠ 0 warnings   • 1 note
 
-Wrote the record to gate.json.
+  users
+  ├─ ✗ nickname          dropped: its data is lost  column-dropped
+  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+
+  Next: fix the danger, or have a person accept it at deploy (bfloo gate --accept-danger).
+  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+  Wrote the record to gate.json.
 ```
 
-The exit code is `1`.
+The exit code is `1`. The first line is the command, the outcome and why. The next two lines say
+what was checked: the target against the commit deployed (`✓ no drift`, or `✗` and the number of
+differences), and the two commits compared. The rest reads as in
+[`bfloo review`](review.md#what-the-text-shows): the counts, the findings as a tree by table, the
+next step and the tables left out.
 
 ### A person approved the danger
 
@@ -529,19 +537,20 @@ bfloo gate --env production --base main --migrate 'bun run scripts/migrate.ts' -
 ```
 
 ```text
-bfloo gate: passed
-Nothing blocks this deploy.
-Checked the production database against main (ea37cc3), deploying HEAD (f03ddc1).
-Drift: 0. Changes: 2. Findings: danger 1, warning 0, note 1.
+bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by --accept-danger
 
-danger (accepted): `users.nickname` is dropped: its data is lost. (column-dropped)
-note: Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built. (index-added)
-What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  production matches main 5c7c1ac  ✓ no drift
+  main 5c7c1ac ──▶ drop-nickname abc2d9b
 
-bfloo did not compare these tables.
-  `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`).
+  3 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
 
---accept-danger let 1 danger finding through; the approval of the job that set it stands for them.
+  users
+  ├─ ✗ nickname          dropped: its data is lost (accepted)  column-dropped
+  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+
+  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
 The exit code is `0`.
@@ -552,24 +561,28 @@ Someone added a column and a table to production by hand, and made `users.email`
 `--accept-danger` is given, and the drift blocks anyway:
 
 ```text
-bfloo gate: blocked
-Blocked: the target differs from what main deploys. Nothing lets drift through; put the target right, or deploy what it holds.
-Checked the production database against main (ea37cc3), deploying HEAD (f03ddc1).
-Drift: 3. Changes: 2. Findings: danger 1, warning 0, note 1.
+bfloo gate · blocked · production has drifted from what main deploys
 
-The target differs from what main deploys:
-  Table `audit` exists only on the target.
-  Column `users.email` differs: nullable on the target, NOT NULL expected.
-  Column `users.phone` exists only on the target (`text`).
+  production ≠ main 5c7c1ac  ✗ 3 differences
+  main 5c7c1ac ──▶ drop-nickname abc2d9b
 
-danger (accepted): `users.nickname` is dropped: its data is lost. (column-dropped)
-note: Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built. (index-added)
-What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  3 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
 
-bfloo did not compare these tables.
-  `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`).
+  Drift on production
+  ✗ audit   table only on production
+    users
+  ├─ ✗ email   differs: nullable on production, NOT NULL expected
+  └─ ✗ phone   column only on production (text)
 
---accept-danger accepted 1 danger finding, but the drift above still blocks this deploy.
+  Findings
+  users
+  ├─ ✗ nickname          dropped: its data is lost (accepted)  column-dropped
+  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+
+  Next: put production right, or deploy what it holds. Nothing lets drift through.
+  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
 The exit code is `1`. The text lists the first 20 differences and counts the rest; the record holds
@@ -577,23 +590,93 @@ all of them. The same limit of 20 applies to the findings.
 
 ### The gate could not be made
 
-Each of these ends with exit code `4`, and says why on stderr:
+Each of these ends with exit code `4`, and says why on stderr as an error: what failed, where and
+why in labelled lines, and one step to take. On a terminal, the checklist of the steps that ran
+comes first, and a blank line sets the error apart from it. A variable the target's connection reads is not set:
 
 ```text
-PRODUCTION_DATABASE_URL isn't set, which the connection 'main' of the environment 'production' reads.
+✗ bfloo gate could not be made: production could not be reached
+
+  database   main
+  variable   PRODUCTION_DATABASE_URL (not set)
+
+  Next: set PRODUCTION_DATABASE_URL in the shell or a file the environment reads.
 ```
 
-```text
-localhost:54999 refused the connection: is PostgreSQL running there?
-```
+The target does not answer. The address is the host and port only, never a user or a password. A
+target that is reached but cannot be read says `production could not be read` in the same shape.
 
 ```text
-BFLOO_REPLAY_DATABASE_URL names the target database: the replay runs migrations, so it needs a separate empty throwaway database.
+✗ bfloo gate could not be made: production could not be reached
+
+  database   main
+  address    localhost:54999
+  why        localhost:54999 refused the connection
+
+  Next: start PostgreSQL there, or check the host and port.
 ```
 
+`why` is a short phrase, and `Next` is what the failure says to do. A failure with nothing more to
+say than to try again, such as a refused password, gets the two commands that check the connection
+instead:
+
 ```text
-No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it.
-Start one with 'bfloo init'.
+✗ bfloo gate could not be made: production could not be reached
+
+  database   main
+  address    127.0.0.1:54703
+  why        the server refused the password for postgres, or has no role by that name
+
+  Next: bfloo ping --env production checks the connection; bfloo env --env production shows where its variables come from.
+```
+
+A connection that asks for TLS that checks nothing on another machine's server is refused before
+any connection, with the text to write in the config, shown to copy:
+
+```text
+✗ bfloo gate could not be made: production could not be reached
+
+  database   main
+  why        PRODUCTION_DATABASE_URL asks for sslmode=require: the connection is encrypted, but nothing checks it reaches your server. Use sslmode=verify-full, or allow it for this connection in the configuration file
+
+  Fix:
+  │ allow_unverified_tls: true
+
+  Next: add it to the connection main in the config, if you accept a connection that checks nothing on the server.
+```
+
+The target answers but runs a PostgreSQL version the gate does not work with:
+
+```text
+✗ bfloo gate could not be made: production runs a PostgreSQL version bfloo does not support
+
+  database   main
+  address    localhost:54999
+  why        localhost:54999 runs PostgreSQL 17.12: Bfloo supports PostgreSQL 16.
+
+  Next: use a database on PostgreSQL 16, the versions the gate works with.
+```
+
+The throwaway database is the target:
+
+```text
+✗ bfloo gate could not be made: the throwaway database is the target
+
+  variable   BFLOO_REPLAY_DATABASE_URL
+  target     main of production
+
+  Next: the replay runs migrations: set BFLOO_REPLAY_DATABASE_URL to a separate empty PostgreSQL database.
+```
+
+A failed migrate command, a folder in no git repository, a ref that names no commit and Docker
+that cannot start the throwaway database are said as they are for
+[`bfloo review`](review.md#a-migrate-command-that-fails), with `bfloo gate` in the first line. A
+record that cannot be written is `✗ bfloo gate could not write <file>`.
+
+```text
+✗ No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it
+
+  Next: bfloo init starts one.
 ```
 
 ### A call that is wrong
@@ -603,7 +686,11 @@ bfloo gate --env staging --base main --migrate 'bun run scripts/migrate.ts'
 ```
 
 ```text
-Unknown environment 'staging': the environments are 'production'.
+✗ bfloo/config.yaml has no environment staging
+
+  environments   production
+
+  Next: bfloo env lists every environment and what it reads.
 ```
 
 The exit code is `2`.

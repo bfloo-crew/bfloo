@@ -36,10 +36,10 @@ const ENVIRONMENTS_FIX = [
 ];
 
 // What a TLS mode written wrong is told
-const MODES = "'mode' is disable, require, verify-ca or verify-full.";
+const MODES = 'mode is disable, require, verify-ca or verify-full.';
 
 // What a port that isn't one is told
-const PORT = "'port' is a number from 1 to 65535, or read from a variable as { env: NAME }.";
+const PORT = 'port is a number from 1 to 65535, or read from a variable as { env: NAME }.';
 
 // What an address with a password in it is told, wherever it is written
 const ADDRESS =
@@ -66,6 +66,12 @@ function readPlain(text: string) {
         }))
       }
     : result;
+}
+
+// The first problem `readPlain` finds in a text, its message as text; none for a sound config
+function firstProblem(text: string) {
+  const result = readPlain(text);
+  return 'problems' in result ? result.problems[0] : undefined;
 }
 
 // The messages of a result's problems that are zod's own, which all start like these
@@ -127,7 +133,7 @@ describe('readConfig', () => {
           line: 7,
           column: 1,
           path: 'env_file',
-          message: say`Unknown key '${asKey('env_file')}': did you mean '${asKey('env_files')}'?`
+          message: say`Unknown key ${asKey('env_file')}: did you mean ${asKey('env_files')}?`
         }
       ]
     });
@@ -142,7 +148,7 @@ describe('readConfig', () => {
           line: 6,
           column: 7,
           path: 'environments.local.connections.mian',
-          message: say`'${asKey('mian')}' isn't one of the databases: did you mean '${asKey('main')}'?`
+          message: say`${asKey('mian')} isn't one of the databases: did you mean ${asKey('main')}?`
         }
       ]
     });
@@ -170,7 +176,7 @@ describe('readConfig', () => {
           {
             line: 1,
             column: 1,
-            message: "The file holds the project's 'databases' and 'environments'.",
+            message: "The file holds the project's databases and environments.",
             fix: [...DATABASES_FIX, ...ENVIRONMENTS_FIX]
           }
         ]
@@ -184,10 +190,42 @@ describe('readConfig', () => {
             line: 7,
             column: 1,
             path: 'env_file',
-            message: "Unknown key 'env_file': did you mean 'env_files'?"
+            message: 'Unknown key env_file: did you mean env_files?'
           }
         ]
       });
+    });
+
+    test('puts a plain value under the key it was meant as, in the fix', () => {
+      expect(readPlain(`${DATABASES}${ENVIRONMENTS}env_file: x.env\n`)).toEqual({
+        problems: [
+          {
+            line: 7,
+            column: 1,
+            path: 'env_file',
+            message: 'Unknown key env_file: did you mean env_files?',
+            fix: ['env_files:', '  - x.env']
+          }
+        ]
+      });
+    });
+
+    test.each([
+      { value: '".env"', fix: ['env_files:', '  - .env'] },
+      { value: 'x.env', fix: ['env_files:', '  - x.env'] },
+      { value: '"a: b"', fix: undefined },
+      { value: '"user:pw@host"', fix: undefined },
+      { value: '"123"', fix: undefined },
+      { value: 'true', fix: undefined },
+      { value: '5', fix: undefined },
+      { value: '[x.env]', fix: undefined },
+      { value: '{ a: 1 }', fix: undefined },
+      { value: '', fix: undefined }
+    ])('writes the fix of an env_file with $value as $fix, or none', ({ value, fix }) => {
+      const problem = firstProblem(`${DATABASES}${ENVIRONMENTS}env_file: ${value}\n`);
+
+      expect(problem?.message).toBe('Unknown key env_file: did you mean env_files?');
+      expect(problem?.fix).toEqual(fix);
     });
 
     test('gives a required key written with a typo as one problem, not also as missing', () => {
@@ -199,7 +237,7 @@ describe('readConfig', () => {
             line: 3,
             column: 1,
             path: 'enviroments',
-            message: "Unknown key 'enviroments': did you mean 'environments'?"
+            message: 'Unknown key enviroments: did you mean environments?'
           }
         ]
       });
@@ -214,15 +252,14 @@ describe('readConfig', () => {
             line: 1,
             column: 1,
             path: 'environments',
-            message: "The config lists where its databases run under 'environments'.",
+            message: 'The config lists where its databases run under environments.',
             fix: ENVIRONMENTS_FIX
           },
           {
             line: 3,
             column: 1,
             path: 'places',
-            message:
-              "Unknown key 'places': the keys here are 'env_files', 'databases' and 'environments'."
+            message: 'Unknown key places: the keys here are env_files, databases and environments.'
           }
         ]
       });
@@ -235,8 +272,7 @@ describe('readConfig', () => {
             line: 7,
             column: 1,
             path: 'colour',
-            message:
-              "Unknown key 'colour': the keys here are 'env_files', 'databases' and 'environments'."
+            message: 'Unknown key colour: the keys here are env_files, databases and environments.'
           }
         ]
       });
@@ -250,8 +286,8 @@ describe('readConfig', () => {
             column: 1,
             path: 'colour',
             message:
-              "Unknown keys 'colour' and 'size': the keys here are 'env_files', 'databases' and " +
-              "'environments'."
+              'Unknown keys colour and size: the keys here are env_files, databases and ' +
+              'environments.'
           }
         ]
       });
@@ -264,7 +300,7 @@ describe('readConfig', () => {
             line: 1,
             column: 12,
             path: 'env_files',
-            message: "'env_files' lists .env files.",
+            message: 'env_files lists .env files.',
             fix: ['env_files: [.env]']
           }
         ]
@@ -293,7 +329,7 @@ describe('readConfig', () => {
             line: 1,
             column: 1,
             path: 'databases',
-            message: "The config lists its databases under 'databases'.",
+            message: 'The config lists its databases under databases.',
             fix: DATABASES_FIX
           }
         ]
@@ -307,7 +343,7 @@ describe('readConfig', () => {
             line: 1,
             column: 12,
             path: 'databases',
-            message: "'databases' maps each database's name to its schema file.",
+            message: "databases maps each database's name to its schema file.",
             fix: DATABASES_FIX
           }
         ]
@@ -321,7 +357,7 @@ describe('readConfig', () => {
             line: 1,
             column: 1,
             path: 'databases',
-            message: "The config lists at least one database under 'databases'.",
+            message: 'The config lists at least one database under databases.',
             fix: DATABASES_FIX
           }
         ]
@@ -350,7 +386,7 @@ describe('readConfig', () => {
             line: 2,
             column: 3,
             path: 'databases.main.file',
-            message: "A database names its schema file, relative to bfloo/, under 'file'.",
+            message: 'A database names its schema file, relative to bfloo/, under file.',
             fix: ['file: main.yaml']
           }
         ]
@@ -364,7 +400,7 @@ describe('readConfig', () => {
             line: 2,
             column: 17,
             path: 'databases.main.file',
-            message: "'file' is the schema file's path, relative to bfloo/, as text."
+            message: "file is the schema file's path, relative to bfloo/, as text."
           }
         ]
       });
@@ -393,7 +429,7 @@ describe('readConfig', () => {
             line: 1,
             column: 1,
             path: 'environments',
-            message: "The config lists where its databases run under 'environments'.",
+            message: 'The config lists where its databases run under environments.',
             fix: ENVIRONMENTS_FIX
           }
         ]
@@ -407,7 +443,7 @@ describe('readConfig', () => {
             line: 3,
             column: 1,
             path: 'environments',
-            message: "The config lists at least one environment under 'environments'.",
+            message: 'The config lists at least one environment under environments.',
             fix: ENVIRONMENTS_FIX
           }
         ]
@@ -435,7 +471,7 @@ describe('readConfig', () => {
             line: 4,
             column: 3,
             path: 'environments.local.connections',
-            message: "An environment lists how to reach its databases under 'connections'.",
+            message: 'An environment lists how to reach its databases under connections.',
             fix: CONNECTION_FIX
           }
         ]
@@ -449,7 +485,7 @@ describe('readConfig', () => {
             line: 5,
             column: 5,
             path: 'environments.local.connections',
-            message: "An environment lists at least one connection under 'connections'.",
+            message: 'An environment lists at least one connection under connections.',
             fix: CONNECTION_FIX
           }
         ]
@@ -465,7 +501,7 @@ describe('readConfig', () => {
             line: 6,
             column: 7,
             path: 'environments.local.connections.mian',
-            message: "'mian' isn't one of the databases: did you mean 'main'?"
+            message: "mian isn't one of the databases: did you mean main?"
           }
         ]
       });
@@ -480,14 +516,14 @@ describe('readConfig', () => {
             line: 6,
             column: 7,
             path: 'environments.local.connections.mian',
-            message: "'mian' isn't one of the databases: did you mean 'main'?"
+            message: "mian isn't one of the databases: did you mean main?"
           },
           {
             line: 6,
             column: 13,
             path: 'environments.local.connections.mian',
             message:
-              "A connection is a 'url' read from a variable, or its parts: 'host', 'name', 'user'.",
+              'A connection is a url read from a variable, or its parts: host, name and user.',
             fix: ['url: { env: DATABASE_URL }']
           }
         ]
@@ -503,7 +539,7 @@ describe('readConfig', () => {
             line: 6,
             column: 7,
             path: 'environments.local.connections.cache',
-            message: "'cache' isn't one of the databases, which are 'main'."
+            message: "cache isn't one of the databases, which are main."
           }
         ]
       });
@@ -521,7 +557,7 @@ describe('readConfig', () => {
             column: 13,
             path: MAIN,
             message:
-              "A connection is a 'url' read from a variable, or its parts: 'host', 'name', 'user'.",
+              'A connection is a url read from a variable, or its parts: host, name and user.',
             fix: ['url: { env: DATABASE_URL }']
           }
         ]
@@ -535,7 +571,7 @@ describe('readConfig', () => {
             line: 8,
             column: 9,
             path: `${MAIN}.host`,
-            message: "A connection is written as a 'url' or as its parts, not both: remove 'host'."
+            message: 'A connection is written as a url or as its parts, not both: remove host.'
           }
         ]
       });
@@ -548,19 +584,19 @@ describe('readConfig', () => {
             line: 6,
             column: 7,
             path: `${MAIN}.host`,
-            message: "A connection without a 'url' needs 'host'."
+            message: 'A connection without a url needs host.'
           },
           {
             line: 6,
             column: 7,
             path: `${MAIN}.name`,
-            message: "A connection without a 'url' needs 'name'."
+            message: 'A connection without a url needs name.'
           },
           {
             line: 6,
             column: 7,
             path: `${MAIN}.user`,
-            message: "A connection without a 'url' needs 'user'."
+            message: 'A connection without a url needs user.'
           }
         ]
       });
@@ -573,7 +609,8 @@ describe('readConfig', () => {
             line: 9,
             column: 9,
             path: `${MAIN}.usr`,
-            message: "Unknown key 'usr': did you mean 'user'?"
+            message: 'Unknown key usr: did you mean user?',
+            fix: ['user: app']
           }
         ]
       });
@@ -588,8 +625,8 @@ describe('readConfig', () => {
               column: 9,
               path: `${MAIN}.host`,
               message:
-                "A connection is written as a 'url' or as its parts, not both: remove 'host' and " +
-                "'port'."
+                'A connection is written as a url or as its parts, not both: remove host and ' +
+                'port.'
             }
           ]
         }
@@ -603,7 +640,7 @@ describe('readConfig', () => {
             line: 8,
             column: 9,
             path: `${MAIN}.host`,
-            message: "A connection is written as a 'url' or as its parts, not both: remove 'host'."
+            message: 'A connection is written as a url or as its parts, not both: remove host.'
           }
         ]
       });
@@ -631,12 +668,33 @@ describe('readConfig', () => {
     test.each([
       { port: '0' },
       { port: '65536' },
-      { port: '"5432"' },
+      { port: '"0"' },
+      { port: '"65536"' },
+      { port: '"port"' },
+      { port: '"54 32"' },
       { port: '5432.5' },
       { port: 'true' }
     ])('refuses the port $port', ({ port }) => {
       expect(readPlain(connection(...PARTS, `port: ${port}`))).toEqual({
         problems: [{ line: 10, column: 15, path: `${MAIN}.port`, message: PORT }]
+      });
+    });
+
+    test.each([
+      { port: '"5432"', shown: '5432', written: '5432' },
+      { port: "'8080'", shown: '8080', written: '8080' },
+      { port: '"05432"', shown: '05432', written: '5432' }
+    ])('tells a port in quotes, $port, it is text, and writes the number', (given) => {
+      expect(readPlain(connection(...PARTS, `port: ${given.port}`))).toEqual({
+        problems: [
+          {
+            line: 10,
+            column: 15,
+            path: `${MAIN}.port`,
+            message: `The port is a number, such as ${given.written}: "${given.shown}" in quotes is text.`,
+            fix: [`port: ${given.written}`]
+          }
+        ]
       });
     });
 
@@ -663,7 +721,7 @@ describe('readConfig', () => {
               line: 7,
               column: 15,
               path: `${MAIN}.host`,
-              message: "'host' is text, or read from a variable as { env: NAME }."
+              message: 'host is text, or read from a variable as { env: NAME }.'
             }
           ]
         });
@@ -723,7 +781,7 @@ describe('readConfig', () => {
             line: 10,
             column: 19,
             path: `${MAIN}.password`,
-            message: "'password' is read from a variable.",
+            message: 'password is read from a variable.',
             fix: ['password: { env: DB_PASSWORD }']
           }
         ]
@@ -750,7 +808,7 @@ describe('readConfig', () => {
             line: 7,
             column: 9,
             path: `${MAIN}.url.env`,
-            message: "A variable is named under 'env'."
+            message: 'A variable is named under env.'
           }
         ]
       });
@@ -763,7 +821,7 @@ describe('readConfig', () => {
             line: 7,
             column: 24,
             path: `${MAIN}.url.default`,
-            message: "Unknown key 'default': the keys here are 'env'."
+            message: 'Unknown key default: the keys here are env.'
           }
         ]
       });
@@ -819,8 +877,8 @@ describe('readConfig', () => {
               column: 31,
               path: `${MAIN}.tls.ca_file`,
               message:
-                "'ca_file' is checked only by verify-ca and verify-full: write one of them as " +
-                "'mode'.",
+                'ca_file is checked only by verify-ca and verify-full: write one of them as ' +
+                'mode.',
               fix: ['mode: verify-full']
             }
           ]
@@ -841,7 +899,7 @@ describe('readConfig', () => {
               line: 10,
               column,
               path: `${MAIN}.tls.server_name`,
-              message: "'server_name' is checked only by verify-full: write it as 'mode'.",
+              message: 'server_name is checked only by verify-full: write it as mode.',
               fix: ['mode: verify-full']
             }
           ]
@@ -862,7 +920,7 @@ describe('readConfig', () => {
             line: 10,
             column: 9,
             path: `${MAIN}.tls.mode`,
-            message: "TLS names its 'mode': disable, require, verify-ca or verify-full.",
+            message: 'TLS names its mode: disable, require, verify-ca or verify-full.',
             fix: ['mode: verify-full']
           }
         ]
@@ -876,7 +934,7 @@ describe('readConfig', () => {
             line: 10,
             column: 14,
             path: `${MAIN}.tls`,
-            message: "'tls' is written as { mode: verify-full }.",
+            message: 'tls is written as { mode: verify-full }.',
             fix: ['tls: { mode: verify-full }']
           }
         ]
@@ -891,7 +949,7 @@ describe('readConfig', () => {
               line: 8,
               column: 9,
               path: `${MAIN}.tls`,
-              message: "A connection is written as a 'url' or as its parts, not both: remove 'tls'."
+              message: 'A connection is written as a url or as its parts, not both: remove tls.'
             }
           ]
         }
@@ -913,7 +971,7 @@ describe('readConfig', () => {
             line: 10,
             column: 31,
             path: `${MAIN}.allow_unverified_tls`,
-            message: "'allow_unverified_tls' is true or false."
+            message: 'allow_unverified_tls is true or false.'
           }
         ]
       });
@@ -985,7 +1043,7 @@ describe('readConfig', () => {
           line: 3,
           column: 3,
           path: 'databases.__proto__',
-          message: "'__proto__' can't be a key in this file: rename it."
+          message: "__proto__ can't be a key in this file: rename it."
         }
       ]
     });
@@ -998,7 +1056,7 @@ describe('readConfig', () => {
           line: 1,
           column: 1,
           path: 'databases',
-          message: "'databases' maps each database's name to its schema file.",
+          message: "databases maps each database's name to its schema file.",
           fix: DATABASES_FIX
         }
       ]
@@ -1013,8 +1071,8 @@ describe('readConfig', () => {
           column: 9,
           path: `${MAIN}.hots`,
           message:
-            "Unknown key 'hots': the keys here are 'host', 'port', 'name', 'user', 'password', " +
-            "'tls' and 'allow_unverified_tls'."
+            'Unknown key hots: the keys here are host, port, name, user, password, ' +
+            'tls and allow_unverified_tls.'
         }
       ]
     });
@@ -1077,32 +1135,31 @@ describe('readConfig', () => {
           line: 1,
           column: 1,
           path: 'colour',
-          message:
-            "Unknown key 'colour': the keys here are 'env_files', 'databases' and 'environments'."
+          message: 'Unknown key colour: the keys here are env_files, databases and environments.'
         },
         {
           line: 3,
           column: 17,
           path: 'databases.main.file',
-          message: "'file' is the schema file's path, relative to bfloo/, as text."
+          message: "file is the schema file's path, relative to bfloo/, as text."
         },
         {
           line: 7,
           column: 7,
           path: 'environments.local.connections.mian',
-          message: "'mian' isn't one of the databases: did you mean 'main'?"
+          message: "mian isn't one of the databases: did you mean main?"
         },
         {
           line: 7,
           column: 7,
           path: 'environments.local.connections.mian.name',
-          message: "A connection without a 'url' needs 'name'."
+          message: 'A connection without a url needs name.'
         },
         {
           line: 7,
           column: 7,
           path: 'environments.local.connections.mian.user',
-          message: "A connection without a 'url' needs 'user'."
+          message: 'A connection without a url needs user.'
         }
       ]
     });

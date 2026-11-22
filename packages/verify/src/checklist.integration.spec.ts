@@ -1,0 +1,76 @@
+// How a tool's output reaches a check's outcome: made safe before it is kept, and, for the Tests
+// check, the count and the notes put on its line
+
+import { describe, expect, test } from 'bun:test';
+
+import { finishTests, runTool } from './checklist.ts';
+
+describe('runTool', () => {
+  test('keeps what the tool printed with its control codes removed', async () => {
+    const script = String.raw`console.log('\x1b[31mred\x1b[0m \x1b]0;title\x07done')`;
+
+    const outcome = await runTool([process.execPath, '-e', script], process.cwd(), false);
+
+    expect(outcome).toEqual({ passed: true, output: 'red done', streamed: false });
+  });
+
+  test('keeps the last version of a line the tool rewrote', async () => {
+    const script = String.raw`console.log('10%\r50%\r100%')`;
+
+    const outcome = await runTool([process.execPath, '-e', script], process.cwd(), false);
+
+    expect(outcome.output).toBe('100%');
+  });
+
+  test('fails when the tool exits with anything but 0', async () => {
+    const outcome = await runTool(
+      [process.execPath, '-e', 'process.exit(3)'],
+      process.cwd(),
+      false
+    );
+
+    expect(outcome.passed).toBe(false);
+  });
+});
+
+describe('finishTests', () => {
+  // A run of the test script that ended without failing
+  const passedRun = { passed: true, output: '' };
+
+  // A run that failed, as one does when a file did not load
+  const failedRun = { passed: false, output: '' };
+
+  test('puts the count on the line of a run that passed', () => {
+    const outcome = finishTests(passedRun, { passed: 12, failed: 0, packages: 2 }, [], false);
+
+    expect(outcome.detail).toBe('12 passed');
+  });
+
+  test('says a run that failed with no failed test failed, beside its count', () => {
+    const outcome = finishTests(failedRun, { passed: 12, failed: 0, packages: 2 }, [], false);
+
+    expect(outcome.detail).toBe('12 passed, run failed');
+  });
+
+  test('puts the notes after the count', () => {
+    const outcome = finishTests(
+      passedRun,
+      { passed: 12, failed: 0, packages: 2 },
+      ['1 skipped'],
+      false
+    );
+
+    expect(outcome.detail).toBe('12 passed; 1 skipped');
+  });
+
+  test('puts only the notes on the line of a verbose run, which has no count', () => {
+    const outcome = finishTests(
+      passedRun,
+      { passed: 12, failed: 0, packages: 2 },
+      ['1 skipped'],
+      true
+    );
+
+    expect(outcome.detail).toBe('1 skipped');
+  });
+});

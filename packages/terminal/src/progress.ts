@@ -1,8 +1,11 @@
 // The spinner: lines of progress drawn on a terminal, each task a snake weaving through one cell,
 // which finishes its pass and gives way to its mark when the task ends, or, where the stream
-// can't show motion, each line written once
+// can't show motion, each line written once; as a checklist, a task's time shows at the right edge
+// (as `RIGHT` puts text), ticking while it runs, an ended task keeps its line, and an unfinished
+// one is marked stopped
 
-import { FRAME_MS, MARKS, SLOT_WIDTH } from './constants.ts';
+import { FRAME_MS, MARKS, MAX_WIDTH, RIGHT_GAP, SLOT_WIDTH } from './constants.ts';
+import { durationText } from './duration.ts';
 import { paint } from './paint.ts';
 import { printableLine } from './printable.ts';
 import { markSlot } from './slot.ts';
@@ -47,8 +50,20 @@ export interface ProgressOptions {
    * Left out: `false`, the lines stay.
    */
   transient?: boolean;
+  /**
+   * Whether it is kept as a checklist where the stream shows motion: each task that ends shows
+   * how long it took, and a task that runs how long it has run, ticking each frame, dim at the
+   * right edge (`2.1s`, `1m 03s`: the same place and format, so a line doesn't jump when its task
+   * ends), a skipped task's mark dim, and
+   * once a transient progress finishes, it leaves those tasks as lines in place of erasing
+   * everything (a heading line, and a task stopped, still go). Where the stream shows no motion,
+   * nothing changes. Left out: `false`, the task's line without a time.
+   */
+  checklist?: boolean;
   /** How it keeps time; left out: `setInterval`. A spec gives one it ticks itself. */
   schedule?: Scheduler;
+  /** What time it is now, in milliseconds, for the times of a checklist; left out: `Date.now`. */
+  now?: () => number;
 }
 
 /**
@@ -147,6 +162,14 @@ export interface Progress {
    * @returns `true` until `finish` has finished or `stop` was called; `false` after.
    */
   running: () => boolean;
+  /**
+   * Whether it writes anything to its stream: a transient progress on a stream that can't show
+   * motion (a pipe, a file, CI) writes nothing, so what follows it needs no blank line to stand
+   * apart from it.
+   *
+   * @returns `true` when its lines are, or were, on the stream.
+   */
+  shows: () => boolean;
 }
 
 // How many frames apart the snakes of tasks shown together start, so they don't move in step
@@ -165,13 +188,16 @@ const CODES = {
   showCursor: '\x1b[?25h'
 };
 
-// A task's line: its label and text, the frame its snake is on, and how it ended (with what
-// words, its mark showing), or that it was stopped
+// A task's line: its label and text, the frame its snake is on, when it started and, once it
+// ended, how long it took, and how it ended (with what words, its mark showing), or that it was
+// stopped
 interface TaskRow {
   kind: 'task';
   label: string;
   text: string;
   at: number;
+  startedAt: number;
+  took?: number;
   ending?: Ending;
   final?: string;
   done: boolean;
@@ -219,8 +245,13 @@ function cut(text: string, room: number): string {
  * line it ended with, so a log reads like the finished screen; a transient progress writes
  * nothing there. Text is shown as `printableLine` makes it.
  *
+ * As a checklist (`ProgressOptions.checklist`), a moving task shows its time at the right edge,
+ * ticking each frame while it runs and fixed once it ended, and a transient progress, once
+ * finished, leaves its ended tasks on screen.
+ *
  * @param output - The stream, and what it can show.
- * @param options - Whether its lines go once it finishes, and how it keeps time.
+ * @param options - Whether its lines go once it finishes, whether it is kept as a checklist, and
+ * how it keeps time.
  * @returns The progress, empty.
  */
 export function createProgress(output: ProgressOutput, options: ProgressOptions = {}): Progress {
@@ -228,6 +259,8 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
   // frames' timer, and who waits on `finish`
   const rows: Row[] = [];
   const schedule = options.schedule ?? everyInterval;
+  const now = options.now ?? Date.now;
+  const checklist = options.checklist === true;
   let moving = output.motion;
   let used = false;
   let drawn = 0;
@@ -239,13 +272,30 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
   // 2. Text in a look, in the stream's colours (`paint`); a mark padded to the slot by its
   // measured width, so even a mark a terminal draws wide can't push the text
   const painted = (look: Look, text: string) => paint(text, look, output.colours);
-  const slot = (key: keyof typeof MARKS) => painted(MARKS[key].colour, markSlot(key));
+  const slot = (key: keyof typeof MARKS) =>
+    painted(checklist && moving && key === 'skip' ? 'dim' : MARKS[key].colour, markSlot(key));
 
   // 3. The room a moving line leaves its text once its first columns are used; a still line, or
   // a terminal that gives no width, has no limit
   const roomAfter = (before: number) => {
     const columns = output.columns?.() ?? 0;
     return moving && columns > 0 ? columns - 1 - before : Infinity;
+  };
+
+  // 3b. A checklist's task: its words, then its time (how long it took once ended, how long it has
+  // run until then) dim at the right edge (the width the terminal gives, at most `MAX_WIDTH`, less
+  // the column a moving line never uses), two spaces between at least; the words cut to leave room
+  // for it. Where the terminal gives no width, only the two spaces. A running task's time is
+  // in the same place and format as the one it ends with, so its line doesn't jump
+  const timed = (ms: number, before: number, words: string, look: Look | undefined) => {
+    const took = durationText(ms);
+    const columns = output.columns?.() ?? 0;
+    const text = cut(printableLine(words), roomAfter(before + took.length + RIGHT_GAP));
+    // The checklist's right edge is one column short of `RIGHT`'s: a moving line never uses the
+    // terminal's last column
+    const filled = before + Bun.stringWidth(text) + took.length;
+    const gap = columns > 0 ? Math.min(columns - 1, MAX_WIDTH) - filled : 0;
+    return `${look === undefined ? text : painted(look, text)}${' '.repeat(Math.max(gap, RIGHT_GAP))}${painted('dim', took)}`;
   };
 
   // 4. One row as it shows: a line's text, or a task's label, its slot (the snake, or the mark it
@@ -275,11 +325,22 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
 
     // 4d. Ended and settled: its mark and its words, a skipped task's grey
     if (row.done && row.ending !== undefined) {
+      const look = row.ending === 'skip' ? 'gray' : undefined;
+      if (checklist && moving) {
+        return `${label}${slot(row.ending)} ${timed(row.took ?? 0, before, row.final ?? '', look)}`;
+      }
       const text = cut(printableLine(row.final ?? ''), roomAfter(before));
-      return `${label}${slot(row.ending)} ${row.ending === 'skip' ? painted('gray', text) : text}`;
+      return `${label}${slot(row.ending)} ${look === undefined ? text : painted(look, text)}`;
     }
 
-    // 4e. Running, or finishing its pass: its snake, and its running text
+    // 4e. Running, or finishing its pass, as a checklist on a terminal: its snake, its running
+    // text and its time, ticking each frame until the task ends, then the time it took
+    if (checklist && moving) {
+      const elapsed = row.took ?? now() - row.startedAt;
+      return `${label}${painted('cyan', snakeAt(row.at))} ${timed(elapsed, before, row.text, undefined)}`;
+    }
+
+    // 4f. Running, or finishing its pass: its snake, and its running text
     const text = cut(printableLine(row.text), roomAfter(before));
     return `${label}${painted('cyan', snakeAt(row.at))} ${text}`;
   };
@@ -406,6 +467,7 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
     // 13b. How it ended, settled at once where the stream shows no motion
     row.ending = ending;
     row.final = text;
+    row.took = now() - row.startedAt;
     if (!moving) {
       row.done = true;
       writeOnce(shown(row));
@@ -428,7 +490,15 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
     task(text, label = '') {
       // 1. Its row, its snake starting a few frames apart from the tasks before it
       const at = rows.filter((row) => row.kind === 'task').length * TASK_OFFSET;
-      const row: TaskRow = { kind: 'task', label, text, at, done: false, stopped: false };
+      const row: TaskRow = {
+        kind: 'task',
+        label,
+        text,
+        at,
+        startedAt: now(),
+        done: false,
+        stopped: false
+      };
       add(row);
 
       // 2. Drawn, and the frames started, on a terminal; its running text written once elsewhere
@@ -468,9 +538,14 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
       }
       used = true;
 
-      // 3. A transient progress's lines erased, and the cursor given back
+      // 3. A transient progress's lines erased, a checklist's ended tasks left, and the cursor
+      // given back
       if (moving && options.transient === true && drawn > 0) {
-        output.write(`${CODES.up(drawn)}${CODES.eraseBelow}`);
+        const kept = checklist
+          ? rows.filter((row) => row.kind === 'task' && row.done && row.ending !== undefined)
+          : [];
+        const lines = kept.map((row) => `${CODES.clearLine}${shown(row)}\n`).join('');
+        output.write(`${CODES.up(drawn)}${lines}${CODES.eraseBelow}`);
         drawn = 0;
       }
       showCursor();
@@ -504,6 +579,10 @@ export function createProgress(output: ProgressOutput, options: ProgressOptions 
       release();
     },
 
-    running: () => !used
+    running: () => !used,
+
+    // Shown unless it is transient on a stream that can't show motion, which writes nothing; fixed
+    // when it is made, as finishing stops the motion
+    shows: () => output.motion || options.transient !== true
   };
 }

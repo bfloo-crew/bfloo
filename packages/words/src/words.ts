@@ -10,8 +10,9 @@
  * | `variable` | An environment variable's name: `HOME`, `DATABASE_URL`        |
  * | `command`  | A command to run: `git status`                                |
  * | `key`      | A key in a file, or a key path: `port`, `servers.main.port`   |
+ * | `name`     | A thing's name: an environment, a database, a branch          |
  */
-export type Meaning = 'path' | 'variable' | 'command' | 'key';
+export type Meaning = 'path' | 'variable' | 'command' | 'key' | 'name';
 
 /** A part of a sentence marked by what it is ({@link Meaning}). */
 export interface MarkedWord {
@@ -65,6 +66,16 @@ export function asCommand(text: string): MarkedWord {
  */
 export function asKey(text: string): MarkedWord {
   return { text, style: 'key' };
+}
+
+/**
+ * Marks text as a thing's name, such as an environment, a database, a table or a branch.
+ *
+ * @param text - The name, as shown.
+ * @returns The marked word.
+ */
+export function asName(text: string): MarkedWord {
+  return { text, style: 'name' };
 }
 
 /**
@@ -125,14 +136,15 @@ export function joinedWords(items: readonly (Word | Words)[], last = 'and'): Wor
 }
 
 /**
- * Lists keys the way a sentence does: each in single quotes, marked as a key, the last joined by
- * "and": `'host'`, `'host' and 'user'`, `'a', 'b' and 'c'`.
+ * Lists keys the way a sentence does: each marked as a key, never in quotes (the mark is what
+ * sets a key apart, as of 2026-11-21), the last joined by "and": `host`, `host and user`,
+ * `a, b and c`.
  *
  * @param keys - The keys, in the order to list them.
  * @returns The list. Empty for no keys.
  */
 export function listedKeys(keys: readonly string[]): Words {
-  return joinedWords(keys.map((key) => say`'${asKey(key)}'`));
+  return joinedWords(keys.map((key) => asKey(key)));
 }
 
 /**

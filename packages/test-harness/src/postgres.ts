@@ -16,6 +16,7 @@ import {
   requireHarness,
   type ServerTls,
   SKIP_LOG_VARIABLE,
+  TEST_ROLE_PREFIX,
   TLS_SKIPPED_VARIABLE
 } from './harness-env.ts';
 import { requireTest } from './test-state.ts';
@@ -216,6 +217,12 @@ async function asSuperuser(server: PostgresServer, work: (client: Client) => Pro
   }
 }
 
+// How long a closed session may take to leave the server before it counts as left open, in
+// milliseconds (as of 2026-11-21): ten seconds, not one, as the server's backend of a closed
+// connection exits late when a dozen workers keep the machine busy. It is polled, so a quick exit
+// costs no more than before; only a connection really left open waits it all
+const SESSION_WAIT = 10_000;
+
 // What a test is told when a connection to its database was left open
 const LEFT_OPEN =
   "A connection to the test's database was still open when the test ended: the code under test, or the test, left one behind.";
@@ -232,6 +239,53 @@ async function refuseOtherSessions(client: Client, database: string): Promise<vo
   if (rows[0]?.sessions !== 0) {
     throw new Error(LEFT_OPEN);
   }
+}
+
+// What a role's kind may be: it is written into the SQL that creates and drops the role, so only
+// lowercase letters and `_`
+const ROLE_KIND = /^[a-z_]+$/;
+
+/**
+ * Makes a login role for the test that is running, not a superuser and with no right to create a
+ * database or a role, named {@link TEST_ROLE_PREFIX}, the kind and a random part, and drops it when
+ * the test ends, after the test's database (roles outlive a database). Called in a test, after
+ * {@link freshDatabase}.
+ *
+ * A role named `bfloo_test_tls_only_…` is refused without TLS by the run's server.
+ *
+ * @param connection - How the test reaches its database, from {@link freshDatabase}.
+ * @param sql - The harness's connection to it, from {@link freshDatabase}.
+ * @param kind - What the role is for, such as `app` or `reader`: a word of lowercase letters and
+ * `_`, which the name carries after the prefix.
+ * @returns The role's name and the password made for it.
+ * @throws {Error} When no test is running, when the kind is anything but lowercase letters and
+ * `_`, or what `pg` throws when the server refuses to create the role.
+ */
+export async function testRole(
+  connection: DatabaseConnection,
+  sql: Client,
+  kind: string
+): Promise<{ user: string; password: string }> {
+  // 1. Only inside a test, which owns it, and only a kind that is safe in the statement's name
+  requireTest('testRole', 'a role');
+  if (!ROLE_KIND.test(kind)) {
+    throw new Error(
+      `testRole's kind must be lowercase letters and _, such as app: it was ${JSON.stringify(kind)}.`
+    );
+  }
+
+  // 2. The role, under a name no other test holds, with a password made for it
+  const user = `${TEST_ROLE_PREFIX}${kind}_${randomUUID().replaceAll('-', '')}`;
+  const password = randomUUID();
+  await sql.query(
+    `CREATE ROLE "${user}" LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE`
+  );
+
+  // 3. Dropped when the test ends, from the server's own database, once its database is gone
+  onTestFinished(async () => {
+    await asSuperuser(connection, (client) => client.query(`DROP ROLE "${user}"`));
+  });
+  return { user, password };
 }
 
 /**
@@ -277,11 +331,11 @@ export async function freshDatabase(): Promise<TestDatabase> {
   onTestFinished(async () => {
     await sql.end();
     await asSuperuser(found, async (client) => {
-      // A session just closed takes a moment to leave; one still there after a second was left
+      // A session just closed takes a moment to leave; one still there after SESSION_WAIT was left
       // open. DROP DATABASE would wait five seconds for it, past the time a test's clean-up has,
       // and the database stays until the run's container goes
       await eventually(() => refuseOtherSessions(client, database), {
-        timeout: 1000,
+        timeout: SESSION_WAIT,
         interval: 20
       });
       // IF EXISTS: when CREATE DATABASE failed, its error is the test's, and the only one

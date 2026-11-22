@@ -1,7 +1,7 @@
 // `bfloo review` against the run's PostgreSQL 16 and real git repositories, with a small migrator
 // standing in for the team's tool: a pull request that passes and one that fails, one whose base
 // moved on, a rename told from a drop, the comment and the record it writes (and where), `--json`,
-// each problem with its exit code and nothing written, the install command, the spinner, and the
+// each problem with its exit code and nothing written, the install command, the checklist, and the
 // address kept out of everything printed or written
 
 import { describe, expect, test } from 'bun:test';
@@ -33,16 +33,29 @@ const USERS = 'CREATE TABLE users (id integer PRIMARY KEY, email text NOT NULL);
 
 // A finding's closing link in the comment: its code, linked to its section of the findings page
 function codeLink(code: string): string {
-  return `[${code}](${FINDINGS_DOCS}#${code})`;
+  return `([${code}](${FINDINGS_DOCS}#${code}))`;
 }
 
-// What the text says of the tables left out, after the findings: every run here leaves out the
-// migration tool's table the test migrator keeps
+// A comment with each wrapped bullet joined into the one line it is on the page: a line that
+// starts with two spaces continues the line before it
+function flat(comment: string): string {
+  return comment.replace(/\n {2}(?=\S)/g, ' ');
+}
+
+// What the footer says of the tables left out: every run here leaves out the migration tool's table
+// the test migrator keeps
 const LEFT_OUT_LINES = [
-  '',
-  'bfloo did not compare these tables.',
-  "  `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`)."
+  "  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)"
 ];
+
+// The direction a review of `main~1` and `main` shows: the merge base, which is `main~1`, then the
+// head, and where the head branched off
+function directionOf(repo: string): string[] {
+  return [
+    `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
+    '  from where main branched off main~1'
+  ];
+}
 
 // A project's files by path: migrations and the like
 type Files = Readonly<Record<string, string>>;
@@ -153,6 +166,18 @@ function linesOf(...lines: string[]): string {
   return `${lines.join('\n')}\n`;
 }
 
+// What a file that can't be written because its folder is missing is said as, on stderr: the error
+// of a run that was made, whose file could not be written
+function couldNotWrite(path: string): string {
+  return linesOf(
+    `✗ bfloo review could not write ${path}`,
+    '',
+    '  why   nothing is at that path',
+    '',
+    '  Next: check that the folder exists and can be written to, then run it again.'
+  );
+}
+
 // The record of a `--json` run, parsed
 function recordIn(stdout: string): {
   findings: { code: string; severity: string }[];
@@ -180,20 +205,25 @@ describePostgres("the run's server", () => {
       expect(outcome).toEqual({
         exitCode: 0,
         stdout: linesOf(
-          'bfloo review: passed',
-          `Compared ${shortOf(repo, 'main~1')} (merge base of main~1) with main (${shortOf(repo, 'main')}).`,
-          'Changes: 1. Findings: danger 0, warning 0, note 0.',
+          'bfloo review · passed · no destructive or risky steps',
           '',
-          'No destructive or risky steps found.',
+          ...directionOf(repo),
+          '',
+          '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
+          '',
+          '  + posts   table added',
+          '',
           ...LEFT_OUT_LINES,
-          '',
-          `Wrote the comment to ${comment}.`,
-          `Wrote the record to ${record}.`
+          `  Wrote the comment to ${comment}.`,
+          `  Wrote the record to ${record}.`
         ),
         stderr: ''
       });
       expect(readFileSync(comment, 'utf8')).toStartWith('<!-- bfloo:review -->\n');
-      expect(readFileSync(comment, 'utf8')).toContain('No destructive or risky steps found.');
+      expect(readFileSync(comment, 'utf8')).toContain(
+        '## ✅ bfloo review: passed: no destructive or risky steps\n'
+      );
+      expect(readFileSync(comment, 'utf8')).toContain('### `posts`\n\n- `+` table added\n');
 
       const written = JSON.parse(readFileSync(record, 'utf8'));
 
@@ -229,21 +259,24 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(1);
       expect(outcome.stderr).toBe('');
-      expect(outcome.stdout).toStartWith(
+      expect(outcome.stdout).toBe(
         linesOf(
-          'bfloo review: failed',
-          'The check fails until the danger findings are fixed.',
-          `Compared ${shortOf(repo, 'main~1')} (merge base of main~1) with main (${shortOf(repo, 'main')}).`,
-          'Changes: 1. Findings: danger 1, warning 0, note 0.',
-          ''
+          'bfloo review · failed · 1 danger blocks this pull request',
+          '',
+          ...directionOf(repo),
+          '',
+          '  1 change   ✗ 1 danger   ⚠ 0 warnings   • 0 notes',
+          '',
+          '  users',
+          '  └─ ✗ email   dropped: its data is lost  column-dropped',
+          '',
+          '  Next: fix the danger, or have a person accept it at deploy (bfloo gate --accept-danger).',
+          `  What each finding means: ${FINDINGS_DOCS}`,
+          '',
+          ...LEFT_OUT_LINES,
+          `  Wrote the record to ${record}.`
         )
       );
-      expect(outcome.stdout).toContain('danger: ');
-      expect(outcome.stdout).toContain('`users.email`');
-      expect(outcome.stdout).toContain(' (column-dropped)\n');
-      expect(outcome.stdout).toContain(`What each finding means: ${FINDINGS_DOCS}\n`);
-      expect(outcome.stdout).toContain(`${LEFT_OUT_LINES.join('\n')}\n`);
-      expect(outcome.stdout).toEndWith(`\nWrote the record to ${record}.\n`);
       expect(written.outcome).toBe('failed');
       expect(written.counts).toEqual({ danger: 1, warning: 0, note: 0 });
       expect(written.findings).toMatchObject([
@@ -298,6 +331,43 @@ describePostgres("the run's server", () => {
       });
     });
 
+    test('shows the branch HEAD is on as the head, the record keeping HEAD as typed', async () => {
+      const { connection } = await freshDatabase();
+      const again = await freshDatabase();
+      const repo = addingATable();
+      git(repo, 'switch', '-q', '-c', 'add-posts');
+      const comment = join(tempFolder(), 'comment.md');
+      const args = ['--base', 'main~1', '--migrate', MIGRATE];
+
+      const text = await review([...args, '--comment', comment], repo, shellOf(connection));
+      const record = await review([...args, '--json'], repo, shellOf(again.connection));
+
+      expect(text.stdout).toContain(
+        `  main~1 ${shortOf(repo, 'main~1')} ──▶ add-posts ${shortOf(repo, 'HEAD')}\n  from where add-posts branched off main~1\n`
+      );
+      // The comment names the branch too, as the terminal does, not `HEAD`
+      expect(readFileSync(comment, 'utf8')).toContain(
+        `\`main~1\` ${shortOf(repo, 'main~1')} → \`add-posts\` ${shortOf(repo, 'HEAD')}\n`
+      );
+      expect(JSON.parse(record.stdout).head.ref).toBe('HEAD');
+    });
+
+    test('shows HEAD as it is when HEAD is detached', async () => {
+      const { connection } = await freshDatabase();
+      const repo = addingATable();
+      git(repo, 'switch', '-q', '--detach');
+
+      const outcome = await review(
+        ['--base', 'main~1', '--migrate', MIGRATE],
+        repo,
+        shellOf(connection)
+      );
+
+      expect(outcome.stdout).toContain(
+        `  main~1 ${shortOf(repo, 'main~1')} ──▶ HEAD ${shortOf(repo, 'HEAD')}\n`
+      );
+    });
+
     test('reviews a head other than HEAD when --head names one', async () => {
       const { connection } = await freshDatabase();
       const repo = addingATable();
@@ -340,11 +410,12 @@ describePostgres("the run's server", () => {
       expect(outcome).toEqual({
         exitCode: 0,
         stdout: linesOf(
-          'bfloo review: passed',
-          `Compared ${shortOf(repo, 'main~1')} (merge base of main~1) with main (${shortOf(repo, 'main')}).`,
-          'Changes: 0. Findings: danger 0, warning 0, note 0.',
+          'bfloo review · passed · no schema changes',
           '',
-          'No schema changes.',
+          ...directionOf(repo),
+          '',
+          '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
+          '',
           ...LEFT_OUT_LINES
         ),
         stderr: ''
@@ -366,12 +437,18 @@ describePostgres("the run's server", () => {
       expect(outcome).toEqual({
         exitCode: 0,
         stdout: linesOf(
-          'bfloo review: passed',
-          `Compared ${shortOf(repo, 'main~1')} (merge base of main) with topic (${shortOf(repo, 'topic')}).`,
-          'Changes: 1. Findings: danger 0, warning 0, note 1.',
+          'bfloo review · passed · no dangers; 1 note to read',
           '',
-          'note: Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built. (index-added)',
-          `What each finding means: ${FINDINGS_DOCS}`,
+          `  main ${shortOf(repo, 'main~1')} ──▶ topic ${shortOf(repo, 'topic')}`,
+          '  from where topic branched off main',
+          '',
+          '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 1 note',
+          '',
+          '  users',
+          '  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added',
+          '',
+          `  What each finding means: ${FINDINGS_DOCS}`,
+          '',
           ...LEFT_OUT_LINES
         ),
         stderr: ''
@@ -425,7 +502,12 @@ describePostgres("the run's server", () => {
         exitCode: 4,
         stdout: '',
         stderr: linesOf(
-          "'main' and 'unrelated' share no commit this repository holds, so there is no point where the head branched off. A shallow clone lacks the history before its newest commit: in CI, fetch the full history (actions/checkout with fetch-depth: 0)."
+          '✗ bfloo review could not be made: main and unrelated share no commit here',
+          '',
+          '  base   main',
+          '  head   unrelated',
+          '',
+          '  Next: check that unrelated was made from main.'
         )
       });
     });
@@ -511,44 +593,67 @@ describePostgres("the run's server", () => {
       expect(readFileSync(comment, 'utf8')).toBe(
         linesOf(
           '<!-- bfloo:review -->',
-          '## bfloo review: failed',
+          '## ❌ bfloo review: failed: 1 danger blocks this pull request',
           '',
-          `Compared \`${shortOf(repo, 'main~1')}\` (merge base of \`main~1\`) with \`main\` (\`${shortOf(repo, 'main')}\`).`,
+          `\`main~1\` ${shortOf(repo, 'main~1')} → \`main\` ${shortOf(repo, 'main')}`,
           '',
-          'Findings: danger: 1, warning: 2, note: 1.',
+          '_from where `main` branched off `main~1`_',
           '',
-          'The check fails until the danger findings are fixed.',
+          '| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |',
+          '| ------- | ---------- | ----------- | -------- |',
+          '| 5       | 1          | 2           | 1        |',
           '',
-          '### Danger',
+          '### type `staff_role`',
           '',
-          `- Label \`INTERN\` is removed from enum type \`staff_role\`: the migration fails if any row still holds it. ${codeLink('enum-label-removed')}`,
+          '- ❌ **`INTERN`**: label removed: the migration fails if any row still holds it',
+          `  ${codeLink('enum-label-removed')}`,
           '',
-          '### Warnings',
+          '### `clinic`',
           '',
-          `- Unique constraint \`clinic_name_key\` on \`clinic\` is removed: the database no longer enforces it. ${codeLink('constraint-removed')}`,
-          `- Foreign key \`pet_clinic_id_fkey\` on \`pet\` is added: the migration fails if a row points at no row of \`clinic\`. Unless it was added NOT VALID and validated after, writes to both tables wait while the rows are checked. ${codeLink('constraint-added')}`,
+          '- ⚠️ **`clinic_name_key`**: unique constraint removed: the database no longer enforces it',
+          `  ${codeLink('constraint-removed')}`,
           '',
-          '### Notes',
+          '### `pet`',
           '',
-          `- Index \`pet_species_idx\` on \`pet\` is added: unless it is built CONCURRENTLY, writes to \`pet\` wait while it is built. ${codeLink('index-added')}`,
+          '- ⚠️ **`pet_clinic_id_fkey`**: foreign key added: the migration fails if a row points at no row of',
+          '  `clinic`. Unless it was added NOT VALID and validated after, writes to both tables wait while the',
+          '  rows are checked',
+          `  ${codeLink('constraint-added')}`,
+          '- ℹ️ **`pet_species_idx`**: index added: writes to `pet` wait while it is built, unless it is built',
+          '  CONCURRENTLY',
+          `  ${codeLink('index-added')}`,
+          '',
+          '**Next:** fix the danger, or have a person accept it at deploy (`bfloo gate --accept-danger`).',
           '',
           '<details>',
           '<summary>All changes (5)</summary>',
           '',
-          '- Label `NO_SHOW` is added to enum type `appointment_status`, after `DONE`.',
-          '- Label `INTERN` is removed from enum type `staff_role`.',
-          '- Unique constraint `clinic_name_key` on `clinic` is removed: `UNIQUE (name)`.',
-          '- Foreign key `pet_clinic_id_fkey` on `pet` is added: `FOREIGN KEY (clinic_id) REFERENCES public.clinic(id) ON DELETE CASCADE`.',
-          '- Index `pet_species_idx` on `pet` is added: `CREATE INDEX pet_species_idx ON public.pet USING btree (species)`.',
+          '### type `appointment_status`',
+          '',
+          '- `+` **`NO_SHOW`**: label added after `DONE`',
+          '',
+          '### type `staff_role`',
+          '',
+          '- `-` **`INTERN`**: label removed',
+          '',
+          '### `clinic`',
+          '',
+          '- `-` **`clinic_name_key`**: unique constraint removed',
+          '',
+          '### `pet`',
+          '',
+          '- `+` **`pet_clinic_id_fkey`**: foreign key added',
+          '- `+` **`pet_species_idx`**: index added',
           '',
           '</details>',
           '',
           '<details>',
-          '<summary>Left out (1)</summary>',
+          '<summary>Not compared (1)</summary>',
           '',
           'bfloo did not compare these tables.',
           '',
-          "- `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`).",
+          "- `schema_migrations`: named as a migration tool's own table",
+          '  (`Rails, golang-migrate, dbmate and Ecto`).',
           '',
           '</details>'
         )
@@ -575,13 +680,15 @@ describePostgres("the run's server", () => {
       const written = readFileSync(comment, 'utf8');
 
       expect(outcome.exitCode).toBe(0);
-      expect(written).toContain('## bfloo review: passed');
-      expect(written).toContain('Findings: danger: 0, warning: 1, note: 1.');
       expect(written).toContain(
-        '- Unique constraint `users_email_key` on `users` is added: the migration fails if two rows share a value. Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built.'
+        '## ✅ bfloo review: passed: no dangers; 1 warning and 1 note to read\n'
       );
-      expect(written).toContain(
-        '- Foreign key `users_team_id_fkey` on `users` is added over only new columns: a row can break it only if the migration fills them first. Unless it was added NOT VALID and validated after, writes to both tables wait while `users` is scanned.'
+      expect(written).toContain('| 4       | 0          | 1           | 1        |');
+      expect(flat(written)).toContain(
+        '- ⚠️ **`users_email_key`**: unique constraint added: the migration fails if two rows share a value. Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built ([constraint-added]'
+      );
+      expect(flat(written)).toContain(
+        '- ℹ️ **`users_team_id_fkey`**: foreign key added over only new columns: a row can break it only if the migration fills them first. Unless it was added NOT VALID and validated after, writes to both tables wait while `users` is scanned ([constraint-added-on-new-columns]'
       );
     });
 
@@ -645,7 +752,11 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(0);
       expect(outcome.stdout).toEndWith(
-        linesOf('', 'Wrote the comment to out.md.', 'Wrote the record to out.json.')
+        linesOf(
+          ...LEFT_OUT_LINES,
+          '  Wrote the comment to out.md.',
+          '  Wrote the record to out.json.'
+        )
       );
       expect(existsSync(join(repo, 'apps', 'out.md'))).toBe(true);
       expect(existsSync(join(repo, 'apps', 'out.json'))).toBe(true);
@@ -663,7 +774,9 @@ describePostgres("the run's server", () => {
         shellOf(connection)
       );
 
-      expect(outcome.stdout).toEndWith(linesOf('', `Wrote the comment to ${comment}.`));
+      expect(outcome.stdout).toEndWith(
+        linesOf(...LEFT_OUT_LINES, `  Wrote the comment to ${comment}.`)
+      );
       expect(outcome.stdout).not.toContain('Wrote the record');
     });
 
@@ -710,9 +823,11 @@ describePostgres("the run's server", () => {
       );
 
       expect(outcome.exitCode).toBe(4);
-      expect(outcome.stdout).toContain('bfloo review: passed');
-      expect(outcome.stdout).toEndWith(linesOf('', `Wrote the comment to ${good}.`));
-      expect(outcome.stderr).toBe(linesOf(`Couldn't write ${missing}: nothing is at that path.`));
+      expect(outcome.stdout).toContain('bfloo review · passed');
+      expect(outcome.stdout).toEndWith(
+        linesOf(...LEFT_OUT_LINES, `  Wrote the comment to ${good}.`)
+      );
+      expect(outcome.stderr).toBe(couldNotWrite(missing));
       expect(existsSync(good)).toBe(true);
     });
 
@@ -729,9 +844,11 @@ describePostgres("the run's server", () => {
       );
 
       expect(outcome.exitCode).toBe(4);
-      expect(outcome.stdout).toContain('danger: ');
-      expect(outcome.stdout).toEndWith(linesOf('', `Wrote the record to ${record}.`));
-      expect(outcome.stderr).toBe(linesOf(`Couldn't write ${missing}: nothing is at that path.`));
+      expect(outcome.stdout).toContain('✗ email');
+      expect(outcome.stdout).toEndWith(
+        linesOf(...LEFT_OUT_LINES, `  Wrote the record to ${record}.`)
+      );
+      expect(outcome.stderr).toBe(couldNotWrite(missing));
       expect(existsSync(record)).toBe(true);
     });
 
@@ -749,7 +866,9 @@ describePostgres("the run's server", () => {
         exitCode: 2,
         stdout: '',
         stderr: linesOf(
-          '--comment and --record name the same file: the second would replace the first.'
+          '✗ --comment and --record name the same file: the second would replace the first',
+          '',
+          '  Next: bfloo review --help lists every option.'
         )
       });
       expect(existsSync(same)).toBe(false);
@@ -792,8 +911,15 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toEqual([]);
-      expect(render(outcome.stderr, 0)).toStartWith('The install command');
-      expect(shown.events.slice(-2)).toEqual(['fail The replay stopped', 'finish']);
+      // A blank line first, which sets the error apart from the checklist above it
+      expect(render(outcome.stderr, 0)).toStartWith(
+        '\n✗ bfloo review could not be made: the install command failed at the base commit\n'
+      );
+      expect(shown.events.slice(-3)).toEqual([
+        'task Running the migrations at main~1…',
+        'fail The migrations at main~1 failed',
+        'finish'
+      ]);
     });
   });
 
@@ -825,9 +951,14 @@ describePostgres("the run's server", () => {
         exitCode: 2,
         stdout: '',
         stderr: [
-          "--base is needed: the pull request's base, a branch or a commit.",
-          '--migrate is needed: the command that runs your migrations.',
-          '--time-limit is a whole number of minutes from 1 to 35791.',
+          '✗ bfloo review needs 2 more options',
+          '',
+          "  --base <ref>          the pull request's base, a branch or a commit",
+          '  --migrate <command>   the command that runs your migrations',
+          '',
+          '✗ --time-limit must be a whole number of minutes from 1 to 35791',
+          '',
+          '  Next: bfloo review --help lists every option.',
           ''
         ].join('\n'),
         wrote: false
@@ -846,7 +977,12 @@ describePostgres("the run's server", () => {
       expect(outcome).toEqual({
         exitCode: 2,
         stdout: '',
-        stderr: '--time-limit is a whole number of minutes from 1 to 35791.\n',
+        stderr: [
+          '✗ --time-limit must be a whole number of minutes from 1 to 35791',
+          '',
+          '  Next: bfloo review --help lists every option.',
+          ''
+        ].join('\n'),
         wrote: false
       });
     });
@@ -874,7 +1010,7 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(2);
       expect(outcome.stdout).toBe('');
-      expect(outcome.stderr).toStartWith("Unknown option '--database-url'");
+      expect(outcome.stderr).toStartWith('✗ bfloo review has no option --database-url\n');
       expect(outcome.stderr).not.toContain(connection.password);
       expect(outcome.wrote).toBe(false);
     });
@@ -912,7 +1048,13 @@ describePostgres("the run's server", () => {
       expect(outcome).toEqual({
         exitCode: 4,
         stdout: '',
-        stderr: linesOf(`bfloo review runs inside a git repository, and ${folder} is in none.`),
+        stderr: linesOf(
+          '✗ bfloo review could not be made: this folder is in no git repository',
+          '',
+          '  folder   .',
+          '',
+          '  Next: run it inside the repository of the migrations.'
+        ),
         wrote: false
       });
     });
@@ -929,26 +1071,33 @@ describePostgres("the run's server", () => {
       expect(outcome).toEqual({
         exitCode: 4,
         stdout: '',
-        stderr: linesOf('The review needs git, and there is no git on the PATH.'),
+        stderr: linesOf(
+          '✗ bfloo review could not be made: git could not be run',
+          '',
+          '  why   there is no git on the PATH',
+          '',
+          '  Next: install git.'
+        ),
         wrote: false
       });
     });
 
-    test('says what git said when it cannot tell the repository', async () => {
+    test('says a .git that points to a folder that is gone, whatever git says of it', async () => {
       const { connection } = await freshDatabase();
       const folder = tempFolder();
       writeFileSync(join(folder, '.git'), 'gitdir: /nowhere/at/all\n');
 
       const outcome = await refused(argsOf(), folder, shellOf(connection));
 
-      // Git's own words differ by its version and platform, so only bfloo's words are held
-      const folderInRegExp = folder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
       expect(outcome).toEqual({
         exitCode: 4,
         stdout: '',
-        stderr: expect.stringMatching(
-          new RegExp(`^git couldn't say which repository ${folderInRegExp} is in: .+\\n$`)
+        stderr: linesOf(
+          '✗ bfloo review could not be made: the .git here points to a folder that does not exist',
+          '',
+          '  folder   .',
+          '',
+          '  Next: fix or remove the .git file here.'
         ),
         wrote: false
       });
@@ -967,7 +1116,12 @@ describePostgres("the run's server", () => {
         exitCode: 4,
         stdout: '',
         stderr: linesOf(
-          "'nowhere' names no commit in this repository. A shallow clone lacks the history before its newest commit: in CI, fetch the full history (actions/checkout with fetch-depth: 0)."
+          '✗ bfloo review could not be made: nowhere names no commit here',
+          '',
+          '  ref      nowhere',
+          '  option   --base',
+          '',
+          '  Next: git branch -a lists the branches, git log the commits.'
         ),
         wrote: false
       });
@@ -986,7 +1140,12 @@ describePostgres("the run's server", () => {
         exitCode: 4,
         stdout: '',
         stderr: linesOf(
-          "'nowhere' names no commit in this repository. A shallow clone lacks the history before its newest commit: in CI, fetch the full history (actions/checkout with fetch-depth: 0)."
+          '✗ bfloo review could not be made: nowhere names no commit here',
+          '',
+          '  ref      nowhere',
+          '  option   --head',
+          '',
+          '  Next: git branch -a lists the branches, git log the commits.'
         ),
         wrote: false
       });
@@ -999,7 +1158,10 @@ describePostgres("the run's server", () => {
       const outcome = await refused(argsOf(), addingATable(), shellOf(connection));
 
       expect(outcome.exitCode).toBe(4);
-      expect(outcome.stderr).toContain('the database must be empty');
+      expect(outcome.stderr).toStartWith(
+        '✗ bfloo review could not be made: the throwaway database is not empty\n'
+      );
+      expect(outcome.stderr).toContain(`  holds      a table\n`);
       expect(outcome.stderr).not.toContain(connection.password);
       expect(outcome.wrote).toBe(false);
 
@@ -1035,8 +1197,9 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).not.toContain('\\u000a');
-      expect(outcome.stderr.split('\n')).toContain('first');
-      expect(outcome.stderr.split('\n')).toContain('second');
+      expect(outcome.stderr.split('\n')).toContain('  │ first');
+      expect(outcome.stderr.split('\n')).toContain('  │ second');
+      expect(outcome.stderr).toContain('  ended     exit code 1\n');
     });
   });
 
@@ -1054,7 +1217,13 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toBe('');
       expect(JSON.parse(outcome.stdout)).toEqual({
-        problems: [{ kind: 'unknown_ref', message: expect.stringContaining("'nowhere'") }]
+        problems: [
+          {
+            kind: 'unknown_ref',
+            message:
+              'bfloo review could not be made: nowhere names no commit here. ref: nowhere. option: --base. git branch -a lists the branches, git log the commits.'
+          }
+        ]
       });
       expect(outcome.stdout).not.toContain(connection.password);
     });
@@ -1063,9 +1232,17 @@ describePostgres("the run's server", () => {
       const outcome = await review(['--json'], addingATable(), {});
 
       expect(outcome.exitCode).toBe(2);
-      expect(
-        JSON.parse(outcome.stdout).problems.map((problem: { kind: string }) => problem.kind)
-      ).toEqual(['invalid_option', 'invalid_option']);
+      expect(JSON.parse(outcome.stdout).problems).toEqual([
+        { kind: 'invalid_option', message: 'bfloo review needs 2 more options.' },
+        {
+          kind: 'invalid_option',
+          message: "--base is needed: the pull request's base, a branch or a commit."
+        },
+        {
+          kind: 'invalid_option',
+          message: '--migrate is needed: the command that runs your migrations.'
+        }
+      ]);
     });
 
     test('says a database that is not empty as a replay_failed problem', async () => {
@@ -1078,7 +1255,12 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).toBe('');
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [
-          { kind: 'replay_failed', message: expect.stringContaining('the database must be empty') }
+          {
+            kind: 'replay_failed',
+            message: expect.stringContaining(
+              'bfloo review could not be made: the throwaway database is not empty. database: '
+            )
+          }
         ]
       });
     });
@@ -1095,7 +1277,8 @@ describePostgres("the run's server", () => {
         problems: [
           {
             kind: 'no_repository',
-            message: `bfloo review runs inside a git repository, and ${folder} is in none.`
+            message:
+              'bfloo review could not be made: this folder is in no git repository. folder: . Run it inside the repository of the migrations.'
           }
         ]
       });
@@ -1115,14 +1298,17 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).toBe('');
       expect(JSON.parse(outcome.stdout)).toEqual({
         problems: [
-          { kind: 'write_failed', message: `Couldn't write ${missing}: nothing is at that path.` }
+          {
+            kind: 'write_failed',
+            message: `bfloo review could not write ${missing}. why: nothing is at that path. Check that the folder exists and can be written to, then run it again.`
+          }
         ]
       });
     });
   });
 
   describe('bfloo review, its progress and its secrets', () => {
-    test('shows one transient task while replaying, ended as it went', async () => {
+    test('shows a checklist: the database used, then the migrations at each commit, each ended as it went', async () => {
       const { connection } = await freshDatabase();
       const shown = recordedProgress();
 
@@ -1133,14 +1319,18 @@ describePostgres("the run's server", () => {
       });
 
       expect(shown.events).toEqual([
-        'start transient',
-        'task Replaying the migrations…',
-        'succeed Replayed the migrations',
+        'start transient checklist',
+        'task Using the database…',
+        'succeed Used the database in BFLOO_REPLAY_DATABASE_URL',
+        'task Running the migrations at main~1…',
+        'succeed Ran the migrations at main~1',
+        'task Running the migrations at main…',
+        'succeed Ran the migrations at main',
         'finish'
       ]);
     });
 
-    test('fails the task when the replay stops', async () => {
+    test('fails a line of its own when the replay stops before the first run, and finishes', async () => {
       const { connection, sql } = await freshDatabase();
       await sql.query('CREATE TABLE someone_elses (id integer)');
       const shown = recordedProgress();
@@ -1151,7 +1341,14 @@ describePostgres("the run's server", () => {
         progress: shown.start
       });
 
-      expect(shown.events.slice(-2)).toEqual(['fail The replay stopped', 'finish']);
+      expect(shown.events).toEqual([
+        'start transient checklist',
+        'task Using the database…',
+        'succeed Used the database in BFLOO_REPLAY_DATABASE_URL',
+        'task Preparing the replay…',
+        'fail Could not prepare the replay',
+        'finish'
+      ]);
     });
 
     test('starts none with --json, whose line is for a program', async () => {

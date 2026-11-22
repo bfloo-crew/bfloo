@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Client } from 'pg';
 
+import { failureSentence } from '@bfloo/database/connection/explain';
 import { settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import { type DatabaseConnection, freshDatabase } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
@@ -170,7 +171,7 @@ export async function snapshotOf(connection: DatabaseConnection): Promise<Snapsh
 
   // 2. A problem fails the test; a snapshot is the answer
   if ('problem' in read) {
-    throw new Error(plain(read.problem));
+    throw new Error(plain(failureSentence(read.problem)));
   }
   return read.snapshot;
 }

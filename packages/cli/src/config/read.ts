@@ -112,7 +112,7 @@ function fromIssue(issue: z.core.$ZodIssue, { at }: YamlFile): Problem {
 
   // 3. At the key for an issue about the key or a value not written, at the value otherwise
   const place = at(path);
-  const fix = fixFor(issue.message);
+  const fix = fixFor(issue.message, issue.input);
   return {
     ...(ABOUT_THE_KEY.has(code) || missing ? place.key : place.value),
     ...(path.length > 0 ? { path: keyPath(path) } : {}),

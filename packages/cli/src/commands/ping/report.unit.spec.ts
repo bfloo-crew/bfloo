@@ -1,16 +1,17 @@
 // `renderPing`'s report, read whole as a person sees it, and `pingJson`'s data, read whole as a
-// script does: each database reachable, failed or not set up, the TLS in words, and the outcome
+// script does: the verdict, each database reachable, failed or not set up as a row of one tree,
+// the TLS in words, and the lines under a row
 
 import { describe, expect, test } from 'bun:test';
 
 import type { ServerFacts } from '@bfloo/database/connection/session';
-import { HANG, VERBATIM } from '@bfloo/terminal';
-import { asCommand, asVariable, say } from '@bfloo/words';
+import { asCommand, asName, asVariable, say } from '@bfloo/words';
 
 import { render } from '../../output/terminal.ts';
 import {
   type Checked,
   type CheckedEnvironment,
+  lineOf,
   outcomeOf,
   pingJson,
   type Reached,
@@ -58,7 +59,7 @@ function shown(environments: CheckedEnvironment[], strict = false): string {
 }
 
 describe('renderPing', () => {
-  test('shows each environment, its databases in line, and every outcome, then counts them', () => {
+  test('shows the verdict, then each environment as a root with its databases under it, every outcome in its row', () => {
     expect(
       shown([
         {
@@ -69,7 +70,7 @@ describe('renderPing', () => {
               database: 'analytics',
               status: 'failed',
               kind: 'connection',
-              message: ['localhost:5433 refused the connection: is PostgreSQL running there?']
+              message: ['localhost:5433 refused the connection']
             }
           ]
         },
@@ -82,15 +83,65 @@ describe('renderPing', () => {
       ])
     ).toBe(
       [
-        'local',
-        '  main       ✓ PostgreSQL 16.4 · localhost:5432/app, role app · no TLS (this machine)',
-        '  analytics  ✗ localhost:5433 refused the connection: is PostgreSQL running there?',
-        'production',
-        "  main       – not set up here: PRODUCTION_DATABASE_URL isn't set (bfloo env --env production shows where it's looked for)",
+        'bfloo ping · 1 failed · 1 of 2 databases reached; 1 not set up here',
         '',
-        "1 of 2 connections failed; 1 connection isn't set up here.",
+        '  local',
+        '  ├─ ✓ main        PostgreSQL 16.4   localhost:5432/app   app   no TLS, this machine',
+        '  └─ ✗ analytics   localhost:5433 refused the connection',
+        '                   Next: bfloo env --env local shows where its variables come from',
+        '  production',
+        "  └─ – main        not set up here: PRODUCTION_DATABASE_URL isn't set",
         ''
       ].join('\n')
+    );
+  });
+
+  // A failed connection's phrase, and under it what to do: the failure's own, else where to look
+  test.each([
+    {
+      case: "the failure's own next",
+      extra: { next: ['start PostgreSQL there, or check the host and port'] },
+      lines: [
+        '  └─ ✗ main   localhost:5433 refused the connection',
+        '              Next: start PostgreSQL there, or check the host and port'
+      ]
+    },
+    {
+      case: 'a next with a command in it, as for a wrong password',
+      extra: {
+        next: say`check ${asVariable('DB_PASSWORD')} with ${asCommand('bfloo env --env local')}`
+      },
+      lines: [
+        '  └─ ✗ main   localhost:5433 refused the connection',
+        '              Next: check DB_PASSWORD with bfloo env --env local'
+      ]
+    },
+    {
+      case: 'no next of its own, where to look for its variables',
+      extra: {},
+      lines: [
+        '  └─ ✗ main   localhost:5433 refused the connection',
+        '              Next: bfloo env --env local shows where its variables come from'
+      ]
+    }
+  ])('shows a failed connection with $case', ({ extra, lines }) => {
+    expect(
+      shown([
+        {
+          name: 'local',
+          connections: [
+            {
+              database: 'main',
+              status: 'failed',
+              kind: 'connection',
+              message: ['localhost:5433 refused the connection'],
+              ...extra
+            }
+          ]
+        }
+      ])
+    ).toBe(
+      ['bfloo ping · 1 failed · 0 of 1 database reached', '', '  local', ...lines, ''].join('\n')
     );
   });
 
@@ -108,17 +159,46 @@ describe('renderPing', () => {
     {
       tls: 'unverified on this machine',
       reached: { tls: { mode: 'require', chosen: false } },
-      words: 'TLS 1.3, server not verified (this machine)'
-    },
-    {
-      tls: 'unverified, as the connection allows',
-      reached: { tls: { mode: 'require', chosen: false }, unverified: true },
-      words: '⚠ TLS 1.3, server not verified (allowed in the config)'
+      words: 'TLS 1.3, server not verified, this machine'
     }
-  ] as const)('says TLS $tls in words', ({ reached, words }) => {
+  ] as const)('says TLS $tls in words, its row ok', ({ reached, words }) => {
     expect(shown([{ name: 'local', connections: [reachable(reached, { tls: 'TLSv1.3' })] }])).toBe(
-      `local\n  main  ✓ PostgreSQL 16.4 · localhost:5432/app, role app · ${words}\n\n1 connection is reachable.\n`
+      [
+        'bfloo ping · reached · the database reached',
+        '',
+        '  local',
+        `  └─ ✓ main   PostgreSQL 16.4   localhost:5432/app   app   ${words}`,
+        ''
+      ].join('\n')
     );
+  });
+
+  test('marks a row ✓ and says the config allows it, for TLS that leaves the server unchecked, the verdict green', () => {
+    const lines = renderPing(
+      [
+        {
+          name: 'staging',
+          connections: [
+            reachable(
+              { tls: { mode: 'require', chosen: false }, unverified: true },
+              { tls: 'TLSv1.3' }
+            )
+          ]
+        }
+      ],
+      false
+    );
+
+    expect(render(lines, 0)).toBe(
+      [
+        'bfloo ping · reached · the database reached',
+        '',
+        '  staging',
+        '  └─ ✓ main   PostgreSQL 16.4   localhost:5432/app   app   TLS 1.3, server not verified, allowed in the config',
+        ''
+      ].join('\n')
+    );
+    expect(lines[0]).toContainEqual({ label: 'reached', tone: 'green' });
   });
 
   // Behind a pooler, the server's own session may be plain while bfloo's is encrypted: the mode,
@@ -133,12 +213,10 @@ describe('renderPing', () => {
           ]
         }
       ])
-    ).toBe(
-      'production\n  main  ✓ PostgreSQL 16.4 · db.example.com:5432/app, role app · TLS (version not reported), server verified\n\n1 connection is reachable.\n'
-    );
+    ).toContain('TLS (version not reported), server verified');
   });
 
-  test('says no TLS, as the connection allows, with a warning', () => {
+  test('says no TLS, as the connection allows, with a ✓ row and no glyph in the words', () => {
     expect(
       shown([
         {
@@ -148,8 +226,8 @@ describe('renderPing', () => {
           ]
         }
       ])
-    ).toBe(
-      'staging\n  main  ✓ PostgreSQL 16.4 · db:5432/app, role app · ⚠ no TLS (allowed in the config)\n\n1 connection is reachable.\n'
+    ).toContain(
+      '  └─ ✓ main   PostgreSQL 16.4   db:5432/app   app   no TLS, allowed in the config\n'
     );
   });
 
@@ -161,27 +239,25 @@ describe('renderPing', () => {
           connections: [reachable({ host: '::1' }, { role: 'postgres', superuser: true })]
         }
       ])
-    ).toBe(
-      'local\n  main  ✓ PostgreSQL 16.4 · [::1]:5432/app, role postgres, superuser · no TLS (this machine)\n\n1 connection is reachable.\n'
-    );
+    ).toContain('PostgreSQL 16.4   [::1]:5432/app   postgres (superuser)   no TLS, this machine');
   });
 
-  test("notes below its line an address asking for channel binding, which pg can't insist on", () => {
+  test("notes under its row an address asking for channel binding, which pg can't insist on", () => {
     expect(
       shown([{ name: 'local', connections: [reachable({ channelBinding: 'require' })] }])
     ).toBe(
       [
-        'local',
-        '  main  ✓ PostgreSQL 16.4 · localhost:5432/app, role app · no TLS (this machine)',
-        '          channel binding: required, but it is used only when the server offers it',
+        'bfloo ping · reached · the database reached',
         '',
-        '1 connection is reachable.',
+        '  local',
+        '  └─ ✓ main   PostgreSQL 16.4   localhost:5432/app   app   no TLS, this machine',
+        '              channel binding: required, but it is used only when the server offers it',
         ''
       ].join('\n')
     );
   });
 
-  test('writes the text that puts a failure right below it, indented', () => {
+  test('writes the text that puts a failure right as Fix: and lines behind an edge, with no next step', () => {
     expect(
       shown([
         {
@@ -192,24 +268,69 @@ describe('renderPing', () => {
               status: 'failed',
               kind: 'weak_tls',
               message: say`${asVariable('DATABASE_URL')} asks for sslmode=require: … configuration file with:`,
-              fix: ['allow_unverified_tls: true']
+              fix: ['allow_unverified_tls: true', '  nested: 1']
             }
           ]
         }
       ])
     ).toBe(
       [
-        'production',
-        '  main  ✗ DATABASE_URL asks for sslmode=require: … configuration file with:',
-        '            allow_unverified_tls: true',
+        'bfloo ping · 1 failed · 0 of 1 database reached',
         '',
-        '1 of 1 connection failed.',
+        '  production',
+        '  └─ ✗ main   DATABASE_URL asks for sslmode=require: … configuration file with:',
+        '              Fix:',
+        '              │ allow_unverified_tls: true',
+        '              │   nested: 1',
         ''
       ].join('\n')
     );
   });
 
-  test('marks a database not set up as failed when --env named its environment', () => {
+  test('never wraps a fix line, on a terminal as narrow as 30 columns', () => {
+    const lines = renderPing(
+      [
+        {
+          name: 'production',
+          connections: [
+            {
+              database: 'main',
+              status: 'failed',
+              kind: 'weak_tls',
+              message: ['Refused.'],
+              fix: ['allow_unverified_tls: true # a line longer than the terminal is']
+            }
+          ]
+        }
+      ],
+      false
+    );
+
+    expect(render(lines, 0, 30)).toContain(
+      '              │ allow_unverified_tls: true # a line longer than the terminal is\n'
+    );
+  });
+
+  test('gives a failure that is not the connection no next step: its words say what to change', () => {
+    expect(
+      shown([
+        {
+          name: 'local',
+          connections: [
+            { database: 'main', status: 'failed', kind: 'settings', message: ['Bad port.'] },
+            {
+              database: 'old',
+              status: 'failed',
+              kind: 'unsupported_version',
+              message: ['PostgreSQL 12.']
+            }
+          ]
+        }
+      ])
+    ).not.toContain('Next:');
+  });
+
+  test('marks a database not set up as failed when --env named its environment, saying where its variables are looked for', () => {
     expect(
       shown(
         [
@@ -224,20 +345,42 @@ describe('renderPing', () => {
       )
     ).toBe(
       [
-        'production',
-        "  main  ✗ HOST, USER and PASSWORD aren't set (bfloo env --env production shows where they're looked for)",
+        'bfloo ping · 1 failed · 0 of 1 database reached',
         '',
-        '1 of 1 connection failed.',
+        '  production',
+        "  └─ ✗ main   HOST, USER and PASSWORD aren't set",
+        "              Next: bfloo env --env production shows where they're looked for",
         ''
       ].join('\n')
     );
+  });
+
+  test("says it's, not they're, of one variable", () => {
+    expect(
+      shown(
+        [
+          {
+            name: 'production',
+            connections: [{ database: 'main', status: 'not_set_up', variables: ['URL'] }]
+          }
+        ],
+        true
+      )
+    ).toContain("shows where it's looked for");
   });
 
   test.each([
     {
       outcome: 'every one reachable',
       connections: [reachable(), reachable({}, {}, 'analytics'), reachable({}, {}, 'reports')],
-      said: 'All 3 connections are reachable.'
+      label: 'reached',
+      said: 'all 3 databases reached'
+    },
+    {
+      outcome: 'one only, reachable',
+      connections: [reachable()],
+      label: 'reached',
+      said: 'the database reached'
     },
     {
       outcome: 'every one checked reachable, and some not set up',
@@ -247,29 +390,63 @@ describe('renderPing', () => {
         { database: 'reports', status: 'not_set_up', variables: ['A'] },
         { database: 'audit', status: 'not_set_up', variables: ['B'] }
       ],
-      said: "All 2 connections are reachable; 2 connections aren't set up here."
+      label: 'reached',
+      said: 'all 2 databases reached; 2 not set up here'
+    },
+    {
+      outcome: 'some failed',
+      connections: [
+        reachable(),
+        { database: 'a', status: 'failed', kind: 'connection', message: ['No.'] },
+        { database: 'b', status: 'failed', kind: 'connection', message: ['No.'] }
+      ],
+      label: '2 failed',
+      said: '1 of 3 databases reached'
     },
     {
       outcome: 'nothing checked',
       connections: [{ database: 'main', status: 'not_set_up', variables: ['A'] }],
-      said: 'Nothing could be checked here: no environment is set up.'
+      label: 'nothing checked',
+      said: 'no environment is set up here'
     }
-  ] satisfies { outcome: string; connections: Checked[]; said: string }[])(
-    'ends with the outcome: $outcome',
-    ({ connections, said }) => {
-      expect(
-        shown([{ name: 'local', connections }])
-          .trimEnd()
-          .split('\n')
-          .at(-1)
-      ).toBe(said);
+  ] satisfies { outcome: string; connections: Checked[]; label: string; said: string }[])(
+    'opens with the verdict: $outcome',
+    ({ connections, label, said }) => {
+      expect(shown([{ name: 'local', connections }]).split('\n')[0]).toBe(
+        `bfloo ping · ${label} · ${said}`
+      );
     }
   );
+
+  test('colours the verdict label red for a failure or nothing checked, green for all reached', () => {
+    const toneOf = (connections: Checked[]) => {
+      const [verdict = []] = renderPing([{ name: 'local', connections }], false);
+      return verdict.find((span) => typeof span === 'object' && 'tone' in span);
+    };
+
+    expect(toneOf([reachable()])).toEqual({ label: 'reached', tone: 'green' });
+    expect(
+      toneOf([{ database: 'a', status: 'failed', kind: 'connection', message: ['No.'] }])
+    ).toEqual({ label: '1 failed', tone: 'red' });
+    expect(toneOf([{ database: 'a', status: 'not_set_up', variables: ['A'] }])).toEqual({
+      label: 'nothing checked',
+      tone: 'red'
+    });
+  });
+
+  test('writes no summary line at the end', () => {
+    expect(
+      shown([{ name: 'local', connections: [reachable()] }])
+        .trimEnd()
+        .split('\n')
+        .at(-1)
+    ).toBe('  └─ ✓ main   PostgreSQL 16.4   localhost:5432/app   app   no TLS, this machine');
+  });
 });
 
-describe('renderPing, by meaning', () => {
-  test("marks each ending by itself, a skipped line's plain words skipped, its variables and command as they are", () => {
-    expect(
+describe('renderPing, in colour', () => {
+  test('paints each mark in its colour, each name bold, a variable purple, the edge of a fix dim', () => {
+    const lines = render(
       renderPing(
         [
           {
@@ -279,105 +456,10 @@ describe('renderPing, by meaning', () => {
               {
                 database: 'stats',
                 status: 'failed',
-                kind: 'connection',
-                message: say`${asVariable('STATS_URL')} refused.`
+                kind: 'weak_tls',
+                message: ['Refused.'],
+                fix: ['a: 1']
               },
-              { database: 'audit', status: 'not_set_up', variables: ['AUDIT_URL'] }
-            ]
-          }
-        ],
-        false
-      )
-    ).toEqual([
-      [{ text: 'local', style: 'heading' }],
-      [
-        '  main   ',
-        { text: '✓', style: 'succeed' },
-        ' ',
-        HANG,
-        'PostgreSQL 16.4 · localhost:5432/app, role app · no TLS (this machine)'
-      ],
-      ['  stats  ', { text: '✗', style: 'fail' }, ' ', HANG, asVariable('STATS_URL'), ' refused.'],
-      [
-        '  audit  ',
-        { text: '–', style: 'skip' },
-        ' ',
-        HANG,
-        { text: 'not set up here: ', style: 'skipped' },
-        asVariable('AUDIT_URL'),
-        { text: " isn't set (", style: 'skipped' },
-        asCommand('bfloo env --env local'),
-        { text: " shows where it's looked for)", style: 'skipped' }
-      ],
-      [],
-      ["1 of 2 connections failed; 1 connection isn't set up here."]
-    ]);
-  });
-
-  test('marks the variables and the command of a database not set up, and leaves them unskipped when --env fails it', () => {
-    expect(
-      renderPing(
-        [
-          {
-            name: 'production',
-            connections: [
-              { database: 'main', status: 'not_set_up', variables: ['HOST', 'USER', 'PASSWORD'] }
-            ]
-          }
-        ],
-        true
-      ).at(1)
-    ).toEqual([
-      '  main  ',
-      { text: '✗', style: 'fail' },
-      ' ',
-      HANG,
-      ...say`${asVariable('HOST')}, ${asVariable('USER')} and ${asVariable('PASSWORD')} aren't set (${asCommand('bfloo env --env production')} shows where they're looked for)`
-    ]);
-  });
-
-  test('puts the text that fixes a failure on lines below its words, never wrapped', () => {
-    const lines = renderPing(
-      [
-        {
-          name: 'production',
-          connections: [
-            {
-              database: 'main',
-              status: 'failed',
-              kind: 'weak_tls',
-              message: say`${asVariable('DATABASE_URL')} asks for sslmode=require.`,
-              fix: ['allow_unverified_tls: true']
-            }
-          ]
-        }
-      ],
-      false
-    );
-
-    expect(lines.slice(1, 3)).toEqual([
-      [
-        '  main  ',
-        { text: '✗', style: 'fail' },
-        ' ',
-        HANG,
-        ...say`${asVariable('DATABASE_URL')} asks for sslmode=require.`
-      ],
-      ['            allow_unverified_tls: true', VERBATIM]
-    ]);
-  });
-});
-
-describe('renderPing, in colour', () => {
-  test("paints each mark in the spinner's colour, a skipped line's words grey, each name bold, a variable purple", () => {
-    const lines = render(
-      renderPing(
-        [
-          {
-            name: 'local',
-            connections: [
-              reachable(),
-              { database: 'stats', status: 'failed', kind: 'connection', message: ['Refused.'] },
               { database: 'audit', status: 'not_set_up', variables: ['AUDIT_URL'] }
             ]
           }
@@ -387,12 +469,37 @@ describe('renderPing, in colour', () => {
       256
     ).split('\n');
 
-    expect(lines.slice(0, 4)).toEqual([
-      '\x1b[1mlocal\x1b[22m',
-      '  main   \x1b[32m✓\x1b[39m PostgreSQL 16.4 · localhost:5432/app, role app · no TLS (this machine)',
-      '  stats  \x1b[31m✗\x1b[39m Refused.',
-      "  audit  \x1b[90m–\x1b[39m \x1b[90mnot set up here: \x1b[39m\x1b[38;5;135mAUDIT_URL\x1b[39m\x1b[90m isn't set (\x1b[39m\x1b[1mbfloo env --env local\x1b[22m\x1b[90m shows where it's looked for)\x1b[39m"
+    expect(lines.slice(2)).toEqual([
+      '  \x1b[1mlocal\x1b[22m',
+      '  \x1b[2m├─ \x1b[22m\x1b[32m✓\x1b[39m \x1b[1mmain\x1b[22m    PostgreSQL 16.4   localhost:5432/app   app   no TLS, this machine',
+      '  \x1b[2m├─ \x1b[22m\x1b[31m✗\x1b[39m \x1b[1mstats\x1b[22m   Refused.',
+      '  \x1b[2m│  \x1b[22m          Fix:',
+      '  \x1b[2m│  \x1b[22m          \x1b[2m│ \x1b[22ma: 1',
+      "  \x1b[2m└─ \x1b[22m\x1b[90m–\x1b[39m \x1b[1maudit\x1b[22m   not set up here: \x1b[38;5;135mAUDIT_URL\x1b[39m isn't set",
+      ''
     ]);
+  });
+});
+
+describe('lineOf', () => {
+  test('says how a database ended, and its words, as a spinner settles on them', () => {
+    const missing: Checked = { database: 'a', status: 'not_set_up', variables: ['A'] };
+
+    expect(lineOf(reachable(), false)).toEqual({
+      ending: 'succeed',
+      words: ['PostgreSQL 16.4   localhost:5432/app   app   no TLS, this machine']
+    });
+    expect(lineOf(missing, false).ending).toBe('skip');
+    expect(lineOf(missing, true).ending).toBe('fail');
+    expect(
+      lineOf({ database: 'a', status: 'failed', kind: 'connection', message: ['No.'] }, false)
+    ).toEqual({ ending: 'fail', words: ['No.'] });
+  });
+
+  test('leaves the command out of the words of a database not set up: only the report says where to look', () => {
+    const missing: Checked = { database: 'a', status: 'not_set_up', variables: ['A'] };
+
+    expect(lineOf(missing, true).words).toEqual(say`${asVariable('A')} isn't set`);
   });
 });
 
@@ -413,6 +520,66 @@ describe('outcomeOf', () => {
       expect(outcomeOf(environments, strict)).toEqual(counted);
     }
   );
+});
+
+describe('pingJson, the message of a failed connection', () => {
+  // A connection that failed with the phrase and next given, as its `--json` problem says it
+  const messageOf = (failed: Partial<Extract<Checked, { status: 'failed' }>>) => {
+    const [environment] = pingJson([
+      {
+        name: 'local',
+        connections: [
+          { database: 'main', status: 'failed', kind: 'connection', message: [], ...failed }
+        ]
+      }
+    ]).environments;
+    const [connection] = environment?.connections ?? [];
+    return connection?.status === 'failed' ? connection.problem.message : undefined;
+  };
+
+  test.each([
+    {
+      case: 'a phrase and what to do, as one sentence',
+      failed: {
+        message: ['127.0.0.1:1 refused the connection'],
+        next: ['start PostgreSQL there, or check the host and port']
+      },
+      message:
+        '127.0.0.1:1 refused the connection: start PostgreSQL there, or check the host and port.'
+    },
+    {
+      case: 'a phrase with no next, a sentence with a capital and a full stop',
+      failed: {
+        message: say`the server refused the password for ${asName('postgres')}, or has no role by that name`
+      },
+      message: 'The server refused the password for postgres, or has no role by that name.'
+    },
+    {
+      case: 'the next this report was given for a wrong password',
+      failed: {
+        message: say`the server refused the password for ${asName('postgres')}, or has no role by that name`,
+        next: say`check ${asVariable('DB_PASSWORD')} with ${asCommand('bfloo env --env local')}`
+      },
+      message:
+        'The server refused the password for postgres, or has no role by that name: check DB_PASSWORD with bfloo env --env local.'
+    }
+  ])('is $case', ({ failed, message }) => {
+    expect(messageOf(failed)).toBe(message);
+  });
+
+  // A failure of any other kind is a sentence already, as it has always been: no capital or full
+  // stop is made of it
+  test('leaves the message of another kind as it was written', () => {
+    expect(
+      messageOf({
+        kind: 'unsupported_version',
+        message: ['h:1 runs PostgreSQL 17.2: Bfloo supports PostgreSQL 16.']
+      })
+    ).toBe('h:1 runs PostgreSQL 17.2: Bfloo supports PostgreSQL 16.');
+    expect(messageOf({ kind: 'settings', message: ['it asks for x, with:'] })).toBe(
+      'it asks for x, with:'
+    );
+  });
 });
 
 describe('pingJson', () => {

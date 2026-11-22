@@ -4,6 +4,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Client } from 'pg';
 
+import { failureSentence } from '@bfloo/database/connection/explain';
 import { settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import { type DatabaseConnection, describePostgres, freshDatabase } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
@@ -18,7 +19,7 @@ import type { Change } from './types.ts';
 async function snapshotOf(connection: DatabaseConnection): Promise<Snapshot> {
   const read = await readSnapshot(settingsOf(connection));
   if ('problem' in read) {
-    throw new Error(plain(read.problem));
+    throw new Error(plain(failureSentence(read.problem)));
   }
   return read.snapshot;
 }

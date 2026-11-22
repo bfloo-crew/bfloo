@@ -19,24 +19,50 @@ const CHECKING_MODES: ReadonlySet<string> = new Set(['verify-ca', 'verify-full']
 
 // What an authority named for a mode that checks none is told, with the mode to write
 const CA_FILE_UNUSED = said(
-  say`'${asKey('ca_file')}' is checked only by verify-ca and verify-full: write one of them as '${asKey('mode')}'.`,
+  say`${asKey('ca_file')} is checked only by verify-ca and verify-full: write one of them as ${asKey('mode')}.`,
   ['mode: verify-full']
 );
 
 // What a certificate's name given for a mode that doesn't check it is told, with the mode to write
 const SERVER_NAME_UNUSED = said(
-  say`'${asKey('server_name')}' is checked only by verify-full: write it as '${asKey('mode')}'.`,
+  say`${asKey('server_name')} is checked only by verify-full: write it as ${asKey('mode')}.`,
   ['mode: verify-full']
 );
 
 // The rule a port keeps to: TCP's ports, or one read from a variable
 const PORT_RULE = said(
-  say`'${asKey('port')}' is a number from 1 to 65535, or read from a variable as { env: NAME }.`
+  say`${asKey('port')} is a number from 1 to 65535, or read from a variable as { env: NAME }.`
 );
+
+// A port in quotes where a number is wanted: the digits a port may be (the whole numbers 1 to
+// 65535, as text)
+const QUOTED_PORT = /^\d{1,5}$/;
+
+// What a port written as a number in quotes says, with the number to write: the quotes are the
+// only fault, so it says so, and the fix writes the number without them. One text, one message,
+// so the same text always carries the same fix
+function quotedPort(written: string): string {
+  const port = String(Number(written));
+  return said(say`The port is a number, such as ${port}: "${written}" in quotes is text.`, [
+    `port: ${port}`
+  ]);
+}
+
+// What a port written as something else than a whole number says: the quoted number's own words
+// when the text is a port in quotes, the rule otherwise
+function portMessage(written: unknown): string {
+  if (typeof written === 'string' && QUOTED_PORT.test(written)) {
+    const port = Number(written);
+    if (port >= 1 && port <= 65535) {
+      return quotedPort(written);
+    }
+  }
+  return PORT_RULE;
+}
 
 // The rule of a connection's two shapes, with the text that writes the first
 const CONNECTION_RULE = said(
-  say`A connection is a '${URL}' read from a variable, or its parts: '${asKey('host')}', '${asKey('name')}', '${asKey('user')}'.`,
+  say`A connection is a ${URL} read from a variable, or its parts: ${listedKeys(['host', 'name', 'user'])}.`,
   ['url: { env: DATABASE_URL }']
 );
 
@@ -46,7 +72,7 @@ const PARTS = ['host', 'port', 'name', 'user', 'password', 'tls'];
 // The permission a connection gives to reach another machine's server without checking it, in
 // either shape (`connectionSettings`): `true`; `false`, as when left out, for one written out
 const AllowUnverifiedTls = z
-  .boolean({ error: said(say`'${asKey('allow_unverified_tls')}' is true or false.`) })
+  .boolean({ error: said(say`${asKey('allow_unverified_tls')} is true or false.`) })
   .optional();
 
 /**
@@ -70,7 +96,7 @@ export const Config_TlsSchema = strict(
         // 1. Left out: the modes, with the one to write
         if (issue.input === undefined) {
           return said(
-            say`TLS names its '${asKey('mode')}': disable, require, verify-ca or verify-full.`,
+            say`TLS names its ${asKey('mode')}: disable, require, verify-ca or verify-full.`,
             ['mode: verify-full']
           );
         }
@@ -84,14 +110,14 @@ export const Config_TlsSchema = strict(
         }
 
         // 3. Anything else: the modes
-        return said(say`'${asKey('mode')}' is disable, require, verify-ca or verify-full.`);
+        return said(say`${asKey('mode')} is disable, require, verify-ca or verify-full.`);
       }
     }),
     ca_file: text('ca_file').optional(),
     server_name: text('server_name').optional()
   },
   {
-    wrong: said(say`'${asKey('tls')}' is written as { mode: verify-full }.`, [
+    wrong: said(say`${asKey('tls')} is written as { mode: verify-full }.`, [
       'tls: { mode: verify-full }'
     ])
   }
@@ -125,7 +151,7 @@ const UrlConnection = strict(
     unknown: (keys) =>
       keys.every((key) => PARTS.includes(key))
         ? said(
-            say`A connection is written as a '${URL}' or as its parts, not both: remove ${listedKeys(keys)}.`
+            say`A connection is written as a ${URL} or as its parts, not both: remove ${listedKeys(keys)}.`
           )
         : undefined
   }
@@ -133,7 +159,7 @@ const UrlConnection = strict(
 
 // What a connection by its parts says of a needed part left out
 function needs(part: string): string {
-  return said(say`A connection without a '${URL}' needs '${asKey(part)}'.`);
+  return said(say`A connection without a ${URL} needs ${asKey(part)}.`);
 }
 
 // A connection by its parts: each needed one missing is a problem of its own
@@ -146,7 +172,7 @@ const PartsConnection = strict(
           z.number().int().min(1, { error: PORT_RULE }).max(65535, { error: PORT_RULE }),
           Config_VariableSchema
         ],
-        { error: PORT_RULE }
+        { error: (issue) => portMessage(issue.input) }
       )
       .optional(),
     name: text('name', needs('name')),

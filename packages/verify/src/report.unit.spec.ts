@@ -1,0 +1,167 @@
+// The words verify prints: a check's line, the live text of a check, the verdict in both its forms,
+// and what `--quiet` prints for a failure
+
+import { describe, expect, test } from 'bun:test';
+
+import {
+  checkLine,
+  checkText,
+  exitCode,
+  failureHeading,
+  notRunReason,
+  quietFailure,
+  quietVerdict,
+  type RunEnd,
+  verboseVerdict,
+  verdict
+} from './report.ts';
+
+describe('checkLine', () => {
+  test('lays out the mark, the label padded, the detail padded and the time', () => {
+    expect(checkLine('✓', 'Lockfile', 11, '159 packages, all from npm', '0.3s')).toBe(
+      '  ✓ Lockfile     159 packages, all from npm   0.3s'
+    );
+  });
+
+  test('leaves the detail column empty for a check with none', () => {
+    expect(checkLine('✗', 'Types', 5, undefined, '1m 03s')).toBe(
+      `  ✗ Types  ${' '.repeat(28)} 1m 03s`
+    );
+  });
+});
+
+describe('failureHeading', () => {
+  test('puts the label on a rule, the whole heading as wide as the rule', () => {
+    const heading = failureHeading('Tests');
+
+    expect(heading.startsWith('── Tests ─')).toBe(true);
+    expect(heading.length).toBe('── '.length + 'Tests '.length + 60 - 'Tests'.length);
+  });
+
+  test('leaves no rule after a label as long as the rule or longer', () => {
+    expect(failureHeading('x'.repeat(70))).toBe(`── ${'x'.repeat(70)} `);
+  });
+});
+
+describe('checkText', () => {
+  test('puts the label padded to the longest before the detail', () => {
+    expect(checkText('Lint', 11, '3 problems')).toBe('Lint         3 problems');
+  });
+
+  test('has no trailing spaces when there is no detail yet', () => {
+    expect(checkText('Lint', 11, undefined)).toBe('Lint');
+  });
+});
+
+// A run's end with every check run and passed, in 2m 37s
+const end: RunEnd = { all: 6, ran: 6, failed: [], took: '2m 37s' };
+
+describe('verdict', () => {
+  test('says all the checks passed when every one ran', () => {
+    expect(verdict(end)).toBe('All 6 checks passed in 2m 37s');
+  });
+
+  test('says how many of all passed when only some were asked for', () => {
+    expect(verdict({ ...end, ran: 3, took: '2.1s' })).toBe('3 of 6 checks passed in 2.1s');
+  });
+
+  test('says how many failed, and which', () => {
+    expect(verdict({ ...end, failed: ['Tests'] })).toBe('1 of 6 checks failed in 2m 37s: Tests');
+  });
+
+  test('names each failed check, of those that ran', () => {
+    expect(verdict({ ...end, ran: 3, failed: ['Types', 'Lint'] })).toBe(
+      '2 of 3 checks failed in 2m 37s: Types, Lint'
+    );
+  });
+});
+
+describe('quietVerdict', () => {
+  test('says verify passed with the count of checks', () => {
+    expect(quietVerdict(end)).toBe('verify passed: 6 checks in 2m 37s');
+  });
+
+  test('counts the checks that ran out of all when only some were asked for', () => {
+    expect(quietVerdict({ ...end, ran: 3 })).toBe('verify passed: 3 of 6 checks in 2m 37s');
+  });
+
+  test('says how many failed of those that ran', () => {
+    expect(quietVerdict({ ...end, failed: ['Tests'] })).toBe(
+      'verify failed: 1 of 6 checks in 2m 37s'
+    );
+  });
+});
+
+describe('quietVerdict, when only some checks were asked for and one failed', () => {
+  test('counts the failures of those that ran, not of all', () => {
+    expect(quietVerdict({ ...end, ran: 3, failed: ['Types'] })).toBe(
+      'verify failed: 1 of 3 checks in 2m 37s'
+    );
+  });
+});
+
+describe('verboseVerdict', () => {
+  test('keeps the words a bare run always had when every check passed', () => {
+    expect(verboseVerdict({ ...end, took: '3.1s' })).toBe('All checks passed in 3.1s');
+  });
+
+  test('says how many of all the checks it was when only some passed', () => {
+    expect(verboseVerdict({ ...end, ran: 3, took: '3.1s' })).toBe(
+      'All 3 of 6 checks passed in 3.1s'
+    );
+  });
+
+  test('keeps the words a bare run always had when checks failed', () => {
+    expect(verboseVerdict({ ...end, failed: ['Types', 'Lint'], took: '3.1s' })).toBe(
+      '2 checks failed in 3.1s'
+    );
+  });
+
+  test('says how many of those that ran failed when only some were asked for', () => {
+    expect(verboseVerdict({ ...end, ran: 3, failed: ['Types', 'Lint'], took: '3.1s' })).toBe(
+      '2 of 3 checks failed in 3.1s'
+    );
+  });
+});
+
+describe('notRunReason', () => {
+  test('stops every check after a failed Bun version', () => {
+    expect(notRunReason(1, 'Bun version')).toBe('not run: the wrong Bun');
+  });
+
+  test('runs a check after any other failure', () => {
+    expect(notRunReason(2, 'Lockfile')).toBeUndefined();
+  });
+
+  test('runs the first check, and every one when nothing failed', () => {
+    expect(notRunReason(0, 'Bun version')).toBeUndefined();
+    expect(notRunReason(3, undefined)).toBeUndefined();
+  });
+});
+
+describe('exitCode', () => {
+  test.each([
+    { stopped: undefined, passed: true, code: 0 },
+    { stopped: undefined, passed: false, code: 1 },
+    { stopped: 'SIGINT', passed: true, code: 130 },
+    { stopped: 'SIGTERM', passed: false, code: 143 }
+  ] as const)('is $code for stopped: $stopped, passed: $passed', (row) => {
+    expect(exitCode(row.stopped, row.passed)).toBe(row.code);
+  });
+});
+
+describe('quietFailure', () => {
+  test('puts the label and detail on a line, the output indented under it', () => {
+    expect(quietFailure('✗', 'Types', '2 problems', 'a.ts: bad\nb.ts: worse')).toBe(
+      '✗ Types: 2 problems\n  a.ts: bad\n  b.ts: worse'
+    );
+  });
+
+  test('says failed for a check with no detail', () => {
+    expect(quietFailure('✗', 'Lint', undefined, 'x')).toBe('✗ Lint: failed\n  x');
+  });
+
+  test('has no output lines for a check with no output', () => {
+    expect(quietFailure('✗', 'Lint', 'failed', '')).toBe('✗ Lint: failed');
+  });
+});

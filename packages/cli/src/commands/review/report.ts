@@ -1,18 +1,24 @@
-// What `bfloo review` shows, pure: the outcome, what was compared, the counts and each finding in
-// the words of `review`, then where the files were written. The unit spec checks it whole
+// What `bfloo review` shows, pure: the verdict, which way the review looked, the counts, the
+// findings as a tree by table (or, with none, the changes), what to do next, and the tables left
+// out and the files written, each part under the verdict as the design draws it. The pieces it
+// shares with `bfloo gate` are in `report/`. The unit spec checks it whole
 
 import { asPath, say } from '@bfloo/words';
 
+import { shortCommit } from '../../lib/git.ts';
+import { directionLines } from '../../output/direction.ts';
+import { nextStep } from '../../output/next-step.ts';
 import type { ExitCode, Line, Text } from '../../output/types.ts';
-import { SEVERITIES, SHOWN_LEFT_OUT } from '../../review/constants.ts';
-import {
-  comparedSentence,
-  failsSentence,
-  findingsDocsLine,
-  leftOutLines
-} from '../../review/report-words.ts';
+import { verdictLine } from '../../output/verdict.ts';
+import { assembled } from '../../report/assemble.ts';
+import { SHOWN_FINDINGS } from '../../report/constants.ts';
+import { recordCounts } from '../../report/counts.ts';
+import { findingsLink } from '../../report/findings-link.ts';
+import { reportFooter } from '../../report/footer.ts';
+import { listed } from '../../report/listing.ts';
+import { branchNote, nextWords, verdictSentence } from '../../report/review-words.ts';
+import { changeEntries, findingEntries } from '../../report/tree-entries.ts';
 import type { ReviewRecord } from '../../review/types.ts';
-import { SHOWN_FINDINGS } from './constants.ts';
 
 /** The files a run wrote, by what they hold, as the person named them. */
 export interface WrittenFiles {
@@ -22,65 +28,89 @@ export interface WrittenFiles {
   record?: string;
 }
 
-// A name shown as it is: the terminal marks nothing in a code span, as the comment does
-const asIs = (text: string): string => text;
-
-// What the changes and findings come to, in one line: `Changes: 3. Findings: danger 1, ...`
-function countsLine(record: ReviewRecord): string {
-  const counts = SEVERITIES.map((severity) => `${severity} ${record.counts[severity]}`);
-  return `Changes: ${record.changes.length}. Findings: ${counts.join(', ')}.`;
+// What the review lists under its counts: the findings by table, the first ones and how many more
+// there are; with no findings, the changes the same way; with neither, nothing
+function listing(record: ReviewRecord): Line[] {
+  const findings = record.findings.length > 0;
+  return findings
+    ? listed(findingEntries(record.findings), SHOWN_FINDINGS, 'finding')
+    : listed(changeEntries(record.changes), SHOWN_FINDINGS, 'change');
 }
 
-/**
- * Renders what a review found as a person reads it in a terminal: the outcome, and when it failed
- * what that means for the check, the two sides compared (the record's base is the merge base of
- * the ref it names and the head), the counts, each finding as `severity: sentence (code)` (the
- * first {@link SHOWN_FINDINGS}, the rest counted), the line that says where each is told when
- * there is any finding, the tables left out (the first {@link SHOWN_LEFT_OUT}, the rest counted),
- * and where the files were written. A record with no findings says why, in the words of the
- * comment: `No schema changes.` or `No destructive or risky steps found.`. The sentences the
- * comment shares are in `review/report-words.ts`.
- *
- * @param record - The review record.
- * @param written - The files that were written.
- * @returns The lines to print.
- */
-export function renderReview(record: ReviewRecord, written: WrittenFiles): Text {
-  // 1. The outcome, what it means when it failed, what was compared and the counts
-  const lines: Line[] = [
-    [{ text: `bfloo review: ${record.outcome}`, style: 'heading' }],
-    ...(record.outcome === 'failed' ? [[failsSentence()]] : []),
-    [comparedSentence(record, asIs)],
-    [countsLine(record)],
-    []
+// What to do and where each finding is told: the next step on a failed review, and a link to the
+// page that tells every finding when there is any
+function advice(record: ReviewRecord): Line[] {
+  const next = nextWords(record);
+  return [
+    ...(next === undefined ? [] : [nextStep(next)]),
+    ...(record.findings.length > 0 ? [findingsLink()] : [])
   ];
+}
 
-  // 2. The findings, or why there are none
-  if (record.findings.length === 0) {
-    lines.push([
-      record.changes.length === 0 ? 'No schema changes.' : 'No destructive or risky steps found.'
-    ]);
-  }
-  for (const finding of record.findings.slice(0, SHOWN_FINDINGS)) {
-    lines.push([`${finding.severity}: ${finding.sentence} (${finding.code})`]);
-  }
-  const more = record.findings.length - SHOWN_FINDINGS;
-  if (more > 0) {
-    lines.push([`And ${more} more ${more === 1 ? 'finding' : 'findings'}.`]);
-  }
-  if (record.findings.length > 0) lines.push([findingsDocsLine()]);
-
-  // 3. The tables left out, as the comment tells them
-  lines.push(...leftOutLines(record.leftOut, SHOWN_LEFT_OUT));
-
-  // 4. Where the files were written
+// The footer's facts: the tables left out, then the files written
+function footer(record: ReviewRecord, written: WrittenFiles): Line[] {
   const files = [
     ...(written.comment === undefined
       ? []
       : [say`Wrote the comment to ${asPath(written.comment)}.`]),
     ...(written.record === undefined ? [] : [say`Wrote the record to ${asPath(written.record)}.`])
   ];
-  return files.length === 0 ? lines : [...lines, [], ...files];
+  return reportFooter(record.leftOut, files);
+}
+
+/**
+ * Renders what a review found as a person reads it, on a terminal or in a pipe: the verdict line
+ * (`bfloo review`, `failed` or `passed`, and one sentence), under it, each part moved in two
+ * spaces and set apart by a blank line:
+ *
+ * - the direction: the base's name and the merge base's commit, an arrow, the head's name and
+ *   commit, and a dim line saying the head branched off the base;
+ * - the counts: the changes and each severity, a zero dim;
+ * - the findings as a tree by table, the tables holding a danger first, then a warning, then only
+ *   notes, and within a table the gravest first (the first {@link SHOWN_FINDINGS}, the rest
+ *   counted); with no findings, the changes as a tree by table, each with a sign;
+ * - when it failed, the next step, and when there is a finding, the link to the page that tells
+ *   each;
+ * - the footer, dim: the tables left out (the first `SHOWN_LEFT_OUT`, the rest counted), and
+ *   where the files were written.
+ *
+ * No Markdown shows: a name is bold. The words the pull request comment shares (the verdict's
+ * sentence, the next step, the note under the direction) are in `report/review-words.ts`; a
+ * finding's words for the tree are `findingParts`'s.
+ *
+ * @param record - The review record (its base is the merge base of the ref it names and the head).
+ * @param written - The files that were written.
+ * @param headName - The name to show for the head, which is the current branch for a head given
+ * as `HEAD`; left out, the head's ref as typed.
+ * @returns The lines to print.
+ */
+export function renderReview(
+  record: ReviewRecord,
+  written: WrittenFiles,
+  headName: string = record.head.ref
+): Text {
+  // 1. The verdict
+  const verdict = verdictLine(
+    'review',
+    record.outcome === 'failed'
+      ? { label: 'failed', tone: 'red' }
+      : { label: 'passed', tone: 'green' },
+    [verdictSentence(record)]
+  );
+
+  // 2. Each part that has anything to say, under it
+  return assembled(verdict, [
+    directionLines({
+      from: { name: record.base.ref, commit: shortCommit(record.base.commit) },
+      to: { name: headName, commit: shortCommit(record.head.commit) },
+      kind: 'change',
+      note: branchNote(headName, record.base.ref)
+    }),
+    [recordCounts(record)],
+    listing(record),
+    advice(record),
+    footer(record, written)
+  ]);
 }
 
 /**

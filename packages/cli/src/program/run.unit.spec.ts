@@ -4,8 +4,10 @@
 import { describe, expect, mock, test } from 'bun:test';
 
 import { COMMANDS } from '../commands/registry.ts';
+import { MANUAL_FOLDER } from '../output/constants.ts';
 import { render } from '../output/terminal.ts';
 import type { Outcome } from '../output/types.ts';
+import { BFLOO_HELP, exitCodesLine } from './help.fixtures.ts';
 import { JSON_OPTION } from './options.ts';
 import { run } from './run.ts';
 import type { Command, OptionValues } from './types.ts';
@@ -33,7 +35,12 @@ const runCheck = mock(async (values: OptionValues): Promise<Outcome> => ({
 
 // A command with a value and a switch, whose run is `runCheck`
 const CHECK: Command = {
-  summary: 'Check that every database can be reached',
+  summary: 'check that every database can be reached',
+  examples: ['bfloo check --env production'],
+  exitCodes: [
+    [0, 'reached'],
+    [1, 'one failed']
+  ],
   options: {
     env: { type: 'string', value: 'name', description: 'Only this environment' },
     quiet: { type: 'boolean', short: 'q', description: 'Print only what failed' }
@@ -47,7 +54,9 @@ const WITH_CHECK = new Map([['check', CHECK]]);
 // A command that says whether its context lets it ask, taking `--json` as a command that gives
 // JSON does
 const ASKING: Command = {
-  summary: 'Say whether questions can be asked',
+  summary: 'say whether questions can be asked',
+  examples: ['bfloo asking'],
+  exitCodes: [[0, 'said']],
   options: { json: JSON_OPTION },
   run: async (_, { ask }) => ({
     exitCode: 0,
@@ -59,35 +68,23 @@ const ASKING: Command = {
 // Questions a context offers, which no spec answers
 const NEVER_ASKED = () => Promise.reject(new Error('No question is answered in this spec.'));
 
-// What `bfloo --help` prints
-const BFLOO_HELP = [
-  'Usage: bfloo <command> [options]',
-  '',
-  'Commands:',
-  '  init    Start a project: its config, from the database address it already sets',
-  "  env     Show where the config's variables come from, never their values",
-  '  ping    Check that each database the config lists can be reached, safely',
-  "  review  Replays a pull request's migrations and reviews what they do",
-  '  gate    Blocks a deploy to a database that has drifted, or a dangerous change',
-  '',
-  'Options:',
-  '  -h, --help     Show this help',
-  "      --version  Show bfloo's version",
-  '',
-  "Run 'bfloo <command> --help' for a command's options.",
-  ''
-].join('\n');
-
-// `check`'s own help
+// `check`'s own help: its examples and exit codes as declared above, and its page
 const CHECK_HELP = [
-  'Usage: bfloo check [options]',
+  'bfloo check: check that every database can be reached',
   '',
-  'Check that every database can be reached',
+  'Usage',
+  '  bfloo check [options]',
   '',
-  'Options:',
-  '      --env <name>  Only this environment',
-  '  -q, --quiet       Print only what failed',
-  '  -h, --help        Show this help',
+  'Options',
+  '      --env <name>   Only this environment',
+  '  -q, --quiet        Print only what failed',
+  '  -h, --help         Show this help',
+  '',
+  'Examples',
+  '  bfloo check --env production',
+  '',
+  exitCodesLine('0 reached', '1 one failed'),
+  `Manual       ${MANUAL_FOLDER}check.md`,
   ''
 ].join('\n');
 
@@ -115,7 +112,19 @@ describe('run', () => {
     expect(outcome).toEqual({
       exitCode: 2,
       stdout: '',
-      stderr: "Unknown option '--verbose'.\nRun 'bfloo --help' to see how to call it.\n"
+      stderr: '✗ bfloo has no option --verbose\n\n  Next: bfloo --help lists every option.\n'
+    });
+  });
+
+  test("says which of bfloo's own options an unknown one was likely meant to be", async () => {
+    const outcome = await bfloo(['--versoin']);
+
+    expect(outcome).toEqual({
+      exitCode: 2,
+      stdout: '',
+      stderr:
+        '✗ bfloo has no option --versoin. Did you mean --version?\n\n' +
+        '  Next: bfloo --help lists every option.\n'
     });
   });
 
@@ -125,26 +134,36 @@ describe('run', () => {
     expect(outcome).toEqual({
       exitCode: 2,
       stdout: '',
-      stderr:
-        "Unexpected argument 'check'. This command does not take positional arguments.\n" +
-        "Run 'bfloo --help' to see how to call it.\n"
+      stderr: '✗ bfloo takes no argument check\n\n  Next: bfloo --help lists every option.\n'
     });
     expect(runCheck).toHaveBeenCalledTimes(0);
   });
 
+  test('says which command an unknown one was likely meant to be', async () => {
+    const outcome = await bfloo(['chekc'], WITH_CHECK);
+
+    expect(outcome).toEqual({
+      exitCode: 2,
+      stdout: '',
+      stderr:
+        '✗ bfloo has no command chekc. Did you mean check?\n\n' +
+        '  Next: bfloo --help lists every command.\n'
+    });
+  });
+
   test.each([
-    { name: 'chekc' },
     // Names every plain object inherits, which a lookup in an object would find
     { name: 'constructor' },
     { name: '__proto__' },
-    { name: 'toString' }
-  ])('refuses $name as an unknown command', async ({ name }) => {
+    { name: 'toString' },
+    { name: 'frobnicate' }
+  ])('refuses $name as an unknown command, with none to suggest', async ({ name }) => {
     const outcome = await bfloo([name], WITH_CHECK);
 
     expect(outcome).toEqual({
       exitCode: 2,
       stdout: '',
-      stderr: `Unknown command '${name}'.\nRun 'bfloo --help' to see the commands.\n`
+      stderr: `✗ bfloo has no command ${name}\n\n  Next: bfloo --help lists every command.\n`
     });
   });
 
@@ -212,51 +231,62 @@ describe('run', () => {
       {
         call: 'an option it does not take',
         args: ['check', '--db', 'main'],
-        problem: "Unknown option '--db'."
+        problem: 'bfloo check has no option --db'
       },
       {
         call: 'an option it does not take, before --help',
         args: ['check', '--db', 'main', '--help'],
-        problem: "Unknown option '--db'."
+        problem: 'bfloo check has no option --db'
       },
       {
         call: 'an option it does not take, after --help',
         args: ['check', '--help', '--db', 'main'],
-        problem: "Unknown option '--db'."
+        problem: 'bfloo check has no option --db'
+      },
+      {
+        call: 'an option it does not take, with the nearest it does',
+        args: ['check', '--quite'],
+        problem: 'bfloo check has no option --quite. Did you mean --quiet?'
+      },
+      {
+        call: 'a short option it does not take',
+        args: ['check', '-x'],
+        problem: 'bfloo check has no option -x'
       },
       {
         call: "bfloo's own option",
         args: ['check', '--version'],
-        problem: "Unknown option '--version'."
+        problem: 'bfloo check has no option --version'
       },
       {
         call: 'an option with its value left out',
         args: ['check', '--env'],
-        problem: "Option '--env <value>' argument missing."
+        problem: '--env needs a value: --env <name>'
       },
       {
         call: 'a value that starts with a dash',
         args: ['check', '--env', '-q'],
-        problem:
-          "Option '--env' argument is ambiguous.\n" +
-          "Did you forget to specify the option argument for '--env'?\n" +
-          "To specify an option argument starting with a dash use '--env=-XYZ'."
+        problem: '--env needs a value: --env <name>'
       },
       {
         call: 'a value given twice',
         args: ['check', '--env', 'production', '--env', 'staging'],
-        problem: "Option '--env' is given twice: it takes one value."
+        problem: '--env is given twice: it takes one value'
       },
       {
         call: 'a value given twice, once with =',
         args: ['check', '--env=production', '--env', 'staging'],
-        problem: "Option '--env' is given twice: it takes one value."
+        problem: '--env is given twice: it takes one value'
+      },
+      {
+        call: 'a value given to a switch',
+        args: ['check', '--quiet=1'],
+        problem: '--quiet takes no value'
       },
       {
         call: 'an argument no option takes',
         args: ['check', 'production'],
-        problem:
-          "Unexpected argument 'production'. This command does not take positional arguments."
+        problem: 'bfloo check takes no argument production'
       }
     ])('refuses $call, and runs nothing', async ({ args, problem }) => {
       const outcome = await bfloo(args, WITH_CHECK);
@@ -264,21 +294,22 @@ describe('run', () => {
       expect(outcome).toEqual({
         exitCode: 2,
         stdout: '',
-        stderr: `${problem}\nRun 'bfloo check --help' to see its options.\n`
+        stderr: `✗ ${problem}\n\n  Next: bfloo check --help lists every option.\n`
       });
       expect(runCheck).toHaveBeenCalledTimes(0);
     });
 
-    // A line holds no line break (`Line`), so the problem's sentences come as lines of their own
-    test('gives each line of a problem a line of its own', async () => {
-      const outcome = await run(['check', '--env', '-q'], WITH_CHECK, CONTEXT);
+    // A name is marked by what it is, never put in quotes, and the next step's command is bold
+    test('marks the command, the option and the next step, and quotes nothing', async () => {
+      const outcome = await run(['check', '--db', 'main'], WITH_CHECK, CONTEXT);
 
-      expect(outcome.stderr).toEqual([
-        ["Option '--env' argument is ambiguous."],
-        ["Did you forget to specify the option argument for '--env'?"],
-        ["To specify an option argument starting with a dash use '--env=-XYZ'."],
-        ["Run '", { text: 'bfloo check --help', style: 'command' }, "' to see its options."]
-      ]);
+      expect(outcome.stderr[0]).toContainEqual({ text: 'bfloo check', style: 'command' });
+      expect(outcome.stderr[0]).toContainEqual({ text: '--db', style: 'command' });
+      expect(outcome.stderr.at(-1)).toContainEqual({
+        text: 'bfloo check --help',
+        style: 'command'
+      });
+      expect(render(outcome.stderr, 0)).not.toContain("'");
     });
 
     // A mistake in the command table is a bug to fix, never a wrong call to blame on the person

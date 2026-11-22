@@ -4,18 +4,19 @@
 // server that can't be reached or a read that fails
 
 import { describe, expect, onTestFinished, spyOn, test } from 'bun:test';
-import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
+import { failureSentence } from '@bfloo/database/connection/explain';
 import { openConnection } from '@bfloo/database/connection/open';
 import { readOnly } from '@bfloo/database/connection/session';
 import type { Settings } from '@bfloo/database/connection/settings';
-import { closedPort, settingsOf } from '@bfloo/database/test/postgres.fixtures';
+import { closedPort, cuttingRelay, settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import {
   type DatabaseConnection,
   describePostgres,
   eventually,
-  freshDatabase
+  freshDatabase,
+  testRole
 } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
@@ -40,7 +41,7 @@ async function snapshotOf(
 ): Promise<Snapshot> {
   const read = await readSnapshot(settingsOf(connection, undefined, login));
   if ('problem' in read) {
-    throw new Error(plain(read.problem));
+    throw new Error(plain(failureSentence(read.problem)));
   }
   return read.snapshot;
 }
@@ -48,9 +49,9 @@ async function snapshotOf(
 // The time limit on each statement of a read-only session, in milliseconds: ten seconds
 const LIMIT = 10_000;
 
-// The words of a read's problem as plain text; undefined for a read that gave a snapshot
+// A read's problem as a sentence in plain text; undefined for a read that gave a snapshot
 function problemOf(read: Awaited<ReturnType<typeof readSnapshot>>): string | undefined {
-  return 'problem' in read ? plain(read.problem) : undefined;
+  return 'problem' in read ? plain(failureSentence(read.problem)) : undefined;
 }
 
 // The oids of the built-in types a test reads, with the oid of the collation a column of each has
@@ -188,28 +189,6 @@ function enumType(name: string, labels: string[], namespace = 'public') {
   } satisfies SnapshotEnum;
 }
 
-// A login role of the test's own, not a superuser; dropped when the test ends, after the test's
-// database, from the server's own database
-async function loginRole(connection: DatabaseConnection, sql: Client) {
-  // The role, with a password made for it
-  const user = `app_${randomUUID().replaceAll('-', '')}`;
-  const password = randomUUID();
-  await sql.query(`CREATE ROLE "${user}" LOGIN PASSWORD '${password}'`);
-
-  // Dropped once its database is gone, as roles outlive a database
-  onTestFinished(async () => {
-    const client = new Client({ ...connection, database: 'postgres' });
-    client.on('error', () => {});
-    try {
-      await client.connect();
-      await client.query(`DROP ROLE "${user}"`);
-    } finally {
-      await client.end();
-    }
-  });
-  return { user, password };
-}
-
 describePostgres("the run's server", () => {
   describe('readSnapshot', () => {
     // The server is told the settings' query limit, not their connect limit, which differs here
@@ -223,6 +202,22 @@ describePostgres("the run's server", () => {
       const statements = spy.mock.calls.map(([statement]) => statement);
 
       expect(statements).toContain('SET LOCAL statement_timeout = 3000');
+    });
+
+    // A relay ends the connection as the tables are asked for (it cuts on the first statement that
+    // mentions `pg_class`), with no word from the server, as a dropped network does
+    test('says a connection closed partway through the read, and to try again', async () => {
+      const { connection } = await freshDatabase();
+      const relay = await cuttingRelay(connection, 'pg_class');
+
+      const read = await readSnapshot({ ...settingsOf(connection), ...relay });
+
+      expect(read).toEqual({
+        problem: {
+          what: [`127.0.0.1:${relay.port} closed the connection partway`],
+          next: ['try again']
+        }
+      });
     });
 
     test('gives no tables for an empty database', async () => {
@@ -617,7 +612,7 @@ describePostgres("the run's server", () => {
       const { connection, sql } = await freshDatabase();
       // A role that can connect but cannot read the defaults the columns query joins
       await sql.query('REVOKE SELECT ON pg_catalog.pg_attrdef FROM PUBLIC');
-      const role = await loginRole(connection, sql);
+      const role = await testRole(connection, sql, 'app');
 
       const read = await readSnapshot(settingsOf(connection, undefined, role));
 
@@ -627,7 +622,7 @@ describePostgres("the run's server", () => {
       );
 
       expect({ said: problemOf(read), sessions: sessions.rows }).toEqual({
-        said: `${connection.host}:${connection.port} answered with an error: permission denied for table pg_attrdef`,
+        said: `${connection.host}:${connection.port} answered with an error: permission denied for table pg_attrdef.`,
         sessions: [{ n: 0 }]
       });
     });
@@ -1822,7 +1817,7 @@ describePostgres("the run's server", () => {
     test('prints the same under a role that sets a time zone and a date style', async () => {
       const plainDatabase = await printedDatabase();
       const { connection, sql } = await printedDatabase();
-      const role = await loginRole(connection, sql);
+      const role = await testRole(connection, sql, 'app');
       await sql.query(
         `ALTER ROLE "${role.user}" SET timezone = 'America/New_York'; ALTER ROLE "${role.user}" SET datestyle = 'SQL, DMY'`
       );
@@ -1846,7 +1841,7 @@ describePostgres("the run's server", () => {
     ): Promise<Result> {
       const opened = await openConnection(settingsOf(connection));
       if ('problem' in opened) {
-        throw new Error(plain(opened.problem));
+        throw new Error(plain(failureSentence(opened.problem)));
       }
       try {
         return await readOnly(opened.client, work, LIMIT);
@@ -1924,7 +1919,7 @@ describePostgres("the run's server", () => {
     ) {
       const opened = await openConnection(settingsOf(connection, undefined, login));
       if ('problem' in opened) {
-        throw new Error(plain(opened.problem));
+        throw new Error(plain(failureSentence(opened.problem)));
       }
       const { client } = opened;
       try {
@@ -1984,7 +1979,7 @@ describePostgres("the run's server", () => {
     ) {
       const opened = await openConnection(settingsOf(connection));
       if ('problem' in opened) {
-        throw new Error(plain(opened.problem));
+        throw new Error(plain(failureSentence(opened.problem)));
       }
       try {
         for (const statement of statements) {
@@ -2030,7 +2025,7 @@ describePostgres("the run's server", () => {
     // that answers as a read-only transaction at one moment; the guard still refuses a plain one
     test('refuses a plain transaction though the role’s search_path finds another current_setting', async () => {
       const { connection, sql } = await freshDatabase();
-      const role = await loginRole(connection, sql);
+      const role = await testRole(connection, sql, 'app');
       await sql.query(`CREATE FUNCTION public.current_setting(text) RETURNS text LANGUAGE sql
         AS $$ SELECT CASE $1 WHEN 'transaction_isolation' THEN 'repeatable read' ELSE 'on' END $$`);
       await sql.query(`ALTER ROLE "${role.user}" SET search_path = public, pg_catalog`);
@@ -2061,7 +2056,7 @@ describePostgres("the run's server", () => {
     ) {
       const opened = await openConnection(settingsOf(connection, undefined, login));
       if ('problem' in opened) {
-        throw new Error(plain(opened.problem));
+        throw new Error(plain(failureSentence(opened.problem)));
       }
       const { client } = opened;
       try {
@@ -2089,7 +2084,7 @@ describePostgres("the run's server", () => {
     // has the settings its role gave it
     test('leaves the session’s settings as they were, after a read and after a failed one', async () => {
       const { connection, sql } = await freshDatabase();
-      const role = await loginRole(connection, sql);
+      const role = await testRole(connection, sql, 'app');
       await sql.query(
         `ALTER ROLE "${role.user}" SET timezone = 'America/New_York';
          ALTER ROLE "${role.user}" SET datestyle = 'SQL, DMY';
@@ -2128,7 +2123,7 @@ describe("readSnapshot, without the run's server", () => {
     const read = await readSnapshot(settings);
 
     expect(problemOf(read)).toBe(
-      `127.0.0.1:${port} refused the connection: is PostgreSQL running there?`
+      `127.0.0.1:${port} refused the connection: start PostgreSQL there, or check the host and port.`
     );
   });
 });

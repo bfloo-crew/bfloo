@@ -16,6 +16,9 @@ const OUTSIDE = 'not a git repository (or any of the parent directories)';
 // it runs, they would make it answer of that repository
 const ELSEWHERE = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']);
 
+// What a branch's full ref starts with, which `symbolic-ref` prints and a short name leaves off
+const BRANCH_REF_PREFIX = 'refs/heads/';
+
 /** The rule that ignores a file, as `git check-ignore` names it. */
 export interface IgnoreRule {
   /** The file the rule is written in, relative to the repository's root, or absolute. */
@@ -215,6 +218,32 @@ export function commitOf(
 }
 
 /**
+ * Finds the branch `HEAD` is on, by its short name: its full ref (`refs/heads/foo`) with the
+ * prefix taken off, so a tag of the same name does not turn it into `heads/foo`.
+ *
+ * @param folder - A folder of the repository, which exists.
+ * @param env - The environment git runs with: the person's own.
+ * @returns The branch's name (`drop-nickname`); `undefined` when `HEAD` is detached, or git can't
+ * answer.
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function currentBranchOf(
+  folder: string,
+  env: Readonly<Record<string, string | undefined>>
+): string | undefined {
+  // 1. `symbolic-ref` fails (status 128) on a detached `HEAD`; the full ref is asked for, as
+  // `--short` prints `heads/foo` when a tag named `foo` exists
+  const found = runGit(folder, ['symbolic-ref', '--quiet', 'HEAD'], env);
+
+  // 2. The ref git printed, when it printed one
+  const ref = found !== undefined && found.status === 0 ? found.stdout.trim() : '';
+
+  // 3. Its branch name, which is what follows `refs/heads/`
+  const name = ref.startsWith(BRANCH_REF_PREFIX) ? ref.slice(BRANCH_REF_PREFIX.length) : '';
+  return name === '' ? undefined : name;
+}
+
+/**
  * Finds the merge base of two commits: the newest commit both come from, where one branch left
  * the other.
  *
@@ -240,6 +269,24 @@ export function mergeBaseOf(
 
   // 2. The hash git printed: a failure (status 1) is no common ancestor
   return found !== undefined && found.status === 0 ? found.stdout.trim() : undefined;
+}
+
+/**
+ * Tells whether a repository is a shallow clone: one whose history before its newest commits was
+ * left out (as of 2026-11-21), which is why a ref may name no commit there.
+ *
+ * @param folder - A folder of the repository, which exists.
+ * @param env - The environment git runs with: the person's own.
+ * @returns `true` when git says the repository is shallow; `false` when it says it is not, and
+ * when git can't answer (a version too old to know the question, or no repository).
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function isShallow(
+  folder: string,
+  env: Readonly<Record<string, string | undefined>>
+): boolean {
+  const asked = runGit(folder, ['rev-parse', '--is-shallow-repository'], env);
+  return asked !== undefined && asked.status === 0 && asked.stdout.trim() === 'true';
 }
 
 /**

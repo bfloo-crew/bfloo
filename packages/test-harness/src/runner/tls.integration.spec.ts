@@ -1,8 +1,9 @@
 // The run's TLS: the certificates openssl makes and what they are for, the server taking TLS with
-// them and refusing a `tls_only_` role without, and an openssl that fails or isn't there
+// them and refusing a `tls_only` role (`testRole`'s kind) without, and an openssl that fails or
+// isn't there
 
-import { describe, expect, onTestFinished, test } from 'bun:test';
-import { createPrivateKey, randomUUID, X509Certificate } from 'node:crypto';
+import { describe, expect, test } from 'bun:test';
+import { createPrivateKey, X509Certificate } from 'node:crypto';
 import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client, type ClientConfig } from 'pg';
@@ -11,7 +12,8 @@ import {
   type DatabaseConnection,
   describePostgres,
   freshDatabase,
-  serverTls
+  serverTls,
+  testRole
 } from '../postgres.ts';
 import { runProcess } from '../process.ts';
 import { tempFolder } from '../temp-folder.ts';
@@ -77,28 +79,6 @@ async function refusal(connection: DatabaseConnection, settings: ClientConfig) {
   );
   await client.end();
   return failure;
-}
-
-// A login role of the test's own that the server takes over TLS only, by its name. It is
-// dropped when the test ends, after the test's database, the last thing it could connect to
-async function tlsOnlyRole(connection: DatabaseConnection, sql: Client) {
-  // The role, under a name no other test holds, with a password made for it
-  const user = `tls_only_${randomUUID().replaceAll('-', '')}`;
-  const password = randomUUID();
-  await sql.query(`CREATE ROLE "${user}" LOGIN PASSWORD '${password}'`);
-
-  // Dropped when the test ends, from the server's own database, as roles outlive a database
-  onTestFinished(async () => {
-    const client = new Client({ ...connection, database: 'postgres' });
-    client.on('error', () => {});
-    try {
-      await client.connect();
-      await client.query(`DROP ROLE "${user}"`);
-    } finally {
-      await client.end();
-    }
-  });
-  return { user, password };
 }
 
 // openssl and the server's TLS, skipped where the run has no openssl
@@ -218,24 +198,32 @@ describePostgres(
         });
       });
 
+      test('allows 300 connections, as the specs open many at a time', async () => {
+        const { sql } = await freshDatabase();
+
+        const { rows } = await sql.query('SHOW max_connections');
+
+        expect(rows).toEqual([{ max_connections: '300' }]);
+      });
+
       test('takes the superuser without TLS, as the harness connects', async () => {
         const { connection } = await freshDatabase();
 
         expect(await encrypted(connection, { ssl: false })).toBe(false);
       });
 
-      test('refuses a tls_only_ role without TLS', async () => {
+      test('refuses a tls_only role without TLS', async () => {
         const { connection, sql } = await freshDatabase();
-        const role = await tlsOnlyRole(connection, sql);
+        const role = await testRole(connection, sql, 'tls_only');
 
         expect(await refusal(connection, { ...role, ssl: false })).toMatchObject({
           code: '28000'
         });
       });
 
-      test('takes a tls_only_ role over TLS', async () => {
+      test('takes a tls_only role over TLS', async () => {
         const { connection, sql } = await freshDatabase();
-        const role = await tlsOnlyRole(connection, sql);
+        const role = await testRole(connection, sql, 'tls_only');
         const { authority } = serverTls(connection);
 
         expect(await encrypted(connection, { ...role, ssl: { ca: authority } })).toBe(true);

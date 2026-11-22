@@ -42,24 +42,16 @@ async function run(values: OptionValues, { cwd, shell }: Context): Promise<Outco
     ...resolveEnvironment(config, name, shell, files)
   }));
   const report =
-    format === 'json' ? json(envJson(environments, files)) : renderEnv(environments, files);
+    format === 'json' ? json(envJson(environments, files)) : renderEnv(environments, files, asked);
 
   // 5. The exit code: asked about one environment, a variable not set fails the run, so a CI step
   // can rely on it; across them all it is a report, as production's are rarely on a laptop. A
-  // variable set only to nothing counts as not set. The JSON says which in each variable's
-  // status, so only the text adds a line
+  // variable set only to nothing counts as not set. The verdict line says it in the text, and
+  // each variable's status in the JSON
   const unset = environments.flatMap(({ variables }) =>
     variables.filter(({ found }) => found === undefined)
   ).length;
-  if (asked === undefined || unset === 0) {
-    return { exitCode: 0, stdout: report, stderr: [] };
-  }
-  const variables = unset === 1 ? "1 variable isn't" : `${unset} variables aren't`;
-  return {
-    exitCode: 1,
-    stdout: report,
-    stderr: format === 'json' ? [] : [[`${variables} set in ${asked}.`]]
-  };
+  return { exitCode: asked === undefined || unset === 0 ? 0 : 1, stdout: report, stderr: [] };
 }
 
 /**
@@ -67,14 +59,20 @@ async function run(values: OptionValues, { cwd, shell }: Context): Promise<Outco
  * `--env` names, and never a value.
  *
  * Exit code 0 when the report is shown; 1 when `--env` names an environment with a variable not
- * set, or set only to nothing (said on stderr too), or when no project is here, or its config
+ * set, or set only to nothing (its verdict line says so), or when no project is here, or its config
  * can't be read or has problems; 2 when `--env` names an environment the config doesn't have.
  *
  * `--json` gives the same report as one line of JSON on stdout ({@link envJson}), and each problem
  * in it as a `--json` problem, with the same exit codes.
  */
 export const ENV: Command = {
-  summary: "Show where the config's variables come from, never their values",
+  summary: "show where the config's variables come from, never their values",
+  examples: ['bfloo env', 'bfloo env --env production'],
+  exitCodes: [
+    [0, 'shown'],
+    [1, 'a variable not set or no sound project'],
+    [2, 'a wrong call']
+  ],
   options: {
     env: {
       type: 'string',

@@ -21,6 +21,18 @@ export const JSON_OPTION: CommandOption = {
 };
 
 /**
+ * An option as the help and an error write it: `--env <name>` for an option that takes a value,
+ * named as the help shows it (`<value>` when its declaration names none), `--json` for a switch.
+ *
+ * @param name - The option's long name.
+ * @param option - The option, as its command declares it.
+ * @returns The text, without its letter.
+ */
+export function optionLabel(name: string, option: CommandOption): string {
+  return option.type === 'string' ? `--${name} <${option.value ?? 'value'}>` : `--${name}`;
+}
+
+/**
  * The form a command was asked to give its result in, from its options.
  *
  * @param values - The command's options, as given.

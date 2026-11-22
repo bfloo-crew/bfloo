@@ -8,7 +8,7 @@ import type { Settings } from '@bfloo/database/connection/settings';
 import { defaultMode, unverified, urlTls } from '@bfloo/database/connection/tls';
 import { parseUrl } from '@bfloo/database/connection/url';
 import { DEFAULT_PORT } from '@bfloo/database/lib/postgres';
-import { asKey, asVariable, say, type Words } from '@bfloo/words';
+import { asKey, asName, asVariable, say, type Words } from '@bfloo/words';
 
 import type { Config_ConnectionSchema } from '../config/schema/connection.ts';
 import { variablesIn } from '../config/schema/values.ts';
@@ -29,6 +29,21 @@ export function unsetVariables(
   values: ReadonlyMap<string, string>
 ): string[] {
   return [...new Set(variablesIn(connection))].filter((name) => !values.has(name));
+}
+
+/**
+ * Names the variable that gives a connection's password: its whole address's variable for a
+ * connection written as a `url` (the password is in the address), or the variable its `password`
+ * reads.
+ *
+ * @param connection - The connection, as the config gives it.
+ * @returns The variable's name; `undefined` when the connection reads its password from none (a
+ * connection with no `password`).
+ */
+export function passwordVariable(
+  connection: z.infer<typeof Config_ConnectionSchema>
+): string | undefined {
+  return 'url' in connection ? connection.url.env : connection.password?.env;
 }
 
 /**
@@ -84,7 +99,7 @@ export function connectionSettings(
   // 4. Parts: a host reached over TCP, and the port as written, as read, or the default
   const host = read(connection.host);
   if (host.startsWith('/')) {
-    return { problem: say`The host '${host}' is a Unix socket: bfloo connects over TCP.` };
+    return { problem: say`The host ${asName(host)} is a Unix socket: bfloo connects over TCP.` };
   }
   const port = connection.port === undefined ? DEFAULT_PORT : portOf(connection.port, read);
   if (typeof port !== 'number') {
@@ -145,7 +160,7 @@ function refusingUnverified(
 
   // 3. The refusal, said to be this one, the key that allows it written out as the fix
   return {
-    problem: say`${asked}: ${open}. ${instead}, or allow it for this connection in the configuration file with:`,
+    problem: say`${asked}: ${open}. ${instead}, or allow it for this connection in the configuration file`,
     fix: ['allow_unverified_tls: true'],
     unverified: true
   };

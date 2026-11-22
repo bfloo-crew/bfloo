@@ -1,103 +1,236 @@
-// Why a connection failed, in a person's words: what the network, TLS or PostgreSQL said, as
-// what to do about it, in the words of the way the connection is written (a URL's parameters, or
-// the words the settings give for their parts). The password is never in a message, whatever a
-// library wrote
+// Why a connection failed, in a person's words: what the network, TLS or PostgreSQL said, as a
+// short phrase and what to do about it, in the words of the way the connection is written (a
+// URL's parameters, or the words the settings give for their parts). The password is never in a
+// message, whatever a library wrote
 
 import { errorCode } from '@bfloo/error-code';
-import { asVariable, say, type Words } from '@bfloo/words';
+import {
+  asName,
+  asVariable,
+  say,
+  sentence,
+  startingSentence,
+  type Word,
+  type Words
+} from '@bfloo/words';
 
-import { NO_PASSWORD } from './constants.ts';
+import { NO_PASSWORD, WRONG_PASSWORD } from './constants.ts';
+import { hideSecrets } from './secret.ts';
 import { namesOf, placeOf, type Settings } from './settings.ts';
 import { unverified } from './tls.ts';
 
+/**
+ * Why a connection failed, as a short phrase and what to do about it.
+ *
+ * | Field  | Holds                                                                            |
+ * | ------ | -------------------------------------------------------------------------------- |
+ * | `what` | What happened, as a phrase to read in a row or after a label: its first letter   |
+ * |        | lowercase unless an address or a marked name starts it, no full stop, every name |
+ * |        | (host, role, database, server name) marked `asName`, never quoted                |
+ * | `next` | What to do, a lowercase phrase with no full stop; left out where there is        |
+ * |        | nothing to do but try again, or where a program's own next step says it better   |
+ * | `code` | The code that told the failure apart, when one did (`28P01`), for a program that |
+ * |        | says more of one failure than the words do; left out for the rest                |
+ */
+export interface Failure {
+  /** What happened, as above. */
+  what: Words;
+  /** What to do, as above; left out: nothing but to try again, or the program's own. */
+  next?: Words;
+  /** The code that told the failure apart; left out when none did. */
+  code?: string;
+}
+
+// What a failure says before its code is known: its phrase, and what to do
+type Said = Omit<Failure, 'code'>;
+
 // What each failure is, by its code: a system's (ECONNREFUSED), TLS's (CERT_HAS_EXPIRED),
-// PostgreSQL's (28P01) or bfloo's own, as text, or as words where it names the variable. The place
-// is the server's `host:port`
-const BY_CODE = new Map<string, (settings: Settings, place: string) => string | Words>([
-  ['ECONNREFUSED', (_, place) => `${place} refused the connection: is PostgreSQL running there?`],
-  ['ENOTFOUND', ({ host }) => `The host '${host}' can't be found.`],
-  ['EAI_AGAIN', ({ host }) => `The host '${host}' can't be found right now: is the network up?`],
-  ['ETIMEDOUT', (_, place) => `${place} didn't answer in time.`],
-  ['EHOSTUNREACH', (_, place) => `${place} can't be reached from this machine.`],
-  ['ENETUNREACH', (_, place) => `${place} can't be reached: this machine has no route to it.`],
-  ['ECONNRESET', (_, place) => `${place} closed the connection before it was made.`],
-  ['EPIPE', (_, place) => `${place} closed the connection before it was made.`],
+// PostgreSQL's (28P01) or bfloo's own, as what it is and what to do. The place is the server's
+// `host:port`, which a phrase may start with, as it is an address
+const BY_CODE = new Map<string, (settings: Settings, place: string) => Said>([
   [
-    '28P01',
-    ({ user }) => `The server refused the password for '${user}', or has no role by that name.`
+    'ECONNREFUSED',
+    (_, place) => ({
+      what: [`${place} refused the connection`],
+      next: ['start PostgreSQL there, or check the host and port']
+    })
   ],
-  ['3D000', ({ database }, place) => `${place} has no database '${database}'.`],
+  [
+    'ENOTFOUND',
+    ({ host }) => ({
+      what: say`${asName(host)} can't be found`,
+      next: ["check the host's name, or the network"]
+    })
+  ],
+  [
+    'EAI_AGAIN',
+    ({ host }) => ({
+      what: say`${asName(host)} can't be found right now`,
+      next: ['check that the network is up, then try again']
+    })
+  ],
+  ['ETIMEDOUT', (_, place) => timedOut(place)],
+  [
+    'EHOSTUNREACH',
+    (_, place) => ({
+      what: [`${place} can't be reached from this machine`],
+      next: ["check the host's name, or the network"]
+    })
+  ],
+  [
+    'ENETUNREACH',
+    (_, place) => ({
+      what: [`${place} can't be reached, as this machine has no route to it`],
+      next: ['check the network']
+    })
+  ],
+  ['ECONNRESET', (_, place) => closedEarly(place)],
+  ['EPIPE', (_, place) => closedEarly(place)],
+  [
+    WRONG_PASSWORD,
+    ({ user }) => ({
+      what: say`the server refused the password for ${asName(user)}, or has no role by that name`
+    })
+  ],
+  [
+    '3D000',
+    ({ database }, place) => ({
+      what: say`${place} has no database ${asName(database)}`,
+      next: ["create it, or check the database's name"]
+    })
+  ],
   [
     '53300',
-    (_, place) => `${place} has too many connections open: try again, or raise its max_connections.`
+    (_, place) => ({
+      what: [`${place} has too many connections open`],
+      next: ['try again, or raise its max_connections']
+    })
   ],
-  ['57P03', (_, place) => `${place} is starting up or shutting down: try again in a moment.`],
-  ['57014', (_, place) => `${place} didn't answer in time.`],
+  [
+    '57P03',
+    (_, place) => ({
+      what: [`${place} is starting up or shutting down`],
+      next: ['try again in a moment']
+    })
+  ],
+  // The server's own time limit on a statement, `statement_timeout`
+  ['57014', (_, place) => ({ what: [`${place} didn't answer in time`] })],
   [
     '57P01',
-    (_, place) =>
-      `${place} ended the session: an administrator or a shutdown stopped it. Try again.`
+    (_, place) => ({
+      what: [`${place} ended the session, as an administrator or a shutdown stopped it`],
+      next: ['try again']
+    })
   ],
   [
     NO_PASSWORD,
     (settings) =>
-      say`The server asks for a password, and ${settings.url === undefined ? say`the connection gives none: add ${namesOf(settings).password}` : say`${asVariable(settings.url)} gives none`}.`
+      settings.url === undefined
+        ? {
+            what: ['the server asks for a password, and the connection gives none'],
+            next: say`add ${namesOf(settings).password}`
+          }
+        : { what: say`the server asks for a password, and ${asVariable(settings.url)} gives none` }
   ],
   ...[
     'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
     'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
     'SELF_SIGNED_CERT_IN_CHAIN',
     'DEPTH_ZERO_SELF_SIGNED_CERT'
-  ].map((code): [string, (settings: Settings) => Words] => [
+  ].map((code): [string, (settings: Settings) => Said] => [
     code,
-    (settings) =>
-      say`The server's certificate isn't signed by an authority trusted here: ${
+    (settings) => ({
+      what: ["the server's certificate isn't signed by an authority trusted here"],
+      next:
         settings.url === undefined
-          ? say`set ${namesOf(settings).caFile} to the certificate of the authority that signed it.`
-          : say`add sslrootcert= with the certificate of the authority that signed it to ${asVariable(settings.url)}.`
-      }`
+          ? say`set ${namesOf(settings).caFile} to the certificate of the authority that signed it`
+          : say`add sslrootcert= with the certificate of the authority that signed it to ${asVariable(settings.url)}`
+    })
   ]),
   [
     'ERR_TLS_CERT_ALTNAME_INVALID',
-    (settings) =>
-      say`The server's certificate isn't for '${settings.tls.serverName ?? settings.host}': ${
+    (settings) => ({
+      what: say`the server's certificate isn't for ${asName(settings.tls.serverName ?? settings.host)}`,
+      next:
         settings.url === undefined
-          ? say`set ${namesOf(settings).serverName} to the name it is for.`
-          : say`connect by the name it is for, in ${asVariable(settings.url)}.`
-      }`
+          ? say`set ${namesOf(settings).serverName} to the name it is for`
+          : say`connect by the name it is for, in ${asVariable(settings.url)}`
+    })
   ],
-  ['CERT_HAS_EXPIRED', () => "The server's certificate has expired: the server needs a new one."],
+  [
+    'CERT_HAS_EXPIRED',
+    () => ({
+      what: ["the server's certificate has expired"],
+      next: ['the server needs a new one']
+    })
+  ],
   [
     'CERT_NOT_YET_VALID',
-    () => "The server's certificate isn't valid yet: is this machine's clock right?"
+    () => ({
+      what: ["the server's certificate isn't valid yet"],
+      next: ["check this machine's clock"]
+    })
   ],
-  ['CERT_REVOKED', () => "The server's certificate has been revoked."],
+  [
+    'CERT_REVOKED',
+    () => ({
+      what: ["the server's certificate has been revoked"],
+      next: ['the server needs a new one']
+    })
+  ],
   [
     'ERR_SSL_WRONG_VERSION_NUMBER',
-    (_, place) => `${place} doesn't speak TLS as PostgreSQL does: is it a PostgreSQL server?`
+    (_, place) => ({
+      what: [`${place} doesn't speak TLS as PostgreSQL does`],
+      next: ['check that it is a PostgreSQL server']
+    })
   ]
 ]);
 
+// A server that didn't answer in time while connecting
+function timedOut(place: string): Said {
+  return {
+    what: [`${place} didn't answer in time`],
+    next: ['check the host and port, or the network']
+  };
+}
+
+// A server that closed the connection before it was made
+function closedEarly(place: string): Said {
+  return { what: [`${place} closed the connection before it was made`], next: ['try again'] };
+}
+
+// A library's message with the password taken out, as written and as an address encodes it (the
+// longer, encoded form first: `hideSecrets` reads the text once, longer secrets first)
+function hide(message: string, { password }: Settings): string {
+  return password === undefined
+    ? message
+    : hideSecrets(message, [encodeURIComponent(password), password]);
+}
+
 /**
- * Says why a connection failed, in a person's words: what to do, not what the library threw.
+ * Says why a connection failed: what happened as a short phrase, and what to do, not what the
+ * library threw ({@link Failure}).
  *
- * | Failure                                                     | Says                         |
- * | ----------------------------------------------------------- | ---------------------------- |
- * | Refused, unknown host, unreachable, closed, timed out       | Which, and where             |
- * | A statement past the server's time limit (`57014`)          | That it didn't answer        |
- * | A session the server ended (`57P01`), or closed partway     | Which, and to try again      |
- * | Wrong password or role (`28P01`), no database (`3D000`)     | Which, naming which          |
- * | Too many connections (`53300`), starting up (`57P03`)       | Which, and to try again      |
- * | A password asked for and none given                         | Where to give it             |
- * | A certificate untrusted, for another name, expired, revoked | Which, and what fixes it     |
- * | No TLS at a server bfloo asks it of                         | Turn TLS on, or don't ask    |
- * | TLS only, where the connection doesn't ask for it           | To ask for it                |
- * | Anything else                                               | Its message, password hidden |
+ * | Failure                                                     | `what`, then `next`           |
+ * | ----------------------------------------------------------- | ----------------------------- |
+ * | Refused, unknown host, unreachable, closed, timed out       | Which, and where; check it    |
+ * | A statement past the server's time limit (`57014`)          | That it didn't answer         |
+ * | A session the server ended (`57P01`), or closed partway     | Which; try again              |
+ * | Wrong password or role (`28P01`)                            | Naming the role; no next      |
+ * | No database (`3D000`)                                       | Naming it; create or check it |
+ * | Too many connections (`53300`), starting up (`57P03`)       | Which; try again              |
+ * | A password asked for and none given                         | That; where to give it        |
+ * | A certificate untrusted, for another name, expired, revoked | Which; what fixes it          |
+ * | No TLS at a server bfloo asks it of                         | Which; turn TLS on, or don't  |
+ * | TLS only, where the connection doesn't ask for it           | Which; ask for it             |
+ * | Anything else                                               | Its message, password hidden  |
  *
  * What to change is said in the words of the way the connection is written: `sslmode=` and
- * `sslrootcert=` for a URL, the settings' `names` for parts. The password is taken out of
- * the error's own message, as written and as an address encodes it; bfloo's own words never hold
- * it.
+ * `sslrootcert=` for a URL, the settings' `names` for parts. A host, a role, a database and a
+ * server name are marked `asName`. The password is taken out of the error's own message, as
+ * written and as an address encodes it (`hideSecrets`: one of three characters or fewer only where
+ * it stands alone, at a letter or digit end); bfloo's own words never hold it.
  *
  * Where the server is, it is `host:port`, an IPv6 address in brackets (`placeOf`). Once connected
  * (`reading`), a connection closed under it is said to have closed partway, and anything else
@@ -106,13 +239,14 @@ const BY_CODE = new Map<string, (settings: Settings, place: string) => string | 
  * @param error - What connecting, or a statement once connected, threw.
  * @param settings - How the database was reached.
  * @param during - `connecting`, unless given: or `reading`, once the connection is open.
- * @returns The message, one or more sentences, the variable that holds an address marked.
+ * @returns What happened and what to do ({@link Failure}): a failure whose names are marked, with
+ * its `code` when the code told it apart.
  */
 export function explain(
   error: unknown,
   settings: Settings,
   during: 'connecting' | 'reading' = 'connecting'
-): Words {
+): Failure {
   // 1. Where the server is, and what the error says and its code
   const place = placeOf(settings);
   const message = error instanceof Error ? error.message : String(error);
@@ -125,14 +259,13 @@ export function explain(
       code === 'EPIPE' ||
       /connection terminated|not queryable/i.test(message))
   ) {
-    return say`${place} closed the connection partway: try again.`;
+    return { what: [`${place} closed the connection partway`], next: ['try again'] };
   }
 
   // 3. A failure known by its code
   const known = code === undefined ? undefined : BY_CODE.get(code);
-  if (known !== undefined) {
-    // Its text, or its words, given as words either way
-    return say`${known(settings, place)}`;
+  if (code !== undefined && known !== undefined) {
+    return { ...known(settings, place), code };
   }
 
   // 4. A server with no TLS, asked for it: turn TLS on there, or off for the connection, in the
@@ -144,47 +277,66 @@ export function explain(
     const asked = tls.chosen ? 'bfloo asks for TLS by default' : 'the connection asks for TLS';
     const lower =
       url === undefined
-        ? say`set ${names.tlsMode} to 'disable'`
+        ? say`set ${names.tlsMode} to disable`
         : say`add sslmode=disable to ${asVariable(url)}`;
     const allowed = unverified({ mode: 'disable', chosen: false }, host)
       ? say` and allow it with ${names.allowUnverified}`
       : '';
-    return say`${place} doesn't encrypt connections, and ${asked}: turn TLS on at the server, or, if the network between is yours, ${lower}${allowed}.`;
+    return {
+      what: [`${place} doesn't encrypt connections, and ${asked}`],
+      next: say`turn TLS on at the server, or, if the network between is yours, ${lower}${allowed}`
+    };
   }
 
   // 5. A server that takes only encrypted connections, reached without: its code, 28000, is that of
   // every refusal its access rules make, so the words tell this one apart
   if (code === '28000' && /no encryption/i.test(message)) {
-    const raise =
-      url === undefined
-        ? say`set ${names.tlsMode} to 'verify-full'`
-        : say`add sslmode=verify-full to ${asVariable(url)}`;
-    return say`${place} only takes encrypted connections: ${raise}.`;
+    return {
+      what: [`${place} only takes encrypted connections`],
+      next:
+        url === undefined
+          ? say`set ${names.tlsMode} to verify-full`
+          : say`add sslmode=verify-full to ${asVariable(url)}`
+    };
   }
 
   // 6. A time limit reached: pg's own limits say so in words, with no code
   if (/timeout/i.test(message)) {
-    return say`${place} didn't answer in time.`;
+    return timedOut(place);
   }
 
-  // 7. Anything else, in the library's words, the password taken out: a connection that couldn't
-  // be made, or, once connected, what the server answered
-  const said = hide(message, settings);
-  return during === 'connecting'
-    ? say`Couldn't connect to ${place}: ${said}`
-    : say`${place} answered with an error: ${said}`;
+  // 7. Anything else, in the library's words, the password taken out: what the server answered
+  return { what: [`${place} answered with an error: ${hide(message, settings)}`] };
 }
 
-// A library's message with the password taken out, as written and as an address encodes it
-function hide(message: string, { password }: Settings): string {
-  // No password, nothing to hide
-  if (password === undefined || password === '') {
-    return message;
-  }
+// Whether a phrase opens with a plain word that is a lowercase one, as "the server ..." does, and
+// an address (`db.example.com:5432`, `localhost:5432`) does not: only a word gets a capital
+function opensWithWord(words: Words): boolean {
+  const [first] = words;
+  return typeof first === 'string' && /^[a-z]+ /.test(first);
+}
 
-  // The percent-encoded form first, as it is the longer, so no part of it is left behind
-  return [encodeURIComponent(password), password].reduce(
-    (text, secret) => text.split(secret).join('***'),
-    message
-  );
+// Whether the last of a sentence's words ends it already: a library's message may end in a full
+// stop
+function endsSentence(words: Words): boolean {
+  const last: Word | undefined = words.at(-1);
+  return typeof last === 'string' && /[.!?]$/.test(last);
+}
+
+/**
+ * Makes a failure one sentence: its `what` with a capital first letter (an address or a marked
+ * name that starts it stays as it is), `: ` and its `next` when it has one, and a full stop (none
+ * added to a message that ends with one already). For where a failure is read as text, not as a
+ * row's phrase and a next step of its own: a `--json` message, an error's sentence.
+ *
+ * @param failure - What happened and what to do ({@link Failure}).
+ * @returns The sentence, its marked words as they were.
+ */
+export function failureSentence({ what, next }: Failure): Words {
+  // 1. The phrase, started with a capital where it opens with a word; then what to do, after a colon
+  const opened = opensWithWord(what) ? startingSentence(what) : what;
+  const whole = next === undefined ? opened : sentence([opened, ': ', next]);
+
+  // 2. The full stop
+  return endsSentence(whole) ? whole : sentence([whole, '.']);
 }

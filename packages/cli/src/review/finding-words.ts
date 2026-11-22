@@ -67,9 +67,15 @@ function dataEffects(before: string, after: string): string[] {
   return effects;
 }
 
-// The sentence of a type change, from what PostgreSQL does with it: what a row can suffer, and the
-// rewrite and its lock
-function typeChanged(finding: TableFinding): string {
+/**
+ * What a type change does, from what PostgreSQL does with it: what a row can suffer, and the
+ * rewrite and its lock. The effect of the sentence of `type-changed` and of its row in the tree.
+ *
+ * @param finding - A `type-changed` finding.
+ * @returns The effect, without its stop: `values are rounded, and PostgreSQL rewrites the table
+ * under a full lock`.
+ */
+export function typeEffect(finding: TableFinding): string {
   // 1. What a row can suffer
   const effects =
     finding.facts.canLoseData === true
@@ -81,25 +87,40 @@ function typeChanged(finding: TableFinding): string {
     effects.push('PostgreSQL rewrites the table under a full lock');
   }
 
-  // 3. The sentence: three parts read "A, B, and C", two "A, and B", one as it is
-  const effect =
-    effects.length === 0
-      ? 'PostgreSQL changes it without rewriting the table'
-      : effects.length < 3
-        ? effects.join(', and ')
-        : `${effects.slice(0, -1).join(', ')}, and ${effects.slice(-1).join('')}`;
-  return `${subject(finding)} changes from ${factCode(finding, 'before')} to ${factCode(finding, 'after')}: ${effect}.`;
+  // 3. The effect: three parts read "A, B, and C", two "A, and B", one as it is
+  return effects.length === 0
+    ? 'PostgreSQL changes it without rewriting the table'
+    : effects.length < 3
+      ? effects.join(', and ')
+      : `${effects.slice(0, -1).join(', ')}, and ${effects.slice(-1).join('')}`;
+}
+
+// The sentence of a type change, from its effect
+function typeChanged(finding: TableFinding): string {
+  return `${subject(finding)} changes from ${factCode(finding, 'before')} to ${factCode(finding, 'after')}: ${typeEffect(finding)}.`;
+}
+
+/**
+ * What an identity column added does, by its kind: the part after the colon of the sentence of
+ * `identity-added` and of its row in the tree.
+ *
+ * @param finding - An `identity-added` finding.
+ * @returns The kind as PostgreSQL writes it (`ALWAYS`) and what an insert meets, without a stop.
+ */
+export function identityEffect(finding: TableFinding): { kind: string; effect: string } {
+  // What an insert meets: an ALWAYS column refuses a value, a BY DEFAULT one fills a missing one
+  const always = fact(finding, 'kind') === 'always';
+  return {
+    kind: always ? 'ALWAYS' : 'BY DEFAULT',
+    effect: always
+      ? 'inserts that give it a value are refused'
+      : 'PostgreSQL fills it when an insert leaves it out'
+  };
 }
 
 // The sentence of an identity column added, by its kind
 function identityAdded(finding: TableFinding): string {
-  // What an insert meets: an ALWAYS column refuses a value, a BY DEFAULT one fills a missing one
-  const effect =
-    fact(finding, 'kind') === 'always'
-      ? 'inserts that give it a value are refused'
-      : 'PostgreSQL fills it when an insert leaves it out';
-  // The identity's kind as PostgreSQL writes it
-  const kind = fact(finding, 'kind') === 'always' ? 'ALWAYS' : 'BY DEFAULT';
+  const { kind, effect } = identityEffect(finding);
   return `${subject(finding)} becomes an identity column, GENERATED ${kind}: ${effect}.`;
 }
 

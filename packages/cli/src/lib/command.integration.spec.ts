@@ -15,6 +15,23 @@ import { type CommandOptions, runCommand } from './command.ts';
 // holding the command's pipes; it writes the straggler's pid to $PIDFILE and ends
 const STRAGGLER = `perl -MPOSIX -e '$p = fork(); if (!$p) { POSIX::setsid(); exec "sleep", "20" } open F, ">$ENV{PIDFILE}"; print F $p'`;
 
+// The time limit of the tests that stop a command at its limit, in milliseconds: short, as the
+// limit is what they test, and under the 30 s the commands sleep. They assert nothing of what the
+// command did before it, as a limit that starts at the spawn cannot wait for the command to start;
+// a test that needs the command running stops it with an abort signal after a marker instead
+const SHORT_LIMIT = 1_000;
+
+// The time limit of a test that stops its command by an abort signal, in milliseconds: far past
+// the test, so the limit never stops the command first
+const LONG_LIMIT = 30_000;
+
+// Waits until a file the command writes holds something, which says the command has run that far
+async function expectWritten(file: string): Promise<void> {
+  await eventually(() => {
+    expect(existsSync(file) && readFileSync(file, 'utf8').trim() !== '').toBe(true);
+  });
+}
+
 // The options of a run in a fresh folder, the shell's PATH only, a long limit and a large bound,
 // with whatever a test changes
 function optionsFor(command: string, rest: Partial<CommandOptions> = {}): CommandOptions {
@@ -144,10 +161,12 @@ describe('runCommand', () => {
   });
 
   test('stops a command that runs past its time limit, and says so', async () => {
-    const run = await runCommand(optionsFor('echo started; sleep 30', { timeLimit: 1000 }));
+    const started = performance.now();
+
+    const run = await runCommand(optionsFor('sleep 30', { timeLimit: SHORT_LIMIT }));
 
     expect(run).toMatchObject({ exit: null, signal: 'SIGKILL', timedOut: true, aborted: false });
-    expect(run.output).toBe('started\n');
+    expect(performance.now() - started).toBeLessThan(10_000);
   });
 
   test('stops a command that closed its output and runs on past its time limit', async () => {
@@ -161,15 +180,20 @@ describe('runCommand', () => {
 
   test('stops the children of a command with it', async () => {
     const pidFile = join(tempFolder(), 'child.pid');
+    const abort = new AbortController();
 
-    const run = await runCommand(
+    const running = runCommand(
       optionsFor('sleep 30 & echo $! > "$PIDFILE"; wait', {
         env: { PATH: '/usr/bin:/bin', PIDFILE: pidFile },
-        timeLimit: 500
+        timeLimit: LONG_LIMIT,
+        signal: abort.signal
       })
     );
+    await expectWritten(pidFile);
+    abort.abort();
+    const run = await running;
 
-    expect(run.timedOut).toBe(true);
+    expect(run.aborted).toBe(true);
 
     await expectGone(pidFile);
   });
@@ -188,20 +212,26 @@ describe('runCommand', () => {
     await expectGone(pidFile);
   });
 
-  test('abandons a process that left the group and holds the output, at the time limit', async () => {
+  test('abandons a process that left the group and holds the output, when its signal aborts', async () => {
     const pidFile = join(tempFolder(), 'straggler.pid');
-    const started = performance.now();
+    const abort = new AbortController();
 
-    const run = await runCommand(
+    const running = runCommand(
       optionsFor(`${STRAGGLER}; sleep 30`, {
         env: { PATH: '/usr/bin:/bin', PIDFILE: pidFile },
-        timeLimit: 1000
+        timeLimit: LONG_LIMIT,
+        signal: abort.signal
       })
     );
+    await expectWritten(pidFile);
+    const stopped = performance.now();
+    abort.abort();
+    const run = await running;
     await stopStragglerAfter(pidFile);
 
-    expect(run).toMatchObject({ exit: null, signal: 'SIGKILL', timedOut: true });
-    expect(performance.now() - started).toBeLessThan(5000);
+    // Stopped, and far before the 20 seconds the straggler holds the output for
+    expect(run).toMatchObject({ exit: null, signal: 'SIGKILL', timedOut: false, aborted: true });
+    expect(performance.now() - stopped).toBeLessThan(10_000);
   });
 
   test('abandons a process that left the group and holds the output, after the command ends', async () => {

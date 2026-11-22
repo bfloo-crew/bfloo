@@ -1,10 +1,18 @@
-// What a stream can show: colour, only on a terminal the person hasn't turned it off for, and
-// 256 colours where the terminal says it shows them; motion, on any terminal that moves its
-// cursor; and questions, only with a person at a terminal on both ends, outside CI
+// What a stream can show: colour, on a terminal the person hasn't turned it off for and on any
+// stream they forced it on for, and 256 colours where the terminal or FORCE_COLOR says so; motion,
+// on any terminal that moves its cursor outside CI, never forced; links, on a terminal in colour;
+// and questions, only with a person at a terminal on both ends, outside CI
 
 import { describe, expect, test } from 'bun:test';
 
-import { coloursOf, wantsColour, wantsMotion, wantsQuestions, widthOf } from './capabilities.ts';
+import {
+  coloursOf,
+  wantsColour,
+  wantsLinks,
+  wantsMotion,
+  wantsQuestions,
+  widthOf
+} from './capabilities.ts';
 
 describe('wantsColour', () => {
   test('colours a terminal', () => {
@@ -26,11 +34,57 @@ describe('wantsColour', () => {
     expect(wantsColour({ isTTY, env })).toBe(false);
   });
 
+  // Every row of the forcing rules: NO_COLOR first, then FORCE_COLOR off, then forcing on
   test.each([
-    { stream: 'a pipe', isTTY: false, coloured: false },
-    { stream: 'a terminal', isTTY: true, coloured: true }
-  ])('changes nothing for $stream when FORCE_COLOR is set', ({ isTTY, coloured }) => {
-    expect(wantsColour({ isTTY, env: { FORCE_COLOR: '1' } })).toBe(coloured);
+    { rule: 'NO_COLOR beats FORCE_COLOR', isTTY: false, env: { NO_COLOR: '1', FORCE_COLOR: '1' } },
+    {
+      rule: 'NO_COLOR beats CLICOLOR_FORCE',
+      isTTY: false,
+      env: { NO_COLOR: '1', CLICOLOR_FORCE: '1' }
+    },
+    {
+      rule: 'NO_COLOR beats forcing on a terminal',
+      isTTY: true,
+      env: { NO_COLOR: 'x', FORCE_COLOR: '3' }
+    },
+    { rule: 'FORCE_COLOR=0 on a terminal', isTTY: true, env: { FORCE_COLOR: '0' } },
+    { rule: 'FORCE_COLOR=false on a terminal', isTTY: true, env: { FORCE_COLOR: 'false' } },
+    {
+      rule: 'FORCE_COLOR=0 beats CLICOLOR_FORCE',
+      isTTY: false,
+      env: { FORCE_COLOR: '0', CLICOLOR_FORCE: '1' }
+    },
+    {
+      rule: 'CLICOLOR_FORCE=0 forces nothing on a pipe',
+      isTTY: false,
+      env: { CLICOLOR_FORCE: '0' }
+    },
+    { rule: 'CLICOLOR_FORCE empty forces nothing', isTTY: false, env: { CLICOLOR_FORCE: '' } },
+    { rule: 'FORCE_COLOR empty forces nothing', isTTY: false, env: { FORCE_COLOR: '' } }
+  ])('leaves it plain: $rule', ({ isTTY, env }) => {
+    expect(wantsColour({ isTTY, env })).toBe(false);
+  });
+
+  test.each([
+    { rule: 'FORCE_COLOR=1 into a pipe', isTTY: false, env: { FORCE_COLOR: '1' } },
+    { rule: 'FORCE_COLOR=true into a pipe', isTTY: false, env: { FORCE_COLOR: 'true' } },
+    { rule: 'FORCE_COLOR=3 into a pipe', isTTY: false, env: { FORCE_COLOR: '3' } },
+    { rule: 'CLICOLOR_FORCE=1 into a pipe', isTTY: false, env: { CLICOLOR_FORCE: '1' } },
+    { rule: 'CLICOLOR_FORCE=yes into a pipe', isTTY: false, env: { CLICOLOR_FORCE: 'yes' } },
+    { rule: 'forcing beats TERM=dumb', isTTY: false, env: { FORCE_COLOR: '1', TERM: 'dumb' } },
+    {
+      rule: 'CLICOLOR_FORCE=0 with FORCE_COLOR=1',
+      isTTY: false,
+      env: { CLICOLOR_FORCE: '0', FORCE_COLOR: '1' }
+    },
+    { rule: 'FORCE_COLOR=1 on a terminal', isTTY: true, env: { FORCE_COLOR: '1' } },
+    {
+      rule: 'CLICOLOR_FORCE=0 on a terminal changes nothing',
+      isTTY: true,
+      env: { CLICOLOR_FORCE: '0' }
+    }
+  ])('colours it: $rule', ({ isTTY, env }) => {
+    expect(wantsColour({ isTTY, env })).toBe(true);
   });
 });
 
@@ -56,11 +110,76 @@ describe('coloursOf', () => {
   });
 
   test.each([
-    { level: '0', env: { TERM: 'xterm-256color', FORCE_COLOR: '0' }, colours: 256 },
-    { level: '1', env: { TERM: 'xterm-256color', FORCE_COLOR: '1' }, colours: 256 },
-    { level: '3', env: { TERM: 'xterm', FORCE_COLOR: '3' }, colours: 16 }
-  ])('changes nothing for FORCE_COLOR=$level', ({ env, colours }) => {
-    expect(coloursOf({ isTTY: true, env })).toBe(colours);
+    {
+      case: 'FORCE_COLOR=0 turns it off',
+      isTTY: true,
+      env: { TERM: 'xterm-256color', FORCE_COLOR: '0' },
+      colours: 0
+    },
+    {
+      case: 'FORCE_COLOR=false turns it off',
+      isTTY: true,
+      env: { FORCE_COLOR: 'false' },
+      colours: 0
+    },
+    {
+      case: 'FORCE_COLOR=1 on a 256 terminal',
+      isTTY: true,
+      env: { TERM: 'xterm-256color', FORCE_COLOR: '1' },
+      colours: 256
+    },
+    {
+      case: 'FORCE_COLOR=1 on a 16 terminal',
+      isTTY: true,
+      env: { TERM: 'xterm', FORCE_COLOR: '1' },
+      colours: 16
+    },
+    {
+      case: 'FORCE_COLOR=2 asks for 256',
+      isTTY: true,
+      env: { TERM: 'xterm', FORCE_COLOR: '2' },
+      colours: 256
+    },
+    {
+      case: 'FORCE_COLOR=3 asks for 256',
+      isTTY: true,
+      env: { TERM: 'xterm', FORCE_COLOR: '3' },
+      colours: 256
+    },
+    { case: 'FORCE_COLOR=1 into a pipe', isTTY: false, env: { FORCE_COLOR: '1' }, colours: 16 },
+    { case: 'FORCE_COLOR=3 into a pipe', isTTY: false, env: { FORCE_COLOR: '3' }, colours: 256 },
+    {
+      case: 'CLICOLOR_FORCE=1 into a pipe',
+      isTTY: false,
+      env: { CLICOLOR_FORCE: '1' },
+      colours: 16
+    },
+    {
+      case: 'CLICOLOR_FORCE=1, TERM says 256, into a pipe',
+      isTTY: false,
+      env: { CLICOLOR_FORCE: '1', TERM: 'xterm-256color' },
+      colours: 256
+    },
+    {
+      case: 'CLICOLOR_FORCE=1, COLORTERM says truecolor, into a pipe',
+      isTTY: false,
+      env: { CLICOLOR_FORCE: '1', COLORTERM: 'truecolor' },
+      colours: 256
+    },
+    {
+      case: 'CLICOLOR_FORCE=0 into a pipe',
+      isTTY: false,
+      env: { CLICOLOR_FORCE: '0', TERM: 'xterm-256color' },
+      colours: 0
+    },
+    {
+      case: 'NO_COLOR with FORCE_COLOR=3',
+      isTTY: false,
+      env: { NO_COLOR: '1', FORCE_COLOR: '3' },
+      colours: 0
+    }
+  ])('gives $colours for $case', ({ isTTY, env, colours }) => {
+    expect(coloursOf({ isTTY, env })).toBe(colours);
   });
 
   test.each([
@@ -82,9 +201,47 @@ describe('wantsMotion', () => {
 
   test.each([
     { stream: 'a pipe', isTTY: false, env: {} },
-    { stream: 'a terminal with TERM=dumb', isTTY: true, env: { TERM: 'dumb' } }
+    { stream: 'a terminal with TERM=dumb', isTTY: true, env: { TERM: 'dumb' } },
+    { stream: 'a pipe with colour forced', isTTY: false, env: { FORCE_COLOR: '1' } },
+    { stream: 'a pipe with CLICOLOR_FORCE', isTTY: false, env: { CLICOLOR_FORCE: '1' } },
+    { stream: 'a terminal in CI (CI=true)', isTTY: true, env: { CI: 'true' } },
+    { stream: 'a terminal in CI (CI=1)', isTTY: true, env: { CI: '1' } }
   ])('keeps $stream still', ({ isTTY, env }) => {
     expect(wantsMotion({ isTTY, env })).toBe(false);
+  });
+
+  test.each([
+    { ci: 'empty', env: { CI: '' } },
+    { ci: '0', env: { CI: '0' } },
+    { ci: 'false', env: { CI: 'false' } }
+  ])('moves on a terminal where CI is $ci, as a person turns it off by hand', ({ env }) => {
+    expect(wantsMotion({ isTTY: true, env })).toBe(true);
+  });
+});
+
+describe('wantsLinks', () => {
+  test.each([
+    { stream: 'a terminal', env: {} },
+    { stream: 'a terminal in 256 colours', env: { TERM: 'xterm-256color' } },
+    { stream: 'a terminal with colour forced', env: { FORCE_COLOR: '1' } }
+  ])('shows links on $stream', ({ env }) => {
+    expect(wantsLinks({ isTTY: true, env })).toBe(true);
+  });
+
+  test.each([
+    { stream: 'a pipe', isTTY: false, env: {} },
+    { stream: 'a pipe with colour forced', isTTY: false, env: { FORCE_COLOR: '1' } },
+    { stream: 'a pipe with CLICOLOR_FORCE', isTTY: false, env: { CLICOLOR_FORCE: '1' } },
+    { stream: 'a terminal with NO_COLOR set', isTTY: true, env: { NO_COLOR: '1' } },
+    { stream: 'a terminal with FORCE_COLOR=0', isTTY: true, env: { FORCE_COLOR: '0' } },
+    { stream: 'a terminal with TERM=dumb', isTTY: true, env: { TERM: 'dumb' } },
+    {
+      stream: 'a dumb terminal with colour forced',
+      isTTY: true,
+      env: { TERM: 'dumb', FORCE_COLOR: '1' }
+    }
+  ])('shows none on $stream', ({ isTTY, env }) => {
+    expect(wantsLinks({ isTTY, env })).toBe(false);
   });
 });
 

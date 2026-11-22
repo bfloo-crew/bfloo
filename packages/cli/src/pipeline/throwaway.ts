@@ -15,6 +15,8 @@ import { CONNECTION_LIMITS } from '../variables/constants.ts';
 import {
   CONTAINER_PORT,
   DATABASE_VARIABLE,
+  DOCKER_LINES_SHOWN,
+  DOCKER_OUTPUT_HEADING,
   PASSWORD_BYTES,
   PORT_RETRY,
   PORT_TIME_LIMIT,
@@ -25,6 +27,7 @@ import {
   THROWAWAY_LABEL
 } from './constants.ts';
 import { type Labelled, labelledIn, leftoversOf, portOf, runArguments } from './containers.ts';
+import type { RunProblem } from './types.ts';
 
 /** A throwaway database bfloo started, which the replay is given and which must be removed. */
 export interface StartedThrowaway {
@@ -55,24 +58,36 @@ function isRunning(processId: number): boolean {
   }
 }
 
-// The two ways out of having no address and no usable Docker, in a person's words
-function noDocker(why: Words): Words {
-  return say`${asVariable(DATABASE_VARIABLE)} isn't set, so bfloo starts a throwaway PostgreSQL with Docker, and ${why} Either set ${asVariable(DATABASE_VARIABLE)} to the address of an empty PostgreSQL database, or install or start Docker.`;
+// The two ways out of having no usable Docker: start it, or give an address
+const START_DOCKER = say`start Docker, or set ${asVariable(DATABASE_VARIABLE)} to an empty PostgreSQL database.`;
+
+// The ways out of an image that could not be pulled or a container that did not start
+const CHECK_IMAGE = say`check the image's name and the network, or set ${asVariable(DATABASE_VARIABLE)} to an empty PostgreSQL database.`;
+
+// The problem of a throwaway that could not be started: what failed, why, the image, and what
+// Docker said when it said anything, its last lines
+function startProblem(why: Words, image: string, next: Words, said = ''): { problem: RunProblem } {
+  const lines = said.trim() === '' ? [] : said.trimEnd().split('\n');
+  return {
+    problem: {
+      what: say`the throwaway PostgreSQL could not be started`,
+      fields: [
+        { label: 'why', value: why },
+        { label: 'image', value: [image] }
+      ],
+      output: { heading: DOCKER_OUTPUT_HEADING, lines, keep: DOCKER_LINES_SHOWN },
+      next
+    }
+  };
 }
 
-// Why Docker could not be used at all, in a person's words: not installed, or its daemon not
-// running; `undefined` when a docker run happened, whatever it answered
+// Why Docker could not be used at all, in words: not installed, or its daemon not running;
+// `undefined` when a docker run happened, whatever it answered
 function unusable(run: DockerRun): Words | undefined {
   if (run.found === 'no_docker') {
-    return noDocker(say`there is no ${asCommand('docker')} on the PATH.`);
+    return say`there is no ${asCommand('docker')} on the PATH`;
   }
-  return run.found === 'no_daemon' ? noDocker(say`the Docker daemon isn't running.`) : undefined;
-}
-
-// The end of what docker said, as a sentence's tail: nothing when it said nothing
-function saidBy(output: string): string {
-  const lines = output.trim().split('\n').slice(-10).join('\n');
-  return lines === '' ? '' : `\nThe end of what Docker said:\n${lines}`;
+  return run.found === 'no_daemon' ? say`the Docker daemon isn't running` : undefined;
 }
 
 // Docker run with its quick time limit, in the environment given
@@ -177,9 +192,9 @@ async function logOf(id: string, shell: Shell): Promise<string> {
  * @param limits.start - The most `docker run` may take.
  * @param limits.port - The most Docker may take to name the port it picked.
  * @param limits.ready - The most the server may take to answer.
- * @returns The database, with the way to remove it; or why there is none, in a person's words: no
- * Docker, a stopped daemon, an image that can't be pulled or a server that doesn't answer (its
- * container removed).
+ * @returns The database, with the way to remove it; or why there is none, as a problem with the
+ * image and what Docker said (`RunProblem`): no Docker, a stopped daemon, an image that can't be
+ * pulled or a server that doesn't answer (its container removed).
  */
 export async function startThrowaway(
   shell: Shell,
@@ -189,11 +204,11 @@ export async function startThrowaway(
     port: PORT_TIME_LIMIT,
     ready: READY_TIME_LIMIT
   }
-): Promise<StartedThrowaway | { problem: Words }> {
+): Promise<StartedThrowaway | { problem: RunProblem }> {
   // 1. The leftovers of earlier runs removed; docker unusable is said now, before anything slow
   const leftovers = await labelledOn(shell);
   if ('unusable' in leftovers) {
-    return { problem: leftovers.unusable };
+    return startProblem(leftovers.unusable, image, START_DOCKER);
   }
   await removeContainers(leftoversOf(leftovers, isRunning), shell);
 
@@ -205,7 +220,7 @@ export async function startThrowaway(
   });
   const why = unusable(started);
   if (why !== undefined) {
-    return { problem: why };
+    return startProblem(why, image, START_DOCKER);
   }
 
   // 3. A start that fell short: pulling the image or starting the container failed. A container
@@ -213,9 +228,12 @@ export async function startThrowaway(
   if (started.found !== 'ran' || started.exit !== 0 || started.stdout.trim() === '') {
     const mine = await labelledOn(shell, String(pid));
     await removeContainers('unusable' in mine ? [] : mine.map(({ id }) => id), shell);
-    return {
-      problem: say`Docker couldn't start a throwaway PostgreSQL from the image '${image}': pulling the image or starting the container failed${started.found === 'timed_out' ? ` or took more than ${String(limits.start / MS_PER_MINUTE)} minutes` : ''}. Check the image's name and the network, or set ${asVariable(DATABASE_VARIABLE)} to the address of an empty PostgreSQL database.${saidBy(started.stderr)}`
-    };
+    return startProblem(
+      say`pulling the image or starting the container failed${started.found === 'timed_out' ? ` or took more than ${String(limits.start / MS_PER_MINUTE)} minutes` : ''}`,
+      image,
+      CHECK_IMAGE,
+      started.stderr
+    );
   }
   const id = started.stdout.trim().split('\n').pop() ?? '';
   const remove = () => removeContainers([id], shell).catch(() => {});
@@ -224,9 +242,11 @@ export async function startThrowaway(
   const port = await publishedPort(id, shell, limits.port);
   if (port === undefined) {
     await remove();
-    return {
-      problem: say`Docker started the container but named no port on localhost for it, so the throwaway PostgreSQL can't be reached.`
-    };
+    return startProblem(
+      say`Docker started the container but named no port on localhost for it`,
+      image,
+      START_DOCKER
+    );
   }
   const settings: Settings = {
     host: '127.0.0.1',
@@ -245,9 +265,12 @@ export async function startThrowaway(
   if (!(await isReady(settings, limits.ready))) {
     const log = await logOf(id, shell);
     await remove();
-    return {
-      problem: say`The throwaway PostgreSQL did not answer within ${String(limits.ready / 1000)} seconds after its container started from the image '${image}'.${saidBy(log)}`
-    };
+    return startProblem(
+      say`the server did not answer within ${String(limits.ready / 1000)} seconds after its container started`,
+      image,
+      START_DOCKER,
+      log
+    );
   }
   return {
     url: `postgresql://postgres:${password}@127.0.0.1:${port}/postgres`,

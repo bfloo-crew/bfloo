@@ -1,0 +1,499 @@
+// A small gallery of the design's mockups (feature 2b), built from the shared pieces and compared
+// whole, as plain text and in 16 colours, so a command that switches to the pieces can rely on
+// what they look like together: the review's verdict, direction, counts and a two-item tree, then
+// the next step and a footer, under a verdict that wraps like a terminal's; the mockups of
+// `ping`, `env` and `init`, each as its command's report puts it together; and the help of
+// `review`
+
+import { describe, expect, test } from 'bun:test';
+
+import { asCommand, asKey, asName, asPath, asVariable, say } from '@bfloo/words';
+
+import { GATE_OPTIONS } from '../commands/gate/options.ts';
+import { REVIEW as REVIEW_COMMAND } from '../commands/review/command.ts';
+import { REVIEW_OPTIONS } from '../commands/review/options.ts';
+import { CONFIG_DOCS } from '../config/constants.ts';
+import type { Problem } from '../lib/problems.ts';
+import { missingOptions } from '../pipeline/options.ts';
+import { exitCodesLine } from '../program/help.fixtures.ts';
+import { commandHelp } from '../program/help.ts';
+import { parse } from '../program/parse.ts';
+import { optionsHelp } from '../program/wrong-call.ts';
+import { MANUAL_FOLDER } from './constants.ts';
+import { countsLine } from './counts.ts';
+import { directionLines } from './direction.ts';
+import { errorBlock } from './error-block.ts';
+import { footerLines } from './footer.ts';
+import { columnLine, hung, indented } from './layout.ts';
+import { urlLink } from './links.ts';
+import { nextStep, nextSteps } from './next-step.ts';
+import { renderProblems } from './problem-list.ts';
+import { mark } from './spans.ts';
+import { render } from './terminal.ts';
+import { tree } from './tree.ts';
+import type { Text } from './types.ts';
+import { verdictLine } from './verdict.ts';
+
+// The manual's page for the findings
+const FINDINGS = `${MANUAL_FOLDER}findings.md`;
+
+// A failed review as the design draws it: the verdict, the direction, the counts, a table with a
+// danger and a note, what to do, a link, and a left-out table, each part moved in by the report
+const REVIEW: Text = [
+  verdictLine('review', { label: 'failed', tone: 'red' }, ['1 danger blocks this pull request']),
+  [],
+  ...directionLines({
+    from: { name: 'main', commit: '6d062a8' },
+    to: { name: 'drop-nickname', commit: '751f309' },
+    kind: 'change',
+    note: 'from where drop-nickname branched off main'
+  }).map((line) => indented(line, 2)),
+  [],
+  indented(
+    countsLine([
+      { count: 2, singular: 'change' },
+      { mark: 'fail', count: 1, singular: 'danger' },
+      { mark: 'warn', count: 0, singular: 'warning' },
+      { mark: 'note', count: 1, singular: 'note' }
+    ]),
+    2
+  ),
+  [],
+  ...tree([
+    {
+      name: 'users',
+      children: [
+        {
+          mark: 'fail',
+          name: 'nickname',
+          text: ['dropped: its data is lost'],
+          code: 'column-dropped'
+        },
+        {
+          mark: 'note',
+          name: 'users_email_idx',
+          text: [
+            'index added: writes to users wait while it is built, unless it is built CONCURRENTLY'
+          ],
+          code: 'index-added'
+        }
+      ]
+    }
+  ]).map((line) => indented(line, 2)),
+  [],
+  indented(nextStep(['fix the danger, or have a person accept it at deploy.']), 2),
+  indented(['What each finding means: ', urlLink(FINDINGS)], 2),
+  [],
+  ...footerLines([
+    ['Not compared: ', asPath('drizzle.__drizzle_migrations'), " (Drizzle's own table)"]
+  ]).map((line) => indented(line, 2))
+];
+
+// A ping with one database reached, one refused and one not set up, as the design draws it: the
+// verdict, then one tree of environments and their databases, each failure with what to do next
+const PING: Text = [
+  verdictLine('ping', { label: '1 failed', tone: 'red' }, [
+    '1 of 2 databases reached; 1 not set up here'
+  ]),
+  [],
+  ...tree([
+    {
+      name: 'local',
+      children: [
+        {
+          mark: 'ok',
+          name: 'main',
+          text: [
+            'PostgreSQL 16.15   127.0.0.1:54703/postgres   postgres (superuser)   no TLS, this machine'
+          ]
+        },
+        {
+          mark: 'fail',
+          name: 'analytics',
+          text: ['the server refused the password for postgres, or has no role by that name'],
+          after: [nextStep(['bfloo env --env local shows where its variables come from'])]
+        }
+      ]
+    },
+    {
+      name: 'production',
+      children: [
+        {
+          mark: 'skip',
+          name: 'main',
+          text: ["not set up here: PROD_DB_HOST, PROD_DB_USER and PROD_DB_PASSWORD aren't set"]
+        }
+      ]
+    }
+  ]).map((line) => indented(line, 2))
+];
+
+// An env report with one variable set and one not, as the design draws it: the verdict, one tree
+// of an environment and its variables in the look of a variable, and what to do next
+const ENV: Text = [
+  verdictLine('env', { label: '1 not set', tone: 'yellow' }, ['local reads 2 variables']),
+  [],
+  ...tree([
+    {
+      name: 'local',
+      text: ['reads ', asPath('.env')],
+      children: [
+        {
+          mark: 'ok',
+          name: 'DATABASE_URL',
+          nameSpan: asVariable('DATABASE_URL'),
+          text: [asPath('.env'), ', line 1']
+        },
+        {
+          mark: 'fail',
+          name: 'DB_PASSWORD',
+          nameSpan: asVariable('DB_PASSWORD'),
+          text: ['not set: looked in the shell and ', asPath('.env')]
+        }
+      ]
+    }
+  ]).map((line) => indented(line, 2)),
+  [],
+  indented(
+    nextStep([
+      'set it in the shell or in a file the environment reads, then ',
+      asCommand('bfloo ping')
+    ]),
+    2
+  )
+];
+
+// The problems of a config as the design draws them: an unknown key with the text that renames it,
+// and a port in quotes
+const CONFIG_PROBLEMS: Problem[] = [
+  {
+    line: 5,
+    column: 5,
+    path: 'environments.local.env_file',
+    message: say`Unknown key ${asKey('env_file')}: did you mean ${asKey('env_files')}?`,
+    fix: ['env_files:', '  - .env']
+  },
+  {
+    line: 9,
+    column: 7,
+    path: 'environments.local.connections.main.port',
+    message: ['The port is a number, such as 5432: "5432" in quotes is text.']
+  }
+];
+
+// An init that wrote its config, as the design draws it: the verdict, the rows and what git did,
+// and the commands to run next
+const INIT: Text = [
+  verdictLine('init', { label: 'done', tone: 'green' }, ['wrote ', asPath('bfloo/config.yaml')]),
+  [],
+  indented(columnLine(['database'], 14, [asName('main'), ', PostgreSQL 16']), 2),
+  indented(
+    columnLine(['environment'], 14, [
+      asName('local'),
+      ', reads ',
+      asVariable('DATABASE_URL'),
+      ' from ',
+      asPath('.env')
+    ]),
+    2
+  ),
+  indented(hung([mark('ok'), ' '], [asPath('.env'), ' added to ', asPath('.gitignore')]), 2),
+  [],
+  ...nextSteps([
+    { command: 'bfloo env', meaning: ['where each variable comes from'] },
+    { command: 'bfloo ping', meaning: ['connect, read-only, and check it'] }
+  ]).map((line) => indented(line, 2))
+];
+
+// The problem of a call to `bfloo gate` with no options, as the command says it, or none
+const MISSING_PROBLEM = missingOptions('gate', GATE_OPTIONS, {});
+
+// A gate called without the options it needs, as the design draws a wrong call, in the words the
+// command itself says: what is wrong, each option with its value as the help writes it and what
+// it is, and where the options are listed
+const MISSING_OPTIONS: Text = errorBlock({
+  summary: MISSING_PROBLEM?.summary ?? [],
+  fields: MISSING_PROBLEM?.fields ?? [],
+  next: optionsHelp('gate')
+});
+
+// What the parser says of a review called with an option it doesn't take
+const REFUSED_OPTION = parse(['--migrat', 'x'], REVIEW_OPTIONS, 'review');
+
+// That call as an error, the nearest option the review does take named in the sentence
+const UNKNOWN_OPTION: Text =
+  'problem' in REFUSED_OPTION
+    ? errorBlock({ summary: REFUSED_OPTION.problem.summary, next: REFUSED_OPTION.next })
+    : [];
+
+// The help of `bfloo review`, as the design draws it: from the command's own declarations
+const REVIEW_HELP: Text = commandHelp('review', REVIEW_COMMAND);
+
+describe('the gallery of help', () => {
+  test('draws the help of review in a pipe: a first line, usage, required, options, examples, exit codes, manual', () => {
+    expect(render(REVIEW_HELP, 0)).toBe(
+      [
+        "bfloo review: replay a pull request's migrations on a throwaway database and report what they do",
+        '',
+        'Usage',
+        '  bfloo review --base <ref> --migrate <command> [options]',
+        '',
+        'Required',
+        "  --base <ref>          The pull request's base, a branch or a commit",
+        '  --migrate <command>   The command that runs your migrations',
+        '',
+        'Options',
+        "      --head <ref>               The pull request's head; HEAD when left out",
+        "      --install <command>        A command to run first in each checkout, such as 'npm ci'",
+        '      --url-variable <name>      The variable your tool reads the database address from; DATABASE_URL when left out',
+        '      --time-limit <minutes>     Minutes each command may run; 10 when left out',
+        "      --postgres-image <image>   The throwaway PostgreSQL's image; a pinned postgres:16-alpine when left out",
+        "      --comment <file>           Write the pull request comment's Markdown to this file",
+        "      --record <file>            Write the review record's JSON to this file",
+        '      --json                     Print it as JSON, for scripts and agents',
+        '  -h, --help                     Show this help',
+        '',
+        'Examples',
+        '  bfloo review --base main --migrate "npx prisma migrate deploy"',
+        '  bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate" --comment comment.md',
+        '',
+        exitCodesLine('0 passed', '1 a danger', '2 a wrong call', '4 could not be made'),
+        `Manual       ${MANUAL_FOLDER}review.md`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('is painted in 16 colours at 100 columns: bold calls and options, dim labels, a link, a wrapped description under its column', () => {
+    const lines = render(REVIEW_HELP, 16, 100, true).split('\n');
+    const page = `${MANUAL_FOLDER}review.md`;
+    const urlLine = lines.findIndex((line) => line.includes('--url-variable <name>'));
+
+    expect(lines[0]).toStartWith('\x1b[1mbfloo review\x1b[22m: replay');
+    expect(lines).toContain(
+      '  \x1b[1mbfloo review --base <ref> --migrate <command>\x1b[22m [options]'
+    );
+    expect(lines).toContain(
+      "  \x1b[1m--base <ref>\x1b[22m          The pull request's base, a branch or a commit"
+    );
+    expect(lines[urlLine]).toBe(
+      '      \x1b[1m--url-variable <name>\x1b[22m      The variable your tool reads the database address from;'
+    );
+    expect(lines[urlLine + 1]).toBe('                                 DATABASE_URL when left out');
+    expect(lines).toContain(
+      `\x1b[2mExit codes\x1b[22m   ${exitCodesLine('0 passed', '1 a danger', '2 a wrong call', '4 could not be made').slice('Exit codes   '.length)}`
+    );
+    expect(lines).toContain(
+      `\x1b[2mManual\x1b[22m       \x1b]8;;${page}\x1b\\\x1b[4m\x1b[34m${page}\x1b[39m\x1b[24m\x1b]8;;\x1b\\`
+    );
+  });
+});
+
+describe('the gallery of wrong calls', () => {
+  test('draws the options a call left out as one error: a field for each, the next step last, in a pipe', () => {
+    expect(render(MISSING_OPTIONS, 0)).toBe(
+      [
+        '✗ bfloo gate needs 3 more options',
+        '',
+        '  --env <name>          the environment in the config whose database is the target',
+        '  --base <ref>          the commit already deployed to the target',
+        '  --migrate <command>   the command that runs your migrations',
+        '',
+        '  Next: bfloo gate --help lists every option.',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('draws an unknown option with the nearest one, its name unquoted, in a pipe', () => {
+    expect(render(UNKNOWN_OPTION, 0)).toBe(
+      [
+        '✗ bfloo review has no option --migrat. Did you mean --migrate?',
+        '',
+        '  Next: bfloo review --help lists every option.',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('paints the summary bold after a red mark, its commands bold and whole, the labels dim, in 16 colours', () => {
+    const lines = render(MISSING_OPTIONS, 16, 80).split('\n');
+
+    expect(lines[0]).toBe('\x1b[31m✗\x1b[39m \x1b[1mbfloo gate needs 3 more options\x1b[22m');
+    expect(lines[2]).toStartWith('  \x1b[2m--env <name>\x1b[22m');
+    expect(lines.at(-2)).toBe('  Next: \x1b[1mbfloo gate --help\x1b[22m lists every option.');
+  });
+});
+
+describe('the gallery of ping, env and init', () => {
+  test('draws a ping as the verdict and one tree of environments and databases, in a pipe', () => {
+    expect(render(PING, 0)).toBe(
+      [
+        'bfloo ping · 1 failed · 1 of 2 databases reached; 1 not set up here',
+        '',
+        '  local',
+        '  ├─ ✓ main        PostgreSQL 16.15   127.0.0.1:54703/postgres   postgres (superuser)   no TLS, this machine',
+        '  └─ ✗ analytics   the server refused the password for postgres, or has no role by that name',
+        '                   Next: bfloo env --env local shows where its variables come from',
+        '  production',
+        "  └─ – main   not set up here: PROD_DB_HOST, PROD_DB_USER and PROD_DB_PASSWORD aren't set",
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('draws an env report as the verdict, one tree of the environment and its variables, and the next step, in a pipe', () => {
+    expect(render(ENV, 0)).toBe(
+      [
+        'bfloo env · 1 not set · local reads 2 variables',
+        '',
+        '  local   reads .env',
+        '  ├─ ✓ DATABASE_URL   .env, line 1',
+        '  └─ ✗ DB_PASSWORD    not set: looked in the shell and .env',
+        '',
+        '  Next: set it in the shell or in a file the environment reads, then bfloo ping',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('draws an init as the verdict, its rows and what git did, and the commands to run next, in a pipe', () => {
+    expect(render(INIT, 0)).toBe(
+      [
+        'bfloo init · done · wrote bfloo/config.yaml',
+        '',
+        '  database      main, PostgreSQL 16',
+        '  environment   local, reads DATABASE_URL from .env',
+        '  ✓ .env added to .gitignore',
+        '',
+        '  Next',
+        '  1. bfloo env    where each variable comes from',
+        '  2. bfloo ping   connect, read-only, and check it',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('paints the ping on a terminal 140 columns wide in 16 colours: marks, bold names, a dim branch', () => {
+    const lines = render(PING, 16, 140).split('\n');
+
+    expect(lines[0]).toBe(
+      '\x1b[1mbfloo ping\x1b[22m \x1b[1m\x1b[37m\x1b[41m 1 failed \x1b[49m\x1b[39m\x1b[22m 1 of 2 databases reached; 1 not set up here'
+    );
+    expect(lines[3]).toContain('\x1b[2m├─ \x1b[22m\x1b[32m✓\x1b[39m \x1b[1mmain\x1b[22m');
+    expect(lines[4]).toContain('\x1b[31m✗\x1b[39m \x1b[1manalytics\x1b[22m');
+  });
+});
+
+describe('the gallery of a config with problems', () => {
+  test('draws the problems as the design says in a pipe: numbered, with a fix, and the next step', () => {
+    expect(render(renderProblems('bfloo/config.yaml', CONFIG_PROBLEMS, CONFIG_DOCS), 0)).toBe(
+      [
+        '✗ bfloo/config.yaml has 2 problems',
+        '',
+        '  1  bfloo/config.yaml:5:5  environments.local.env_file',
+        '     Unknown key env_file: did you mean env_files?',
+        '     Fix:',
+        '     │ env_files:',
+        '     │   - .env',
+        '',
+        '  2  bfloo/config.yaml:9:7  environments.local.connections.main.port',
+        '     The port is a number, such as 5432: "5432" in quotes is text.',
+        '',
+        '  Next: put them right in bfloo/config.yaml.',
+        `  See every config option: ${CONFIG_DOCS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('paints it on a terminal 100 columns wide in 16 colours: a bold heading, paths, keys, a dim edge, a link', () => {
+    const lines = render(
+      renderProblems('bfloo/config.yaml', CONFIG_PROBLEMS, CONFIG_DOCS),
+      16,
+      100,
+      true
+    ).split('\n');
+
+    expect(lines[0]).toBe(
+      '\x1b[31m✗\x1b[39m \x1b[36mbfloo/config.yaml\x1b[39m\x1b[1m has 2 problems\x1b[22m'
+    );
+    expect(lines[5]).toBe('     \x1b[2m│ \x1b[22menv_files:');
+    expect(lines.at(-2)).toContain(`\x1b]8;;${CONFIG_DOCS}`);
+  });
+});
+
+describe('the gallery', () => {
+  test('reads as the design says in a pipe: the same layout, no colour, no wrapping, labels as dots', () => {
+    expect(render(REVIEW, 0)).toBe(
+      [
+        'bfloo review · failed · 1 danger blocks this pull request',
+        '',
+        '  main 6d062a8 ──▶ drop-nickname 751f309',
+        '  from where drop-nickname branched off main',
+        '',
+        '  2 changes   ✗ 1 danger   ⚠ 0 warnings   • 1 note',
+        '',
+        '  users',
+        '  ├─ ✗ nickname          dropped: its data is lost  column-dropped',
+        '  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added',
+        '',
+        '  Next: fix the danger, or have a person accept it at deploy.',
+        `  What each finding means: ${FINDINGS}`,
+        '',
+        "  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)",
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('reads as the design says on a terminal 80 columns wide: the codes at the edge, the text wrapped under itself with the branch kept', () => {
+    expect(render(REVIEW, 0, 80)).toBe(
+      [
+        'bfloo review · failed · 1 danger blocks this pull request',
+        '',
+        '  main 6d062a8 ──▶ drop-nickname 751f309',
+        '  from where drop-nickname branched off main',
+        '',
+        '  2 changes   ✗ 1 danger   ⚠ 0 warnings   • 1 note',
+        '',
+        '  users',
+        '  ├─ ✗ nickname          dropped: its data is lost                column-dropped',
+        '  └─ • users_email_idx   index added: writes to users wait while it is built,',
+        '                         unless it is built CONCURRENTLY             index-added',
+        '',
+        '  Next: fix the danger, or have a person accept it at deploy.',
+        '  What each finding means:',
+        `  ${FINDINGS}`,
+        '',
+        "  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)",
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('is painted in 16 colours: bold names, dim commits, codes and footer, red mark, badge, link', () => {
+    expect(render(REVIEW, 16, 80, true)).toBe(
+      [
+        '\x1b[1mbfloo review\x1b[22m \x1b[1m\x1b[37m\x1b[41m failed \x1b[49m\x1b[39m\x1b[22m 1 danger blocks this pull request',
+        '',
+        '  \x1b[1mmain\x1b[22m \x1b[2m6d062a8\x1b[22m ──▶ \x1b[1mdrop-nickname\x1b[22m \x1b[2m751f309\x1b[22m',
+        '  \x1b[2mfrom where drop-nickname branched off main\x1b[22m',
+        '',
+        '  2 changes   \x1b[31m✗\x1b[39m 1 danger   \x1b[2m⚠ 0 warnings\x1b[22m   \x1b[90m•\x1b[39m 1 note',
+        '',
+        '  \x1b[1musers\x1b[22m',
+        '  \x1b[2m├─ \x1b[22m\x1b[31m✗\x1b[39m \x1b[1mnickname\x1b[22m          dropped: its data is lost                \x1b[2mcolumn-dropped\x1b[22m',
+        '  \x1b[2m└─ \x1b[22m\x1b[90m•\x1b[39m \x1b[1musers_email_idx\x1b[22m   index added: writes to users wait while it is built,',
+        '                         unless it is built CONCURRENTLY             \x1b[2mindex-added\x1b[22m',
+        '',
+        '  Next: fix the danger, or have a person accept it at deploy.',
+        '  What each finding means:',
+        `  \x1b]8;;${FINDINGS}\x1b\\\x1b[4m\x1b[34m${FINDINGS}\x1b[39m\x1b[24m\x1b]8;;\x1b\\`,
+        '',
+        "  \x1b[2mNot compared: \x1b[22m\x1b[36mdrizzle.__drizzle_migrations\x1b[39m\x1b[2m (Drizzle's own table)\x1b[22m",
+        ''
+      ].join('\n')
+    );
+  });
+});

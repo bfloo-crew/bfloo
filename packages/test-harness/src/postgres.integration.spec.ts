@@ -1,10 +1,12 @@
-// `freshDatabase` against the run's PostgreSQL: a database of each test's own, reachable, dropped
-// when the test ends, on PostgreSQL 16
+// `freshDatabase` and `testRole` against the run's PostgreSQL: a database of each test's own,
+// reachable, dropped when the test ends, on PostgreSQL 16; a role of the test's own, limited and
+// dropped with it
 
 import { expect, onTestFinished, test } from 'bun:test';
 import { Client } from 'pg';
 
-import { type DatabaseConnection, describePostgres, freshDatabase } from './postgres.ts';
+import { TEST_ROLE_PREFIX } from './harness-env.ts';
+import { type DatabaseConnection, describePostgres, freshDatabase, testRole } from './postgres.ts';
 
 // Runs one query as the superuser on the server's own `postgres` database, and returns its rows
 async function asSuperuser(connection: DatabaseConnection, query: string, values: unknown[]) {
@@ -88,5 +90,63 @@ describePostgres('freshDatabase', () => {
     await expect(queried).rejects.toThrow(
       new Error('Client has encountered a connection error and is not queryable')
     );
+  });
+});
+
+// The query that finds a role by its name, with what it may do
+const ROLE_NAMED =
+  'SELECT rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname = $1';
+
+describePostgres('testRole', () => {
+  test('names the role after the prefix, its kind and a random part', async () => {
+    const { connection, sql } = await freshDatabase();
+
+    const first = await testRole(connection, sql, 'reader');
+    const second = await testRole(connection, sql, 'reader');
+
+    expect(first.user).toMatch(new RegExp(`^${TEST_ROLE_PREFIX}reader_[0-9a-f]{32}$`));
+    expect(second.user).not.toBe(first.user);
+  });
+
+  test('makes a login role that is no superuser and may create no database and no role', async () => {
+    const { connection, sql } = await freshDatabase();
+
+    const { user } = await testRole(connection, sql, 'app');
+    const rows = await asSuperuser(connection, ROLE_NAMED, [user]);
+
+    expect(rows).toEqual([
+      {
+        rolname: user,
+        rolcanlogin: true,
+        rolsuper: false,
+        rolcreatedb: false,
+        rolcreaterole: false
+      }
+    ]);
+  });
+
+  test('gives a password that lets the role connect to the database', async () => {
+    const { connection, sql } = await freshDatabase();
+    const { user, password } = await testRole(connection, sql, 'app');
+    const client = new Client({ ...connection, user, password });
+    await client.connect();
+
+    const { rows } = await client.query('SELECT current_user AS who');
+    await client.end();
+
+    expect(rows).toEqual([{ who: user }]);
+  });
+
+  test('drops the role when the test ends', async () => {
+    const { connection, sql } = await freshDatabase();
+    const { user } = await testRole(connection, sql, 'app');
+    // Registered after testRole's own callback, so it runs after the drop
+    onTestFinished(async () => {
+      expect(await asSuperuser(connection, ROLE_NAMED, [user])).toEqual([]);
+    });
+
+    const during = await asSuperuser(connection, ROLE_NAMED, [user]);
+
+    expect(during).toHaveLength(1);
   });
 });

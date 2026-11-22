@@ -7,6 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   asCommand,
   asKey,
+  asName,
   asPath,
   asVariable,
   joinedWords,
@@ -30,13 +31,20 @@ const COMMAND = asCommand('git status');
 const KEY = asKey('servers.main.port');
 
 describe('marks', () => {
-  test('mark text as a path, a variable, a command or a key', () => {
-    expect([FILE, VARIABLE, COMMAND, KEY]).toEqual([
+  test('mark text as a path, a variable, a command, a key or a name', () => {
+    expect([FILE, VARIABLE, COMMAND, KEY, asName('production')]).toEqual([
       { text: '.env.local', style: 'path' },
       { text: 'DATABASE_URL', style: 'variable' },
       { text: 'git status', style: 'command' },
-      { text: 'servers.main.port', style: 'key' }
+      { text: 'servers.main.port', style: 'key' },
+      { text: 'production', style: 'name' }
     ]);
+  });
+
+  test('read back as plain text with the name unquoted', () => {
+    expect(plain(say`The environment ${asName('prod')} isn't there.`)).toBe(
+      "The environment prod isn't there."
+    );
   });
 });
 
@@ -98,13 +106,13 @@ describe('joinedWords', () => {
 describe('listedKeys', () => {
   test.each([
     { keys: [], listed: [] },
-    { keys: ['host'], listed: ["'", asKey('host'), "'"] },
-    { keys: ['host', 'user'], listed: ["'", asKey('host'), "' and '", asKey('user'), "'"] },
+    { keys: ['host'], listed: [asKey('host')] },
+    { keys: ['host', 'user'], listed: [asKey('host'), ' and ', asKey('user')] },
     {
       keys: ['a', 'b', 'c'],
-      listed: ["'", asKey('a'), "', '", asKey('b'), "' and '", asKey('c'), "'"]
+      listed: [asKey('a'), ', ', asKey('b'), ' and ', asKey('c')]
     }
-  ])('lists $keys, each quoted and marked as a key', ({ keys, listed }) => {
+  ])('lists $keys, each marked as a key and never quoted', ({ keys, listed }) => {
     expect(listedKeys(keys)).toEqual(listed);
   });
 });

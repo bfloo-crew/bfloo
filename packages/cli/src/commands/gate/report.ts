@@ -1,132 +1,184 @@
-// What `bfloo gate` shows, pure: the outcome and why, what was checked, the drift of the target in
-// the words of a comparison of two databases (`review`'s `driftLine`), the findings in the words of
-// `review`, what `--accept-danger` let through, then where the record was written. The unit spec
-// checks it whole
+// What `bfloo gate` shows, pure: the verdict, which way the gate looked (the target against the base,
+// and the base against the head), the counts, the drift as a tree by table, the findings (or, with
+// none, the changes) as a tree by table, what to do next, and the tables left out and the file
+// written, each part under the verdict as the design draws it. The pieces it shares with `bfloo
+// review` are in `report/`. The unit spec checks it whole
 
+import type { Label } from '@bfloo/terminal';
 import { asKey, asPath, say } from '@bfloo/words';
 
 import { shortCommit } from '../../lib/git.ts';
+import { directionLines } from '../../output/direction.ts';
+import { nextStep } from '../../output/next-step.ts';
+import { mark } from '../../output/spans.ts';
 import type { ExitCode, Line, Text } from '../../output/types.ts';
-import { SEVERITIES, SHOWN_LEFT_OUT } from '../../review/constants.ts';
-import { driftLine } from '../../review/drift-words.ts';
-import { findingsDocsLine, leftOutLines } from '../../review/report-words.ts';
-import type { GateRecord, ReviewRevision } from '../../review/types.ts';
-import { SHOWN_DRIFT, SHOWN_FINDINGS } from './constants.ts';
+import { verdictLine } from '../../output/verdict.ts';
+import { assembled } from '../../report/assemble.ts';
+import { SHOWN_FINDINGS } from '../../report/constants.ts';
+import { recordCounts } from '../../report/counts.ts';
+import { findingsLink } from '../../report/findings-link.ts';
+import { reportFooter } from '../../report/footer.ts';
+import { listed } from '../../report/listing.ts';
+import { howMany } from '../../report/plural.ts';
+import { acceptDangerWords } from '../../report/review-words.ts';
+import { changeEntries, driftEntries, findingEntries } from '../../report/tree-entries.ts';
+import type { GateRecord } from '../../review/types.ts';
+import { SHOWN_DRIFT } from './constants.ts';
 
-// A side as a person reads it: its ref and its commit in the short form
-function revisionText(revision: ReviewRevision): string {
-  return `${revision.ref} (${shortCommit(revision.commit)})`;
+// How many danger findings `--accept-danger` did not let through
+function refusedDangers(record: GateRecord): number {
+  return record.counts.danger - record.accepted.length;
 }
 
-// What the drift, changes and findings come to, in one line: `Drift: 1. Changes: 3. Findings: ...`
-function countsLine(record: GateRecord): string {
-  const counts = SEVERITIES.map((severity) => `${severity} ${record.counts[severity]}`);
-  return `Drift: ${record.drift.length}. Changes: ${record.changes.length}. Findings: ${counts.join(', ')}.`;
-}
-
-// Why the gate blocks, a line for each reason; one line saying nothing blocks when it passes
-function reasonLines(record: GateRecord): Line[] {
-  // 1. A pass
+// The sentence of the verdict: what blocks the deploy, or that nothing does and what was accepted
+function verdictSentence(record: GateRecord): Line {
+  // 1. A pass: nothing blocks it, and the dangers that were accepted are said
+  const accepted = record.accepted.length;
   if (record.outcome === 'passed') {
-    return [['Nothing blocks this deploy.']];
+    return accepted === 0
+      ? ['nothing blocks this deploy']
+      : say`nothing blocks this deploy; ${howMany(accepted, 'danger')} accepted by ${asKey('--accept-danger')}`;
   }
 
-  // 2. Drift, which no switch lets through
-  const lines: Line[] = [];
+  // 2. A block: the drift, the dangers not accepted, or both
+  const refused = refusedDangers(record);
+  const dangers = `${howMany(refused, 'danger')} ${refused === 1 ? 'is' : 'are'} not accepted`;
+  if (record.drift.length === 0) return [dangers];
+  return refused > 0
+    ? [`${record.environment} has drifted, and ${dangers}`]
+    : [`${record.environment} has drifted from what ${record.base.ref} deploys`];
+}
+
+// The verdict's label: blocked in red, passed in green, and passed in yellow when dangers were
+// accepted, as it is a pass someone should know the cost of
+function verdictLabel(record: GateRecord): Label {
+  if (record.outcome === 'blocked') return { label: 'blocked', tone: 'red' };
+  return { label: 'passed', tone: record.accepted.length > 0 ? 'yellow' : 'green' };
+}
+
+// Which way the gate looked: the target against the base, with how many differences at the right,
+// and the base against the head
+function direction(record: GateRecord, headName: string): Line[] {
+  const base = { name: record.base.ref, commit: shortCommit(record.base.commit) };
+  const drift = record.drift.length;
+  return [
+    ...directionLines({
+      from: { name: record.environment },
+      to: base,
+      kind: drift > 0 ? 'drift' : 'match',
+      right:
+        drift > 0 ? [mark('fail'), ` ${howMany(drift, 'difference')}`] : [mark('ok'), ' no drift']
+    }),
+    ...directionLines({
+      from: base,
+      to: { name: headName, commit: shortCommit(record.head.commit) },
+      kind: 'change'
+    })
+  ];
+}
+
+// A bold heading over a part of the report
+function heading(text: string): Line {
+  return [{ text, style: 'heading' }];
+}
+
+// The drift under its heading, as a tree by table, the first ones and how many more there are;
+// nothing when the target is what the base makes
+function driftPart(record: GateRecord): Line[] {
+  if (record.drift.length === 0) return [];
+  return [
+    heading(`Drift on ${record.environment}`),
+    ...listed(driftEntries(record.drift, record.environment), SHOWN_DRIFT, 'difference')
+  ];
+}
+
+// The findings as a tree by table, or with none the changes the same way, under a heading only
+// when the drift is shown above them: alone they need none, as in a review. With drift and no
+// changes, nothing: the counts line has said it
+function findingsPart(record: GateRecord): Line[] {
+  const drifted = record.drift.length > 0;
+  if (record.findings.length > 0) {
+    return [
+      ...(drifted ? [heading('Findings')] : []),
+      ...listed(findingEntries(record.findings, record.accepted), SHOWN_FINDINGS, 'finding')
+    ];
+  }
+  if (record.changes.length === 0) return [];
+  return [
+    ...(drifted ? [heading('Changes')] : []),
+    ...listed(changeEntries(record.changes), SHOWN_FINDINGS, 'change')
+  ];
+}
+
+// What to do and where each finding is told: the next step when it is blocked (the drift's when
+// there is drift, which no switch lets through, else the danger's), and a link to the page that
+// tells every finding when there is any
+function advice(record: GateRecord): Line[] {
+  const refused = refusedDangers(record);
+  const next: Line[] = [];
   if (record.drift.length > 0) {
-    lines.push([
-      `Blocked: the target differs from what ${record.base.ref} deploys. Nothing lets drift through; put the target right, or deploy what it holds.`
-    ]);
-  }
-
-  // 3. Danger findings not accepted
-  const refused = record.counts.danger - record.accepted.length;
-  if (refused > 0) {
-    lines.push(
-      say`Blocked: ${String(refused)} danger ${refused === 1 ? 'finding' : 'findings'}. ${asKey('--accept-danger')}, set only in a job a person approved, lets them through.`
+    next.push(
+      nextStep([
+        `put ${record.environment} right, or deploy what it holds. Nothing lets drift through.`
+      ])
     );
+  } else if (refused > 0) {
+    next.push(nextStep(acceptDangerWords(refused)));
   }
-  return lines;
+  return [...next, ...(record.findings.length > 0 ? [findingsLink()] : [])];
 }
 
 /**
- * Renders what a gate found as a person reads it in a terminal: the outcome and why, the target's
- * environment and the two commits, the counts, the drift as one line for each difference, such as
- * `Column ... exists only on the target (`text`).`, `Table ... is missing on the target.` or
- * `Column ... differs: ...` (the first {@link SHOWN_DRIFT}, the rest counted) under `The target
- * differs from what <base> deploys:`, each finding as `severity: sentence (code)` (the
- * first {@link SHOWN_FINDINGS}, the rest counted; an accepted danger marked as such) and, when
- * there is any, the line that says where each is told, the tables left
- * out (the first {@link SHOWN_LEFT_OUT}, the rest counted), what
- * `--accept-danger` let through said plainly, and where the record was written.
+ * Renders what a gate found as a person reads it, on a terminal or in a pipe: the verdict line
+ * (`bfloo gate`, `blocked` or `passed`, and one sentence: the drift, the dangers not accepted, or
+ * that nothing blocks, with what `--accept-danger` let through), under it, each part moved in two
+ * spaces and set apart by a blank line:
+ *
+ * - the direction, two lines: the target against the base (`production ≠ main ea37cc3` and the
+ *   number of differences at the right, or `production matches main ea37cc3` and `✓ no drift`),
+ *   then the base against the head, an arrow between;
+ * - the counts: the changes and each severity, a zero dim, the dangers saying how many were
+ *   accepted when any were;
+ * - the drift, under the heading `Drift on <environment>`, as a tree by table: each difference
+ *   marked as a failure, in words saying which side has what (the first {@link SHOWN_DRIFT}, the
+ *   rest counted);
+ * - the findings as a tree by table as a review's, an accepted danger's words ending in
+ *   `(accepted)` (the first {@link SHOWN_FINDINGS}, the rest counted); with no findings, the
+ *   changes as a tree by table. Under a heading, `Findings` or `Changes`, only when the drift is
+ *   shown too;
+ * - when it is blocked, the next step, and when there is a finding, the link to the page that
+ *   tells each;
+ * - the footer, dim: the tables left out, and where the record was written.
+ *
+ * No Markdown shows: a name is bold. A finding's words for the tree are `findingParts`'s, and a
+ * difference's `driftParts`'s.
  *
  * @param record - The gate record.
  * @param written - The path the record was written to; left out when it was not.
+ * @param headName - The name to show for the head, which is the current branch for a head given
+ * as `HEAD`; left out, the head's ref as typed.
  * @returns The lines to print.
  */
-export function renderGate(record: GateRecord, written?: string): Text {
-  // 1. The outcome and why, what was checked, and the counts
-  const lines: Line[] = [
-    [{ text: `bfloo gate: ${record.outcome}`, style: 'heading' }],
-    ...reasonLines(record),
-    [
-      `Checked the ${record.environment} database against ${revisionText(record.base)}, deploying ${revisionText(record.head)}.`
-    ],
-    [countsLine(record)],
-    []
-  ];
+export function renderGate(
+  record: GateRecord,
+  written?: string,
+  headName: string = record.head.ref
+): Text {
+  // 1. The verdict
+  const verdict = verdictLine('gate', verdictLabel(record), verdictSentence(record));
 
-  // 2. The drift
-  if (record.drift.length > 0) {
-    lines.push([`The target differs from what ${record.base.ref} deploys:`]);
-    for (const change of record.drift.slice(0, SHOWN_DRIFT)) {
-      lines.push([`  ${driftLine(change)}`]);
-    }
-    const moreDrift = record.drift.length - SHOWN_DRIFT;
-    if (moreDrift > 0) {
-      lines.push([`  And ${moreDrift} more ${moreDrift === 1 ? 'difference' : 'differences'}.`]);
-    }
-    lines.push([]);
-  }
-
-  // 3. The findings, or why there are none; an accepted danger is marked
-  if (record.findings.length === 0) {
-    lines.push([
-      record.changes.length === 0 ? 'No schema changes.' : 'No destructive or risky steps found.'
-    ]);
-  }
-  for (const finding of record.findings.slice(0, SHOWN_FINDINGS)) {
-    const mark = record.accepted.includes(finding)
-      ? `${finding.severity} (accepted)`
-      : finding.severity;
-    lines.push([`${mark}: ${finding.sentence} (${finding.code})`]);
-  }
-  const more = record.findings.length - SHOWN_FINDINGS;
-  if (more > 0) {
-    lines.push([`And ${more} more ${more === 1 ? 'finding' : 'findings'}.`]);
-  }
-  if (record.findings.length > 0) lines.push([findingsDocsLine()]);
-
-  // 4. The tables left out, as the review's comment tells them
-  lines.push(...leftOutLines(record.leftOut, SHOWN_LEFT_OUT));
-
-  // 5. What --accept-danger accepted, said plainly: let through when the gate passes, but not
-  // when drift (which it never accepts) still blocks
-  if (record.accepted.length > 0) {
-    const count = record.accepted.length;
-    const noun = `danger ${count === 1 ? 'finding' : 'findings'}`;
-    lines.push(
-      [],
-      record.outcome === 'passed'
-        ? say`${asKey('--accept-danger')} let ${String(count)} ${noun} through; the approval of the job that set it stands for them.`
-        : say`${asKey('--accept-danger')} accepted ${String(count)} ${noun}, but the drift above still blocks this deploy.`
-    );
-  }
-
-  // 6. Where the record was written
-  return written === undefined
-    ? lines
-    : [...lines, [], say`Wrote the record to ${asPath(written)}.`];
+  // 2. Each part that has anything to say, under it
+  return assembled(verdict, [
+    direction(record, headName),
+    [recordCounts(record, record.accepted.length)],
+    driftPart(record),
+    findingsPart(record),
+    advice(record),
+    reportFooter(
+      record.leftOut,
+      written === undefined ? [] : [say`Wrote the record to ${asPath(written)}.`]
+    )
+  ]);
 }
 
 /**

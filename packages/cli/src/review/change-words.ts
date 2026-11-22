@@ -13,6 +13,7 @@ import type {
 } from '../diff/types.ts';
 import type { SnapshotColumn, TableKind } from '../snapshot/types.ts';
 import { constraintNoun, STORED_CHANGE, storedCauses } from './constraint-words.ts';
+import { CODE_MARKS, type Marks } from './finding-marks.ts';
 import { inlineCode } from './inline-code.ts';
 import { columnCode, enumCode, tableCode } from './names.ts';
 
@@ -29,16 +30,17 @@ const INDEX_FLAGS = new Set<IndexField>(['valid']);
  * Tells labels as a list of code spans, `a`, `b`; none says so.
  *
  * @param labels - The labels, in order.
+ * @param marks - How a label is shown: in a code span, or as text.
  * @returns The list as text.
  */
-export function labelList(labels: string[]): string {
-  return labels.length === 0 ? 'no labels' : labels.map(inlineCode).join(', ');
+export function labelList(labels: string[], marks: Marks = CODE_MARKS): string {
+  return labels.length === 0 ? 'no labels' : labels.map(marks.text).join(', ');
 }
 
 // A definition before and after as a part of a changed line, told only when it differs
-function definitionPart(before: string, after: string): string[] {
+function definitionPart(before: string, after: string, marks: Marks): string[] {
   if (before === after) return [];
-  return [`definition changes from ${inlineCode(before)} to ${inlineCode(after)}`];
+  return [`definition changes from ${marks.text(before)} to ${marks.text(after)}`];
 }
 
 // The line of a constraint added or removed: its kind, name and table, NOT VALID where PostgreSQL
@@ -67,13 +69,20 @@ function constraintMadeAgainLine(change: ConstraintMadeAgain): string {
   return `${subject} is dropped and added again as ${inlineCode(after.name)}, the same rule.`;
 }
 
-// The line of a changed constraint: its kind, the definition before and after where it differs
-// and a field that is no flag differs (a flag, or a rename of a column, moves the printed
-// definition with no change of the constraint), and each flag that differs, in the way it moved
-function constraintChanged(change: ConstraintChanged): string {
+/**
+ * Tells what a changed constraint's change is: the definition before and after where it differs
+ * and a field that is no flag differs (a flag, or a rename of a column, moves the printed
+ * definition with no change of the constraint), and each flag that differs, in the way it moved.
+ * It follows the constraint in the comment's line and in the tree's row.
+ *
+ * @param change - The change.
+ * @param marks - How a definition is shown: in a code span, or as text.
+ * @returns The parts joined by semicolons, or the cause of the stored form's difference.
+ */
+export function constraintChangeTold(change: ConstraintChanged, marks: Marks = CODE_MARKS): string {
   const { before, after } = change;
   const parts = change.fields.some((field) => !CONSTRAINT_FLAGS.has(field))
-    ? definitionPart(before.definition, after.definition)
+    ? definitionPart(before.definition, after.definition, marks)
     : [];
   // Each flag that differs, in the order a constraint is written
   if (change.fields.includes('deferrable')) {
@@ -87,9 +96,13 @@ function constraintChanged(change: ConstraintChanged): string {
   }
   // With nothing printed to show, the cause of each stored field that differs, or the bare words
   if (parts.length === 0) parts.push(...storedCauses(change.fields));
-  const told = parts.length > 0 ? parts.join('; ') : STORED_CHANGE;
-  const noun = constraintNoun(after.kind);
-  return `${noun} ${inlineCode(after.name)} on ${tableCode(change.table)} changes: ${told}.`;
+  return parts.length > 0 ? parts.join('; ') : STORED_CHANGE;
+}
+
+// The line of a changed constraint: its kind, name and table, and what changed
+function constraintChanged(change: ConstraintChanged): string {
+  const noun = constraintNoun(change.after.kind);
+  return `${noun} ${inlineCode(change.after.name)} on ${tableCode(change.table)} changes: ${constraintChangeTold(change)}.`;
 }
 
 // The line of an index added or removed: unique or not, its name and table, and the statement that
@@ -103,21 +116,31 @@ function indexLine(change: Extract<Change, { type: 'index-added' | 'index-remove
   return `${noun} ${name} on ${tableCode(change.table)} is ${verb}${invalid}: ${inlineCode(change.index.definition)}.`;
 }
 
-// The line of a changed index: unique or not, the definition before and after where it differs
-// and a field that is no flag differs (a rename of the index or of a column it uses, or its
-// validity, moves the printed definition with no change of the index), and the way its validity
-// moved
-function indexChanged(change: IndexChanged): string {
+/**
+ * Tells what a changed index's change is: the definition before and after where it differs and a
+ * field that is no flag differs (a rename of the index or of a column it uses, or its validity,
+ * moves the printed definition with no change of the index), and the way its validity moved. It
+ * follows the index in the comment's line and in the tree's row.
+ *
+ * @param change - The change.
+ * @param marks - How a definition is shown: in a code span, or as text.
+ * @returns The parts joined by semicolons, or that its stored form changes.
+ */
+export function indexChangeTold(change: IndexChanged, marks: Marks = CODE_MARKS): string {
   const { before, after } = change;
   const parts = change.fields.some((field) => !INDEX_FLAGS.has(field))
-    ? definitionPart(before.definition, after.definition)
+    ? definitionPart(before.definition, after.definition, marks)
     : [];
   if (change.fields.includes('valid')) {
     parts.push(after.valid ? 'it becomes valid' : 'it becomes INVALID');
   }
-  const told = parts.length > 0 ? parts.join('; ') : STORED_CHANGE;
-  const noun = after.unique ? 'Unique index' : 'Index';
-  return `${noun} ${inlineCode(after.name)} on ${tableCode(change.table)} changes: ${told}.`;
+  return parts.length > 0 ? parts.join('; ') : STORED_CHANGE;
+}
+
+// The line of a changed index: unique or not, its name and table, and what changed
+function indexChanged(change: IndexChanged): string {
+  const noun = change.after.unique ? 'Unique index' : 'Index';
+  return `${noun} ${inlineCode(change.after.name)} on ${tableCode(change.table)} changes: ${indexChangeTold(change)}.`;
 }
 
 /**
@@ -186,12 +209,13 @@ function columnChanged(change: ColumnChanged): string {
  * goes in brackets.
  *
  * @param column - The column.
+ * @param marks - How a type and a default are shown: in a code span, or as text.
  * @returns The traits, joined by commas.
  */
-export function columnTraits(column: SnapshotColumn): string {
-  const traits = [inlineCode(column.type)];
+export function columnTraits(column: SnapshotColumn, marks: Marks = CODE_MARKS): string {
+  const traits = [marks.text(column.type)];
   if (column.notNull) traits.push('NOT NULL');
-  if (column.default !== null) traits.push(`default ${inlineCode(column.default)}`);
+  if (column.default !== null) traits.push(`default ${marks.text(column.default)}`);
   return traits.join(', ');
 }
 

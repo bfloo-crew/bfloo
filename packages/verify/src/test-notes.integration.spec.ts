@@ -5,9 +5,23 @@ import { describe, expect, test } from 'bun:test';
 import { appendFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { NOTES_VARIABLE } from '@bfloo/test-harness';
+import {
+  NOTES_VARIABLE,
+  PROGRESS_FILE,
+  PROGRESS_FILES,
+  PROGRESS_TEST,
+  PROGRESS_VARIABLE
+} from '@bfloo/test-harness';
 
-import { TEST_NOTES_VARIABLE, withNotes, withTestNotes } from './test-notes.ts';
+import {
+  TEST_NOTES_VARIABLE,
+  TEST_PROGRESS_FILE,
+  TEST_PROGRESS_FILES,
+  TEST_PROGRESS_TEST,
+  TEST_PROGRESS_VARIABLE,
+  withNotes,
+  withTestNotes
+} from './test-notes.ts';
 
 // The notes file a run was given
 function notesFile(env: Record<string, string>): string {
@@ -62,22 +76,52 @@ describe('withTestNotes', () => {
   test('names the variable as the test harness reads it', () => {
     expect(TEST_NOTES_VARIABLE).toBe(NOTES_VARIABLE);
   });
+
+  test('names the progress variable as the test harness reads it', () => {
+    expect(TEST_PROGRESS_VARIABLE).toBe(PROGRESS_VARIABLE);
+  });
+
+  // A drift check: the words of the progress lines are the ones the harness writes
+  test('words the progress lines as the test harness writes them', () => {
+    expect([TEST_PROGRESS_TEST, TEST_PROGRESS_FILE, TEST_PROGRESS_FILES]).toEqual([
+      PROGRESS_TEST,
+      PROGRESS_FILE,
+      PROGRESS_FILES
+    ]);
+  });
+
+  test('gives the run a progress file of its own beside the notes', async () => {
+    const { result } = await withTestNotes(async (env) => env[TEST_PROGRESS_VARIABLE]);
+
+    expect(result?.endsWith('progress.txt')).toBe(true);
+  });
 });
 
 // A check's outcome as verify's checklist holds it
 type Outcome = { passed: boolean; detail: string };
 
-// A passed outcome and a failed one, which the notes take the place of alike
-const OUTCOMES: { outcome: Outcome; state: string }[] = [
-  { outcome: { passed: true, detail: '' }, state: 'passed' },
-  { outcome: { passed: false, detail: '2 problems' }, state: 'failed' }
+// A passed outcome and a failed one, which the notes go on alike, and the line each ends with
+const OUTCOMES: { outcome: Outcome; state: string; line: string }[] = [
+  { outcome: { passed: true, detail: '' }, state: 'passed', line: 'first note; second note' },
+  {
+    outcome: { passed: false, detail: '2 problems' },
+    state: 'failed',
+    line: '2 problems; first note; second note'
+  }
 ];
 
 describe('withNotes', () => {
-  test.each(OUTCOMES)('puts the notes on the line of a check that $state', ({ outcome }) => {
+  test.each(OUTCOMES)('puts the notes on the line of a check that $state', ({ outcome, line }) => {
     expect(withNotes(outcome, ['first note', 'second note'])).toEqual({
       ...outcome,
-      detail: 'first note; second note'
+      detail: line
+    });
+  });
+
+  test('puts the notes after the words the line has, when it has any', () => {
+    expect(withNotes({ passed: true, detail: '3,176 passed' }, ['1 suite skipped'])).toEqual({
+      passed: true,
+      detail: '3,176 passed; 1 suite skipped'
     });
   });
 

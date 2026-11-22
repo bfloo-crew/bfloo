@@ -4,6 +4,7 @@
 
 import { describe, expect, test } from 'bun:test';
 import {
+  chmodSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -16,15 +17,20 @@ import {
 import { join } from 'node:path';
 
 import { createRepo, tempFolder } from '@bfloo/test-harness';
-import { asPath, say } from '@bfloo/words';
+import { asPath, plain, say } from '@bfloo/words';
 
-import { startPlace, writeNewConfig } from './create.ts';
+import { type StartPlace, startPlace, writeNewConfig } from './create.ts';
 
 // A project at `folder`: its bfloo/config.yaml, holding `text`
 function project(folder: string, text = 'databases: {}\n'): string {
   mkdirSync(join(folder, 'bfloo'), { recursive: true });
   writeFileSync(join(folder, 'bfloo', 'config.yaml'), text);
   return join(folder, 'bfloo', 'config.yaml');
+}
+
+// What an `unreadable` place says, as plain text; empty for any other place
+function unreadableWords(place: StartPlace): string {
+  return place.found === 'unreadable' ? plain(place.message) : '';
 }
 
 // A temporary folder by its real path, as startPlace gives every folder
@@ -35,7 +41,7 @@ const TEXT = 'databases:\n  main: { file: main.yaml }\n';
 
 // What writeNewConfig says when something other than a config is at the config's path, its path
 // marked
-const NOT_A_CONFIG = say`Can't write ${asPath('bfloo/config.yaml')}: something other than a config is at that path.`;
+const NOT_A_CONFIG = say`Couldn't write ${asPath('bfloo/config.yaml')}: something other than a config is at that path`;
 
 // The disk's own way of writing and linking, as writeNewConfig uses it unless given another
 const DISK = {
@@ -122,6 +128,29 @@ describe('startPlace', () => {
 
     expect(startPlace(repo, '.git/hooks')).toEqual({ found: 'in_git_folder' });
   });
+
+  // Root enters any folder whatever its mode, so this holds for any other user: CI's and a
+  // developer's
+  test("says a --dir it can't look at, as it was given, and why", () => {
+    const folder = realFolder();
+    mkdirSync(join(folder, 'locked', 'inner'), { recursive: true });
+    chmodSync(join(folder, 'locked'), 0o000);
+
+    const place = startPlace(folder, 'locked/inner');
+    chmodSync(join(folder, 'locked'), 0o755);
+
+    expect(unreadableWords(place)).toBe("Couldn't look at locked/inner: permission denied");
+  });
+
+  test('says a search that stopped in a folder from where bfloo runs, as every command does', () => {
+    const folder = realFolder();
+    mkdirSync(join(folder, 'bfloo'));
+    symlinkSync('config.yaml', join(folder, 'bfloo', 'config.yaml'));
+
+    expect(unreadableWords(startPlace(folder))).toBe(
+      "Couldn't look for bfloo/config.yaml in this folder: a symbolic link points back at itself"
+    );
+  });
 });
 
 describe('writeNewConfig', () => {
@@ -191,7 +220,7 @@ describe('writeNewConfig', () => {
 
     expect(written).toEqual({
       found: 'failed',
-      message: say`Can't write ${asPath('bfloo/config.yaml')}: ${asPath('bfloo')} here isn't a folder.`
+      message: say`Couldn't write ${asPath('bfloo/config.yaml')}: ${asPath('bfloo')} here isn't a folder`
     });
     expect({
       files: readdirSync(folder),
@@ -209,7 +238,7 @@ describe('writeNewConfig', () => {
 
     expect(written).toEqual({
       found: 'failed',
-      message: say`Can't write ${asPath('bfloo/config.yaml')}: nothing is at that path.`
+      message: say`Couldn't write ${asPath('bfloo/config.yaml')}: nothing is at that path`
     });
     expect(existsSync(folder)).toBe(false);
   });
@@ -231,7 +260,7 @@ describe('writeNewConfig', () => {
 
     expect(written).toEqual({
       found: 'failed',
-      message: say`Can't write ${asPath('bfloo/config.yaml')}: the disk is full.`
+      message: say`Couldn't write ${asPath('bfloo/config.yaml')}: the disk is full`
     });
     expect(readdirSync(folder)).toEqual([]);
   });

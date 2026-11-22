@@ -3,10 +3,14 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asKey, say } from '@bfloo/words';
+import { asCommand, asName, asPath, say } from '@bfloo/words';
 
 import { readConfig } from '../config/read.ts';
+import { CONFIG_FILE } from './constants.ts';
 import { targetsOf } from './targets.ts';
+
+// The config's path, marked, as every refusal names it
+const CONFIG_PATH = asPath(CONFIG_FILE);
 
 // A config of two environments: local reaches main and analytics, production main alone
 const CONFIG = (() => {
@@ -74,15 +78,16 @@ describe('targetsOf', () => {
       options: { environment: 'prodution' },
       refused: {
         kind: 'unknown_environment',
-        problem: say`Unknown environment '${asKey('prodution')}': did you mean '${asKey('production')}'?`
+        problem: say`${CONFIG_PATH} has no environment ${asName('prodution')}. Did you mean ${asName('production')}?`
       }
     },
     {
-      name: 'an environment like none, with every one there is',
+      name: 'an environment like none, with every one there is as a list apart',
       options: { environment: 'staging' },
       refused: {
         kind: 'unknown_environment',
-        problem: say`Unknown environment '${asKey('staging')}': the environments are '${asKey('local')}' and '${asKey('production')}'.`
+        problem: say`${CONFIG_PATH} has no environment ${asName('staging')}`,
+        known: { label: 'environments', names: say`${asName('local')} and ${asName('production')}` }
       }
     },
     {
@@ -90,7 +95,19 @@ describe('targetsOf', () => {
       options: { database: 'analitics' },
       refused: {
         kind: 'unknown_database',
-        problem: say`Unknown database '${asKey('analitics')}': did you mean '${asKey('analytics')}'?`
+        problem: say`${CONFIG_PATH} has no database ${asName('analitics')}. Did you mean ${asName('analytics')}?`
+      }
+    },
+    {
+      name: 'a database like none, with every one any environment lists',
+      options: { database: 'billing' },
+      refused: {
+        kind: 'unknown_database',
+        problem: say`${CONFIG_PATH} has no database ${asName('billing')}`,
+        known: {
+          label: 'databases',
+          names: say`${asName('main')} and ${asName('analytics')}`
+        }
       }
     },
     {
@@ -99,10 +116,30 @@ describe('targetsOf', () => {
       options: { environment: 'production', database: 'analytics' },
       refused: {
         kind: 'unknown_database',
-        problem: say`Unknown database '${asKey('analytics')}' in ${asKey('production')}: the databases are '${asKey('main')}'.`
+        problem: say`${CONFIG_PATH} has no database ${asName('analytics')} in ${asName('production')}`,
+        known: { label: 'databases', names: say`${asName('main')}` }
+      }
+    },
+    {
+      // An empty name is no name: said as the option needing one, never `has no environment `
+      name: 'an empty environment, with every one there is',
+      options: { environment: '' },
+      refused: {
+        kind: 'unknown_environment',
+        problem: say`${asCommand('--env')} needs a name`,
+        known: { label: 'environments', names: say`${asName('local')} and ${asName('production')}` }
+      }
+    },
+    {
+      name: 'an empty database, with every one any environment lists',
+      options: { database: '' },
+      refused: {
+        kind: 'unknown_database',
+        problem: say`${asCommand('--db')} needs a name`,
+        known: { label: 'databases', names: say`${asName('main')} and ${asName('analytics')}` }
       }
     }
-  ])('refuses $name, each name a key', ({ options, refused }) => {
+  ])('refuses $name, each name marked as a name, never quoted', ({ options, refused }) => {
     expect(targetsOf(CONFIG, options)).toEqual(refused);
   });
 });

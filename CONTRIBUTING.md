@@ -30,6 +30,12 @@ comment that you're on it, and open a draft pull request early.
   one; on Linux, install the `openssl` package where it's missing; on Windows, put Git for
   Windows' `usr\bin` on the PATH. Without it those specs are skipped, and `bun run verify` says
   how many; CI runs them all.
+- **CPU cores**: the tests run most spec files at the same time, one worker for each core the
+  machine has, then the few that start Docker containers of their own, one at a time. To run with
+  another number, such as the 2 of CI's runner, set `BFLOO_TEST_WORKERS` to a positive whole number:
+  `BFLOO_TEST_WORKERS=2 bun run test`. The results never depend on it, only the time. A spec that
+  runs `docker` itself is named `*.docker.spec.ts` (`docs/testing/README.md`, "Lanes and
+  workers").
 
 ## Making a change
 
@@ -42,8 +48,13 @@ open an issue first, so the approach is agreed before you spend time on the code
    `bun test` starts Bun's own bundler or test runner instead of the script.
 3. `bun run verify` runs the checks of the code and the lockfile: your Bun version, the lockfile,
    formatting, types, lint and the tests, which build the CLI and run the binary, and run against
-   PostgreSQL when Docker is running. It prints a line per check and the output of any that
-   failed; `bun run verify -v` shows everything. The pre-push hook runs it too.
+   PostgreSQL when Docker is running. On a terminal each check shows a spinner and its time while
+   it runs, the Tests line how many tests have passed; a check that failed shows its output
+   trimmed (the failing tests, at most 150 lines). `bun run verify -v` shows everything,
+   `bun run verify -q` only the verdict and any failure (for a script or an AI agent), and check
+   names run just those, such as `bun run verify types lint` (the Bun version always first; the
+   names are `bun`, `lockfile`, `formatting`, `types`, `lint`, `tests`). The pre-push hook runs
+   all of them.
 4. Open the pull request against `main`, as a draft while it's still in progress. The template
    asks for what changed, why, what to look at, and how you checked it; delete its comments.
 5. A maintainer reviews it. Each conversation is resolved before a merge, and the pull request is
