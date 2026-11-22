@@ -75,7 +75,8 @@ On a terminal, it asks up to three questions, on stderr:
 3. `Write it?`, after showing the plan. `y` or Enter writes, `n` stops, `e` lets you change the
    names. The question is not asked with `--dry-run`.
 
-If you answer no, or the input ends, it prints `Nothing written.` on stderr and exits 1.
+If you answer no, or the input ends, it prints `– Nothing written: you answered no` on stderr and
+exits 1.
 
 It asks nothing, and takes the first guess, when any of these holds:
 
@@ -236,16 +237,20 @@ bfloo init
 ```
 
 ```text
-✓ Wrote bfloo/config.yaml
-  engine       PostgreSQL 16
-  database     main
-  environment  local reads DATABASE_URL from .env.local
-✓ Made .gitignore with .env.local
+bfloo init · done · wrote bfloo/config.yaml
 
-Next:
-  bfloo env     where each variable comes from
-  bfloo ping    connect, read-only, and check it
+  database      main, PostgreSQL 16
+  environment   local, reads DATABASE_URL from .env.local
+  ✓ .gitignore made, with .env.local
+
+  Next
+  1. bfloo env    where each variable comes from
+  2. bfloo ping   connect, read-only, and check it
 ```
+
+The first line is the verdict (`done`, `dry run`, or `done, with a warning`) and what was written.
+Under it come what the config holds, a mark for each step taken on `.gitignore` or found on the
+way, and the next steps, numbered.
 
 ### See what it would write
 
@@ -254,21 +259,35 @@ bfloo init --dry-run
 ```
 
 ```text
-– Would write bfloo/config.yaml
-  engine       PostgreSQL 16
-  database     main
-  environment  local reads DATABASE_URL from .env.local
-– Would add .env.local to .gitignore
+bfloo init · dry run · would write bfloo/config.yaml
 
-  # bfloo's config: the project's databases, and where they run. It is committed with the code,
-  # so it holds no secret: a password, or an address with one, is read from a variable.
-  # Every option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+  database      main, PostgreSQL 16
+  environment   local, reads DATABASE_URL from .env.local
+  – Would add .env.local to .gitignore
 
-  # Each database: a name you choose, and its schema file, relative to bfloo/.
-  databases:
-    main: { file: main.yaml }
-...
-Nothing written (--dry-run).
+  │ # bfloo's config: the project's databases, and where they run. It is committed with the code,
+  │ # so it holds no secret: a password, or an address with one, is read from a variable.
+  │ # Every option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+  │
+  │ # Each database: a name you choose, and its schema file, relative to bfloo/.
+  │ databases:
+  │   main: { file: main.yaml }
+  │
+  │ # Where the databases run: how each environment reaches them, by name.
+  │ environments:
+  │   local:
+  │     # .env files this environment reads variables from, before any the whole project reads.
+  │     # A variable set in the shell wins over them.
+  │     env_files:
+  │       - .env.local
+  │
+  │     # How to reach each database: its address, or its parts, each read from a variable or
+  │     # written here (a password only read).
+  │     connections:
+  │       main:
+  │         url: { env: DATABASE_URL }
+
+  Nothing written (--dry-run).
 ```
 
 ### Choose between two addresses
@@ -281,24 +300,24 @@ With `DATABASE_URL` in `.env.local` and `POSTGRES_URL` in `.env`, on a terminal:
   2  POSTGRES_URL in .env
 ›
 bfloo init will write bfloo/config.yaml
-  engine       PostgreSQL 16
-  database     main
-  environment  local reads DATABASE_URL from .env.local
-  .gitignore   gets .env.local
+  database      main, PostgreSQL 16
+  environment   local, reads DATABASE_URL from .env.local
+  .gitignore    gets .env.local
 ? Write it? (Y/n, e to edit) y
-✓ Wrote bfloo/config.yaml
-✓ Made .gitignore with .env.local
+bfloo init · done · wrote bfloo/config.yaml
 
-Next:
-  bfloo env     where each variable comes from
-  bfloo ping    connect, read-only, and check it
+  ✓ .gitignore made, with .env.local
+
+  Next
+  1. bfloo env    where each variable comes from
+  2. bfloo ping   connect, read-only, and check it
 ```
 
 Pressing Enter at the first question took the first address. Without a terminal, or with `--yes`,
 the same address is taken without asking, and the report adds a line:
 
 ```text
-– Also found POSTGRES_URL in .env, not used: edit the connection in bfloo/config.yaml to use it
+• Also found POSTGRES_URL in .env, not used: edit the connection in bfloo/config.yaml to use it
 ```
 
 ### No address found
@@ -308,17 +327,17 @@ bfloo init
 ```
 
 ```text
-✓ Wrote bfloo/config.yaml
-  engine       PostgreSQL 16
-  database     main
-  environment  local reads DATABASE_URL from .env (not set yet)
-– No PostgreSQL address in .env.local, .env.development, .env or your shell
-✓ Made .gitignore with .env
+bfloo init · done · wrote bfloo/config.yaml
 
-Next:
+  database      main, PostgreSQL 16
+  environment   local, reads DATABASE_URL from .env (not set yet)
+  • No PostgreSQL address in .env.local, .env.development, .env or your shell
+  ✓ .gitignore made, with .env
+
+  Next
   1. Add DATABASE_URL to .env:
-       DATABASE_URL=postgres://user:password@localhost:5432/database
-  2. bfloo ping    connect, read-only, and check it
+     DATABASE_URL=postgres://user:password@localhost:5432/database
+  2. bfloo ping   connect, read-only, and check it
 ```
 
 The placeholder address is only text in the report. No file gets it.
@@ -330,15 +349,16 @@ bfloo init --dir apps/api --db orders --env staging --no-gitignore
 ```
 
 ```text
-✓ Wrote apps/api/bfloo/config.yaml
-  engine       PostgreSQL 16
-  database     orders
-  environment  staging reads DATABASE_URL from .env.local
-⚠ Left apps/api/.gitignore alone (--no-gitignore): add .env.local to it
+bfloo init · done, with a warning · wrote apps/api/bfloo/config.yaml
 
-Next, in apps/api:
-  bfloo env     where each variable comes from
-  bfloo ping    connect, read-only, and check it
+  ⚠ Left apps/api/.gitignore alone (--no-gitignore): add .env.local to it
+
+  database      orders, PostgreSQL 16
+  environment   staging, reads DATABASE_URL from .env.local
+
+  Next, in apps/api:
+  1. bfloo env    where each variable comes from
+  2. bfloo ping   connect, read-only, and check it
 ```
 
 ### A project exists already
@@ -348,8 +368,10 @@ bfloo init
 ```
 
 ```text
-bfloo/config.yaml is here already.
-bfloo env shows what it reads and bfloo ping tests it; to add a database or an environment, edit it: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+✗ bfloo/config.yaml is here already
+
+  Next: bfloo env shows what it reads, bfloo ping tests it; to add a database or an environment, edit it.
+  https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
 ```
 
 This goes to stderr, with exit 1. In a folder inside a project, the message says the folder

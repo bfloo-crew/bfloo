@@ -68,15 +68,20 @@ Each variable's line is one of these:
 | `set but empty in .env, line 2`                         | It is set, to nothing, and nowhere else.                         |
 | `not set: looked in the shell and .env`                 | No place holds it. The places are named, in the order looked in. |
 
-After the variables and a blank line, notes follow, each once:
+Each variable's row starts with a mark: `✓` when a place holds its value, `✗` when it is not set
+or set to nothing, `⚠` when a value was cut short at an unquoted `#`: the line under that row
+says so, and it is `cut` in the JSON.
 
-- `.env.local is listed but doesn't exist.`
-- `.env.local can't be read: it is a folder.`
-- `PROD_DB_HOST in .env, line 1: the value stops at '#', and the rest is read as a comment. Quote
-the value to keep it.` This is `cut` in the JSON.
+The report is a tree. Its first line gives the verdict and the counts, as in
+`bfloo env · 3 not set · production reads 3 variables`, or `bfloo env · all set · local reads 2
+variables`. Under it, each environment is a branch that names the files it reads, with its
+variables as rows. After the variables and a blank line, a note follows for each file that
+cannot be used, each once: `• .env.local is listed but doesn't exist` or `⚠ .env.local can't be
+read: it is a folder`. The last line is `Next:`, and it is there only when a variable is not set:
+it says to set it in the shell or in a file the environment reads, then to run `bfloo ping`. With
+`--env`, the command to run is `bfloo ping --env <name>`.
 
-With `--env`, when a variable is not set or only set to nothing, a line on stderr counts them:
-`1 variable isn't set in production.`
+Everything goes to stdout, and nothing to stderr.
 
 ## Environment variables
 
@@ -168,13 +173,17 @@ bfloo env
 ```
 
 ```text
-local
-  DATABASE_URL      .env.local, line 1
-  ANALYTICS_URL     .env, line 1
-production
-  PROD_DB_HOST      not set: looked in the shell and .env
-  PROD_DB_USER      not set: looked in the shell and .env
-  PROD_DB_PASSWORD  not set: looked in the shell and .env
+bfloo env · 3 not set · 2 environments read 5 variables
+
+  local        reads .env.local, then .env
+  ├─ ✓ DATABASE_URL       .env.local, line 1
+  └─ ✓ ANALYTICS_URL      .env, line 1
+  production   reads .env
+  ├─ ✗ PROD_DB_HOST       not set: looked in the shell and .env
+  ├─ ✗ PROD_DB_USER       not set: looked in the shell and .env
+  └─ ✗ PROD_DB_PASSWORD   not set: looked in the shell and .env
+
+  Next: set them in the shell or in a file the environment reads, then bfloo ping
 ```
 
 The exit code is 0, although production's variables are not set.
@@ -186,17 +195,17 @@ bfloo env --env production
 ```
 
 ```text
-production
-  PROD_DB_HOST      not set: looked in the shell and .env
-  PROD_DB_USER      not set: looked in the shell and .env
-  PROD_DB_PASSWORD  not set: looked in the shell and .env
+bfloo env · 3 not set · production reads 3 variables
+
+  production   reads .env
+  ├─ ✗ PROD_DB_HOST       not set: looked in the shell and .env
+  ├─ ✗ PROD_DB_USER       not set: looked in the shell and .env
+  └─ ✗ PROD_DB_PASSWORD   not set: looked in the shell and .env
+
+  Next: set them in the shell or in a file the environment reads, then bfloo ping --env production
 ```
 
-On stderr, and with exit code 1:
-
-```text
-3 variables aren't set in production.
-```
+The exit code is 1.
 
 ### The shell wins over a file
 
@@ -205,10 +214,14 @@ DATABASE_URL=postgres://user:password@localhost/app bfloo env --env local
 ```
 
 ```text
-local
-  DATABASE_URL   the shell (.env.local, line 1, has another value, not used)
-  ANALYTICS_URL  .env, line 1
+bfloo env · all set · local reads 2 variables
+
+  local   reads .env.local, then .env
+  ├─ ✓ DATABASE_URL    the shell (.env.local, line 1, has another value, not used)
+  └─ ✓ ANALYTICS_URL   .env, line 1
 ```
+
+The exit code is 0.
 
 ### A value cut short, and a variable set to nothing
 
@@ -219,15 +232,18 @@ bfloo env --env production
 ```
 
 ```text
-production
-  PROD_DB_HOST      .env, line 1
-  PROD_DB_USER      set but empty in .env, line 2
-  PROD_DB_PASSWORD  .env, line 3
+bfloo env · 1 not set · production reads 3 variables
 
-PROD_DB_HOST in .env, line 1: the value stops at '#', and the rest is read as a comment. Quote the value to keep it.
+  production   reads .env
+  ├─ ⚠ PROD_DB_HOST       .env, line 1
+  │                       the value stops at '#', and the rest is read as a comment. Quote the value to keep it.
+  ├─ ✗ PROD_DB_USER       set but empty in .env, line 2
+  └─ ✓ PROD_DB_PASSWORD   .env, line 3
+
+  Next: set it in the shell or in a file the environment reads, then bfloo ping --env production
 ```
 
-The stderr line `1 variable isn't set in production.` follows, and the exit code is 1.
+A cut value does not count as not set, so the count is 1 and the exit code is 1.
 
 ### A listed file that is missing
 
@@ -236,16 +252,20 @@ bfloo env --env local
 ```
 
 ```text
-local
-  DATABASE_URL   not set: looked in the shell, .env.local and .env
-  ANALYTICS_URL  not set: looked in the shell, .env.local and .env
+bfloo env · 2 not set · local reads 2 variables
 
-.env.local is listed but doesn't exist.
-.env is listed but doesn't exist.
+  local   reads .env.local, then .env
+  ├─ ✗ DATABASE_URL    not set: looked in the shell, .env.local and .env
+  └─ ✗ ANALYTICS_URL   not set: looked in the shell, .env.local and .env
+
+  • .env.local is listed but doesn't exist
+  • .env is listed but doesn't exist
+
+  Next: set them in the shell or in a file the environment reads, then bfloo ping --env local
 ```
 
-On stderr, and with exit code 1: `2 variables aren't set in local.` In CI, `.env` files are often
-absent and the shell holds the variables: a note about a missing file is then no problem.
+The exit code is 1. In CI, `.env` files are often absent and the shell holds the variables: a note
+about a missing file is then no problem.
 
 ### A name the config does not have
 

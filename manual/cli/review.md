@@ -87,12 +87,26 @@ tables it cannot judge as your schema, and lists them at the end of its report:
 
 ### What the text shows
 
-The text names the outcome (`passed` or `failed`), the two commits compared, and the counts. Each
-finding is one line, `severity: sentence (code)`. The first 20 findings are listed and the rest are
-counted (`And 3 more findings.`); the record holds all of them. When there are findings, a line
-points to [Findings](findings.md), which tells what each code means and the safe way to write the
-step. The tables left out follow, the first 20 listed and the rest counted. The text ends with the
-files written.
+The first line names the command, the outcome (`passed` or `failed`) and why, in one sentence.
+Under it:
+
+- The two sides compared, `base ──▶ head`, each as a name and a short commit hash, and where the
+  head branched off.
+- The counts, each with its mark: `✗` danger, `⚠` warning, `•` note.
+- The findings as a tree by table, the tables holding a danger first, and within a table the
+  gravest first. Each row has its mark, what it is about (a column, an index, a constraint, or
+  the table itself), what happens to it, and its code in dim text. The first 20 findings are
+  listed and the rest are counted (`and 5 more findings in the record`); the record holds all of
+  them. With no findings, the changes are listed instead, each with a sign: `+` added, `-` removed,
+  `~` changed.
+- After a failed review, `Next:` and the step to take. When there are findings, a line points to
+  [Findings](findings.md), which tells what each code means and the safe way to write the step.
+- The tables left out (`Not compared`), the first 20 listed and the rest counted, then the files
+  written.
+
+On a terminal, the steps that ran are shown as a checklist on stderr while the command works, and
+the colours mark what a word is: paths, commands, names. In a pipe, or with `NO_COLOR` set, the
+text is plain.
 
 The check fails (`failed`, exit code 1) when there is a `danger` finding. A `warning` or a `note`
 is shown and never fails it.
@@ -107,7 +121,7 @@ and adds a table:
 <!-- bfloo:review -->
 ## ❌ bfloo review: failed: 1 danger blocks this pull request
 
-`main` 4d91e2e → `drop-nickname` 62ad87d
+`main` 5c7c1ac → `drop-nickname` abc2d9b
 
 _from where `drop-nickname` branched off `main`_
 
@@ -144,7 +158,8 @@ _from where `drop-nickname` branched off `main`_
 
 bfloo did not compare these tables.
 
-- `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`).
+- `schema_migrations`: named as a migration tool's own table
+  (`Rails, golang-migrate, dbmate and Ecto`).
 
 </details>
 ```
@@ -233,11 +248,11 @@ that drops one column, formatted here for reading:
   "bfloo_version": "0.0.0-dev",
   "base": {
     "ref": "main",
-    "commit": "ea37cc308ed94e0327ca3f1ee3bb5c275ab24aea"
+    "commit": "5c7c1acae8b2e08a1dc643e459196d472bebea2c"
   },
   "head": {
     "ref": "HEAD",
-    "commit": "4d2eab1c432569f25b9ecbe5a1ba53cfc2006434"
+    "commit": "8bedb7f437315ebc55041b6c350643cd2c66bf91"
   },
   "changes": [
     {
@@ -329,24 +344,27 @@ bfloo review --base main --migrate 'bun run scripts/migrate.ts' --comment commen
 ```
 
 ```text
-bfloo review: failed
-The check fails until the danger findings are fixed.
-Compared ea37cc3 (merge base of main) with HEAD (f03ddc1).
-Changes: 2. Findings: danger 1, warning 0, note 1.
+bfloo review · failed · 1 danger blocks this pull request
 
-danger: `users.nickname` is dropped: its data is lost. (column-dropped)
-note: Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built. (index-added)
-What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  main 5c7c1ac ──▶ drop-nickname abc2d9b
+  from where drop-nickname branched off main
 
-bfloo did not compare these tables.
-  `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`).
+  3 changes   ✗ 1 danger   ⚠ 0 warnings   • 1 note
 
-Wrote the comment to comment.md.
-Wrote the record to record.json.
+  users
+  ├─ ✗ nickname          dropped: its data is lost  column-dropped
+  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+
+  Next: fix the danger, or have a person accept it at deploy (bfloo gate --accept-danger).
+  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+  Wrote the comment to comment.md.
+  Wrote the record to record.json.
 ```
 
-The exit code is `1`. While it runs, a spinner is shown on stderr (not with `--json`, in a pipe or
-in CI, where `CI` is set to anything but nothing, `0` or `false`).
+The exit code is `1`. While it runs, a checklist of the steps is shown on stderr, each with its time
+(not with `--json`, in a pipe or in CI, where `CI` is set to anything but nothing, `0` or `false`).
 
 ### A review with nothing to report
 
@@ -355,23 +373,23 @@ bfloo review --base HEAD --migrate 'bun run scripts/migrate.ts'
 ```
 
 ```text
-bfloo review: passed
-Compared f03ddc1 (merge base of HEAD) with HEAD (f03ddc1).
-Changes: 0. Findings: danger 0, warning 0, note 0.
+bfloo review · passed · no schema changes
 
-No schema changes.
+  HEAD 5c7c1ac ──▶ main 5c7c1ac
+  from where main branched off HEAD
 
-bfloo did not compare these tables.
-  `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`).
+  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
-The exit code is `0`. When there are changes but no findings, the line says that no destructive or
-risky steps were found.
+The exit code is `0`. When there are changes but no findings, the first line says that no
+destructive or risky steps were found, and the changes are listed.
 
 ### Use a database you started yourself
 
 ```bash
-BFLOO_REPLAY_DATABASE_URL=postgres://postgres:postgres@localhost:54712/replay \
+BFLOO_REPLAY_DATABASE_URL=postgres://postgres:postgres@localhost:54329/replay \
   bfloo review --base main --migrate 'bun run scripts/migrate.ts'
 ```
 
@@ -381,7 +399,7 @@ On a database that holds tables, it stops with exit code `4` and this on stderr:
 ✗ bfloo review could not be made: the throwaway database is not empty
 
   database   replay
-  address    localhost:54712
+  address    localhost:54329
   holds      2 tables
 
   Next: set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database: the replay runs your migrations on it.
@@ -397,7 +415,7 @@ bfloo review --base main --migrate 'bun run scripts/nope.ts'
 ✗ bfloo review could not be made: the migrate command failed at the base commit
 
   command   bun run scripts/nope.ts
-  commit    ea37cc3 (main)
+  commit    5c7c1ac (main)
   ended     exit code 1
 
   The end of its output
@@ -417,7 +435,7 @@ is from a migrate command that printed `oops` and exited with code 3:
   "problems": [
     {
       "kind": "replay_failed",
-      "message": "bfloo review could not be made: the migrate command failed at the base commit. command: echo oops >&2; exit 3. commit: ea37cc3 (main). ended: exit code 3.\nThe end of its output:\noops\nRun the command in a clean checkout of main to see why."
+      "message": "bfloo review could not be made: the migrate command failed at the base commit. command: echo oops >&2; exit 3. commit: 5c7c1ac (main). ended: exit code 3.\nThe end of its output:\noops\nRun the command in a clean checkout of main to see why."
     }
   ]
 }
@@ -433,7 +451,7 @@ bfloo review --base main --migrate 'sleep 100' --time-limit 1
 ✗ bfloo review could not be made: the migrate command failed at the base commit
 
   command   sleep 100
-  commit    ea37cc3 (main)
+  commit    5c7c1ac (main)
   ended     past its time limit of 1 minute
   printed   nothing
 
@@ -511,11 +529,15 @@ bfloo review --base main --migrate x --time-limit 0 --comment a --record a
 ```
 
 ```text
---time-limit is a whole number of minutes from 1 to 35791.
---comment and --record name the same file: the second would replace the first.
+✗ --time-limit must be a whole number of minutes from 1 to 35791
+
+✗ --comment and --record name the same file: the second would replace the first
+
+  Next: bfloo review --help lists every option.
 ```
 
-The exit code is `2`.
+The exit code is `2`. With `--json`, a wrong value or a missing required option is a problems
+document on stdout (`invalid_option`, [JSON output](json.md)), and the exit code is the same.
 
 ## See also
 

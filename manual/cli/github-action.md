@@ -40,7 +40,7 @@ each is about, and what to do next. For a pull request that drops a column:
 <!-- bfloo:review -->
 ## ❌ bfloo review: failed: 1 danger blocks this pull request
 
-`main` f47ebac → `drop-nickname` bb525e1
+`main` 32b96d3 → `drop-nickname` 4e4ab54
 
 _from where `drop-nickname` branched off `main`_
 

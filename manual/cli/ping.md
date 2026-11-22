@@ -64,7 +64,8 @@ It names itself to the server as `bfloo` (`application_name`), so you can see it
 ### PostgreSQL 16 only
 
 A server that reports another major version fails, and its line says which version it runs and
-that the Bfloo CLI supports PostgreSQL 16. There is no option to change this. The version is read
+that PostgreSQL 16 is the one supported: `127.0.0.1:54704 runs PostgreSQL 17.12: Bfloo supports
+PostgreSQL 16.` There is no option to change this. The version is read
 from the server's own answer, so a provider that runs PostgreSQL 16 passes.
 
 ### Time limits
@@ -97,7 +98,7 @@ and the `sslmode` and `sslrootcert` of an address are in [the config file](confi
 
 ### What a database's line says
 
-On success: `PostgreSQL 16.15   127.0.0.1:54703/postgres   postgres (superuser)   no TLS, this
+On success: `PostgreSQL 16.16   127.0.0.1:54703/postgres   postgres (superuser)   no TLS, this
 machine`: the server's version, the host and port from the config and the database as the server
 says it, the role as the server says it (`(superuser)` when it is one), and how the session is
 encrypted:
@@ -183,7 +184,7 @@ When the config cannot be used, or `--env` or `--db` names nothing, it prints `{
             "database": "postgres",
             "role": "postgres"
           },
-          "server": { "version": "16.15", "superuser": true },
+          "server": { "version": "16.16", "superuser": true },
           "tls": {
             "mode": "disable",
             "default": true,
@@ -196,7 +197,7 @@ When the config cannot be used, or `--env` or `--db` names nothing, it prints `{
           "status": "failed",
           "problem": {
             "kind": "connection",
-            "message": "The server refused the password for postgres, or has no role by that name: check ANALYTICS_PASSWORD with bfloo env --env local."
+            "message": "The server refused the password for postgres, or has no role by that name: check ANALYTICS_URL with bfloo env --env local."
           }
         }
       ]
@@ -223,7 +224,7 @@ When the config cannot be used, or `--env` or `--db` names nothing, it prints `{
 | `status`                         | string           | `reachable`, `failed` or `not_set_up`.                                              |
 | `target.host`, `target.port`     | string, number   | Where it connected, as the config says.                                             |
 | `target.database`, `target.role` | string           | The database and user the config asked for.                                         |
-| `server.version`                 | string           | The server's version, such as `16.15`.                                              |
+| `server.version`                 | string           | The server's version, such as `16.16`.                                              |
 | `server.superuser`               | boolean          | Whether the role is a superuser.                                                    |
 | `tls.mode`                       | string           | `disable`, `require`, `verify-ca` or `verify-full`.                                 |
 | `tls.default`                    | boolean          | `true` when the Bfloo CLI chose the mode, because the config wrote none.            |
@@ -256,9 +257,9 @@ bfloo ping
 bfloo ping · 1 failed · 1 of 2 databases reached; 1 not set up here
 
   local
-  ├─ ✓ main        PostgreSQL 16.15   127.0.0.1:54703/postgres   postgres (superuser)   no TLS, this machine
+  ├─ ✓ main        PostgreSQL 16.16   127.0.0.1:54703/postgres   postgres (superuser)   no TLS, this machine
   └─ ✗ analytics   the server refused the password for postgres, or has no role by that name
-                   Next: check ANALYTICS_PASSWORD with bfloo env --env local
+                   Next: check ANALYTICS_URL with bfloo env --env local
   production
   └─ – main        not set up here: PROD_DB_HOST, PROD_DB_USER and PROD_DB_PASSWORD aren't set
 ```
@@ -275,7 +276,7 @@ bfloo ping --db main
 bfloo ping · reached · the database reached; 1 not set up here
 
   local
-  └─ ✓ main   PostgreSQL 16.15   127.0.0.1:54703/postgres   postgres (superuser)   no TLS, this machine
+  └─ ✓ main   PostgreSQL 16.16   127.0.0.1:54703/postgres   postgres (superuser)   no TLS, this machine
   production
   └─ – main   not set up here: PROD_DB_HOST, PROD_DB_USER and PROD_DB_PASSWORD aren't set
 ```

@@ -48,7 +48,7 @@ error together), then what to do:
 ✗ bfloo review could not be made: the migrate command failed at the base commit
 
   command   bun run scripts/nope.ts
-  commit    ea37cc3 (main)
+  commit    5c7c1ac (main)
   ended     exit code 1
 
   The end of its output

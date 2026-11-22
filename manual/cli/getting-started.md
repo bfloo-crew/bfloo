@@ -65,7 +65,7 @@ npm install
 ```
 
 npm prints that the `@esbuild-kit` packages are deprecated, and may warn that esbuild's install
-scripts are not approved; neither stops the tutorial. It ends with `found 0 vulnerabilities`.
+scripts are not approved; neither stops the tutorial. npm reports `found 0 vulnerabilities`.
 
 Write `drizzle.config.ts`. It reads the database address from `DATABASE_URL`, the variable the Bfloo
 CLI sets for your migration command:
@@ -105,7 +105,7 @@ Reading config file '~/shop/drizzle.config.ts'
 1 tables
 users 3 columns 0 indexes 0 fks
 
-[✓] Your SQL migration file ➜ drizzle/0000_swift_marten_broadcloak.sql 🚀
+[✓] Your SQL migration file ➜ drizzle/0000_fuzzy_the_watchers.sql 🚀
 ```
 
 The file name Drizzle picks is random, so yours differs.
@@ -148,7 +148,7 @@ Reading config file '~/shop/drizzle.config.ts'
 1 tables
 users 2 columns 0 indexes 0 fks
 
-[✓] Your SQL migration file ➜ drizzle/0001_third_killmonger.sql 🚀
+[✓] Your SQL migration file ➜ drizzle/0001_black_nitro.sql 🚀
 ```
 
 ```bash
@@ -174,20 +174,25 @@ bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate"
 ```
 
 ```text
-bfloo review: failed
-The check fails until the danger findings are fixed.
-Compared 93988a3 (merge base of main) with HEAD (751f309).
-Changes: 1. Findings: danger 1, warning 0, note 0.
+bfloo review · failed · 1 danger blocks this pull request
 
-danger: `users.nickname` is dropped: its data is lost. (column-dropped)
-What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  main 6791f70 ──▶ drop-nickname 6987068
+  from where drop-nickname branched off main
 
-bfloo did not compare these tables.
-  `drizzle.__drizzle_migrations`: named as a migration tool's own table (`Drizzle`).
+  1 change   ✗ 1 danger   ⚠ 0 warnings   • 0 notes
+
+  users
+  └─ ✗ nickname   dropped: its data is lost  column-dropped
+
+  Next: fix the danger, or have a person accept it at deploy (bfloo gate --accept-danger).
+  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)
 ```
 
-It exits with code `1`: a danger fails the review. Your commit ids differ. The Bfloo CLI started a PostgreSQL container, replayed your migrations at
-`main` and at your branch, compared the two schemas, and removed the container.
+It exits with code `1`: a danger fails the review. Your commit ids differ. The Bfloo CLI started a
+PostgreSQL container, replayed your migrations at `main` and at your branch, compared the two
+schemas, and removed the container.
 
 Why: the review runs your real migration tool, so it finds what the migrations do, not what the
 schema file says.
@@ -214,7 +219,7 @@ bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate" 
 <!-- bfloo:review -->
 ## ❌ bfloo review: failed: 1 danger blocks this pull request
 
-`main` f47ebac → `drop-nickname` bb525e1
+`main` 6791f70 → `drop-nickname` 6987068
 
 _from where `drop-nickname` branched off `main`_
 
@@ -233,7 +238,8 @@ _from where `drop-nickname` branched off `main`_
 ```
 
 On GitHub it shows as a heading, a table of counts and one list of findings under each table, so
-the dangers are the first thing a reviewer sees. [`bfloo review`](review.md#the-pull-request-comment)
+the dangers are the first thing a reviewer sees. Below them, two folded sections list every change
+and the tables left out of the comparison. [`bfloo review`](review.md#the-pull-request-comment)
 describes each part.
 
 `record.json` is the same review for programs. Its start and end:
@@ -244,11 +250,11 @@ describes each part.
   "bfloo_version": "0.0.0-dev",
   "base": {
     "ref": "main",
-    "commit": "93988a3f8ea7369b01f91fb97bc45e6e299e44ec"
+    "commit": "6791f7005f40a5f4644d17e03ba6dde58715f1c1"
   },
   "head": {
     "ref": "HEAD",
-    "commit": "751f309f67c86198971eab48df152efce3b5771c"
+    "commit": "6987068b9485941f22886f378753df41aad8fd90"
   },
   "changes": [
     ...
@@ -268,7 +274,9 @@ describes each part.
 }
 ```
 
-[JSON output](json.md) describes every field.
+`ref` is the name you gave on the command line, so `base` shows `main` and `head`, which you did not
+give, shows `HEAD`. `commit` is the full hash each one pointed to. [JSON output](json.md) describes
+every field.
 
 Both files are written into the folder; delete them, or ignore them, before the next step.
 
@@ -310,23 +318,25 @@ bfloo init
 ```
 
 ```text
-✓ Wrote bfloo/config.yaml
-  engine       PostgreSQL 16
-  database     main
-  environment  local reads DATABASE_URL from .env
-✓ Added .env to .gitignore
+bfloo init · done · wrote bfloo/config.yaml
 
-Next:
-  bfloo env     where each variable comes from
-  bfloo ping    connect, read-only, and check it
+  database      main, PostgreSQL 16
+  environment   local, reads DATABASE_URL from .env
+  ✓ .env added to .gitignore
+
+  Next
+  1. bfloo env    where each variable comes from
+  2. bfloo ping   connect, read-only, and check it
 ```
 
-It made the folder `bfloo/`, holding `config.yaml`. The config names a `main.yaml` that the Bfloo
-CLI does not read yet, so it is not created. `database main` is the database's name in the config,
-not a git branch.
+It made the folder `bfloo/`, holding `config.yaml`. The config also names a
+schema file, `main.yaml`, but the Bfloo CLI does not read one yet, so `bfloo init` does not create
+it. In `database   main, PostgreSQL 16`, `main` is the database's name in the config, not a git
+branch.
 
 The config holds the name of the variable, never its value. [The config file](config.md) tells
 every option.
+
 Check where the variable comes from, then that the database can be reached:
 
 ```bash
@@ -335,15 +345,17 @@ bfloo ping
 ```
 
 ```text
-local
-  DATABASE_URL  .env, line 1
+bfloo env · all set · local reads 1 variable
+
+  local   reads .env
+  └─ ✓ DATABASE_URL   .env, line 1
 ```
 
 ```text
-local
-  main  ✓ PostgreSQL 16.15 · localhost:54329/shop, role postgres, superuser · no TLS (this machine)
+bfloo ping · reached · the database reached
 
-1 connection is reachable.
+  local
+  └─ ✓ main   PostgreSQL 16.15   localhost:54329/shop   postgres (superuser)   no TLS, this machine
 ```
 
 Run the gate. `--env` names the environment in the config, and `--base` the commit already deployed
@@ -354,21 +366,24 @@ bfloo gate --env local --base main --install "npm ci" --migrate "npx drizzle-kit
 ```
 
 ```text
-bfloo gate: blocked
-Blocked: 1 danger finding. --accept-danger, set only in a job a person approved, lets them through.
-Checked the local database against main (93988a3), deploying HEAD (751f309).
-Drift: 0. Changes: 1. Findings: danger 1, warning 0, note 0.
+bfloo gate · blocked · 1 danger is not accepted
 
-danger: `users.nickname` is dropped: its data is lost. (column-dropped)
-What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  local matches main 6791f70  ✓ no drift
+  main 6791f70 ──▶ drop-nickname 6987068
 
-bfloo did not compare these tables.
-  `drizzle.__drizzle_migrations`: named as a migration tool's own table (`Drizzle`).
+  1 change   ✗ 1 danger   ⚠ 0 warnings   • 0 notes
+
+  users
+  └─ ✗ nickname   dropped: its data is lost  column-dropped
+
+  Next: fix the danger, or have a person accept it at deploy (bfloo gate --accept-danger).
+  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)
 ```
 
-It exits with code `1`: the deploy is blocked. `Drift: 0` says the database holds exactly what
-`main` makes. The deploy is blocked only by the
-danger finding.
+It exits with code `1`: the deploy is blocked. `✓ no drift` says the database holds exactly what
+`main` makes. The deploy is blocked only by the danger finding.
 
 If you have decided the column's data is not needed, a person lets the deploy through with
 `--accept-danger`:
@@ -379,18 +394,19 @@ bfloo gate --env local --base main --install "npm ci" --migrate "npx drizzle-kit
 ```
 
 ```text
-bfloo gate: passed
-Nothing blocks this deploy.
-Checked the local database against main (93988a3), deploying HEAD (751f309).
-Drift: 0. Changes: 1. Findings: danger 1, warning 0, note 0.
+bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by --accept-danger
 
-danger (accepted): `users.nickname` is dropped: its data is lost. (column-dropped)
-What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+  local matches main 6791f70  ✓ no drift
+  main 6791f70 ──▶ drop-nickname 6987068
 
-bfloo did not compare these tables.
-  `drizzle.__drizzle_migrations`: named as a migration tool's own table (`Drizzle`).
+  1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 0 notes
 
---accept-danger let 1 danger finding through; the approval of the job that set it stands for them.
+  users
+  └─ ✗ nickname   dropped: its data is lost (accepted)  column-dropped
+
+  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)
 ```
 
 It exits with code `0`: the deploy may go on.
