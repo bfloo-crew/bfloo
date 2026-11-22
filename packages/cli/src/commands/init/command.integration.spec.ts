@@ -85,7 +85,7 @@ function configIn(folder: string): unknown {
 // The config init writes for one connection, read from the files given
 function configReading(connection: object, files: string[]) {
   return {
-    databases: { main: { file: 'main.yaml' } },
+    databases: { main: {} },
     environments: {
       local: {
         connections: { main: connection },
@@ -185,6 +185,19 @@ describe('bfloo init', () => {
     });
     expect(configIn(repo)).toEqual(configReading({ url: { env: 'DATABASE_URL' } }, ['.env.local']));
     expect(readFileSync(join(repo, '.gitignore'), 'utf8')).toBe('.env.local\n');
+  });
+
+  test('writes the databases comment, and no schema file beside the config', async () => {
+    const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
+
+    await init([], repo);
+
+    const text = readFileSync(join(repo, 'bfloo', 'config.yaml'), 'utf8');
+
+    expect(text).toContain(
+      '# Each database, by a name you choose: each environment below says how to reach it.\ndatabases:\n  main: {}\n'
+    );
+    expect(readdirSync(join(repo, 'bfloo'))).toEqual(['config.yaml']);
   });
 
   test('never holds a value in its output, its JSON or the config', async () => {

@@ -8,7 +8,7 @@ import { writeYaml } from './write.ts';
 
 // A value of every kind a file holds: mappings, short and not, a list, and scalars
 const PROJECT = {
-  databases: { main: { file: 'main.yaml' } },
+  databases: { main: {} },
   env_files: ['.env', '.env.local'],
   port: 5432,
   live: false
@@ -23,7 +23,7 @@ function readBack(text: string): unknown {
   return 'problems' in read ? read.problems : read.value;
 }
 
-// A writer's comments, by each key's path written with dots (`main.file`)
+// A writer's comments, by each key's path written with dots (`main.port`)
 function commentsAt(table: Readonly<Record<string, readonly string[]>>) {
   return (path: readonly PropertyKey[]) => table[path.map(String).join('.')];
 }
@@ -45,7 +45,7 @@ describe('writeYaml', () => {
     expect(writeYaml(PROJECT)).toBe(
       [
         'databases:',
-        '  main: { file: main.yaml }',
+        '  main: {}',
         'env_files:',
         '  - .env',
         '  - .env.local',
@@ -54,6 +54,14 @@ describe('writeYaml', () => {
         ''
       ].join('\n')
     );
+  });
+
+  test('writes an empty mapping below the top as {} on its line, and reads it back', () => {
+    const value = { databases: { main: {}, analytics: {} } };
+    const text = writeYaml(value);
+
+    expect(text).toBe(['databases:', '  main: {}', '  analytics: {}', ''].join('\n'));
+    expect(readBack(text)).toEqual(value);
   });
 
   test.each([
@@ -90,7 +98,7 @@ describe('writeYaml', () => {
       [
         '# About databases.',
         'databases:',
-        '  main: { file: main.yaml }',
+        '  main: {}',
         '',
         '# About env_files.',
         'env_files:',
@@ -115,12 +123,10 @@ describe('writeYaml', () => {
   });
 
   test('writes a mapping with a commented key a line per entry, the comment over two lines', () => {
-    const above = commentsAt({ 'main.file': ['The schema file,', 'relative to bfloo/.'] });
+    const above = commentsAt({ 'main.port': ['The port,', 'as a number.'] });
 
-    expect(writeYaml({ main: { file: 'main.yaml' } }, { above })).toBe(
-      ['main:', '  # The schema file,', '  # relative to bfloo/.', '  file: main.yaml', ''].join(
-        '\n'
-      )
+    expect(writeYaml({ main: { port: 5432 } }, { above })).toBe(
+      ['main:', '  # The port,', '  # as a number.', '  port: 5432', ''].join('\n')
     );
   });
 });

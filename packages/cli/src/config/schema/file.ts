@@ -5,20 +5,23 @@
 
 import { z } from 'zod';
 
-import { asKey, asPath, say } from '@bfloo/words';
+import { asKey, listedKeys, say } from '@bfloo/words';
 
 import { Config_ConnectionSchema } from './connection.ts';
 import { named, strict } from './mappings.ts';
 import { said } from './said.ts';
 
-// The folder a database's schema file is relative to, as messages name it
-const BFLOO_FOLDER = asPath('bfloo/');
-
 // The text that writes one connection, for the fixes below
 const CONNECTION_FIX = ['connections:', '  main: { url: { env: DATABASE_URL } }'];
 
 // The text that writes one database
-const DATABASES_FIX = ['databases:', '  main: { file: main.yaml }'];
+const DATABASE_TEXT = 'main: {}';
+
+// The text that writes one database, under its key, for the fixes below
+const DATABASES_FIX = ['databases:', `  ${DATABASE_TEXT}`];
+
+// What an unknown key under a database is told, after the key: it has none
+const NO_KEYS = `a database has no keys, only its name: ${DATABASE_TEXT}.`;
 
 // The text that writes one environment, with its connection
 const ENVIRONMENTS_FIX = [
@@ -35,27 +38,22 @@ const EnvFiles = z.array(z.string({ error: FILE_RULE }).min(1, { error: FILE_RUL
   error: said(say`${asKey('env_files')} lists .env files.`, ['env_files: [.env]'])
 });
 
-// What a database's file written as something else than text says
-const FILE_TEXT = said(
-  say`${asKey('file')} is the schema file's path, relative to ${BFLOO_FOLDER}, as text.`
-);
-
-// One database: its schema file
-const Database = strict(
-  {
-    file: z
-      .string({
-        error: (issue) =>
-          issue.input === undefined
-            ? said(
-                say`A database names its schema file, relative to ${BFLOO_FOLDER}, under ${asKey('file')}.`,
-                ['file: main.yaml']
-              )
-            : FILE_TEXT
-      })
-      .min(1, { error: FILE_TEXT })
-  },
-  { wrong: said('A database names its schema file.', ['main: { file: main.yaml }']) }
+// One database: no keys, so any key is unknown. An empty value, `main:`, reads as the empty
+// mapping, `main: {}`, so no caller deals with null
+const Database = z.preprocess(
+  (value) => (value === null ? {} : value),
+  strict(
+    {},
+    {
+      wrong: said(`A database is written as its name: ${DATABASE_TEXT}.`, [DATABASE_TEXT]),
+      unknown: (keys) =>
+        said(
+          keys.length === 1 && keys[0] !== undefined
+            ? say`Unknown key ${asKey(keys[0])}: ${NO_KEYS}`
+            : say`Unknown keys ${listedKeys(keys)}: ${NO_KEYS}`
+        )
+    }
+  )
 );
 
 // An environment's key for its connections, as messages name it
@@ -106,7 +104,8 @@ const Environment = strict(
  * | `databases`    | At least one, by name; each a {@link Database}                 |
  * | `environments` | At least one, by name; each an {@link Environment}             |
  *
- * **A database:** `file`, its schema file's path relative to `bfloo/`, as text.
+ * **A database:** a name and no keys, `main: {}`: it has no settings of its own today, so any key
+ * under it is refused. `main:` with nothing after it reads as `main: {}`.
  *
  * **An environment:** `connections`, at least one, by the name of a database, each a
  * {@link Config_ConnectionSchema}; and its own `env_files`, optional, as above.
@@ -121,7 +120,7 @@ export const Config_Schema = strict(
     env_files: EnvFiles.optional(),
     databases: named(Database, {
       missing: said(say`The config lists its databases under ${DATABASES}.`, DATABASES_FIX),
-      wrong: said(say`${DATABASES} maps each database's name to its schema file.`, DATABASES_FIX),
+      wrong: said(say`${DATABASES} maps each database's name to {}.`, DATABASES_FIX),
       empty: said(say`The config lists at least one database under ${DATABASES}.`, DATABASES_FIX)
     }),
     environments: named(Environment, {

@@ -8,7 +8,7 @@ import type { Config_Schema } from './schema/file.ts';
 
 /** What a project's first config is built from, each already chosen and checked. */
 export interface FirstConfig {
-  /** The database's name, which also names its schema file: `<name>.yaml`. */
+  /** The database's name. */
   database: string;
   /** The environment's name. */
   environment: string;
@@ -22,16 +22,16 @@ export interface FirstConfig {
 }
 
 /**
- * Builds a project's first config: the database, with its schema file named after it, and the
- * environment, its own `.env` files (none written when there are none) above its one connection,
- * the order `writeConfig` writes them in.
+ * Builds a project's first config: the database, by its name alone, and the environment, its own
+ * `.env` files (none written when there are none) above its one connection, the order
+ * `writeConfig` writes them in.
  *
  * @param first - What it is built from ({@link FirstConfig}).
  * @returns The config, as `Config_Schema` gives one.
  */
 export function firstConfig(first: FirstConfig): z.infer<typeof Config_Schema> {
   return {
-    databases: { [first.database]: { file: `${first.database}.yaml` } },
+    databases: { [first.database]: {} },
     environments: {
       [first.environment]: {
         ...(first.files.length === 0 ? {} : { env_files: [...first.files] }),

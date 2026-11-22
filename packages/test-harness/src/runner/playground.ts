@@ -118,7 +118,7 @@ export function makePlayground(folder: string, server: PostgresServer): void {
       '# repository',
       'env_files: [.env]',
       'databases:',
-      '  main: { file: main.yaml }',
+      '  main: {}',
       'environments:',
       '  local:',
       '    connections:',

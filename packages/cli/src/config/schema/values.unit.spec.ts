@@ -13,7 +13,7 @@ const VARIABLE_RULE = "A variable's name is letters, digits and '_', not startin
 function takenInFile(name: string): boolean {
   const text = [
     'databases:',
-    '  main: { file: main.yaml }',
+    '  main: {}',
     'environments:',
     '  local:',
     '    connections:',

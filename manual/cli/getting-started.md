@@ -329,10 +329,8 @@ bfloo init · done · wrote bfloo/config.yaml
   2. bfloo ping   connect, read-only, and check it
 ```
 
-It made the folder `bfloo/`, holding `config.yaml`. The config also names a
-schema file, `main.yaml`, but the Bfloo CLI does not read one yet, so `bfloo init` does not create
-it. In `database   main, PostgreSQL 16`, `main` is the database's name in the config, not a git
-branch.
+It made the folder `bfloo/`, holding `config.yaml`. In `database   main, PostgreSQL 16`, `main` is
+the database's name in the config, not a git branch.
 
 The config holds the name of the variable, never its value. [The config file](config.md) tells
 every option.

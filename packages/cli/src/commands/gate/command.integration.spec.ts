@@ -49,8 +49,8 @@ const USERS = 'CREATE TABLE users (id integer PRIMARY KEY, email text NOT NULL);
 // The project's config: production reaches its one database by a variable, and `both` lists two
 const CONFIG = [
   'databases:',
-  '  main: { file: main.yaml }',
-  '  analytics: { file: analytics.yaml }',
+  '  main: {}',
+  '  analytics: {}',
   'environments:',
   '  production:',
   '    connections:',

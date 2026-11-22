@@ -8,7 +8,7 @@ import { asKey, plain, say } from '@bfloo/words';
 import { readConfig } from './read.ts';
 
 // Lines 1-2: one database, `main`
-const DATABASES = 'databases:\n  main: { file: main.yaml }\n';
+const DATABASES = 'databases:\n  main: {}\n';
 // Lines 3-6 after DATABASES: one environment, `local`, reaching `main` by its URL
 const ENVIRONMENTS =
   'environments:\n  local:\n    connections:\n      main: { url: { env: DATABASE_URL } }\n';
@@ -22,7 +22,7 @@ function connection(...lines: string[]): string {
 const PARTS = ['host: db', 'name: app', 'user: app'];
 
 // The fix that writes one database
-const DATABASES_FIX = ['databases:', '  main: { file: main.yaml }'];
+const DATABASES_FIX = ['databases:', '  main: {}'];
 
 // The fix that writes one connection
 const CONNECTION_FIX = ['connections:', '  main: { url: { env: DATABASE_URL } }'];
@@ -105,7 +105,7 @@ describe('readConfig', () => {
     expect(readPlain(text)).toEqual({
       config: {
         env_files: ['.env'],
-        databases: { main: { file: 'main.yaml' } },
+        databases: { main: {} },
         environments: {
           local: { connections: { main: { url: { env: 'DATABASE_URL' } } } },
           production: {
@@ -343,7 +343,7 @@ describe('readConfig', () => {
             line: 1,
             column: 12,
             path: 'databases',
-            message: "databases maps each database's name to its schema file.",
+            message: "databases maps each database's name to {}.",
             fix: DATABASES_FIX
           }
         ]
@@ -365,9 +365,7 @@ describe('readConfig', () => {
     });
 
     test('refuses a name that is not lowercase letters, digits, - and _', () => {
-      expect(
-        readPlain(`${DATABASES}  Analytics: { file: analytics.yaml }\n${ENVIRONMENTS}`)
-      ).toEqual({
+      expect(readPlain(`${DATABASES}  Analytics: {}\n${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
             line: 3,
@@ -379,42 +377,58 @@ describe('readConfig', () => {
       });
     });
 
-    test('refuses a database without its file, at the database', () => {
-      expect(readPlain(`databases:\n  main: {}\n${ENVIRONMENTS}`)).toEqual({
+    test.each([
+      { kind: 'an empty mapping', text: 'databases:\n  main: {}\n' },
+      { kind: 'an empty value', text: 'databases:\n  main:\n' },
+      { kind: 'a null', text: 'databases:\n  main: null\n' }
+    ])('reads a database written as $kind as an empty mapping', ({ text }) => {
+      expect(readPlain(`${text}${ENVIRONMENTS}`)).toEqual({
+        config: {
+          databases: { main: {} },
+          environments: { local: { connections: { main: { url: { env: 'DATABASE_URL' } } } } }
+        }
+      });
+    });
+
+    test('refuses a database with a file key as an unknown key, at the key', () => {
+      expect(readPlain(`databases:\n  main: { file: main.yaml }\n${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
             line: 2,
-            column: 3,
+            column: 11,
             path: 'databases.main.file',
-            message: 'A database names its schema file, relative to bfloo/, under file.',
-            fix: ['file: main.yaml']
+            message: 'Unknown key file: a database has no keys, only its name: main: {}.'
           }
         ]
       });
     });
 
-    test('refuses a file that is not text, at the value', () => {
-      expect(readPlain(`databases:\n  main: { file: 3 }\n${ENVIRONMENTS}`)).toEqual({
+    test('names every unknown key of a database, with no nearest key to suggest', () => {
+      expect(readPlain(`databases:\n  main: { port: 1, tls: true }\n${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
             line: 2,
-            column: 17,
-            path: 'databases.main.file',
-            message: "file is the schema file's path, relative to bfloo/, as text."
+            column: 11,
+            path: 'databases.main.port',
+            message: 'Unknown keys port and tls: a database has no keys, only its name: main: {}.'
           }
         ]
       });
     });
 
-    test('refuses a database written as text', () => {
-      expect(readPlain(`databases:\n  main: main.yaml\n${ENVIRONMENTS}`)).toEqual({
+    test.each([
+      { kind: 'a list', text: 'databases:\n  main: [a]\n', column: 9 },
+      { kind: 'text', text: 'databases:\n  main: main.yaml\n', column: 9 },
+      { kind: 'a number', text: 'databases:\n  main: 3\n', column: 9 }
+    ])('refuses a database written as $kind, with how to write it', ({ text, column }) => {
+      expect(readPlain(`${text}${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
             line: 2,
-            column: 9,
+            column,
             path: 'databases.main',
-            message: 'A database names its schema file.',
-            fix: ['main: { file: main.yaml }']
+            message: 'A database is written as its name: main: {}.',
+            fix: ['main: {}']
           }
         ]
       });
@@ -655,7 +669,7 @@ describe('readConfig', () => {
 
       expect(result).toEqual({
         config: {
-          databases: { main: { file: 'main.yaml' } },
+          databases: { main: {} },
           environments: {
             local: {
               connections: { main: { host: 'db', name: 'app', user: 'app', port: accepted } }
@@ -839,7 +853,7 @@ describe('readConfig', () => {
 
       expect(result).toEqual({
         config: {
-          databases: { main: { file: 'main.yaml' } },
+          databases: { main: {} },
           environments: {
             local: {
               connections: { main: { host: 'db', name: 'app', user: 'app', tls: { mode } } }
@@ -1023,7 +1037,7 @@ describe('readConfig', () => {
 
       expect(result).toEqual({
         config: {
-          databases: { main: { file: 'main.yaml' } },
+          databases: { main: {} },
           environments: {
             local: {
               connections: { main: { host: 'postgres://db/app', name: 'app', user: 'app' } }
@@ -1035,7 +1049,7 @@ describe('readConfig', () => {
   });
 
   test('refuses a key named __proto__, which zod would pass over', () => {
-    const text = `${DATABASES}  __proto__: { file: other.yaml }\n${ENVIRONMENTS}`;
+    const text = `${DATABASES}  __proto__: {}\n${ENVIRONMENTS}`;
 
     expect(readPlain(text)).toEqual({
       problems: [
@@ -1056,7 +1070,7 @@ describe('readConfig', () => {
           line: 1,
           column: 1,
           path: 'databases',
-          message: "databases maps each database's name to its schema file.",
+          message: "databases maps each database's name to {}.",
           fix: DATABASES_FIX
         }
       ]
@@ -1084,8 +1098,10 @@ describe('readConfig', () => {
     { value: 'env_files: [3]' },
     { value: 'env_files: [[]]' },
     { value: 'databases: { main: { file: [] } }' },
-    { value: 'databases: { main: { file: "" } }' },
-    { value: 'databases: { 1: { file: a.yaml } }' },
+    { value: 'databases: { main: { file: a.yaml, port: 1 } }' },
+    { value: 'databases: { main: [] }' },
+    { value: 'databases: { main: text }' },
+    { value: 'databases: { 1: {} }' },
     { value: 'environments: { local: { connections: [] } }' },
     { value: 'environments: { local: { connections: { main: [] } } }' },
     { value: 'environments: { local: { connections: { main: { url: [] } } } }' },
@@ -1120,7 +1136,7 @@ describe('readConfig', () => {
     const text = [
       'colour: red',
       'databases:',
-      '  main: { file: 3 }',
+      '  main: { file: a.yaml }',
       'environments:',
       '  local:',
       '    connections:',
@@ -1139,9 +1155,9 @@ describe('readConfig', () => {
         },
         {
           line: 3,
-          column: 17,
+          column: 11,
           path: 'databases.main.file',
-          message: "file is the schema file's path, relative to bfloo/, as text."
+          message: 'Unknown key file: a database has no keys, only its name: main: {}.'
         },
         {
           line: 7,

@@ -9,7 +9,7 @@ import { envFilesOf, resolveEnvironment } from './resolve.ts';
 // A project whose `production` reads three variables, from its own file before the project's
 const CONFIG = {
   env_files: ['.env'],
-  databases: { main: { file: 'main.yaml' } },
+  databases: { main: {} },
   environments: {
     production: {
       env_files: ['.env.production'],
@@ -29,7 +29,7 @@ const CONFIG = {
 function reading(name: string) {
   return {
     env_files: ['.env'],
-    databases: { main: { file: 'main.yaml' } },
+    databases: { main: {} },
     environments: { local: { connections: { main: { url: { env: name } } } } }
   };
 }
@@ -196,7 +196,7 @@ describe('resolveEnvironment', () => {
 
   test('reads each variable once, in the order the connections write them', () => {
     const config = {
-      databases: { main: { file: 'main.yaml' }, logs: { file: 'logs.yaml' } },
+      databases: { main: {}, logs: {} },
       environments: {
         local: {
           connections: {

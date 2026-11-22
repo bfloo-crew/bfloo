@@ -24,8 +24,8 @@ import { COMMANDS } from '../registry.ts';
 // ANALYTICS_URL, production main alone by PRODUCTION_DATABASE_URL
 const CONFIG = [
   'databases:',
-  '  main: { file: main.yaml }',
-  '  analytics: { file: analytics.yaml }',
+  '  main: {}',
+  '  analytics: {}',
   'environments:',
   '  local:',
   '    connections:',
@@ -435,7 +435,7 @@ describePostgres('bfloo ping', () => {
     const { connection } = await freshDatabase();
     const config = [
       'databases:',
-      '  main: { file: main.yaml }',
+      '  main: {}',
       'environments:',
       '  local:',
       '    connections:',
