@@ -38,6 +38,11 @@ const NESTED_LIMIT = 30_000;
 // before Bun's does
 const SLOW = 35_000;
 
+// How long a test waits for a nested run to have its PostgreSQL started and its first spec
+// running: up to 6.4 s on CI's two-core runner with the CLI's tests beside it (measured on
+// 2026-11-22), so 20 s, with room, leaves the rest of the test inside its 35
+const STARTED_LIMIT = 20_000;
+
 // Runs a project's specs as a package's `bfloo-test` command does: the script itself, started by
 // its first line, with only PATH and what the test gives from this run's environment, so nothing of
 // the developer's shell reaches the project
@@ -248,7 +253,7 @@ describePostgres('the test script, in a package whose specs use PostgreSQL, with
         stderr: 'ignore'
       });
       const name = await eventually(() => readFileSync(join(folder, 'run.txt'), 'utf8'), {
-        timeout: 10_000
+        timeout: STARTED_LIMIT
       });
 
       script.kill('SIGTERM');
@@ -873,8 +878,9 @@ describe('the test script', () => {
         stdout: 'ignore',
         stderr: 'ignore'
       });
-      const testsPid = await eventually(() =>
-        Number(readFileSync(join(folder, 'tests.pid'), 'utf8'))
+      const testsPid = await eventually(
+        () => Number(readFileSync(join(folder, 'tests.pid'), 'utf8')),
+        { timeout: STARTED_LIMIT }
       );
 
       script.kill('SIGTERM');
