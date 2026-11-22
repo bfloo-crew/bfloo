@@ -1,6 +1,8 @@
-// Test only: the settings of a test's database and a closed port, for the specs and test-only
-// files that reach the run's PostgreSQL (connection/session.integration.spec.ts, and other
-// packages' specs and fixtures, which import it as `@bfloo/database/test/postgres.fixtures`)
+// Test only: the settings of a test's database, a closed port and a relay that cuts a connection,
+// for the specs and test-only files that reach the run's PostgreSQL
+// (connection/session.integration.spec.ts, cutting-relay.integration.spec.ts,
+// snapshot/read.integration.spec.ts, and other packages' specs and fixtures, which import it
+// as `@bfloo/database/test/postgres.fixtures`)
 
 import { onTestFinished } from 'bun:test';
 import { createConnection, createServer, type Socket } from 'node:net';
@@ -86,4 +88,63 @@ export async function closedPort(): Promise<number> {
     throw new Error('The connection had no local port.');
   }
   return client.localPort;
+}
+
+/**
+ * A relay in front of a test's database that closes the connection, with no word from the server,
+ * the moment a client sends the text given, for the test that is running, closed when the test
+ * ends. The server never says it ended anything (no `57P01`): the client finds the connection
+ * gone, as when a network drops it, which `pg_terminate_backend` can't play, as the server then
+ * says it. `cutOn` must arrive whole inside one message of the client, and the connection must be
+ * plaintext (with TLS the text is encrypted and never matches).
+ *
+ * @param connection - The test's database, from `freshDatabase`.
+ * @param cutOn - The text whose arrival in a client's message ends the connection, unsent.
+ * @returns Where the relay listens: `127.0.0.1`, and a port the system picked, to give the
+ * settings.
+ * @throws {Error} When the relay has no TCP address.
+ */
+export async function cuttingRelay(
+  connection: DatabaseConnection,
+  cutOn: string
+): Promise<{ host: string; port: number }> {
+  // 1. Each client's connection joined to one to the database, what the client says watched for
+  // the text, and every socket kept so the close can end them
+  const sockets = new Set<Socket>();
+  const relay = createServer((client) => {
+    const upstream = createConnection({ host: connection.host, port: connection.port });
+    for (const socket of [client, upstream]) {
+      sockets.add(socket);
+      socket.on('close', () => sockets.delete(socket));
+      socket.on('error', () => {});
+    }
+    client.on('data', (chunk) => {
+      if (chunk.includes(cutOn)) {
+        client.destroy();
+        upstream.destroy();
+        return;
+      }
+      upstream.write(chunk);
+    });
+    upstream.on('data', (chunk) => client.write(chunk));
+    upstream.on('close', () => client.destroy());
+    client.on('close', () => upstream.destroy());
+  });
+
+  // 2. Closed when the test ends, its connections ended first, as a server closes only once none
+  // is left
+  onTestFinished(async () => {
+    for (const socket of sockets) {
+      socket.destroy();
+    }
+    await new Promise<void>((done) => relay.close(() => done()));
+  });
+
+  // 3. Listening on a port the system picks
+  await new Promise<void>((done) => relay.listen(0, '127.0.0.1', done));
+  const address = relay.address();
+  if (typeof address !== 'object' || address === null) {
+    throw new Error('The relay had no TCP address.');
+  }
+  return { host: '127.0.0.1', port: address.port };
 }

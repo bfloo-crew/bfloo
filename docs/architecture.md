@@ -68,8 +68,10 @@ Markdown for now, apart from `docs/` (for people who work on the code). Its CLI 
 `manual/cli/`, among them `manual/cli/findings.md`, one section for each finding code, which
 `review/findings-docs.unit.spec.ts` holds true to the code. Two more specs in the CLI hold a page
 to the code they read (`commands/options-docs.unit.spec.ts`: a command page's options;
-`output/exit-codes-docs.unit.spec.ts`: `exit-codes.md`), and `packages/verify` holds every page to
-the rules that need no code (`manual.ts`, `manual.unit.spec.ts`, `manual.integration.spec.ts`: each
+`commands/exit-codes-help-docs.unit.spec.ts`: the exit codes each help lists, in its page and in
+`exit-codes.md`; `output/exit-codes-docs.unit.spec.ts`: `exit-codes.md`), and `packages/verify`
+holds every page to the rules that need no code (`manual.ts`, `manual.unit.spec.ts`,
+`manual.integration.spec.ts`: each
 relative link leads to a file, each anchor to a heading, one H1 a page, no dated note). What the
 manual is planned to gain is listed in `docs/manual-todo.md`, never in a page.
 
@@ -113,10 +115,11 @@ this list: a change that adds, moves or removes a file updates it.
   lacks), `crash.ts` (what a run that throws ends with, as an error).
 - **`commands`**: `registry.ts` (`COMMANDS`, in the order `bfloo --help` lists them),
   `options-docs.fixtures.ts` and its spec (each command page of the manual lists exactly the
-  options of the command's help, with its `required` and value), then a folder
-  per command: `command.ts` (its run) and `report.ts` (what it shows, pure; `ping`'s
-  takes each connection's `Checked`, whose `next` is what to do about a failure). A command that asks
-  holds its questions too, as `init` does: `constants.ts` (its defaults), `types.ts` (the plan its
+  options of the command's help, with its `required` and value), `exit-codes-help-docs.fixtures.ts`
+  and its spec (each exit code a help lists has a row in the command's page and in
+  `exit-codes.md`), then a folder per command: `command.ts` (its run) and `report.ts` (what it
+  shows, pure; `ping`'s takes each connection's `Checked`, whose `next` is what to do about a
+  failure). A command that asks holds its questions too, as `init` does: `constants.ts` (its defaults), `types.ts` (the plan its
   files share), `questions.ts` (the questions, given `ask`), then `report.ts` and `command.ts`.
   `review/` holds `options.ts` (the options
   checked, pure, on top of `pipeline`'s), `report.ts` (the text of a review, built from the
@@ -737,8 +740,10 @@ needs.
   anywhere, the largest time limit PostgreSQL takes).
 - **`lib/postgres.ts`**: what PostgreSQL and libpq define: the TLS modes, channel binding, the
   schemes of an address and the default port.
-- **`test`**, test only: `postgres.fixtures.ts` (a test database's settings, and a port nothing
-  listens on), which other packages' specs import.
+- **`test`**, test only: `postgres.fixtures.ts` (a test database's settings, a port nothing
+  listens on, and a relay that cuts a connection when a client says a given text), which other
+  packages' specs import, and the specs of its own, `closed-port.integration.spec.ts` and
+  `cutting-relay.integration.spec.ts`.
 
 **What a package exposes.** `exports` in its `package.json` has one key for each file another
 package imports, extensionless (`"./connection/session": "./src/connection/session.ts"`), as

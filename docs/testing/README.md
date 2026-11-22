@@ -31,9 +31,10 @@ all three built as of 2026-10-20; a bare `bfloo` checks the project's `bfloo/con
   - every GitHub Actions file against the workflow-safety rules
     (`workflow-safety.integration.spec.ts`);
   - the manual (`manual/cli/`): each command page's options against the command's help
-    (`commands/options-docs.unit.spec.ts`), `exit-codes.md` against the exit codes
-    (`output/exit-codes-docs.unit.spec.ts`), the findings page against the finding codes, and
-    every page's links, anchors and headings (`manual.integration.spec.ts` in `packages/verify`).
+    (`commands/options-docs.unit.spec.ts`), each help's exit codes against its page and
+    `exit-codes.md` (`commands/exit-codes-help-docs.unit.spec.ts`), `exit-codes.md` against the
+    exit codes (`output/exit-codes-docs.unit.spec.ts`), the findings page against the finding
+    codes, and every page's links, anchors and headings (`manual.integration.spec.ts` in `packages/verify`).
     A check that reads the CLI's code lives in the CLI's package; one that reads only committed
     files lives in `packages/verify`.
 

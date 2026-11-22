@@ -10,7 +10,7 @@ import { failureSentence } from '@bfloo/database/connection/explain';
 import { openConnection } from '@bfloo/database/connection/open';
 import { readOnly } from '@bfloo/database/connection/session';
 import type { Settings } from '@bfloo/database/connection/settings';
-import { closedPort, settingsOf } from '@bfloo/database/test/postgres.fixtures';
+import { closedPort, cuttingRelay, settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import {
   type DatabaseConnection,
   describePostgres,
@@ -202,6 +202,22 @@ describePostgres("the run's server", () => {
       const statements = spy.mock.calls.map(([statement]) => statement);
 
       expect(statements).toContain('SET LOCAL statement_timeout = 3000');
+    });
+
+    // A relay ends the connection as the tables are asked for (it cuts on the first statement that
+    // mentions `pg_class`), with no word from the server, as a dropped network does
+    test('says a connection closed partway through the read, and to try again', async () => {
+      const { connection } = await freshDatabase();
+      const relay = await cuttingRelay(connection, 'pg_class');
+
+      const read = await readSnapshot({ ...settingsOf(connection), ...relay });
+
+      expect(read).toEqual({
+        problem: {
+          what: [`127.0.0.1:${relay.port} closed the connection partway`],
+          next: ['try again']
+        }
+      });
     });
 
     test('gives no tables for an empty database', async () => {

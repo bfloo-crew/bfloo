@@ -18,7 +18,7 @@ import {
 } from '@bfloo/test-harness';
 import { asKey, asName, asPath, plain, say } from '@bfloo/words';
 
-import { closedPort, settingsOf } from '../test/postgres.fixtures.ts';
+import { closedPort, cuttingRelay, settingsOf } from '../test/postgres.fixtures.ts';
 import { explain, failureSentence } from './explain.ts';
 import { openConnection } from './open.ts';
 import { readOnly, readServer } from './session.ts';
@@ -256,6 +256,21 @@ describePostgres("the run's server", () => {
       const statements = spy.mock.calls.map(([statement]) => statement);
 
       expect(statements).toContain('SET LOCAL statement_timeout = 3000');
+    });
+
+    // A relay ends the connection as the facts are asked for (it cuts on the statement that
+    // mentions `pg_stat_ssl`), with no word from the server, as a dropped network does; the
+    // server's own `57P01` is the session spec's above
+    test('says a connection closed partway through the read, and to try again', async () => {
+      const { connection } = await freshDatabase();
+      const relay = await cuttingRelay(connection, 'pg_stat_ssl');
+
+      expect(await readServer({ ...settingsOf(connection), ...relay })).toEqual({
+        problem: {
+          what: [`127.0.0.1:${relay.port} closed the connection partway`],
+          next: ['try again']
+        }
+      });
     });
 
     test('reads the version, the role, the database and no TLS from a server reached without it', async () => {
