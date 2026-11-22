@@ -1,13 +1,19 @@
 // `throwawayOf`: the throwaway database's address read from its variable. A variable that is unset
 // or empty means bfloo starts a database with Docker, a good address comes back as it was written,
 // and a bad one is a problem that never repeats the value; `noGitProblem` and `unknownRefProblem`:
-// the problems of a missing git and of a ref that names no commit, and what each says to do
+// the problems of a missing git and of a ref that names no commit, and what each says to do;
+// `danglingGitFileOf`: the `.git` file that points to a folder that is gone, told from the file
+// (relative or absolute path, in a parent folder, past a link to nothing), and not a folder, a path
+// that exists or a file that does not start with `gitdir:`
 
 import { describe, expect, test } from 'bun:test';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
+import { tempFolder } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
-import { noGitProblem, throwawayOf, unknownRefProblem } from './repository.ts';
+import { danglingGitFileOf, noGitProblem, throwawayOf, unknownRefProblem } from './repository.ts';
 import type { RunProblem } from './types.ts';
 
 // The whole text of a problem, its parts one after the other, as a spec reads it
@@ -116,5 +122,90 @@ describe('unknownRefProblem', () => {
     expect(plain(unknownRefProblem('nope', '--base', false).next)).toBe(
       'git branch -a lists the branches, git log the commits.'
     );
+  });
+});
+
+describe('danglingGitFileOf', () => {
+  test('finds a .git file whose absolute path names a folder that is gone', () => {
+    const folder = tempFolder();
+    writeFileSync(join(folder, '.git'), `gitdir: ${join(folder, 'gone')}\n`);
+
+    expect(danglingGitFileOf(folder)).toEqual({ folder });
+  });
+
+  test('finds a .git file whose relative path names a folder that is gone', () => {
+    // `../missing` from `holder` is a sibling of it, which the run's own folder never holds
+    const root = tempFolder();
+    const holder = join(root, 'holder');
+    mkdirSync(holder);
+    writeFileSync(join(holder, '.git'), 'gitdir: ../missing\n');
+
+    expect(danglingGitFileOf(holder)).toEqual({ folder: holder });
+  });
+
+  test('resolves a relative path against the folder of the .git file, not the run’s', () => {
+    // `real` is beside the `.git` file, not beside the folder the run is in
+    const parent = tempFolder();
+    mkdirSync(join(parent, 'real'));
+    writeFileSync(join(parent, '.git'), 'gitdir: real\n');
+    const child = join(parent, 'a', 'b');
+    mkdirSync(child, { recursive: true });
+
+    expect(danglingGitFileOf(child)).toBeUndefined();
+  });
+
+  test('is not this case when the file does not start with gitdir', () => {
+    const folder = tempFolder();
+    writeFileSync(join(folder, '.git'), '# a note\ngitdir: /nowhere/at/all\n');
+
+    expect(danglingGitFileOf(folder)).toBeUndefined();
+  });
+
+  test('passes over a .git link that points to nothing, as git does', () => {
+    const parent = tempFolder();
+    writeFileSync(join(parent, '.git'), 'gitdir: /nowhere/at/all\n');
+    const child = join(parent, 'child');
+    mkdirSync(child);
+    symlinkSync(join(parent, 'nothing'), join(child, '.git'));
+
+    expect(danglingGitFileOf(child)).toEqual({ folder: parent });
+  });
+
+  test('is not this case when the path it names exists', () => {
+    const folder = tempFolder();
+    mkdirSync(join(folder, 'real'));
+    writeFileSync(join(folder, '.git'), `gitdir: ${join(folder, 'real')}\n`);
+
+    expect(danglingGitFileOf(folder)).toBeUndefined();
+  });
+
+  test('is not this case when the .git is a folder, even with a broken file above it', () => {
+    const parent = tempFolder();
+    writeFileSync(join(parent, '.git'), 'gitdir: /nowhere/at/all\n');
+    const child = join(parent, 'child');
+    mkdirSync(join(child, '.git'), { recursive: true });
+
+    expect(danglingGitFileOf(child)).toBeUndefined();
+  });
+
+  test('finds the .git file of a parent folder, giving the folder that holds it', () => {
+    const parent = tempFolder();
+    writeFileSync(join(parent, '.git'), 'gitdir: /nowhere/at/all\n');
+    const child = join(parent, 'a', 'b');
+    mkdirSync(child, { recursive: true });
+
+    expect(danglingGitFileOf(child)).toEqual({ folder: parent });
+  });
+
+  test('is not this case when the file has no gitdir line', () => {
+    const folder = tempFolder();
+    writeFileSync(join(folder, '.git'), 'nothing to see here\n');
+
+    expect(danglingGitFileOf(folder)).toBeUndefined();
+  });
+
+  test('ends its search at the filesystem’s root', () => {
+    // The root is the last folder looked in: no `.git` file there, so none is found
+    expect(danglingGitFileOf('/')).toBeUndefined();
   });
 });

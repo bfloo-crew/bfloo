@@ -1082,20 +1082,22 @@ describePostgres("the run's server", () => {
       });
     });
 
-    test('says a .git that points to a folder that is gone, as git’s `(null)` says nothing', async () => {
+    test('says a .git that points to a folder that is gone, whatever git says of it', async () => {
       const { connection } = await freshDatabase();
       const folder = tempFolder();
       writeFileSync(join(folder, '.git'), 'gitdir: /nowhere/at/all\n');
 
       const outcome = await refused(argsOf(), folder, shellOf(connection));
 
-      // Git's own words differ by its version and platform: a git that says more than `(null)`
-      // gets the general words, which hold git's reason
       expect(outcome).toEqual({
         exitCode: 4,
         stdout: '',
-        stderr: expect.stringMatching(
-          /^✗ bfloo review could not be made: (the \.git here points to a folder that does not exist\n\n {2}folder {3}\.\n\n {2}Next: fix or remove the \.git file here\.|git could not say which repository this folder is in\n\n {2}folder {3}\.\n {2}why {6}.+\n\n {2}Next: run it inside the repository of the migrations\.)\n$/
+        stderr: linesOf(
+          '✗ bfloo review could not be made: the .git here points to a folder that does not exist',
+          '',
+          '  folder   .',
+          '',
+          '  Next: fix or remove the .git file here.'
         ),
         wrote: false
       });

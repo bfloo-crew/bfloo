@@ -5,7 +5,7 @@
 // repositories, shallow clones included
 
 import { describe, expect, test } from 'bun:test';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createRepo, git, gitEnvironment, tempFolder } from '@bfloo/test-harness';
@@ -89,6 +89,56 @@ describe('repositoryOf', () => {
     expect(plain(problem.what)).toBe('the .git here points to a folder that does not exist');
     expect(problem.fields).toEqual([{ label: 'folder', value: [{ text: '.', style: 'path' }] }]);
     expect(plain(problem.next)).toBe('fix or remove the .git file here.');
+  });
+
+  test('says a .git file with a relative path to a folder that is gone is that too', () => {
+    // `../gone` from `holder` is a sibling of it, which the run's own folder never holds
+    const holder = join(tempFolder(), 'holder');
+    mkdirSync(holder);
+    writeFileSync(join(holder, '.git'), 'gitdir: ../gone/.git/worktrees/x\n');
+
+    const problem = problemOf(repositoryOf(holder, gitEnvironment()));
+
+    expect(plain(problem.what)).toBe('the .git here points to a folder that does not exist');
+  });
+
+  test('gives git’s own words for a .git file with no gitdir line', () => {
+    const folder = tempFolder();
+    writeFileSync(join(folder, '.git'), 'nothing to see here\n');
+
+    const problem = problemOf(repositoryOf(folder, gitEnvironment()));
+
+    expect(plain(problem.what)).toBe('git could not say which repository this folder is in');
+    expect(problem.fields?.map(({ label }) => label)).toEqual(['folder', 'why']);
+  });
+
+  test('says a .git file in a parent folder is there, naming where it is', () => {
+    const parent = tempFolder();
+    writeFileSync(join(parent, '.git'), `gitdir: ${join(parent, 'gone')}\n`);
+    const child = join(parent, 'packages', 'db');
+    mkdirSync(child, { recursive: true });
+
+    const problem = problemOf(repositoryOf(child, gitEnvironment()));
+
+    expect(plain(problem.what)).toBe(
+      `the .git in ${join('..', '..')} points to a folder that does not exist`
+    );
+    expect(problem.fields).toEqual([
+      { label: 'folder', value: [{ text: join('..', '..'), style: 'path' }] }
+    ]);
+    expect(plain(problem.next)).toBe(`fix or remove the .git file in ${join('..', '..')}.`);
+  });
+
+  test('gives git’s own words when the .git file points to a folder that exists', () => {
+    // Not a repository, so git can't read it, but the folder is there
+    const folder = tempFolder();
+    mkdirSync(join(folder, 'real'));
+    writeFileSync(join(folder, '.git'), `gitdir: ${join(folder, 'real')}\n`);
+
+    const problem = problemOf(repositoryOf(folder, gitEnvironment()));
+
+    expect(plain(problem.what)).toBe('git could not say which repository this folder is in');
+    expect(problem.fields?.map(({ label }) => label)).toEqual(['folder', 'why']);
   });
 
   test('says there is no git when the PATH holds none, and to install it', () => {

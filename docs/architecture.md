@@ -161,7 +161,8 @@ this list: a change that adds, moves or removes a file updates it.
   says),
   `repository.ts` (the git repository, the throwaway database's settings from its variable, or
   that none is given, the commit each ref names, where the head branched off, the name a head is
-  shown by), `containers.ts`
+  shown by, and a `.git` file that points nowhere, told from the file: `danglingGitFileOf`),
+  `containers.ts`
   (pure: what bfloo reads of docker's answers, which labelled containers an earlier run left, the
   port Docker picked, the arguments of `docker run`), `throwaway.ts` (starts the throwaway
   PostgreSQL with Docker when no address is given: sweeps the containers labelled

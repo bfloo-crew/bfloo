@@ -3,6 +3,9 @@
 // where the head branched off the base. Each gives a value or a problem (`RunProblem`), built here
 // where the cause is found
 
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+
 import type { Settings } from '@bfloo/database/connection/settings';
 import { asCommand, asName, asPath, asVariable, say } from '@bfloo/words';
 
@@ -18,6 +21,60 @@ const FETCH_ALL = say`in CI, fetch the full history (${asCommand('actions/checko
 // What to do when a ref names no commit in a repository that has its whole history: look for the
 // right name
 const LOOK_FOR_REF = say`${asCommand('git branch -a')} lists the branches, ${asCommand('git log')} the commits.`;
+
+// The `gitdir:` line a `.git` file is made of, as git reads it (as of 2026-11-22): the file starts
+// with `gitdir: ` and the rest, less trailing blanks, is the path
+const GITDIR_LINE = /^gitdir: ([^\r\n]+?)\s*$/;
+
+// What kind of entry a path is, following a link as git does: `undefined` when there is none (a
+// link to nothing included) or it can't be read
+function entryKindOf(path: string): 'file' | 'folder' | undefined {
+  try {
+    return statSync(path).isDirectory() ? 'folder' : 'file';
+  } catch {
+    // Nothing there, or not readable: the search goes on above, as git's does
+    return undefined;
+  }
+}
+
+/**
+ * Finds a `.git` file that points to a folder that does not exist, the one git would have used for
+ * the folder: git looks for a `.git` in the folder, then in each parent, and the first it finds
+ * is the one. It is told by the file itself, as git's words for it differ by version and platform.
+ *
+ * @param cwd - The folder the run is in.
+ * @returns The folder that holds the `.git` file, as an absolute path; `undefined` when the first
+ * `.git` found is a folder, is a file with no `gitdir:` line or one naming a path that exists, or
+ * there is none or it can't be read.
+ */
+export function danglingGitFileOf(cwd: string): { folder: string } | undefined {
+  // 1. The nearest `.git`, searching upward to the filesystem's root
+  let folder = resolve(cwd);
+  let kind = entryKindOf(join(folder, '.git'));
+  while (kind === undefined && dirname(folder) !== folder) {
+    folder = dirname(folder);
+    kind = entryKindOf(join(folder, '.git'));
+  }
+
+  // 2. Only a file is this case: a folder is a repository git could read, and none is none
+  if (kind !== 'file') return undefined;
+
+  // 3a. The file's content
+  let content: string;
+  try {
+    content = readFileSync(join(folder, '.git'), 'utf8');
+  } catch {
+    // Not readable: git's own words are then all there is
+    return undefined;
+  }
+
+  // 3b. The path it names, if it is a gitfile at all
+  const named = GITDIR_LINE.exec(content)?.[1];
+  if (named === undefined) return undefined;
+
+  // 3c. Whether that path is there, relative to the file's own folder when it is not absolute
+  return existsSync(resolve(folder, named)) ? undefined : { folder };
+}
 
 /**
  * The problem of a run that needs git where there is none on the PATH. Also the replay's, when
@@ -63,7 +120,8 @@ export function unknownRefProblem(
  *
  * @param cwd - The folder the run is in.
  * @param shell - The process's environment, which git runs with.
- * @returns The repository's root; or why there is none, as a problem built from what git answered.
+ * @returns The repository's root; or why there is none, as a problem built from what git answered
+ * and, for a `.git` file that points nowhere, from the file.
  */
 export function repositoryOf(
   cwd: string,
@@ -90,13 +148,18 @@ export function repositoryOf(
     };
   }
   // A `.git` file that points to a folder that is gone (a worktree whose repository was removed):
-  // git says `not a git repository: (null)`, which says nothing, so it is said as what it is
-  if (repository.message.endsWith('(null)')) {
+  // git's words for it differ by version (`(null)` on macOS, the path on Linux, as of 2026-11-22
+  // with git 2.47) and say little, so it is told from the file and said as what it is
+  const dangling = danglingGitFileOf(cwd);
+  if (dangling !== undefined) {
+    // Where the file is, as shown from where bfloo runs: `.` when it is here
+    const place = relative(resolve(cwd), dangling.folder) || '.';
+    const where = place === '.' ? say`here` : say`in ${asPath(place)}`;
     return {
       problem: {
-        what: say`the ${asPath('.git')} here points to a folder that does not exist`,
-        fields: [{ label: 'folder', value: [asPath('.')] }],
-        next: say`fix or remove the ${asPath('.git')} file here.`
+        what: say`the ${asPath('.git')} ${where} points to a folder that does not exist`,
+        fields: [{ label: 'folder', value: [asPath(place)] }],
+        next: say`fix or remove the ${asPath('.git')} file ${where}.`
       }
     };
   }

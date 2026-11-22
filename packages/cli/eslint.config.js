@@ -112,7 +112,8 @@ export default [
       // The password of the throwaway database bfloo starts, made at random
       'node:crypto': ['pipeline'],
       // The files `bfloo review` and `bfloo gate` write (--comment, --record) are the commands' own,
-      // written through `pipeline`
+      // written through `pipeline`, which also reads a `.git` file that may point nowhere
+      // (`pipeline/repository.ts`, as of 2026-11-22)
       'node:fs': ['project', 'variables', 'lib/worktree.ts', 'commands', 'pipeline'],
       // The temporary folder checkouts are made in
       'node:os': ['lib/worktree.ts'],
