@@ -9,7 +9,7 @@ import { writeConfig } from './write.ts';
 
 // A project's first config, as `bfloo init` writes it when it finds DATABASE_URL in .env.local
 const FOUND_URL = {
-  databases: { main: { file: 'main.yaml' } },
+  databases: { main: {} },
   environments: {
     local: { env_files: ['.env.local'], connections: { main: { url: { env: 'DATABASE_URL' } } } }
   }
@@ -18,7 +18,7 @@ const FOUND_URL = {
 // A config with every part: the project's .env files, two databases, and a connection by parts
 const EVERY_PART = {
   env_files: ['.env'],
-  databases: { main: { file: 'main.yaml' }, analytics: { file: 'analytics.yaml' } },
+  databases: { main: {}, analytics: {} },
   environments: {
     local: {
       connections: {
@@ -45,7 +45,7 @@ const CONNECTIONS = { main: { url: { env: 'DATABASE_URL' } } };
 
 // Two environments holding the same object, which YAML would otherwise write as an alias
 const SHARED_CONNECTIONS = {
-  databases: { main: { file: 'main.yaml' } },
+  databases: { main: {} },
   environments: { local: { connections: CONNECTIONS }, ci: { connections: CONNECTIONS } }
 };
 
@@ -57,9 +57,9 @@ describe('writeConfig', () => {
         '# so it holds no secret: a password, or an address with one, is read from a variable.',
         `# Every option: ${CONFIG_DOCS}`,
         '',
-        '# Each database: a name you choose, and its schema file, relative to bfloo/.',
+        '# Each database, by a name you choose: each environment below says how to reach it.',
         'databases:',
-        '  main: { file: main.yaml }',
+        '  main: {}',
         '',
         '# Where the databases run: how each environment reaches them, by name.',
         'environments:',

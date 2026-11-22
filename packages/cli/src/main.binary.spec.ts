@@ -27,7 +27,7 @@ function envProject(envFiles: string): string {
   mkdirSync(join(folder, 'bfloo'));
   writeFileSync(
     join(folder, 'bfloo', 'config.yaml'),
-    `env_files: ${envFiles}\ndatabases:\n  main: { file: main.yaml }\n` +
+    `env_files: ${envFiles}\ndatabases:\n  main: {}\n` +
       'environments:\n  local:\n    connections:\n      main: { url: { env: DATABASE_URL } }\n'
   );
   writeFileSync(join(folder, '.env'), 'DATABASE_URL=postgres://app:secret@db/app\n');
@@ -56,7 +56,7 @@ describe('the compiled bfloo', () => {
     mkdirSync(join(folder, 'bfloo'));
     writeFileSync(
       join(folder, 'bfloo', 'config.yaml'),
-      'databases:\n  main: { file: main.yaml }\n' +
+      'databases:\n  main: {}\n' +
         'environments:\n  local:\n    connections:\n      main: { url: { env: DATABASE_URL } }\n'
     );
 
@@ -77,7 +77,7 @@ describe('the compiled bfloo', () => {
       join(folder, 'bfloo', 'config.yaml'),
       [
         'databases:',
-        '  main: { file: main.yaml }',
+        '  main: {}',
         'environments:',
         '  local:',
         '    conections:',

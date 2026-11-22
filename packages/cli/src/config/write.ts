@@ -24,7 +24,10 @@ const TOP_COMMENTS: ReadonlyMap<string, readonly string[]> = new Map([
       'A variable set in the shell wins over them.'
     ]
   ],
-  ['databases', ['Each database: a name you choose, and its schema file, relative to bfloo/.']],
+  [
+    'databases',
+    ['Each database, by a name you choose: each environment below says how to reach it.']
+  ],
   ['environments', ['Where the databases run: how each environment reaches them, by name.']]
 ]);
 

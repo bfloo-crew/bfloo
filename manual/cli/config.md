@@ -32,9 +32,9 @@ holds `DATABASE_URL`:
 # so it holds no secret: a password, or an address with one, is read from a variable.
 # Every option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
 
-# Each database: a name you choose, and its schema file, relative to bfloo/.
+# Each database, by a name you choose: each environment below says how to reach it.
 databases:
-  main: { file: main.yaml }
+  main: {}
 
 # Where the databases run: how each environment reaches them, by name.
 environments:
@@ -51,9 +51,8 @@ environments:
         url: { env: DATABASE_URL }
 ```
 
-- `main` is the database's name. `file: main.yaml` is where its schema will be written, in
-  `bfloo/`. The Bfloo CLI does not read that file yet: it only checks that `file` is written, as
-  text.
+- `main` is the database's name. The `{}` after it is empty because a database has no settings of
+  its own: where it runs, and how to reach it, are written under `environments`.
 - `local` is an environment: a place the database runs, such as your machine, staging or
   production.
 - `{ env: DATABASE_URL }` means "read it from the variable `DATABASE_URL`": from your shell, or
@@ -70,7 +69,7 @@ your CI sets in the job's environment, or written as text where it is no secret:
 
 ```yaml
 databases:
-  main: { file: main.yaml }
+  main: {}
 
 environments:
   local:
@@ -110,7 +109,7 @@ has. Turn TLS off, and say that it is meant:
 
 ```yaml
 databases:
-  main: { file: main.yaml }
+  main: {}
 
 environments:
   local:
@@ -135,7 +134,7 @@ commit, as it holds no secret:
 
 ```yaml
 databases:
-  main: { file: main.yaml }
+  main: {}
 
 environments:
   production:
@@ -182,7 +181,7 @@ The phrases about TLS:
 | Key            | Holds                                                                    |
 | -------------- | ------------------------------------------------------------------------ |
 | `env_files`    | Optional: `.env` files every environment reads ([Variables](#variables)) |
-| `databases`    | The project's databases, at least one, by name                           |
+| `databases`    | The project's databases, at least one, by name, each written `{}`        |
 | `environments` | Where they run, at least one, by name: how each reaches its databases    |
 
 **Names.** A database's or an environment's name is lowercase letters, digits, `-` and `_`,
@@ -195,12 +194,13 @@ told `Unknown key env_file: did you mean env_files?` ([Checking it](#checking-it
 
 ```yaml
 databases:
-  main: { file: main.yaml }
-  analytics: { file: analytics.yaml }
+  main: {}
+  analytics: {}
 ```
 
-Each database has a name and `file`, its schema file, a path relative to `bfloo/`. The Bfloo CLI
-does not read that file yet: it checks only that `file` is written, as text.
+A database is its name, with `{}` after it, because it has no settings of its own: no key goes
+under it, and a key written there is refused as unknown. `main:` with nothing after it reads the
+same as `main: {}`. The names are the list each environment's `connections` are checked against.
 
 ### Environments
 

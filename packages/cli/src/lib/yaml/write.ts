@@ -23,10 +23,10 @@ export interface YamlComments {
  * Writes a value as YAML text, to be read back by `readYaml` as the same value.
  *
  * **Layout:** a mapping below the top whose values are all scalars and whose keys carry no comment
- * is written on one line, `main: { file: main.yaml }`; other mappings, and every list, a line per
- * entry. A string that would read back as something else (`'true'`, `'5432'`, `'a: b'`) is
- * quoted, and none is folded over lines. A value given twice is written out twice, never as a
- * YAML alias, which `readYaml` refuses.
+ * is written on one line, `main: { port: 5432 }`, and an empty one as `main: {}`; other mappings,
+ * and every list, a line per entry. A string that would read back as something else (`'true'`,
+ * `'5432'`, `'a: b'`) is quoted, and none is folded over lines. A value given twice is written out
+ * twice, never as a YAML alias, which `readYaml` refuses.
  *
  * **Limits:** `readYaml` refuses a value nested deeper than `MAX_DEPTH`, which this writes all the
  * same. Anything besides plain data is changed on the way: an `undefined` dropped, a `Date`
@@ -85,13 +85,10 @@ function shape(node: unknown, path: readonly PropertyKey[], above: YamlComments[
     shape(pair.value, [...path, name], above);
   });
 
-  // 3. On one line when every value is a scalar and no key is commented, as `{ env: NAME }`; never
-  // the text's top, which a person reads a key at a time
-  node.flow =
-    path.length > 0 &&
-    !commented &&
-    node.items.length > 0 &&
-    node.items.every(({ value }) => isScalar(value));
+  // 3. On one line when every value is a scalar (none, for an empty mapping, written `{}`) and no
+  // key is commented, as `{ env: NAME }`; never the text's top, which a person reads a key at
+  // a time
+  node.flow = path.length > 0 && !commented && node.items.every(({ value }) => isScalar(value));
 }
 
 // A comment's lines as YAML's nodes take them: each line after its `#` and a space

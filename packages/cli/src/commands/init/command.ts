@@ -225,8 +225,7 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
  * the shell, as `DATABASE_URL`, `POSTGRES_URL` or their parts, never a value. One database and one
  * environment, `main` and `local` unless `--db` and `--env` say otherwise; the `.env` files it
  * lists added to the project's `.gitignore` where git doesn't keep them out already, a file git
- * tracks left as it is, with what to do. No schema file is written (as of 2026-10-20: its format
- * isn't settled).
+ * tracks left as it is, with what to do. The database is written as its name alone, `main: {}`.
  *
  * **Where:** the folder bfloo runs in, or `--dir`'s, by its real path; refused when it is in a
  * project, its own or one above, which a new project would hide.

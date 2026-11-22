@@ -101,9 +101,9 @@ The config for a project whose address is in `.env.local`:
 # so it holds no secret: a password, or an address with one, is read from a variable.
 # Every option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
 
-# Each database: a name you choose, and its schema file, relative to bfloo/.
+# Each database, by a name you choose: each environment below says how to reach it.
 databases:
-  main: { file: main.yaml }
+  main: {}
 
 # Where the databases run: how each environment reaches them, by name.
 environments:
@@ -120,6 +120,9 @@ environments:
         url: { env: DATABASE_URL }
 ```
 
+The database is written as its name, `main: {}`: it has no settings of its own, so `{}` is all that
+follows the name.
+
 An address in parts is written as `host`, `port`, `name`, `user` and `password` keys, each reading
 its variable. When the variables come from your shell alone, no `env_files` key is written. For
 what each key means, see [the config file](config.md).
@@ -130,8 +133,6 @@ what each key means, see [the config file](config.md).
 - It never creates or edits a `.env` file. It tells you which variable to add where.
 - It never replaces or edits a config. When one exists, in the folder or in a folder above it, it
   stops with exit 1 and changes nothing.
-- It never creates the schema file the config names (`main.yaml`). The Bfloo CLI does not read one
-  yet.
 - It never edits a `.env` file that git tracks, and never adds it to `.gitignore`. It warns that
   git's history keeps what it holds.
 - It never commits, and never connects to a database.
@@ -269,9 +270,9 @@ bfloo init · dry run · would write bfloo/config.yaml
   │ # so it holds no secret: a password, or an address with one, is read from a variable.
   │ # Every option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
   │
-  │ # Each database: a name you choose, and its schema file, relative to bfloo/.
+  │ # Each database, by a name you choose: each environment below says how to reach it.
   │ databases:
-  │   main: { file: main.yaml }
+  │   main: {}
   │
   │ # Where the databases run: how each environment reaches them, by name.
   │ environments:

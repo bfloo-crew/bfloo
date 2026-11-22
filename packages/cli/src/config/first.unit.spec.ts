@@ -20,7 +20,7 @@ const PARTS = {
 };
 
 describe('firstConfig', () => {
-  test('names the schema file after the database, and lists the files above the connection', () => {
+  test('writes the database as its name alone, and lists the files above the connection', () => {
     const config = firstConfig({
       database: 'shop',
       environment: 'dev',
@@ -29,9 +29,9 @@ describe('firstConfig', () => {
     });
 
     expect(writeConfig(config).split('\n').slice(4)).toEqual([
-      '# Each database: a name you choose, and its schema file, relative to bfloo/.',
+      '# Each database, by a name you choose: each environment below says how to reach it.',
       'databases:',
-      '  shop: { file: shop.yaml }',
+      '  shop: {}',
       '',
       '# Where the databases run: how each environment reaches them, by name.',
       'environments:',
@@ -64,7 +64,7 @@ describe('firstConfig', () => {
     expect(
       firstConfig({ database: 'main', environment: 'local', connection: URL, files: [] })
     ).toEqual({
-      databases: { main: { file: 'main.yaml' } },
+      databases: { main: {} },
       environments: { local: { connections: { main: URL } } }
     });
   });

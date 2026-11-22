@@ -28,7 +28,7 @@ describe('loadConfig', () => {
       file,
       root: folder,
       config: {
-        databases: { main: { file: 'main.yaml' } },
+        databases: { main: {} },
         environments: { local: { connections: { main: { url: { env: 'DATABASE_URL' } } } } }
       }
     });
