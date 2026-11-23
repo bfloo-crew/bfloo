@@ -4,8 +4,9 @@ Each kind of test here answers one question, and none of them can answer another
 the map: what each kind is for, what deserves a test, where its files live, when it runs, and which
 guide says how to write one.
 
-The commands these guides take their examples from are `bfloo init`, `bfloo env` and `bfloo ping`,
-all three built as of 2026-10-20; a bare `bfloo` checks the project's `bfloo/config.yaml`.
+The commands these guides take their examples from are `bfloo init`, `bfloo env` and `bfloo ping`;
+`bfloo review` and `bfloo gate` are the others, and a bare `bfloo` checks the project's
+`bfloo/config.yaml`.
 
 ## The kinds of test
 

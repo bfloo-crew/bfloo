@@ -105,6 +105,13 @@ manual, the release age of the packages and the workflows. The harness's `run.ts
 add lines to the file named by `BFLOO_TEST_PROGRESS` when `verify` sets it, and write nothing
 otherwise.
 
+`packages/verify` also holds the specs of two scripts of `.husky/checks`, the credential check
+(`no-secrets.integration.spec.ts`) and the sign-off check (`sign-off.integration.spec.ts`), and the
+workflow-safety rules every GitHub Actions file passes (`workflow-safety.ts`, below, with the
+Action). `packages/eslint-config` is the lint every package starts from (`base.ts`, and the guides it
+holds: `areas.ts`, `entry-points.ts`, `test-only.ts`), and `packages/typescript-config` the two
+tsconfig bases every package extends (`tsconfig.base.json`, `tsconfig.node.json`).
+
 The connecting code, `connection/` and `lib/postgres.ts`, is not in this tree: it is the
 workspace package `@bfloo/database` (`packages/database`, below).
 
@@ -116,11 +123,19 @@ this list: a change that adds, moves or removes a file updates it.
 - **`program`**: `types.ts` (what a command is), `options.ts` (the options `bfloo` itself takes,
   and those commands share, and how an option is written in a sentence), `parse.ts` (a call's
   arguments read against a command's options, every way they can be wrong said in our own words,
-  never the runtime's), `wrong-call.ts` (what a wrong call ends with: an error block for each
-  problem, the next step once, or `--json` problems), `run.ts` (a call answered, through
-  `parse.ts`, `help.ts` and `version.ts`), `constants.ts` (what `bfloo --help` says of `bfloo`
-  itself, and where the manual's pages are), `help.ts` (the help of `bfloo` and of each command, from
-  their declared summary, options, examples and exit codes; `help.fixtures.ts` holds what
+  never the runtime's: an unknown command or option with its nearest, a value left out, given twice
+  or to a switch, an argument no option takes, the options `review` and `gate` need, an `--env` or
+  `--db` the config lacks, `init`'s names and `--dir`), `wrong-call.ts` (what a wrong call ends
+  with: an error block for each problem, the next step once, or `--json` problems), `run.ts` (a
+  call answered, through `parse.ts`, `help.ts` and `version.ts`), `constants.ts` (what
+  `bfloo --help` says of `bfloo` itself, and where the manual's pages are), `help.ts` (the help of
+  `bfloo` and of each command, from their declared summary, options, examples and exit codes: a
+  first line (each summary in one lowercase imperative voice, as in `bfloo review: replay ...`),
+  `Usage` with the required options spelled out, `Required` and `Options` as two columns (a
+  description wraps under its own column on a
+  terminal), `Examples`, `Exit codes` on one line and `Manual` with the command's page whole; a
+  spec holds the examples to the command's options, and the usage and each example are never
+  broken across lines, nor is an exit code with its meaning; `help.fixtures.ts` holds what
   `bfloo --help` prints, for the specs), `without-config.ts` (what any command says without a
   sound config), `unknown-target.ts` (what any command says of an `--env` or `--db` the config
   lacks), `crash.ts` (what a run that throws ends with, as an error).
@@ -166,19 +181,17 @@ this list: a change that adds, moves or removes a file updates it.
   files of the person's choosing (`--comment`, `--record`), so `commands` may use `node:fs` and
   `node:path` (as of 2026-11-12). A command's folder is its own: what two commands share is in
   `pipeline`.
-- **`pipeline`**: `constants.ts` (the variable the throwaway database's address is read from, the
-  defaults of the options left out, the time limit's bounds, the label, image and time limits of
-  the throwaway PostgreSQL bfloo starts; its image is the Action's, a spec holds the two equal;
-  the lines of a tool's output an error shows, `LINES_SHOWN` and `DOCKER_LINES_SHOWN`, and the
-  headings over them),
-  `options.ts` (the options both commands take, declared once for the help and checked: the head,
-  which each command words for itself, the team's commands, the time limit, the image; and the
-  options a call left out, read from the command's own option table so an error says what the help
-  says),
-  `repository.ts` (the git repository, the throwaway database's settings from its variable, or
-  that none is given, the commit each ref names, where the head branched off, the name a head is
-  shown by, and a `.git` file that points nowhere, told from the file: `danglingGitFileOf`),
-  `containers.ts`
+- **`pipeline`**: `constants.ts` (the variable the throwaway database's address is read from,
+  `BFLOO_REPLAY_DATABASE_URL`, the defaults of the options left out, the time limit's bounds, the
+  label, image and time limits of the throwaway PostgreSQL bfloo starts; its image is the
+  Action's, a spec holds the two equal; the lines of a tool's output an error shows,
+  `LINES_SHOWN` and `DOCKER_LINES_SHOWN`, and the headings over them), `options.ts` (the options
+  both commands take, declared once for the help and checked: the head, which each command words
+  for itself, the team's commands, the time limit, the image; and the options a call left out,
+  read from the command's own option table so an error says what the help says), `repository.ts`
+  (the git repository, the throwaway database's settings from its variable, or that none is
+  given, the commit each ref names, where the head branched off, the name a head is shown by, and
+  a `.git` file that points nowhere, told from the file: `danglingGitFileOf`), `containers.ts`
   (pure: what bfloo reads of docker's answers, which labelled containers an earlier run left, the
   port Docker picked, the arguments of `docker run`), `throwaway.ts` (starts the throwaway
   PostgreSQL with Docker when no address is given: sweeps the containers labelled
@@ -318,7 +331,9 @@ this list: a change that adds, moves or removes a file updates it.
   hung under its own start), `next-step.ts` (the `Next:` line and the numbered `Next` list, of commands and of other
   steps such as a line to add to a file), `footer.ts` (secondary facts, dim) and `links.ts` (a URL
   as a link whose text is the URL). `review`, `gate`, `ping`, `env`, `init` and a bare `bfloo`
-  use them (as of 2026-11-21); the wrong calls, a missing project, a config or folder that can't be
+  use them (as of 2026-11-21: for `ping`, `env`, `init` and a bare `bfloo`, a verdict line, one tree
+  for what belongs to something, a note under a row, the next step last, and no summary line at the
+  end); the wrong calls, a missing project, a config or folder that can't be
   read, `init`'s refusals and the crash use the error block too (`program/wrong-call.ts`), and so
   do a config's problems (`problem-list.ts`, as of 2026-11-21) and a `review` or `gate` that could
   not be made (`pipeline/refusal.ts`, as of 2026-11-21); and the help is laid out from the same
@@ -336,7 +351,9 @@ this list: a change that adds, moves or removes a file updates it.
   `bfloo/accepted-dangers.yaml`, read and checked as the config is, text in and its entries or
   every problem out: `types.ts` (the keys an entry names an object by (`EntryKey`, `EntryField`) and an
   entry as checked; the codes come from `findings/types.ts`), `constants.ts` (where
-  the file sits, where its options are told and the words that lead to it, the longest reason, the
+  the file sits, where its options are told and the words that lead to it, the longest reason
+  (`REASON_MAX_LENGTH`, 500 characters, so the comment that shows every reason stays under GitHub's
+  cap), the
   keys each of the seven dangers' entries takes, built once as data, and the words for each key;
   `DANGER_KEYS` typed by `DangerCode`, `KEY_TEXT` by `EntryField`, so a missing row does not
   compile),
@@ -415,8 +432,8 @@ this list: a change that adds, moves or removes a file updates it.
   partition attached, detached or with other bounds, not the copies that became a table's own or
   the other way (as of 2026-11-13). A partition whose `DETACH PARTITION ... CONCURRENTLY` is half
   done (`inhdetachpending`) counts as detached. It sits after `@bfloo/database`'s
-  connection in the flow: the gate will read a snapshot of the base and of the head (as of
-  2026-11-12).
+  connection in the flow: `replay` reads one after the base and one after the head, and the gate
+  reads its target's, through `commands/gate/target.ts`.
 - **`replay`**: `constants.ts` (the milliseconds in a minute and a second, the variable the address
   goes in, the output kept, the variables left out), `types.ts` (what a replay is given and gives
   back, and why one stopped as data: `ReplayProblem`, and `Ended`, how a command ended), `environment.ts` (the environment the team's commands run in, and the address
@@ -585,7 +602,8 @@ this list: a change that adds, moves or removes a file updates it.
 - **The GitHub Action** (as of 2026-11-12), outside `packages/cli/src`: `action.yml` at the root
   (a composite action: build bfloo, start a throwaway PostgreSQL, run `bfloo review`, write the
   job summary, keep one PR comment up to date, remove the database, fail the job on a danger nothing accepts, `--db` from its `database`
-  input),
+  input; a review that could not be made gets the comment headed
+  `## ⚠️ bfloo review: could not review this pull request`, with the error's text in a block),
   self-tested by `.github/workflows/action.yml` and documented in `manual/cli/github-action.md`.
   `packages/verify` holds it to the workflow-safety rules (`workflow-safety.ts`: pinned actions,
   no script injection; every GitHub Actions file passes them) and runs its shell steps under
@@ -776,7 +794,8 @@ these into the verdict line, the tree and the rest (`output/tree.ts`, `output/ve
 **Colour, motion and links.** Colour is decided by `wantsColour`, in this order: `NO_COLOR` set to
 anything but nothing turns it off; `FORCE_COLOR` set to `0` or `false` turns it off;
 `CLICOLOR_FORCE` set to anything but nothing or `0`, or `FORCE_COLOR` set to anything but nothing,
-`0` or `false`, turns it on even for a pipe; otherwise a terminal whose `TERM` isn't `dumb`. Forcing never turns on
+`0` or `false`, turns it on even for a pipe (in 256 colours when `FORCE_COLOR` is `2` or `3` or the
+terminal's variables say so); otherwise a terminal whose `TERM` isn't `dumb`. Forcing never turns on
 motion or clickable links. Motion (the spinner) takes a terminal whose `TERM` isn't `dumb`, outside
 CI (`CI` set to anything but nothing, `0` or `false`); clickable links (`wantsLinks`), a terminal in
 colour. A link's text is painted as a link (underline, accent blue) wherever there is colour, a
@@ -808,7 +827,7 @@ Named here only; none exists before its first file (as of 2026-10-20).
 A decision, not an oversight: each package stays free of the others' code until a piece earns a
 package of its own, as `@bfloo/terminal` did once the spinner was needed by the CLI and the
 tooling alike, the colour check moving there with it (2026-10-19). Copied as of 2026-10-20:
-`isRecord`/`isMapping` (verify's `lockfile.ts`, the CLI's `config/rules.ts`), CI detection (the
+`isRecord`/`isMapping` (verify's `lockfile.ts`, the CLI's `lib/utils/mapping.ts`), CI detection (the
 harness, verify's `main.ts`, the terminal's `wantsQuestions`) and the `PG*` scrub (the CLI's
 `main.ts`, the harness's `run.ts`). Reading an error's code was on this list until 2026-11-18,
 when a second package came to need it: it is `@bfloo/error-code` now, as the marked words are
