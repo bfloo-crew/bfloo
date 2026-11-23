@@ -171,3 +171,78 @@ export function quietFailure(
   const head = `${mark} ${label}: ${detail === undefined || detail === '' ? 'failed' : detail}`;
   return output === '' ? head : `${head}\n${output.replace(/^/gm, '  ')}`;
 }
+
+/**
+ * The line that says where the whole output of the failed tests is (as of 2026-11-23).
+ *
+ * @param path - The log's path, which the test script wrote.
+ * @returns The line, `Failed tests' full output: <path>`.
+ */
+export function failureLogLine(path: string): string {
+  return `Failed tests' full output: ${path}`;
+}
+
+/**
+ * Puts a line for each failed run's log at the end of a failed check's report, set apart by a
+ * blank line, so trimming the output never cuts them off.
+ *
+ * @param output - The report, trimmed.
+ * @param logs - The logs' paths; none leaves the report as it is.
+ * @returns The report with its lines.
+ */
+export function withFailureLogs(output: string, logs: readonly string[]): string {
+  // 1. Nothing to point at
+  if (logs.length === 0) {
+    return output;
+  }
+
+  // 2. A line for each log, under the output when there is some
+  const lines = logs.map(failureLogLine).join('\n');
+  return output === '' ? lines : `${output}\n\n${lines}`;
+}
+
+/**
+ * What a failed check shows of the failed runs' logs: the report with the lines naming them, and
+ * in CI their content in groups, unless the call is quiet.
+ *
+ * @param shown - The failed check's report.
+ * @param logs - The logs' paths.
+ * @param call - Whether this runs in CI (`ci`) and whether the output is to be kept to the verdict
+ * and the failures (`quiet`).
+ * @param read - Reads a log's text, or says `undefined` when it can't.
+ * @returns The report as {@link withFailureLogs} gives it, which holds the path lines always, and
+ * the groups of {@link failureLogGroups} to print, none unless `ci` and not `quiet`.
+ */
+export function failureLogReport(
+  shown: string,
+  logs: readonly string[],
+  call: { ci: boolean; quiet: boolean },
+  read: (path: string) => string | undefined
+): { output: string; groups: string[] } {
+  return {
+    output: withFailureLogs(shown, logs),
+    groups: call.ci && !call.quiet ? failureLogGroups(logs, read) : []
+  };
+}
+
+/**
+ * Each failed run's log as a collapsed group of GitHub Actions' log, so a CI job's log holds the
+ * whole output without filling the page. A log that can't be read gets no group: the line that
+ * names it stays.
+ *
+ * @param logs - The logs' paths.
+ * @param read - Reads a log's text, or says `undefined` when it can't.
+ * @returns A block for each log that was read, from `::group::` to `::endgroup::`, the group's
+ * title the same line {@link failureLogLine} says.
+ */
+export function failureLogGroups(
+  logs: readonly string[],
+  read: (path: string) => string | undefined
+): string[] {
+  return logs.flatMap((path) => {
+    const content = read(path);
+    return content === undefined
+      ? []
+      : [`::group::${failureLogLine(path)}\n${content.trimEnd()}\n::endgroup::`];
+  });
+}

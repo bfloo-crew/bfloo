@@ -73,4 +73,25 @@ describe('finishTests', () => {
 
     expect(outcome.detail).toBe('1 skipped');
   });
+
+  test('carries the logs of a failed run, verbose or not', () => {
+    const summary = { passed: 12, failed: 1, packages: 1 };
+
+    const quiet = finishTests(failedRun, summary, [], false, ['/repo/.test-failures/a.log']);
+    const verbose = finishTests(failedRun, summary, [], true, ['/repo/.test-failures/a.log']);
+
+    expect([quiet.failureLogs, verbose.failureLogs]).toEqual([
+      ['/repo/.test-failures/a.log'],
+      ['/repo/.test-failures/a.log']
+    ]);
+  });
+
+  test('carries no log for a run that passed, or one that wrote none', () => {
+    const summary = { passed: 12, failed: 0, packages: 1 };
+
+    const passed = finishTests(passedRun, summary, [], false, ['/repo/.test-failures/a.log']);
+    const none = finishTests(failedRun, summary, [], false);
+
+    expect([passed.failureLogs, none.failureLogs]).toEqual([undefined, undefined]);
+  });
 });

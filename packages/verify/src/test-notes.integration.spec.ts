@@ -7,6 +7,7 @@ import { dirname } from 'node:path';
 
 import {
   NOTES_VARIABLE,
+  PROGRESS_FAILURE_LOG,
   PROGRESS_FILE,
   PROGRESS_FILES,
   PROGRESS_TEST,
@@ -15,6 +16,7 @@ import {
 
 import {
   TEST_NOTES_VARIABLE,
+  TEST_PROGRESS_FAILURE_LOG,
   TEST_PROGRESS_FILE,
   TEST_PROGRESS_FILES,
   TEST_PROGRESS_TEST,
@@ -83,11 +85,12 @@ describe('withTestNotes', () => {
 
   // A drift check: the words of the progress lines are the ones the harness writes
   test('words the progress lines as the test harness writes them', () => {
-    expect([TEST_PROGRESS_TEST, TEST_PROGRESS_FILE, TEST_PROGRESS_FILES]).toEqual([
-      PROGRESS_TEST,
-      PROGRESS_FILE,
-      PROGRESS_FILES
-    ]);
+    expect([
+      TEST_PROGRESS_TEST,
+      TEST_PROGRESS_FILE,
+      TEST_PROGRESS_FILES,
+      TEST_PROGRESS_FAILURE_LOG
+    ]).toEqual([PROGRESS_TEST, PROGRESS_FILE, PROGRESS_FILES, PROGRESS_FAILURE_LOG]);
   });
 
   test('gives the run a progress file of its own beside the notes', async () => {

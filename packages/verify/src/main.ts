@@ -9,9 +9,11 @@
 // stopped with Ctrl+C, 143 when stopped with SIGTERM. The pre-push hook runs it bare, before each
 // push, and CI on a pull request, with the checks that need the registry or the pull request's
 // commits. The checks themselves are `CHECKS`; what it says is `report.ts`, how it is asked is
-// `options.ts`, and what a failure shows is `trim.ts`
+// `options.ts`, and what a failure shows is `trim.ts`. A failed Tests check ends with the path of the
+// log the test script wrote of the run (`Failed tests' full output: <path>`, `-q` too), which holds
+// everything trimmed away; in CI the log's content is also printed, in a collapsed group
 
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 
 import {
   coloursOf,
@@ -30,6 +32,7 @@ import {
   checkText,
   exitCode,
   failureHeading,
+  failureLogReport,
   notRunReason,
   quietFailure,
   quietVerdict,
@@ -56,6 +59,16 @@ const marked = (key: keyof typeof MARKS) => looked(MARKS[key].mark, MARKS[key].c
 // A duration as verbose runs show it, as they always have: tenths of a second, and anything under
 // one as `<0.1s`
 const seconds = (ms: number) => (ms < 100 ? '<0.1s' : `${(ms / 1000).toFixed(1)}s`);
+
+// Reads a failed run's log, or says nothing when it can't be read: the log is a help, and a missing
+// one never changes how the run ended
+function readLog(path: string): string | undefined {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
 
 // Runs the checks a call asks for, and says how it ended
 async function run(call: Call): Promise<number> {
@@ -168,11 +181,22 @@ async function run(call: Call): Promise<number> {
       // 7d. A failure kept for the report, its output pointed at when it streamed already, and
       // otherwise trimmed to what failed
       if (!outcome.passed) {
-        const output = outcome.streamed
+        const shown = outcome.streamed
           ? '(its output is in the log, above the checklist)'
           : outcome.shaped
             ? (outcome.output ?? '')
             : trimFailure(check.name, outcome.output ?? '', pointer);
+        // The logs of the failed tests named last, which the trimming never cuts, and in CI, where
+        // the job's log is all that is kept, their content in collapsed groups, unless `--quiet`
+        const { output, groups } = failureLogReport(
+          shown,
+          outcome.failureLogs ?? [],
+          { ci, quiet: call.quiet },
+          readLog
+        );
+        for (const group of groups) {
+          console.log(group);
+        }
         failures.push({ label: check.label, detail: outcome.detail, output });
         // Verbose output streamed already, but a check of verify's own prints nothing as it runs
         if (verbose && !outcome.streamed) {

@@ -95,7 +95,9 @@ lanes will run, each test that ends, each file that ends) and from the lines `bu
 carries, a package's summaries added up over its lanes; only what the run itself knows, never a
 count remembered from an earlier run, so it reads the same locally and in CI; it shows the files
 done out of the package's total, as `@bfloo/cli · 1,367 passed · 42 of 127 files`, as of
-2026-11-21), `workspace-lines.ts` (the shape of
+2026-11-21; and the path of the log a failed run wrote, from a `failure-log` line, which
+`report.ts` puts at the end of the Tests failure and, in CI, prints as a collapsed group, as of
+2026-11-23), `workspace-lines.ts` (the shape of
 what `bun run test` prints, which it and `trim.ts` read), `plain-text.ts` (control codes taken
 out of what a tool printed), `trim.ts` (a failure's output cut to the failing tests and 150
 lines), `count.ts` (how many of something, in words) and `report.ts` (the words of a check's
@@ -943,7 +945,9 @@ what its specs share (docs/testing/). Its files, the script's first, in the orde
   `describePostgres`, the image, the skip report), `runner/docker-guard.ts` (the stand-in `docker`
   first on the quick lane's `PATH`), `runner/container.ts` (the PostgreSQL container through the
   `docker` command, started with 300 connections), `runner/tls.ts` (the run's certificates),
-  `package-name.ts` (the package's name, which the progress lines begin with) and the playground's
+  `runner/failure-log.ts` (the log of a failed run in `.test-failures/`: the failed tests found in
+  Bun's output, the file's name, its text, the pruning to the newest 20, the commit and the
+  root), `package-name.ts` (the package's name, which the progress lines begin with) and the playground's
   own `playground.ts` with `runner/playground.ts`.
 - **What the specs import** (`index.ts`): `setup.ts` (the hooks every file gets, and the lines it
   adds to the progress file), `harness-env.ts` (the variables between the script, the specs and
@@ -953,5 +957,8 @@ what its specs share (docs/testing/). Its files, the script's first, in the orde
   disk).
 - **The specs** that run docker are `*.docker.spec.ts`, the container lane's:
   `run.docker.spec.ts` (the script run as a package runs it) and `runner/container.docker.spec.ts`.
+  The quick lane's own: `run.integration.spec.ts` (the log the script keeps of a failed run, on
+  throwaway projects) and `runner/failure-log.unit.spec.ts` with
+  `runner/failure-log.integration.spec.ts`.
   The CLI's are `pipeline/throwaway.docker.spec.ts`, `commands/review/throwaway.docker.spec.ts`,
   `commands/gate/throwaway.docker.spec.ts` and `lib/docker.docker.spec.ts`.

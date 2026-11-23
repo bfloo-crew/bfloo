@@ -40,6 +40,12 @@ export const TEST_PROGRESS_FILE = 'file';
 export const TEST_PROGRESS_FILES = 'files';
 
 /**
+ * What a progress line says, before a path, when a failed run wrote its log
+ * (`PROGRESS_FAILURE_LOG` in the harness's harness-env.ts, which a spec holds equal).
+ */
+export const TEST_PROGRESS_FAILURE_LOG = 'failure-log';
+
+/**
  * Puts what the test script noted on a check's line in the checklist, passed or not, after its few
  * words: a skip must not pass unseen.
  *

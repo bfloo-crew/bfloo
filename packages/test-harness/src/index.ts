@@ -5,6 +5,7 @@ export { createRepo, git, gitEnvironment } from './git.ts';
 export {
   type ExpiredCertificate,
   NOTES_VARIABLE,
+  PROGRESS_FAILURE_LOG,
   PROGRESS_FILE,
   PROGRESS_FILES,
   PROGRESS_TEST,

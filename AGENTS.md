@@ -46,7 +46,9 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   one, one after the other), with TLS from certificates the host's `openssl` makes for the run. Without
   Docker, those suites are skipped locally and listed after
   the run, and so, without openssl, are the ones declared with `{ tls: true }`; in CI, the run
-  fails. The image is pinned in `packages/test-harness/postgres.Dockerfile`. Arguments pass
+  fails. The image is pinned in `packages/test-harness/postgres.Dockerfile`. A run that fails
+  writes a log of the failed tests and the lanes' whole output in `.test-failures/` (git ignores
+  it; the newest 20 stay) and prints its path as its last line (as of 2026-11-23). Arguments pass
   through: `bun run --filter @bfloo/cli test src/x.unit.spec.ts`.
   `bun run build` — the CLI's binary, at `packages/cli/dist/bfloo`.
 - `bun run playground` — a project in `~/bfloo-playground/<n>` with a PostgreSQL 16 container of
@@ -58,7 +60,9 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   step with each package.json), formatting, types, lint and the tests. A line per check, and on a
   terminal a spinner with its time and, for the tests, the count passed so far (this run's own,
   never one remembered from an earlier run). The output of a failed check is trimmed to the
-  failing tests and 150 lines. `-v` shows everything, `-q` only the verdict and the failures (the
+  failing tests and 150 lines, and a failed Tests check ends with the path of the harness's log of
+  the run (`Failed tests' full output: <path>`, `-q` too; in CI also the log, in a `::group::`).
+  `-v` shows everything, `-q` only the verdict and the failures (the
   form for an agent). Check names run some: `bun run verify types lint`, from `bun`, `lockfile`,
   `formatting`, `types`, `lint` and `tests`, the Bun version always first. The pre-push hook runs
   it bare. CI runs it with the checks that need the registry or the pull request's commits:

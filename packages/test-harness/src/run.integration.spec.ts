@@ -1,0 +1,384 @@
+// The log the test script keeps of a failed run, on throwaway projects: written for a failing test
+// and for a run that fails with no test's name, never for a passing run, its path the script's last
+// line and in verify's progress file, the whole output of the failed lane in it, the folder pruned,
+// two runs never overwriting each other. No spec here starts a container, so it runs in the quick
+// lane; the script's other behaviour is in run.docker.spec.ts
+
+import { describe, expect, test } from 'bun:test';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
+import { join } from 'node:path';
+
+import { createRepo, git } from './git.ts';
+import { FAILURE_LOG_FOLDER, KEPT_LOGS, logName } from './runner/failure-log.ts';
+import { tempFolder } from './temp-folder.ts';
+import { project } from './test/project.fixtures.ts';
+import { SLOW, testScript } from './test/run-script.fixtures.ts';
+
+// A spec with a test that passes, and one that fails, in a suite
+const FAILING_SPEC =
+  "import { describe, expect, test } from 'bun:test';\n" +
+  "describe('outer', () => {\n" +
+  "  test('passes', () => { expect(1).toBe(1); });\n" +
+  "  test('breaks here', () => { expect(1).toBe(2); });\n" +
+  '});\n';
+
+// A spec that passes
+const PASSING_SPEC =
+  "import { expect, test } from 'bun:test';\n" + "test('fine', () => { expect(1).toBe(1); });\n";
+
+// A spec that prints a long output before it fails, the first and the last lines marked, as a
+// failed test with a long output is, which the report of a failed check cuts to its first lines
+const LOUD_SPEC =
+  "import { expect, test } from 'bun:test';\n" +
+  "test('says a lot', () => {\n" +
+  "  for (let line = 0; line < 400; line += 1) { console.log(line === 399 ? 'LAST LINE' : `noise ${line}`); }\n" +
+  '  expect(1).toBe(2);\n' +
+  '});\n';
+
+// A spec that fails to load, so the run fails with no failed test to name
+const BROKEN_SPEC = "import { missing } from './nowhere.ts';\nmissing();\n";
+
+// The logs a run left in a project's logs folder, as their names
+function logsOf(folder: string): string[] {
+  const logs = join(folder, FAILURE_LOG_FOLDER);
+  return existsSync(logs) ? readdirSync(logs).sort() : [];
+}
+
+// Fills a project's logs folder with old logs, one for each minute of an hour in January, and
+// gives their names, the oldest first
+function writeOldLogs(folder: string, count: number): string[] {
+  const logs = join(folder, FAILURE_LOG_FOLDER);
+  mkdirSync(logs);
+  const names = Array.from({ length: count }, (_, minute) =>
+    logName(new Date(Date.UTC(2026, 0, 1, 8, minute)), 'old', 1)
+  );
+  for (const name of names) {
+    writeFileSync(join(logs, name), 'old log\n');
+  }
+  return names;
+}
+
+// The text of the one log a project holds
+function theLog(folder: string): string {
+  const [name = ''] = logsOf(folder);
+  return readFileSync(join(folder, FAILURE_LOG_FOLDER, name), 'utf8');
+}
+
+describe('the test script, on a failing run', () => {
+  test(
+    'writes a log that names the failed test with its suite and its spec file',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': FAILING_SPEC });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(1);
+      expect(logsOf(folder)).toHaveLength(1);
+      expect(theLog(folder)).toContain(
+        'Failed tests (1):\n  outer > breaks here  (src/a.unit.spec.ts)'
+      );
+      // The lane's output was shown as it came, not only kept
+      expect(run.stderr + run.stdout).toContain('breaks here');
+    },
+    SLOW
+  );
+
+  test(
+    'says the log path as its last line',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': FAILING_SPEC });
+
+      const run = await testScript(folder);
+
+      const [name = ''] = logsOf(folder);
+
+      expect(run.stderr.trimEnd().split('\n').at(-1)).toBe(
+        `Log of this failed run: ${join(folder, FAILURE_LOG_FOLDER, name)}`
+      );
+    },
+    SLOW
+  );
+
+  test(
+    'holds the whole output of the lane, not a cut of it',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': LOUD_SPEC });
+
+      await testScript(folder);
+
+      const text = theLog(folder);
+
+      expect([text.includes('noise 0\n'), text.includes('LAST LINE\n')]).toEqual([true, true]);
+      expect(text).toContain('(fail) says a lot');
+    },
+    SLOW
+  );
+
+  test(
+    'holds the lane that failed and its command, the package, the workers and the order',
+    async () => {
+      const folder = project({
+        'package.json': '{ "name": "@bfloo/fixture", "private": true }\n',
+        'src/a.unit.spec.ts': FAILING_SPEC
+      });
+
+      await testScript(folder, [], { BFLOO_TEST_WORKERS: '2' });
+
+      const text = theLog(folder);
+
+      expect(text).toContain('Package: @bfloo/fixture');
+      expect(text).toContain('Workers: 2 in the quick lane');
+      expect(text).toContain("Order: the files' own order");
+      expect(text).toMatch(/Quick lane: failed, exit code 1\n {2}Command: .*bun test .*--isolate/);
+    },
+    SLOW
+  );
+
+  test(
+    'names the seed of a random order',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': FAILING_SPEC });
+
+      await testScript(folder, ['--seed=424242']);
+
+      expect(theLog(folder)).toContain('Order: random, seed 424242');
+    },
+    SLOW
+  );
+
+  test(
+    'logs the lane that failed, whole, and the one that passed as passed, when only one fails',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts': FAILING_SPEC,
+        'src/b.docker.spec.ts': PASSING_SPEC.replace('fine', 'container fine')
+      });
+
+      await testScript(folder);
+
+      const text = theLog(folder);
+
+      expect(text).toContain('Quick lane: failed, exit code 1');
+      expect(text).toContain('Container lane: passed');
+      expect(text).not.toContain('===== Container lane');
+    },
+    SLOW
+  );
+
+  test(
+    'writes a log for a run that fails with no failed test, holding what it printed',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': BROKEN_SPEC });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(1);
+      expect(theLog(folder)).toContain('Failed tests: none named.');
+      expect(theLog(folder)).toContain('===== Quick lane: its whole output =====');
+      expect(theLog(folder)).toContain('nowhere.ts');
+    },
+    SLOW
+  );
+
+  test(
+    'writes the log all the same where git is not on the PATH, the commit unknown',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': FAILING_SPEC });
+      const bin = tempFolder();
+      symlinkSync(process.execPath, join(bin, 'bun'));
+
+      const run = await testScript(folder, [], { PATH: bin });
+
+      expect(run.exitCode).toBe(1);
+      expect(theLog(folder)).toContain('Commit: unknown, not a git repository');
+    },
+    SLOW
+  );
+
+  test(
+    'writes a log when the build fails, with what the build printed',
+    async () => {
+      const folder = project({
+        'package.json':
+          '{ "name": "fixture", "private": true, "scripts": { "build": "echo BUILD BROKE; exit 3" } }\n',
+        'src/a.binary.spec.ts': PASSING_SPEC
+      });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(1);
+      expect(theLog(folder)).toContain('Build: failed, exit code 3');
+      expect(theLog(folder)).toContain('BUILD BROKE');
+      expect(run.stderr.trimEnd().split('\n').at(-1)).toStartWith('Log of this failed run: ');
+    },
+    SLOW
+  );
+
+  test(
+    'holds what a built binary that does not start printed',
+    async () => {
+      const folder = project({
+        'package.json':
+          '{ "name": "fixture", "private": true, "scripts": { "build": "mkdir -p dist && printf \'#!/bin/sh\\\\necho BOOM >&2\\\\nexit 1\\\\n\' > dist/bfloo && chmod +x dist/bfloo" } }\n',
+        'src/a.binary.spec.ts': PASSING_SPEC
+      });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(1);
+      expect(theLog(folder)).toContain('Built binary: failed');
+      expect(theLog(folder)).toContain('BOOM');
+    },
+    SLOW
+  );
+
+  test(
+    'logs a failing container lane whole, and a passing quick lane as passed',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts': PASSING_SPEC.replace('fine', 'quick fine'),
+        'src/b.docker.spec.ts': FAILING_SPEC.replace('breaks here', 'container breaks')
+      });
+
+      await testScript(folder);
+
+      const text = theLog(folder);
+
+      expect(text).toContain('Quick lane: passed');
+      expect(text).toContain('Container lane: failed, exit code 1');
+      expect(text).toContain('===== Container lane: its whole output =====');
+      expect(text).toContain('(fail) outer > container breaks');
+      expect(text).not.toContain('===== Quick lane');
+      expect(text).not.toContain('quick fine');
+    },
+    SLOW
+  );
+
+  test(
+    'writes a log when CI has no Docker for the PostgreSQL specs',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts':
+          "import { describePostgres } from '@bfloo/test-harness';\n" +
+          "describePostgres('db', () => {});\n"
+      });
+
+      const run = await testScript(folder, [], {
+        CI: 'true',
+        DOCKER_HOST: 'unix:///nonexistent/docker.sock'
+      });
+
+      expect(run.exitCode).toBe(1);
+      expect(theLog(folder)).toContain('the run needs Docker');
+    },
+    SLOW
+  );
+
+  test(
+    'notes the log path for verify, as the package, failure-log and the path',
+    async () => {
+      const folder = project({
+        'package.json': '{ "name": "@bfloo/fixture", "private": true }\n',
+        'src/a.unit.spec.ts': FAILING_SPEC
+      });
+      const progress = join(tempFolder(), 'progress.txt');
+
+      await testScript(folder, [], { BFLOO_TEST_PROGRESS: progress });
+
+      const [name = ''] = logsOf(folder);
+
+      expect(readFileSync(progress, 'utf8').split('\n')).toContain(
+        `@bfloo/fixture\tfailure-log\t${join(folder, FAILURE_LOG_FOLDER, name)}`
+      );
+    },
+    SLOW
+  );
+
+  test(
+    'writes the log at the repository root, with the commit and whether the tree is dirty',
+    async () => {
+      const repo = createRepo();
+      mkdirSync(join(repo, 'packages', 'fixture', 'src'), { recursive: true });
+      const folder = join(repo, 'packages', 'fixture');
+      writeFileSync(join(folder, 'src', 'a.unit.spec.ts'), FAILING_SPEC);
+      // The logs' folder ignored, as in the repository, so the first run's log never makes the
+      // second run's tree dirty: only the changed file does
+      writeFileSync(join(repo, '.gitignore'), `${FAILURE_LOG_FOLDER}/\n`);
+      git(repo, 'add', '.');
+      git(repo, 'commit', '--message', 'a fixture', '--no-gpg-sign');
+      const commit = git(repo, 'rev-parse', '--short', 'HEAD').trim();
+
+      await testScript(folder);
+      writeFileSync(join(repo, 'changed.txt'), 'not committed');
+      await testScript(folder);
+
+      expect(logsOf(folder)).toEqual([]);
+
+      // Each log's commit line, sorted, as the two runs of one second have no order a name gives
+      const commits = readdirSync(join(repo, FAILURE_LOG_FOLDER))
+        .map((name) => readFileSync(join(repo, FAILURE_LOG_FOLDER, name), 'utf8'))
+        .map((text) => /^Commit: (.*)$/m.exec(text)?.[1])
+        .sort();
+
+      expect(commits).toEqual([`${commit}, clean`, `${commit}, with uncommitted changes`]);
+    },
+    SLOW * 2
+  );
+});
+
+describe('the test script, on a passing run', () => {
+  test(
+    'writes no log and says nothing of one',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': PASSING_SPEC });
+      const progress = join(tempFolder(), 'progress.txt');
+
+      const run = await testScript(folder, [], { BFLOO_TEST_PROGRESS: progress });
+
+      expect(run.exitCode).toBe(0);
+      expect(existsSync(join(folder, FAILURE_LOG_FOLDER))).toBe(false);
+      expect(run.stdout + run.stderr).not.toContain('Log of this failed run');
+      expect(readFileSync(progress, 'utf8')).not.toContain('failure-log');
+    },
+    SLOW
+  );
+});
+
+describe('the test script, keeping the logs', () => {
+  test(
+    'keeps the newest logs and removes the older ones',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': FAILING_SPEC });
+      const old = writeOldLogs(folder, KEPT_LOGS + 4);
+
+      await testScript(folder);
+
+      const left = logsOf(folder);
+
+      expect(left).toHaveLength(KEPT_LOGS);
+      expect(left).not.toContain(old[0]);
+      expect(left.filter((name) => !old.includes(name))).toHaveLength(1);
+    },
+    SLOW
+  );
+
+  test(
+    'never overwrites a log when two runs fail at once',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': FAILING_SPEC });
+
+      const runs = await Promise.all([testScript(folder), testScript(folder)]);
+
+      expect(runs.map((run) => run.exitCode)).toEqual([1, 1]);
+      expect(logsOf(folder)).toHaveLength(2);
+    },
+    SLOW
+  );
+});
