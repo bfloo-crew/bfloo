@@ -6,10 +6,10 @@ import { describe, expect, test } from 'bun:test';
 
 import { FINDING_CODES } from '../findings/codes.fixtures.ts';
 import type { FindingCode } from '../findings/types.ts';
-import { CODE_MARKS } from './finding-marks.ts';
+import { CODE_MARKS } from '../review/finding-marks.ts';
+import { findingSentence } from '../review/finding-words.ts';
+import { at, FINDINGS, found, foundConstraint, foundIndex } from '../review/review.fixtures.ts';
 import { findingParts, type FindingParts } from './finding-parts.ts';
-import { findingSentence } from './finding-words.ts';
-import { at, FINDINGS, found, foundConstraint, foundIndex } from './review.fixtures.ts';
 
 // A table's group
 const table = (name: string): FindingParts['group'] => ({ kind: 'table', name });

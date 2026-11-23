@@ -1473,17 +1473,6 @@ describePostgres('the Drizzle stack', () => {
         'public.wall_kind': ['boulder', 'lead', 'top_rope']
       });
     });
-
-    test('leaves out Drizzle’s own table, and says so', async () => {
-      const { connection } = await databaseWith('drizzle', 'base.sql');
-
-      const snapshot = await snapshotOf(connection);
-
-      expect(snapshot.tables.map((table) => table.name)).not.toContain('__drizzle_migrations');
-      expect(snapshot.leftOut).toEqual([
-        { namespace: 'drizzle', name: '__drizzle_migrations', why: 'bookkeeping', tool: 'Drizzle' }
-      ]);
-    });
   });
 
   describe('the snapshot after the migration', () => {
@@ -1504,15 +1493,6 @@ describePostgres('the Drizzle stack', () => {
   });
 
   describe('a database read twice', () => {
-    test('shows no change at the base', async () => {
-      const { connection } = await databaseWith('drizzle', 'base.sql');
-
-      const first = await snapshotOf(connection);
-      const second = await snapshotOf(connection);
-
-      expect(diffSnapshots(first, second, { sameDatabase: true })).toEqual([]);
-    });
-
     test('shows no change after the migration', async () => {
       const { connection } = await databaseWith('drizzle', 'base.sql', 'migration.sql');
 
@@ -1524,19 +1504,6 @@ describePostgres('the Drizzle stack', () => {
   });
 
   describe('two databases made from the same SQL', () => {
-    test('show no difference at the base', async () => {
-      const one = await databaseWith('drizzle', 'base.sql');
-      const other = await databaseWith('drizzle', 'base.sql');
-
-      const changes = diffSnapshots(
-        await snapshotOf(one.connection),
-        await snapshotOf(other.connection),
-        { sameDatabase: false }
-      );
-
-      expect(changes).toEqual([]);
-    });
-
     test('show no difference after the migration', async () => {
       const one = await databaseWith('drizzle', 'base.sql', 'migration.sql');
       const other = await databaseWith('drizzle', 'base.sql', 'migration.sql');

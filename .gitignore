@@ -17,6 +17,8 @@ dist
 # Tests
 coverage
 lcov.info
+# The log of each failed run of the test script (packages/test-harness, docs/testing/README.md)
+.test-failures/
 
 # Env and secrets
 .env

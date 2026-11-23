@@ -15,9 +15,7 @@ import { runProcess } from './process.ts';
 import { HARNESS_FOLDER, imageFrom, POSTGRES_DOCKERFILE, RUN_LABEL } from './runner/plan.ts';
 import { tempFolder } from './temp-folder.ts';
 import { project } from './test/project.fixtures.ts';
-
-// The test script, run as a program
-const RUN_SCRIPT = join(HARNESS_FOLDER, 'src', 'run.ts');
+import { RUN_SCRIPT, SLOW, testScript } from './test/run-script.fixtures.ts';
 
 // The harness's entry, for the throwaway projects' specs to import by its path
 const HARNESS_INDEX = join(HARNESS_FOLDER, 'src', 'index.ts');
@@ -25,35 +23,10 @@ const HARNESS_INDEX = join(HARNESS_FOLDER, 'src', 'index.ts');
 // pg as the harness has it: a project in a temporary folder has no node_modules of its own
 const PG_MODULE = Bun.resolveSync('pg', HARNESS_FOLDER);
 
-// How long a nested run of the test script may take, in milliseconds (as of 2026-11-21): a run of a
-// throwaway project's specs takes a few hundred milliseconds; a build or PostgreSQL's start adds a
-// second or two, a startup that fails waits five seconds for a port, and the run of a test that
-// leaves a connection open waits the ten seconds a closing session is given to leave, 11.3 s the
-// longest (measured on 2026-11-21 with the container lane running alone, and again with every
-// core busy: 11.3 s was the longest of both runs). 30 s is above it with room, and below the 35 s
-// of the test
-const NESTED_LIMIT = 30_000;
-
-// A test's own limit, above the nested run's, so the run's own message says what it was doing
-// before Bun's does
-const SLOW = 35_000;
-
 // How long a test waits for a nested run to have its PostgreSQL started and its first spec
 // running: up to 6.4 s on CI's two-core runner with the CLI's tests beside it (measured on
 // 2026-11-22), so 20 s, with room, leaves the rest of the test inside its 35
 const STARTED_LIMIT = 20_000;
-
-// Runs a project's specs as a package's `bfloo-test` command does: the script itself, started by
-// its first line, with only PATH and what the test gives from this run's environment, so nothing of
-// the developer's shell reaches the project
-function testScript(
-  folder: string,
-  args: string[] = [],
-  env: Record<string, string> = {},
-  timeout = NESTED_LIMIT
-) {
-  return runProcess([RUN_SCRIPT, ...args], { cwd: folder, env, timeout });
-}
 
 // A package whose build leaves at dist/bfloo a stand-in binary that prints its arguments, and
 // counts its builds in builds.log
@@ -210,8 +183,8 @@ describe('the test script, in a package whose specs use PostgreSQL, without Dock
       const run = await testScript(folder, [], { ...NO_DOCKER, CI: 'true' });
 
       expect(run.exitCode).toBe(1);
-      expect(run.stderr).toBe(
-        "Docker isn't running, and CI runs every PostgreSQL spec: the run needs Docker.\n"
+      expect(run.stderr).toMatch(
+        /^Docker isn't running, and CI runs every PostgreSQL spec: the run needs Docker\.\nLog of this failed run: \S+\n$/
       );
       expect(existsSync(join(folder, 'unit.ran'))).toBe(false);
     },
@@ -392,8 +365,8 @@ describePostgres('the test script, in a package whose specs use PostgreSQL, with
       });
 
       expect(run.exitCode).toBe(1);
-      expect(run.stderr).toBe(
-        "openssl isn't installed, and CI runs every TLS spec: the run needs openssl.\n"
+      expect(run.stderr).toMatch(
+        /^openssl isn't installed, and CI runs every TLS spec: the run needs openssl\.\nLog of this failed run: \S+\n$/
       );
       expect(existsSync(join(folder, 'run.txt'))).toBe(false);
     },

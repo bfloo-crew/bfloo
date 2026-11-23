@@ -1,6 +1,6 @@
-// A database's snapshot read from its catalogs: in a session already open and read-only, as the
-// replay of migrations will (as of 2026-11-12), or from settings, on a connection opened and ended
-// here
+// A database's snapshot read from its catalogs: in a session already open and read-only
+// (`readSnapshotIn`), or from settings, on a connection opened and ended here (`readSnapshot`, which
+// the replay of migrations and the gate's target read use) (as of 2026-11-23)
 
 import type { Client } from 'pg';
 

@@ -4,12 +4,18 @@
 // for each failed test, and the `N pass` summary when a lane of a package ends), and the progress
 // file the test script and its setup add lines to (`PROGRESS_VARIABLE` in the harness): the
 // package's name, a tab and `files`, a tab and a number as a run starts, which says how many spec
-// files its lanes will run, then `test` as each test ends and `file` as each spec file ends. The files
+// files its lanes will run, then `test` as each test ends and `file` as each spec file ends, and,
+// when a run failed, `failure-log` and the path of its log (as of 2026-11-23). The files
 // done are counted against the sum of the numbers announced, so the total is the run's own (as of
 // 2026-11-21)
 
 import { withoutControlCodes } from './plain-text.ts';
-import { TEST_PROGRESS_FILE, TEST_PROGRESS_FILES, TEST_PROGRESS_TEST } from './test-notes.ts';
+import {
+  TEST_PROGRESS_FAILURE_LOG,
+  TEST_PROGRESS_FILE,
+  TEST_PROGRESS_FILES,
+  TEST_PROGRESS_TEST
+} from './test-notes.ts';
 import { FAILED_TEST, PACKAGE_LINE } from './workspace-lines.ts';
 
 // A package's summary line of how many tests passed
@@ -45,6 +51,13 @@ export interface TestProgress {
    * @param text - The whole file so far.
    */
   ticks: (text: string) => void;
+  /**
+   * Says where the logs of the failed runs are, from the lines the progress file holds for them
+   * (the package's name, `failure-log` and the log's path), as of the last {@link ticks}.
+   *
+   * @returns The paths, in the order the runs wrote them; none when no run failed.
+   */
+  failureLogs: () => string[];
   /**
    * Says how far the run has come, for the Tests line while it runs.
    *
@@ -113,6 +126,7 @@ export function createTestProgress(): TestProgress {
   let current: string | undefined;
   const filesAnnounced = new Map<string, number>();
   const filesEnded = new Map<string, number>();
+  let logs: string[] = [];
   const summaries = new Map<string, { passed: number; failed: number }>();
 
   // 2. One line of the run: a failed test, or a number of a package's summary
@@ -156,23 +170,29 @@ export function createTestProgress(): TestProgress {
       current = undefined;
       filesAnnounced.clear();
       filesEnded.clear();
+      logs = [];
 
-      // 2. Each line: the package, what happened, and for a run that started, how many files
+      // 2. Each line: the package, what happened, and for a run that started, how many files, or
+      // for one that failed, where its log is
       for (const line of lines) {
-        const [name, what, count] = line.split('\t');
+        const [name, what, value] = line.split('\t');
         if (name === undefined || name === '') {
           continue;
         }
         current = name;
-        if (what === TEST_PROGRESS_TEST) {
+        if (what === TEST_PROGRESS_FAILURE_LOG && value !== undefined && value !== '') {
+          logs.push(value);
+        } else if (what === TEST_PROGRESS_TEST) {
           ended += 1;
         } else if (what === TEST_PROGRESS_FILE) {
           filesEnded.set(name, (filesEnded.get(name) ?? 0) + 1);
-        } else if (what === TEST_PROGRESS_FILES && /^\d+$/.test(count ?? '')) {
-          filesAnnounced.set(name, (filesAnnounced.get(name) ?? 0) + Number(count));
+        } else if (what === TEST_PROGRESS_FILES && /^\d+$/.test(value ?? '')) {
+          filesAnnounced.set(name, (filesAnnounced.get(name) ?? 0) + Number(value));
         }
       }
     },
+
+    failureLogs: () => [...logs],
 
     live() {
       // 1. Nothing to show before the progress file holds a line

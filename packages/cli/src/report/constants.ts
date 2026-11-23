@@ -1,8 +1,38 @@
-// The settings the texts of `bfloo review` and `bfloo gate` share: how many findings they list, and
-// how the pull request comment marks and wraps what it says
+// The settings the texts of `bfloo review` and `bfloo gate` share: how many findings and left-out
+// tables they list, the order severities are told in, and how the pull request comment is marked,
+// sized and wrapped
 
+import type { FindingSeverity } from '../findings/types.ts';
 import type { MarkName } from '../output/types.ts';
 import { PART_INDENT } from './assemble.ts';
+
+/**
+ * The first line of the pull request comment, an HTML comment GitHub does not show. A later run
+ * finds the comment by it and edits that one instead of adding another.
+ */
+export const COMMENT_MARKER = '<!-- bfloo:review -->';
+
+/**
+ * The most characters the comment's body may hold. GitHub refuses a comment body over 65,536
+ * characters, so the comment stops listing findings and changes here and says how many more there
+ * are; the rest of the room is slack for what is counted by hand (as of 2026-11-12).
+ */
+export const COMMENT_MAX_CHARS = 60000;
+
+/**
+ * The characters kept back for each collapsed block (its tags, summary and intro line), so a list
+ * cut to the budget still has room for the block around it.
+ */
+export const BLOCK_RESERVE_CHARS = 250;
+
+/**
+ * The most left-out tables the terminal text of `review` and of `gate` lists, the same cut for
+ * both though each words its lines its own way; the rest are counted, and all are in the record.
+ */
+export const SHOWN_LEFT_OUT = 20;
+
+/** The severities from the gravest to the lightest: the order the comment tells findings in. */
+export const SEVERITIES: FindingSeverity[] = ['danger', 'warning', 'note'];
 
 /**
  * The most findings, or changes when there are no findings, a text lists; the rest are counted,

@@ -5,6 +5,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { type Accepting, acceptingOf, NO_ACCEPTING } from '../../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
 import { DANGERS, entryFor } from '../../acceptance/match.fixtures.ts';
 import { matchDangers } from '../../acceptance/match.ts';
@@ -14,9 +15,8 @@ import type { Change } from '../../diff/types.ts';
 import { FINDING_CODES } from '../../findings/codes.fixtures.ts';
 import type { Finding } from '../../findings/types.ts';
 import { render } from '../../output/terminal.ts';
-import { type Accepting, acceptingOf, NO_ACCEPTING } from '../../report/accepting.ts';
-import { SHOWN_FINDINGS } from '../../report/constants.ts';
-import { FINDINGS_DOCS, SHOWN_LEFT_OUT } from '../../review/constants.ts';
+import { SHOWN_FINDINGS, SHOWN_LEFT_OUT } from '../../report/constants.ts';
+import { FINDINGS_DOCS } from '../../review/constants.ts';
 import {
   at,
   CHANGES,

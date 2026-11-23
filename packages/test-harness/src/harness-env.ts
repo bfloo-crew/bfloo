@@ -80,8 +80,9 @@ export const NOTES_VARIABLE = 'BFLOO_TEST_NOTES';
  * `verify` can show how far the run has come (as of 2026-11-21: Bun prints nothing about passing
  * tests when its output isn't a terminal). `verify` sets it. A line is the package's name, a tab,
  * and what happened: {@link PROGRESS_TEST} as a test ends, {@link PROGRESS_FILE} as a spec file
- * ends, and {@link PROGRESS_FILES}, a tab and a number when the test script starts a lane that
- * will run that many files.
+ * ends, {@link PROGRESS_FILES}, a tab and a number when the test script starts a lane that
+ * will run that many files, and {@link PROGRESS_FAILURE_LOG}, a tab and a path when a failed run
+ * has written its log (as of 2026-11-23).
  */
 export const PROGRESS_VARIABLE = 'BFLOO_TEST_PROGRESS';
 
@@ -93,6 +94,12 @@ export const PROGRESS_FILE = 'file';
 
 /** What a progress line says, before a number, as a run starts: how many files its lanes will run. */
 export const PROGRESS_FILES = 'files';
+
+/**
+ * What a progress line says, before a path, when a failed run wrote its log: the log's absolute
+ * path, which `verify` shows with the Tests check's failure.
+ */
+export const PROGRESS_FAILURE_LOG = 'failure-log';
 
 /**
  * The variable that sets how many worker processes run the quick lane's spec files together,

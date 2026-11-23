@@ -6,16 +6,12 @@
 import type { Label } from '@bfloo/terminal';
 import { asPath, say } from '@bfloo/words';
 
+import { type Accepting, NO_ACCEPTING } from '../../acceptance/accepting.ts';
 import { shortCommit } from '../../lib/git.ts';
 import { directionLines } from '../../output/direction.ts';
 import type { ExitCode, Line, Text } from '../../output/types.ts';
 import { verdictLine } from '../../output/verdict.ts';
-import {
-  type Accepting,
-  acceptingAdvice,
-  NO_ACCEPTING,
-  uncommittedNote
-} from '../../report/accepting.ts';
+import { acceptingAdvice, uncommittedNote } from '../../report/accepting.ts';
 import { assembled, type FlushLine } from '../../report/assemble.ts';
 import { SHOWN_FINDINGS } from '../../report/constants.ts';
 import { recordCounts } from '../../report/counts.ts';

@@ -1,7 +1,7 @@
 // A finding told in two parts for a report's rows: where it sits (the table, or the enum type, and
 // the column, constraint, index or label under it) and what happens to it, without repeating the
 // name. The terminal's tree shows it as plain text, the pull request comment with every name in a
-// code span (as of 2026-11-22). The full sentence the record holds is `finding-words.ts`'s
+// code span (as of 2026-11-22). The full sentence the record holds is `review/finding-words.ts`'s
 
 import type {
   EnumFinding,
@@ -11,12 +11,13 @@ import type {
   TableFinding,
   TableFindingCode
 } from '../findings/types.ts';
+import { fact } from '../review/finding-facts.ts';
+import type { Marks } from '../review/finding-marks.ts';
+import { identityEffect, typeEffect } from '../review/finding-words.ts';
+import { tableText } from '../review/names.ts';
 import { constraintPredicate } from './constraint-finding-parts.ts';
-import { fact } from './finding-facts.ts';
-import { type Marks, PLAIN_MARKS } from './finding-marks.ts';
-import { identityEffect, typeEffect } from './finding-words.ts';
 import { indexPredicate } from './index-finding-parts.ts';
-import { tableText } from './names.ts';
+import { PLAIN_MARKS } from './plain-marks.ts';
 
 /** What a finding is about, which the tree draws as one root. */
 export interface FindingGroup {

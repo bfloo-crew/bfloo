@@ -10,20 +10,21 @@ import { describe, expect, test } from 'bun:test';
 
 import { asCommand, asKey, asName, asPath, asVariable, say } from '@bfloo/words';
 
+import { NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS, ACCEPTED_DANGERS_PROBLEM_DOCS } from '../acceptance/constants.ts';
 import { GATE_OPTIONS } from '../commands/gate/options.ts';
 import { REVIEW as REVIEW_COMMAND } from '../commands/review/command.ts';
 import { REVIEW_OPTIONS } from '../commands/review/options.ts';
 import { CONFIG_DOCS, CONFIG_PROBLEM_DOCS } from '../config/constants.ts';
 import type { Problem } from '../lib/problems.ts';
+import { MANUAL_FOLDER } from '../manual/constants.ts';
 import { missingOptions } from '../pipeline/options.ts';
 import { exitCodesLine } from '../program/help.fixtures.ts';
 import { commandHelp } from '../program/help.ts';
 import { parse } from '../program/parse.ts';
 import { optionsHelp } from '../program/wrong-call.ts';
-import { acceptingAdvice, NO_ACCEPTING, uncommittedNote } from '../report/accepting.ts';
+import { acceptingAdvice, uncommittedNote } from '../report/accepting.ts';
 import { skippedWords } from '../report/review-words.ts';
-import { MANUAL_FOLDER } from './constants.ts';
 import { countsLine } from './counts.ts';
 import { directionLines } from './direction.ts';
 import { errorBlock } from './error-block.ts';

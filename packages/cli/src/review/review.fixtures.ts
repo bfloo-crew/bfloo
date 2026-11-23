@@ -1,4 +1,5 @@
-// Test only: hand-built changes, findings and records for the review area's specs.
+// Test only: hand-built changes, findings and records for the specs of the review area and of the
+// report area, which draws them (as of 2026-11-23).
 
 import type { Change, EnumName, TableName } from '../diff/types.ts';
 import type {

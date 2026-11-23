@@ -7,10 +7,9 @@ import { at, found, foundEnum, foundIndex } from '../review/review.fixtures.ts';
 import { DANGER_KEYS } from './constants.ts';
 import { dangerKeysOf, isDangerCode } from './finding-keys.ts';
 import { DANGER_VALUES, DANGERS } from './match.fixtures.ts';
-import type { DangerCode } from './types.ts';
 
 // The seven codes a file can accept
-const CODES = Object.keys(DANGER_KEYS).filter((code): code is DangerCode => code in DANGER_KEYS);
+const CODES = Object.keys(DANGER_KEYS).filter(isDangerCode);
 
 describe('dangerKeysOf', () => {
   test.each(CODES.map((code) => ({ code })))(

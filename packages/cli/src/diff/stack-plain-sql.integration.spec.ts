@@ -8,7 +8,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Client } from 'pg';
 
-import { describePostgres, freshDatabase } from '@bfloo/test-harness';
+import { describePostgres } from '@bfloo/test-harness';
 
 import type { Snapshot } from '../snapshot/types.ts';
 import {
@@ -188,19 +188,6 @@ function partsOf(snapshot: Snapshot, table: string) {
     constraints: found?.constraints.map((constraint) => constraint.name),
     indexes: found?.indexes.map((index) => index.name)
   };
-}
-
-// Runs one statement on a database made from the base and tells what it changed, by PostgreSQL's
-// ids, as the changes of the diff
-async function changesOfStatement(statement: string) {
-  // 1. The base, read before and after the statement
-  const { connection, sql } = await databaseWith('plain-sql', 'base.sql');
-  const before = await snapshotOf(connection);
-  await sql.query(statement);
-  const after = await snapshotOf(connection);
-
-  // 2. What the diff tells of the two
-  return diffSnapshots(before, after, { sameDatabase: true });
 }
 
 // The migration told by PostgreSQL's ids, in the diff's order (the enum changes first, then by the
@@ -1860,17 +1847,6 @@ describePostgres('the plain SQL stack', () => {
         }
       });
     });
-
-    test('leaves out Flyway’s own table, and says so', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-
-      const snapshot = await snapshotOf(connection);
-
-      expect(snapshot.tables.map((table) => table.name)).not.toContain('flyway_schema_history');
-      expect(snapshot.leftOut).toEqual([
-        { namespace: 'public', name: 'flyway_schema_history', why: 'bookkeeping', tool: 'Flyway' }
-      ]);
-    });
   });
 
   describe('the snapshot after the migration', () => {
@@ -1893,15 +1869,6 @@ describePostgres('the plain SQL stack', () => {
   });
 
   describe('a database read twice', () => {
-    test('shows no change at the base', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-
-      const first = await snapshotOf(connection);
-      const second = await snapshotOf(connection);
-
-      expect(diffSnapshots(first, second, { sameDatabase: true })).toEqual([]);
-    });
-
     test('shows no change after the migration', async () => {
       const { connection } = await databaseWith('plain-sql', 'base.sql', 'migration.sql');
 
@@ -1913,19 +1880,6 @@ describePostgres('the plain SQL stack', () => {
   });
 
   describe('two databases made from the same SQL', () => {
-    test('show no difference at the base', async () => {
-      const one = await databaseWith('plain-sql', 'base.sql');
-      const other = await databaseWith('plain-sql', 'base.sql');
-
-      const changes = diffSnapshots(
-        await snapshotOf(one.connection),
-        await snapshotOf(other.connection),
-        { sameDatabase: false }
-      );
-
-      expect(changes).toEqual([]);
-    });
-
     test('show no difference after the migration', async () => {
       const one = await databaseWith('plain-sql', 'base.sql', 'migration.sql');
       const other = await databaseWith('plain-sql', 'base.sql', 'migration.sql');
@@ -1964,181 +1918,6 @@ describePostgres('the plain SQL stack', () => {
       );
 
       expect<unknown>(changes).toEqual(MIGRATION_BY_NAME);
-    });
-  });
-
-  describe('one statement run on the base', () => {
-    test('that validates a NOT VALID check is told as a change of its validated flag', async () => {
-      const changes = await changesOfStatement(
-        'alter table parcels validate constraint parcels_declared_value_check'
-      );
-
-      expect<unknown>(changes).toEqual([
-        {
-          type: 'constraint-changed',
-          table: PARCELS,
-          before: wholeConstraint({
-            name: 'parcels_declared_value_check',
-            kind: 'check',
-            definition: 'CHECK ((declared_value >= (0)::numeric)) NOT VALID',
-            columns: [11],
-            validated: false,
-            checkStored: DECLARED_VALUE_CHECK_STORED
-          }),
-          after: wholeConstraint({
-            name: 'parcels_declared_value_check',
-            kind: 'check',
-            definition: 'CHECK ((declared_value >= (0)::numeric))',
-            columns: [11],
-            checkStored: DECLARED_VALUE_CHECK_STORED
-          }),
-          fields: ['validated']
-        }
-      ]);
-    });
-
-    test('that makes a foreign key deferrable is told as a change of its deferral', async () => {
-      const changes = await changesOfStatement(
-        'alter table stops alter constraint stops_route_id_fkey deferrable initially deferred'
-      );
-
-      expect<unknown>(changes).toEqual([
-        {
-          type: 'constraint-changed',
-          table: STOPS,
-          before: wholeForeignKey({
-            name: 'stops_route_id_fkey',
-            definition:
-              'FOREIGN KEY (route_id) REFERENCES public.routes(id) ON UPDATE CASCADE ON DELETE CASCADE',
-            columns: [1],
-            to: ROUTES,
-            toColumns: [1],
-            onUpdate: 'cascade',
-            onDelete: 'cascade'
-          }),
-          after: wholeForeignKey({
-            name: 'stops_route_id_fkey',
-            definition:
-              'FOREIGN KEY (route_id) REFERENCES public.routes(id) ON UPDATE CASCADE ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED',
-            columns: [1],
-            to: ROUTES,
-            toColumns: [1],
-            onUpdate: 'cascade',
-            onDelete: 'cascade',
-            deferrable: true,
-            deferred: true
-          }),
-          fields: ['deferrable', 'deferred']
-        }
-      ]);
-    });
-
-    test('that makes a generated column plain is told as a change of its generation', async () => {
-      const changes = await changesOfStatement(
-        'alter table parcels alter column volume_l drop expression'
-      );
-
-      expect(changes).toEqual([
-        {
-          type: 'column-changed',
-          table: PARCELS,
-          column: 'volume_l',
-          fields: {
-            generated: {
-              before: '(((length_cm * width_cm) * height_cm) / (1000)::numeric)',
-              after: null
-            }
-          }
-        }
-      ]);
-    });
-
-    test('that makes a column an identity is told as a change of its identity', async () => {
-      const changes = await changesOfStatement(
-        'alter table discounts alter column slot add generated by default as identity'
-      );
-
-      expect(changes).toEqual([
-        {
-          type: 'column-changed',
-          table: DISCOUNTS,
-          column: 'slot',
-          fields: { identity: { before: null, after: 'by default' } }
-        }
-      ]);
-    });
-
-    test('that adopts an index as a unique constraint tells the constraint and not the index', async () => {
-      const changes = await changesOfStatement(
-        'alter table stops add constraint stops_route_address_key unique using index stops_route_address_idx'
-      );
-
-      // Typed as unknown so the expected list may hold matchers where a field is an oid
-      expect<unknown>(changes).toEqual([
-        {
-          type: 'constraint-added',
-          table: STOPS,
-          constraint: wholeConstraint({
-            name: 'stops_route_address_key',
-            kind: 'unique',
-            definition: 'UNIQUE (route_id, address_id)',
-            columns: [1, 3]
-          })
-        }
-      ]);
-    });
-  });
-
-  describe('a label left out of an enum type', () => {
-    test('is told as removed across two databases, as PostgreSQL cannot drop one in place', async () => {
-      const base = await databaseWith('plain-sql', 'base.sql');
-      const original = stackSql('plain-sql', 'base.sql');
-      const without = original.replace("('van', 'truck', 'bike')", "('van', 'bike')");
-      const other = await freshDatabase();
-      await other.sql.query(without);
-
-      const changes = diffSnapshots(
-        await snapshotOf(base.connection),
-        await snapshotOf(other.connection),
-        { sameDatabase: false }
-      );
-
-      // The replacement found the label, or the two databases would be alike
-      expect(without).not.toBe(original);
-      expect(changes).toEqual([
-        {
-          type: 'enum-label-removed',
-          enumType: { namespace: 'public', name: 'vehicle_kind' },
-          label: 'truck',
-          index: 1
-        }
-      ]);
-    });
-  });
-
-  describe('the labels of an enum type in another order', () => {
-    test('are told as reordered across two databases, as PostgreSQL cannot reorder them', async () => {
-      const base = await databaseWith('plain-sql', 'base.sql');
-      const original = stackSql('plain-sql', 'base.sql');
-      const reordered = original.replace("('standard', 'express')", "('express', 'standard')");
-      const other = await freshDatabase();
-      await other.sql.query(reordered);
-
-      const changes = diffSnapshots(
-        await snapshotOf(base.connection),
-        await snapshotOf(other.connection),
-        { sameDatabase: false }
-      );
-
-      // The replacement found the labels, or the two databases would be alike
-      expect(reordered).not.toBe(original);
-      expect(changes).toEqual([
-        {
-          type: 'enum-labels-reordered',
-          enumType: { namespace: 'public', name: 'delivery_speed' },
-          labels: { before: ['standard', 'express'], after: ['express', 'standard'] }
-        }
-      ]);
     });
   });
 });

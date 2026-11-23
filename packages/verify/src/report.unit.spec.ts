@@ -8,13 +8,18 @@ import {
   checkText,
   exitCode,
   failureHeading,
+  failureLogGroups,
+  failureLogLine,
+  failureLogReport,
   notRunReason,
   quietFailure,
   quietVerdict,
   type RunEnd,
   verboseVerdict,
-  verdict
+  verdict,
+  withFailureLogs
 } from './report.ts';
+import { capLines } from './trim.ts';
 
 describe('checkLine', () => {
   test('lays out the mark, the label padded, the detail padded and the time', () => {
@@ -163,5 +168,82 @@ describe('quietFailure', () => {
 
   test('has no output lines for a check with no output', () => {
     expect(quietFailure('✗', 'Lint', 'failed', '')).toBe('✗ Lint: failed');
+  });
+});
+
+describe('failureLogLine', () => {
+  test("says where the failed tests' full output is", () => {
+    expect(failureLogLine('/repo/.test-failures/a.log')).toBe(
+      "Failed tests' full output: /repo/.test-failures/a.log"
+    );
+  });
+});
+
+describe('withFailureLogs', () => {
+  test('puts a line for each log under the output, after a blank line', () => {
+    expect(withFailureLogs('(fail) a test', ['/a.log', '/b.log'])).toBe(
+      "(fail) a test\n\nFailed tests' full output: /a.log\nFailed tests' full output: /b.log"
+    );
+  });
+
+  test('is the line alone when the output is empty', () => {
+    expect(withFailureLogs('', ['/a.log'])).toBe("Failed tests' full output: /a.log");
+  });
+
+  test('leaves the output as it is when there is no log', () => {
+    expect(withFailureLogs('(fail) a test', [])).toBe('(fail) a test');
+  });
+
+  // The line is the last of a report that was cut: the cut never reaches it
+  test('keeps the line when the output was capped', () => {
+    const capped = capLines('x\n'.repeat(400).trimEnd(), 'bun run verify tests -v');
+
+    const lines = withFailureLogs(capped, ['/a.log']).split('\n');
+
+    expect(lines.at(-1)).toBe("Failed tests' full output: /a.log");
+  });
+});
+
+describe('failureLogGroups', () => {
+  test('makes a collapsed group of each log that could be read', () => {
+    const groups = failureLogGroups(['/a.log', '/b.log'], (path) => `text of ${path}\n`);
+
+    expect(groups).toEqual([
+      "::group::Failed tests' full output: /a.log\ntext of /a.log\n::endgroup::",
+      "::group::Failed tests' full output: /b.log\ntext of /b.log\n::endgroup::"
+    ]);
+  });
+
+  test('leaves out a log that could not be read', () => {
+    const readable = new Map([['/b.log', 'kept']]);
+
+    const groups = failureLogGroups(['/a.log', '/b.log'], (path) => readable.get(path));
+
+    expect(groups).toEqual(["::group::Failed tests' full output: /b.log\nkept\n::endgroup::"]);
+  });
+});
+
+describe('failureLogReport', () => {
+  // Reads every log as the same text
+  const read = () => 'text';
+
+  test('always has the path line in the output, also when quiet', () => {
+    const outputs = [
+      failureLogReport('x', ['/a.log'], { ci: true, quiet: true }, read).output,
+      failureLogReport('x', ['/a.log'], { ci: false, quiet: false }, read).output
+    ];
+
+    expect(outputs).toEqual(Array(2).fill("x\n\nFailed tests' full output: /a.log"));
+  });
+
+  test('has the groups only in CI and when not quiet', () => {
+    const groupCounts = [
+      { ci: true, quiet: false },
+      { ci: true, quiet: true },
+      { ci: false, quiet: false },
+      { ci: false, quiet: true }
+    ].map((call) => failureLogReport('x', ['/a.log'], call, read).groups.length);
+
+    expect(groupCounts).toEqual([1, 0, 0, 0]);
   });
 });

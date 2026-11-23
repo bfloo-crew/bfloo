@@ -4,8 +4,9 @@ Each kind of test here answers one question, and none of them can answer another
 the map: what each kind is for, what deserves a test, where its files live, when it runs, and which
 guide says how to write one.
 
-The commands these guides take their examples from are `bfloo init`, `bfloo env` and `bfloo ping`,
-all three built as of 2026-10-20; a bare `bfloo` checks the project's `bfloo/config.yaml`.
+The commands these guides take their examples from are `bfloo init`, `bfloo env` and `bfloo ping`;
+`bfloo review` and `bfloo gate` are the others, and a bare `bfloo` checks the project's
+`bfloo/config.yaml`.
 
 ## The kinds of test
 
@@ -170,8 +171,9 @@ A test sits beside the code it covers, under `src/`, and its name says which kin
   `bun run verify` runs the tests, the test script writes to a file `verify` names
   (`BFLOO_TEST_PROGRESS`) how many spec files both lanes will run, once, as the first lane starts,
   and the setup adds a line as each test ends and as each spec file ends, so `verify` can show the
-  tests passed and the files done out of the total (`@bfloo/cli · 1,367 passed · 42 of 127 files`); they write nothing
-  otherwise.
+  tests passed and the files done out of the total (`@bfloo/cli · 1,367 passed · 42 of 127 files`),
+  and the path of the log of a failed run ([the log of a failed run](#the-log-of-a-failed-run));
+  they write nothing otherwise.
 
 ## Commands
 
@@ -227,6 +229,41 @@ The script lists the package's spec files itself and runs them in two lanes, eac
 - **Every spec file runs at the same time as others**, so it shares nothing with them but the
   package's one PostgreSQL server and the machine: see
   [integration.md](integration.md#speed-and-flakiness) for what that asks of a spec.
+
+### The log of a failed run
+
+A run that fails leaves a log, because what a terminal or a hook printed is gone once it scrolls,
+and `verify` cuts a failure to the failing tests and 150 lines (as of 2026-11-23). The script
+shows each lane's output as it comes and keeps all of it; when the run fails, it writes one file
+and says its path as its last line:
+
+```text
+Log of this failed run: /path/to/repo/.test-failures/2026-11-23T141502Z-bfloo-cli-4242.log
+```
+
+- **Where.** `.test-failures/` at the repository's root, which git ignores: one file a run, named
+  by the UTC date and time, the package and the process, so two packages, and two runs at once,
+  never overwrite each other. The newest 20 stay; older ones are removed. Outside a repository the
+  folder is the package's own.
+- **What it holds.** The date, the commit (`abc1234, clean`, or `with uncommitted changes`), the
+  package, the worker count, the order (the seed when it was random, which runs it again), each
+  step's command and exit code, the failed tests by full title and spec file at the top, then
+  the **whole** output of each step that failed, untrimmed and without colour codes.
+- **A failure with no test's name** (a build that broke, a spec file that failed to load, the
+  runner crashing, no Docker in CI) gets a log too, with what it printed. A wrong
+  `BFLOO_TEST_WORKERS`, a `--parallel` flag or no spec file ends the run with a message and writes
+  no log.
+- **Plain output.** Because the script keeps each lane's output, Bun's output on a terminal is
+  plain and has no per-test lines, as under `verify`.
+- **A passing run, or one a signal stopped, writes nothing and prints nothing about a log.**
+- **In `verify`.** A failed Tests check ends with `Failed tests' full output: <path>`, also with
+  `-q`; in CI, which has no folder to keep, `verify` also prints the log in a collapsed `::group::`
+  of the job's log. The script tells `verify` the path through the progress file
+  (`BFLOO_TEST_PROGRESS`), as a `failure-log` line.
+
+The log is for naming the test that failed. A test that fails once and passes on the next run is a
+flaky test, and that is a bug: [name it in the log, find its cause and fix it](unit.md#speed-order-and-flakiness),
+the day it is found.
 
 ## When each runs
 

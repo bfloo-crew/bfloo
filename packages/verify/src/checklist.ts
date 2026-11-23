@@ -26,6 +26,11 @@ export interface Outcome {
   streamed?: boolean;
   /** Whether the output is already laid out for the report, so it is shown whole, never trimmed. */
   shaped?: boolean;
+  /**
+   * The paths of the logs the failed test runs wrote with their whole output; the report ends with
+   * a line for each, which is never trimmed, and a CI run prints their content.
+   */
+  failureLogs?: string[];
 }
 
 /** One check: its name, its label on the checklist, and how it runs. */
@@ -262,12 +267,18 @@ async function tests(beVerbose: boolean, live?: (detail: string) => void): Promi
     };
     const timer = live === undefined || beVerbose ? undefined : setInterval(poll, PROGRESS_POLL_MS);
     try {
-      return await script('test', beVerbose, env, progress.output);
+      // The progress file read once more as the run ends, for the log of a failed run it holds
+      // the path of, however the run was shown; the file is removed once the run has ended
+      const outcome = await script('test', beVerbose, env, progress.output);
+      if (file !== undefined && existsSync(file)) {
+        progress.ticks(readFileSync(file, 'utf8'));
+      }
+      return outcome;
     } finally {
       clearInterval(timer);
     }
   });
-  return finishTests(result, progress.result(), notes, beVerbose);
+  return finishTests(result, progress.result(), notes, beVerbose, progress.failureLogs());
 }
 
 /**
@@ -277,22 +288,30 @@ async function tests(beVerbose: boolean, live?: (detail: string) => void): Promi
  * @param summary - What the packages' summaries came to.
  * @param notes - The lines the script noted.
  * @param beVerbose - Whether the output streamed, so there is no count to show.
- * @returns The outcome.
+ * @param logs - The paths of the logs the failed runs wrote, as the progress file named them.
+ * @returns The outcome, with the logs' paths when it failed.
  */
 export function finishTests(
   result: Outcome,
   summary: TestResult,
   notes: readonly string[],
-  beVerbose: boolean
+  beVerbose: boolean,
+  logs: readonly string[] = []
 ): Outcome {
-  // 1. Verbose output went to the terminal: only the notes are added
+  // 1. The logs of a failed run, which the report points at; a passed run has none to show
+  const failureLogs = result.passed || logs.length === 0 ? {} : { failureLogs: [...logs] };
+
+  // 2. Verbose output went to the terminal: only the notes are added
   if (beVerbose) {
-    return withNotes(result, notes);
+    return withNotes({ ...result, ...failureLogs }, notes);
   }
 
-  // 2. What it came to: the Tests line's count. A run that failed with no test counted as failed
+  // 3. What it came to: the Tests line's count. A run that failed with no test counted as failed
   // (a build, a file that didn't load) says so, or its count alone would read as a pass
-  return withNotes({ ...result, detail: testsDetail(result.passed, summary) }, notes);
+  return withNotes(
+    { ...result, ...failureLogs, detail: testsDetail(result.passed, summary) },
+    notes
+  );
 }
 
 /** The checks, in the order they run and are listed. */

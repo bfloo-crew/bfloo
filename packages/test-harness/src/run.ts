@@ -26,7 +26,14 @@
 //    container that stopped before PostgreSQL answered has its last lines shown first;
 // 4. it lists the suites it skipped, and notes them for verify's Tests line. When verify runs the
 //    tests (BFLOO_TEST_PROGRESS), it also writes how many files both lanes will run, once, as
-//    the first lane starts, and the setup a line as each file ends.
+//    the first lane starts, and the setup a line as each file ends;
+// 5. when the run failed (a lane, the build, the binary's start, Docker in CI, PostgreSQL's start),
+//    it writes the log of the run (runner/failure-log.ts: a file in the repository's
+//    `.test-failures/`, the newest 20 kept) and says its path as its last line, and in verify's
+//    progress file. Each lane's output is shown as it comes and kept for the log, so a lane's
+//    stdout and stderr are pipes this script reads (as of 2026-11-23); a run that passes, or that
+//    a signal stops, writes nothing, and a wrong BFLOO_TEST_WORKERS, a `--parallel` flag or no
+//    spec file ends the run with a message and writes no log.
 // Exit codes: 0 every test passed; 1 a test failed, or the build, the built binary's start,
 // PostgreSQL, a wrong BFLOO_TEST_WORKERS or a `--parallel` flag did; 128 and the signal's number
 // when one stopped the run; another, the first failed lane's `bun test` code.
@@ -46,6 +53,7 @@ import {
   POSTGRES_SKIPPED_VARIABLE,
   POSTGRES_VARIABLE,
   type PostgresServer,
+  PROGRESS_FAILURE_LOG,
   PROGRESS_FILES,
   PROGRESS_VARIABLE,
   SKIP_LOG_VARIABLE,
@@ -64,6 +72,7 @@ import {
   waitUntilReady
 } from './runner/container.ts';
 import { type DockerGuard, makeDockerGuard, withFirstOnPath } from './runner/docker-guard.ts';
+import { commitOf, type LogStep, rootOf, writeFailureLog } from './runner/failure-log.ts';
 import {
   binaryPath,
   findBinarySpecs,
@@ -82,6 +91,12 @@ import {
   workerCount
 } from './runner/plan.ts';
 import { makeCertificates, opensslProblem } from './runner/tls.ts';
+
+// The name of the quick lane, in what the script says and in the failure log
+const QUICK_LANE = 'Quick lane';
+
+// The name of the container lane, likewise
+const CONTAINER_LANE = 'Container lane';
 
 // The signals the script passes on to what it runs, and stops on while PostgreSQL starts
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
@@ -122,22 +137,49 @@ const forwardSignals = (on: boolean) => {
   }
 };
 
-// Runs a command with this script's output; a signal the script receives while it runs is passed on
-// to it (`forward`)
+// Shows a command's stream on the script's own as it writes, and keeps each piece, in the order the
+// pieces came from both streams, for the failure log
+async function tee(
+  stream: ReadableStream<Uint8Array>,
+  to: NodeJS.WriteStream,
+  pieces: string[]
+): Promise<void> {
+  // Each chunk shown as it comes, and decoded for the log, a character cut between two chunks held
+  // for the next
+  const decoder = new TextDecoder();
+  for await (const chunk of stream) {
+    to.write(chunk);
+    pieces.push(decoder.decode(chunk, { stream: true }));
+  }
+  pieces.push(decoder.decode());
+}
+
+// Runs a command with this script's output, which it also keeps; a signal the script receives while
+// it runs is passed on to it (`forward`). Its output is a pipe the script reads, so Bun prints it
+// plain, as under `verify`
 async function runForwarding(command: string[], env: Record<string, string | undefined>) {
-  // 1. The command, writing to this script's own streams, noted as the one a signal goes to
+  // 1. The command, its output read by the script, noted as the one a signal goes to
   const child = Bun.spawn(command, {
     cwd: process.cwd(),
     env,
-    stdio: ['inherit', 'inherit', 'inherit']
+    stdin: 'inherit',
+    stdout: 'pipe',
+    stderr: 'pipe'
   });
   current = child;
 
-  // 2. Its exit code once it ends, no longer the one a signal goes to. Ended by a signal, the
+  // 2. Both streams shown and kept as the command writes: one left unread would stall it
+  const pieces: string[] = [];
+  await Promise.all([
+    tee(child.stdout, process.stdout, pieces),
+    tee(child.stderr, process.stderr, pieces)
+  ]);
+
+  // 3. Its exit code once it ends, no longer the one a signal goes to. Ended by a signal, the
   // command reports 128 and the signal's number
   const exitCode = await child.exited;
   current = undefined;
-  return exitCode;
+  return { exitCode, output: pieces.join('') };
 }
 
 // How long the built binary's first run may take, in milliseconds: generous, as the first launch of
@@ -145,23 +187,33 @@ async function runForwarding(command: string[], env: Record<string, string | und
 const WARM_UP_LIMIT = 60_000;
 
 // Runs the built binary once with `--version`, its output not shown, and says whether it started
-// and exited with 0 within the limit; a signal the script receives meanwhile stops it (`forward`)
-async function binaryStarts(binary: string, env: Record<string, string | undefined>) {
+// and exited with 0 within the limit, with what it printed for the failure log; a signal the script
+// receives meanwhile stops it (`forward`)
+async function binaryStarts(
+  binary: string,
+  env: Record<string, string | undefined>
+): Promise<{ started: boolean; output: string }> {
   // Runs it; a program that can't be launched counts as one that did not start
   try {
     const child = Bun.spawn([binary, '--version'], {
       cwd: process.cwd(),
       env,
-      stdio: ['ignore', 'ignore', 'ignore'],
+      stdio: ['ignore', 'pipe', 'pipe'],
       timeout: WARM_UP_LIMIT,
       killSignal: 'SIGKILL'
     });
     current = child;
 
-    // Starting means exit code 0, not a kill by the limit or another signal
-    return (await child.exited) === 0;
-  } catch {
-    return false;
+    // Starting means exit code 0, not a kill by the limit or another signal; what it printed is
+    // kept, never shown
+    const [out, err, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited
+    ]);
+    return { started: code === 0, output: out + err };
+  } catch (error) {
+    return { started: false, output: error instanceof Error ? error.message : String(error) };
   } finally {
     current = undefined;
   }
@@ -212,6 +264,53 @@ if (lanes.quick.length + lanes.container.length === 0) {
   process.exit(1);
 }
 
+// How many workers the quick lane gets, taken out of the checked `workers` for the functions below
+const quickWorkers = workers.workers;
+
+// The steps the run took (the build, the lanes), each with how it ended, for the log of a failed run
+const steps: LogStep[] = [];
+
+// Writes the log of the run if any step failed and no signal stopped it, notes its path for
+// `verify` when it asked (PROGRESS_VARIABLE), and says where it is: the script's last line
+function reportFailure() {
+  // 1. A run that passed writes nothing, and one a signal stopped is not a failure
+  if (stopped || steps.every((step) => step.exitCode === 0)) {
+    return;
+  }
+
+  // 2. The log, in the repository's logs folder
+  const written = writeFailureLog(rootOf(folder), {
+    date: new Date(),
+    pid: process.pid,
+    packageName: packageName(folder),
+    folder,
+    commit: commitOf(folder),
+    workers: steps.some((step) => step.name === QUICK_LANE) ? quickWorkers : undefined,
+    flags,
+    steps
+  });
+  if ('problem' in written) {
+    console.error(`The log of this failed run could not be written: ${written.problem}`);
+    return;
+  }
+
+  // 3. Its path noted for `verify`, and said last
+  const progress = process.env[PROGRESS_VARIABLE];
+  if (progress !== undefined) {
+    appendFileSync(progress, `${packageName(folder)}\t${PROGRESS_FAILURE_LOG}\t${written.path}\n`);
+  }
+  console.error(`Log of this failed run: ${written.path}`);
+}
+
+// Ends the run with a failure no test caused (the build, Docker in CI, PostgreSQL's start): the
+// message said, then the log, whose path is the last line
+function endFailed(step: LogStep, message: string, code: number): never {
+  console.error(message);
+  steps.push({ ...step, output: `${step.output}${message}\n` });
+  reportFailure();
+  process.exit(code);
+}
+
 // The signals passed on to whatever the script runs, from here on
 forwardSignals(true);
 
@@ -219,18 +318,25 @@ forwardSignals(true);
 // no test pays for its slow first launch, and named for the specs; a failed build, or a binary
 // that doesn't start, ends the run, and so does a signal
 if (findBinarySpecs(folder).length > 0) {
-  const built = await runForwarding([process.execPath, 'run', 'build'], env);
+  const build = [process.execPath, 'run', 'build'];
+  const built = await runForwarding(build, env);
   exitIfStopped();
-  if (built !== 0) {
-    console.error('The build failed, so the binary specs have no binary to run.');
-    process.exit(built > 128 ? built : 1);
+  if (built.exitCode !== 0) {
+    endFailed(
+      { name: 'Build', command: build, exitCode: built.exitCode, output: built.output },
+      'The build failed, so the binary specs have no binary to run.',
+      built.exitCode > 128 ? built.exitCode : 1
+    );
   }
   const binary = binaryPath(folder, process.platform);
   const started = await binaryStarts(binary, env);
   exitIfStopped();
-  if (!started) {
-    console.error("The built binary didn't start, so the binary specs have no binary to run.");
-    process.exit(1);
+  if (!started.started) {
+    endFailed(
+      { name: 'Built binary', command: [binary, '--version'], exitCode: 1, output: started.output },
+      "The built binary didn't start, so the binary specs have no binary to run.",
+      1
+    );
   }
   env[BINARY_VARIABLE] = binary;
 }
@@ -274,15 +380,21 @@ if (findPostgresSpecs(folder).length > 0) {
   // What keeps PostgreSQL from starting; in CI, no Docker fails the run, as CI runs every spec
   const problem = dockerProblem();
   if (problem !== undefined && inCi(process.env)) {
-    console.error(`${problem}, and CI runs every PostgreSQL spec: the run needs Docker.`);
-    process.exit(1);
+    endFailed(
+      { name: 'Docker', exitCode: 1, output: '' },
+      `${problem}, and CI runs every PostgreSQL spec: the run needs Docker.`,
+      1
+    );
   }
 
   // What keeps its TLS from starting, where Docker runs; in CI, no openssl fails the run too
   const tlsProblem = problem === undefined ? opensslProblem() : undefined;
   if (tlsProblem !== undefined && inCi(process.env)) {
-    console.error(`${tlsProblem}, and CI runs every TLS spec: the run needs openssl.`);
-    process.exit(1);
+    endFailed(
+      { name: 'openssl', exitCode: 1, output: '' },
+      `${tlsProblem}, and CI runs every TLS spec: the run needs openssl.`,
+      1
+    );
   }
 
   // No Docker here: every PostgreSQL suite skipped
@@ -319,11 +431,12 @@ if (findPostgresSpecs(folder).length > 0) {
       const said = hasStopped(name) ? lastLines(name) : '';
       removeRunContainers(name);
       removeSkipLog();
-      console.error(
+      endFailed(
+        { name: 'PostgreSQL', exitCode: 1, output: '' },
         `PostgreSQL didn't start, so its specs can't run. ${error instanceof Error ? error.message : String(error)}` +
-          (said === '' ? '' : `\nIts container's last lines:\n${said}`)
+          (said === '' ? '' : `\nIts container's last lines:\n${said}`),
+        1
       );
-      process.exit(1);
     }
 
     // Started: the signals handed back to `forward`, for the tests, and the server described for
@@ -366,22 +479,25 @@ try {
   if (lanes.quick.length > 0) {
     guard = makeDockerGuard();
     sayLane(
-      'Quick lane',
+      QUICK_LANE,
       lanes.quick.length,
-      `${workers.workers} ${workers.workers === 1 ? 'worker' : 'workers'}`
+      `${quickWorkers} ${quickWorkers === 1 ? 'worker' : 'workers'}`
     );
-    quick = await runForwarding(
-      testCommand(process.execPath, lanes.quick, flags, workers.workers),
-      withFirstOnPath(env, guard.folder)
-    );
+    const command = testCommand(process.execPath, lanes.quick, flags, quickWorkers);
+    const ran = await runForwarding(command, withFirstOnPath(env, guard.folder));
+    quick = ran.exitCode;
+    steps.push({ name: QUICK_LANE, command, exitCode: quick, output: ran.output });
   }
 
   // 3b. The container lane: the files that start containers, one at a time, so Docker never boots
   // more than one file's containers at once
   let container = 0;
   if (lanes.container.length > 0 && !stopped) {
-    sayLane('Container lane', lanes.container.length, 'one at a time');
-    container = await runForwarding(testCommand(process.execPath, lanes.container, flags), env);
+    sayLane(CONTAINER_LANE, lanes.container.length, 'one at a time');
+    const command = testCommand(process.execPath, lanes.container, flags);
+    const ran = await runForwarding(command, env);
+    container = ran.exitCode;
+    steps.push({ name: CONTAINER_LANE, command, exitCode: container, output: ran.output });
   }
 
   // 3c. The first lane that failed gives the code, unless a signal stopped the run, which keeps
@@ -389,6 +505,13 @@ try {
   if (!stopped) {
     process.exitCode = quick === 0 ? container : quick;
   }
+} catch (error) {
+  // 3d. A script that broke itself (a spawn that failed, say) is a failure with no test's name:
+  // what it threw goes in the log, and the run ends with code 1 as an uncaught error would
+  const said = error instanceof Error ? (error.stack ?? error.message) : String(error);
+  console.error(said);
+  steps.push({ name: 'The test script', exitCode: 1, output: said });
+  process.exitCode = 1;
 } finally {
   guard?.remove();
   if (run !== undefined) {
@@ -415,3 +538,6 @@ if (skipping !== undefined) {
     }
   }
 }
+
+// 5. A run that failed leaves its log, whose path is the last line the script prints
+reportFailure();

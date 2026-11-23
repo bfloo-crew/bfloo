@@ -1,70 +1,32 @@
-// The severity of every finding code, in one table, and the few that depend on a fact beside it
+// The severity of a finding code, read from the table of every code (`registry.ts`), and the rules
+// of the codes whose severity depends on a fact beside it
 
+import { FINDINGS } from './registry.ts';
 import type { FindingCode, FindingSeverity } from './types.ts';
 
-// The severity of each code that has one whatever its facts: a type change's depends on what
-// PostgreSQL does, so `type-changed` is not here, a constraint or index replaced depends on
-// whether a rule is enforced before or after (`replacedSeverity`), and a constraint made again on
-// whether its name changed (`madeAgainSeverity`); a check PostgreSQL re-wrote for its column's new
-// type is a note whether validated or not (`constraint-retyped`, as of 2026-11-14). A table or
-// column dropped, a column replaced, a NOT NULL added and an enum label removed lose data or fail
-// on a row; a rename (of a table, a column, an enum type or a label) or a move to another schema
-// leaves code that still runs reading the old name; the rest changes behaviour without a risk to
-// the data. No constraint, index or partition change is a danger (as of 2026-11-13): a `warning`
-// can fail on the rows a table holds, make a busy table wait, or take away a rule the database
-// enforced; a `note` is worth a look and no risk to a deploy
-const SEVERITY = new Map<FindingCode, FindingSeverity>([
-  ['enum-label-removed', 'danger'],
-  ['enum-renamed', 'warning'],
-  ['enum-moved', 'warning'],
-  ['enum-label-renamed', 'warning'],
-  ['enum-labels-reordered', 'note'],
-  ['table-dropped', 'danger'],
-  ['column-dropped', 'danger'],
-  ['column-replaced', 'danger'],
-  ['not-null-added', 'danger'],
-  ['type-changed-unknown', 'danger'],
-  ['table-renamed', 'warning'],
-  ['table-moved', 'warning'],
-  ['column-renamed', 'warning'],
-  ['identity-added', 'note'],
-  ['identity-removed', 'note'],
-  ['generated-added', 'note'],
-  ['generated-removed', 'note'],
-  ['default-removed', 'note'],
-  ['partition-detached', 'warning'],
-  ['partition-attached', 'warning'],
-  ['partition-bound-changed', 'warning'],
-  ['constraint-added', 'warning'],
-  ['constraint-added-on-new-columns', 'note'],
-  ['constraint-added-not-valid', 'note'],
-  ['constraint-validated', 'warning'],
-  ['constraint-not-valid', 'note'],
-  ['constraint-retyped', 'note'],
-  ['constraint-deferral-changed', 'note'],
-  ['constraint-removed', 'warning'],
-  ['unique-index-added', 'warning'],
-  ['index-added', 'note'],
-  ['index-invalid', 'warning'],
-  ['unique-index-removed', 'warning'],
-  ['index-removed', 'note']
-]);
+/**
+ * Whether a text is a finding code, whatever else it is: a key of the table of `registry.ts`, and
+ * not one every object has (`constructor`, `__proto__`).
+ *
+ * @param text - Any text.
+ * @returns `true` for a code.
+ */
+export function isFindingCode(text: string): text is FindingCode {
+  return Object.hasOwn(FINDINGS, text);
+}
 
 /**
  * The severity of a code that has one whatever its facts.
  *
  * @param code - The finding's code.
- * @returns Its severity; `note` for a code the table lacks, which a type change's own rule
- *   replaces.
+ * @returns Its severity from the table; `note` for a code whose severity depends on the facts
+ *   (`depends` in the table), which that code's own rule replaces (`typeChangedSeverity`,
+ *   `replacedSeverity`, `madeAgainSeverity`).
  */
 export function severityOf(code: FindingCode): FindingSeverity {
-  return SEVERITY.get(code) ?? 'note';
+  const { severity } = FINDINGS[code];
+  return severity === 'depends' ? 'note' : severity;
 }
-
-// The codes whose severity depends on the facts and is never a danger: a constraint or an index
-// replaced, and a constraint made again (`replacedSeverity`, `madeAgainSeverity`), each a warning
-// or a note (as of 2026-11-23)
-const WARNING_OR_NOTE = new Set(['constraint-replaced', 'index-replaced', 'constraint-made-again']);
 
 /**
  * What a code a person wrote is, for a file that names the codes of the findings it is about. A
@@ -77,16 +39,34 @@ const WARNING_OR_NOTE = new Set(['constraint-replaced', 'index-replaced', 'const
  * `undefined` for text that is no finding's code.
  */
 export function severityNamed(name: string): FindingSeverity | 'warning or note' | undefined {
-  // 1. A code with a severity of its own, a type change's apart, as its severity depends on facts
-  if (name === 'type-changed') {
-    return 'danger';
-  }
-  if (WARNING_OR_NOTE.has(name)) {
-    return 'warning or note';
+  // 1. Text that is no code of the table
+  if (!isFindingCode(name)) {
+    return undefined;
   }
 
-  // 2. Any other code in the table; text that isn't a key of it is no code
-  return [...SEVERITY].find(([code]) => code === name)?.[1];
+  // 2. A code with a severity of its own: told by the table's row, a code whose severity depends
+  // on the facts as a danger when it can be one, else as a warning or a note
+  const { severity, danger } = FINDINGS[name];
+  if (severity === 'depends') {
+    return danger ? 'danger' : 'warning or note';
+  }
+  return severity;
+}
+
+/**
+ * The severity of a `type-changed` finding, by what PostgreSQL does with the change: it can lose
+ * data, rewrites the table, or does neither. A change PostgreSQL's behaviour is unknown for is a
+ * `type-changed-unknown` finding instead, a danger of its own.
+ *
+ * @param rewrites - Whether the change rewrites the table.
+ * @param canLoseData - Whether the change can fail on a row or lose data.
+ * @returns `danger` when it can lose data, else `warning` when it rewrites the table, else `note`.
+ */
+export function typeChangedSeverity(rewrites: boolean, canLoseData: boolean): FindingSeverity {
+  if (canLoseData) {
+    return 'danger';
+  }
+  return rewrites ? 'warning' : 'note';
 }
 
 /**

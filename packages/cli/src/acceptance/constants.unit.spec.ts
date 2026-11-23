@@ -1,11 +1,10 @@
-// The table of dangers an entry can name, held to `findings/severity.ts`: the codes of the table
-// are exactly the findings that are dangers, so a code made a danger (or one that stops being)
-// without a row here is caught, and every key the table gives has the words a problem needs
+// The table of dangers an entry can name: the keys each danger takes and the words each key has.
+// That the table holds exactly the dangers of `findings/registry.ts`, and that every key of an
+// entry has its words, is the types' to hold (`DANGER_KEYS` is a `Record<DangerCode, …>` and
+// `KEY_TEXT` a `Record<EntryField, …>`), so no spec repeats it (as of 2026-11-23)
 
 import { describe, expect, test } from 'bun:test';
 
-import { FINDING_CODES } from '../findings/codes.fixtures.ts';
-import { severityNamed } from '../findings/severity.ts';
 import {
   ACCEPTED_DANGERS_DOCS,
   ACCEPTED_DANGERS_FILE,
@@ -16,13 +15,6 @@ import {
 } from './constants.ts';
 
 describe('DANGER_KEYS', () => {
-  test('holds exactly the finding codes that are dangers', () => {
-    const dangers = FINDING_CODES.filter((code) => severityNamed(code) === 'danger');
-
-    expect(Object.keys(DANGER_KEYS).sort()).toEqual([...dangers].sort());
-    expect(dangers).toHaveLength(7);
-  });
-
   test('gives each danger exactly the keys of its object', () => {
     expect(DANGER_KEYS).toEqual({
       'table-dropped': ['schema', 'table'],
@@ -38,8 +30,6 @@ describe('DANGER_KEYS', () => {
   test.each(Object.entries(DANGER_KEYS))(
     'gives %s keys an entry can write, each once',
     (_, keys) => {
-      // Each key is one an entry can write, with the words a problem says of it
-      expect(keys.every((key) => key in KEY_TEXT)).toBe(true);
       expect(new Set(keys).size).toBe(keys.length);
     }
   );
@@ -50,12 +40,6 @@ describe('DANGER_KEYS', () => {
 });
 
 describe('KEY_TEXT', () => {
-  test('has words for every key of an entry and for no other', () => {
-    expect(Object.keys(KEY_TEXT).sort()).toEqual(
-      ['code', 'database', 'reason', ...OBJECT_KEYS].sort()
-    );
-  });
-
   test.each(Object.entries(KEY_TEXT))('gives %s a role and a placeholder to write', (_, text) => {
     expect(text.role).not.toBe('');
     expect(text.placeholder).toMatch(/^<.+>$/);

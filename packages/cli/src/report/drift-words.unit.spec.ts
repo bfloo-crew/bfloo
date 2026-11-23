@@ -5,10 +5,10 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { Change, ColumnFieldChanges, ConstraintField } from '../diff/types.ts';
+import { at, CHANGES, constraint, enumAt, indexOf } from '../review/review.fixtures.ts';
 import type { SnapshotConstraint } from '../snapshot/types.ts';
 import { changeLine } from './change-words.ts';
 import { driftLine } from './drift-words.ts';
-import { at, CHANGES, constraint, enumAt, indexOf } from './review.fixtures.ts';
 
 // A column of `t` that differs by the given fields
 function differs(fields: ColumnFieldChanges): Change {

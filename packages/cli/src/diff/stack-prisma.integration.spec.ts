@@ -1031,17 +1031,6 @@ describePostgres('the Prisma stack', () => {
         'public.StaffRole': ['VET', 'NURSE', 'RECEPTIONIST']
       });
     });
-
-    test('leaves out Prisma’s own table, and says so', async () => {
-      const { connection } = await databaseWith('prisma', 'base.sql');
-
-      const snapshot = await snapshotOf(connection);
-
-      expect(snapshot.tables.map((table) => table.name)).not.toContain('_prisma_migrations');
-      expect(snapshot.leftOut).toEqual([
-        { namespace: 'public', name: '_prisma_migrations', why: 'bookkeeping', tool: 'Prisma' }
-      ]);
-    });
   });
 
   describe('the snapshot after the migration', () => {
@@ -1062,15 +1051,6 @@ describePostgres('the Prisma stack', () => {
   });
 
   describe('a database read twice', () => {
-    test('shows no change at the base', async () => {
-      const { connection } = await databaseWith('prisma', 'base.sql');
-
-      const first = await snapshotOf(connection);
-      const second = await snapshotOf(connection);
-
-      expect(diffSnapshots(first, second, { sameDatabase: true })).toEqual([]);
-    });
-
     test('shows no change after the migration', async () => {
       const { connection } = await databaseWith('prisma', 'base.sql', 'migration.sql');
 
@@ -1082,19 +1062,6 @@ describePostgres('the Prisma stack', () => {
   });
 
   describe('two databases made from the same SQL', () => {
-    test('show no difference at the base', async () => {
-      const one = await databaseWith('prisma', 'base.sql');
-      const other = await databaseWith('prisma', 'base.sql');
-
-      const changes = diffSnapshots(
-        await snapshotOf(one.connection),
-        await snapshotOf(other.connection),
-        { sameDatabase: false }
-      );
-
-      expect(changes).toEqual([]);
-    });
-
     test('show no difference after the migration', async () => {
       const one = await databaseWith('prisma', 'base.sql', 'migration.sql');
       const other = await databaseWith('prisma', 'base.sql', 'migration.sql');

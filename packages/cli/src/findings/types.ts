@@ -3,72 +3,71 @@
 // findings go into a review record; the words that tell a person about one are the output's job
 
 import type { Change, EnumName, TableName } from '../diff/types.ts';
-
-/**
- * What a finding about a table or a column is about, as a stable kebab-case code. A code never
- * changes meaning, so a record of past findings stays readable.
- */
-export type TableFindingCode =
-  | 'table-dropped'
-  | 'column-dropped'
-  | 'column-replaced'
-  | 'not-null-added'
-  | 'type-changed'
-  | 'type-changed-unknown'
-  | 'table-renamed'
-  | 'table-moved'
-  | 'column-renamed'
-  | 'identity-added'
-  | 'identity-removed'
-  | 'generated-added'
-  | 'generated-removed'
-  | 'default-removed'
-  | 'partition-detached'
-  | 'partition-attached'
-  | 'partition-bound-changed';
-
-/** What a finding about an enum type is about, as a stable kebab-case code. */
-export type EnumFindingCode =
-  | 'enum-renamed'
-  | 'enum-moved'
-  | 'enum-label-removed'
-  | 'enum-label-renamed'
-  | 'enum-labels-reordered';
-
-/** What a finding about a constraint is about, as a stable kebab-case code. */
-export type ConstraintFindingCode =
-  | 'constraint-added'
-  | 'constraint-added-on-new-columns'
-  | 'constraint-added-not-valid'
-  | 'constraint-validated'
-  | 'constraint-not-valid'
-  | 'constraint-replaced'
-  | 'constraint-retyped'
-  | 'constraint-deferral-changed'
-  | 'constraint-made-again'
-  | 'constraint-removed';
-
-/** What a finding about an index is about, as a stable kebab-case code. */
-export type IndexFindingCode =
-  | 'unique-index-added'
-  | 'index-added'
-  | 'index-invalid'
-  | 'unique-index-removed'
-  | 'index-removed'
-  | 'index-replaced';
-
-/**
- * What a finding is about: a code of a finding about a table, an enum type, a constraint or an
- * index.
- */
-export type FindingCode =
-  TableFindingCode | EnumFindingCode | ConstraintFindingCode | IndexFindingCode;
+import type { FINDINGS } from './registry.ts';
 
 /**
  * How much a finding matters: `danger` when data is lost or the deploy can fail, `warning` when
  * the step can lock a table or break code that is still running, `note` when it is worth a look.
  */
 export type FindingSeverity = 'danger' | 'warning' | 'note';
+
+/** One row of the table of findings (`registry.ts`): what a code is about and how much it is. */
+export interface FindingRow {
+  /** What the finding is about: a table or column, an enum type, a constraint or an index. */
+  about: 'table' | 'enum' | 'constraint' | 'index';
+  /**
+   * Its severity whatever its facts; `depends` where the facts decide, by a function of
+   * `severity.ts`.
+   */
+  severity: FindingSeverity | 'depends';
+  /** Whether it is a danger, or can be: a file of accepted dangers can name only these. */
+  danger: boolean;
+}
+
+// The table of findings, as the one source of the codes and what is true of each
+type Findings = typeof FINDINGS;
+
+// The codes of the table whose row says `about`, so each group of codes is read from it
+type CodesAbout<About extends FindingRow['about']> = {
+  [Code in keyof Findings]: Findings[Code]['about'] extends About ? Code : never;
+}[keyof Findings];
+
+/**
+ * What a finding is about: a code of a finding about a table, an enum type, a constraint or an
+ * index, read from the table of `registry.ts` (`FINDINGS`), as a stable kebab-case code. A code
+ * never changes meaning, so a record of past findings stays readable.
+ */
+export type FindingCode = keyof Findings;
+
+/** What a finding about a table or a column is about, as a stable kebab-case code. */
+export type TableFindingCode = CodesAbout<'table'>;
+
+/** What a finding about an enum type is about, as a stable kebab-case code. */
+export type EnumFindingCode = CodesAbout<'enum'>;
+
+/** What a finding about a constraint is about, as a stable kebab-case code. */
+export type ConstraintFindingCode = CodesAbout<'constraint'>;
+
+/** What a finding about an index is about, as a stable kebab-case code. */
+export type IndexFindingCode = CodesAbout<'index'>;
+
+/**
+ * The finding codes that are dangers, or can be, the only ones a file of accepted dangers can
+ * name: the codes of `registry.ts` whose row says `danger: true`. `acceptance/constants.ts` holds
+ * the keys each one takes, and is typed by this, so a danger added to the table without its keys
+ * does not compile.
+ */
+export type DangerCode = {
+  [Code in keyof Findings]: Findings[Code]['danger'] extends true ? Code : never;
+}[keyof Findings];
+
+/**
+ * The finding codes whose severity depends on the facts (`severity: 'depends'` in the table),
+ * each decided by a function of `severity.ts`.
+ */
+export type DependentCode = {
+  [Code in keyof Findings]: Findings[Code]['severity'] extends 'depends' ? Code : never;
+}[keyof Findings];
 
 /** The facts behind a finding, each a plain value; which keys a code has is in `rules.ts`. */
 export type FindingFacts = Record<string, string | number | boolean | null>;

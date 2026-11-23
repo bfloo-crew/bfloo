@@ -10,8 +10,8 @@ import type {
   PartitionBoundChanged,
   PartitionDetached
 } from '../diff/types.ts';
-import { STORED_CHANGE, storedCauses } from './constraint-words.ts';
-import type { Marks } from './finding-marks.ts';
+import { STORED_CHANGE, storedCauses } from '../review/constraint-words.ts';
+import type { Marks } from '../review/finding-marks.ts';
 
 // The fields of a constraint that are flags, told in words of their own: PostgreSQL prints a flag in
 // the definition (NOT VALID, DEFERRABLE, INITIALLY DEFERRED), so it moves with the flag

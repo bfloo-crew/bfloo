@@ -5,9 +5,9 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { Change } from '../diff/types.ts';
+import { at, CHANGES, constraint, indexOf } from '../review/review.fixtures.ts';
 import { changeParts } from './change-parts.ts';
 import { driftParts } from './drift-parts.ts';
-import { at, CHANGES, constraint, indexOf } from './review.fixtures.ts';
 
 // One row for each drift change that appears across two databases: its type, its group's name, its
 // object and its words, with the target called `production`

@@ -10,6 +10,7 @@ import { nameProblem, unknownKeys } from '../config/schema/mappings.ts';
 import { plainScalar } from '../config/schema/renamed.ts';
 import { fixFor, wordsFor } from '../config/schema/said.ts';
 import { severityNamed } from '../findings/severity.ts';
+import type { DangerCode } from '../findings/types.ts';
 import { keyPath, type Problem } from '../lib/problems.ts';
 import { isMapping } from '../lib/utils/mapping.ts';
 import { nearest } from '../lib/utils/nearest.ts';
@@ -26,7 +27,7 @@ import {
   REASON_MAX_LENGTH
 } from './constants.ts';
 import { isDangerCode } from './finding-keys.ts';
-import type { AcceptedDanger, DangerCode } from './types.ts';
+import type { AcceptedDanger, EntryField } from './types.ts';
 
 // What a code that is no danger is, as a noun for the sentence that says it can't be accepted
 const SEVERITY_NOUNS = {
@@ -43,20 +44,17 @@ interface CheckedEntry {
   accepted?: AcceptedDanger;
 }
 
-// What a key's text is for a message: what it is, and what to write for it
-function textOfKey(key: string): { role: string; placeholder: string } {
-  return KEY_TEXT[key] ?? { role: key, placeholder: `<${key}>` };
-}
-
-// The fix that writes a key with a value to fill in: `column: <the column>`
-function fillIn(key: string): string[] {
-  return [`${key}: ${textOfKey(key).placeholder}`];
+// The fix that writes a key with a value to fill in: `column: <the column>`. The key is one an
+// entry can have, so `KEY_TEXT` has its words; a key a person wrote that is none is told apart
+// before (`unknownKeys`), and never comes here
+function fillIn(key: EntryField): string[] {
+  return [`${key}: ${KEY_TEXT[key].placeholder}`];
 }
 
 // What a value that is not usable text is told: it is empty (nothing written, or `""`), YAML reads
 // it as a number or a switch (so it must be quoted), or it is not text at all
-function notText(key: string, value: unknown): { message: Words; fix?: string[] } {
-  const { role } = textOfKey(key);
+function notText(key: EntryField, value: unknown): { message: Words; fix?: string[] } {
+  const { role } = KEY_TEXT[key];
   if (value === null || value === '') {
     return { message: say`${asKey(key)} is empty: ${role}.`, fix: fillIn(key) };
   }
@@ -229,7 +227,7 @@ function entryOf(
         if (!meantAs(key)) {
           found.push({
             ...atKey(key),
-            message: say`${asName(code)} needs ${asKey(key)}: ${textOfKey(key).role}.`,
+            message: say`${asName(code)} needs ${asKey(key)}: ${KEY_TEXT[key].role}.`,
             fix: fillIn(key)
           });
         }
@@ -270,8 +268,7 @@ function entryOf(
   const reason = entry[REASON_KEY];
   const blank =
     !written(REASON_KEY) || reason === null || (typeof reason === 'string' && reason.trim() === '');
-  const unfilled =
-    typeof reason === 'string' && reason.trim() === textOfKey(REASON_KEY).placeholder;
+  const unfilled = typeof reason === 'string' && reason.trim() === KEY_TEXT[REASON_KEY].placeholder;
   const tooLong = typeof reason === 'string' && [...reason].length > REASON_MAX_LENGTH;
   if (!written(REASON_KEY) && meantAs(REASON_KEY)) {
     // Told once, as the unknown key it was written as

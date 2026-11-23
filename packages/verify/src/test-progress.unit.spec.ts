@@ -167,6 +167,39 @@ describe('createTestProgress, live', () => {
   });
 });
 
+describe('createTestProgress, failureLogs', () => {
+  test('lists the log of each failed run, in the order the file names them', () => {
+    const progress = createTestProgress();
+
+    progress.ticks(
+      `${ticks('cli', 2)}@bfloo/cli\tfailure-log\t/repo/.test-failures/a.log\n` +
+        '@bfloo/words\tfailure-log\t/repo/.test-failures/b.log\n'
+    );
+
+    expect(progress.failureLogs()).toEqual([
+      '/repo/.test-failures/a.log',
+      '/repo/.test-failures/b.log'
+    ]);
+  });
+
+  test('lists none when no run failed, or when a log line has no path', () => {
+    const progress = createTestProgress();
+
+    progress.ticks(`${ticks('cli', 2)}@bfloo/cli\tfailure-log\t\n@bfloo/cli\tfailure-log\n`);
+
+    expect(progress.failureLogs()).toEqual([]);
+  });
+
+  test('takes the progress file as it stands, so a later reading replaces an earlier', () => {
+    const progress = createTestProgress();
+    progress.ticks('@bfloo/cli\tfailure-log\t/a.log\n');
+
+    progress.ticks('@bfloo/cli\ttest\n');
+
+    expect(progress.failureLogs()).toEqual([]);
+  });
+});
+
 describe('createTestProgress, with colour', () => {
   test('counts a failure whose line Bun coloured', () => {
     const progress = createTestProgress();

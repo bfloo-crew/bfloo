@@ -4,7 +4,7 @@
 import { describe, expect, mock, test } from 'bun:test';
 
 import { COMMANDS } from '../commands/registry.ts';
-import { MANUAL_FOLDER } from '../output/constants.ts';
+import { MANUAL_FOLDER } from '../manual/constants.ts';
 import { render } from '../output/terminal.ts';
 import type { Outcome } from '../output/types.ts';
 import { BFLOO_HELP, exitCodesLine } from './help.fixtures.ts';

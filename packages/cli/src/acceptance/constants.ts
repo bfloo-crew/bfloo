@@ -1,10 +1,11 @@
 // The settings of bfloo/accepted-dangers.yaml's format: where the file sits, where every option is
 // told, and the keys each danger's entry takes
 
-import { MANUAL_FOLDER } from '../output/constants.ts';
+import type { DangerCode } from '../findings/types.ts';
+import { MANUAL_FOLDER } from '../manual/constants.ts';
 import type { ProblemDocs } from '../output/problem-list.ts';
 import { BFLOO_FOLDER } from '../project/constants.ts';
-import type { DangerCode } from './types.ts';
+import type { EntryField, EntryKey } from './types.ts';
 
 /**
  * Where a project's accepted dangers are written, from the project's folder, with `/` between its
@@ -32,11 +33,12 @@ export const ACCEPTED_DANGERS_PROBLEM_DOCS: ProblemDocs = {
 /**
  * The keys each danger's entry takes besides `code`, `reason` and `database`, in the order a
  * person writes them: the object a danger is about, and for a type change the types it goes
- * between. There are seven dangers (`findings/severity.ts`), and each has at most one finding for
- * an object, so these keys tell one finding from another; a spec holds the table to the
- * severities.
+ * between. There are seven dangers (`findings/registry.ts`), and each has at most one finding for
+ * an object, so these keys tell one finding from another. Typed by `DangerCode`, which the table
+ * of findings gives, so a danger added to it without its keys here does not compile (as of
+ * 2026-11-23).
  */
-export const DANGER_KEYS: Readonly<Record<DangerCode, readonly string[]>> = {
+export const DANGER_KEYS: Readonly<Record<DangerCode, readonly EntryKey[]>> = {
   'table-dropped': ['schema', 'table'],
   'column-dropped': ['schema', 'table', 'column'],
   'column-replaced': ['schema', 'table', 'column'],
@@ -49,17 +51,19 @@ export const DANGER_KEYS: Readonly<Record<DangerCode, readonly string[]>> = {
 /**
  * Every object key some danger takes, once, in the order {@link DANGER_KEYS} first names them:
  * what an entry with no known code may write, and what a key the code doesn't take is told from an
- * unknown one by.
+ * unknown one by. Typed as text, as it is asked about the keys a person wrote, which may be
+ * anything.
  */
 export const OBJECT_KEYS: readonly string[] = [...new Set(Object.values(DANGER_KEYS).flat())];
 
 /**
  * What each key of an entry is, for the words a problem says and the text that puts it right:
  * `role` after the key's name (`column-dropped needs column: the column's name.`), `placeholder`
- * as the value to write (`column: <the column>`). One row for every key an entry can have: the
- * object keys of {@link DANGER_KEYS} and `code`, `database` and `reason`.
+ * as the value to write (`column: <the column>`). One row for every key an entry can have
+ * (`EntryField`: the object keys of {@link DANGER_KEYS} and `code`, `database` and `reason`), so
+ * a key without its text does not compile.
  */
-export const KEY_TEXT: Readonly<Record<string, { role: string; placeholder: string }>> = {
+export const KEY_TEXT: Readonly<Record<EntryField, { role: string; placeholder: string }>> = {
   code: { role: "the danger's code", placeholder: "<the danger's code>" },
   database: { role: "the database's name in the config", placeholder: '<the database>' },
   reason: { role: 'why it is safe', placeholder: '<why it is safe>' },

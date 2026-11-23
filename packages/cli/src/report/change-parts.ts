@@ -5,6 +5,9 @@
 // record's readers get is `change-words.ts`'s
 
 import type { Change, ColumnFieldChanges, EnumName, TableName } from '../diff/types.ts';
+import { constraintNoun } from '../review/constraint-words.ts';
+import type { Marks } from '../review/finding-marks.ts';
+import { tableText } from '../review/names.ts';
 import {
   columnTraits,
   constraintChangeTold,
@@ -13,10 +16,8 @@ import {
   kindPhrase,
   labelList
 } from './change-words.ts';
-import { constraintNoun } from './constraint-words.ts';
-import { type Marks, PLAIN_MARKS } from './finding-marks.ts';
 import type { FindingGroup } from './finding-parts.ts';
-import { tableText } from './names.ts';
+import { PLAIN_MARKS } from './plain-marks.ts';
 
 /** Whether a change adds something, removes something, or changes something that stays. */
 export type ChangeSign = '+' | '-' | '~';

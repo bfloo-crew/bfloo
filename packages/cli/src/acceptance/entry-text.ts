@@ -22,7 +22,7 @@ function linesOf(
   const lines = pairs.map(([key, value]) => `${key}: ${yamlScalar(value)}`);
 
   // 2. The reason is for the person to write, so it is the placeholder `KEY_TEXT` gives
-  lines.push(`${REASON_KEY}: ${KEY_TEXT[REASON_KEY]?.placeholder ?? ''}`);
+  lines.push(`${REASON_KEY}: ${KEY_TEXT[REASON_KEY].placeholder}`);
 
   // 3. The first line starts the list item, the others line up under it
   return lines.map((line, at) => `${at === 0 ? '- ' : '  '}${line}`);

@@ -8,14 +8,13 @@
 import { sameDatabase } from '@bfloo/database/connection/settings';
 
 import { diffSnapshots } from '../../diff/compare.ts';
-import { findingsOf } from '../../findings/rules.ts';
 import { COULD_NOT_BE_MADE } from '../../output/constants.ts';
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { acceptedDangersOf } from '../../pipeline/accepted-dangers.ts';
 import { checklistOf, stepped } from '../../pipeline/checklist.ts';
+import { judge, replayOrRefuse } from '../../pipeline/judge.ts';
 import { refusal } from '../../pipeline/refusal.ts';
-import { replayShown } from '../../pipeline/replaying.ts';
 import { commitsOf, headNameOf, repositoryOf, throwawayOf } from '../../pipeline/repository.ts';
 import type { RunProblem } from '../../pipeline/types.ts';
 import { writeOutput } from '../../pipeline/write.ts';
@@ -27,7 +26,6 @@ import { withoutConfig } from '../../program/without-config.ts';
 import { optionsHelp, wrongCall } from '../../program/wrong-call.ts';
 import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
-import { acceptingOf } from '../../report/accepting.ts';
 import { gateRecordOf } from '../../review/gate-record.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
 import { GATE_OPTIONS, optionsOf } from './options.ts';
@@ -158,26 +156,19 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const replayShell = Object.fromEntries(
     Object.entries(shell).filter(([name]) => !targetVariables.has(name))
   );
-  const replayed = await replayShown(
-    {
-      repo: root,
-      base: commits.baseCommit,
-      head: commits.headCommit,
-      command: options.migrate,
-      shell: replayShell,
-      timeLimit: options.timeLimit,
-      ...(options.install === undefined ? {} : { install: options.install }),
-      ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
-    },
+  const replayed = await replayOrRefuse({
+    options,
+    repo: root,
+    baseCommit: commits.baseCommit,
+    headCommit: commits.headCommit,
+    headName,
+    shell: replayShell,
     throwaway,
-    options.postgresImage,
     shown,
-    { base: options.base, head: headName }
-  );
-  if ('problem' in replayed) {
-    await shown?.finish();
-    return refusal(replayed.kind, [replayed.problem], format, 'gate', shown?.shows() === true);
-  }
+    format,
+    command: 'gate'
+  });
+  if ('outcome' in replayed) return replayed.outcome;
 
   // 9. The target's structure, read without writing, the last step of the checklist
   const read = await stepped(shown, readingStep(options.environment), () =>
@@ -197,13 +188,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // 10. The drift, by name as two databases are told apart, and what the head's migrations do, the
   // dangers the file accepts among them for the target's database; the record's base is the commit
   // deployed, as typed. The entries to paste name the database only when the config has several
-  const { before, after } = replayed;
-  const drift = diffSnapshots(before.snapshot, read.snapshot, { sameDatabase: false });
-  const changes = diffSnapshots(before.snapshot, after.snapshot, { sameDatabase: true });
-  const findings = findingsOf(changes);
-  const { accepted, accepting } = acceptingOf({
+  const drift = diffSnapshots(replayed.before.snapshot, read.snapshot, { sameDatabase: false });
+  const { accepting, ...judged } = judge({
+    replayed,
     file: acceptedFile,
-    findings,
     database: target.database,
     ...(Object.keys(config.databases).length > 1 ? { entryDatabase: target.database } : {})
   });
@@ -211,12 +199,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     version: VERSION,
     base: { ref: options.base, commit: commits.baseCommit },
     head: { ref: options.head, commit: commits.headCommit },
-    changes,
-    findings,
-    accepted,
+    ...judged,
     database: target.database,
-    baseLeftOut: before.snapshot.leftOut,
-    headLeftOut: after.snapshot.leftOut,
     targetLeftOut: read.snapshot.leftOut,
     drift,
     acceptDanger: options.acceptDanger,
