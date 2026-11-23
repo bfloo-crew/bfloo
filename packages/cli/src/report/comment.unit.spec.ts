@@ -6,6 +6,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { type Accepting, acceptingOf, NO_ACCEPTING } from '../acceptance/accepting.ts';
+import { ACCEPTED_DANGERS_DOCS } from '../acceptance/constants.ts';
 import { DANGERS, entryFor } from '../acceptance/match.fixtures.ts';
 import { matchDangers } from '../acceptance/match.ts';
 import { readAcceptances } from '../acceptance/read.ts';
@@ -135,7 +136,7 @@ describe('commentOf', () => {
         '  built CONCURRENTLY',
         `  ${link('index-added')}`,
         '',
-        '**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request.',
+        '**Next:** fix the danger.',
         '',
         '<details>',
         '<summary>All changes (2)</summary>',
@@ -192,9 +193,7 @@ describe('commentOf', () => {
         })
       );
 
-      expect(comment.split('\n')[1]).toBe(
-        '## ⚠️ bfloo review: passed: nothing fails this pull request; 1 danger accepted by `bfloo/accepted-dangers.yaml`'
-      );
+      expect(comment.split('\n')[1]).toBe('## ⚠️ bfloo review: passed: 1 danger accepted');
       expect(comment).not.toContain('**Next:**');
     });
 
@@ -214,9 +213,7 @@ describe('commentOf', () => {
       expect(comment.split('\n')[1]).toBe(
         '## ❌ bfloo review: failed: 1 danger blocks this pull request'
       );
-      expect(comment).toContain(
-        '**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request.'
-      );
+      expect(comment).toContain('**Next:** fix the danger.');
     });
 
     test('marks a passed review with a tick, and says there are no schema changes', () => {
@@ -496,29 +493,45 @@ describe('commentOf', () => {
 
       const comment = commentOf(record, record.head.ref, {
         ...NO_ACCEPTING,
+        entries: ['- code: column-dropped'],
         file: 'apps/api/bfloo/accepted-dangers.yaml'
       });
 
       expect(comment).toContain(
-        '**Next:** fix the danger, or accept it in `apps/api/bfloo/accepted-dangers.yaml` in this pull\nrequest.'
+        '**Next:** fix the danger, or accept it: add this entry to `apps/api/bfloo/accepted-dangers.yaml`.'
       );
     });
 
     test('is the terminal’s words for a failed review, its file in a code span', () => {
-      const comment = commentOf(recordOf({ findings: [FINDINGS['column-dropped']] }));
+      const comment = commentOf(recordOf({ findings: [FINDINGS['column-dropped']] }), undefined, {
+        ...NO_ACCEPTING,
+        entries: ['- code: column-dropped']
+      });
 
       expect(comment).toContain(
-        '\n**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request.\n'
+        '\n**Next:** fix the danger, or accept it: add this entry to `bfloo/accepted-dangers.yaml`.\n'
       );
     });
 
-    test('puts the dangers in the plural when there are several', () => {
+    test('says only to fix the dangers when there are no entries to paste', () => {
       const comment = commentOf(
         recordOf({ findings: [FINDINGS['column-dropped'], FINDINGS['table-dropped']] })
       );
 
+      expect(comment).toContain('\n**Next:** fix the dangers.\n');
+      expect(comment).not.toContain('accept');
+      expect(comment).not.toContain('yaml');
+    });
+
+    test('puts the dangers in the plural when there are several', () => {
+      const comment = commentOf(
+        recordOf({ findings: [FINDINGS['column-dropped'], FINDINGS['table-dropped']] }),
+        undefined,
+        { ...NO_ACCEPTING, entries: ['- code: column-dropped', '- code: table-dropped'] }
+      );
+
       expect(comment).toContain(
-        '**Next:** fix the dangers, or accept them in `bfloo/accepted-dangers.yaml`'
+        '**Next:** fix the dangers, or accept them: add these entries to `bfloo/accepted-dangers.yaml`.'
       );
     });
 
@@ -1100,7 +1113,7 @@ describe('commentOf', () => {
       expect(comment).toBe(
         [
           '<!-- bfloo:review -->',
-          '## ⚠️ bfloo review: passed: nothing fails this pull request; 1 danger accepted by `bfloo/accepted-dangers.yaml`',
+          '## ⚠️ bfloo review: passed: 1 danger accepted',
           '',
           '`main` aaaaaaa → `feat/x` bbbbbbb',
           '',
@@ -1167,9 +1180,9 @@ describe('commentOf', () => {
       const passed = reviewed([DANGERS['column-dropped']], [dropping('Unused.')], { file });
       const failed = reviewed([DANGERS['table-dropped']], [], { file });
 
-      expect(passed.comment).toContain(`accepted by \`${file}\``);
+      expect(passed.comment.split('\n')[1]).toBe('## ⚠️ bfloo review: passed: 1 danger accepted');
       expect(flat(passed.comment)).toContain(`accepted in \`${file}\` line 5: “Unused.”`);
-      expect(failed.comment).toContain(`or accept it in \`${file}\` in this pull\nrequest:\n`);
+      expect(failed.comment).toContain(`or accept it: add this entry to \`${file}\`.\n`);
     });
 
     test('shows a reason with Markdown, a mention and a new line in it inert', () => {
@@ -1183,7 +1196,7 @@ describe('commentOf', () => {
       // 1. Everything on one line, nothing that starts a block, a tag or a heading of its own
       expect(structural(comment)).toEqual([
         '<!-- bfloo:review -->',
-        '## ⚠️ bfloo review: passed: nothing fails this pull request; 1 danger accepted by `bfloo/accepted-dangers.yaml`',
+        '## ⚠️ bfloo review: passed: 1 danger accepted',
         '### `users`'
       ]);
 
@@ -1220,23 +1233,41 @@ describe('commentOf', () => {
       expect(flat(comment)).toContain(`“${reason}”`);
     });
 
-    test('puts the entry to paste in a yaml block under the next step of a failed review', () => {
+    test('puts the entry to paste in a yaml block under the next step of a failed review, then the link', () => {
       const { comment } = reviewed([DANGERS['column-dropped']], []);
 
       expect(comment).toContain(
         [
-          '**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request:',
+          '**Next:** fix the danger, or accept it: add this entry to `bfloo/accepted-dangers.yaml`.',
           '',
           '```yaml',
-          '- code: column-dropped',
-          '  schema: public',
-          '  table: users',
-          '  column: nickname',
-          '  reason: <why it is safe>',
+          '  - code: column-dropped',
+          '    schema: public',
+          '    table: users',
+          '    column: nickname',
+          '    reason: <why it is safe>',
           '```',
+          '',
+          `[How to accept a danger](${ACCEPTED_DANGERS_DOCS})`,
           ''
         ].join('\n')
       );
+    });
+
+    test('puts no rule around the block and no link when there are no entries to paste', () => {
+      const record = recordOf({ findings: [FINDINGS['column-dropped']] });
+      const comment = commentOf(record);
+
+      expect(comment).not.toContain('─');
+      expect(comment).not.toContain('How to accept a danger');
+      expect(comment).not.toContain('```');
+    });
+
+    test('never names the option that accepts at deploy', () => {
+      const { comment } = reviewed([DANGERS['column-dropped']], []);
+
+      expect(comment).not.toContain('--accept-danger');
+      expect(comment).not.toContain('at deploy');
     });
 
     test('gives an entry that, written in the file, accepts the finding it was made for', () => {
@@ -1249,23 +1280,36 @@ describe('commentOf', () => {
 
       // Pasted under `dangers:` with the reasons written
       const pasted = fenced(comment)
-        .map((line) => `  ${line.replace('<why it is safe>', 'Because.')}`)
+        .map((line) => line.replace('<why it is safe>', 'Because.'))
         .join('\n');
       const entries = entriesOf(`dangers:\n${pasted}\n`);
 
       expect(matchDangers(findings, entries).accepted).toHaveLength(3);
     });
 
+    test('gives a new file that, written as it is, accepts the findings it was made for', () => {
+      const findings = [DANGERS['column-dropped'], DANGERS['type-changed']];
+      const { comment } = reviewed(findings, [], { exists: false });
+
+      // The block is the whole file: `dangers:` at column 0, the entries two spaces in
+      const file = fenced(comment)
+        .map((line) => line.replace('<why it is safe>', 'Because.'))
+        .join('\n');
+
+      expect(fenced(comment)[0]).toBe('dangers:');
+      expect(matchDangers(findings, entriesOf(`${file}\n`)).accepted).toHaveLength(2);
+    });
+
     test('names the database in the entry when the run named one', () => {
       const { comment } = reviewed([DANGERS['column-dropped']], [], { database: 'analytics' });
 
       expect(fenced(comment)).toEqual([
-        '- code: column-dropped',
-        '  schema: public',
-        '  table: users',
-        '  column: nickname',
-        '  database: analytics',
-        '  reason: <why it is safe>'
+        '  - code: column-dropped',
+        '    schema: public',
+        '    table: users',
+        '    column: nickname',
+        '    database: analytics',
+        '    reason: <why it is safe>'
       ]);
     });
 
@@ -1275,7 +1319,7 @@ describe('commentOf', () => {
 
       const comment = commentOf(record, record.head.ref, accepting);
 
-      expect(comment).toContain('\n`````yaml\n- code: x\n  column: "a ```` b"\n`````\n');
+      expect(comment).toContain('\n`````yaml\n  - code: x\n    column: "a ```` b"\n`````\n');
     });
 
     test('says a near miss under the danger’s bullet, as the terminal does', () => {
@@ -1339,15 +1383,16 @@ describe('commentOf', () => {
       expect(comment).not.toContain('accepts this for the database');
     });
 
-    test('says the file is new before the colon, the yaml block unchanged', () => {
+    test('says to create the file when it is new, and the yaml block is the whole file', () => {
       const withFile = reviewed([DANGERS['column-dropped']], [], { exists: true });
       const newFile = reviewed([DANGERS['column-dropped']], [], { exists: false });
 
-      expect(newFile.comment.replace(/\s+/g, ' ')).toContain(
-        '**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request (a new file: start it with the line dangers:):'
+      expect(newFile.comment).toContain(
+        '**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.\n'
       );
-      expect(withFile.comment).not.toContain('a new file');
-      expect(fenced(newFile.comment)).toEqual(fenced(withFile.comment));
+      expect(withFile.comment).not.toContain('create `bfloo');
+      expect(fenced(newFile.comment)).toEqual(['dangers:', ...fenced(withFile.comment)]);
+      expect(newFile.comment).toContain(`[How to accept a danger](${ACCEPTED_DANGERS_DOCS})`);
     });
 
     test('never hints at changes not committed, which are the terminal’s alone', () => {
@@ -1411,12 +1456,12 @@ describe('commentOf', () => {
 
       // 3. The reviewer line, the next step, and the entry for the danger left only
       expect(comment).toContain('**This pull request accepts 1 danger.**');
-      expect(comment).toContain('**Next:** fix the danger, or accept it in');
+      expect(comment).toContain('**Next:** fix the danger, or accept it: add this entry to');
       expect(fenced(comment)).toEqual([
-        '- code: table-dropped',
-        '  schema: public',
-        '  table: users',
-        '  reason: <why it is safe>'
+        '  - code: table-dropped',
+        '    schema: public',
+        '    table: users',
+        '    reason: <why it is safe>'
       ]);
     });
 
@@ -1447,7 +1492,7 @@ describe('commentOf', () => {
       expect(comment).toBe(
         [
           '<!-- bfloo:review -->',
-          '## ⚠️ bfloo review: passed: nothing fails this pull request; 1 danger accepted earlier in `bfloo/accepted-dangers.yaml`',
+          '## ⚠️ bfloo review: passed: 1 danger accepted earlier',
           '',
           '`main` aaaaaaa → `feat/x` bbbbbbb',
           '',
@@ -1492,7 +1537,7 @@ describe('commentOf', () => {
         '**This pull request accepts 1 danger.** Approve it only if each reason holds.\n\n**1 danger is accepted by an entry from before this pull request.** Check that its reason still\nholds for this change.\n'
       );
       expect(comment.split('\n')[1]).toBe(
-        '## ⚠️ bfloo review: passed: nothing fails this pull request; 2 dangers accepted by `bfloo/accepted-dangers.yaml`, 1 of them earlier'
+        '## ⚠️ bfloo review: passed: 2 dangers accepted, 1 of them earlier'
       );
     });
 

@@ -14,15 +14,15 @@ import { nextStep } from '../../output/next-step.ts';
 import { mark } from '../../output/spans.ts';
 import type { ExitCode, Line, Text } from '../../output/types.ts';
 import { verdictLine } from '../../output/verdict.ts';
-import { entryBlock, uncommittedNote } from '../../report/accepting.ts';
-import { assembled } from '../../report/assemble.ts';
+import { acceptingAdvice, uncommittedNote } from '../../report/accepting.ts';
+import { assembled, type FlushLine } from '../../report/assemble.ts';
 import { SHOWN_FINDINGS } from '../../report/constants.ts';
 import { recordCounts } from '../../report/counts.ts';
 import { findingsLink } from '../../report/findings-link.ts';
 import { reportFooter } from '../../report/footer.ts';
 import { listed } from '../../report/listing.ts';
 import { howMany } from '../../report/plural.ts';
-import { acceptDangerWords, acceptedWords } from '../../report/review-words.ts';
+import { acceptedWords } from '../../report/review-words.ts';
 import { changeEntries, driftEntries, findingEntries } from '../../report/tree-entries.ts';
 import type { GateRecord } from '../../review/types.ts';
 import { SHOWN_DRIFT } from './constants.ts';
@@ -32,14 +32,12 @@ function refusedDangers(record: GateRecord): number {
   return record.counts.danger - record.counts.accepted;
 }
 
-// The sentence of the verdict: what blocks the deploy, or that nothing does and what was accepted,
-// by what, and how many by an earlier entry (`acceptedWords`)
-function verdictSentence(record: GateRecord, file: string): Line {
-  // 1. A pass: nothing blocks it, and the dangers that were accepted are said, with the way
+// The sentence of the verdict: what blocks the deploy, or that nothing does, or, for a pass that
+// accepted dangers, how many were and how many by an earlier entry (`acceptedWords`)
+function verdictSentence(record: GateRecord): Line {
+  // 1. A pass: nothing blocks it, or the dangers that were accepted are counted
   if (record.outcome === 'passed') {
-    return record.counts.accepted === 0
-      ? ['nothing blocks this deploy']
-      : say`nothing blocks this deploy; ${acceptedWords(record, file)}`;
+    return record.counts.accepted === 0 ? ['nothing blocks this deploy'] : acceptedWords(record);
   }
 
   // 2. A block: the drift, the dangers not accepted, or both
@@ -123,10 +121,11 @@ function findingsPart(record: GateRecord, accepting: Accepting): Line[] {
 
 // What to do and where each finding is told: the next step when it is blocked (the drift's when
 // there is drift, which nothing lets through, else the danger's, with the entries to paste under
-// it), and a link to the page that tells every finding when there is any
-function advice(record: GateRecord, accepting: Accepting): Line[] {
+// it, with the way at deploy and the link to how to accept a danger: `acceptingAdvice`), and a link
+// to the page that tells every finding when there is any
+function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] {
   const refused = refusedDangers(record);
-  const next: Line[] = [];
+  const next: (Line | FlushLine)[] = [];
   if (record.drift.length > 0) {
     next.push(
       nextStep([
@@ -134,28 +133,18 @@ function advice(record: GateRecord, accepting: Accepting): Line[] {
       ])
     );
   } else if (refused > 0) {
-    next.push(
-      nextStep(
-        acceptDangerWords(
-          refused,
-          'gate',
-          accepting.file,
-          accepting.entries.length > 0,
-          accepting.newFile
-        )
-      ),
-      ...entryBlock(accepting.entries)
-    );
+    next.push(...acceptingAdvice('gate', refused, accepting));
   }
   return [...next, ...(record.findings.length > 0 ? [findingsLink()] : [])];
 }
 
 /**
  * Renders what a gate found as a person reads it, on a terminal or in a pipe: the verdict line
- * (`bfloo gate`, `blocked` or `passed`, and one sentence: the drift, the dangers not accepted, or
- * that nothing blocks, with the dangers that were accepted, by what (the project's file,
- * `--accept-danger` or both) and how many by an entry the commit deployed already held), under
- * it, each part moved in two spaces and set apart by a blank line:
+ * (`bfloo gate`, `blocked` or `passed`, and one sentence: the drift, the dangers not accepted, that
+ * nothing blocks, or, for a pass that accepted dangers, how many (`2 dangers accepted`, and `, 1 of
+ * them earlier` for those by an entry the commit deployed already held; as of 2026-11-24 neither
+ * the file nor `--accept-danger` is named: the rows say it)), under it, each part moved in two
+ * spaces and set apart by a blank line:
  *
  * - the direction, two lines: the target against the base (`production ≠ main ea37cc3` and the
  *   number of differences at the right, or `production matches main ea37cc3` and `✓ no drift`),
@@ -178,11 +167,12 @@ function advice(record: GateRecord, accepting: Accepting): Line[] {
  * - when the head is the commit checked out and the file in the working folder differs from the
  *   commit's, a note line above the next step, or the link, saying the gate reads the commit (as
  *   of 2026-11-23);
- * - when it is blocked, the next step (for dangers: fix them, accept them in the file in a pull
- *   request (`(a new file: start it with the line dangers:)` when the head commit has none), or
- *   accept them at deploy, then, after a blank line, the entries to paste as the file holds an
- *   entry: two spaces in, no bars, never wrapped, and a blank line), and when there is a finding,
- *   the link to the page that tells each;
+ * - when it is blocked, the next step (for dangers, as of 2026-11-24: fix them, or accept them by
+ *   adding the entries to the file in a pull request, or creating it with these lines when the
+ *   head commit has none; then, after a blank line, between two dim rules, the entries as the file
+ *   holds them (two spaces in, no bars, never wrapped, `dangers:` first at column 0 for a new
+ *   file), a blank line, the way at deploy (`bfloo gate --accept-danger`) and the link to how to
+ *   accept a danger), and when there is a finding, the link to the page that tells each;
  * - the footer, dim: the tables left out, and where the record was written.
  *
  * No Markdown shows: a name is bold. A finding's words for the tree are `findingParts`'s, and a
@@ -192,9 +182,8 @@ function advice(record: GateRecord, accepting: Accepting): Line[] {
  * @param written - The path the record was written to; left out when it was not.
  * @param headName - The name to show for the head, which is the current branch for a head given
  * as `HEAD`; left out, the head's ref as typed.
- * @param accepting - Where the accepted dangers' file is as a person is shown it, the entries to
- * paste, the near misses, the dangers an entry for another database names (skipped), the new-file
- * words and the uncommitted hint ({@link Accepting}); left out: the usual file and nothing more.
+ * @param accepting - What is told of the accepted dangers, see {@link Accepting}; left out: the
+ * usual file and nothing more.
  * @returns The lines to print.
  */
 export function renderGate(
@@ -204,11 +193,7 @@ export function renderGate(
   accepting: Accepting = NO_ACCEPTING
 ): Text {
   // 1. The verdict
-  const verdict = verdictLine(
-    'gate',
-    verdictLabel(record),
-    verdictSentence(record, accepting.file)
-  );
+  const verdict = verdictLine('gate', verdictLabel(record), verdictSentence(record));
 
   // 2. Each part that has anything to say, under it
   return assembled(verdict, [
