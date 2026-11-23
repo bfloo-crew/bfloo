@@ -207,14 +207,16 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
 
   // 10. The drift, by name as two databases are told apart, and what the head's migrations do, the
   // dangers the file accepts among them for the target's database; the record's deployed is the
-  // commit deployed, as typed. The entries to paste name the database only when the config has
-  // several
+  // commit deployed, as typed. The gate judges the net change of every pull request since the
+  // deploy, so it matches a type change by its final type (`matching`). The entries to paste name
+  // the database only when the config has several
   const drift = diffSnapshots(replayed.before.snapshot, read.snapshot, { sameDatabase: false });
   const { accepting, ...judged } = judge({
     replayed,
     file: acceptedFile,
     database: target.database,
-    ...(Object.keys(config.databases).length > 1 ? { entryDatabase: target.database } : {})
+    ...(Object.keys(config.databases).length > 1 ? { entryDatabase: target.database } : {}),
+    matching: 'final_type'
   });
   const record = gateRecordOf({
     version: VERSION,
@@ -304,9 +306,16 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * migrations have a danger finding that neither way accepts (as of 2026-11-23). An entry of the
  * project's `bfloo/accepted-dangers.yaml` at the commit being deployed accepts it when it names
  * the same code, object and facts and no `database` or the target's (the database of the
- * environment); `--accept-danger` accepts the dangers the file does not. That switch is meant to
- * be set only in a job a person approved, such as a GitHub environment with required reviewers;
- * the approval is GitHub's. Each accepted danger says which way in the text and the record (the
+ * environment), except that a type change is accepted by its final type alone: an entry of the
+ * same code, `schema`, `table`, `column` and `to` accepts it whatever its `from` (the keys the
+ * gate does not compare are `FINAL_TYPE_UNCOMPARED`), as the gate judges the net change from the
+ * commit deployed to the head, across every pull request merged since, and the entry of a pull
+ * request that changed the type from a type between says that type. An entry that matches
+ * exactly wins over one that matches by its final type, and the text and the record say which
+ * matched (the finding's `accepted`, `match`; as of 2026-11-23).
+ * `--accept-danger` accepts the dangers the file does not. That switch is meant to be set only in
+ * a job a person approved, such as a GitHub environment with required reviewers; the approval is
+ * GitHub's. Each accepted danger says which way in the text and the record (the
  * finding's `accepted`), and an entry the commit deployed already holds (same code, database and
  * keys) is told as earlier. Warnings and notes are shown and never block. `--record` writes the
  * gate record's JSON to a file.

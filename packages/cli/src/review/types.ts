@@ -59,33 +59,54 @@ export interface AcceptedEntry {
    * this pull request, or before the commit deployed, and still accepts (as of 2026-11-23).
    */
   new: boolean;
+  /**
+   * The type the entry says the column went from, as written; set only for a match by the final
+   * type, where it may differ from what the finding has (as of 2026-11-23), and left out
+   * otherwise.
+   */
+  from?: string;
 }
 
 /**
+ * How an entry matched a danger (as of 2026-11-23): `exact`, every key its code takes equal to
+ * the finding's, or `final_type`, a type change matched on its final type alone (its code,
+ * `schema`, `table`, `column` and `to`), whatever the entry says it went `from`, which only the
+ * gate does (`matchDangers`).
+ */
+export type MatchKind = 'exact' | 'final_type';
+
+/**
  * A danger finding the file accepts, as a run gives it to the record: the finding (the same object
- * as in the run's findings) and the entry that accepts it. The record's builder finds the finding
- * among the input's findings by that identity, once, and keeps no trace of it: the record's own
- * findings say `accepted` themselves.
+ * as in the run's findings), how the entry matched it and the entry that accepts it. The record's
+ * builder finds the finding among the input's findings by that identity, once, and keeps no trace
+ * of it: the record's own findings say `accepted` themselves.
  */
 export interface FileAcceptance {
   /** The finding, an element of the input's `findings`. */
   finding: Finding;
+  /** How the entry matched it. */
+  match: MatchKind;
   /** The entry that accepts it. */
   entry: AcceptedEntry;
 }
 
 /**
- * How a danger was accepted, as a finding's `accepted` says it: `by: 'file'` with the entry that
- * accepts it, or `by: 'flag'` (`bfloo gate --accept-danger`), which accepts the dangers the file
- * does not.
+ * How a danger was accepted, as a finding's `accepted` says it: `by: 'file'` with how it matched
+ * (`match`) and the entry that accepts it, or `by: 'flag'` (`bfloo gate --accept-danger`), which
+ * accepts the dangers the file does not.
  */
 export type AcceptedWay = AcceptedByFile | AcceptedByFlag;
 
-/** A danger the project's file accepts: `by: 'file'`, with the entry that does. */
+/**
+ * A danger the project's file accepts: `by: 'file'`, how the entry matched it and the entry that
+ * does.
+ */
 export interface AcceptedByFile {
   /** Which way it was accepted. */
   by: 'file';
-  /** The entry that accepts it. */
+  /** How the entry matched it; a review's is always `exact` (as of 2026-11-23). */
+  match: MatchKind;
+  /** The entry that accepts it; with `from` when it matched by the final type. */
   entry: AcceptedEntry;
 }
 
@@ -218,8 +239,9 @@ export interface ReviewRecord {
   changes: Change[];
   /**
    * The destructive and risky steps among them, in the changes' order, each with its `sentence`
-   * and `docs` link, and `accepted`: how it was let through (`by`, with the entry's path, line,
-   * reason and whether it is new when the file did), or `null`. A review accepts by the file
+   * and `docs` link, and `accepted`: how it was let through (`by`, with how the entry matched
+   * (`match`) and the entry's path, line, reason, whether it is new and, for a final-type match,
+   * its `from`, when the file did), or `null`. A review accepts by the file
    * alone; a gate by the file and, for the dangers the file does not name, by `--accept-danger`
    * (as of 2026-11-23).
    */

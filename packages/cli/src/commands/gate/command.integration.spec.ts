@@ -2225,6 +2225,7 @@ describePostgres("the run's server", () => {
           code: 'column-dropped',
           accepted: {
             by: 'file',
+            match: 'exact',
             entry: {
               path: 'bfloo/accepted-dangers.yaml',
               line: 2,
@@ -2269,6 +2270,7 @@ describePostgres("the run's server", () => {
       expect(printed.outcome).toBe('passed');
       expect(printed.findings[0].accepted).toEqual({
         by: 'file',
+        match: 'exact',
         entry: {
           path: 'bfloo/accepted-dangers.yaml',
           line: 2,
@@ -2392,7 +2394,7 @@ describePostgres("the run's server", () => {
       expect(outcome.stdout).not.toContain('database:');
     });
 
-    test('blocks a danger an entry nearly names, with a note under the row', async () => {
+    test('blocks a danger an entry nearly names by a name, with the note that the commit deployed has the other name', async () => {
       const { repo, shell } = await droppingWith(entryFor('emial'));
 
       const outcome = await gate(argsOf(), repo, shell);
@@ -2400,7 +2402,7 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(1);
       expect(outcome.stdout).toContain(
         '  └─ ✗ email   dropped: its data is lost  column-dropped\n' +
-          '               bfloo/accepted-dangers.yaml:2 names emial: did you mean email?\n'
+          `               bfloo/accepted-dangers.yaml:2 accepts it as emial; the commit deployed, main~1 ${shortOf(repo, 'main~1')}, has it as email: accept it under that name for this deploy\n`
       );
       expect(outcome.stdout).toContain('  Next: fix the danger, accept it in');
     });
@@ -2492,6 +2494,221 @@ describePostgres("the run's server", () => {
 
       expect(outcome.stdout).not.toContain('not committed');
       expect(JSON.parse(outcome.stdout).outcome).toBe('blocked');
+    });
+  });
+
+  describe('bfloo gate, a deploy that spans several pull requests', () => {
+    // A file of accepted dangers with one entry on line 2: a drop of a column of `users`
+    const dropOf = (column: string) =>
+      [
+        'dangers:',
+        '  - code: column-dropped',
+        '    schema: public',
+        '    table: users',
+        `    column: ${column}`,
+        '    reason: Unused since March.',
+        ''
+      ].join('\n');
+
+    // A file with one entry for the type change of `users.amount` to numeric(12,2), from `from`
+    // (bfloo cannot tell what that change does, so its code is the unknown one)
+    const widenFrom = (from: string) =>
+      [
+        'dangers:',
+        '  - code: type-changed-unknown',
+        '    schema: public',
+        '    table: users',
+        '    column: amount',
+        `    from: ${from}`,
+        '    to: numeric(12,2)',
+        '    reason: Every amount fits two decimals.',
+        ''
+      ].join('\n');
+
+    // A deploy of two pull requests merged one after the other since the deployed commit, which
+    // is `main~2`; the target holds what the base makes
+    async function acrossTwoPulls(base: Files, first: Files, second: Files) {
+      const made = await deploy(base, first);
+      commitFiles(made.repo, second);
+      return made;
+    }
+
+    // The arguments of a gate from the deployed commit `main~2` to `main`, with more after them
+    function argsAcross(...more: string[]): string[] {
+      return [
+        '--env',
+        'production',
+        '--deployed',
+        'main~2',
+        '--head',
+        'main',
+        '--migrate',
+        MIGRATE,
+        ...more
+      ];
+    }
+
+    // Case A: one pull request renames `nick` to `nickname`, the next drops `nickname` with an
+    // entry for `nickname`
+    const NICK = {
+      'migrations/001.sql': 'CREATE TABLE users (id integer PRIMARY KEY, nick text);'
+    };
+    const RENAME = { 'migrations/002.sql': 'ALTER TABLE users RENAME COLUMN nick TO nickname;' };
+    const dropping = (file: string) => ({
+      'migrations/003.sql': 'ALTER TABLE users DROP COLUMN nickname;',
+      'bfloo/accepted-dangers.yaml': file
+    });
+
+    // Case B: one pull request changes `amount` from integer to bigint, the next from bigint to
+    // numeric(12,2) with an entry that says `from: bigint`
+    const AMOUNT = {
+      'migrations/001.sql': 'CREATE TABLE users (id integer PRIMARY KEY, amount integer);'
+    };
+    const TO_BIGINT = {
+      'migrations/002.sql': 'ALTER TABLE users ALTER COLUMN amount TYPE bigint;'
+    };
+    const widening = (file: string) => ({
+      'migrations/003.sql': 'ALTER TABLE users ALTER COLUMN amount TYPE numeric(12,2);',
+      'bfloo/accepted-dangers.yaml': file
+    });
+
+    test('blocks a column renamed and then dropped, naming the entry’s name and the deployed commit’s', async () => {
+      const { repo, shell } = await acrossTwoPulls(NICK, RENAME, dropping(dropOf('nickname')));
+
+      const outcome = await gate(argsAcross(), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toStartWith('bfloo gate · blocked · 1 danger is not accepted\n');
+      expect(outcome.stdout).toContain(
+        '  └─ ✗ nick   dropped: its data is lost  column-dropped\n' +
+          `              bfloo/accepted-dangers.yaml:2 accepts it as nickname; the commit deployed, main~2 ${shortOf(repo, 'main~2')}, has it as nick: accept it under that name for this deploy\n`
+      );
+      expect(outcome.stdout).toContain('    column: nick\n');
+      expect(outcome.stdout).not.toContain('did you mean');
+    });
+
+    test('passes it when an entry names the column as the deployed commit has it, beside the other', async () => {
+      const both = `${dropOf('nickname')}${dropOf('nick').replace('dangers:\n', '')}`;
+      const { repo, shell } = await acrossTwoPulls(NICK, RENAME, dropping(both));
+
+      const outcome = await gate(argsAcross(), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toContain(
+        '(accepted, bfloo/accepted-dangers.yaml:7)  column-dropped\n'
+      );
+    });
+
+    test('blocks a type changed twice when the entry names another final type, as a near miss on to', async () => {
+      const file = widenFrom('bigint').replace('numeric(12,2)', 'numeric(10,2)');
+      const { repo, shell } = await acrossTwoPulls(AMOUNT, TO_BIGINT, widening(file));
+
+      const outcome = await gate(argsAcross(), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toContain(
+        'bfloo/accepted-dangers.yaml:2 names numeric(10,2): did you mean numeric(12,2)?\n'
+      );
+    });
+
+    test('passes a type changed twice by an entry for the second change, by its final type, in the row and the record', async () => {
+      const { repo, shell } = await acrossTwoPulls(
+        AMOUNT,
+        TO_BIGINT,
+        widening(widenFrom('bigint'))
+      );
+      const record = join(tempFolder(), 'record.json');
+
+      const outcome = await gate(argsAcross('--record', record), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toStartWith(
+        'bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by bfloo/accepted-dangers.yaml\n'
+      );
+      expect(outcome.stdout).toContain(
+        '(accepted by its final type, bfloo/accepted-dangers.yaml:2; the entry says from bigint)  type-changed-unknown\n'
+      );
+      expect(JSON.parse(readFileSync(record, 'utf8'))).toMatchObject({
+        outcome: 'passed',
+        format_version: 1,
+        counts: { danger: 1, accepted: 1 },
+        findings: [
+          {
+            code: 'type-changed-unknown',
+            accepted: {
+              by: 'file',
+              match: 'final_type',
+              entry: {
+                path: 'bfloo/accepted-dangers.yaml',
+                line: 2,
+                reason: 'Every amount fits two decimals.',
+                new: true,
+                from: 'bigint'
+              }
+            }
+          }
+        ]
+      });
+    });
+
+    test('says exact when the entry names the type the deployed commit has, `from` included', async () => {
+      const { repo, shell } = await acrossTwoPulls(
+        AMOUNT,
+        TO_BIGINT,
+        widening(widenFrom('integer'))
+      );
+
+      const outcome = await gate(argsAcross('--json'), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(JSON.parse(outcome.stdout).findings[0].accepted).toMatchObject({
+        by: 'file',
+        match: 'exact'
+      });
+      expect(JSON.parse(outcome.stdout).findings[0].accepted.entry).not.toHaveProperty('from');
+    });
+
+    test('still matches exactly in a review of the second pull request alone', async () => {
+      const { repo, shell } = await acrossTwoPulls(
+        AMOUNT,
+        TO_BIGINT,
+        widening(widenFrom('bigint'))
+      );
+      const next = await withEmptyThrowaway(shell);
+
+      const outcome = await run(
+        ['review', '--base', 'main~1', '--head', 'main', '--migrate', MIGRATE, '--json'],
+        COMMANDS,
+        { cwd: repo, shell: next.shell }
+      );
+
+      const printed = JSON.parse(render(outcome.stdout, 0));
+
+      expect(outcome.exitCode).toBe(0);
+      expect(printed.findings[0].accepted).toMatchObject({
+        by: 'file',
+        match: 'exact',
+        entry: { line: 2, new: true }
+      });
+      expect(printed.findings[0].accepted.entry).not.toHaveProperty('from');
+    });
+
+    test('blocks a review of the second pull request when its entry says another from, though the gate accepts', async () => {
+      const { repo, shell } = await acrossTwoPulls(
+        AMOUNT,
+        TO_BIGINT,
+        widening(widenFrom('integer'))
+      );
+      const next = await withEmptyThrowaway(shell);
+
+      const outcome = await run(
+        ['review', '--base', 'main~1', '--head', 'main', '--migrate', MIGRATE],
+        COMMANDS,
+        { cwd: repo, shell: next.shell }
+      );
+
+      expect(outcome.exitCode).toBe(1);
+      expect(render(outcome.stdout, 0)).toContain('names integer: did you mean bigint?');
     });
   });
 

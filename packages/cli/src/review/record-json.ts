@@ -101,8 +101,8 @@ function fieldNamesNamed(record: ReviewRecord | GateRecord): unknown {
  * (`'onDelete,validated'` is `'on_delete,validated'`). No other value is touched. The comment and
  * the terminal text are built from the record itself, so they are not touched by it. Every object
  * in a record has keys the code named (`counts` has the severities and `accepted`, a finding's
- * `facts` the names the finding rules give, its `accepted` `by`, `entry` and the entry's `new`), so
- * all of them are converted, none skipped.
+ * `facts` the names the finding rules give, its `accepted` `by`, `match` and `entry`, the entry's
+ * `new` and its `from`), so all of them are converted, none skipped.
  *
  * @param record - The review record or the gate record.
  * @returns The document, plain data to give to `JSON.stringify`.

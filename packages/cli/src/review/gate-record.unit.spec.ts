@@ -134,12 +134,12 @@ describe('gateRecordOf', () => {
     const findings = [FINDINGS['column-dropped'], FINDINGS['table-renamed']];
     const record = gateRecordWith({
       findings,
-      accepted: [{ finding: FINDINGS['column-dropped'], entry: ENTRY }]
+      accepted: [{ finding: FINDINGS['column-dropped'], match: 'exact', entry: ENTRY }]
     });
 
     expect(record.outcome).toBe('passed');
     expect(record.findings).toEqual([
-      withWords(FINDINGS['column-dropped'], { by: 'file', entry: ENTRY }),
+      withWords(FINDINGS['column-dropped'], { by: 'file', match: 'exact', entry: ENTRY }),
       withWords(FINDINGS['table-renamed'])
     ]);
   });
@@ -148,16 +148,26 @@ describe('gateRecordOf', () => {
     const entry = { ...ENTRY, new: false };
     const record = gateRecordWith({
       findings: [FINDINGS['column-dropped']],
-      accepted: [{ finding: FINDINGS['column-dropped'], entry }]
+      accepted: [{ finding: FINDINGS['column-dropped'], match: 'exact', entry }]
     });
 
-    expect(record.findings[0]?.accepted).toEqual({ by: 'file', entry });
+    expect(record.findings[0]?.accepted).toEqual({ by: 'file', match: 'exact', entry });
+  });
+
+  test('says how the entry matched, and holds the entry’s own from for a final-type match', () => {
+    const entry = { ...ENTRY, from: 'bigint' };
+    const record = gateRecordWith({
+      findings: [FINDINGS['column-dropped']],
+      accepted: [{ finding: FINDINGS['column-dropped'], match: 'final_type', entry }]
+    });
+
+    expect(record.findings[0]?.accepted).toEqual({ by: 'file', match: 'final_type', entry });
   });
 
   test('says `file`, not `flag`, for a danger the file accepts even when the flag is given', () => {
     const record = gateRecordWith({
       findings: [FINDINGS['column-dropped']],
-      accepted: [{ finding: FINDINGS['column-dropped'], entry: ENTRY }],
+      accepted: [{ finding: FINDINGS['column-dropped'], match: 'exact', entry: ENTRY }],
       acceptDanger: true
     });
 
@@ -168,7 +178,7 @@ describe('gateRecordOf', () => {
     const findings = [FINDINGS['table-dropped'], FINDINGS['column-dropped']];
     const record = gateRecordWith({
       findings,
-      accepted: [{ finding: FINDINGS['column-dropped'], entry: ENTRY }],
+      accepted: [{ finding: FINDINGS['column-dropped'], match: 'exact', entry: ENTRY }],
       acceptDanger: true
     });
 
@@ -184,7 +194,7 @@ describe('gateRecordOf', () => {
     const findings = [FINDINGS['table-dropped'], FINDINGS['column-dropped']];
     const record = gateRecordWith({
       findings,
-      accepted: [{ finding: FINDINGS['column-dropped'], entry: ENTRY }]
+      accepted: [{ finding: FINDINGS['column-dropped'], match: 'exact', entry: ENTRY }]
     });
 
     expect(record.outcome).toBe('blocked');
@@ -196,7 +206,7 @@ describe('gateRecordOf', () => {
     const record = gateRecordWith({
       drift: [CHANGES['table-removed']],
       findings: [FINDINGS['column-dropped']],
-      accepted: [{ finding: FINDINGS['column-dropped'], entry: ENTRY }]
+      accepted: [{ finding: FINDINGS['column-dropped'], match: 'exact', entry: ENTRY }]
     });
 
     expect(record.outcome).toBe('blocked');

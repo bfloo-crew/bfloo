@@ -47,7 +47,7 @@ function recordFindingOf(
     ...finding,
     sentence: findingSentence(finding),
     docs: findingDocs(finding.code),
-    accepted: match === undefined ? null : { by: 'file', entry: match.entry }
+    accepted: match === undefined ? null : { by: 'file', match: match.match, entry: match.entry }
   };
 }
 

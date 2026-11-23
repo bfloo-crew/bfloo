@@ -76,7 +76,11 @@ describe('findingEntries', () => {
   });
 
   test('says nothing of acceptance when it is not told whose text the rows are for', () => {
-    const dropped = recordFinding(FINDINGS['column-dropped'], { by: 'file', entry: entryOf() });
+    const dropped = recordFinding(FINDINGS['column-dropped'], {
+      by: 'file',
+      match: 'exact',
+      entry: entryOf()
+    });
 
     const [entry] = findingEntries([dropped]);
 
@@ -85,7 +89,11 @@ describe('findingEntries', () => {
   });
 
   test('ends the text of a finding the file accepted with where its entry is, and no other', () => {
-    const dropped = recordFinding(FINDINGS['column-dropped'], { by: 'file', entry: entryOf() });
+    const dropped = recordFinding(FINDINGS['column-dropped'], {
+      by: 'file',
+      match: 'exact',
+      entry: entryOf()
+    });
     const renamed = recordFinding(FINDINGS['column-renamed']);
 
     const entries = findingEntries([dropped, renamed], { via: 'review' });
@@ -100,6 +108,7 @@ describe('findingEntries', () => {
   test('names the file as a person is shown it, from where bfloo runs, when it is told to', () => {
     const dropped = recordFinding(FINDINGS['column-dropped'], {
       by: 'file',
+      match: 'exact',
       entry: entryOf({ path: 'apps/api/bfloo/accepted-dangers.yaml', line: 2 })
     });
 
@@ -119,6 +128,7 @@ describe('findingEntries', () => {
   test('ends the text of a finding accepted by an earlier entry with `accepted earlier`, and a note under it', () => {
     const dropped = recordFinding(FINDINGS['column-dropped'], {
       by: 'file',
+      match: 'exact',
       entry: entryOf({ new: false })
     });
 
@@ -138,6 +148,7 @@ describe('findingEntries', () => {
   test('words the note of an earlier entry for the gate as already deployed', () => {
     const dropped = recordFinding(FINDINGS['column-dropped'], {
       by: 'file',
+      match: 'exact',
       entry: entryOf({ new: false })
     });
 
@@ -151,6 +162,7 @@ describe('findingEntries', () => {
   test('puts no note under a row accepted by a new entry', () => {
     const dropped = recordFinding(FINDINGS['column-dropped'], {
       by: 'file',
+      match: 'exact',
       entry: entryOf({ new: true })
     });
 
@@ -205,6 +217,155 @@ describe('findingEntries', () => {
     const entries = findingEntries([first, second], { nearMisses });
 
     expect(entries.map(({ after }) => after !== undefined)).toEqual([false, true]);
+  });
+
+  test('ends the text of a type change accepted by its final type with the entry’s own from', () => {
+    const changed = recordFinding(FINDINGS['type-changed'], {
+      by: 'file',
+      match: 'final_type',
+      entry: entryOf({ line: 2, from: 'bigint' })
+    });
+
+    const [entry] = findingEntries([changed], { via: 'gate' });
+
+    expect(entry?.text.slice(1)).toEqual([
+      ' (accepted by its final type, ',
+      asPath('bfloo/accepted-dangers.yaml:2'),
+      '; the entry says ',
+      asKey('from'),
+      ' ',
+      asName('bigint'),
+      ')'
+    ]);
+    expect(entry?.after).toBeUndefined();
+  });
+
+  test('says accepted earlier by its final type for an earlier entry, with the earlier note under it', () => {
+    const changed = recordFinding(FINDINGS['type-changed'], {
+      by: 'file',
+      match: 'final_type',
+      entry: entryOf({ line: 2, new: false, from: 'bigint' })
+    });
+
+    const [entry] = findingEntries([changed], {
+      via: 'gate',
+      file: '../bfloo/accepted-dangers.yaml'
+    });
+
+    expect(entry?.text.slice(1)).toEqual([
+      ' (accepted earlier by its final type, ',
+      asPath('../bfloo/accepted-dangers.yaml:2'),
+      '; the entry says ',
+      asKey('from'),
+      ' ',
+      asName('bigint'),
+      ')'
+    ]);
+    expect(entry?.after).toEqual([
+      ['the entry was already deployed: check that its reason still holds']
+    ]);
+  });
+
+  test('reads a type change whose from matched too as an exact match does', () => {
+    const changed = recordFinding(FINDINGS['type-changed'], {
+      by: 'file',
+      match: 'exact',
+      entry: entryOf({ line: 2 })
+    });
+
+    const [entry] = findingEntries([changed], { via: 'gate' });
+
+    expect(entry?.text.slice(1)).toEqual([
+      ' (accepted, ',
+      asPath('bfloo/accepted-dangers.yaml:2'),
+      ')'
+    ]);
+  });
+
+  describe('the note under a near miss at the gate', () => {
+    // A near miss of the dropped column's finding on a key, written as the entry has it. The keys
+    // `enum` and `label` on a `column-dropped` are synthetic: they cover the words, not a state a
+    // run can reach
+    function missOn(key: string, written: string, found: string) {
+      const entry = { code: 'column-dropped', keys: {}, reason: 'Unused.', line: 2 } as const;
+      return [{ finding: FINDINGS['column-dropped'], at: 0, entry, key, written, found }];
+    }
+
+    test.each(['schema', 'table', 'column', 'enum', 'label'])(
+      'says the entry’s name and the deployed commit’s for a near miss on %s, as a name',
+      (key) => {
+        const [row] = findingEntries([FINDINGS['column-dropped']], {
+          via: 'gate',
+          deployed: 'main 35e3b30',
+          nearMisses: missOn(key, 'nickname', 'nick')
+        });
+
+        expect(row?.after).toEqual([
+          [
+            asPath('bfloo/accepted-dangers.yaml:2'),
+            ' accepts it as ',
+            asName('nickname'),
+            '; the commit deployed, main 35e3b30, has it as ',
+            asName('nick'),
+            ': accept it under that name for this deploy'
+          ]
+        ]);
+      }
+    );
+
+    test('keeps today’s words for a near miss on to', () => {
+      const [row] = findingEntries([FINDINGS['column-dropped']], {
+        via: 'gate',
+        deployed: 'main 35e3b30',
+        nearMisses: missOn('to', 'numeric(10,2)', 'numeric(12,2)')
+      });
+
+      expect(row?.after).toEqual([
+        [
+          asPath('bfloo/accepted-dangers.yaml:2'),
+          ' names ',
+          asName('numeric(10,2)'),
+          ': did you mean ',
+          asName('numeric(12,2)'),
+          '?'
+        ]
+      ]);
+    });
+
+    test('keeps a review’s words for a name, though a deployed commit is given', () => {
+      const [row] = findingEntries([FINDINGS['column-dropped']], {
+        via: 'review',
+        deployed: 'main 35e3b30',
+        nearMisses: missOn('column', 'nikname', 'nickname')
+      });
+      const [plain] = findingEntries([FINDINGS['column-dropped']], {
+        nearMisses: missOn('column', 'nikname', 'nickname')
+      });
+
+      expect(row?.after).toEqual(plain?.after);
+      expect(row?.after).toEqual([
+        [
+          asPath('bfloo/accepted-dangers.yaml:2'),
+          ' names ',
+          asName('nikname'),
+          ': did you mean ',
+          asName('nickname'),
+          '?'
+        ]
+      ]);
+    });
+
+    test('names the file as it is shown', () => {
+      const [row] = findingEntries([FINDINGS['column-dropped']], {
+        via: 'gate',
+        deployed: '35e3b30',
+        file: '../bfloo/accepted-dangers.yaml',
+        nearMisses: missOn('table', 'users', 'people')
+      });
+
+      expect(row?.after?.[0]?.[0]).toEqual(asPath('../bfloo/accepted-dangers.yaml:2'));
+      expect(row?.after?.[0]).toContain('; the commit deployed, 35e3b30, has it as ');
+    });
   });
 
   test('puts a note under the row of a danger an entry for another database names, and under no other', () => {

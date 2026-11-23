@@ -21,6 +21,11 @@ import { noTablesProblem } from './replay-problem.ts';
 import { type ReplayedOn, replayShown, type ServerReader } from './replaying.ts';
 import type { EnvironmentGiven, ReplayNames, RunCommand } from './types.ts';
 
+// How entries are matched to findings, as `acceptingOf` takes it (`exact` or `final_type`): read
+// from it because `pipeline` may not import `review`, where `MatchKind` is declared (the table in
+// `eslint.config.js`; as of 2026-11-23)
+type Matching = Parameters<typeof acceptingOf>[0]['matching'];
+
 /** What judging the replay gives: the parts of a record that come from it, and the texts' own. */
 export interface Judged extends Acceptance {
   /** The throwaway server's version as it names it, such as `16.11`, which the record holds. */
@@ -181,6 +186,9 @@ export async function replayOrRefuse(input: {
  * @param input.database - The run's database by its name in the config, which an entry's
  * `database` is matched to; left out for none.
  * @param input.entryDatabase - The database the entries to paste name; left out for none.
+ * @param input.matching - How entries are matched to findings (`matchDangers`): `exact` for a
+ * review, `final_type` for the gate, whose net change from the commit deployed to the head may
+ * span several pull requests; left out: `exact`.
  * @returns The PostgreSQL version the replay ran on, the changes, the findings, what was accepted,
  * the tables each snapshot leaves out and what the texts add (`acceptingOf`).
  */
@@ -189,6 +197,7 @@ export function judge(input: {
   file: AcceptedFile;
   database?: string;
   entryDatabase?: string;
+  matching?: Matching;
 }): Judged {
   // 1. What the head's migrations did, and the destructive and risky steps among it
   const { before, after } = input.replayed;
@@ -200,7 +209,8 @@ export function judge(input: {
     file: input.file,
     findings,
     ...(input.database === undefined ? {} : { database: input.database }),
-    ...(input.entryDatabase === undefined ? {} : { entryDatabase: input.entryDatabase })
+    ...(input.entryDatabase === undefined ? {} : { entryDatabase: input.entryDatabase }),
+    ...(input.matching === undefined ? {} : { matching: input.matching })
   });
   return {
     postgresVersion: input.replayed.postgresVersion,

@@ -111,7 +111,9 @@ A danger that the project's `bfloo/accepted-dangers.yaml` accepts does not block
 file is read as the commit being deployed holds it, so the danger accepted is the one the pull
 request that was merged accepted, and its review approved. An entry names a danger by its code, its
 object and, for a type change, the types before and after, with a `reason`; every value must equal
-the finding's exactly. An entry with a `database` matches only the database of the target
+the finding's exactly, with one exception: a type change is accepted by its final type alone, as
+[a deploy that spans several pull requests](#a-deploy-that-spans-several-pull-requests) tells. An
+entry with a `database` matches only the database of the target
 environment that it names; the gate knows the target's name from the config. Drift is not accepted
 by an entry, any more than by the switch below.
 
@@ -119,8 +121,9 @@ The first line says which file accepted the dangers, the counts say how many, an
 row ends with the file and the line of the entry: `(accepted, bfloo/accepted-dangers.yaml:5)`. A
 danger no entry accepts blocks the deploy, and the next step gives the entry to paste (with a
 `database` line when the config has more than one database). An entry that names a danger but
-differs from it in one key adds a note under the danger's row; an entry that matches nothing is not
-mentioned.
+differs from it in one key adds a note under the danger's row (a name that differs is told as the
+name the commit deployed has, as [the next section](#a-deploy-that-spans-several-pull-requests)
+shows); an entry that matches nothing is not mentioned.
 
 An entry that the commit already deployed (`--deployed`) holds too, with the same code, database and
 keys, still accepts, and is told as earlier: `(accepted earlier, bfloo/accepted-dangers.yaml:5)`,
@@ -129,6 +132,160 @@ and `1 danger accepted earlier in bfloo/accepted-dangers.yaml` in the first line
 counts both says `2 dangers accepted by bfloo/accepted-dangers.yaml, 1 of them earlier`. What is
 accepted does not change: an entry that was there before still lets the danger through.
 [Accepted dangers](accepted-dangers.md) tells the file in full.
+
+### A deploy that spans several pull requests
+
+A deploy often carries more than one pull request: the commit deployed to the target is
+`--deployed`, and every pull request merged since is in `--head`. The gate does not judge them one
+by one. It judges the **net change from the commit deployed to the head**, and that can differ from
+what each review saw:
+
+- **Changes that cancel out show nothing.** A column added by one pull request and dropped by the
+  next is no change at all from the commit deployed to the head, so there is no finding. The same
+  goes for a type widened and then set back: the gate reports no changes.
+- **A rename followed by a drop is a drop, under the name the commit deployed has.** The gate
+  compares the structure the commit deployed makes with the one the head makes, and cannot see a
+  rename in between: the column it sees dropped is the one the target holds.
+- **A type changed twice is one change, from the first type to the last.**
+
+#### A column renamed, then dropped
+
+One pull request renames `users.nick` to `users.nickname`, and the next drops `users.nickname`,
+with an entry for `nickname` in `bfloo/accepted-dangers.yaml`. Each pull request's review passes:
+the first with a warning for the rename, the second with its danger accepted. Production is at the
+commit tagged `deployed-production`, from before both:
+
+```bash
+bfloo gate --env production --deployed deployed-production --migrate 'bun run scripts/migrate.ts'
+```
+
+```text
+bfloo gate · blocked · 1 danger is not accepted
+
+  production matches deployed-production a41468e  ✓ no drift
+  deployed-production a41468e ──▶ main 9c7e002
+
+  1 change   ✗ 1 danger   ⚠ 0 warnings   • 0 notes
+
+  users
+  └─ ✗ nick   dropped: its data is lost  column-dropped
+              bfloo/accepted-dangers.yaml:2 accepts it as nickname; the commit deployed, deployed-production a41468e, has it as nick: accept it under that name for this deploy
+
+  Next: fix the danger, accept it in bfloo/accepted-dangers.yaml in a pull request, or accept it at deploy with bfloo gate --accept-danger.
+
+  - code: column-dropped
+    schema: public
+    table: users
+    column: nick
+    reason: <why it is safe>
+
+  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+```
+
+The exit code is `1`. The gate sees `nick` dropped, because `nick` is what the commit deployed has,
+and the entry says `nickname`. The note under the row says only what the gate knows: where the
+entry is, the name it wrote, the commit deployed and the name that commit has. It does not say a
+rename happened, because the gate compares two commits and cannot tell one from an entry with a
+typo. A name that differs this way is never accepted: at the gate, **names stay exact**. Accept it
+under the name the commit deployed has, in either of two ways:
+
+- Add an entry for the old name beside the other, in a pull request before the deploy: the entry
+  printed under the next step is the one to paste. The gate reads the file as the commit being
+  deployed holds it, and the entry for `nickname` can stay.
+- Or give `--accept-danger` in a job a person approved
+  ([what it is for](#what---accept-danger-is-for)).
+
+With the entry for `nick` beside the other, the same gate passes:
+
+```text
+bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by bfloo/accepted-dangers.yaml
+
+  production matches deployed-production a41468e  ✓ no drift
+  deployed-production a41468e ──▶ main 4f065d7
+
+  1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 0 notes
+
+  users
+  └─ ✗ nick   dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:7)  column-dropped
+
+  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+```
+
+The exit code is `0`.
+
+#### A type changed twice
+
+One pull request changes `orders.amount` from `integer` to `bigint`, and the next from `bigint` to
+`numeric(12,2)`, with an entry that says `from: bigint`, the change that pull request made:
+
+```yaml
+dangers:
+  - code: type-changed-unknown
+    schema: public
+    table: orders
+    column: amount
+    from: bigint
+    to: numeric(12,2)
+    reason: Every amount fits two decimals.
+```
+
+The gate sees one change, `integer` to `numeric(12,2)`. An entry accepts a type change **by its
+final type**: when its code, `schema`, `table`, `column` and `to` equal the finding's, whatever
+its `from` says. The row says so, and what the entry says it went from:
+
+```text
+bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by bfloo/accepted-dangers.yaml
+
+  production matches deployed-production 2a94ef7  ✓ no drift
+  deployed-production 2a94ef7 ──▶ main 231d841
+
+  1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 0 notes
+
+  orders
+  └─ ✗ amount   type changes from integer to numeric(12,2): bfloo cannot tell whether this loses data or rewrites the table (accepted by its final type, bfloo/accepted-dangers.yaml:2; the entry says from bigint)  type-changed-unknown
+
+  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+```
+
+The exit code is `0`. An entry that is earlier (the commit deployed holds it) reads `(accepted
+earlier by its final type, bfloo/accepted-dangers.yaml:2; the entry says from bigint)`, with the
+note under its row as for any earlier entry. A type change whose `from` matched too reads as before,
+`(accepted, bfloo/accepted-dangers.yaml:2)`. The verdict and the counts are the same either way. In
+the record, the finding's `accepted` says how the entry matched: `"match": "final_type"`, with the
+entry's own `from` beside its other fields (`"from": "bigint"`), or `"match": "exact"`
+([JSON output](json.md#accepted-dangers)).
+
+What the gate loosens, and what it does not:
+
+- It leaves out `from`, for `type-changed` and `type-changed-unknown` alone. Every other key is
+  compared exactly, as always: the code (an entry for one type code never accepts a finding of the
+  other), `schema`, `table`, `column`, `to`, and `database`. A near miss on `to` reads as in a
+  review (`names numeric(10,2): did you mean numeric(12,2)?`).
+- An entry that matches exactly wins over one that matches by its final type, whatever their
+  order in the file. Among several of one kind, the first in the file is the one named.
+- Every other danger (a column, a table or an enum label) is exact at the gate too.
+
+**Why `review` compares both types.** A pull request is one change, and its entry was approved for
+exactly it: an entry written for `bigint` to `numeric(12,2)` is the reviewer's yes to that change,
+and not to `smallint` to `numeric(12,2)`. A review of the second pull request alone, in this
+example, still matches the entry exactly (`"match": "exact"`). The gate judges the deploy as a
+whole, and the entry of the second pull request was written before anyone knew which pull requests
+one deploy would carry, so it cannot say the type the column had before the first.
 
 ### What `--accept-danger` is for
 
@@ -660,15 +817,15 @@ here for reading:
 }
 ```
 
-| Field                 | What it holds                                                                                                                                                                                                                             |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deployed`            | `ref`, the commit deployed to the target now as you typed it (`--deployed`), and `commit`, its full hash (not a merge base). A gate's record has no `base`.                                                                               |
-| `environment`         | The name of the config's environment whose database was the target. Never its address.                                                                                                                                                    |
-| `drift`               | The differences between what the deployed commit's migrations make and the target, as changes, found by name. Empty when there is none.                                                                                                   |
-| `database`            | The name of the target's database in the config, which an entry's `database` is matched to.                                                                                                                                               |
-| `findings[].accepted` | How the finding was let through, or `null`: `{ "by": "file", "entry": { "path", "line", "reason", "new" } }` for the file's entry (`new` is `false` when the commit already deployed holds it), `{ "by": "flag" }` for `--accept-danger`. |
-| `counts`              | The findings of each severity, and `accepted`, how many findings were accepted, by the file or the switch.                                                                                                                                |
-| `outcome`             | `passed`, or `blocked` when there is drift or a danger finding that was not accepted.                                                                                                                                                     |
+| Field                 | What it holds                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deployed`            | `ref`, the commit deployed to the target now as you typed it (`--deployed`), and `commit`, its full hash (not a merge base). A gate's record has no `base`.                                                                                                                                                                                                                                                                 |
+| `environment`         | The name of the config's environment whose database was the target. Never its address.                                                                                                                                                                                                                                                                                                                                      |
+| `drift`               | The differences between what the deployed commit's migrations make and the target, as changes, found by name. Empty when there is none.                                                                                                                                                                                                                                                                                     |
+| `database`            | The name of the target's database in the config, which an entry's `database` is matched to.                                                                                                                                                                                                                                                                                                                                 |
+| `findings[].accepted` | How the finding was let through, or `null`: `{ "by": "file", "match", "entry": { "path", "line", "reason", "new" } }` for the file's entry (`match` is `exact`, or `final_type` for a type change [accepted by its final type](#a-deploy-that-spans-several-pull-requests), where the entry also has its own `from`; `new` is `false` when the commit already deployed holds it), `{ "by": "flag" }` for `--accept-danger`. |
+| `counts`              | The findings of each severity, and `accepted`, how many findings were accepted, by the file or the switch.                                                                                                                                                                                                                                                                                                                  |
+| `outcome`             | `passed`, or `blocked` when there is drift or a danger finding that was not accepted.                                                                                                                                                                                                                                                                                                                                       |
 
 The other fields are those of the review record: `format_version`, `bfloo_version`, `head`,
 `postgres_version` (the version the migrations were replayed on, as `16.15`), `submodules`

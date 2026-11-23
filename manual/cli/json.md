@@ -255,20 +255,43 @@ named, not that base's tip. `ref` is what you typed.
 
 Every finding has an `accepted` field: `null` when it was not let through, else an object with:
 
-| Field   | Type   | Holds                                                                                                       |
-| ------- | ------ | ----------------------------------------------------------------------------------------------------------- |
-| `by`    | string | `file` when the project's `bfloo/accepted-dangers.yaml` accepted it, `flag` for `--accept-danger`           |
-| `entry` | object | The entry of the file that accepted it; for `by` `file` only: `path`, `line`, `reason` and `new`, see below |
+| Field   | Type   | Holds                                                                                                                                  |
+| ------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `by`    | string | `file` when the project's `bfloo/accepted-dangers.yaml` accepted it, `flag` for `--accept-danger`                                      |
+| `match` | string | How the entry matched; for `by` `file` only: `exact`, or `final_type`, see below                                                       |
+| `entry` | object | The entry of the file that accepted it; for `by` `file` only: `path`, `line`, `reason`, `new` and, for `final_type`, `from`, see below |
 
 `entry.path` is the file's path from the repository's root, with `/`; `entry.line` the line the
 entry starts on, from 1; `entry.reason` the reason the entry gives, as written; `entry.new` is
 `true` when the file at the base holds no entry with the same code, database and keys, and `false`
-for an entry from before (the merge base for a review, the commit deployed for a gate). A danger the
-file accepts is `by` `file` even when `--accept-danger` was given. There is no separate list of
-accepted findings: the findings are the same as before, accepted or not, `counts` counts them all,
-and `counts.accepted` says how many were let through. A review is `passed` when every `danger` has
-an `accepted` that is not `null`. These fields were added without a new `format_version`. The file
-that makes an entry is told in [Accepted dangers](accepted-dangers.md).
+for an entry from before (the merge base for a review, the commit deployed for a gate). `match` is
+`exact` when every key the entry's code takes equals the finding's, which is every review's
+acceptance, and `final_type` when a gate accepted a type change (`type-changed` or
+`type-changed-unknown`) by its final type alone, whatever the entry says it went from: then
+`entry.from` is the entry's own `from`, as written, beside its other fields, and an `exact`
+acceptance has no `entry.from`
+([how the gate matches](gate.md#a-deploy-that-spans-several-pull-requests)):
+
+```json
+{
+  "by": "file",
+  "match": "final_type",
+  "entry": {
+    "path": "bfloo/accepted-dangers.yaml",
+    "line": 2,
+    "reason": "Every amount fits two decimals.",
+    "new": true,
+    "from": "bigint"
+  }
+}
+```
+
+A danger the file accepts is `by` `file` even when `--accept-danger` was given. There is no
+separate list of accepted findings: the findings are the same as before, accepted or not, `counts`
+counts them all, and `counts.accepted` says how many were let through. A review is `passed` when
+every `danger` has an `accepted` that is not `null`. These fields were added without a new
+`format_version`, and so were `match` and `entry.from`. The file that makes an entry is told in
+[Accepted dangers](accepted-dangers.md).
 
 Each finding has these fields:
 

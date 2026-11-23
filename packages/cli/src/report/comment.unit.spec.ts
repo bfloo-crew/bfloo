@@ -196,6 +196,7 @@ describe('commentOf', () => {
           accepted: [
             {
               finding: FINDINGS['column-dropped'],
+              match: 'exact',
               entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true }
             }
           ]
@@ -215,6 +216,7 @@ describe('commentOf', () => {
           accepted: [
             {
               finding: FINDINGS['column-dropped'],
+              match: 'exact',
               entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true }
             }
           ]

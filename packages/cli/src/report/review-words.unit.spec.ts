@@ -29,6 +29,7 @@ import {
 function accepting(findings: Finding[], earlier: Finding[] = []): FileAcceptance[] {
   return findings.map((finding, at) => ({
     finding,
+    match: 'exact',
     entry: {
       path: 'bfloo/accepted-dangers.yaml',
       line: 5 + at * 6,
@@ -276,6 +277,7 @@ describe('acceptedFileOf', () => {
       accepted: [
         {
           finding: FINDINGS['column-dropped'],
+          match: 'exact',
           entry: {
             path: 'apps/api/bfloo/accepted-dangers.yaml',
             line: 2,

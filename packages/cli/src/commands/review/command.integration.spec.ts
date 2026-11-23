@@ -2049,6 +2049,7 @@ describePostgres("the run's server, the dangers the file accepts", () => {
         code: 'column-dropped',
         accepted: {
           by: 'file',
+          match: 'exact',
           entry: {
             path: 'bfloo/accepted-dangers.yaml',
             line: 2,

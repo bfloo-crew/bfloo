@@ -31,7 +31,12 @@ import { commandHelp } from '../program/help.ts';
 import { parse } from '../program/parse.ts';
 import { optionsHelp } from '../program/wrong-call.ts';
 import { entryBlock, uncommittedNote } from '../report/accepting.ts';
-import { acceptDangerWords, skippedWords } from '../report/review-words.ts';
+import {
+  acceptDangerWords,
+  deployedNameWords,
+  earlierNoteWords,
+  skippedWords
+} from '../report/review-words.ts';
 import { checkedWords, notCheckedWords, replayedWords } from '../report/scope-words.ts';
 import { countsLine } from './counts.ts';
 import { directionLines } from './direction.ts';
@@ -44,7 +49,7 @@ import { renderProblems } from './problem-list.ts';
 import { mark } from './spans.ts';
 import { render } from './terminal.ts';
 import { tree } from './tree.ts';
-import type { Outcome, Text } from './types.ts';
+import type { Line, Outcome, Text } from './types.ts';
 import { verdictLine } from './verdict.ts';
 
 // The manual's page for the findings
@@ -210,6 +215,101 @@ const ACCEPTED_EARLIER_REVIEW: Text = [
   [],
   indented(['What each finding means: ', urlLink(FINDINGS)], 2)
 ];
+
+// A gate over one row, as the design draws the gate across several pull requests (as of
+// 2026-11-23): the verdict, the direction from the commit deployed to the head, the counts with
+// the one danger, the row and what goes under it, and the link to the findings
+function gateFrame(
+  verdict: 'passed' | 'failed',
+  summary: Line,
+  row: { name: string; text: Line; code: string; after?: Line[] }
+): Text {
+  return [
+    verdictLine(
+      'gate',
+      verdict === 'passed' ? { label: 'passed', tone: 'yellow' } : { label: 'failed', tone: 'red' },
+      summary
+    ),
+    [],
+    ...directionLines({
+      from: { name: 'main', commit: '35e3b30' },
+      to: { name: 'main', commit: '751f309' },
+      kind: 'change',
+      note: 'from the commit deployed to the head'
+    }).map((line) => indented(line, 2)),
+    [],
+    indented(
+      countsLine([
+        { count: 1, singular: 'change' },
+        {
+          mark: 'fail',
+          count: 1,
+          singular: 'danger',
+          ...(verdict === 'passed' ? { remark: '(1 accepted)' } : {})
+        },
+        { mark: 'warn', count: 0, singular: 'warning' },
+        { mark: 'note', count: 0, singular: 'note' }
+      ]),
+      2
+    ),
+    [],
+    ...tree([{ name: 'users', children: [{ mark: 'fail', ...row }] }]).map((line) =>
+      indented(line, 2)
+    ),
+    [],
+    indented(['What each finding means: ', urlLink(FINDINGS)], 2)
+  ];
+}
+
+// A gate that an entry accepts by a type change's final type, the net change from the commit
+// deployed, with the type the entry says it went from (as of 2026-11-23)
+const GATE_FINAL_TYPE: Text = gateFrame(
+  'passed',
+  ['nothing blocks this deploy; 1 danger accepted by its final type'],
+  {
+    name: 'age',
+    text: [
+      'type changed: values may not fit (accepted by its final type, ',
+      asPath('bfloo/accepted-dangers.yaml:2'),
+      '; the entry says ',
+      asKey('from'),
+      ' ',
+      asName('bigint'),
+      ')'
+    ],
+    code: 'type-changed'
+  }
+);
+
+// The same with an entry the commit deployed already held: `accepted earlier by its final type`,
+// and the gate's note under the row (as of 2026-11-23)
+const GATE_FINAL_TYPE_EARLIER: Text = gateFrame(
+  'passed',
+  ['nothing blocks this deploy; 1 danger accepted earlier by its final type'],
+  {
+    name: 'age',
+    text: [
+      'type changed: values may not fit (accepted earlier by its final type, ',
+      asPath('bfloo/accepted-dangers.yaml:2'),
+      '; the entry says ',
+      asKey('from'),
+      ' ',
+      asName('bigint'),
+      ')'
+    ],
+    code: 'type-changed',
+    after: [earlierNoteWords('gate')]
+  }
+);
+
+// A blocked gate whose danger an entry names by another column name: the gate's note says what
+// the commit deployed has, never that a rename happened (as of 2026-11-23)
+const GATE_NAME_NEAR_MISS: Text = gateFrame('failed', ['1 danger blocks this deploy'], {
+  name: 'nick',
+  text: ['dropped: its data is lost'],
+  code: 'column-dropped',
+  after: [deployedNameWords('bfloo/accepted-dangers.yaml:2', 'nickname', 'main 35e3b30', 'nick')]
+});
 
 // A failed review as the design draws it for an entry to paste (as of 2026-11-23): a note under
 // the blocked row that an entry for another database skipped it, the hint that the file has
@@ -906,6 +1006,65 @@ describe('the gallery', () => {
         '  users',
         '  └─ ✗ nickname   dropped: its data is lost (accepted earlier, bfloo/accepted-dangers.yaml:5)  column-dropped',
         '                  the entry is older than this pull request: check that its reason still holds',
+        '',
+        `  What each finding means: ${FINDINGS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('reads a gate accepted by a final type as the design says in a pipe: the type the entry says it went from', () => {
+    expect(render(GATE_FINAL_TYPE, 0)).toBe(
+      [
+        'bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by its final type',
+        '',
+        '  main 35e3b30 ──▶ main 751f309',
+        '  from the commit deployed to the head',
+        '',
+        '  1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 0 notes',
+        '',
+        '  users',
+        '  └─ ✗ age   type changed: values may not fit (accepted by its final type, bfloo/accepted-dangers.yaml:2; the entry says from bigint)  type-changed',
+        '',
+        `  What each finding means: ${FINDINGS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('reads a gate accepted earlier by a final type with the gate’s note under the row, in a pipe', () => {
+    expect(render(GATE_FINAL_TYPE_EARLIER, 0)).toBe(
+      [
+        'bfloo gate · passed · nothing blocks this deploy; 1 danger accepted earlier by its final type',
+        '',
+        '  main 35e3b30 ──▶ main 751f309',
+        '  from the commit deployed to the head',
+        '',
+        '  1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 0 notes',
+        '',
+        '  users',
+        '  └─ ✗ age   type changed: values may not fit (accepted earlier by its final type, bfloo/accepted-dangers.yaml:2; the entry says from bigint)  type-changed',
+        '             the entry was already deployed: check that its reason still holds',
+        '',
+        `  What each finding means: ${FINDINGS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('reads a blocked gate’s name near miss as the design says in a pipe: what the commit deployed has, never a rename', () => {
+    expect(render(GATE_NAME_NEAR_MISS, 0)).toBe(
+      [
+        'bfloo gate · failed · 1 danger blocks this deploy',
+        '',
+        '  main 35e3b30 ──▶ main 751f309',
+        '  from the commit deployed to the head',
+        '',
+        '  1 change   ✗ 1 danger   ⚠ 0 warnings   • 0 notes',
+        '',
+        '  users',
+        '  └─ ✗ nick   dropped: its data is lost  column-dropped',
+        '              bfloo/accepted-dangers.yaml:2 accepts it as nickname; the commit deployed, main 35e3b30, has it as nick: accept it under that name for this deploy',
         '',
         `  What each finding means: ${FINDINGS}`,
         ''

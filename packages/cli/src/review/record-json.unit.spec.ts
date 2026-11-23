@@ -201,6 +201,7 @@ function documents(): { review: unknown; gate: unknown } {
         accepted: [
           {
             finding: FINDINGS['column-dropped'],
+            match: 'exact',
             entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true }
           }
         ]
@@ -216,6 +217,7 @@ function documents(): { review: unknown; gate: unknown } {
         accepted: [
           {
             finding: FINDINGS['column-dropped'],
+            match: 'exact',
             entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true }
           }
         ],
@@ -360,7 +362,7 @@ describe('recordJson', () => {
     });
   });
 
-  test('writes how a danger was accepted on its finding: `by`, and for the file the entry’s path, line, reason and `new`', () => {
+  test('writes how a danger was accepted on its finding: `by`, `match`, and for the file the entry’s path, line, reason and `new`', () => {
     const entry = {
       path: 'bfloo/accepted-dangers.yaml',
       line: 5,
@@ -369,7 +371,7 @@ describe('recordJson', () => {
     };
     const record = recordOf({
       findings: [FINDINGS['column-dropped']],
-      accepted: [{ finding: FINDINGS['column-dropped'], entry }],
+      accepted: [{ finding: FINDINGS['column-dropped'], match: 'exact', entry }],
       database: 'analytics'
     });
 
@@ -377,10 +379,34 @@ describe('recordJson', () => {
 
     expect(json).toMatchObject({
       database: 'analytics',
-      findings: [{ code: 'column-dropped', accepted: { by: 'file', entry } }],
+      findings: [{ code: 'column-dropped', accepted: { by: 'file', match: 'exact', entry } }],
       counts: { danger: 1, accepted: 1 }
     });
     expect(JSON.parse(JSON.stringify(json))).toEqual(json);
+  });
+
+  test('writes `match: "final_type"` with the entry’s own `from` beside its other fields', () => {
+    const entry = {
+      path: 'bfloo/accepted-dangers.yaml',
+      line: 2,
+      reason: 'Widened twice.',
+      new: true,
+      from: 'bigint'
+    };
+    const record = gateRecordWith({
+      findings: [FINDINGS['column-dropped']],
+      accepted: [{ finding: FINDINGS['column-dropped'], match: 'final_type', entry }]
+    });
+
+    const json = recordJson(record);
+
+    expect(json).toMatchObject({
+      findings: [{ accepted: { by: 'file', match: 'final_type', entry } }]
+    });
+    expect(JSON.stringify(json)).toContain(
+      '"accepted":{"by":"file","match":"final_type","entry":{"path":"bfloo/accepted-dangers.yaml","line":2,"reason":"Widened twice.","new":true,"from":"bigint"}}'
+    );
+    expect(json).toMatchObject({ format_version: 1 });
   });
 
   test('writes `accepted: null` on a finding nothing accepted, and no list of accepted findings', () => {

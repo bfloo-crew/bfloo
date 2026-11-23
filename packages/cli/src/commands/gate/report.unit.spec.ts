@@ -637,26 +637,165 @@ describe('renderGate: the findings and the changes', () => {
     expect(text).not.toContain('already deployed');
   });
 
-  test('puts a note under a danger blocked that an entry nearly names, and the entry to paste, with the database', () => {
+  test('puts a note under a danger blocked that an entry nearly names by a name: the commit deployed has it under another, and the entry to paste, with the database', () => {
     const findings = [DANGERS['column-dropped']];
     const { accepted, accepting } = acceptingOf({
       file: {
-        entries: [entryFor('column-dropped', { keys: { column: 'nikname' }, line: 7 })],
+        entries: [entryFor('column-dropped', { keys: { column: 'nickname2' }, line: 7 })],
         earlier: [],
         path: FILE,
         shown: FILE
       },
       findings,
       database: 'main',
-      entryDatabase: 'main'
+      entryDatabase: 'main',
+      matching: 'final_type'
     });
 
     const text = shown(gateRecordWith({ findings, accepted }), undefined, undefined, accepting);
 
-    expect(text).toContain(`${FILE}:7 names nikname: did you mean nickname?`);
+    expect(text).toContain(
+      `${FILE}:7 accepts it as nickname2; the commit deployed, main aaaaaaa, has it as nickname: accept it under that name for this deploy`
+    );
+    expect(text).not.toContain('did you mean');
     expect(text).toContain(
       '    column: nickname\n    database: main\n    reason: <why it is safe>'
     );
+  });
+
+  test.each([
+    ['schema', 'public'],
+    ['table', 'users'],
+    ['column', 'id']
+  ])(
+    'words a near miss on %s of a type change as the name the commit deployed has',
+    (key, found) => {
+      const findings = [DANGERS['type-changed']];
+      const { accepting } = acceptingOf({
+        file: {
+          entries: [
+            entryFor('type-changed', { keys: { [key]: 'other', from: 'smallint' }, line: 2 })
+          ],
+          earlier: [],
+          path: FILE,
+          shown: FILE
+        },
+        findings,
+        matching: 'final_type'
+      });
+
+      const text = shown(gateRecordWith({ findings }), undefined, undefined, accepting);
+
+      expect(text).toContain(
+        `${FILE}:2 accepts it as other; the commit deployed, main aaaaaaa, has it as ${found}: accept it under that name for this deploy`
+      );
+    }
+  );
+
+  test('keeps a review’s words for a near miss on the final type of a type change', () => {
+    const findings = [DANGERS['type-changed']];
+    const { accepting } = acceptingOf({
+      file: {
+        entries: [
+          entryFor('type-changed', { keys: { from: 'smallint', to: 'numeric(10,2)' }, line: 2 })
+        ],
+        earlier: [],
+        path: FILE,
+        shown: FILE
+      },
+      findings,
+      matching: 'final_type'
+    });
+
+    const text = shown(gateRecordWith({ findings }), undefined, undefined, accepting);
+
+    expect(text).toContain(`${FILE}:2 names numeric(10,2): did you mean bigint?`);
+    expect(text).not.toContain('the commit deployed,');
+  });
+
+  test('says a type change accepted by its final type, with what the entry says it went from', () => {
+    const findings = [DANGERS['type-changed']];
+    const { accepted, accepting } = acceptingOf({
+      file: {
+        entries: [entryFor('type-changed', { keys: { from: 'smallint' }, line: 2 })],
+        earlier: [],
+        path: FILE,
+        shown: FILE
+      },
+      findings,
+      matching: 'final_type'
+    });
+
+    const text = shown(gateRecordWith({ findings, accepted }), undefined, undefined, accepting);
+
+    expect(text).toContain(
+      `(accepted by its final type, ${FILE}:2; the entry says from smallint)  type-changed\n`
+    );
+    expect(text.split('\n')[0]).toContain('passed');
+    expect(text).not.toContain('already deployed');
+  });
+
+  test('says accepted earlier by its final type for an earlier entry, with the note under it', () => {
+    const findings = [DANGERS['type-changed']];
+    const { accepted, accepting } = acceptingOf({
+      file: {
+        entries: [entryFor('type-changed', { keys: { from: 'smallint' }, line: 2 })],
+        earlier: [2],
+        path: FILE,
+        shown: FILE
+      },
+      findings,
+      matching: 'final_type'
+    });
+
+    const text = shown(gateRecordWith({ findings, accepted }), undefined, undefined, accepting);
+
+    expect(text).toContain(
+      `(accepted earlier by its final type, ${FILE}:2; the entry says from smallint)  type-changed\n`
+    );
+    expect(text).toContain('the entry was already deployed: check that its reason still holds\n');
+  });
+
+  test('reads a type change whose from matched too as an exact match, whichever the way', () => {
+    const findings = [DANGERS['type-changed']];
+    const { accepted, accepting } = acceptingOf({
+      file: {
+        entries: [entryFor('type-changed', { line: 2 })],
+        earlier: [],
+        path: FILE,
+        shown: FILE
+      },
+      findings,
+      matching: 'final_type'
+    });
+
+    const text = shown(gateRecordWith({ findings, accepted }), undefined, undefined, accepting);
+
+    expect(text).toContain(`(accepted, ${FILE}:2)  type-changed\n`);
+    expect(text).not.toContain('final type');
+  });
+
+  test('says the same verdict and counts for a match by its final type as for an exact one', () => {
+    const findings = [DANGERS['type-changed']];
+    const make = (from: string) => {
+      const { accepted, accepting } = acceptingOf({
+        file: {
+          entries: [entryFor('type-changed', { keys: { from }, line: 2 })],
+          earlier: [],
+          path: FILE,
+          shown: FILE
+        },
+        findings,
+        matching: 'final_type'
+      });
+      return shown(gateRecordWith({ findings, accepted }), undefined, undefined, accepting);
+    };
+
+    const [exactLines, typeLines] = [make('integer'), make('smallint')].map((text) =>
+      text.split('\n').filter((line) => !line.includes('(accepted'))
+    );
+
+    expect(typeLines).toEqual(exactLines);
   });
 
   test('puts no note under a danger the flag accepted though an entry nearly names it', () => {

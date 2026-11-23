@@ -94,7 +94,17 @@ A value must equal the finding's exactly:
   column named `2024`, is written in quotes, so that YAML reads it as text.
 - **Types as PostgreSQL prints them.** `from` and `to` are the column's types before and after, as
   PostgreSQL prints them: `integer`, `character varying(20)`, `timestamp with time zone`. A pull
-  request that later changes the target type no longer matches what was approved.
+  request that later changes the target type no longer matches what was approved. A review
+  compares both types, because a pull request is one change and its entry was approved for exactly
+  it. **`bfloo gate` compares `to` alone** for the two type changes, `type-changed` and
+  `type-changed-unknown`: it judges every pull request merged since the commit deployed as one net
+  change, so a type changed twice goes from the first type to the last, and the entry of the
+  second pull request, which says the type between, accepts it by its final type. The gate leaves
+  out `from` and nothing else: the code, `schema`, `table`, `column`, `to` and `database` stay
+  exact, and so does every other danger. An entry that matches exactly wins over one that matches
+  by its final type, and among several of one kind the first in the file is the one named.
+  [A deploy that spans several pull requests](gate.md#a-deploy-that-spans-several-pull-requests)
+  tells it with the gate's output.
 - **Nothing is matched by id, hash or file.** The entry names the danger, so it keeps matching if
   the migration file is renamed, and stops matching when the danger changes.
 
@@ -218,13 +228,15 @@ links and mentions in it are shown as text.
 ```
 
 In the JSON record, each finding has an `accepted` field: `null` when nothing accepted it, and, for a
-danger the file accepted, `by` set to `file` and the entry that accepted it, with `new` saying
+danger the file accepted, `by` set to `file`, `match` saying how the entry matched (`exact` in a
+review, always) and the entry that accepted it, with `new` saying
 whether the entry is new in this pull request (it is when the base's file holds no entry for the
 same danger; see [Old entries](#old-entries)):
 
 ```json
 {
   "by": "file",
+  "match": "exact",
   "entry": {
     "path": "bfloo/accepted-dangers.yaml",
     "line": 5,
@@ -313,6 +325,14 @@ bfloo review · failed · 1 danger blocks this pull request
 
 An entry that matches nothing says nothing, except one that names the danger exactly for another
 database, which [the section on databases](#which-database-an-entry-applies-to) shows.
+
+At the gate, a key that differs is read as a name the commit deployed has under another, because
+there the usual cause is a pull request before the deploy that renamed the object, and the note
+says so: `bfloo/accepted-dangers.yaml:2 accepts it as nickname; the commit deployed, main 35e3b30,
+has it as nick: accept it under that name for this deploy`. A type that differs in `to` keeps the
+words above (`names numeric(10,2): did you mean numeric(12,2)?`), and `from` is not compared at
+the gate for a type change, so an entry that differs in `from` alone is a match there.
+[The gate's page](gate.md#a-deploy-that-spans-several-pull-requests) has the output.
 
 ## How to get the entry
 
@@ -403,6 +423,7 @@ In the JSON record, the entry of that finding has `"new": false`:
 ```json
 {
   "by": "file",
+  "match": "exact",
   "entry": {
     "path": "bfloo/accepted-dangers.yaml",
     "line": 5,

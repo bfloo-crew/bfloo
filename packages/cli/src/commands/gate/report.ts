@@ -108,6 +108,7 @@ function findingsPart(record: GateRecord, accepting: Accepting): Line[] {
           via: 'gate',
           file: accepting.file,
           nearMisses: accepting.nearMisses,
+          deployed: commitWords(record.deployed.ref, record.deployed.commit),
           skipped: accepting.skipped
         }),
         SHOWN_FINDINGS,
@@ -133,7 +134,9 @@ function advice(record: GateRecord, accepting: Accepting): Line[] {
     const { environment, deployed } = record;
     next.push(
       nextStep([
-        `put ${environment} right, or deploy what it holds. Nothing lets drift through. If ${environment} is not at ${commitWords(deployed.ref, deployed.commit)}, give the commit deployed there with `,
+        `put ${environment} right, or deploy what it holds. Nothing lets drift through. `,
+        `If ${environment} is not at ${commitWords(deployed.ref, deployed.commit)}, `,
+        'give the commit deployed there with ',
         asCommand('--deployed'),
         '.'
       ])
@@ -173,13 +176,18 @@ function advice(record: GateRecord, accepting: Accepting): Line[] {
  * - the findings as a tree by table as a review's, an accepted danger's words ending in
  *   `(accepted, <file>:<line>)`, `(accepted earlier, <file>:<line>)` with a note under its row for
  *   an entry the commit deployed already held (as of 2026-11-23), or `(accepted,
- *   --accept-danger)`, and a danger no entry accepts
- *   that one nearly names with a note under its row (the first {@link SHOWN_FINDINGS}, the rest
- *   counted); with no findings, the changes as a tree by table. Under a heading, `Findings` or
- *   `Changes`, only when the drift is shown too;
- * - a danger no entry accepts that an entry for another database names exactly has a note under
- *   its row saying which entry, for which database, and which database the gate checks (as of
- *   2026-11-23);
+ *   --accept-danger)`, a type change an entry matched by its final type alone ending `(accepted
+ *   by its final type, <file>:<line>; the entry says from bigint)` (`accepted earlier by its
+ *   final type` with the note for an earlier entry; as of 2026-11-23), and a danger no entry
+ *   accepts that one nearly names with a note under its row (the first {@link SHOWN_FINDINGS},
+ *   the rest counted); a near miss on a name reads `<file>:<line> accepts it as nickname; the
+ *   commit deployed, main 35e3b30, has it as nick: accept it under that name for this deploy`
+ *   (the deployed commit as `commitWords` names it), one on `to` as a review's; with no
+ *   findings, the changes as a tree by table. Under a heading, `Findings` or `Changes`, only
+ *   when the drift is shown too;
+ * - a danger no entry accepts that an entry for another database names, on every key the run
+ *   compares, has a note under its row saying which entry, for which database, and which
+ *   database the gate checks (as of 2026-11-23);
  * - when the head is the commit checked out and the file in the working folder differs from the
  *   commit's, a note line above the next step, or the link, saying the gate reads the commit (as
  *   of 2026-11-23);

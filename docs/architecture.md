@@ -264,11 +264,13 @@ this list: a change that adds, moves or removes a file updates it.
   finished (it is given the shell bfloo's own programs run with and the environment the team's
   commands start from apart, and, for a gate, the names it gave as data, which an error that
   names a command says: `EnvironmentGiven`, in `types.ts`; as of 2026-11-23); and `judge`, pure,
-  the two snapshots compared as one database, the findings, the
-  accepted dangers matched to them through `acceptance`, each snapshot's left-out tables and the
-  server's version, which each command builds its record from. What differs stays in the command: the gate reaching its target first
-  and reading it after the replay, and its drift; the review's merge base, comment and files; the
-  accepted dangers are read in the command, as each reads them at another moment of its checklist.
+  the two snapshots compared as one database, the findings, the accepted dangers matched to them
+  through `acceptance` (the gate asks for a match by the final type of a type change, as data
+  given to `judge`; as of 2026-11-23), each snapshot's left-out tables and the server's version,
+  which each command builds its record from. What differs stays in the command: the gate reaching
+  its target first and reading it after the replay, and its drift; the review's merge base,
+  comment and files; the accepted dangers are read in the command, as each reads them at another
+  moment of its checklist.
   Docker's and git's problems are built in `throwaway.ts` and `repository.ts`, the gate's target's
   in `commands/gate/target.ts`. It sits between `commands` and `replay`, `diff`, `findings`,
   `acceptance` and `@bfloo/database` (as of 2026-11-12, `diff` and `findings` as of 2026-11-23), so
@@ -301,11 +303,13 @@ this list: a change that adds, moves or removes a file updates it.
   as a sentence with every name in a code span for the comment, and the line over them),
   `tree-entries.ts` (the rows of a tree: the findings grouped by
   table and ordered gravest first, an accepted one ending with how it was accepted and the file's
-  line (`accepted earlier` with a note under its row for an entry the base already held), a
-  danger an entry nearly names, or an entry for another database names exactly, with a note under
-  its row, or the changes with their signs,
-  or the drift marked as failures; as of 2026-11-23), `grouped-tree.ts` (those rows as the tree's
-  nodes, a table or enum type a root), `listing.ts` (the first rows as that tree, and a dim line counting the rest),
+  line (`accepted earlier` with a note under its row for an entry the base already held; a gate
+  row ending `accepted by its final type` (`accepted earlier by its final type`), with what the
+  entry says `from`), a danger an entry nearly names, or an entry for another database names,
+  with a note under its row (for a near miss on a name key at the gate, the note naming the
+  commit deployed's name), or the changes with their signs, or the drift marked as failures; as
+  of 2026-11-23), `grouped-tree.ts` (those rows as the tree's nodes, a table or enum type a
+  root), `listing.ts` (the first rows as that tree, and a dim line counting the rest),
   `counts.ts` (the changes and each severity, the dangers saying how many were accepted, from the
   record's `counts.accepted`),
   `accepting.ts` (as of 2026-11-23: how a text shows what a run tells of the file beyond the
@@ -326,6 +330,7 @@ this list: a change that adds, moves or removes a file updates it.
   failure, which for a danger says how to accept it, the note under the direction, and, as of
   2026-11-23, what a pass says it accepted: `acceptedWords`, with the dangers an earlier entry
   accepted told apart, `earlierNoteWords`, `skippedWords` for an entry for another database,
+  `deployedNameWords` (the gate's note for a name near miss, naming the commit deployed),
   `uncommittedWords`, and the next step's `(a new file: ...)` words), and the pull
   request comment: `comment.ts`
   (`commentOf`: the comment's Markdown, its marker first, then the verdict heading with `❌`,
@@ -334,10 +339,13 @@ this list: a change that adds, moves or removes a file updates it.
   terminal tree's order with the marks `COMMENT_MARKS`, each bullet ending with its code as a link
   to the findings page and, for an accepted danger, `accepted in` its entry's file, line and
   reason (`accepted earlier in` for an earlier entry), a near miss, or a danger an entry for
-  another database names (skipped), as a bullet under it (as of 2026-11-23), the lines that tell the reviewer what the pull request accepts, by new entries, and
-  what an entry from before it accepts, `**Next:**` with the entries to paste in a fenced `yaml` block,
-  every change in a collapsed block and the tables left out in another, cut to
-  `COMMENT_MAX_CHARS`), `markdown-words.ts` (marked words as Markdown, every marked word in a
+  another database names (skipped), as a bullet under it (as of 2026-11-23; a review's comment
+  only, so the gate's words for a type matched by its final type and for a name differing from the
+  commit deployed's are in the terminal's tree alone), the lines that tell the reviewer what the
+  pull request accepts, by new entries, and what an entry from before it accepts, `**Next:**`
+  with the entries to paste in a fenced `yaml` block, every change in a collapsed block and the
+  tables left out in another, cut to `COMMENT_MAX_CHARS`), `markdown-words.ts` (marked words as
+  Markdown, every marked word in a
   code span; a person's text made inert, `markdownText`; lines as a fenced block, `codeFence`)
   and `markdown-wrap.ts` (a line of source wrapped only where it changes nothing on the page: never
   inside a code span, and an escaped backtick is no span's edge). A `TreeEntry` carries the
@@ -414,14 +422,20 @@ this list: a change that adds, moves or removes a file updates it.
   it: its code and the value of each key its code takes, the one place a finding's namespace,
   table, column, enum type, label and types become an entry's values), `match.ts` (`matchDangers`,
   pure: which danger findings the entries accept, by code, database and every key compared
-  exactly, the first entry in file order the one named, which an entry nearly names, one key
-  apart, and which an entry for another database names exactly, a skipped match that wins over a
-  near miss), `earlier.ts` (which entries of the head's file the base's file already holds, by the
-  signature `rules.ts`'s `dangerSignature` gives a danger, which also tells a danger written twice;
+  exactly, or, for the gate, which the caller asks for as data (`matching`: `final_type`), a type
+  change compared without `from` (`FINAL_TYPE_UNCOMPARED` in `constants.ts`, the one place the keys
+  the gate does not compare are named; as of 2026-11-23), an entry that matches exactly winning
+  over one that matches by its final type, the first entry in file order the one named, each
+  accepted danger saying how it matched, which an entry nearly names, one key apart (without the
+  keys the way leaves out), and which an entry for another database names on every key the way
+  compares, a skipped match that wins over a near miss), `earlier.ts` (which entries of the
+  head's file the base's file already holds, by the signature `rules.ts`'s `dangerSignature`
+  gives a danger, which also tells a danger written twice;
   as of 2026-11-23), `entry-text.ts` (the entries to paste for the dangers nothing accepts, each value
   written through `lib/yaml/write.ts`'s `yamlScalar` so the file reads it back as the same text),
   `accepting.ts` (what a run makes of the entries and its findings, once, as of 2026-11-23: the
-  dangers the file accepts with their entries, for the record, and `Accepting`, what the texts add:
+  dangers the file accepts with how each matched and their entries, for the record (the entry
+  holding its own `from` for a match by the final type), and `Accepting`, what the texts add:
   the file as a person is shown it, the entries to paste, the near misses, the skipped matches,
   whether the file is new or has changes not committed; it matches and draws nothing, so it is
   here and `report` only shows it; `pipeline/judge.ts` calls it) and `match.fixtures.ts` (test only: a danger finding of each code),
@@ -627,11 +641,13 @@ this list: a change that adds, moves or removes a file updates it.
   (`RecordFinding`; `AcceptedWay`), what
   the snapshots left out, what the snapshot checks and does not check (`checked` and `notChecked`,
   the names of `SNAPSHOT_CHECKED` and `SNAPSHOT_NOT_CHECKED`, as of 2026-11-23), the counts per
-  severity and how many were accepted (`RecordCounts`) and the outcome; the gate's input, record and outcome: `GateInput`, `GateRecord`, `GateOutcome`; its fields are camelCase), `record.ts`
+  severity and how many were accepted (`RecordCounts`) and the outcome; the gate's input, record
+  and outcome: `GateInput`, `GateRecord`, `GateOutcome`; its fields are camelCase), `record.ts`
   (`reviewRecordOf`: the record built, both left-out lists merged, each finding given its sentence
   and link: the one place the words of a finding are made, which the comment and the terminal
-  text read; and the dangers the file accepts, each finding saying so itself with its entry's
-  path, line, reason and whether it is new, and the database the run checked, as of 2026-11-23;
+  text read; and the dangers the file accepts, each finding saying so itself with how it matched
+  (`match`), its entry's path, line, reason, whether it is new and, for a final-type match, the
+  entry's `from`, and the database the run checked, as of 2026-11-23;
   `countsOf`, the counts including how many were accepted, which the gate's record reuses),
   `record-json.ts`
   (`recordJson`: either record as the JSON document of `--json` and `--record`, every key at

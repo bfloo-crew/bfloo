@@ -4,7 +4,7 @@
 // `report` on 2026-11-23: it matches entries to findings and draws nothing)
 
 import type { Finding } from '../findings/types.ts';
-import type { FileAcceptance } from '../review/types.ts';
+import type { FileAcceptance, MatchKind } from '../review/types.ts';
 import { ACCEPTED_DANGERS_FILE } from './constants.ts';
 import { entryLines } from './entry-text.ts';
 import { matchDangers, type NearMiss, type SkippedMatch } from './match.ts';
@@ -73,9 +73,12 @@ export interface Acceptance {
  * @param input.database - The run's database, by its name in the config, which an entry's
  * `database` is matched to; left out for a review that names none.
  * @param input.entryDatabase - The database the entries to paste name; left out: none.
- * @returns The dangers the file accepts, each with its entry as the record holds it, and the
- * {@link Accepting} for the texts: the entries to paste are those of the dangers it does not
- * accept.
+ * @param input.matching - How the run matches entries to findings (`matchDangers`): `exact` for a
+ * review, `final_type` for the gate, which accepts a type change by its final type alone; left
+ * out: `exact`. An entry that matched by the final type holds its own `from` in the record.
+ * @returns The dangers the file accepts, each with how its entry matched and the entry as the
+ * record holds it, and the {@link Accepting} for the texts: the entries to paste are those of the
+ * dangers it does not accept.
  */
 export function acceptingOf(input: {
   file: {
@@ -89,22 +92,29 @@ export function acceptingOf(input: {
   findings: readonly Finding[];
   database?: string;
   entryDatabase?: string;
+  matching?: MatchKind;
 }): Acceptance {
   // 1. Which dangers the entries accept, and which they nearly name
   const { file, findings } = input;
-  const matched = matchDangers(findings, file.entries, input.database);
+  const matched = matchDangers(findings, file.entries, input.database, input.matching);
 
   // 2. Each accepted danger with where its entry is, why it is safe and whether the entry is new:
   // it is not when the base's file already held it
-  const accepted = matched.accepted.map(({ finding, entry }) => ({
-    finding,
-    entry: {
-      path: file.path,
-      line: entry.line,
-      reason: entry.reason,
-      new: !file.earlier.includes(entry.line)
-    }
-  }));
+  const accepted = matched.accepted.map(({ finding, entry, match }) => {
+    // The entry's own `from` is told for a match by the final type, where it may differ
+    const from = match === 'final_type' ? entry.keys.from : undefined;
+    return {
+      finding,
+      match,
+      entry: {
+        path: file.path,
+        line: entry.line,
+        reason: entry.reason,
+        new: !file.earlier.includes(entry.line),
+        ...(from === undefined ? {} : { from })
+      }
+    };
+  });
 
   // 3. The entries to paste for the dangers no entry accepts
   const unaccepted = findings.filter(
