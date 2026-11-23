@@ -29,6 +29,9 @@ git init -b main
 printf 'node_modules\n' > .gitignore
 ```
 
+The tutorial makes git commits, so git needs your name and email. If `git commit` asks for them,
+set them with `git config user.name` and `git config user.email`.
+
 Write `package.json`. It pins exact versions, so the tutorial gives the same result each time:
 
 ```json
@@ -275,12 +278,14 @@ describes each part.
     "ref": "HEAD",
     "commit": "6987068b9485941f22886f378753df41aad8fd90"
   },
+  "database": null,
   "changes": [
     ...
   ],
   "findings": [
     ...
   ],
+  "accepted": [],
   "left_out": [
     ...
   ],
