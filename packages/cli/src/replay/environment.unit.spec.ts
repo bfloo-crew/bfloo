@@ -1,5 +1,6 @@
-// The replay's environment decisions, pure: what the commands are given (the shell less its libpq
-// variables, the extras, the address last), which secrets are kept out of their output, and how
+// The replay's environment decisions, pure: what the commands are given (the environment they
+// start from less its libpq variables, never the shell bfloo's own programs run with, the extras,
+// the address last), which secrets are kept out of their output, and how
 // they are blanked out
 
 import { describe, expect, test } from 'bun:test';
@@ -9,7 +10,7 @@ import { settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import { blankOut, commandEnvironment, secretsOf } from './environment.ts';
 import type { ReplayInput } from './types.ts';
 
-// A replay's input with what a test changes: an address, no extras, an empty shell
+// A replay's input with what a test changes: an address, no extras, an empty shell and environment
 function inputWith(rest: Partial<ReplayInput> = {}): ReplayInput {
   return {
     repo: '/repo',
@@ -25,6 +26,7 @@ function inputWith(rest: Partial<ReplayInput> = {}): ReplayInput {
     }),
     url: 'postgresql://u:secret-password@localhost:5432/d',
     shell: {},
+    environment: {},
     timeLimit: 1000,
     ...rest
   };
@@ -46,9 +48,11 @@ describe('commandEnvironment', () => {
   });
 
   test.each(['PGHOST', 'PGPASSFILE', 'PGSSLMODE', 'PGDATABASE', 'PGPASSWORD'])(
-    'leaves the libpq variable %s of the shell out',
+    'leaves the libpq variable %s of the environment out',
     (name) => {
-      const environment = commandEnvironment(inputWith({ shell: { [name]: 'x', KEPT: 'yes' } }));
+      const environment = commandEnvironment(
+        inputWith({ environment: { [name]: 'x', KEPT: 'yes' } })
+      );
 
       expect(environment).not.toHaveProperty(name);
       expect(environment).toHaveProperty('KEPT', 'yes');
@@ -56,23 +60,37 @@ describe('commandEnvironment', () => {
   );
 
   test.each(['PG', 'PG_X', 'pghost', 'XPGHOST', 'PATH', 'HOME'])(
-    'keeps the variable %s of the shell, which libpq does not read',
+    'keeps the variable %s of the environment, which libpq does not read',
     (name) => {
-      const environment = commandEnvironment(inputWith({ shell: { [name]: 'x' } }));
+      const environment = commandEnvironment(inputWith({ environment: { [name]: 'x' } }));
 
       expect(environment).toHaveProperty(name, 'x');
     }
   );
 
-  test('passes on a shell variable without a value as it is', () => {
-    const environment = commandEnvironment(inputWith({ shell: { EMPTY: undefined } }));
+  test('passes on a variable without a value as it is', () => {
+    const environment = commandEnvironment(inputWith({ environment: { EMPTY: undefined } }));
 
     expect(environment).toHaveProperty('EMPTY', undefined);
   });
 
-  test('lets the extra variables override the shell’s', () => {
+  test('gives none of the shell’s variables, which bfloo’s own programs run with', () => {
     const environment = commandEnvironment(
-      inputWith({ shell: { MODE: 'shell', OTHER: 'kept' }, extraEnvironment: { MODE: 'extra' } })
+      inputWith({ shell: { DOCKER_HOST: 'tcp://x', SECRET: 'y' }, environment: { PATH: '/bin' } })
+    );
+
+    expect(environment).toEqual({
+      PATH: '/bin',
+      DATABASE_URL: 'postgresql://u:secret-password@localhost:5432/d'
+    });
+  });
+
+  test('lets the extra variables override the environment’s', () => {
+    const environment = commandEnvironment(
+      inputWith({
+        environment: { MODE: 'shell', OTHER: 'kept' },
+        extraEnvironment: { MODE: 'extra' }
+      })
     );
 
     expect(environment).toMatchObject({ MODE: 'extra', OTHER: 'kept' });
@@ -82,7 +100,7 @@ describe('commandEnvironment', () => {
     const environment = commandEnvironment(
       inputWith({
         url: 'postgresql://real',
-        shell: { DATABASE_URL: 'from-shell' },
+        environment: { DATABASE_URL: 'from-shell' },
         extraEnvironment: { DATABASE_URL: 'evil' }
       })
     );

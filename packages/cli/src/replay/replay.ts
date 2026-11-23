@@ -62,9 +62,11 @@ async function replayAt(
  * The database must hold no tables (a schema, a type, a view or a function it holds besides is not
  * looked for). The checkouts are git worktrees in a temporary folder, removed whatever happens,
  * an interrupt through `input.signal` included; those of an earlier run that was killed, which
- * could remove nothing, are swept first (`sweepCheckouts`, as of 2026-11-23). The commands get the
- * address in `urlVariable` and the extra variables, and none of the person's libpq variables; the
- * address and the password are blanked out of the output, and appear in no word of bfloo's.
+ * could remove nothing, are swept first (`sweepCheckouts`, as of 2026-11-23). The team's commands
+ * start from `input.environment` less its libpq variables, and get the extra variables and the
+ * address in `urlVariable`; git, which checks the commits out, runs with `input.shell`, never with
+ * what the commands are given (as of 2026-11-23). The address and the password are blanked out of
+ * the output, and appear in no word of bfloo's.
  *
  * @param input - What to replay and where ({@link ReplayInput}); `onStart` is told as each
  * commit's run begins.

@@ -167,9 +167,13 @@ this list: a change that adds, moves or removes a file updates it.
   check `--db` and the databases the accepted dangers name (as of 2026-11-23, with the option
   `--db` in `options.ts`). The accepted dangers are read and checked after the commits are found
   and before the replay. What its text shares with the gate's is in `report` (as of 2026-11-20).
-  `gate/` holds `constants.ts` (how many differences the text lists), `options.ts`
-  (the options checked, pure, on top of `pipeline`'s: `--env`, `--deployed`, `--accept-danger`,
-  `--record`),
+  `gate/` holds `constants.ts` (how many differences the text lists, the list of variables the
+  team's commands start from, `GATE_ENVIRONMENT`), `options.ts` (the options checked, pure, on
+  top of `pipeline`'s: `--env`, `--deployed`, `--pass-env`, `--accept-danger`, `--record`),
+  `environment.ts` (pure, as of 2026-11-23: `gateEnvironmentOf`
+  makes the small environment the team's commands start from and says which names it gave and
+  which `--pass-env` asked for that the shell does not set, and `targetVariableProblems` the
+  wrong call naming a variable the target is reached by),
   `target.ts` (the one database of the environment `--env` names: its settings made as `bfloo ping`
   makes them, the server checked first (`checkTarget`) and its structure read through
   `@bfloo/database` and `snapshot` in a read-only transaction), `steps.ts` (the words of the two
@@ -185,12 +189,15 @@ this list: a change that adds, moves or removes a file updates it.
   of the deployed commit to the head (the replay and the judgment as the review's, `pipeline`'s
   `judge.ts`, which take their start commit without knowing which command named it), the record,
   whose `deployed` takes the place of the review record's `base`).
-  It needs a config for its target, and never writes to it: the replay's environment holds none of
-  the variables the target's connection reads, `target.ts` naming them (a `.env` file a tool reads
+  It needs a config for its target, and never writes to it: its team's commands start from a small
+  environment, not the whole shell of a deploy job (as of 2026-11-23), which holds none of the
+  variables the target's connection reads, `target.ts` naming them (a `.env` file a tool reads
   itself can't be stripped, so production addresses stay out of the deploy job's checkout; as of
-  2026-11-12). The two are the commands that write
-  files of the person's choosing (`--comment`, `--record`), so `commands` may use `node:fs` and
-  `node:path` (as of 2026-11-12). A command's folder is its own: what two commands share is in
+  2026-11-12), while bfloo's own programs, docker and git, keep the process's shell whole. The
+  review gives its commands the whole shell less libpq's variables: the shared step is told the
+  two as data (`shell`, `environment`) and has no switch on the command. The gate and the review
+  write files of the person's choosing (`--comment`, `--record`), so `commands` may use `node:fs`
+  and `node:path` (as of 2026-11-12). A command's folder is its own: what two commands share is in
   `pipeline`.
 - **`pipeline`**: `constants.ts` (the variable the throwaway database's address is read from,
   `BFLOO_REPLAY_DATABASE_URL`, the defaults of the options left out, the time limit's bounds, the
@@ -231,10 +238,12 @@ this list: a change that adds, moves or removes a file updates it.
   `versionProblem`'s own check, said as a `RunProblem` naming the image bfloo started it from or
   the address it was given, never its password; as of 2026-11-23), `types.ts` (`RunProblem`: a run
   that could not be made as a short summary, labelled fields, a tool's output, one next step and
-  a closing `see` link, built where the cause is found, as of 2026-11-21; `RunCommand`, and
-  `ReplayNames`), `replay-problem.ts` (says why a replay
+  a closing `see` link, built where the cause is found, as of 2026-11-21; `RunCommand`,
+  `ReplayNames` and `EnvironmentGiven`, what a gate's commands were given, as of 2026-11-23),
+  `replay-problem.ts` (says why a replay
   stopped, which `replay` gives as data, as a `RunProblem`: the failed command, the commit as
-  `<hash> (<name>)`, how it ended, the end of its output; `noTablesProblem`, a migrate command
+  `<hash> (<name>)`, how it ended, what a gate's command had (`environment`, the names and never
+  a value; none for a review), the end of its output; `noTablesProblem`, a migrate command
   that made no tables, as of 2026-11-23; and `limitWords`, a time limit in
   minutes), `refusal.ts` (a run that could not be made, each problem drawn with the error block or
   written as a `--json` message, exit code 4; a blank line first when a checklist was shown),
@@ -252,7 +261,10 @@ this list: a change that adds, moves or removes a file updates it.
   `replaying.ts` or the run ended as one that could not be made (a replay that stopped, a
   throwaway on another PostgreSQL, or one that made no tables at either commit, `madeNoTables`:
   neither snapshot holds a table or a left-out table; as of 2026-11-23), with the checklist
-  finished; and `judge`, pure, the two snapshots compared as one database, the findings, the
+  finished (it is given the shell bfloo's own programs run with and the environment the team's
+  commands start from apart, and, for a gate, the names it gave as data, which an error that
+  names a command says: `EnvironmentGiven`, in `types.ts`; as of 2026-11-23); and `judge`, pure,
+  the two snapshots compared as one database, the findings, the
   accepted dangers matched to them through `acceptance`, each snapshot's left-out tables and the
   server's version, which each command builds its record from. What differs stays in the command: the gate reaching its target first
   and reading it after the replay, and its drift; the review's merge base, comment and files; the
@@ -307,7 +319,9 @@ this list: a change that adds, moves or removes a file updates it.
   tables left out and the files written, dim), `scope-words.ts` (the sentences
   `Replayed on PostgreSQL 16.11.`, `Checked: ...` and `Not checked: ...`, the last two told from
   the snapshot's two lists, for the footer and the comment's italic line, as of 2026-11-23) and
-  `assemble.ts` (the verdict, then each part under it, set apart by a blank line). Added on 2026-11-22: `review-words.ts`
+  `assemble.ts` (the verdict, then each part under it, set apart by a blank line), `place.ts` (an
+  end of the direction line, a name and the short hash of its commit, the hash once when the name
+  is that hash, as of 2026-11-23). Added on 2026-11-22: `review-words.ts`
   (what a review says, once, for both texts: the verdict's sentence, the next step after a
   failure, which for a danger says how to accept it, the note under the direction, and, as of
   2026-11-23, what a pass says it accepted: `acceptedWords`, with the dangers an earlier entry
@@ -476,8 +490,10 @@ this list: a change that adds, moves or removes a file updates it.
   reads its target's, through `commands/gate/target.ts`.
 - **`replay`**: `constants.ts` (the milliseconds in a minute and a second, the variable the address
   goes in, the output kept, the variables left out), `types.ts` (what a replay is given and gives
-  back, and why one stopped as data: `ReplayProblem`, and `Ended`, how a command ended), `environment.ts` (the environment the team's commands run in, and the address
-  and password blanked out of their output by `@bfloo/database`'s `hideSecrets`, as of
+  back, and why one stopped as data: `ReplayProblem`, and `Ended`, how a command ended),
+  `environment.ts` (the environment the team's commands run in, built from the environment the
+  caller says they start from, never from the shell git and docker run with, as of 2026-11-23, and
+  the address and password blanked out of their output by `@bfloo/database`'s `hideSecrets`, as of
   2026-11-21), `step.ts` (one command run in a checkout, and a failure told as data: which command,
   where, how it ended, its output; `pipeline/replay-problem.ts` says it in words, as of 2026-11-21), `replay.ts` (`replayMigrations`: the database checked to hold no tables, the base and
   head checked out, the team's install and migrate commands run at each, a snapshot read after

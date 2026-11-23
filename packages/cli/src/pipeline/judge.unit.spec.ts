@@ -165,6 +165,7 @@ const input = (format: 'text' | 'json', shown: ReturnType<typeof checklistOf>) =
     headCommit: 'b'.repeat(40),
     headName: 'feature',
     shell: {},
+    environment: {},
     throwaway,
     shown,
     format,

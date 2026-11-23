@@ -410,6 +410,24 @@ describe('uncommittedWords', () => {
     );
   });
 
+  test.each(['35e3b30', '35e3b30aabbccddeeff001122334455667788990'])(
+    'shows a head that is the commit’s hash, %p, once',
+    (head) => {
+      expect(
+        plain(
+          uncommittedWords(
+            'bfloo/accepted-dangers.yaml',
+            'review',
+            head,
+            '35e3b30aabbccddeeff001122334455667788990'
+          )
+        )
+      ).toBe(
+        'bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit (35e3b30)'
+      );
+    }
+  );
+
   test('says the gate for a gate, the file as the person is shown it', () => {
     expect(
       plain(uncommittedWords('../bfloo/accepted-dangers.yaml', 'gate', 'main', '751f309'))

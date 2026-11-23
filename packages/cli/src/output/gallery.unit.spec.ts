@@ -24,7 +24,7 @@ import type { Problem } from '../lib/problems.ts';
 import { MANUAL_FOLDER } from '../manual/constants.ts';
 import { missingOptions } from '../pipeline/options.ts';
 import { refusal } from '../pipeline/refusal.ts';
-import { noTablesProblem } from '../pipeline/replay-problem.ts';
+import { noTablesProblem, replayProblemOf } from '../pipeline/replay-problem.ts';
 import { type ThrowawaySource, throwawayVersionProblem } from '../pipeline/throwaway-version.ts';
 import { exitCodesLine } from '../program/help.fixtures.ts';
 import { commandHelp } from '../program/help.ts';
@@ -662,6 +662,74 @@ describe('the gallery of a run that could not be made', () => {
         ''
       ].join('\n')
     );
+  });
+
+  test('draws a gate’s command that failed with what it had, after how it ended: the variables as the design says, never a value', () => {
+    const problem = replayProblemOf(
+      {
+        found: 'command',
+        step: 'migrate',
+        at: 'base',
+        ref: '8db28d1aabbccddeeff00112233445566778899a',
+        command: 'npx drizzle-kit migrate',
+        ended: { found: 'exit', code: 1 },
+        output: 'error: connect ECONNREFUSED'
+      },
+      { base: 'v1.4.0', startWord: 'deployed', head: 'change' },
+      { names: ['PATH', 'HOME', 'LANG', 'CI', 'DATABASE_URL'], notSet: [] }
+    );
+
+    expect(render(refusal('replay_failed', [problem], 'text', 'gate').stderr, 0)).toBe(
+      [
+        '✗ bfloo gate could not be made: the migrate command failed at the deployed commit',
+        '',
+        '  command       npx drizzle-kit migrate',
+        '  commit        8db28d1 (v1.4.0)',
+        '  ended         exit code 1',
+        '  environment   PATH, HOME, LANG, CI and DATABASE_URL; pass more with --pass-env',
+        '',
+        '  The end of its output',
+        '  │ error: connect ECONNREFUSED',
+        '',
+        '  Next: run the command in a clean checkout of v1.4.0 to see why.',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('draws a gate’s command that made no tables with the variables asked for and not set', () => {
+    const problem = noTablesProblem({
+      command: 'true',
+      base: { name: 'main', commit: '8db28d1aabbccddeeff00112233445566778899a' },
+      head: { name: 'change', commit: '8d71a90aabbccddeeff00112233445566778899a' },
+      given: { names: ['PATH', 'DATABASE_URL'], notSet: ['NPM_TOKEN', 'HTTPS_PROXY'] }
+    });
+
+    const text = render(refusal('replay_failed', [problem], 'text', 'gate').stderr, 0);
+
+    expect(text).toContain(
+      '  environment   PATH and DATABASE_URL; NPM_TOKEN and HTTPS_PROXY are not set; pass more with --pass-env\n'
+    );
+  });
+
+  test('draws a review’s command that failed with no environment field', () => {
+    const problem = replayProblemOf(
+      {
+        found: 'command',
+        step: 'migrate',
+        at: 'base',
+        ref: '8db28d1aabbccddeeff00112233445566778899a',
+        command: 'true',
+        ended: { found: 'exit', code: 1 },
+        output: 'nope'
+      },
+      { base: 'main', startWord: 'base', head: 'change' }
+    );
+
+    const text = render(refusal('replay_failed', [problem], 'text', 'review').stderr, 0);
+
+    expect(text).not.toContain('environment');
+    expect(text).not.toContain('--pass-env');
   });
 
   test('draws a throwaway on another PostgreSQL as the design says in a pipe, naming the image bfloo started it from', () => {

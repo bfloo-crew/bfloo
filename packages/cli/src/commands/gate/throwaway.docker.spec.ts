@@ -124,6 +124,10 @@ async function addingATable(extraShell: Record<string, string> = {}) {
   return { repo, shell, address, files };
 }
 
+// The variables of the shell that the test migrator reads, which the gate's small environment
+// does not hold, so each call names them with `--pass-env` (as of 2026-11-23)
+const MIGRATOR_VARIABLES = 'ADDRESS,SEEN,INSPECTED,OWNER';
+
 // `bfloo gate` of production from `main~1` to `main` with the arguments given, in a folder, with
 // the shell given, as a person reads its outcome; with a progress when one is to be recorded
 async function gate(
@@ -133,7 +137,18 @@ async function gate(
   progress?: RecordedProgress['start']
 ) {
   const outcome = await run(
-    ['gate', '--env', 'production', '--deployed', 'main~1', '--head', 'main', ...args],
+    [
+      'gate',
+      '--env',
+      'production',
+      '--deployed',
+      'main~1',
+      '--head',
+      'main',
+      '--pass-env',
+      MIGRATOR_VARIABLES,
+      ...args
+    ],
     COMMANDS,
     { cwd, shell, progress }
   );

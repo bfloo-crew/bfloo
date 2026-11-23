@@ -108,6 +108,20 @@ describe('renderGate: the verdict', () => {
     expect(exitCodeOf(record)).toBe(1);
   });
 
+  test('shows a commit deployed that is given as a full hash short in the drift verdict', () => {
+    const record = gateRecordWith({
+      drift: [CHANGES['table-removed']],
+      deployed: revision(
+        '35e3b30aabbccddeeff001122334455667788990',
+        '35e3b30aabbccddeeff001122334455667788990'
+      )
+    });
+
+    expect(linesOf(record)[0]).toBe(
+      'bfloo gate · blocked · production has drifted from what 35e3b30 deploys'
+    );
+  });
+
   test('says both when there is drift and a danger that is not accepted', () => {
     const record = gateRecordWith({
       drift: [CHANGES['table-removed']],
@@ -277,6 +291,29 @@ describe('renderGate: the direction and the counts', () => {
     expect(text).toContain('  eu-production matches v1.2.0 6d062a8  ✓ no drift\n');
     expect(text).toContain('  v1.2.0 6d062a8 ──▶ HEAD 751f309\n');
     expect(text).not.toContain('branched off');
+  });
+
+  test.each([
+    ['a short hash', '35e3b30'],
+    ['a full hash', '35e3b30aabbccddeeff001122334455667788990']
+  ])('shows a commit deployed that is given as %s once, at both ends of both lines', (_, ref) => {
+    const commit = '35e3b30aabbccddeeff001122334455667788990';
+    const record = gateRecordWith({
+      deployed: revision(ref, commit),
+      head: revision(ref, commit)
+    });
+    const text = shown(record);
+
+    expect(text).toContain('  production matches 35e3b30  ✓ no drift\n');
+    expect(text).toContain('  35e3b30 ──▶ 35e3b30\n');
+  });
+
+  test('shows a commit deployed that is a name with its short hash, as before', () => {
+    const record = gateRecordWith({
+      deployed: revision('v1.4.0', '35e3b30aabbccddeeff001122334455667788990')
+    });
+
+    expect(shown(record)).toContain('  production matches v1.4.0 35e3b30  ✓ no drift\n');
   });
 
   test('shows the name it is given for the head, not the ref as typed, and leaves the record alone', () => {
@@ -810,6 +847,17 @@ describe('renderGate: an entry for another database, a new file and changes not 
     expect(text).toContain(
       `\n  • ${FILE} has changes that are not committed: the gate reads the commit (main bbbbbbb)\n\n  Next: fix the danger`
     );
+  });
+
+  test('shows a head given as a hash once in the hint', () => {
+    const { accepted, accepting } = acceptingOn([]);
+
+    const text = shown(gateRecordWith({ findings, accepted }), undefined, 'bbbbbbb', {
+      ...accepting,
+      uncommitted: true
+    });
+
+    expect(text).toContain('the gate reads the commit (bbbbbbb)\n');
   });
 
   test('says nothing of uncommitted changes when there are none', () => {

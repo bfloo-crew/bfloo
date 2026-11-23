@@ -81,6 +81,7 @@ function inputFor(
     settings: settingsOf(connection),
     url: urlOf(connection),
     shell: gitEnvironment(),
+    environment: gitEnvironment(),
     timeLimit: 30_000,
     ...rest,
     extraEnvironment: { WHERE: where, ...rest.extraEnvironment }
@@ -673,19 +674,47 @@ describePostgres("the run's server", () => {
       expect(runsOf(replayed).before.output).toBe('applied 001.sql\n');
     });
 
-    test('gives the commands the shell’s variables but not its libpq ones', async () => {
+    test('gives the commands the environment they start from but not its libpq variables', async () => {
       const { connection } = await freshDatabase();
       const repo = repoWith({ 'migrations/001.sql': USERS }, {});
       const where = join(tempFolder(), 'where');
 
       const replayed = await replayMigrations(
         inputFor(connection, repo, where, {
-          shell: { ...gitEnvironment(), KEPT: 'yes', PGHOST: 'prod.example.com' },
+          environment: { ...gitEnvironment(), KEPT: 'yes', PGHOST: 'prod.example.com' },
           command: `test "$KEPT" = yes && test -z "$PGHOST" && ${MIGRATE}`
         })
       );
 
       expect(runsOf(replayed).before.exit).toBe(0);
+    });
+
+    test('gives the commands none of the shell’s variables that bfloo’s own programs run with', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith({ 'migrations/001.sql': USERS }, {});
+      const where = join(tempFolder(), 'where');
+
+      const replayed = await replayMigrations(
+        inputFor(connection, repo, where, {
+          shell: { ...gitEnvironment(), SHELL_ONLY: 'secret' },
+          command: `test -z "$SHELL_ONLY" && ${MIGRATE}`
+        })
+      );
+
+      expect(runsOf(replayed).before.exit).toBe(0);
+    });
+
+    test('runs git with the shell and not with the environment the commands start from', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith({ 'migrations/001.sql': USERS }, {});
+      const where = join(tempFolder(), 'where');
+
+      const replayed = await replayMigrations(
+        inputFor(connection, repo, where, { environment: {}, command: RECORD })
+      );
+
+      expect(runsOf(replayed).after.exit).toBe(0);
+      expect(ranIn(where)).toHaveLength(2);
     });
 
     test('keeps the address and the password out of a problem, whatever the command prints', async () => {

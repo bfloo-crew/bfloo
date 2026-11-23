@@ -525,9 +525,26 @@ export function shortCommit(commit: string): string {
   return FULL_HASH.test(commit) ? commit.slice(0, SHORT_HASH_LENGTH) : commit;
 }
 
+// What a hash a person typed looks like: 4 to 64 hexadecimal digits, in either case (git's
+// shortest abbreviation is 4)
+const ABBREVIATED_HASH = /^[0-9a-f]{4,64}$/i;
+
+/**
+ * Whether a ref a person gave is the commit's own hash, abbreviated to any length or in full, in
+ * either case; a branch name that happens to be hexadecimal text and starts no hash of this commit
+ * is not.
+ *
+ * @param name - The ref as the person gave it.
+ * @param commit - The commit's full hash.
+ * @returns True when the name is the start of the commit's hash.
+ */
+export function namesCommit(name: string, commit: string): boolean {
+  return ABBREVIATED_HASH.test(name) && commit.toLowerCase().startsWith(name.toLowerCase());
+}
+
 /**
  * A commit as a report names it: the name it was asked for by and its short hash, `main 8db28d1`;
- * the short hash alone when the name is that hash (typed short, or as a full hash).
+ * the short hash alone when the name is that hash (typed short or long, or as a full hash).
  *
  * @param name - The ref as the person gave it.
  * @param commit - The commit's full hash.
@@ -535,5 +552,5 @@ export function shortCommit(commit: string): string {
  */
 export function commitWords(name: string, commit: string): string {
   const short = shortCommit(commit);
-  return shortCommit(name) === short ? short : `${name} ${short}`;
+  return namesCommit(name, commit) ? short : `${name} ${short}`;
 }

@@ -50,6 +50,7 @@ describe('optionsOf', () => {
       migrate: 'bun run migrate',
       timeLimit: 600_000,
       postgresImage: DEFAULT_POSTGRES_IMAGE,
+      passEnv: [],
       acceptDanger: false
     });
   });
@@ -63,6 +64,7 @@ describe('optionsOf', () => {
         'url-variable': 'APP_DB',
         'time-limit': '3',
         'postgres-image': 'postgis/postgis:16-3.4',
+        'pass-env': 'NPM_TOKEN',
         'accept-danger': true,
         record: 'out/record.json'
       })
@@ -76,6 +78,7 @@ describe('optionsOf', () => {
       urlVariable: 'APP_DB',
       timeLimit: 180_000,
       postgresImage: 'postgis/postgis:16-3.4',
+      passEnv: ['NPM_TOKEN'],
       acceptDanger: true,
       record: 'out/record.json'
     });
@@ -132,5 +135,86 @@ describe('optionsOf', () => {
       'bfloo gate needs 1 more option.',
       '--env is needed: the environment in the config whose database is the target.'
     ]);
+  });
+});
+
+describe('optionsOf, --pass-env', () => {
+  // The names a call passes, or what was wrong with it
+  function passed(value: string | boolean | undefined) {
+    const options = checked({ ...NEEDED, ...(value === undefined ? {} : { 'pass-env': value }) });
+    return Array.isArray(options) ? options : options.passEnv;
+  }
+
+  test('passes no variable when left out', () => {
+    expect(passed(undefined)).toEqual([]);
+  });
+
+  test('reads names separated by commas, in the order given', () => {
+    expect(passed('NPM_TOKEN,HTTPS_PROXY')).toEqual(['NPM_TOKEN', 'HTTPS_PROXY']);
+  });
+
+  test('trims the spaces around a name', () => {
+    expect(passed(' NPM_TOKEN ,  HTTPS_PROXY\t')).toEqual(['NPM_TOKEN', 'HTTPS_PROXY']);
+  });
+
+  test('counts a name given twice once, at its first place', () => {
+    expect(passed('A,B, A ,B,C')).toEqual(['A', 'B', 'C']);
+  });
+
+  test('takes a name of letters, digits and underscores, an underscore or a lowercase letter first', () => {
+    expect(passed('_X,x1,A_1')).toEqual(['_X', 'x1', 'A_1']);
+  });
+
+  test('takes a name that only starts like a libpq variable', () => {
+    expect(passed('PG,PG_X,pghost')).toEqual(['PG', 'PG_X', 'pghost']);
+  });
+
+  test.each(['', '   '])('refuses an empty list, %p', (value) => {
+    expect(passed(value)).toEqual(["--pass-env needs at least one variable's name"]);
+  });
+
+  test.each([
+    ['A,,B', '--pass-env has an empty name in "A,,B"'],
+    ['NPM_TOKEN,', '--pass-env has an empty name in "NPM_TOKEN,"'],
+    [',A', '--pass-env has an empty name in ",A"']
+  ])('refuses an empty name in %p, quoting what was given', (value, said) => {
+    expect(passed(value)).toEqual([said]);
+  });
+
+  test.each(['1ABC', 'A-B', 'A B', 'A.B', 'NPM=TOKEN', '$HOME', 'ÅB'])(
+    'refuses %p, which is not a name, quoting it',
+    (name) => {
+      expect(passed(`OK,${name}`)).toEqual([
+        `--pass-env takes variables' names, and "${name}" is not one: a name is letters, digits and underscores, and starts with no digit`
+      ]);
+    }
+  );
+
+  test.each(['PGHOST', 'PGPASSWORD', 'PGSSLMODE'])(
+    'refuses the libpq variable %s, saying where the address is',
+    (name) => {
+      expect(passed(name)).toEqual([
+        `--pass-env can't give ${name}: libpq's variables are never passed to your commands; the throwaway's address is in DATABASE_URL`
+      ]);
+    }
+  );
+
+  test('says the variable the address is in, as --url-variable names it, for a libpq name', () => {
+    expect(checked({ ...NEEDED, 'url-variable': 'APP_DB', 'pass-env': 'PGHOST' })).toEqual([
+      `--pass-env can't give PGHOST: libpq's variables are never passed to your commands; the throwaway's address is in APP_DB`
+    ]);
+  });
+
+  test('says every wrong name at once, in the order given, beside the other options’ problems', () => {
+    expect(checked({ ...NEEDED, 'time-limit': 'x', 'pass-env': '1A,PGHOST,OK,B-' })).toEqual([
+      '--time-limit must be a whole number of minutes from 1 to 35791',
+      `--pass-env takes variables' names, and "1A" is not one: a name is letters, digits and underscores, and starts with no digit`,
+      `--pass-env can't give PGHOST: libpq's variables are never passed to your commands; the throwaway's address is in DATABASE_URL`,
+      `--pass-env takes variables' names, and "B-" is not one: a name is letters, digits and underscores, and starts with no digit`
+    ]);
+  });
+
+  test('reads a switch given with no text as left out', () => {
+    expect(passed(true)).toEqual([]);
   });
 });

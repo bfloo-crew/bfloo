@@ -16,7 +16,11 @@ each common tool. If your command meets every rule below, the Bfloo CLI can use 
    you name with `--url-variable`. The Bfloo CLI sets it to the throwaway database's address,
    whatever it held in your shell. The libpq variables (`PGHOST`, `PGDATABASE`, `PGPASSWORD` and
    the others that start with `PG` and a capital) are removed, so your tool cannot reach your own
-   database through them. Everything else in your shell's environment is passed on.
+   database through them. Everything else in your shell's environment is passed on by
+   `bfloo review`. At `bfloo gate` the command is given only the variables
+   [listed and named there](gate.md#what-your-commands-are-given): a small environment, and the
+   ones you name with `--pass-env`. A command that needs `NPM_TOKEN` to install its dependencies
+   gets it with `--pass-env NPM_TOKEN`, and a variable the target's connection reads is never given.
 3. **It needs nothing that is not committed.** Dependencies are not installed: use `--install`,
    such as `--install 'npm ci'`, which runs first in each checkout, and has the same time limit.
 4. **It builds the whole schema from nothing at the base.** The throwaway database is empty when

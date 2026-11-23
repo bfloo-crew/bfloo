@@ -124,7 +124,15 @@ describePostgres('replayShown, a started throwaway on a version bfloo does not r
     'names the image it started and removes the container, with no command run',
     async () => {
       const replayed = await replayShown(
-        { repo: '/', base: 'a', head: 'b', command: 'true', shell: dockerShell(), timeLimit: 5000 },
+        {
+          repo: '/',
+          base: 'a',
+          head: 'b',
+          command: 'true',
+          shell: dockerShell(),
+          environment: {},
+          timeLimit: 5000
+        },
         { start: true },
         PINNED_IMAGE,
         undefined,

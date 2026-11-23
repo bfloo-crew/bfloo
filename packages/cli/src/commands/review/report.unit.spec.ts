@@ -173,6 +173,16 @@ describe('renderReview: the direction and the counts', () => {
     ]);
   });
 
+  test.each([
+    ['a short hash', '35e3b30'],
+    ['a full hash', '35e3b30aabbccddeeff001122334455667788990']
+  ])('shows a base or a head given as %s once', (_, ref) => {
+    const commit = '35e3b30aabbccddeeff001122334455667788990';
+    const record = recordOf({ base: revision(ref, commit), head: revision(ref, commit) });
+
+    expect(linesOf(record)[2]).toBe('  35e3b30 ──▶ 35e3b30');
+  });
+
   test('shows the name it is given for the head, not the ref as typed, and leaves the record alone', () => {
     const record = recordOf({ head: revision('HEAD', 'b'.repeat(40)) });
 
@@ -916,6 +926,17 @@ describe('renderReview: an entry for another database, a new file and changes no
         '  Next: fix the danger'
       ].join('\n')
     );
+  });
+
+  test('shows a head given as a hash once in the hint', () => {
+    const { accepted, accepting } = acceptingFor(findings);
+
+    const text = shown(recordOf({ findings, accepted }), {}, 'bbbbbbb', {
+      ...accepting,
+      uncommitted: true
+    });
+
+    expect(text).toContain('the review reads the commit (bbbbbbb)\n');
   });
 
   test('hints as the last line before the link when there is no next step', () => {

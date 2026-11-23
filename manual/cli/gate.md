@@ -23,6 +23,7 @@ bfloo gate --env <name> --deployed <ref> --migrate <command> [options]
 | `--url-variable`   | `<name>`    | `DATABASE_URL`                           | The variable your tool reads the database address from.                                                                                                                                 |
 | `--time-limit`     | `<minutes>` | `10`                                     | Minutes each command may run, 1 to 35791.                                                                                                                                               |
 | `--postgres-image` | `<image>`   | `postgres:16-alpine`, pinned by a digest | The Docker image of the throwaway PostgreSQL, used when the Bfloo CLI starts the database itself (`BFLOO_REPLAY_DATABASE_URL` not set). It must run a supported version, PostgreSQL 16. |
+| `--pass-env`       | `<names>`   |                                          | Variables your commands also get, by name, separated by commas. [What your commands are given](#what-your-commands-are-given) says which they get without it.                           |
 | `--accept-danger`  |             |                                          | Lets through the dangers the project's file does not accept. Set it only in a job a person approved. Drift is never let through.                                                        |
 | `--record`         | `<file>`    |                                          | Writes the gate record's JSON to this file.                                                                                                                                             |
 | `--json`           |             |                                          | Prints the gate record as JSON, for scripts and agents.                                                                                                                                 |
@@ -400,12 +401,96 @@ The deploy steps are written twice here to keep the example whole; in your workf
 one script both jobs call. Other CI systems have the same shape: a manual job, or an approval
 step, that only the people allowed to accept a danger can start.
 
+### What your commands are given
+
+The gate runs in a deploy job, and a deploy job's environment holds what deploys: the target's
+address and password, cloud keys, tokens. Your `--install` and `--migrate` commands run code you do
+not control line by line (a dependency's install script, the migration tool), so they do not start
+from that environment. They start from a small one, made in this order:
+
+1. These variables of the shell, each only when the shell has it: `PATH`, `HOME`, `USER`, `SHELL`,
+   `LANG`, every `LC_*` variable (`LC_ALL`, `LC_CTYPE` and the others), `TZ`, `TMPDIR`, `TERM` and
+   `CI`.
+2. The variables you name with `--pass-env`, again only when the shell has them.
+3. The throwaway's address, in `--url-variable` (`DATABASE_URL` when left out). Nothing overrides
+   it: a variable of that name in the shell, or named in `--pass-env`, never reaches the commands.
+
+Nothing else of the shell is given. A tool that needs a token to install its dependencies, or a
+proxy to reach the registry, gets it by name:
+
+```bash
+bfloo gate --env production --deployed v1.4.0 --install 'npm ci' \
+  --migrate 'npx drizzle-kit migrate' --pass-env NPM_TOKEN,HTTPS_PROXY
+```
+
+`--pass-env` takes names separated by commas (an option cannot be given twice). A space around a
+name is dropped, and a name given twice counts once. A name the shell does not set is no error:
+it is not given, and a command that fails says so (below). `--pass-env` is for the gate only: a
+review's commands get the whole environment, as [`bfloo review`](review.md#environment-variables)
+says.
+
+Two kinds of variable are **never given**, whatever the call says:
+
+- **The variables the target's connection reads** in `bfloo/config.yaml`, so a tool cannot reach
+  your production database by them. Naming one in `--pass-env` is a wrong call (exit code 2),
+  said once the config is read, before the target is checked or anything runs:
+
+  ```text
+  ✗ bfloo gate never gives your commands the variables its target is reached by
+
+    variable   DATABASE_URL
+
+    Next: leave DATABASE_URL out of --pass-env.
+  ```
+
+- **The libpq variables** (`PGHOST`, `PGPASSWORD`, and every name starting with `PG` and a capital
+  letter), which would make a tool that connects through libpq reach your own database. Naming one
+  is a wrong call too:
+
+  ```text
+  ✗ --pass-env can't give PGHOST: libpq's variables are never passed to your commands; the throwaway's address is in DATABASE_URL
+
+    Next: bfloo gate --help lists every option.
+  ```
+
+The other wrong calls, all exit code 2, each said with the name quoted: an empty list
+(`--pass-env ""`), an empty name (`--pass-env "A,,B"`), and a name that is not letters, digits and
+underscores or that starts with a digit.
+
+Docker and git, which the Bfloo CLI runs itself, are not your commands: they run with the whole
+environment of the job, so Docker finds its daemon (`DOCKER_HOST`) and git its credentials.
+
+**A command that fails says what it had.** Every error that names your command, whatever its end
+(an exit code, a signal, its time limit, an interrupt, or an exit code 0 that made no tables),
+has an `environment` field after how it ended. It lists the names the command was given, never a
+value, and the names `--pass-env` asked for that the shell does not set:
+
+```text
+✗ bfloo gate could not be made: the migrate command failed at the deployed commit
+
+  command       bun run scripts/nope.ts
+  commit        adfd243 (main)
+  ended         exit code 1
+  environment   PATH, HOME, USER, SHELL, TMPDIR and DATABASE_URL; pass more with --pass-env
+
+  The end of its output
+  │ error: Module not found "scripts/nope.ts"
+
+  Next: run the command in a clean checkout of main to see why.
+```
+
+With `--pass-env NPM_TOKEN` and no `NPM_TOKEN` in the shell, the field reads
+`PATH, HOME, USER, SHELL, TMPDIR and DATABASE_URL; NPM_TOKEN is not set; pass more with --pass-env`
+(`NPM_TOKEN and HTTPS_PROXY are not set` for two). The names are in the order of the list above,
+the passed ones in the order you gave, and the address's variable last. With `--json`, the same
+sentence is in the message of the problem.
+
 ### Keep the production address out of the checkout's files
 
-The Bfloo CLI removes from your migrate command's environment every variable the target's
-connection reads in the config, so a tool that reads those (Rails or Django settings reading a
-`DB_HOST`, say) finds no way to production in the replay and fails rather than migrating it. It
-gives the tool the throwaway's address in `--url-variable` and nothing else.
+The Bfloo CLI gives your commands none of the variables the target's connection reads in the config
+([what your commands are given](#what-your-commands-are-given)), so a tool that reads those (Rails
+or Django settings reading a `DB_HOST`, say) finds no way to production in the replay and fails
+rather than migrating it.
 
 It cannot remove a file. The replay's checkouts hold the files you committed, and a tool that reads
 a file itself (a `.env` loaded by dotenv, a committed `database.yml` with a host) would read a
@@ -421,20 +506,21 @@ production address in it and migrate production. So:
 | `BFLOO_REPLAY_DATABASE_URL` | The address of the empty throwaway database. When it is not set, Docker starts one. |
 | Those the config reads      | The target's address, as `bfloo ping` reads it: set in the job, never in a file.    |
 
-The migrate command runs in your environment without the variables the target's connection reads
-and without the libpq variables (`PGHOST`, `PGPASSWORD`, and every name starting with `PG` and a
-capital letter), and with the throwaway's address in `--url-variable`. Its output has the address
-and password replaced by `***`.
+Your install and migrate commands start from a small environment, not from the job's: only the
+variables [listed above](#what-your-commands-are-given) and those `--pass-env` names, never the
+variables the target's connection reads and never the libpq variables (`PGHOST`, `PGPASSWORD`, and
+every name starting with `PG` and a capital letter), and with the throwaway's address in
+`--url-variable`. Their output has the address and password replaced by `***`.
 
 ## Exit codes
 
-| Code | When                                                                                                                                                                                                                                           |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | The gate was made and passes.                                                                                                                                                                                                                  |
-| `1`  | The gate was made and blocks: drift, or a `danger` finding that neither the file nor `--accept-danger` accepted. This code is for that alone.                                                                                                  |
-| `2`  | The call is wrong: `--env`, `--deployed` or `--migrate` is left out, `--base` is given (a gate takes `--deployed`), `--time-limit` is not a whole number of minutes from 1 to 35791, or `--env` names an environment the config does not have. |
-| `3`  | The Bfloo CLI crashed: a bug, said on stderr with its stack.                                                                                                                                                                                   |
-| `4`  | The gate could not be made. The reason is said on stderr.                                                                                                                                                                                      |
+| Code | When                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `0`  | The gate was made and passes.                                                                                                                                                                                                                                                                                                                                                        |
+| `1`  | The gate was made and blocks: drift, or a `danger` finding that neither the file nor `--accept-danger` accepted. This code is for that alone.                                                                                                                                                                                                                                        |
+| `2`  | The call is wrong: `--env`, `--deployed` or `--migrate` is left out, `--base` is given (a gate takes `--deployed`), `--time-limit` is not a whole number of minutes from 1 to 35791, `--pass-env` holds an empty list, an empty name, a name that is no variable's, a libpq variable or one the target's connection reads, or `--env` names an environment the config does not have. |
+| `3`  | The Bfloo CLI crashed: a bug, said on stderr with its stack.                                                                                                                                                                                                                                                                                                                         |
+| `4`  | The gate could not be made. The reason is said on stderr.                                                                                                                                                                                                                                                                                                                            |
 
 The gate could not be made (`4`) when:
 
@@ -909,8 +995,10 @@ problem has the kind `no_database`):
 
 A failed migrate command, a folder in no git repository, a ref that names no commit and Docker
 that cannot start the throwaway database are said as they are for
-[`bfloo review`](review.md#a-migrate-command-that-fails), with `bfloo gate` in the first line. A
-record that cannot be written is `✗ bfloo gate could not write <file>`.
+[`bfloo review`](review.md#a-migrate-command-that-fails), with `bfloo gate` in the first line. The
+gate's error for a failed command has one more field, `environment`, which says what the command
+was given ([what your commands are given](#what-your-commands-are-given)). A record that cannot be
+written is `✗ bfloo gate could not write <file>`.
 
 ```text
 ✗ No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it

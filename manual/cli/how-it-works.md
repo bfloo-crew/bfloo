@@ -31,12 +31,15 @@ The Bfloo CLI does not read your migration files. It runs your own migrate comma
    a migration tool's own table, your migrate command made nothing to compare, and the run could not
    be made ([why](migrate-command.md#a-migrate-command-that-made-no-tables)).
 
-Your commands run with your shell's environment, less every variable that starts with `PG` and a
-capital letter (`PGHOST`, `PGPASSWORD`, and the rest), so a tool that connects through libpq
-cannot reach your own database by mistake. `bfloo gate` also removes the variables the target's
-connection reads. The throwaway's address is added in the variable named by `--url-variable`
-(`DATABASE_URL` when left out). Each command may run as long as `--time-limit` allows, 10 minutes
-when left out.
+The commands of `bfloo review` run with your shell's environment, less every variable that starts
+with `PG` and a capital letter (`PGHOST`, `PGPASSWORD`, and the rest), so a tool that connects
+through libpq cannot reach your own database by mistake. The commands of `bfloo gate` start from a
+small environment instead (`PATH`, `HOME`, `LANG`, `CI` and a few more, and the variables you name
+with `--pass-env`), because the gate runs in a deploy job whose environment holds what deploys; it
+never gives them the variables the target's connection reads either
+([what your commands are given](gate.md#what-your-commands-are-given)). For both, the throwaway's
+address is added in the variable named by `--url-variable` (`DATABASE_URL` when left out). Each
+command may run as long as `--time-limit` allows, 10 minutes when left out.
 
 The throwaway database is one of two:
 

@@ -8,6 +8,7 @@ import { asCommand, asKey, asName, asPath, say, sentence, type Words } from '@bf
 import { ACCEPTED_DANGERS_FILE } from '../acceptance/constants.ts';
 import type { ReviewRecord } from '../review/types.ts';
 import { ACCEPT_DANGER_FLAG, NEW_FILE_WORDS } from './constants.ts';
+import { placeOf } from './place.ts';
 import { howMany } from './plural.ts';
 
 // What a review's words are told from: the outcome, the counts, what there is to list, and, in
@@ -262,9 +263,9 @@ export function skippedWords(
  * @param file - The file as a person is shown its path.
  * @param via - `review` or `gate`: which command reads the commit.
  * @param head - The head as the report names it.
- * @param commit - The head's commit, short.
+ * @param commit - The head's commit, in full.
  * @returns The words: `bfloo/accepted-dangers.yaml has changes that are not committed: the review
- * reads the commit (drop-nickname 751f309)`.
+ * reads the commit (drop-nickname 751f309)`; a head that is the commit's hash is shown once.
  */
 export function uncommittedWords(
   file: string,
@@ -272,7 +273,11 @@ export function uncommittedWords(
   head: string,
   commit: string
 ): Words {
-  return say`${asPath(file)} has changes that are not committed: the ${via} reads the commit (${asName(head)} ${commit})`;
+  // The head and its short commit, as the direction says them
+  const place = placeOf(head, commit);
+  const at =
+    place.commit === undefined ? asName(place.name) : say`${asName(place.name)} ${place.commit}`;
+  return say`${asPath(file)} has changes that are not committed: the ${via} reads the commit (${at})`;
 }
 
 /**

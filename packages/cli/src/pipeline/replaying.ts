@@ -16,7 +16,7 @@ import { replayProblemOf } from './replay-problem.ts';
 import { lockedProblem } from './throwaway-lock.ts';
 import { throwawayVersionProblem } from './throwaway-version.ts';
 import { type StartedThrowaway, startThrowaway } from './throwaway.ts';
-import type { ReplayNames, RunProblem } from './types.ts';
+import type { EnvironmentGiven, ReplayNames, RunProblem } from './types.ts';
 
 /** What reads the server's facts, as `@bfloo/database`'s `readServer` does; a spec gives a fake. */
 export type ServerReader = typeof readServer;
@@ -89,7 +89,8 @@ function migratingAt(name: string): StepWords {
  * lock, as no other run has its address.
  *
  * @param input - What the replay is given (`replayMigrations`), less the database and the
- * progress hook.
+ * progress hook: its `shell` is what bfloo's own programs run with, docker here and git in the
+ * replay, and its `environment` what the team's commands start from (as of 2026-11-23).
  * @param throwaway - The database's address and settings (`throwawayOf`); or `start`, for bfloo to
  * start one.
  * @param image - The Docker image to start the database from, used with `start`.
@@ -97,6 +98,8 @@ function migratingAt(name: string): StepWords {
  * @param names - What the base's and the head's steps are called.
  * @param readVersion - What reads the server's version, `readServer`; a spec gives a fake, as no
  * spec starts a PostgreSQL of another version.
+ * @param given - What a gate's commands were given, told as data so an error naming one says
+ * what it had (`replayProblemOf`); left out for a review's, which says nothing of it.
  * @returns The database after each commit and the PostgreSQL version it ran on; or why the replay
  * stopped, a throwaway on a version bfloo does not work with (`throwawayVersionProblem`), or a
  * given one another run holds the lock of (`lockedProblem`), said as `no_database`.
@@ -107,7 +110,8 @@ export async function replayShown(
   image: string,
   shown: Checklist | undefined,
   names: ReplayNames,
-  readVersion: ServerReader = readServer
+  readVersion: ServerReader = readServer,
+  given?: EnvironmentGiven
 ): Promise<ReplayedOn | ReplayFailure> {
   // 1. The database: the one given, locked against another run's use and said as used, or one
   // started. A lock that can't be tried (the address can't be reached) is no refusal: the server's
@@ -195,6 +199,6 @@ export async function replayShown(
 
   // 3. A replay that stopped is said by its caller, after the failed step, in words
   return 'problem' in replayed
-    ? { kind: 'replay_failed', problem: replayProblemOf(replayed.problem, names) }
+    ? { kind: 'replay_failed', problem: replayProblemOf(replayed.problem, names, given) }
     : { ...replayed, postgresVersion };
 }

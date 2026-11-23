@@ -2,8 +2,9 @@
 // in them, and a small migrator standing in for the team's tool: a deploy that passes, drift that
 // blocks, a danger that blocks and that `--accept-danger` lets through (drift never), the problems
 // with their exit codes, `--json` and `--record`, a target that is only read (its catalog
-// unchanged, a role with read rights alone able to run the gate), and the addresses kept out of
-// everything printed
+// unchanged, a role with read rights alone able to run the gate), what its commands are given (the
+// small environment, `--pass-env`, the address, bfloo's own docker with the whole shell) and what a
+// command that fails says it had, and the addresses kept out of everything printed
 
 import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -33,6 +34,7 @@ import { REPLAY_LOCK_KEY } from '../../pipeline/constants.ts';
 import { run } from '../../program/run.ts';
 import { VERSION } from '../../program/version.ts';
 import { FINDINGS_DOCS } from '../../review/constants.ts';
+import { fakeDocker } from '../../test/docker.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
 import { MASKED_VERSION, maskedVersion, versionOf } from '../../test/server-version.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
@@ -983,6 +985,292 @@ describePostgres("the run's server", () => {
     });
   });
 
+  describe('bfloo gate, what its commands are given', () => {
+    // The variables a command saw, by name, as `env` printed them; the ones its shell adds
+    // itself (`PWD`, `SHLVL`, `_`) are left out
+    function variablesOf(printed: string): Record<string, string> {
+      const own = new Set(['PWD', 'OLDPWD', 'SHLVL', '_']);
+      return Object.fromEntries(
+        printed
+          .split('\n')
+          .filter((line) => line.includes('='))
+          .map((line): [string, string] => [
+            line.slice(0, line.indexOf('=')),
+            line.slice(line.indexOf('=') + 1)
+          ])
+          .filter(([name]) => !own.has(name))
+      );
+    }
+
+    // A deploy that adds a table, whose migrate command writes its environment to a file first:
+    // the shell is the deploy's, with `extra` besides; the variables the command saw, and the
+    // throwaway's connection
+    async function seenBy(extra: Record<string, string>, ...more: string[]) {
+      const { repo, shell, throwaway } = await addingATable();
+      const seen = join(tempFolder(), 'environment.txt');
+
+      const outcome = await gate(
+        argsWith(`env > "${seen}" && ${MIGRATE}`, '--json', ...more),
+        repo,
+        { ...shell, ...extra }
+      );
+      return {
+        outcome,
+        throwaway: throwaway.connection,
+        seen: variablesOf(readFileSync(seen, 'utf8'))
+      };
+    }
+
+    test('gives the migrate command the small environment alone, and the throwaway’s address', async () => {
+      const { outcome, throwaway, seen } = await seenBy({
+        HOME: '/home/ci',
+        LANG: 'C.UTF-8',
+        LC_TIME: 'C',
+        LC_ALL: 'C',
+        TZ: 'UTC',
+        CI: 'true',
+        DEPLOY_SECRET: 'deploys',
+        AWS_SECRET_ACCESS_KEY: 'cloud'
+      });
+
+      expect(outcome.exitCode).toBe(0);
+      expect(Object.keys(seen).sort()).toEqual([
+        'CI',
+        'DATABASE_URL',
+        'HOME',
+        'LANG',
+        'LC_ALL',
+        'LC_TIME',
+        'PATH',
+        'TZ'
+      ]);
+      expect(seen).toMatchObject({ HOME: '/home/ci', LC_ALL: 'C', CI: 'true' });
+      expect(seen.DATABASE_URL).toBe(urlOf(throwaway));
+    });
+
+    test('gives it none of the deploy’s secrets, its replay address or the target’s', async () => {
+      const { seen } = await seenBy({ DEPLOY_SECRET: 'deploys' });
+
+      expect(seen).not.toHaveProperty('DEPLOY_SECRET');
+      expect(seen).not.toHaveProperty('BFLOO_REPLAY_DATABASE_URL');
+      expect(seen).not.toHaveProperty('PRODUCTION_DATABASE_URL');
+      expect(seen).not.toHaveProperty('GIT_CONFIG_GLOBAL');
+    });
+
+    test('gives it the variables --pass-env names that the shell has, and not those it lacks', async () => {
+      const { outcome, seen } = await seenBy(
+        { NPM_TOKEN: 'registry', HTTPS_PROXY: 'proxy', OTHER: 'not named' },
+        '--pass-env',
+        ' NPM_TOKEN , HTTPS_PROXY,NPM_TOKEN,MISSING '
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(seen).toMatchObject({ NPM_TOKEN: 'registry', HTTPS_PROXY: 'proxy' });
+      expect(seen).not.toHaveProperty('OTHER');
+      expect(seen).not.toHaveProperty('MISSING');
+    });
+
+    test('lets nothing override the address, its variable named in --pass-env included', async () => {
+      const { outcome, throwaway, seen } = await seenBy(
+        { DATABASE_URL: 'postgresql://evil' },
+        '--pass-env',
+        'DATABASE_URL'
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(seen.DATABASE_URL).toBe(urlOf(throwaway));
+    });
+
+    test('gives the address in the variable --url-variable names, and no DATABASE_URL', async () => {
+      const { throwaway, seen } = await seenBy(
+        { DATABASE_URL: 'postgresql://not-given' },
+        '--url-variable',
+        'APP_DB'
+      );
+
+      expect(seen.APP_DB).toBe(urlOf(throwaway));
+      expect(seen).not.toHaveProperty('DATABASE_URL');
+    });
+
+    test('runs bfloo’s own docker with the whole shell, a variable that is not listed included', async () => {
+      // No address for the throwaway, so bfloo starts one with the fake docker, which writes what
+      // it sees and fails to start it
+      const { repo, shell } = await addingATable();
+      const docker = fakeDocker(`echo "$DEPLOY_SECRET" > "$(dirname "$0")/seen"\nexit 1`);
+      const { BFLOO_REPLAY_DATABASE_URL: _given, ...others } = shell;
+
+      const outcome = await gate(argsOf(), repo, {
+        ...others,
+        PATH: `${docker.folder}:${gitEnvironment().PATH}`,
+        DEPLOY_SECRET: 'docker-sees-this'
+      });
+
+      expect(outcome.exitCode).toBe(4);
+      expect(readFileSync(join(docker.folder, 'seen'), 'utf8').trim()).toBe('docker-sees-this');
+    });
+
+    test('refuses a variable the target is reached by in --pass-env, with 2, before the target is checked', async () => {
+      const { repo, shell } = await addingATable();
+      const ran = join(tempFolder(), 'ran');
+      // A target that could not be reached: the call is refused before anyone looks
+      const unreachable = `postgresql://app:hunter2secret@127.0.0.1:${await closedPort()}/prod`;
+
+      const outcome = await gate(
+        argsWith(`touch "${ran}"; ${MIGRATE}`, '--pass-env', 'NPM_TOKEN,PRODUCTION_DATABASE_URL'),
+        repo,
+        { ...shell, PRODUCTION_DATABASE_URL: unreachable }
+      );
+
+      expect(outcome).toEqual({
+        exitCode: 2,
+        stdout: '',
+        stderr: linesOf(
+          '✗ bfloo gate never gives your commands the variables its target is reached by',
+          '',
+          '  variable   PRODUCTION_DATABASE_URL',
+          '',
+          '  Next: leave PRODUCTION_DATABASE_URL out of --pass-env.'
+        )
+      });
+      expect(existsSync(ran)).toBe(false);
+    });
+
+    test('says it as an invalid_option problem for --json', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await gate(
+        argsOf('--json', '--pass-env', 'PRODUCTION_DATABASE_URL'),
+        repo,
+        shell
+      );
+
+      expect(outcome.exitCode).toBe(2);
+      expect(JSON.parse(outcome.stdout).problems).toEqual([
+        {
+          kind: 'invalid_option',
+          message:
+            'bfloo gate never gives your commands the variables its target is reached by: PRODUCTION_DATABASE_URL. Leave PRODUCTION_DATABASE_URL out of --pass-env.'
+        }
+      ]);
+    });
+
+    test('refuses a libpq variable in --pass-env with 2, as it refuses a name that is no variable’s', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await gate(argsOf('--pass-env', 'PGPASSWORD,1X'), repo, shell);
+
+      expect(outcome.exitCode).toBe(2);
+      expect(outcome.stdout).toBe('');
+      expect(outcome.stderr).toContain(
+        `✗ --pass-env can't give PGPASSWORD: libpq's variables are never passed to your commands; the throwaway's address is in DATABASE_URL`
+      );
+      expect(outcome.stderr).toContain(`and "1X" is not one`);
+    });
+  });
+
+  describe('bfloo gate, a command that fails says what it had', () => {
+    // A deploy that adds a table, run with this migrate command, the shell's extra variables and
+    // more arguments: the exit code and the text on stderr, and the `--json` message of its one
+    // problem from a run of its own on an empty throwaway database
+    async function failed(migrate: string, extra: Record<string, string>, ...more: string[]) {
+      const { repo, shell } = await addingATable();
+      const given = { ...shell, ...extra };
+      const text = await gate(argsWith(migrate, ...more), repo, given);
+      const json = await gate(
+        argsWith(migrate, '--json', ...more),
+        repo,
+        (await withEmptyThrowaway(given)).shell
+      );
+      return {
+        exitCode: text.exitCode,
+        stderr: text.stderr,
+        message: String(JSON.parse(json.stdout).problems[0].message),
+        repo
+      };
+    }
+
+    test('names the variables it was given, after how it ended, and how to pass more', async () => {
+      const outcome = await failed('exit 3', { HOME: '/h', LANG: 'C', CI: 'true' });
+
+      expect(outcome.exitCode).toBe(4);
+      expect(outcome.stderr).toContain(
+        linesOf(
+          '  command       exit 3',
+          `  commit        ${shortOf(outcome.repo, 'main~1')} (main~1)`,
+          '  ended         exit code 3',
+          '  printed       nothing',
+          '  environment   PATH, HOME, LANG, CI and DATABASE_URL; pass more with --pass-env'
+        )
+      );
+    });
+
+    test('says the same in the --json message, as it says the other fields', async () => {
+      const outcome = await failed('exit 3', { HOME: '/h' });
+
+      expect(outcome.message).toContain(
+        ' ended: exit code 3. printed: nothing. environment: PATH, HOME and DATABASE_URL; pass more with --pass-env. '
+      );
+    });
+
+    test('says the passed variables in the order given, and the address’s variable last', async () => {
+      const outcome = await failed(
+        'exit 3',
+        { NPM_TOKEN: 't', HTTPS_PROXY: 'p' },
+        '--pass-env',
+        'HTTPS_PROXY,NPM_TOKEN',
+        '--url-variable',
+        'APP_DB'
+      );
+
+      expect(outcome.stderr).toContain(
+        '  environment   PATH, HTTPS_PROXY, NPM_TOKEN and APP_DB; pass more with --pass-env\n'
+      );
+    });
+
+    test('says a variable asked for and not set, and holds no value', async () => {
+      const one = await failed(
+        'exit 3',
+        { NPM_TOKEN: 'registry-token' },
+        '--pass-env',
+        'HTTPS_PROXY,NPM_TOKEN'
+      );
+      const two = await failed('exit 3', {}, '--pass-env', 'NPM_TOKEN,HTTPS_PROXY');
+
+      expect(one.stderr).toContain(
+        '  environment   PATH, NPM_TOKEN and DATABASE_URL; HTTPS_PROXY is not set; pass more with --pass-env\n'
+      );
+      expect(two.stderr).toContain(
+        '  environment   PATH and DATABASE_URL; NPM_TOKEN and HTTPS_PROXY are not set; pass more with --pass-env\n'
+      );
+      expect(one.stderr).not.toContain('registry-token');
+      expect(one.message).not.toContain('registry-token');
+    });
+
+    test('says it for the install command, which gets the same environment', async () => {
+      const installing = await failed('true', {}, '--install', 'exit 5');
+
+      expect(installing.stderr).toContain('the install command failed at the deployed commit');
+      expect(installing.stderr).toContain(
+        '  environment   PATH and DATABASE_URL; pass more with --pass-env\n'
+      );
+    });
+
+    test('says it when the migrate command ends with 0 and made no tables', async () => {
+      const outcome = await failed('true', { LANG: 'C' });
+
+      expect(outcome.stderr).toContain('the migrate command made no tables');
+      expect(outcome.stderr).toContain(
+        linesOf(
+          '  ended         exit code 0 at both',
+          '  environment   PATH, LANG and DATABASE_URL; pass more with --pass-env'
+        )
+      );
+      expect(outcome.message).toContain(
+        'environment: PATH, LANG and DATABASE_URL; pass more with --pass-env.'
+      );
+    });
+  });
+
   describe('bfloo gate, drift told by name', () => {
     test('tells a column renamed on the target as one removed and one added, never a rename', async () => {
       const { repo, shell, target } = await addingATable();
@@ -1238,9 +1526,10 @@ describePostgres("the run's server", () => {
         stderr: linesOf(
           '✗ bfloo gate could not be made: the migrate command made no tables',
           '',
-          '  command   true',
-          `  commits   main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}`,
-          '  ended     exit code 0 at both',
+          '  command       true',
+          `  commits       main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}`,
+          '  ended         exit code 0 at both',
+          '  environment   PATH and DATABASE_URL; pass more with --pass-env',
           '',
           '  Next: check that the command runs your migrations on the database in DATABASE_URL.',
           `  See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`
@@ -1288,7 +1577,7 @@ describePostgres("the run's server", () => {
         problems: [
           {
             kind: 'replay_failed',
-            message: `bfloo gate could not be made: the migrate command made no tables. command: true. commits: main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}. ended: exit code 0 at both. Check that the command runs your migrations on the database in MIGRATIONS_URL. See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`
+            message: `bfloo gate could not be made: the migrate command made no tables. command: true. commits: main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}. ended: exit code 0 at both. environment: PATH and MIGRATIONS_URL; pass more with --pass-env. Check that the command runs your migrations on the database in MIGRATIONS_URL. See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`
           }
         ]
       });

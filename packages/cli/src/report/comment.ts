@@ -26,6 +26,7 @@ import type { FindingGroup } from './finding-parts.ts';
 import type { TreeEntry } from './grouped-tree.ts';
 import { codeFence, markdownText, markdownWords } from './markdown-words.ts';
 import { wrappedMarkdown } from './markdown-wrap.ts';
+import { placeOf } from './place.ts';
 import { howMany } from './plural.ts';
 import { LEFT_OUT_INTRO, leftOutSentence } from './report-words.ts';
 import { acceptedTally, branchNote, nextWords, verdictSentence } from './review-words.ts';
@@ -245,11 +246,20 @@ function commitText(commit: string): string {
   return /^[0-9a-f]+$/i.test(short) ? short : inlineCode(short);
 }
 
+// One end of the direction as `placeOf` says it (as of 2026-11-23): a name in a code span and its
+// commit after it; the short hash alone, in a code span, when the name is that hash
+function placeMarkdown(name: string, commit: string): string {
+  const place = placeOf(name, commit);
+  return place.commit === undefined
+    ? inlineCode(place.name)
+    : `${inlineCode(place.name)} ${commitText(place.commit)}`;
+}
+
 // The direction: the base's name and the merge base's commit, an arrow, the head's name and commit,
 // then the note saying the head branched off the base, as the terminal's direction says it
 function directionMarkdown(record: ReviewRecord, headName: string): string[] {
-  const from = `${inlineCode(record.base.ref)} ${commitText(record.base.commit)}`;
-  const to = `${inlineCode(headName)} ${commitText(record.head.commit)}`;
+  const from = placeMarkdown(record.base.ref, record.base.commit);
+  const to = placeMarkdown(headName, record.head.commit);
   return [`${from} → ${to}`, '', `_${branchNote(headName, record.base.ref, inlineCode)}_`];
 }
 

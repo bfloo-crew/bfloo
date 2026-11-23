@@ -34,6 +34,22 @@ export interface ReplayNames {
 }
 
 /**
+ * What a gate's commands were given, told by the gate as data to the step it shares with a review
+ * (`replayOrRefuse`), so an error naming a command can say what it had (as of 2026-11-23). A
+ * review tells nothing: its commands get the whole shell, which an error does not list. Names
+ * only, never a value.
+ */
+export interface EnvironmentGiven {
+  /**
+   * The variables the commands were given, in the order the gate gives them: the small
+   * environment's, those passed with `--pass-env`, the address's variable last.
+   */
+  names: readonly string[];
+  /** The names `--pass-env` asked for that the shell does not set, in the order given. */
+  notSet: readonly string[];
+}
+
+/**
  * Why a run could not be made, as the parts an error is drawn from (`errorBlock`) and a `--json`
  * message is written from (`refusal`), built where the cause is found (as of 2026-11-21). Every
  * part is words, so a name, a command, a path or a variable keeps its mark.

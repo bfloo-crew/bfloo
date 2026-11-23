@@ -115,6 +115,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     headCommit: commits.headCommit,
     headName,
     shell,
+    environment: shell,
     throwaway,
     shown,
     format,

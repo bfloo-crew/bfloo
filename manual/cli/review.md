@@ -299,7 +299,10 @@ Your own migrate command runs in your shell's environment, with these changes:
   with `PG` and a capital letter) are removed, so a tool cannot reach your own database through
   them.
 
-Everything else in your environment is passed on. The address and its password are replaced by
+Everything else in your environment is passed on, because a review runs on a pull request and
+must run your tool as your CI does. [`bfloo gate`](gate.md#what-your-commands-are-given) differs:
+it runs in the deploy job, whose environment holds what deploys, and gives its commands a small
+environment instead. The address and its password are replaced by
 `***` in every line of your command's output that the Bfloo CLI shows (a password of four
 characters or more wherever it appears, a shorter one only where it stands alone; the address
 always is).

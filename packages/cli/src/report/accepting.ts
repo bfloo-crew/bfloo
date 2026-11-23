@@ -29,7 +29,7 @@ export function entryBlock(entries: readonly string[]): Line[] {
  * @param accepting - What the run tells of the accepted dangers.
  * @param via - `review` or `gate`.
  * @param head - The head as the report names it.
- * @param commit - The head's commit, as the report shows it.
+ * @param commit - The head's commit, in full.
  * @returns The line, marked as a note; none when the file has nothing uncommitted.
  */
 export function uncommittedNote(

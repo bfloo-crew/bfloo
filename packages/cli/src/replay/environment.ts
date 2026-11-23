@@ -7,15 +7,17 @@ import { DEFAULT_URL_VARIABLE, LIBPQ_VARIABLE } from './constants.ts';
 import type { ReplayInput } from './types.ts';
 
 /**
- * Builds the environment the commands run in: the person's shell without its libpq variables, then
- * the extra variables, then the address in its variable, which nothing overrides.
+ * Builds the environment the team's commands run in: the environment they start from
+ * (`ReplayInput.environment`) without its libpq variables, then the extra variables, then the
+ * address in its variable, which nothing overrides. bfloo's own programs never get it: they run
+ * with `ReplayInput.shell`.
  *
  * @param input - The replay's input.
  * @returns The whole environment.
  */
 export function commandEnvironment(input: ReplayInput): Record<string, string | undefined> {
-  // 1. The shell, less what would make a tool connect to the person's own database
-  const own = Object.entries(input.shell).filter(([name]) => !LIBPQ_VARIABLE.test(name));
+  // 1. What they start from, less what would make a tool connect to the person's own database
+  const own = Object.entries(input.environment).filter(([name]) => !LIBPQ_VARIABLE.test(name));
 
   // 2. The extras on it, and the address last
   return {

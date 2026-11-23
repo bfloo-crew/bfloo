@@ -19,7 +19,7 @@ import type { PipelineOptions } from './options.ts';
 import { refusal } from './refusal.ts';
 import { noTablesProblem } from './replay-problem.ts';
 import { type ReplayedOn, replayShown, type ServerReader } from './replaying.ts';
-import type { ReplayNames, RunCommand } from './types.ts';
+import type { EnvironmentGiven, ReplayNames, RunCommand } from './types.ts';
 
 /** What judging the replay gives: the parts of a record that come from it, and the texts' own. */
 export interface Judged extends Acceptance {
@@ -69,8 +69,12 @@ export function madeNoTables(replayed: Replayed): boolean {
  * deployed for a gate.
  * @param input.headCommit - The head's full hash.
  * @param input.headName - The head as the report names it.
- * @param input.shell - The environment the team's commands start from: the process's for a review,
- * the gate's without the variables its target is reached by.
+ * @param input.shell - What bfloo's own programs run with, docker and git: the process's, whole,
+ * for both commands.
+ * @param input.environment - What the team's commands start from: a review's whole shell, a gate's
+ * small environment (`gateEnvironmentOf`); the replay leaves libpq's variables out of either.
+ * @param input.given - What a gate's commands were given, as data, for an error that names one to
+ * say what it had; left out for a review, whose errors say nothing of it.
  * @param input.throwaway - The database's address and settings (`throwawayOf`), or `start`.
  * @param input.shown - The run's checklist; none shows nothing.
  * @param input.format - `text` for a person, `json` when the command was given `--json`.
@@ -92,6 +96,8 @@ export async function replayOrRefuse(input: {
   headCommit: string;
   headName: string;
   shell: Readonly<Record<string, string | undefined>>;
+  environment: Readonly<Record<string, string | undefined>>;
+  given?: EnvironmentGiven;
   throwaway: Parameters<typeof replayShown>[1];
   shown: Checklist | undefined;
   format: Format;
@@ -113,6 +119,7 @@ export async function replayOrRefuse(input: {
       head: input.headCommit,
       command: options.migrate,
       shell: input.shell,
+      environment: input.environment,
       timeLimit: options.timeLimit,
       ...(options.install === undefined ? {} : { install: options.install }),
       ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
@@ -121,7 +128,8 @@ export async function replayOrRefuse(input: {
     options.postgresImage,
     shown,
     names,
-    input.readVersion
+    input.readVersion,
+    input.given
   );
 
   // 2. A replay that stopped ends the run, the checklist finished first
@@ -146,7 +154,8 @@ export async function replayOrRefuse(input: {
       command: options.migrate,
       base: { name: options.start, commit: input.startCommit },
       head: { name: input.headName, commit: input.headCommit },
-      ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
+      ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable }),
+      ...(input.given === undefined ? {} : { given: input.given })
     });
     return {
       outcome: refusal(

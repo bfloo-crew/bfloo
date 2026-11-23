@@ -1046,6 +1046,51 @@ describePostgres("the run's server", () => {
     });
   });
 
+  describe('bfloo review, what its commands are given', () => {
+    test('gives them the whole shell less libpq’s variables, as its project’s tool runs in CI', async () => {
+      const { connection } = await freshDatabase();
+      const seen = join(tempFolder(), 'environment.txt');
+
+      const outcome = await review(
+        argsWith(`env > "${seen}" && ${MIGRATE}`, '--json'),
+        addingATable(),
+        shellOf(connection, { DEPLOY_SECRET: 'kept', PGHOST: 'prod.example.com' })
+      );
+      const environment = readFileSync(seen, 'utf8');
+
+      expect(outcome.exitCode).toBe(0);
+      expect(environment).toContain('DEPLOY_SECRET=kept');
+      expect(environment).toContain('BFLOO_REPLAY_DATABASE_URL=');
+      expect(environment).toContain('DATABASE_URL=');
+      expect(environment).not.toContain('PGHOST');
+    });
+
+    test('says nothing of an environment when a command fails, in the text or in JSON', async () => {
+      const { connection } = await freshDatabase();
+      const shell = shellOf(connection, { DEPLOY_SECRET: 'kept' });
+
+      const text = await review(argsWith('exit 3'), addingATable(), shell);
+      const json = await review(argsWith('exit 3', '--json'), addingATable(), shell);
+
+      expect(text.exitCode).toBe(4);
+      expect(text.stderr).toContain('the migrate command failed at the base commit');
+      expect(text.stderr).not.toContain('  environment   ');
+      expect(text.stderr).not.toContain('--pass-env');
+      expect(json.stdout).not.toContain(' environment: ');
+      expect(json.stdout).not.toContain('--pass-env');
+    });
+
+    test('says nothing of an environment when the migrate command made no tables', async () => {
+      const { connection } = await freshDatabase();
+
+      const outcome = await review(argsWith('true'), addingATable(), shellOf(connection));
+
+      expect(outcome.exitCode).toBe(4);
+      expect(outcome.stderr).toContain('the migrate command made no tables');
+      expect(outcome.stderr).not.toContain('  environment   ');
+    });
+  });
+
   describe('bfloo review, the PostgreSQL it replayed on', () => {
     test('says the server’s own version in full in the footer, the comment and the record', async () => {
       const { connection } = await freshDatabase();

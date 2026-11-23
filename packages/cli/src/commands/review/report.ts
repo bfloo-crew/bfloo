@@ -7,7 +7,6 @@ import type { Label } from '@bfloo/terminal';
 import { asPath, say } from '@bfloo/words';
 
 import { type Accepting, NO_ACCEPTING } from '../../acceptance/accepting.ts';
-import { shortCommit } from '../../lib/git.ts';
 import { directionLines } from '../../output/direction.ts';
 import { nextStep } from '../../output/next-step.ts';
 import type { ExitCode, Line, Text } from '../../output/types.ts';
@@ -19,6 +18,7 @@ import { recordCounts } from '../../report/counts.ts';
 import { findingsLink } from '../../report/findings-link.ts';
 import { reportFooter } from '../../report/footer.ts';
 import { listed } from '../../report/listing.ts';
+import { placeOf } from '../../report/place.ts';
 import { branchNote, nextWords, verdictSentence } from '../../report/review-words.ts';
 import { changeEntries, findingEntries } from '../../report/tree-entries.ts';
 import type { ReviewRecord } from '../../review/types.ts';
@@ -145,14 +145,14 @@ export function renderReview(
   // 2. Each part that has anything to say, under it
   return assembled(verdict, [
     directionLines({
-      from: { name: record.base.ref, commit: shortCommit(record.base.commit) },
-      to: { name: headName, commit: shortCommit(record.head.commit) },
+      from: placeOf(record.base.ref, record.base.commit),
+      to: placeOf(headName, record.head.commit),
       kind: 'change',
       note: branchNote(headName, record.base.ref)
     }),
     [recordCounts(record)],
     listing(record, accepting),
-    uncommittedNote(accepting, 'review', headName, shortCommit(record.head.commit)),
+    uncommittedNote(accepting, 'review', headName, record.head.commit),
     advice(record, accepting),
     footer(record, written)
   ]);

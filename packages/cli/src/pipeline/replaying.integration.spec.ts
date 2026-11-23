@@ -58,6 +58,7 @@ function replayOn(
       head: 'main',
       command,
       shell: gitEnvironment(),
+      environment: gitEnvironment(),
       timeLimit: 30_000
     },
     given,

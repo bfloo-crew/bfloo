@@ -29,6 +29,7 @@ import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
 import { gateRecordOf } from '../../review/gate-record.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
+import { gateEnvironmentOf, targetVariableProblems } from './environment.ts';
 import { GATE_OPTIONS, optionsOf } from './options.ts';
 import { exitCodeOf, renderGate } from './report.ts';
 import { checkingStep, readingStep } from './steps.ts';
@@ -69,6 +70,12 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const target = targetSettingsOf(config, project, options.environment, shell);
   if ('problem' in target) {
     return refusal('target_failed', [target.problem], format, 'gate');
+  }
+  // A variable the target is reached by is never given to a command, so naming one in
+  // `--pass-env` is a wrong call, said before the target is checked or anything runs
+  const passed = targetVariableProblems(options.passEnv, target.variables);
+  if (passed !== undefined) {
+    return wrongCall(passed.problems, passed.next, format);
   }
 
   // 4. The git repository the folder is in, and the throwaway database's settings, which must not
@@ -155,21 +162,27 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   }
 
   // 8. The migrations replayed from the deployed commit, each step a line of the checklist.
-  // The team's tool is given the shell without the variables the target's connection reads (the
-  // address's own variable is overridden by the replay either way): a tool reading the target's
-  // variables would otherwise run the migrations on it. The head is named as the report names it
+  // The team's commands start from a small environment (`gateEnvironmentOf`), not the shell of a
+  // deploy job, which holds what deploys; it has none of the variables the target's connection
+  // reads either, as a tool reading them would run the migrations on the target. bfloo's own
+  // programs, docker and git, keep the process's shell whole. The head is named as the report
+  // names it
   const headName = headNameOf(root, options.head, shell);
-  const targetVariables = new Set(target.variables);
-  const replayShell = Object.fromEntries(
-    Object.entries(shell).filter(([name]) => !targetVariables.has(name))
-  );
+  const { environment, given } = gateEnvironmentOf({
+    shell,
+    passEnv: options.passEnv,
+    targetVariables: target.variables,
+    ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
+  });
   const replayed = await replayOrRefuse({
     options,
     repo: root,
     startCommit: commits.startCommit,
     headCommit: commits.headCommit,
     headName,
-    shell: replayShell,
+    shell,
+    environment,
+    given,
     throwaway,
     shown,
     format,
@@ -270,13 +283,21 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * refused before anything runs (a best effort, as `localhost` and `127.0.0.1`, or an alias, look
  * different).
  *
- * The team's commands run in an environment that holds none of the variables the target's
- * connection reads in the config (only the throwaway's address, in `--url-variable`), so a tool
- * that reads those (Rails or Django settings reading `DB_HOST`, say) finds no way to production
- * and fails instead of migrating it. bfloo can't strip a file: a tool that reads its own `.env`
- * file itself (dotenv) could still find a production address there, so production addresses
- * belong out of the files the deploy job's checkout holds (as of 2026-11-12). The manual says so
- * for a reader (`manual/cli/gate.md`).
+ * The team's commands start from a small environment, not the deploy job's shell, which holds
+ * what deploys (as of 2026-11-23): `PATH`, `HOME`, `USER`, `SHELL`, `LANG`, every `LC_*`, `TZ`,
+ * `TMPDIR`, `TERM` and `CI`, each when the shell has it (`GATE_ENVIRONMENT`); then the variables
+ * `--pass-env` names (names separated by commas, each a wrong call when empty, not a name, a
+ * libpq variable, or one the target's connection reads, which the gate says once the config is
+ * read); then the throwaway's address, in `--url-variable`, which nothing overrides
+ * (`gateEnvironmentOf`). So a tool that reads the target's variables (Rails or Django settings
+ * reading `DB_HOST`, say) finds no way to production and fails instead of migrating it, and an
+ * install script or the migration tool runs with none of the deploy's secrets unless they are
+ * named. A command that fails says what it had, the names alone (`environment`). bfloo's own
+ * programs, docker and git, run with the process's shell, whole. bfloo can't strip a file: a tool
+ * that reads its own `.env` file itself (dotenv) could still find a production address there, so
+ * production addresses belong out of the files the deploy job's checkout holds (as of
+ * 2026-11-12). The manual says so for a reader (`manual/cli/gate.md`). `bfloo review` gives its
+ * commands the whole shell instead, less libpq's variables.
  *
  * The gate is `blocked` when the target differs from what the deployed commit makes (drift, by
  * name, ignoring the tables both leave out), which nothing lets through, or when the head's
@@ -293,7 +314,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * Exit code 0 when the gate passes; 1 when it blocks (drift, or a danger finding not accepted),
  * and for that alone; 2 when `--env`, `--deployed` or `--migrate` is left out, `--base` is given
  * (a gate takes `--deployed`; `misnamed` says so), `--time-limit` is no whole number of minutes
- * from 1 to 35791, or `--env` names an environment the config doesn't have; 4 when the gate could
+ * from 1 to 35791, `--pass-env` holds an empty list, an empty name, a name that is no variable's
+ * or a libpq variable's (as of 2026-11-23), or `--env` names an environment the config doesn't
+ * have, or `--pass-env` names a variable the target's connection reads; 4 when the gate could
  * not be made: no project or a config with problems, the target not set up here, unusable,
  * unreachable, refused or not PostgreSQL 16, no git repository, the throwaway database's variable
  * unusable (or naming the target), or unset with Docker not installed or not running or an image
@@ -317,6 +340,7 @@ export const GATE: Command = {
   summary: 'block a deploy to a database that has drifted, or a dangerous change',
   examples: [
     'bfloo gate --env production --deployed v1.4.0 --migrate "npx drizzle-kit migrate"',
+    'bfloo gate --env production --deployed v1.4.0 --migrate "npx drizzle-kit migrate" --pass-env NPM_TOKEN',
     'bfloo gate --env production --deployed v1.4.0 --migrate "npx drizzle-kit migrate" --accept-danger'
   ],
   exitCodes: [

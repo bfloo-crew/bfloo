@@ -1,7 +1,8 @@
 // `replayProblemOf`: every way a replay can stop, said as a problem of the run: which command
 // failed and how it ended, at which commit and by which name, the end of its output or that it
-// printed nothing, and what to do; a database that isn't empty or can't be read; a commit git can't
-// check out; `noTablesProblem`: a migrate command that made no tables, with the commits, the
+// printed nothing, what a gate's command had (`environment`, after however it ended, and none for a
+// review), and what to do; a database that isn't empty or can't be read; a commit git can't check
+// out; `noTablesProblem`: a migrate command that made no tables, with the commits, the
 // variable and the page; `limitWords`: a time limit said in the unit `--time-limit` takes, minutes,
 // and in seconds when it is not a whole number of minutes
 
@@ -199,6 +200,90 @@ describe('replayProblemOf: the other ways a replay stops', () => {
   });
 });
 
+// What a gate's commands were given, as the gate tells the shared step
+const GIVEN = { names: ['PATH', 'HOME', 'LANG', 'CI', 'DATABASE_URL'], notSet: [] };
+
+// The words the gate's `environment` field says for the names above
+const GIVEN_WORDS = 'PATH, HOME, LANG, CI and DATABASE_URL; pass more with --pass-env';
+
+describe('replayProblemOf, what a gate’s command had', () => {
+  test.each([
+    { ended: { found: 'exit', code: 1 } as const, name: 'an exit code' },
+    { ended: { found: 'timed_out', limit: 600_000 } as const, name: 'the time limit' },
+    { ended: { found: 'signal', signal: 'SIGKILL' } as const, name: 'a signal' },
+    { ended: { found: 'interrupted' } as const, name: 'an interrupt' }
+  ])('says it after how the command ended, whatever the end: $name', ({ ended }) => {
+    const problem = replayProblemOf(failed({ ended }), NAMES, GIVEN);
+
+    expect(fieldsOf(problem).map(([label]) => label)).toEqual([
+      'command',
+      'commit',
+      'ended',
+      'environment'
+    ]);
+    expect(fieldsOf(problem).at(-1)).toEqual(['environment', GIVEN_WORDS]);
+  });
+
+  test('says it after `printed` when the command printed nothing', () => {
+    const problem = replayProblemOf(failed({ output: '' }), NAMES, GIVEN);
+
+    expect(fieldsOf(problem).map(([label]) => label)).toEqual([
+      'command',
+      'commit',
+      'ended',
+      'printed',
+      'environment'
+    ]);
+  });
+
+  test('marks each name as a variable and --pass-env as a command, and holds no value', () => {
+    const field = replayProblemOf(failed(), NAMES, GIVEN).fields?.at(-1)?.value;
+
+    expect(field).toContainEqual({ text: 'PATH', style: 'variable' });
+    expect(field).toContainEqual({ text: 'DATABASE_URL', style: 'variable' });
+    expect(field).toContainEqual({ text: '--pass-env', style: 'command' });
+  });
+
+  test('says the name of a variable asked for with --pass-env and not set', () => {
+    const problem = replayProblemOf(failed(), NAMES, {
+      names: ['PATH', 'DATABASE_URL'],
+      notSet: ['NPM_TOKEN']
+    });
+
+    expect(fieldsOf(problem).at(-1)).toEqual([
+      'environment',
+      'PATH and DATABASE_URL; NPM_TOKEN is not set; pass more with --pass-env'
+    ]);
+  });
+
+  test('says two or more as not set, in the order given', () => {
+    const problem = replayProblemOf(failed(), NAMES, {
+      names: ['PATH', 'DATABASE_URL'],
+      notSet: ['NPM_TOKEN', 'HTTPS_PROXY']
+    });
+
+    expect(fieldsOf(problem).at(-1)).toEqual([
+      'environment',
+      'PATH and DATABASE_URL; NPM_TOKEN and HTTPS_PROXY are not set; pass more with --pass-env'
+    ]);
+  });
+
+  test('says nothing of it when the caller tells nothing, as a review does', () => {
+    const problem = replayProblemOf(failed(), NAMES);
+
+    expect(fieldsOf(problem).map(([label]) => label)).not.toContain('environment');
+  });
+
+  test('says nothing of it for a problem that names no command', () => {
+    const labels = (problem: ReplayProblem) =>
+      replayProblemOf(problem, NAMES, GIVEN).fields?.map(({ label }) => label);
+
+    expect(labels({ found: 'no_git' })).toEqual(['why']);
+    expect(labels({ found: 'checkout_failed', message: 'disk full' })).toEqual(['why']);
+    expect(labels({ found: 'missing', ref: 'gone' })).not.toContain('environment');
+  });
+});
+
 describe('limitWords', () => {
   test.each([
     [600_000, '10 minutes'],
@@ -276,5 +361,22 @@ describe('noTablesProblem', () => {
     });
 
     expect(fieldsOf(problem)[1]).toEqual(['commits', '8db28d1 and change 8d71a90']);
+  });
+
+  test('says what a gate’s command had after how it ended, and nothing of it for a review', () => {
+    const gate = noTablesProblem({ ...NO_TABLES, given: GIVEN });
+
+    expect(fieldsOf(gate).at(-1)).toEqual(['environment', GIVEN_WORDS]);
+    expect(fieldsOf(gate).map(([label]) => label)).toEqual([
+      'command',
+      'commits',
+      'ended',
+      'environment'
+    ]);
+    expect(fieldsOf(noTablesProblem(NO_TABLES)).map(([label]) => label)).toEqual([
+      'command',
+      'commits',
+      'ended'
+    ]);
   });
 });

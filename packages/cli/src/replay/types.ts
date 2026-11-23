@@ -29,10 +29,17 @@ export interface ReplayInput {
   /** Variables a project needs besides the address, such as placeholders; left out: none. */
   extraEnvironment?: Readonly<Record<string, string>>;
   /**
-   * The environment to start from: the person's shell. Its libpq variables (`PG…`) are left out,
-   * and the address's variable and the extra ones override it.
+   * What bfloo's own programs run with, git and docker: the process's shell, whole (docker needs
+   * `DOCKER_HOST`, git `GIT_*` and `SSH_AUTH_SOCK`). Never what the team's commands start from
+   * (`environment`).
    */
   shell: Readonly<Record<string, string | undefined>>;
+  /**
+   * What the team's commands start from, before the extra variables and the address: a review's
+   * whole shell, a gate's small environment (`gateEnvironmentOf`). Its libpq variables (`PG…`)
+   * are left out either way, and the extra variables and the address's variable override it.
+   */
+  environment: Readonly<Record<string, string | undefined>>;
   /** The time each command may run, in milliseconds, before it is stopped. */
   timeLimit: number;
   /**

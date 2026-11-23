@@ -21,6 +21,7 @@ import { recordCounts } from '../../report/counts.ts';
 import { findingsLink } from '../../report/findings-link.ts';
 import { reportFooter } from '../../report/footer.ts';
 import { listed } from '../../report/listing.ts';
+import { placeOf } from '../../report/place.ts';
 import { howMany } from '../../report/plural.ts';
 import { acceptDangerWords, acceptedWords } from '../../report/review-words.ts';
 import { changeEntries, driftEntries, findingEntries } from '../../report/tree-entries.ts';
@@ -48,7 +49,7 @@ function verdictSentence(record: GateRecord, file: string): Line {
   if (record.drift.length === 0) return [dangers];
   return refused > 0
     ? [`${record.environment} has drifted, and ${dangers}`]
-    : [`${record.environment} has drifted from what ${record.deployed.ref} deploys`];
+    : [`${record.environment} has drifted from what ${shortCommit(record.deployed.ref)} deploys`];
 }
 
 // The verdict's label: blocked in red, passed in green, and passed in yellow when dangers were
@@ -61,10 +62,7 @@ function verdictLabel(record: GateRecord): Label {
 // Which way the gate looked: the target against the deployed commit, with how many differences at
 // the right, and the deployed commit against the head
 function direction(record: GateRecord, headName: string): Line[] {
-  const deployed = {
-    name: record.deployed.ref,
-    commit: shortCommit(record.deployed.commit)
-  };
+  const deployed = placeOf(record.deployed.ref, record.deployed.commit);
   const drift = record.drift.length;
   return [
     ...directionLines({
@@ -76,7 +74,7 @@ function direction(record: GateRecord, headName: string): Line[] {
     }),
     ...directionLines({
       from: deployed,
-      to: { name: headName, commit: shortCommit(record.head.commit) },
+      to: placeOf(headName, record.head.commit),
       kind: 'change'
     })
   ];
@@ -228,7 +226,7 @@ export function renderGate(
     [recordCounts(record)],
     driftPart(record),
     findingsPart(record, accepting),
-    uncommittedNote(accepting, 'gate', headName, shortCommit(record.head.commit)),
+    uncommittedNote(accepting, 'gate', headName, record.head.commit),
     advice(record, accepting),
     reportFooter(
       record.leftOut,
