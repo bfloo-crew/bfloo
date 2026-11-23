@@ -1,11 +1,12 @@
 // The words of each index finding code for a report's rows: what happens to the index, without its
 // name or its table (the row shows the name, the table is its group), its table and definitions
 // shown as the given marks show them (plain for the terminal's tree, in code spans for the
-// comment). Its full sentence for the record is `index-finding-words.ts`'s
+// comment). Its full sentence for the record is `review/index-finding-words.ts`'s
 
 import type { IndexFinding, IndexFindingCode } from '../findings/types.ts';
-import { type Marks, unstopped } from './finding-marks.ts';
-import { replacedRest } from './index-finding-words.ts';
+import type { Marks } from '../review/finding-marks.ts';
+import { replacedRest } from '../review/index-finding-words.ts';
+import { unstopped } from './plain-marks.ts';
 
 // What an index replaced says: its kind, and what happens to it
 function replacedPredicate(finding: IndexFinding, marks: Marks): string {

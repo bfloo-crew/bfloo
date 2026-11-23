@@ -11,11 +11,11 @@ import type {
   IndexChanged,
   IndexField
 } from '../diff/types.ts';
+import { constraintNoun, STORED_CHANGE, storedCauses } from '../review/constraint-words.ts';
+import { CODE_MARKS, type Marks } from '../review/finding-marks.ts';
+import { inlineCode } from '../review/inline-code.ts';
+import { columnCode, enumCode, tableCode } from '../review/names.ts';
 import type { SnapshotColumn, TableKind } from '../snapshot/types.ts';
-import { constraintNoun, STORED_CHANGE, storedCauses } from './constraint-words.ts';
-import { CODE_MARKS, type Marks } from './finding-marks.ts';
-import { inlineCode } from './inline-code.ts';
-import { columnCode, enumCode, tableCode } from './names.ts';
 
 // The fields of a constraint that are flags, which are told in words of their own and are no
 // reason to show the definition before and after: PostgreSQL prints a flag in the definition

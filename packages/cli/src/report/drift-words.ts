@@ -4,8 +4,11 @@
 // (`drift-clauses.ts`)
 
 import type { Change } from '../diff/types.ts';
+import { constraintNoun } from '../review/constraint-words.ts';
+import { CODE_MARKS } from '../review/finding-marks.ts';
+import { inlineCode } from '../review/inline-code.ts';
+import { columnCode, enumCode, tableCode } from '../review/names.ts';
 import { changeLine, columnTraits, kindNoun, kindPhrase, labelList } from './change-words.ts';
-import { constraintNoun } from './constraint-words.ts';
 import {
   attachedClause,
   boundClause,
@@ -14,9 +17,6 @@ import {
   detachedClause,
   indexClauses
 } from './drift-clauses.ts';
-import { CODE_MARKS } from './finding-marks.ts';
-import { inlineCode } from './inline-code.ts';
-import { columnCode, enumCode, tableCode } from './names.ts';
 
 // What the sentences call the target: they have no environment's name to give
 const TARGET = 'the target';

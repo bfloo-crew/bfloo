@@ -8,14 +8,14 @@ import type { NearMiss, SkippedMatch } from '../acceptance/match.ts';
 import type { Change } from '../diff/types.ts';
 import type { FindingSeverity } from '../findings/types.ts';
 import type { Line, MarkName } from '../output/types.ts';
-import { changeParts } from '../review/change-parts.ts';
-import { SEVERITIES } from '../review/constants.ts';
-import { driftParts } from '../review/drift-parts.ts';
-import { type Marks, PLAIN_MARKS } from '../review/finding-marks.ts';
-import { findingParts } from '../review/finding-parts.ts';
+import type { Marks } from '../review/finding-marks.ts';
 import type { AcceptedWay, RecordFinding } from '../review/types.ts';
-import { ACCEPT_DANGER_FLAG } from './constants.ts';
+import { changeParts } from './change-parts.ts';
+import { ACCEPT_DANGER_FLAG, SEVERITIES } from './constants.ts';
+import { driftParts } from './drift-parts.ts';
+import { findingParts } from './finding-parts.ts';
 import type { TreeEntry } from './grouped-tree.ts';
+import { PLAIN_MARKS } from './plain-marks.ts';
 import { earlierNoteWords, nearMissWords, skippedWords } from './review-words.ts';
 
 // The mark of each severity: a danger fails, a warning warns, a note is information

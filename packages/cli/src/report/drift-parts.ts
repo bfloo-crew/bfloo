@@ -3,9 +3,10 @@
 // the record's readers get is `drift-words.ts`'s; both are made from `drift-clauses.ts`'s clauses
 
 import type { Change, EnumName, TableName } from '../diff/types.ts';
+import { constraintNoun } from '../review/constraint-words.ts';
+import { tableText } from '../review/names.ts';
 import { changeParts } from './change-parts.ts';
 import { columnTraits, kindNoun, kindPhrase, labelList } from './change-words.ts';
-import { constraintNoun } from './constraint-words.ts';
 import {
   attachedClause,
   boundClause,
@@ -14,9 +15,8 @@ import {
   detachedClause,
   indexClauses
 } from './drift-clauses.ts';
-import { PLAIN_MARKS } from './finding-marks.ts';
 import type { FindingGroup } from './finding-parts.ts';
-import { tableText } from './names.ts';
+import { PLAIN_MARKS } from './plain-marks.ts';
 
 /** A drift change in the parts the tree shows. */
 export interface DriftParts {

@@ -44,10 +44,15 @@ src/
 │                    database, a snapshot read after each
 ├── diff/            two snapshots compared: enum types, tables, columns, constraints and indexes added, removed, renamed, made again, changed
 ├── findings/        a diff's destructive and risky steps told: data lost, a deploy that can fail
-├── review/          a run's record (changes, findings, outcome) and the pull request comment; the
-│                    gate's record (drift, what was accepted, blocked or passed)
-├── report/          what the texts of `bfloo review` and `bfloo gate` share: the tree of findings,
-│                    changes or drift by table, how it is cut, the counts, the footer, how the parts
+├── manual/          where the user manual is (as of 2026-11-23): the one address every link to a
+│                    page of it starts with
+├── review/          what a record and its JSON are built from (as of 2026-11-23): a run's record
+│                    (changes, findings, outcome), the gate's record (drift, what was accepted,
+│                    blocked or passed), the sentence and the link each finding carries in it; it
+│                    draws nothing, and imports no `output`, `report` or `@bfloo/terminal`
+├── report/          how a record is shown, in the texts of `bfloo review` and `bfloo gate` and in
+│                    the pull request comment: the tree of findings, changes or drift by table,
+│                    their parts and marks, how it is cut, the counts, the footer, how the parts
 │                    are put together, and what a text tells of the dangers a file accepts
 ├── pipeline/        what `bfloo review` and `bfloo gate` share: options, repository, throwaway
 │                    database (given, or started with Docker), commits, the replay and its
@@ -67,7 +72,8 @@ src/
 └── test/            Test only: fixtures shared across folders
 ```
 
-The user manual is not in this tree: it is the folder `manual/` at the root of the repository,
+The user manual is not in this tree (`src/manual/` holds only the address its links start with): it
+is the folder `manual/` at the root of the repository,
 Markdown for now, apart from `docs/` (for people who work on the code). Its CLI pages are in
 `manual/cli/`, among them `manual/cli/findings.md`, one section for each finding code, which
 `review/findings-docs.unit.spec.ts` holds true to the code. Two more specs in the CLI hold a page
@@ -144,7 +150,7 @@ this list: a change that adds, moves or removes a file updates it.
   steps the gate adds to the checklist: the target checked, the target read), `report.ts` (the
   text of a gate, built from the `output` and `report` pieces: the verdict, the two direction
   lines, the counts, the drift as a tree, the findings, the next step and the footer; the drift's
-  words are `review`'s `drift-parts.ts`; and the exit code of its record) and `command.ts`
+  words are `report`'s `drift-parts.ts`; and the exit code of its record) and `command.ts`
   (`bfloo gate`: the config's target, the repository, the throwaway database and the two commits
   through `pipeline`, the target checked first, before the throwaway database is started or a
   migration runs, the accepted dangers read next to it from the commit being deployed and, only to tell the earlier entries, from the base (as of
@@ -201,8 +207,30 @@ this list: a change that adds, moves or removes a file updates it.
   sits between `commands` and `replay` and `@bfloo/database` (as of 2026-11-12), so `bfloo review`
   and `bfloo gate`, which never import each other, run the same steps up to the diff.
 - **`report`**: what the texts of `bfloo review` and `bfloo gate` share, as the two never import
-  each other (as of 2026-11-20). `constants.ts` (how many findings, or changes when there are
-  none, a text lists), `tree-entries.ts` (the rows of a tree: the findings grouped by
+  each other (as of 2026-11-20). Since 2026-11-23 it holds everything that only shows a record or
+  a change, which `review` used to hold (the record is built there and imports none of this), in
+  the order the work flows: `constants.ts` (how many findings, or changes when there are none,
+  and left-out tables, a text lists, the order severities are told in, the comment's marker and
+  size limit, and how the comment is marked and wrapped), `plain-marks.ts` (what a team wrote as
+  plain text for the tree, `PLAIN_MARKS`, and a sentence without its closing stop,
+  `unstopped`; the code-span marks are `review/finding-marks.ts`'s), `finding-parts.ts` (a finding
+  in two parts for a row: the table or enum type and the column, constraint, index or label under
+  it, and what happens to it with no name repeated, the names shown as the `Marks` given show
+  them, plain for the terminal's tree and in code spans for the comment; the constraint and index
+  findings' are in `constraint-finding-parts.ts` and `index-finding-parts.ts`, which share their
+  effects with the record's sentences, `review/finding-words.ts`'s), `change-words.ts` (a line for
+  every type of change, constraints, indexes and enum types included; a changed constraint or
+  index is named by its kind, and each flag that differs says which way it moved; a constraint
+  made again says so, and says dropped and added again, with its new name, only under two names),
+  `change-parts.ts` (a change in short words with a sign `+`, `-` or `~`, for the terminal's tree
+  of changes of a review with no finding and the comment's lists of changes), `drift-clauses.ts`
+  (the clauses the gate's drift is told in, from what the base makes to the target across two
+  databases: what only the target has, what it lacks and where it differs from what is expected),
+  `drift-words.ts` (a sentence for every type of change as drift, with every name in a code span)
+  and `drift-parts.ts` (the same in short parts for the terminal's tree, naming the environment,
+  with no Markdown), `report-words.ts` (a left-out table told in short words for the footer and
+  as a sentence with every name in a code span for the comment, and the line over them),
+  `tree-entries.ts` (the rows of a tree: the findings grouped by
   table and ordered gravest first, an accepted one ending with how it was accepted and the file's
   line (`accepted earlier` with a note under its row for an entry the base already held), a
   danger an entry nearly names, or an entry for another database names exactly, with a note under
@@ -241,8 +269,13 @@ this list: a change that adds, moves or removes a file updates it.
   inside a code span, and an escaped backtick is no span's edge). A `TreeEntry` carries the
   finding it is about, so the comment tells what the terminal's rows say in other words. It may
   import `output`, `review`, `findings`, `diff`, `snapshot` and `lib/git.ts` (a commit's short
-  form): the rows are told in `review`'s words and drawn with `output`'s pieces, or written as
-  Markdown.
+  form): the rows are told in its own parts and in `review`'s record and sentences, and drawn with
+  `output`'s pieces, or written as Markdown.
+- **`manual`** (as of 2026-11-23): `constants.ts`, `MANUAL_FOLDER`, the folder of the user manual
+  on GitHub with its closing slash, which every link to a page of `manual/cli/` is made from
+  (`CONFIG_DOCS`, `ACCEPTED_DANGERS_DOCS`, `FINDINGS_DOCS`, the help's `Manual` line). It is an
+  area of its own, importing nothing, so `review`, whose record carries a link to the findings
+  page, need not import `output`, which draws text.
 - **`output`**: `types.ts` (the text, each span a piece of plain text, a styled word marked by
   what it is, a label, a link or a layout mark, and the outcome), `constants.ts` (how much is
   shown, the list of exit codes `ExitCode` is made from, the codes signals give, the exit code of a
@@ -461,9 +494,12 @@ this list: a change that adds, moves or removes a file updates it.
   in the flow: replay
   the migrations, read a snapshot, compare, then tell the destructive and risky steps (as of
   2026-11-12).
-- **`review`**: `constants.ts` (the record's format version, the comment's marker, the order
-  severities are told in, the severities that fail the check, the longest definition a sentence
-  shows, `FINDINGS_DOCS`, the findings page's URL), `finding-docs.ts` (`findingDocs`: a finding's
+- **`review`**: what a record and its JSON are built from, and nothing that shows one (as of
+  2026-11-23: it draws no text, imports no `output`, `report` or `@bfloo/terminal`, so a program
+  that only builds and reads records, such as the delivery worker later, can take it whole), in
+  the order the work flows: `constants.ts` (the record's format version, the severities that fail
+  the check, the longest definition a sentence shows, `FINDINGS_DOCS`, the findings page's URL),
+  `finding-docs.ts` (`findingDocs`: a finding's
   link, the page and its code as the anchor), `types.ts` (the review record as
   plain data, JSON underneath: the pull request's base and head, the database checked, the
   changes, the findings, each with its `sentence` and `docs` and how it was accepted, or `null`
@@ -482,39 +518,23 @@ this list: a change that adds, moves or removes a file updates it.
   span nothing can break out of), `names.ts` (a table, column or enum type as the comment names it,
   without `public.`), `finding-words.ts` (a sentence for every finding code; the constraint and
   index findings' sentences are in `constraint-finding-words.ts` and `index-finding-words.ts`, and
-  the finding's facts are read by `finding-facts.ts`), `change-words.ts` (a
-  line for every type of change, constraints, indexes and enum types included; a changed
-  constraint or index is named by its kind, and each flag that differs says which way it moved; a
-  constraint made again says so, and says dropped and added again, with its new name, only
-  under two names), `drift-words.ts` (a sentence for every type of change as the gate's drift,
-  which runs from what the base makes to the target across two databases: what only the target
-  has, what it lacks and where it differs from what is expected, for tables, columns, enum types,
-  constraints, indexes and partitions, as of 2026-11-20; only the types that never appear across
-  two databases stay in `change-words.ts`'s words), `drift-parts.ts` (the same in short parts for
-  the terminal's tree, naming the environment, with no Markdown) and `drift-clauses.ts` (the
-  clauses both are made from),
+  the finding's facts are read by `finding-facts.ts`),
   `constraint-words.ts` (a constraint kind as a noun, and why a constraint's stored form differs,
   which both a change's line and a finding's sentence tell), `shown-definition.ts` (a definition
   or a partition bound, cut to `DEFINITION_MAX_CHARS` for a finding's sentence, or as plain text
-  for the tree), `finding-marks.ts` (how the words of a finding or a change show what a team
-  wrote: in a code span for the sentence and the comment, as plain text for the terminal's tree),
-  `finding-parts.ts` (a finding in two parts for a report's rows: the table or enum type and the
-  column, constraint, index or label under it, and what happens to it with no name repeated; the
-  names inside it are shown as the `Marks` given show them, plain for the terminal's tree and in
-  code spans for the comment, as of 2026-11-22; the constraint and index findings' are in
-  `constraint-finding-parts.ts` and `index-finding-parts.ts`, which share their effects with the
-  sentences, the sentences staying as they were: the record's `sentence` does not change),
-  `change-parts.ts` (a change in short words with a sign `+`, `-` or `~`, told the same way, for
-  the terminal's tree of changes of a review with no finding and the comment's lists of changes),
-  `report-words.ts` (a left-out table told in short words for the review's footer and as a
-  sentence with every name in a code span for the comment, and the line over them), `gate-record.ts`
+  for the tree), `finding-marks.ts` (`Marks`, how the words of a finding or a change show what a
+  team wrote, and `CODE_MARKS`, every name in a code span, for the sentence and the comment; the
+  terminal's plain text is `report/plain-marks.ts`'s), `gate-record.ts`
   (`gateRecordOf`: the review record's fields plus the gate's environment, the target's drift, the
   danger findings the file accepts and those `--accept-danger` lets through, each saying which, and
   its own outcome, `blocked` or `passed`; the records only gained fields, so their format version
   stays 1). It sits after `findings` in the flow: replay the migrations, read a snapshot,
   compare, tell the risky steps, then record the run; the comment is rendered from the record by
-  `report/comment.ts` (as of 2026-11-22; before that `review/comment.ts`). The version of bfloo is
-  an input, as `program` is not imported.
+  `report/comment.ts` (as of 2026-11-22; before that `review/comment.ts`), and the changes' and
+  drift's words and parts, the marks of the terminal and the left-out tables' words, which were
+  here until 2026-11-23, are in `report`. `review.fixtures.ts` (test only) builds changes,
+  findings and records for the specs of both areas. The version of bfloo is an input, as
+  `program` is not imported.
 - **The GitHub Action** (as of 2026-11-12), outside `packages/cli/src`: `action.yml` at the root
   (a composite action: build bfloo, start a throwaway PostgreSQL, run `bfloo review`, write the
   job summary, keep one PR comment up to date, remove the database, fail the job on a danger nothing accepts, `--db` from its `database`
@@ -560,17 +580,18 @@ keeps to the areas, but is free of the modules column.
 | `lib/docker.ts`   | nothing                                                                                                                        | `node:child_process`                                                                                                             |
 | `lib/worktree.ts` | lib/git.ts                                                                                                                     | `node:fs`, `node:os`, `node:path`                                                                                                |
 | `output`          | lib/problems.ts                                                                                                                | `@bfloo/terminal`, `@bfloo/words`                                                                                                |
-| `config`          | lib/yaml, lib/problems.ts, lib/utils                                                                                           | `@bfloo/database`, `@bfloo/words`, `zod`                                                                                         |
-| `acceptance`      | config, findings, project, output, lib/git.ts, lib/yaml, lib/problems.ts, lib/utils                                            | `@bfloo/words`, `zod`                                                                                                            |
+| `manual`          | nothing                                                                                                                        |                                                                                                                                  |
+| `config`          | manual, output, lib/yaml, lib/problems.ts, lib/utils                                                                           | `@bfloo/database`, `@bfloo/words`, `zod`                                                                                         |
+| `acceptance`      | config, findings, project, manual, output, lib/git.ts, lib/yaml, lib/problems.ts, lib/utils                                    | `@bfloo/words`, `zod`                                                                                                            |
 | `project`         | config, lib/problems.ts, lib/git.ts, lib/utils                                                                                 | `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:path`                                                                      |
 | `variables`       | config, project                                                                                                                | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:util`                                                   |
 | `snapshot`        | nothing                                                                                                                        | `@bfloo/database`, `@bfloo/words`                                                                                                |
 | `replay`          | snapshot, lib/command.ts, lib/git.ts, lib/worktree.ts                                                                          | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`                                                                             |
 | `diff`            | snapshot                                                                                                                       |                                                                                                                                  |
 | `findings`        | diff                                                                                                                           |                                                                                                                                  |
-| `review`          | diff, findings, snapshot, lib/git.ts                                                                                           |                                                                                                                                  |
+| `review`          | diff, findings, snapshot, manual                                                                                               |                                                                                                                                  |
 | `report`          | output, review, findings, diff, snapshot, acceptance, lib/git.ts                                                               | `@bfloo/terminal`, `@bfloo/words`                                                                                                |
-| `program`         | project, config, output, lib/utils                                                                                             | `@bfloo/error-code`, `@bfloo/words`, `node:util`, `node:path`                                                                    |
+| `program`         | project, config, manual, output, lib/utils                                                                                     | `@bfloo/error-code`, `@bfloo/words`, `node:util`, `node:path`                                                                    |
 | `pipeline`        | program, variables, replay, project, acceptance, output, lib/docker.ts, lib/git.ts, lib/utils                                  | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/terminal`, `@bfloo/words`, `node:crypto`, `node:fs`, `node:path`, `node:process` |
 | `commands`        | program, project, variables, config, snapshot, replay, diff, findings, review, report, pipeline, output, lib/git.ts, lib/utils | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`, `node:fs`, `node:path`                                                     |
 | `main.ts`         | program, commands, output                                                                                                      | the `process` global, `@bfloo/error-code`, `@bfloo/terminal`                                                                     |
@@ -623,6 +644,7 @@ keeps to the areas, but is free of the modules column.
 | Where the config is found, read, and checked    | `project/find.ts`, `project/load.ts`, then `config/read.ts`    |
 | A config message                                | beside its rule: `config/schema/`, or `config/rules.ts`        |
 | How many problems are shown                     | `output/constants.ts`                                          |
+| The folder of the manual                        | `manual/constants.ts` (`MANUAL_FOLDER`)                        |
 | What an exit code means                         | `output/types.ts`                                              |
 | The exit code of a review or gate not made      | `output/constants.ts` (`COULD_NOT_BE_MADE`)                    |
 | What a command is                               | `program/types.ts`                                             |

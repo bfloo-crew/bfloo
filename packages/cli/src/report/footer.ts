@@ -4,9 +4,9 @@ import { asPath, say } from '@bfloo/words';
 
 import { footerLines } from '../output/footer.ts';
 import type { Line } from '../output/types.ts';
-import { SHOWN_LEFT_OUT } from '../review/constants.ts';
-import { leftOutName, leftOutReason } from '../review/report-words.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
+import { SHOWN_LEFT_OUT } from './constants.ts';
+import { leftOutName, leftOutReason } from './report-words.ts';
 
 /**
  * The footer of a report: a line for each table left out (the first {@link SHOWN_LEFT_OUT}, the

@@ -1,7 +1,7 @@
 // The words of each constraint finding code for a report's rows: what happens to the constraint,
 // without its name or its table (the row shows both), its names shown as the given marks show them
 // (plain for the terminal's tree, in code spans for the comment). Its full sentence for the record
-// is `constraint-finding-words.ts`'s
+// is `review/constraint-finding-words.ts`'s
 
 import type { ConstraintFinding, ConstraintFindingCode } from '../findings/types.ts';
 import {
@@ -12,10 +12,11 @@ import {
   onNewColumnsEffect,
   replacedRest,
   retypedRest
-} from './constraint-finding-words.ts';
-import { constraintNoun } from './constraint-words.ts';
-import { fact } from './finding-facts.ts';
-import { type Marks, unstopped } from './finding-marks.ts';
+} from '../review/constraint-finding-words.ts';
+import { constraintNoun } from '../review/constraint-words.ts';
+import { fact } from '../review/finding-facts.ts';
+import type { Marks } from '../review/finding-marks.ts';
+import { unstopped } from './plain-marks.ts';
 
 // The constraint's kind as a noun in the middle of a sentence: `unique constraint`, `foreign key`
 function noun(finding: ConstraintFinding): string {

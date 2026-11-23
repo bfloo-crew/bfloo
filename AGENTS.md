@@ -62,12 +62,15 @@ snapshots, telling a rename from a drop by PostgreSQL's ids. `packages/cli/src/f
 destructive and risky steps from the diff's changes (about a table or column, an enum type, a
 constraint or an index; a constraint, index or partition change is a warning or a note, never a
 danger, as of 2026-11-13). `packages/cli/src/review` builds the
-review record from the changes and findings, telling every change, constraints, indexes and enum
-types included, and gate's drift in words of a comparison of two databases for every kind of
-difference that can appear across two databases, as sentences (`drift-words.ts`) and as the
-tree's short parts (`drift-parts.ts`; as of 2026-11-20). `packages/cli/src/report` holds what the
-texts of `bfloo review` and `bfloo gate` share, which commands may not share between them: the
-tree of findings, changes or drift by table, its cut, the counts line, the footer (as of
+review record and the gate's record from the changes and findings, each finding with its sentence
+and its link to the findings page, and the records' JSON (`record-json.ts`); it holds only what a
+record and its JSON are built from, and imports nothing that shows text (no `output`, `report` or
+`@bfloo/terminal`; as of 2026-11-23). `packages/cli/src/report` shows them: it tells every change,
+constraints, indexes and enum types included, and gate's drift in words of a comparison of two
+databases for every kind of difference that can appear across two databases, as sentences
+(`drift-words.ts`) and as the tree's short parts (`drift-parts.ts`; as of 2026-11-20), and holds
+what the texts of `bfloo review` and `bfloo gate` share, which commands may not share between
+them: the tree of findings, changes or drift by table, its cut, the counts line, the footer (as of
 2026-11-20), and, as of 2026-11-22, the PR comment (`comment.ts`) in the design of the terminal's
 report: a heading with the verdict (`❌`/`✅`, `⚠️` for a pass that accepted dangers), the
 direction, the counts as a table, the findings or changes by table with their marks (`❌` `⚠️`
@@ -77,12 +80,15 @@ and the rest in collapsed blocks, every name in a code span (`inlineCode`) and e
 wrapped (`markdown-wrap.ts`); its words
 (the verdict's sentence, the next step, the note under the direction) are the terminal's, from
 `review-words.ts`, and a finding's or a change's parts are the terminal tree's (`findingParts`,
-`changeParts`) told with the code-span `Marks`. The GitHub Action's comment for a review that could
+`changeParts`, in `report`) told with the code-span `Marks` (`review/finding-marks.ts`). The
+GitHub Action's comment for a review that could
 not be made has the heading `## ⚠️ bfloo review: could not review this pull request` and the
 error's text in a block. The
 records' fields are camelCase in the code; their JSON (`--json`, `--record`) has snake_case keys at
 every depth, made once by `recordJson` (`record-json.ts`), as every command's JSON has (as of
-2026-11-19). `packages/cli/src/replay` runs a team's migrate command at a
+2026-11-19). `packages/cli/src/manual` holds the one address every link to a page of the manual starts with
+(`MANUAL_FOLDER`; as of 2026-11-23), so `review`, which imports nothing that draws, can link a
+finding. `packages/cli/src/replay` runs a team's migrate command at a
 pull request's base and head on a throwaway database and reads a snapshot after each.
 `packages/terminal` (`@bfloo/terminal`), bundled into the binary
 and shared with the tooling, holds what a stream can show (colour, how many colours, motion,

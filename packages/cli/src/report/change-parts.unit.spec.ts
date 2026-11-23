@@ -4,9 +4,9 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { Change } from '../diff/types.ts';
+import { CODE_MARKS } from '../review/finding-marks.ts';
+import { at, CHANGES, column, constraint, enumAt, indexOf } from '../review/review.fixtures.ts';
 import { changeParts, type ChangeParts } from './change-parts.ts';
-import { CODE_MARKS } from './finding-marks.ts';
-import { at, CHANGES, column, constraint, enumAt, indexOf } from './review.fixtures.ts';
 
 // A table's group
 const table = (name: string): ChangeParts['group'] => ({ kind: 'table', name });

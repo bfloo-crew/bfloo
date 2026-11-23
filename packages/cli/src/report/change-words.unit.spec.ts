@@ -4,9 +4,9 @@ import { describe, expect, test } from 'bun:test';
 
 import { diffSnapshots } from '../diff/compare.ts';
 import type { Change, ConstraintField } from '../diff/types.ts';
+import { at, CHANGES, column, constraint, enumAt, indexOf } from '../review/review.fixtures.ts';
 import type { Snapshot, SnapshotConstraint, SnapshotIndex } from '../snapshot/types.ts';
 import { changeLine } from './change-words.ts';
-import { at, CHANGES, column, constraint, enumAt, indexOf } from './review.fixtures.ts';
 
 // Each change type's fixture and the line it is told as
 const ROWS: [Change['type'], string][] = [

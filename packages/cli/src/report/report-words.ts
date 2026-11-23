@@ -1,11 +1,11 @@
 // How a table a snapshot left out is told: in short words for the terminal's footer
 // (`leftOutName`, `leftOutReason`) and as a sentence with every name in a code span for the pull
 // request comment (`leftOutSentence`). The rest of what the two texts say, the verdict, the
-// direction note and the next step, is in `report/review-words.ts` (as of 2026-11-22)
+// direction note and the next step, is in `review-words.ts` (as of 2026-11-22)
 
+import { inlineCode } from '../review/inline-code.ts';
+import { tableCode, tableText } from '../review/names.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
-import { inlineCode } from './inline-code.ts';
-import { tableCode, tableText } from './names.ts';
 
 /** The line over the tables a record left out, which the comment and the terminal both start with. */
 export const LEFT_OUT_INTRO = 'bfloo did not compare these tables.';

@@ -1,7 +1,7 @@
 // The settings of bfloo/accepted-dangers.yaml's format: where the file sits, where every option is
 // told, and the keys each danger's entry takes
 
-import { MANUAL_FOLDER } from '../output/constants.ts';
+import { MANUAL_FOLDER } from '../manual/constants.ts';
 import type { ProblemDocs } from '../output/problem-list.ts';
 import { BFLOO_FOLDER } from '../project/constants.ts';
 import type { DangerCode } from './types.ts';

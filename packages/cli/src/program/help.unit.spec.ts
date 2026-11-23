@@ -8,7 +8,7 @@ import { HANG, VERBATIM } from '@bfloo/terminal';
 import { asPath, say } from '@bfloo/words';
 
 import { COMMANDS } from '../commands/registry.ts';
-import { MANUAL_FOLDER } from '../output/constants.ts';
+import { MANUAL_FOLDER } from '../manual/constants.ts';
 import { urlLink } from '../output/links.ts';
 import { asDim } from '../output/spans.ts';
 import { render } from '../output/terminal.ts';

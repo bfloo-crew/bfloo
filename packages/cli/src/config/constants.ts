@@ -1,6 +1,6 @@
 // The settings of bfloo/config.yaml's format: where every option is told
 
-import { MANUAL_FOLDER } from '../output/constants.ts';
+import { MANUAL_FOLDER } from '../manual/constants.ts';
 import type { ProblemDocs } from '../output/problem-list.ts';
 
 /**

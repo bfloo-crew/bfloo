@@ -12,7 +12,7 @@ import type { AcceptedDanger } from '../acceptance/types.ts';
 import type { Change } from '../diff/types.ts';
 import { FINDING_CODES } from '../findings/codes.fixtures.ts';
 import type { Finding } from '../findings/types.ts';
-import { COMMENT_MAX_CHARS, FINDINGS_DOCS } from '../review/constants.ts';
+import { FINDINGS_DOCS } from '../review/constants.ts';
 import { inlineCode } from '../review/inline-code.ts';
 import {
   at,
@@ -31,7 +31,7 @@ import type { RecordFinding } from '../review/types.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { type Accepting, acceptingOf, NO_ACCEPTING } from './accepting.ts';
 import { commentOf } from './comment.ts';
-import { COMMENT_WRAP_WIDTH } from './constants.ts';
+import { COMMENT_MAX_CHARS, COMMENT_WRAP_WIDTH } from './constants.ts';
 import { changeEntries, findingEntries } from './tree-entries.ts';
 
 // A finding with its table, schema, column and every text fact replaced by the given text

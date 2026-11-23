@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { render } from '../output/terminal.ts';
-import { SHOWN_LEFT_OUT } from '../review/constants.ts';
+import { SHOWN_LEFT_OUT } from './constants.ts';
 import { reportFooter } from './footer.ts';
 
 // A table bfloo left out as its own

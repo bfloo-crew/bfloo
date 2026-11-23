@@ -57,15 +57,6 @@ export const OUTPUT_MARKS = {
   skip: { glyph: MARKS.skip.mark, style: 'skip' }
 } as const;
 
-/**
- * The folder of the user manual on GitHub, with its closing slash, until the manual has a site
- * (as of 2026-11-21): every link to a page of `manual/cli/` is this and the page's name, so one
- * line moves them all when the manual does (`CONFIG_DOCS`, `FINDINGS_DOCS`, the help's `Manual`
- * line). It sits here because the areas that name a page (`config`, `review`, `program`) may all
- * import `output`.
- */
-export const MANUAL_FOLDER = 'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/';
-
 /** The arrow between where a change starts and where it ends (`directionLines`). */
 export const CHANGE_ARROW = '──▶';
 

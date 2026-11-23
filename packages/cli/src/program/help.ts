@@ -5,7 +5,8 @@
 
 import { asCommand, say, type Words } from '@bfloo/words';
 
-import { COLUMN_GAP, MANUAL_FOLDER } from '../output/constants.ts';
+import { MANUAL_FOLDER } from '../manual/constants.ts';
+import { COLUMN_GAP } from '../output/constants.ts';
 import { columnLine, verbatim } from '../output/layout.ts';
 import { urlLink } from '../output/links.ts';
 import { asDim, asTogether } from '../output/spans.ts';

@@ -5,8 +5,8 @@ import type { Words } from '@bfloo/words';
 
 import type { TreeNode } from '../output/tree.ts';
 import type { Line, MarkName } from '../output/types.ts';
-import type { FindingGroup } from '../review/finding-parts.ts';
 import type { RecordFinding } from '../review/types.ts';
+import type { FindingGroup } from './finding-parts.ts';
 
 /** One row of a report's tree: where it sits, and what is said of it. */
 export interface TreeEntry {

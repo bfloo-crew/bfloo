@@ -1,7 +1,7 @@
 // Test only: what `bfloo --help` prints for the real commands, piped, for run.unit.spec.ts,
 // run.integration.spec.ts and main.binary.spec.ts
 
-import { MANUAL_FOLDER } from '../output/constants.ts';
+import { MANUAL_FOLDER } from '../manual/constants.ts';
 
 /**
  * The Exit codes line of a help, as the help prints it piped: each code with its meaning, all

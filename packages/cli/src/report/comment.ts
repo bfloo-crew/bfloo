@@ -7,28 +7,26 @@
 import { displayWidth } from '@bfloo/terminal';
 
 import { shortCommit } from '../lib/git.ts';
-import {
-  BLOCK_RESERVE_CHARS,
-  COMMENT_MARKER,
-  COMMENT_MAX_CHARS,
-  FINDINGS_DOCS
-} from '../review/constants.ts';
+import { FINDINGS_DOCS } from '../review/constants.ts';
 import { CODE_MARKS } from '../review/finding-marks.ts';
-import type { FindingGroup } from '../review/finding-parts.ts';
 import { inlineCode } from '../review/inline-code.ts';
-import { LEFT_OUT_INTRO, leftOutSentence } from '../review/report-words.ts';
 import type { AcceptedWay, ReviewRecord } from '../review/types.ts';
 import { type Accepting, NO_ACCEPTING } from './accepting.ts';
 import {
   ACCEPT_DANGER_FLAG,
+  BLOCK_RESERVE_CHARS,
   COMMENT_CONTINUATION,
+  COMMENT_MARKER,
   COMMENT_MARKS,
+  COMMENT_MAX_CHARS,
   COMMENT_WRAP_WIDTH
 } from './constants.ts';
+import type { FindingGroup } from './finding-parts.ts';
 import type { TreeEntry } from './grouped-tree.ts';
 import { codeFence, markdownText, markdownWords } from './markdown-words.ts';
 import { wrappedMarkdown } from './markdown-wrap.ts';
 import { howMany } from './plural.ts';
+import { LEFT_OUT_INTRO, leftOutSentence } from './report-words.ts';
 import { acceptedTally, branchNote, nextWords, verdictSentence } from './review-words.ts';
 import { changeEntries, findingEntries } from './tree-entries.ts';
 
