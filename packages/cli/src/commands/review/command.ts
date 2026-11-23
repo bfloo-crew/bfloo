@@ -3,14 +3,12 @@
 // record. The repository and the files are handled here, around the pure report (`renderReview`)
 // and the checked options (`optionsOf`)
 
-import { diffSnapshots } from '../../diff/compare.ts';
-import { findingsOf } from '../../findings/rules.ts';
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { acceptedDangersOf } from '../../pipeline/accepted-dangers.ts';
 import { checklistOf } from '../../pipeline/checklist.ts';
+import { judge, replayOrRefuse } from '../../pipeline/judge.ts';
 import { refusal } from '../../pipeline/refusal.ts';
-import { replayShown } from '../../pipeline/replaying.ts';
 import {
   branchPointOf,
   commitsOf,
@@ -27,7 +25,6 @@ import { VERSION } from '../../program/version.ts';
 import { optionsHelp, wrongCall } from '../../program/wrong-call.ts';
 import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
-import { acceptingOf } from '../../report/accepting.ts';
 import { commentOf } from '../../report/comment.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
 import { reviewRecordOf } from '../../review/record.ts';
@@ -105,36 +102,27 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // for a person while they run, each step kept as a line. The head is named as the report names it
   const headName = headNameOf(root, options.head, shell);
   const shown = checklistOf(format, progress);
-  const replayed = await replayShown(
-    {
-      repo: root,
-      base: mergeBase,
-      head: commits.headCommit,
-      command: options.migrate,
-      shell,
-      timeLimit: options.timeLimit,
-      ...(options.install === undefined ? {} : { install: options.install }),
-      ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
-    },
+  const replayed = await replayOrRefuse({
+    options,
+    repo: root,
+    baseCommit: mergeBase,
+    headCommit: commits.headCommit,
+    headName,
+    shell,
     throwaway,
-    options.postgresImage,
     shown,
-    { base: options.base, head: headName }
-  );
+    format,
+    command: 'review'
+  });
+  if ('outcome' in replayed) return replayed.outcome;
   await shown?.finish();
-  if ('problem' in replayed) {
-    return refusal(replayed.kind, [replayed.problem], format, 'review', shown?.shows() === true);
-  }
 
   // 8. What the head's migrations did, judged, the dangers the file accepts among them, and the
   // record made of it. The record's base keeps the ref as typed and holds the merge base's commit.
   // The entries to paste name the database only when `--db` did
-  const { before, after } = replayed;
-  const changes = diffSnapshots(before.snapshot, after.snapshot, { sameDatabase: true });
-  const findings = findingsOf(changes);
-  const { accepted, accepting } = acceptingOf({
+  const { accepting, ...judged } = judge({
+    replayed,
     file: acceptedFile,
-    findings,
     ...(options.database === undefined
       ? {}
       : { database: options.database, entryDatabase: options.database })
@@ -143,12 +131,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     version: VERSION,
     base: { ref: options.base, commit: mergeBase },
     head: { ref: options.head, commit: commits.headCommit },
-    changes,
-    findings,
-    accepted,
-    ...(options.database === undefined ? {} : { database: options.database }),
-    baseLeftOut: before.snapshot.leftOut,
-    headLeftOut: after.snapshot.leftOut
+    ...judged,
+    ...(options.database === undefined ? {} : { database: options.database })
   });
 
   // 9. The files asked for, only now that there is something to write; each is tried, and one that

@@ -45,11 +45,16 @@ export default [
       report: ['output', 'review', 'findings', 'diff', 'snapshot', 'acceptance', 'lib/git.ts'],
       // What `bfloo review` and `bfloo gate` share, as commands never import each other
       // `project` and `acceptance` for the accepted dangers a run reads before it replays: the
-      // project's folder in the repository, and the file read and checked there (as of 2026-11-23)
+      // project's folder in the repository, and the file read and checked there (as of 2026-11-23);
+      // `diff` and `findings` for the step both commands take after the replay, comparing the two
+      // snapshots and judging the changes (`judge.ts`, as of 2026-11-23); `acceptance` also for
+      // the entries it matches to those findings
       pipeline: [
         'program',
         'variables',
         'replay',
+        'diff',
+        'findings',
         'project',
         'acceptance',
         'output',
@@ -85,10 +90,13 @@ export default [
       // the schema's issues as problems) and for the name of the config's file in a message, which
       // `project` keeps; `findings` for the severity of a code that is no danger; `manual` for the
       // link to the manual and `output` for the problem list's shape; `lib/git.ts` for the file at
-      // a commit
+      // a commit; `review` for the type of an accepted danger in a record (`FileAcceptance`, a type
+      // only: the record's shape lives in `review`), which `accepting.ts` makes from the entries
+      // and the findings (as of 2026-11-23)
       acceptance: [
         'config',
         'findings',
+        'review',
         'project',
         'manual',
         'output',

@@ -5,6 +5,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { type Accepting, acceptingOf, NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { DANGERS, entryFor } from '../acceptance/match.fixtures.ts';
 import { matchDangers } from '../acceptance/match.ts';
 import { readAcceptances } from '../acceptance/read.ts';
@@ -29,7 +30,6 @@ import {
 } from '../review/review.fixtures.ts';
 import type { RecordFinding } from '../review/types.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
-import { type Accepting, acceptingOf, NO_ACCEPTING } from './accepting.ts';
 import { commentOf } from './comment.ts';
 import { COMMENT_MAX_CHARS, COMMENT_WRAP_WIDTH } from './constants.ts';
 import { changeEntries, findingEntries } from './tree-entries.ts';

@@ -24,7 +24,9 @@ the drift and the findings as trees by table (as of 2026-11-20), and on a termin
 show their steps as a checklist on stderr (`packages/cli/src/commands/gate`, sharing
 `packages/cli/src/pipeline`
 with `review`, which starts the throwaway database in `pipeline/throwaway.ts` through
-`src/lib/docker.ts`). `packages/cli/src/acceptance` reads and checks a project's
+`src/lib/docker.ts`; both replay and judge in `pipeline/judge.ts`, in two halves round the gate's
+target read: the migrations replayed, then the snapshots compared, the findings and the accepted
+dangers matched to them, as of 2026-11-23). `packages/cli/src/acceptance` reads and checks a project's
 `bfloo/accepted-dangers.yaml` as the head commit holds it (`lib/git.ts`'s `showFile`), as the
 config is checked, every problem with its place and the text that puts it right, and `review` and
 `gate` do it before the throwaway database starts or a migration runs, ending with exit code 4 when
@@ -45,7 +47,7 @@ the entry to paste as its next step, printed as the file holds an entry (after a
 spaces in, no bars, never wrapped; the next step adds `(a new file: start it with the line
 dangers:)` when the head commit has none), an entry one key off a danger a note under its row, and
 an entry for another database that names it exactly a note saying which database it is for and
-which the run checks (`report/accepting.ts`, as of 2026-11-23). The text of `review` and `gate`
+which the run checks (`acceptance/accepting.ts`, as of 2026-11-23). The text of `review` and `gate`
 hints, above the next step, that the working folder's file differs from the head commit's when the
 head is the commit checked out (`lib/git.ts`'s `differsFromCommit`; never with `--json`, never in
 the comment or the record). A reason is at most `REASON_MAX_LENGTH` (500) characters,

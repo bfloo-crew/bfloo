@@ -6,12 +6,12 @@
 
 import { displayWidth } from '@bfloo/terminal';
 
+import { type Accepting, NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { shortCommit } from '../lib/git.ts';
 import { FINDINGS_DOCS } from '../review/constants.ts';
 import { CODE_MARKS } from '../review/finding-marks.ts';
 import { inlineCode } from '../review/inline-code.ts';
 import type { AcceptedWay, ReviewRecord } from '../review/types.ts';
-import { type Accepting, NO_ACCEPTING } from './accepting.ts';
 import {
   ACCEPT_DANGER_FLAG,
   BLOCK_RESERVE_CHARS,

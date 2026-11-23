@@ -1,6 +1,6 @@
 // Test only: the danger findings and the entries the matcher's, the entry text's and the accepting
 // specs match to each other (`match.unit.spec.ts`, `entry-text.unit.spec.ts`,
-// `report/accepting.unit.spec.ts`)
+// `accepting.unit.spec.ts`)
 
 import type { Finding } from '../findings/types.ts';
 import { found, foundEnum } from '../review/review.fixtures.ts';

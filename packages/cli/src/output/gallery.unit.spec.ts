@@ -10,6 +10,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { asCommand, asKey, asName, asPath, asVariable, say } from '@bfloo/words';
 
+import { NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS, ACCEPTED_DANGERS_PROBLEM_DOCS } from '../acceptance/constants.ts';
 import { GATE_OPTIONS } from '../commands/gate/options.ts';
 import { REVIEW as REVIEW_COMMAND } from '../commands/review/command.ts';
@@ -22,7 +23,7 @@ import { exitCodesLine } from '../program/help.fixtures.ts';
 import { commandHelp } from '../program/help.ts';
 import { parse } from '../program/parse.ts';
 import { optionsHelp } from '../program/wrong-call.ts';
-import { entryBlock, NO_ACCEPTING, uncommittedNote } from '../report/accepting.ts';
+import { entryBlock, uncommittedNote } from '../report/accepting.ts';
 import { acceptDangerWords, skippedWords } from '../report/review-words.ts';
 import { countsLine } from './counts.ts';
 import { directionLines } from './direction.ts';
