@@ -8,6 +8,8 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { type HeldLock, takeLock } from '@bfloo/database/connection/lock';
+import { settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import {
   createRepo,
   type DatabaseConnection,
@@ -21,6 +23,7 @@ import {
 import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
 import { MANUAL_FOLDER } from '../../manual/constants.ts';
 import { render } from '../../output/terminal.ts';
+import { REPLAY_LOCK_KEY } from '../../pipeline/constants.ts';
 import { run } from '../../program/run.ts';
 import { VERSION } from '../../program/version.ts';
 import { FINDINGS_DOCS } from '../../review/constants.ts';
@@ -213,6 +216,14 @@ function shellOf(connection: DatabaseConnection, extra: Record<string, string> =
   return { ...gitEnvironment(), BFLOO_REPLAY_DATABASE_URL: urlOf(connection), ...extra };
 }
 
+// The lock another run of bfloo holds on a throwaway database while it replays, taken by the test;
+// the test releases it. Fails when it can't be taken
+async function holdingThrowaway(connection: DatabaseConnection): Promise<HeldLock> {
+  const held = await takeLock(settingsOf(connection), REPLAY_LOCK_KEY);
+  if (!('lock' in held)) throw new Error('The test could not take the lock.');
+  return held.lock;
+}
+
 // The first seven characters of the commit a ref names in a repository, as the text shows it
 function shortOf(repo: string, ref: string): string {
   return git(repo, 'rev-parse', ref).trim().slice(0, 7);
@@ -299,6 +310,7 @@ describePostgres("the run's server", () => {
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         database: null,
         postgres_version: await versionOf(connection),
+        submodules: false,
         changes: written.changes,
         findings: [],
         left_out: [
@@ -392,6 +404,7 @@ describePostgres("the run's server", () => {
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         database: null,
         postgres_version: MASKED_VERSION,
+        submodules: false,
         changes: printed.changes,
         findings: printed.findings,
         left_out: printed.left_out,
@@ -1053,6 +1066,119 @@ describePostgres("the run's server", () => {
       );
       expect(readFileSync(comment, 'utf8')).toContain(` Replayed on PostgreSQL ${version}._\n`);
       expect(JSON.parse(readFileSync(record, 'utf8')).postgres_version).toBe(version);
+    });
+  });
+
+  describe('bfloo review, a repository with git submodules', () => {
+    // The warning the footer, the comment and the record say, as the text
+    const WARNING =
+      'this repository has git submodules; the replay does not check them out, so migrations inside one are not run';
+
+    // A pull request that adds a table, in a repository whose head also holds a `.gitmodules`
+    function withSubmodules(): string {
+      return repoWith(
+        { 'migrations/001.sql': USERS },
+        {
+          'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);',
+          '.gitmodules': '[submodule "lib"]\n\tpath = lib\n\turl = https://example.test/lib.git\n'
+        }
+      );
+    }
+
+    test('says it once above the version in the footer, in the comment and in the record, and still passes', async () => {
+      const { connection } = await freshDatabase();
+      const out = tempFolder();
+      const comment = join(out, 'comment.md');
+      const record = join(out, 'record.json');
+
+      const outcome = await review(
+        argsOf('--comment', comment, '--record', record),
+        withSubmodules(),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toContain(
+        `\n  ⚠ ${WARNING}\n  Replayed on PostgreSQL ${MASKED_VERSION}.\n  Checked:`
+      );
+      expect(outcome.stdout.split('git submodules')).toHaveLength(2);
+      expect(readFileSync(comment, 'utf8')).toContain(`\n\n_⚠️ ${WARNING.slice(0, 40)}`);
+      expect(readFileSync(comment, 'utf8').split('git submodules')).toHaveLength(2);
+      expect(JSON.parse(readFileSync(record, 'utf8')).submodules).toBe(true);
+    });
+
+    test('says it when only the base holds the file, and with --json in the record alone', async () => {
+      const { connection } = await freshDatabase();
+      const repo = createRepo();
+      commitFiles(repo, { 'migrations/001.sql': USERS, '.gitmodules': '[submodule "lib"]\n' });
+      git(repo, 'rm', '-q', '.gitmodules');
+      commitFiles(repo, { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' });
+
+      const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(0);
+      expect(JSON.parse(outcome.stdout).submodules).toBe(true);
+      expect(outcome.stdout).not.toContain(WARNING);
+    });
+
+    test('says nothing of submodules, and records false, for a repository with none', async () => {
+      const { connection } = await freshDatabase();
+      const out = tempFolder();
+      const comment = join(out, 'comment.md');
+      const record = join(out, 'record.json');
+
+      const outcome = await review(
+        argsOf('--comment', comment, '--record', record),
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome.stdout).not.toContain('submodules');
+      expect(readFileSync(comment, 'utf8')).not.toContain('submodules');
+      expect(JSON.parse(readFileSync(record, 'utf8')).submodules).toBe(false);
+    });
+  });
+
+  describe('bfloo review, two runs on one throwaway address', () => {
+    test('refuses the second while the first holds the database, and runs again once it ends', async () => {
+      const { connection } = await freshDatabase();
+      const repo = addingATable();
+      const held = await holdingThrowaway(connection);
+
+      const refused = await review(argsOf(), repo, shellOf(connection));
+      await held.release();
+      const freed = await review(argsOf(), repo, shellOf(connection));
+
+      expect(refused).toEqual({
+        exitCode: 4,
+        stdout: '',
+        stderr: linesOf(
+          '✗ bfloo review could not be made: another bfloo run is using the throwaway database',
+          '',
+          `  address   ${connection.host}:${connection.port}/${connection.database}`,
+          '',
+          '  Next: give each run its own database in BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.'
+        )
+      });
+      expect(freed.exitCode).toBe(0);
+    });
+
+    test('says it with --json as a problem of the kind no_database, with no password', async () => {
+      const { connection } = await freshDatabase();
+      const repo = addingATable();
+      const held = await holdingThrowaway(connection);
+
+      const refused = await review(argsOf('--json'), repo, shellOf(connection));
+      await held.release();
+
+      expect(refused.exitCode).toBe(4);
+      expect(JSON.parse(refused.stdout).problems).toEqual([
+        {
+          kind: 'no_database',
+          message: expect.stringContaining('another bfloo run is using the throwaway database')
+        }
+      ]);
+      expect(refused.stdout).not.toContain(connection.password);
     });
   });
 

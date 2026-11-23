@@ -111,6 +111,7 @@ const KEYS = [
   'rewrites',
   'sentence',
   'severity',
+  'submodules',
   'table',
   'table_kind',
   'table_oid',
@@ -325,6 +326,12 @@ describe('snakeKeys', () => {
 });
 
 describe('recordJson', () => {
+  test('writes whether the repository has git submodules as `submodules`, true or false', () => {
+    expect(recordJson(recordOf({ submodules: true }))).toMatchObject({ submodules: true });
+    expect(recordJson(gateRecordWith({ submodules: true }))).toMatchObject({ submodules: true });
+    expect(recordJson(recordOf())).toMatchObject({ submodules: false });
+  });
+
   test('writes the review record with its top-level keys in snake_case', () => {
     expect(recordJson(recordOf())).toEqual({
       format_version: 1,
@@ -333,6 +340,7 @@ describe('recordJson', () => {
       head: { ref: 'feat/x', commit: 'b'.repeat(40) },
       database: null,
       postgres_version: '16.11',
+      submodules: false,
       changes: [],
       findings: [],
       left_out: [],
@@ -402,6 +410,7 @@ describe('recordJson', () => {
       head: { ref: 'feat/x', commit: 'b'.repeat(40) },
       database: null,
       postgres_version: '16.11',
+      submodules: false,
       changes: [],
       findings: [],
       left_out: [],

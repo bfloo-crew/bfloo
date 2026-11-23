@@ -38,7 +38,9 @@ each common tool. If your command meets every rule below, the Bfloo CLI can use 
    extensions. If your migrations need extensions, name an image that has them with
    `--postgres-image`, or give your own database in `BFLOO_REPLAY_DATABASE_URL`, either of them
    PostgreSQL 16: the Bfloo CLI reads the server's version before your command runs and stops on
-   another major version (`the throwaway database is PostgreSQL 18, and bfloo reads 16`).
+   another major version (`the throwaway database is PostgreSQL 18, and bfloo reads 16`). While
+   `BFLOO_REPLAY_DATABASE_URL` is given, the Bfloo CLI keeps one session open on that database, so a
+   migrate command that drops it fails with "being accessed by other users".
 10. **It makes tables.** Run at the base commit and at the head commit, it must leave at least one
     table in the database, a migration tool's own table included. A command that ends with exit
     code 0 and made none is not a pass, as there is nothing to compare: see

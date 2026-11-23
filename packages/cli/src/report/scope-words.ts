@@ -1,6 +1,7 @@
 // What a report says about what the run checked and what it did not, once, for both of its texts:
-// the two sentences, told from the snapshot's two lists (`snapshot/constants.ts`), and the sentence
-// that says which PostgreSQL the replay ran on. The terminal's footer (`report/footer.ts`) and the
+// the two sentences, told from the snapshot's two lists (`snapshot/constants.ts`), the sentence
+// that says which PostgreSQL the replay ran on, and the warning of a repository with git
+// submodules. The terminal's footer (`report/footer.ts`) and the
 // pull request comment (`report/comment.ts`) both take them from here (as of 2026-11-23)
 
 import { joinedWords, say, type Words } from '@bfloo/words';
@@ -43,4 +44,17 @@ export function notCheckedWords(): Words {
  */
 export function replayedWords(postgresVersion: string): Words {
   return say`Replayed on PostgreSQL ${postgresVersion}.`;
+}
+
+/**
+ * What a report says of a repository that has git submodules: the replay checks out the base and
+ * the head as worktrees, which leave a submodule's folder empty, so a migration inside one is not
+ * run and the pass does not speak for it. The terminal's footer puts the warning mark before it,
+ * the comment's italic line its own; both say these words (as of 2026-11-23).
+ *
+ * @returns The words, with no stop and no mark: `this repository has git submodules; the replay
+ * does not check them out, so migrations inside one are not run`.
+ */
+export function submodulesWords(): Words {
+  return say`this repository has git submodules; the replay does not check them out, so migrations inside one are not run`;
 }

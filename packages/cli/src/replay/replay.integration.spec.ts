@@ -5,8 +5,9 @@
 // can't use, the clean-up in every case, the variables the commands get, and the address kept out
 // of every problem. Every problem is compared whole
 
-import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { describe, expect, onTestFinished, test } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { placeOf } from '@bfloo/database/connection/settings';
@@ -198,6 +199,32 @@ describePostgres("the run's server", () => {
       expect(ranIn(where)).toHaveLength(2);
       expect(ranIn(where).filter((folder) => existsSync(folder))).toEqual([]);
       expect(leftBehind(repo, where)).toEqual([]);
+    });
+
+    test('removes the checkouts a killed run left, and keeps the repository’s other worktrees', async () => {
+      // 1. A checkout as a run whose process is gone leaves it, in the system's temporary folder,
+      // registered with the repository; and an ordinary worktree of the repository's own
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+      );
+      const dead = Bun.spawnSync([process.execPath, '-e', '']).pid;
+      const temporary = mkdtempSync(join(tmpdir(), `worktrees-${dead}-`));
+      onTestFinished(() => rmSync(temporary, { recursive: true, force: true }));
+      const leftover = join(temporary, 'checkout-0');
+      git(repo, 'worktree', 'add', '--detach', '--quiet', leftover, 'main');
+      const own = join(tempFolder(), 'own');
+      git(repo, 'worktree', 'add', '--detach', '--quiet', own, 'main');
+
+      // 2. A replay sweeps the first and leaves the second
+      const where = join(tempFolder(), 'where');
+      runsOf(await replayMigrations(inputFor(connection, repo, where)));
+
+      expect(existsSync(leftover)).toBe(false);
+      expect(existsSync(temporary)).toBe(false);
+      expect(existsSync(own)).toBe(true);
+      expect(leftBehind(repo, where)).toEqual([`worktree ${own}`]);
     });
 
     test('shows a column dropped and added again as a removal and an addition', async () => {

@@ -278,6 +278,46 @@ describe('acceptedDangersOf, a file with problems', () => {
     });
   });
 
+  test('refuses a file over 1 MiB as one problem of the file, exit code 4, before it is parsed', () => {
+    const { root, commit } = committed({
+      [FILE]: `${SOUND}${'# padding\n'.repeat(Math.ceil((3.15 * 1024 * 1024) / 10))}`
+    });
+
+    expect(ended(read({ root, commit }))).toEqual({
+      exitCode: 4,
+      stdout: '',
+      stderr: [
+        '✗ bfloo/accepted-dangers.yaml has 1 problem',
+        '',
+        '  1  bfloo/accepted-dangers.yaml:1:1',
+        '     bfloo/accepted-dangers.yaml is 3.2 MiB; the limit is 1 MiB.',
+        '',
+        '  Next: put it right in bfloo/accepted-dangers.yaml.',
+        `  See every option: ${ACCEPTED_DANGERS_DOCS}`,
+        ''
+      ].join('\n')
+    });
+  });
+
+  test('says the size too with --json, as a problem of the kind invalid_acceptances', () => {
+    const { root, commit } = committed({ [FILE]: `${SOUND}${'# padding\n'.repeat(110_000)}` });
+
+    const { exitCode, stdout } = ended(read({ root, commit }, { format: 'json' }));
+
+    expect(exitCode).toBe(4);
+    expect(JSON.parse(stdout)).toEqual({
+      problems: [
+        {
+          kind: 'invalid_acceptances',
+          file: FILE,
+          line: 1,
+          column: 1,
+          message: 'bfloo/accepted-dangers.yaml is 1.1 MiB; the limit is 1 MiB.'
+        }
+      ]
+    });
+  });
+
   test('starts with a blank line after a checklist, none otherwise, and never in JSON', () => {
     const { root, commit } = committed({ [FILE]: BAD });
 

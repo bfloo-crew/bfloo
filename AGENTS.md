@@ -8,7 +8,7 @@ A Bun workspace for the `bfloo` CLI, compiled into one `bfloo` binary. Its packa
 - `words` (`@bfloo/words`): marks a word in a sentence as a path, a variable, a command, a key or
   a name.
 - `error-code` (`@bfloo/error-code`): reads the code an error carries and says it in words.
-- `database` (`@bfloo/database`, private): the connecting code, TLS and read-only sessions included.
+- `database` (`@bfloo/database`, private): the connecting code, TLS and read-only sessions included, and `connection/lock.ts`, an advisory lock on a session of its own.
 - `eslint-config` and `typescript-config`: the lint rules and the tsconfig bases every package uses.
 - `test-harness`: what every package's tests run with, and the playground script.
 - `verify`: runs every check, and holds the specs of the credential and sign-off checks

@@ -79,6 +79,20 @@ export const READY_TIME_LIMIT = 60_000;
 /** The milliseconds between two tries to reach the server. */
 export const READY_RETRY = 100;
 
+/**
+ * The file git keeps a repository's submodules in, at the root of a commit (as of 2026-11-23): a
+ * commit that holds it has submodules, which the replay's worktrees do not check out.
+ */
+export const SUBMODULES_FILE = '.gitmodules';
+
+/**
+ * The key of the advisory lock a run takes on a throwaway database it was given (as of
+ * 2026-11-23), so that two runs of bfloo on one address do not replay on it at once. PostgreSQL
+ * takes one number for a lock's key; this is `bflo` as four bytes, `0x62666c6f`. A lock is
+ * per database, so it never meets a lock another program takes in another one.
+ */
+export const REPLAY_LOCK_KEY = 0x62_66_6c_6f;
+
 /** The bytes of random in the generated password, written as twice as many hex digits. */
 export const PASSWORD_BYTES = 24;
 

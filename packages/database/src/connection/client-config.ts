@@ -3,7 +3,7 @@
 
 import type { ClientConfig } from 'pg';
 
-import { APPLICATION_NAME, NO_PASSWORD } from './constants.ts';
+import { APPLICATION_NAME, KEEP_ALIVE_DELAY_MILLIS, NO_PASSWORD } from './constants.ts';
 import type { Settings } from './settings.ts';
 import { sslOptions } from './tls.ts';
 
@@ -25,11 +25,21 @@ import { sslOptions } from './tls.ts';
  * @param settings - How to reach the database.
  * @param ca - The certificate authority's certificate, read from `settings.tls.caFile`; left out
  * for the authorities Bun trusts.
+ * @param options - `keepAlive`: probe an idle connection at the network's level
+ * ({@link KEEP_ALIVE_DELAY_MILLIS} after its last traffic), for a session that sits idle a long
+ * time and must not be dropped silently; left out: no probe.
  * @returns The client options.
  */
-export function clientConfig(settings: Settings, ca?: string): ClientConfig {
+export function clientConfig(
+  settings: Settings,
+  ca?: string,
+  options: { keepAlive?: boolean } = {}
+): ClientConfig {
   const { host, port, database, user, password, tls, channelBinding, limits } = settings;
   return {
+    ...(options.keepAlive === true
+      ? { keepAlive: true, keepAliveInitialDelayMillis: KEEP_ALIVE_DELAY_MILLIS }
+      : {}),
     host,
     port,
     database,

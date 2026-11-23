@@ -312,6 +312,35 @@ describe('commentOf', () => {
       expect(comment).not.toContain('16.11');
     });
 
+    test('has no word of submodules for a repository with none', () => {
+      expect(commentOf(recordOf())).not.toContain('submodules');
+    });
+
+    test('says under it, in italics, that git submodules are not checked out, once', () => {
+      const comment = commentOf(recordOf({ submodules: true }));
+      const lines = comment.split('\n');
+      const scope = lines.indexOf(SCOPE[0] ?? '');
+      const warning = lines.slice(scope + SCOPE.length + 1, scope + SCOPE.length + 3);
+
+      expect(lines.slice(scope, scope + SCOPE.length + 1)).toEqual([...SCOPE, '']);
+      expect(warning.join(' ')).toBe(
+        '_⚠️ this repository has git submodules; the replay does not check them out, so migrations inside one are not run_'
+      );
+      expect(warning.every((line) => line.length <= COMMENT_WRAP_WIDTH)).toBe(true);
+      expect(lines[scope + SCOPE.length + 3]).toBe('');
+      expect(comment.split('git submodules')).toHaveLength(2);
+    });
+
+    test.each([
+      { name: 'a pass with no changes', record: recordOf({ submodules: true }) },
+      {
+        name: 'a failure',
+        record: recordOf({ submodules: true, findings: [FINDINGS['column-dropped']] })
+      }
+    ])('says it in $name too', ({ record }) => {
+      expect(commentOf(record)).toContain('does not check them out');
+    });
+
     test.each([
       { name: 'a pass with no changes', record: recordOf() },
       { name: 'a pass with findings', record: recordOf({ findings: [FINDINGS['table-renamed']] }) },

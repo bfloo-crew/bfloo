@@ -5,7 +5,7 @@
 import { placeOf } from '@bfloo/database/connection/settings';
 
 import type { CheckoutProblem } from '../lib/worktree.ts';
-import { withCheckouts } from '../lib/worktree.ts';
+import { sweepCheckouts, withCheckouts } from '../lib/worktree.ts';
 import { readSnapshot } from '../snapshot/read.ts';
 import { commandEnvironment, secretsOf } from './environment.ts';
 import { runStep, type StepContext } from './step.ts';
@@ -61,9 +61,10 @@ async function replayAt(
  * migrations run and `diffSnapshots(before, after, { sameDatabase: true })` tells what they did.
  * The database must hold no tables (a schema, a type, a view or a function it holds besides is not
  * looked for). The checkouts are git worktrees in a temporary folder, removed whatever happens,
- * an interrupt through `input.signal` included. The commands get the address in `urlVariable` and
- * the extra variables, and none of the person's libpq variables; the address and the password are
- * blanked out of the output, and appear in no word of bfloo's.
+ * an interrupt through `input.signal` included; those of an earlier run that was killed, which
+ * could remove nothing, are swept first (`sweepCheckouts`, as of 2026-11-23). The commands get the
+ * address in `urlVariable` and the extra variables, and none of the person's libpq variables; the
+ * address and the password are blanked out of the output, and appear in no word of bfloo's.
  *
  * @param input - What to replay and where ({@link ReplayInput}); `onStart` is told as each
  * commit's run begins.
@@ -77,7 +78,11 @@ async function replayAt(
 export async function replayMigrations(
   input: ReplayInput
 ): Promise<Replayed | { problem: ReplayProblem }> {
-  // 1. The database as it is: without tables, or the replay would run the migrations on someone's
+  // 1. The checkouts a run that was killed left behind swept, before anything else
+  // (`sweepCheckouts` says nothing of a sweep it can't make)
+  sweepCheckouts(input.repo, input.shell);
+
+  // 2. The database as it is: without tables, or the replay would run the migrations on someone's
   // data
   const first = await readSnapshot(input.settings);
   if ('problem' in first) {
@@ -95,7 +100,7 @@ export async function replayMigrations(
     };
   }
 
-  // 2. What every command runs with
+  // 3. What every command runs with
   const context: StepContext = {
     env: commandEnvironment(input),
     secrets: secretsOf(input),
@@ -103,7 +108,7 @@ export async function replayMigrations(
     ...(input.signal === undefined ? {} : { signal: input.signal })
   };
 
-  // 3. The base and the head checked out, and the base's migrations run, then the head's
+  // 4. The base and the head checked out, and the base's migrations run, then the head's
   const checked = await withCheckouts(
     input.repo,
     [input.base, input.head],
@@ -122,6 +127,6 @@ export async function replayMigrations(
     }
   );
 
-  // 4. The checkouts' problem, or what the work gave
+  // 5. The checkouts' problem, or what the work gave
   return 'problem' in checked ? { problem: checkoutProblem(checked.problem) } : checked.result;
 }

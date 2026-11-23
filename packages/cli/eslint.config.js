@@ -62,6 +62,7 @@ export default [
         'output',
         'lib/docker.ts',
         'lib/git.ts',
+        'lib/process.ts',
         'lib/utils'
       ],
       // `config` for `config/constants.ts`: the link to every option, which a config's problems
@@ -112,7 +113,9 @@ export default [
       'lib/git.ts': [],
       'lib/command.ts': [],
       'lib/docker.ts': [],
-      'lib/worktree.ts': ['lib/git.ts'],
+      // `lib/process.ts` for whether the run that made a worktree is still there (as of 2026-11-23)
+      'lib/worktree.ts': ['lib/git.ts', 'lib/process.ts'],
+      'lib/process.ts': [],
       'lib/problems.ts': [],
       'lib/utils': []
     },
@@ -160,10 +163,11 @@ export default [
       // The temporary folder checkouts are made in
       'node:os': ['lib/worktree.ts'],
       'node:path': ['program', 'project', 'lib/git.ts', 'lib/worktree.ts', 'commands', 'pipeline'],
-      // Stopping a command's process group (lib/command.ts), and, in `pipeline`, this process's id
-      // and whether another bfloo process runs, for the labels of the throwaway containers; the
-      // `process` global stays main.ts's
-      'node:process': ['lib/command.ts', 'pipeline'],
+      // Stopping a command's process group (lib/command.ts), whether another bfloo process runs
+      // (lib/process.ts) and, in `pipeline` and `lib/worktree.ts`, this process's id, for the
+      // labels of the throwaway containers and the names of the worktrees' folders (as of
+      // 2026-11-23); the `process` global stays main.ts's
+      'node:process': ['lib/command.ts', 'lib/process.ts', 'pipeline', 'lib/worktree.ts'],
       'node:util': ['program', 'variables'],
       yaml: ['lib/yaml'],
       zod: ['config', 'acceptance']

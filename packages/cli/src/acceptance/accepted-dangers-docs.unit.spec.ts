@@ -15,7 +15,14 @@ import {
   MESSAGE_CASES,
   messagesOf
 } from './accepted-dangers-docs.fixtures.ts';
-import { ACCEPTED_DANGERS_FILE, DANGER_KEYS, KEY_TEXT, REASON_MAX_LENGTH } from './constants.ts';
+import {
+  ACCEPTED_DANGERS_FILE,
+  ACCEPTED_DANGERS_MAX_BYTES,
+  BYTES_PER_MIB,
+  DANGER_KEYS,
+  KEY_TEXT,
+  REASON_MAX_LENGTH
+} from './constants.ts';
 
 // The manual's CLI folder in the repository
 const MANUAL = join(import.meta.dirname, '../../../../manual/cli');
@@ -40,7 +47,9 @@ const RIGHT = [
     (message) => `| x | \`${message}\` |`
   ),
   '',
-  `A reason has at most ${REASON_MAX_LENGTH} characters.`
+  `A reason has at most ${REASON_MAX_LENGTH} characters.`,
+  '',
+  `The file is at most ${ACCEPTED_DANGERS_MAX_BYTES / BYTES_PER_MIB} MiB.`
 ].join('\n');
 
 // The YAML blocks of a page that are a whole file: they start with `dangers:` or a comment
@@ -116,7 +125,16 @@ describe('acceptedDangersProblems', () => {
     expect(acceptedDangersProblems('# Accepted dangers\n', MESSAGE_CASES)).toEqual([
       'manual/cli/accepted-dangers.md has no table headed `| Code | Keys |`',
       'manual/cli/accepted-dangers.md has no table headed `| When | The message |`',
-      `manual/cli/accepted-dangers.md: states a reason's length of [], not ${REASON_MAX_LENGTH}`
+      `manual/cli/accepted-dangers.md: states a reason's length of [], not ${REASON_MAX_LENGTH}`,
+      'manual/cli/accepted-dangers.md: states a file size limit of [] MiB, not 1'
+    ]);
+  });
+
+  test('refuses a size limit that is not the limit, wherever the page states one', () => {
+    const page = `${RIGHT}\nThe file is at most 2 MiB.`;
+
+    expect(acceptedDangersProblems(page, MESSAGE_CASES)).toEqual([
+      'manual/cli/accepted-dangers.md: states a file size limit of [1,2] MiB, not 1'
     ]);
   });
 

@@ -1,6 +1,7 @@
-// `reportFooter`: the line of the PostgreSQL the replay ran on and the two lines of what was
-// checked and what was not, a line for each table left out, the first ones and how many more, then
-// the files written, all dim, a table's name in the look of a path
+// `reportFooter`: the warning of git submodules, once and first, when the repository has them, the
+// line of the PostgreSQL the replay ran on and the two lines of what was checked and what was not,
+// a line for each table left out, the first ones and how many more, then the files written, all
+// dim, a table's name in the look of a path
 
 import { describe, expect, test } from 'bun:test';
 
@@ -21,13 +22,50 @@ const SCOPE = [
   'Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
 ];
 
+// The warning of a repository with git submodules, as the terminal's footer says it
+const WARNING =
+  '⚠ this repository has git submodules; the replay does not check them out, so migrations inside one are not run';
+
 describe('reportFooter', () => {
   test('says the version, what was checked and what was not when nothing was left out or written', () => {
-    expect(render(reportFooter([], [], VERSION), 0)).toBe(`${SCOPE.join('\n')}\n`);
+    expect(render(reportFooter([], [], VERSION, false), 0)).toBe(`${SCOPE.join('\n')}\n`);
+  });
+
+  test('says once, above the version, that a repository with git submodules is not checked out', () => {
+    const lines = render(reportFooter([], [], VERSION, true), 0).split('\n');
+
+    expect(lines.slice(0, 4)).toEqual([WARNING, ...SCOPE]);
+    expect(lines.filter((line) => line.includes('submodules'))).toHaveLength(1);
+  });
+
+  test('says no word of submodules for a repository with none', () => {
+    expect(render(reportFooter([], [], VERSION, false), 0)).not.toContain('submodules');
+  });
+
+  test('puts the warning above the tables left out and the files written too', () => {
+    const lines = render(
+      reportFooter([OWN], [['Wrote the record to out.json.']], VERSION, true),
+      0
+    ).split('\n');
+
+    expect(lines[0]).toBe(WARNING);
+    expect(lines[1]).toBe(SCOPE[0]);
+    expect(lines.slice(-3)).toEqual([
+      "Not compared: bfloo.runs (the Bfloo CLI's own table)",
+      'Wrote the record to out.json.',
+      ''
+    ]);
+  });
+
+  test('draws the warning with its mark in colour and the sentence dim', () => {
+    const line = render(reportFooter([], [], VERSION, true), 16).split('\n')[0];
+
+    expect(line).toStartWith('\x1b[33m⚠\x1b[39m');
+    expect(line).toContain(`\x1b[2m${WARNING.slice(2)}\x1b[22m`);
   });
 
   test('says the version as the server named it, directly before the Checked line', () => {
-    const lines = render(reportFooter([], [], '16.4'), 0).split('\n');
+    const lines = render(reportFooter([], [], '16.4', false), 0).split('\n');
 
     expect(lines[0]).toBe('Replayed on PostgreSQL 16.4.');
     expect(lines[1]).toStartWith('Checked:');
@@ -35,7 +73,7 @@ describe('reportFooter', () => {
 
   test('says them before the tables left out and the files written', () => {
     const lines = render(
-      reportFooter([OWN], [['Wrote the record to out.json.']], VERSION),
+      reportFooter([OWN], [['Wrote the record to out.json.']], VERSION, false),
       0
     ).split('\n');
 
@@ -45,7 +83,7 @@ describe('reportFooter', () => {
   });
 
   test('shows the three lines dim, with no other look', () => {
-    expect(render(reportFooter([], [], VERSION), 16)).toBe(
+    expect(render(reportFooter([], [], VERSION, false), 16)).toBe(
       SCOPE.map((line) => `\x1b[2m${line}\x1b[22m\n`).join('')
     );
   });
@@ -58,7 +96,8 @@ describe('reportFooter', () => {
         { namespace: 'drizzle', name: '__drizzle_migrations', why: 'bookkeeping', tool: 'Drizzle' }
       ],
       [['Wrote the record to out.json.']],
-      VERSION
+      VERSION,
+      false
     );
 
     expect(render(lines, 0)).toBe(
@@ -78,14 +117,14 @@ describe('reportFooter', () => {
       ...OWN,
       name: `t${index}`
     }));
-    const lines = render(reportFooter(many, [], VERSION), 0).split('\n');
+    const lines = render(reportFooter(many, [], VERSION, false), 0).split('\n');
 
     expect(lines.filter((line) => line.startsWith('Not compared'))).toHaveLength(SHOWN_LEFT_OUT);
     expect(lines.at(-2)).toBe('and 3 more');
   });
 
   test('shows the lines dim and a table’s name as a path, in colour', () => {
-    expect(render(reportFooter([OWN], [], VERSION).slice(3), 16)).toBe(
+    expect(render(reportFooter([OWN], [], VERSION, false).slice(3), 16)).toBe(
       "\x1b[2mNot compared: \x1b[22m\x1b[36mbfloo.runs\x1b[39m\x1b[2m (the Bfloo CLI's own table)\x1b[22m\n"
     );
   });

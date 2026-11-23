@@ -18,7 +18,9 @@ The Bfloo CLI does not read your migration files. It runs your own migrate comma
    the rules that judge a change were measured on PostgreSQL 16. The version is shown in the
    report (`Replayed on PostgreSQL 16.15.`) and kept in the record as `postgres_version`.
 3. It checks out the base and the head in two temporary git worktrees, so your working folder is
-   not touched.
+   not touched. The worktrees hold the repository's own files only: git submodules are not checked
+   out, so a migration inside one is not run, and the report says so when a commit has any
+   (`submodules` in the record). The worktrees of an earlier run that was killed are removed first.
 4. In the base checkout it runs your `--install` command, if you gave one, then your `--migrate`
    command. It reads a snapshot of the database.
 5. In the head checkout it runs the same commands on the same database. Your migration tool sees

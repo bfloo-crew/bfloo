@@ -49,8 +49,13 @@ checkouts of committed files only, runs `--install` (if given) and `--migrate` a
 the structure, then runs them again at `--head` on the same empty database and reads it again.
 The replay works exactly as in [`bfloo review`](review.md#what-it-reads-and-writes): the same
 `BFLOO_REPLAY_DATABASE_URL` or a PostgreSQL started with Docker and removed after, the same
-variables, the same time limit. One difference: `--base` is used as it is, not the merge base. It
-is the commit the target is at.
+variables, the same time limit, the same [lock on the address](review.md#what-it-reads-and-writes)
+(a second run on one `BFLOO_REPLAY_DATABASE_URL` is refused), the same sweep of the checkouts a
+killed run left, and the same [warning for a repository with git submodules](review.md#what-it-reads-and-writes),
+which the replay does not check out: a migration inside one is not run, and the gate says so once,
+as a warning line above `Replayed on …` in the footer, with `submodules: true` in the record. One
+difference: `--base` is used as it is, not the merge base. It is the commit the target is at. As in
+review, a transaction pooler does not keep the lock's session: give a direct address.
 
 If `BFLOO_REPLAY_DATABASE_URL` is set, it must name another database than the target (the same host,
 port and database is refused before anything runs). The Bfloo CLI compares the names as written,
@@ -425,8 +430,12 @@ The gate could not be made (`4`) when:
 - the project's `bfloo/accepted-dangers.yaml`, as the commit being deployed holds it, has problems.
   It is checked after the target and before the throwaway database starts or any migration runs,
   and every problem is listed at once with its line, its place and the text that puts it right
-  (`invalid_acceptances` with `--json`), or git cannot show that file at that commit;
+  (`invalid_acceptances` with `--json`), or git cannot show that file at that commit. A file of
+  more than 1 MiB is such a problem (`bfloo/accepted-dangers.yaml is 3.2 MiB; the limit is
+1 MiB.`), and the list shows its first 20 problems and counts the rest;
 - the throwaway database is not empty;
+- another run of the Bfloo CLI is using the throwaway database at the address in
+  `BFLOO_REPLAY_DATABASE_URL` (the error names the address and says to give each run its own);
 - the throwaway database runs another major version than PostgreSQL 16, whether it is the address
   in `BFLOO_REPLAY_DATABASE_URL` or the container started from `--postgres-image` (read before
   your commands run);
@@ -465,6 +474,7 @@ a deploy that adds an index to a target with no drift, formatted here for readin
   },
   "database": "main",
   "postgres_version": "16.15",
+  "submodules": false,
   "changes": [
     {
       "type": "index-added",
@@ -557,7 +567,8 @@ a deploy that adds an index to a target with no drift, formatted here for readin
 | `outcome`             | `passed`, or `blocked` when there is drift or a danger finding that was not accepted.                                                                                                                                                     |
 
 The other fields are those of the review record: `format_version`, `bfloo_version`, `head`,
-`postgres_version` (the version the migrations were replayed on, as `16.15`), `changes`,
+`postgres_version` (the version the migrations were replayed on, as `16.15`), `submodules`
+(whether the repository has git submodules the replay did not check out), `changes`,
 `findings`, `left_out`, `checked`, `not_checked` and `counts`. The target's left-out
 tables are in `left_out` with the others. `checked` and `not_checked` name what the gate looked at
 and what it did not, as in the review record. The full shape is in [JSON output](json.md).
@@ -854,6 +865,18 @@ The throwaway database is the target:
   target     main of production
 
   Next: the replay runs migrations: set BFLOO_REPLAY_DATABASE_URL to a separate empty PostgreSQL database.
+```
+
+Another run is using the throwaway database (the first run holds a lock on it until it ends; the
+field is the host, the port and the database, never a user or a password, and with `--json` the
+problem has the kind `no_database`):
+
+```text
+✗ bfloo gate could not be made: another bfloo run is using the throwaway database
+
+  address   127.0.0.1:55440/replay
+
+  Next: give each run its own database in BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.
 ```
 
 A failed migrate command, a folder in no git repository, a ref that names no commit and Docker

@@ -1,11 +1,17 @@
 // Test only: reads `manual/cli/accepted-dangers.md` and holds it to the code, for
 // accepted-dangers-docs.unit.spec.ts: its table of codes and keys to `DANGER_KEYS`, its table of
 // messages to the messages the file's reader gives (each case below produces its message, and the
-// table lists those and no others), and the length it states to `REASON_MAX_LENGTH`
+// table lists those and no others), the length it states to `REASON_MAX_LENGTH` and the size limit
+// it states to `ACCEPTED_DANGERS_MAX_BYTES`
 
 import { plain } from '@bfloo/words';
 
-import { DANGER_KEYS, REASON_MAX_LENGTH } from './constants.ts';
+import {
+  ACCEPTED_DANGERS_MAX_BYTES,
+  BYTES_PER_MIB,
+  DANGER_KEYS,
+  REASON_MAX_LENGTH
+} from './constants.ts';
 import { readAcceptances } from './read.ts';
 
 /** The header of the table of codes and keys the page holds. */
@@ -312,8 +318,8 @@ function codeSpans(cell: string): string[] {
  * What is wrong with the accepted dangers page against the code: a table of codes and keys that is
  * not `DANGER_KEYS` (a code or a key missing, added, out of order, or not linked to its section of
  * the findings page), a table of messages that is not {@link MESSAGE_CASES}, a case whose file
- * does not give its message, or a length of a reason the page states that is not
- * `REASON_MAX_LENGTH`.
+ * does not give its message, a length of a reason the page states that is not
+ * `REASON_MAX_LENGTH`, or a file size limit it states that is not `ACCEPTED_DANGERS_MAX_BYTES`.
  *
  * @param page - The page's Markdown.
  * @param cases - The cases the page's table of messages is held to.
@@ -377,6 +383,15 @@ export function acceptedDangersProblems(page: string, cases: MessageCase[]): str
   if (stated.length === 0 || stated.some((length) => length !== REASON_MAX_LENGTH)) {
     problems.push(
       `${where}: states a reason's length of ${JSON.stringify(stated)}, not ${REASON_MAX_LENGTH}`
+    );
+  }
+
+  // 5. The size limit the page states, in MiB, in every place it states one (as of 2026-11-23)
+  const sizes = [...page.matchAll(/at most (\d+) MiB/g)].map((match) => Number(match[1]));
+  const limit = ACCEPTED_DANGERS_MAX_BYTES / BYTES_PER_MIB;
+  if (sizes.length === 0 || sizes.some((size) => size !== limit)) {
+    problems.push(
+      `${where}: states a file size limit of ${JSON.stringify(sizes)} MiB, not ${limit}`
     );
   }
   return problems;

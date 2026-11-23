@@ -10,7 +10,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path';
 import { Client } from 'pg';
 
-import { closedPort } from '@bfloo/database/test/postgres.fixtures';
+import { type HeldLock, takeLock } from '@bfloo/database/connection/lock';
+import { closedPort, settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import {
   createRepo,
   type DatabaseConnection,
@@ -28,6 +29,7 @@ import {
 import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
 import { MANUAL_FOLDER } from '../../manual/constants.ts';
 import { render } from '../../output/terminal.ts';
+import { REPLAY_LOCK_KEY } from '../../pipeline/constants.ts';
 import { run } from '../../program/run.ts';
 import { VERSION } from '../../program/version.ts';
 import { FINDINGS_DOCS } from '../../review/constants.ts';
@@ -218,6 +220,14 @@ async function withEmptyThrowaway(shell: Record<string, string>) {
   };
 }
 
+// The lock another run of bfloo holds on a throwaway database while it replays, taken by the test;
+// the test releases it. Fails when it can't be taken
+async function holdingThrowaway(connection: DatabaseConnection): Promise<HeldLock> {
+  const held = await takeLock(settingsOf(connection), REPLAY_LOCK_KEY);
+  if (!('lock' in held)) throw new Error('The test could not take the lock.');
+  return held.lock;
+}
+
 // The first seven characters of the commit a ref names in a repository, as the text shows it
 function shortOf(repo: string, ref: string): string {
   return git(repo, 'rev-parse', ref).trim().slice(0, 7);
@@ -305,6 +315,7 @@ describePostgres("the run's server", () => {
         environment: 'production',
         database: 'main',
         postgres_version: await versionOf(throwaway.connection),
+        submodules: false,
         changes: written.changes,
         findings: [],
         left_out: [
@@ -635,6 +646,7 @@ describePostgres("the run's server", () => {
         environment: 'production',
         database: 'main',
         postgres_version: MASKED_VERSION,
+        submodules: false,
         changes: printed.changes,
         findings: printed.findings,
         left_out: printed.left_out,
@@ -1329,6 +1341,63 @@ describePostgres("the run's server", () => {
         `\n  Replayed on PostgreSQL ${version}.\n  Checked:`
       );
       expect(JSON.parse(readFileSync(record, 'utf8')).postgres_version).toBe(version);
+    });
+  });
+
+  describe('bfloo gate, a repository with git submodules', () => {
+    test('says it once above the version in the footer, and in the record, and still passes', async () => {
+      const { repo, shell } = await deploy(
+        { 'migrations/001.sql': USERS },
+        {
+          'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);',
+          '.gitmodules': '[submodule "lib"]\n\tpath = lib\n\turl = https://example.test/lib.git\n'
+        }
+      );
+      const record = join(tempFolder(), 'record.json');
+
+      const outcome = await gate(argsOf('--record', record), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toContain(
+        `\n  ⚠ this repository has git submodules; the replay does not check them out, so migrations inside one are not run\n  Replayed on PostgreSQL ${MASKED_VERSION}.\n  Checked:`
+      );
+      expect(outcome.stdout.split('git submodules')).toHaveLength(2);
+      expect(JSON.parse(readFileSync(record, 'utf8')).submodules).toBe(true);
+    });
+
+    test('says nothing of submodules for a repository with none, and records false', async () => {
+      const { repo, shell } = await addingATable();
+      const record = join(tempFolder(), 'record.json');
+
+      const outcome = await gate(argsOf('--record', record), repo, shell);
+
+      expect(outcome.stdout).not.toContain('submodules');
+      expect(JSON.parse(readFileSync(record, 'utf8')).submodules).toBe(false);
+    });
+  });
+
+  describe('bfloo gate, two runs on one throwaway address', () => {
+    test('refuses the second while the first holds the database, and runs again once it ends', async () => {
+      const { repo, shell, throwaway } = await addingATable();
+      const held = await holdingThrowaway(throwaway.connection);
+
+      const refused = await refusedGate(argsOf(), repo, shell);
+      await held.release();
+      const freed = await gate(argsOf(), repo, shell);
+
+      expect(refused.exitCode).toBe(4);
+      expect(refused.stdout).toBe('');
+      expect(refused.stderr).toBe(
+        linesOf(
+          '✗ bfloo gate could not be made: another bfloo run is using the throwaway database',
+          '',
+          `  address   ${throwaway.connection.host}:${throwaway.connection.port}/${throwaway.connection.database}`,
+          '',
+          '  Next: give each run its own database in BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.'
+        )
+      );
+      expect(refused.wrote).toBe(false);
+      expect(freed.exitCode).toBe(0);
     });
   });
 

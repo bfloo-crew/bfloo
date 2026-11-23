@@ -8,7 +8,9 @@ import { describe, expect, test } from 'bun:test';
 import {
   ACCEPTED_DANGERS_DOCS,
   ACCEPTED_DANGERS_FILE,
+  ACCEPTED_DANGERS_MAX_BYTES,
   ACCEPTED_DANGERS_PROBLEM_DOCS,
+  BYTES_PER_MIB,
   DANGER_KEYS,
   KEY_TEXT,
   OBJECT_KEYS
@@ -43,6 +45,13 @@ describe('KEY_TEXT', () => {
   test.each(Object.entries(KEY_TEXT))('gives %s a role and a placeholder to write', (_, text) => {
     expect(text.role).not.toBe('');
     expect(text.placeholder).toMatch(/^<.+>$/);
+  });
+});
+
+describe('the size limit', () => {
+  test('is 1 MiB, in bytes', () => {
+    expect(BYTES_PER_MIB).toBe(1_048_576);
+    expect(ACCEPTED_DANGERS_MAX_BYTES).toBe(1_048_576);
   });
 });
 
