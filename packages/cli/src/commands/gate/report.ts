@@ -1,14 +1,14 @@
 // What `bfloo gate` shows, pure: the verdict, which way the gate looked (the target against the
-// base, and the base against the head), the counts, the drift as a tree by table, the findings
-// (or, with none, the changes) as a tree by table, what to do next, and the tables left out and
-// the file written, each part under the verdict as the design draws it. The pieces it shares with
-// `bfloo review` are in `report/`. The unit spec checks it whole
+// deployed commit, and the deployed commit against the head), the counts, the drift as a tree by
+// table, the findings (or, with none, the changes) as a tree by table, what to do next, and the
+// tables left out and the file written, each part under the verdict as the design draws it. The
+// pieces it shares with `bfloo review` are in `report/`. The unit spec checks it whole
 
 import type { Label } from '@bfloo/terminal';
-import { asPath, say } from '@bfloo/words';
+import { asCommand, asPath, say } from '@bfloo/words';
 
 import { type Accepting, NO_ACCEPTING } from '../../acceptance/accepting.ts';
-import { shortCommit } from '../../lib/git.ts';
+import { commitWords, shortCommit } from '../../lib/git.ts';
 import { directionLines } from '../../output/direction.ts';
 import { nextStep } from '../../output/next-step.ts';
 import { mark } from '../../output/spans.ts';
@@ -48,7 +48,7 @@ function verdictSentence(record: GateRecord, file: string): Line {
   if (record.drift.length === 0) return [dangers];
   return refused > 0
     ? [`${record.environment} has drifted, and ${dangers}`]
-    : [`${record.environment} has drifted from what ${record.base.ref} deploys`];
+    : [`${record.environment} has drifted from what ${record.deployed.ref} deploys`];
 }
 
 // The verdict's label: blocked in red, passed in green, and passed in yellow when dangers were
@@ -58,21 +58,24 @@ function verdictLabel(record: GateRecord): Label {
   return { label: 'passed', tone: record.counts.accepted > 0 ? 'yellow' : 'green' };
 }
 
-// Which way the gate looked: the target against the base, with how many differences at the right,
-// and the base against the head
+// Which way the gate looked: the target against the deployed commit, with how many differences at
+// the right, and the deployed commit against the head
 function direction(record: GateRecord, headName: string): Line[] {
-  const base = { name: record.base.ref, commit: shortCommit(record.base.commit) };
+  const deployed = {
+    name: record.deployed.ref,
+    commit: shortCommit(record.deployed.commit)
+  };
   const drift = record.drift.length;
   return [
     ...directionLines({
       from: { name: record.environment },
-      to: base,
+      to: deployed,
       kind: drift > 0 ? 'drift' : 'match',
       right:
         drift > 0 ? [mark('fail'), ` ${howMany(drift, 'difference')}`] : [mark('ok'), ' no drift']
     }),
     ...directionLines({
-      from: base,
+      from: deployed,
       to: { name: headName, commit: shortCommit(record.head.commit) },
       kind: 'change'
     })
@@ -85,7 +88,7 @@ function heading(text: string): Line {
 }
 
 // The drift under its heading, as a tree by table, the first ones and how many more there are;
-// nothing when the target is what the base makes
+// nothing when the target is what the deployed commit makes
 function driftPart(record: GateRecord): Line[] {
   if (record.drift.length === 0) return [];
   return [
@@ -122,15 +125,19 @@ function findingsPart(record: GateRecord, accepting: Accepting): Line[] {
 }
 
 // What to do and where each finding is told: the next step when it is blocked (the drift's when
-// there is drift, which nothing lets through, else the danger's, with the entries to paste under
-// it), and a link to the page that tells every finding when there is any
+// there is drift, which nothing lets through, and which may be a wrong `--deployed`, so it says
+// what that is; else the danger's, with the entries to paste under it), and a link to the page
+// that tells every finding when there is any
 function advice(record: GateRecord, accepting: Accepting): Line[] {
   const refused = refusedDangers(record);
   const next: Line[] = [];
   if (record.drift.length > 0) {
+    const { environment, deployed } = record;
     next.push(
       nextStep([
-        `put ${record.environment} right, or deploy what it holds. Nothing lets drift through.`
+        `put ${environment} right, or deploy what it holds. Nothing lets drift through. If ${environment} is not at ${commitWords(deployed.ref, deployed.commit)}, give the commit deployed there with `,
+        asCommand('--deployed'),
+        '.'
       ])
     );
   } else if (refused > 0) {
@@ -157,9 +164,9 @@ function advice(record: GateRecord, accepting: Accepting): Line[] {
  * `--accept-danger` or both) and how many by an entry the commit deployed already held), under
  * it, each part moved in two spaces and set apart by a blank line:
  *
- * - the direction, two lines: the target against the base (`production ≠ main ea37cc3` and the
- *   number of differences at the right, or `production matches main ea37cc3` and `✓ no drift`),
- *   then the base against the head, an arrow between;
+ * - the direction, two lines: the target against the deployed commit (`production ≠ main
+ *   ea37cc3` and the number of differences at the right, or `production matches main ea37cc3` and
+ *   `✓ no drift`), then the deployed commit against the head, an arrow between;
  * - the counts: the changes and each severity, a zero dim, the dangers saying how many were
  *   accepted when any were;
  * - the drift, under the heading `Drift on <environment>`, as a tree by table: each difference
@@ -178,7 +185,10 @@ function advice(record: GateRecord, accepting: Accepting): Line[] {
  * - when the head is the commit checked out and the file in the working folder differs from the
  *   commit's, a note line above the next step, or the link, saying the gate reads the commit (as
  *   of 2026-11-23);
- * - when it is blocked, the next step (for dangers: fix them, accept them in the file in a pull
+ * - when it is blocked, the next step (for drift: put the target right, or deploy what it holds,
+ *   and, if the target is not at the commit `--deployed` names, give the commit deployed there
+ *   with `--deployed`, naming the environment, the ref and its short commit (as of 2026-11-23);
+ *   for dangers: fix them, accept them in the file in a pull
  *   request (`(a new file: start it with the line dangers:)` when the head commit has none), or
  *   accept them at deploy, then, after a blank line, the entries to paste as the file holds an
  *   entry: two spaces in, no bars, never wrapped, and a blank line), and when there is a finding,

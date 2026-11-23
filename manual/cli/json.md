@@ -104,7 +104,7 @@ Every `kind`:
 | `write_failed`        | `bfloo init` couldn't write the config; `review` or `gate` a file                                                                                                                     |
 | `no_repository`       | `review` or `gate` where no git repository is, or git can't say                                                                                                                       |
 | `no_database`         | `review` or `gate` where the throwaway database's address is unusable or in use by another run, or unset and Docker can't start one, or the throwaway runs another PostgreSQL than 16 |
-| `unknown_ref`         | `review` or `gate` where `--base` or `--head` names no commit                                                                                                                         |
+| `unknown_ref`         | `review` or `gate` where `--base`, `--deployed` or `--head` names no commit                                                                                                           |
 | `replay_failed`       | The replay stopped: a database that isn't empty, a command that failed, or a migrate command that made no tables                                                                      |
 | `target_failed`       | `gate` couldn't read its target: not set up here, unusable settings, unreachable, or another PostgreSQL than 16                                                                       |
 
@@ -235,7 +235,7 @@ The top-level fields:
 | ------------------ | --------------- | ------------------------------------------------------------------------------------------------------------- |
 | `format_version`   | number          | The version of the record's format ([below](#format-version))                                                 |
 | `bfloo_version`    | string          | The version of the Bfloo CLI that wrote the record                                                            |
-| `base`             | object          | `ref`, the base as you gave it, and `commit`, its full hash                                                   |
+| `base`             | object          | `ref`, the base as you gave it, and `commit`, its full hash (a gate's record has `deployed` instead)          |
 | `head`             | object          | `ref` and `commit` of the head                                                                                |
 | `database`         | string or null  | The database the run checked: the name `--db` gave, `null` when it gave none                                  |
 | `postgres_version` | string          | The PostgreSQL version the migrations were replayed on, in full as the server names it: `16.15`               |
@@ -357,8 +357,9 @@ Every entry of `changes` has a `type`. The kinds, one line each:
 ## The gate record
 
 [`bfloo gate --json`](gate.md#json-output) prints the gate record, and `--record <file>` writes it.
-It has every field of the review record, and three differences. This is the tail of a real record,
-from a gate that found a column on the target that the base's migrations do not make (the fields
+It has every field of the review record, and four differences: `deployed` in place of `base`, and
+`environment`, `drift` and `outcome`. This is the tail of a real record, from a gate that found a
+column on the target that the deployed commit's migrations do not make (the fields
 before `counts` are left out):
 
 ```json
@@ -393,18 +394,20 @@ before `counts` are left out):
 }
 ```
 
-| Field         | Type            | Holds                                                                      |
-| ------------- | --------------- | -------------------------------------------------------------------------- |
-| `environment` | string          | The config's environment whose database was the target; never its address  |
-| `drift`       | list of objects | What differs between the base's migrations and the target; empty when none |
-| `outcome`     | string          | `blocked` when there is drift or a danger not accepted, else `passed`      |
+| Field         | Type            | Holds                                                                                                        |
+| ------------- | --------------- | ------------------------------------------------------------------------------------------------------------ |
+| `environment` | string          | The config's environment whose database was the target; never its address                                    |
+| `deployed`    | object          | `ref`, the commit deployed to the target now as you gave it, and `commit`, its full hash; in place of `base` |
+| `drift`       | list of objects | What differs between the deployed commit's migrations and the target; empty when none                        |
+| `outcome`     | string          | `blocked` when there is drift or a danger not accepted, else `passed`                                        |
 
-In a gate, `base` is the commit already deployed, as you gave it, not a merge base. `changes` and
-`findings` are those of the base's migrations to the head's. `drift` is written in the same change
-kinds, from the base's structure to the target's: a `column-added` in it is a column that exists
-only on the target. In a gate `database` is the name of the target's database in the config, and a
-finding's `accepted` says whether the file accepted it (`by` `file`) or `--accept-danger` let it
-through (`by` `flag`), as [described above](#accepted-dangers).
+A gate's record has `deployed` where a review's has `base`, and no `base` at all. `deployed` is the
+commit given to `--deployed`, as you gave it, not a merge base. `changes` and `findings` are those
+of the deployed commit's migrations to the head's. `drift` is written in the same change kinds,
+from the deployed commit's structure to the target's: a `column-added` in it is a column that
+exists only on the target. In a gate `database` is the name of the target's database in the
+config, and a finding's `accepted` says whether the file accepted it (`by` `file`) or
+`--accept-danger` let it through (`by` `flag`), as [described above](#accepted-dangers).
 
 ## Format version
 

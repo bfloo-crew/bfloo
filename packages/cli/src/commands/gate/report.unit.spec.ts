@@ -266,10 +266,10 @@ describe('renderGate: the direction and the counts', () => {
     expect(lines[2]).toBe(`  production ≠ main aaaaaaa${' '.repeat(39)}✗ 1 difference`);
   });
 
-  test('names the environment and the base as typed, the commits short, and no merge base', () => {
+  test('names the environment and the commit deployed as typed, the commits short, and no merge base', () => {
     const record = gateRecordWith({
       environment: 'eu-production',
-      base: revision('v1.2.0', '6d062a8e43eb0f1c2d3e4f5a6b7c8d9e0f1a2b3c'),
+      deployed: revision('v1.2.0', '6d062a8e43eb0f1c2d3e4f5a6b7c8d9e0f1a2b3c'),
       head: revision('HEAD', '751f3091a2b3c4d5e6f708192a3b4c5d6e7f8091')
     });
     const text = shown(record);
@@ -309,6 +309,15 @@ describe('renderGate: the direction and the counts', () => {
 });
 
 describe('renderGate: the drift', () => {
+  test('names the commit deployed once in the next step when it was given as a hash', () => {
+    const record = gateRecordWith({
+      drift: [CHANGES['table-removed']],
+      deployed: revision('35e3b30', '35e3b30e43eb0f1c2d3e4f5a6b7c8d9e0f1a2b3c')
+    });
+
+    expect(shown(record)).toContain('If production is not at 35e3b30, give the commit');
+  });
+
   test('tells the drift under its heading, as a tree by table, saying which side has what', () => {
     const record = gateRecordWith({
       drift: [
@@ -338,7 +347,7 @@ describe('renderGate: the drift', () => {
         '  ├─ ✗ email   differs: nullable on production, NOT NULL expected',
         '  └─ ✗ age     column only on production (integer, NOT NULL, default 0)',
         '',
-        '  Next: put production right, or deploy what it holds. Nothing lets drift through.',
+        '  Next: put production right, or deploy what it holds. Nothing lets drift through. If production is not at main aaaaaaa, give the commit deployed there with --deployed.',
         '',
         ...SCOPE,
         ''
@@ -664,8 +673,27 @@ describe('renderGate: what to do next and the links', () => {
     const record = gateRecordWith({ drift: [CHANGES['table-removed']] });
 
     expect(shown(record)).toContain(
-      '  Next: put production right, or deploy what it holds. Nothing lets drift through.\n'
+      '  Next: put production right, or deploy what it holds. Nothing lets drift through. If production is not at main aaaaaaa, give the commit deployed there with --deployed.\n'
     );
+  });
+
+  test('names the environment, the deployed ref and its short commit in the drift’s second sentence', () => {
+    const record = gateRecordWith({
+      environment: 'eu-production',
+      deployed: revision('v1.2.0', '35e3b30a2b3c4d5e6f708192a3b4c5d6e7f80910'),
+      drift: [CHANGES['table-removed']]
+    });
+
+    expect(shown(record)).toContain(
+      'If eu-production is not at v1.2.0 35e3b30, give the commit deployed there with --deployed.\n'
+    );
+  });
+
+  test('does not say the second sentence without drift, whatever else blocks', () => {
+    const blocked = gateRecordWith({ findings: [FINDINGS['column-dropped']] });
+
+    expect(shown(blocked)).not.toContain('--deployed');
+    expect(shown(gateRecordWith())).not.toContain('--deployed');
   });
 
   test('says the drift’s step, not the danger’s, when there is both', () => {

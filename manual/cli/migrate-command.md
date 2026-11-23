@@ -65,6 +65,9 @@ error together), then what to do:
   Next: run the command in a clean checkout of main to see why.
 ```
 
+`bfloo gate` calls the first commit "the deployed commit" in these messages, as in `the migrate
+command failed at the deployed commit`.
+
 A command that runs too long ends `past its time limit of 1 minute`, and one that a signal ended
 ends `a signal (SIGKILL)`; for the time limit, the step says how to raise `--time-limit`. A command
 that printed nothing has the line `printed   nothing` and no output block.
@@ -75,7 +78,8 @@ are replaced by `***` wherever they appear in it.
 
 A command that ends with exit code 0 but leaves the throwaway database with no table, at the base
 commit and at the head commit alike (a migration tool's own table, such as `schema_migrations` or
-`_prisma_migrations`, counts as a table), stops the run with exit code 4:
+`_prisma_migrations`, counts as a table; for `bfloo gate`, the base commit is the deployed commit),
+stops the run with exit code 4:
 
 ```text
 ✗ bfloo review could not be made: the migrate command made no tables
@@ -111,7 +115,7 @@ later one. The usual causes:
 
 A first migration is not this error: nothing at the base commit and tables at the head commit
 passes. Neither is tables at the base and none at the head, which is a change like any other, with
-its findings (`table-dropped`).
+its findings (`table-dropped`). For `bfloo gate`, read the deployed commit for the base commit.
 
 ## One command for each tool
 

@@ -56,16 +56,16 @@ export function madeNoTables(replayed: Replayed): boolean {
 }
 
 /**
- * Replays the team's migrations from the base commit to the head commit on the throwaway database,
+ * Replays the team's migrations from the start commit to the head commit on the throwaway database,
  * each step a line of the checklist, or ends the run when the replay can't be made. It finishes
  * the checklist only for a run it ends: the command finishes it after its own steps, as the gate
  * reads its target after the replay, as the last step of the checklist.
  *
  * @param input - What the replay is given.
  * @param input.options - The options both commands share: the team's commands, the time limit, the
- * variable for the address and the image; `base` is the name the base's step is shown by.
+ * variable for the address and the image; `start` is the name the first step is shown by.
  * @param input.repo - The repository's root.
- * @param input.baseCommit - Where the replay starts: the merge base for a review, the commit
+ * @param input.startCommit - Where the replay starts: the merge base for a review, the commit
  * deployed for a gate.
  * @param input.headCommit - The head's full hash.
  * @param input.headName - The head as the report names it.
@@ -85,10 +85,10 @@ export function madeNoTables(replayed: Replayed): boolean {
 export async function replayOrRefuse(input: {
   options: Pick<
     PipelineOptions,
-    'base' | 'migrate' | 'install' | 'urlVariable' | 'timeLimit' | 'postgresImage'
+    'start' | 'startOption' | 'migrate' | 'install' | 'urlVariable' | 'timeLimit' | 'postgresImage'
   >;
   repo: string;
-  baseCommit: string;
+  startCommit: string;
   headCommit: string;
   headName: string;
   shell: Readonly<Record<string, string | undefined>>;
@@ -98,13 +98,18 @@ export async function replayOrRefuse(input: {
   command: RunCommand;
   readVersion?: ServerReader;
 }): Promise<ReplayedOn | { outcome: Outcome }> {
-  // 1. The migrations replayed from the base commit, each step a line of the checklist
+  // 1. The migrations replayed from the start commit, each step a line of the checklist; the
+  // replay's `base` is the end it starts from, whichever command named it
   const { options, shown } = input;
-  const names: ReplayNames = { base: options.base, head: input.headName };
+  const names: ReplayNames = {
+    base: options.start,
+    startWord: options.startOption,
+    head: input.headName
+  };
   const replayed = await replayShown(
     {
       repo: input.repo,
-      base: input.baseCommit,
+      base: input.startCommit,
       head: input.headCommit,
       command: options.migrate,
       shell: input.shell,
@@ -139,7 +144,7 @@ export async function replayOrRefuse(input: {
     await shown?.finish();
     const problem = noTablesProblem({
       command: options.migrate,
-      base: { name: options.base, commit: input.baseCommit },
+      base: { name: options.start, commit: input.startCommit },
       head: { name: input.headName, commit: input.headCommit },
       ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
     });

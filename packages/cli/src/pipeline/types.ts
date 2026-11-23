@@ -17,10 +17,18 @@ export interface RunField {
   value: Words;
 }
 
-/** What the steps of a replay are called: the base and the head, as a person names them. */
+/**
+ * What the steps of a replay are called: the commit it starts from and the head, as a person names
+ * them. The replay calls its two ends `base` and `head` (`Side`), whichever command gave the first.
+ */
 export interface ReplayNames {
-  /** The base, as typed: `main`. */
+  /** The commit the replay starts from, as typed: `main`. */
   base: string;
+  /**
+   * What the commit the replay starts from is called in a message: `base` for a review,
+   * `deployed` for a gate.
+   */
+  startWord: string;
   /** The head, as shown: the branch's name for a head given as `HEAD`. */
   head: string;
 }

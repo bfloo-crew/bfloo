@@ -1,7 +1,7 @@
-// What `bfloo review` and `bfloo gate` find before they replay: the git repository the folder is in,
-// the throwaway database's settings from its variable (when one is given), the commit each ref names and the point
-// where the head branched off the base. Each gives a value or a problem (`RunProblem`), built here
-// where the cause is found
+// What `bfloo review` and `bfloo gate` find before they replay: the git repository the folder is
+// in, the throwaway database's settings from its variable (when one is given), the commit each ref
+// names and the point where the head branched off the base. Each gives a value or a problem
+// (`RunProblem`), built here where the cause is found
 
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -96,7 +96,8 @@ export function noGitProblem(): RunProblem {
  * wrong, and git lists the names.
  *
  * @param ref - The ref, as typed.
- * @param option - The option it was given in, such as `--base`; left out: not known.
+ * @param option - The option it was given in, such as `--base` or `--deployed`; left out: not
+ * known.
  * @param shallow - Whether the repository is a shallow clone.
  * @returns The problem.
  */
@@ -230,7 +231,10 @@ export function throwawayOf(
  * Finds the commit each side names.
  *
  * @param root - The repository's root.
- * @param base - The base ref, as typed.
+ * @param start - The ref the replay starts from, as typed, and the option it was given in (`base`
+ * for a review, `deployed` for a gate), so a ref that names no commit is said by its option.
+ * @param start.ref - The ref.
+ * @param start.option - The option's long name, without its dashes.
  * @param head - The head ref, as typed.
  * @param shell - The process's environment, which git runs with.
  * @returns Both commits' full hashes; or the problem of the ref that names no commit: its next
@@ -238,13 +242,13 @@ export function throwawayOf(
  */
 export function commitsOf(
   root: string,
-  base: string,
+  start: { ref: string; option: string },
   head: string,
   shell: Readonly<Record<string, string | undefined>>
-): { baseCommit: string; headCommit: string } | { problem: RunProblem } {
+): { startCommit: string; headCommit: string } | { problem: RunProblem } {
   const commits: string[] = [];
   for (const [ref, option] of [
-    [base, '--base'],
+    [start.ref, `--${start.option}`],
     [head, '--head']
   ] as const) {
     const commit = commitOf(root, ref, shell);
@@ -253,8 +257,8 @@ export function commitsOf(
     }
     commits.push(commit);
   }
-  const [baseCommit = '', headCommit = ''] = commits;
-  return { baseCommit, headCommit };
+  const [startCommit = '', headCommit = ''] = commits;
+  return { startCommit, headCommit };
 }
 
 /**
@@ -284,7 +288,8 @@ export function headNameOf(
  * @param refs.base - The base ref.
  * @param refs.head - The head ref.
  * @param commits - The two commits ({@link commitsOf}).
- * @param commits.baseCommit - The base's commit.
+ * @param commits.startCommit - The commit the replay starts from (the review's merge base is made
+ * from it).
  * @param commits.headCommit - The head's commit.
  * @param shell - The process's environment, which git runs with.
  * @returns The merge base's full hash; or the problem that the two share no commit the repository
@@ -293,10 +298,10 @@ export function headNameOf(
 export function branchPointOf(
   root: string,
   refs: { base: string; head: string },
-  commits: { baseCommit: string; headCommit: string },
+  commits: { startCommit: string; headCommit: string },
   shell: Readonly<Record<string, string | undefined>>
 ): { mergeBase: string } | { problem: RunProblem } {
-  const mergeBase = mergeBaseOf(root, commits.baseCommit, commits.headCommit, shell);
+  const mergeBase = mergeBaseOf(root, commits.startCommit, commits.headCommit, shell);
   if (mergeBase === undefined) {
     return {
       problem: {

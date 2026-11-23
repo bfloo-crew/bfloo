@@ -82,7 +82,7 @@ export function optionsOf(
   cwd: string
 ): ReviewOptions | { problems: CallProblem[] } {
   // 1. The shared options, and the output files
-  const checked = pipelineOptionsOf('review', REVIEW_OPTIONS, values);
+  const checked = pipelineOptionsOf('review', REVIEW_OPTIONS, values, 'base');
   const comment = textOf(values, 'comment');
   const record = textOf(values, 'record');
 

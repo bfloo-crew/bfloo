@@ -26,7 +26,7 @@ import type { Text } from './types.ts';
  * | `write_failed`        | `bfloo init` couldn't write the config, or `bfloo review` or `bfloo gate` a file |
  * | `no_repository`       | `bfloo review` or `bfloo gate` where no git repository is, or git can't say |
  * | `no_database`         | `bfloo review` or `bfloo gate` where the throwaway database's address is unusable or in use by another run, or unset and Docker can't start one, or the throwaway runs another PostgreSQL than bfloo works with (as of 2026-11-23) |
- * | `unknown_ref`         | `bfloo review` or `bfloo gate` where `--base` or `--head` names no commit |
+ * | `unknown_ref`         | `bfloo review` or `bfloo gate` where `--base`, `--deployed` or `--head` names no commit |
  * | `replay_failed`       | The replay of `bfloo review` or `bfloo gate` stopped: a database that isn't empty, a command failed, or a migrate command made no tables (as of 2026-11-23) |
  * | `target_failed`       | `bfloo gate` couldn't read its target: not set up here, unusable settings, unreachable, or another PostgreSQL than bfloo works with |
  *

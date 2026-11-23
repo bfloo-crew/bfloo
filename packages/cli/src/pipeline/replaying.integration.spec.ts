@@ -63,7 +63,7 @@ function replayOn(
     given,
     'postgres:16',
     undefined,
-    { base: 'main', head: 'feat/x' },
+    { base: 'main', startWord: 'base', head: 'feat/x' },
     readVersion
   );
 }

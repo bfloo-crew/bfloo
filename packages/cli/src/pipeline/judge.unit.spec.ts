@@ -154,13 +154,14 @@ const input = (format: 'text' | 'json', shown: ReturnType<typeof checklistOf>) =
   if ('problem' in throwaway) throw new Error('the throwaway address is usable');
   return {
     options: {
-      base: 'main',
+      start: 'main',
+      startOption: 'base',
       migrate: 'true',
       timeLimit: 60_000,
       postgresImage: 'postgres:16-alpine'
     },
     repo: '/',
-    baseCommit: 'a'.repeat(40),
+    startCommit: 'a'.repeat(40),
     headCommit: 'b'.repeat(40),
     headName: 'feature',
     shell: {},

@@ -2,13 +2,13 @@
 
 `bfloo gate` runs in a deploy pipeline, before your own migrate command runs on a real database.
 It checks two things and blocks the deploy when either fails: the database is what the commit
-already deployed makes (it has not drifted), and the commit about to be deployed does nothing
+deployed now makes (it has not drifted), and the commit about to be deployed does nothing
 dangerous. It reads the database and never writes to it.
 
 ## Usage
 
 ```bash
-bfloo gate --env <name> --base <ref> --migrate <command> [options]
+bfloo gate --env <name> --deployed <ref> --migrate <command> [options]
 ```
 
 ## Options
@@ -16,7 +16,7 @@ bfloo gate --env <name> --base <ref> --migrate <command> [options]
 | Option             | Value       | Default                                  | What it does                                                                                                                                                                            |
 | ------------------ | ----------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--env`            | `<name>`    | required                                 | The environment in the config whose database is the target.                                                                                                                             |
-| `--base`           | `<ref>`     | required                                 | The commit already deployed to the target, whose migrations the target should hold.                                                                                                     |
+| `--deployed`       | `<ref>`     | required                                 | The commit deployed to the target now, whose migrations the target should hold. It must be the commit running on the target.                                                            |
 | `--head`           | `<ref>`     | `HEAD`                                   | The commit to deploy.                                                                                                                                                                   |
 | `--migrate`        | `<command>` | required                                 | The command that runs your migrations, run in a shell in each checkout.                                                                                                                 |
 | `--install`        | `<command>` |                                          | A command to run first in each checkout, such as `npm ci`.                                                                                                                              |
@@ -29,6 +29,10 @@ bfloo gate --env <name> --base <ref> --migrate <command> [options]
 | `-h`, `--help`     |             |                                          | Shows the help.                                                                                                                                                                         |
 
 An empty text counts as left out for every option except `--time-limit`, which refuses it.
+
+`--base` is the option of [`bfloo review`](review.md), where it names a pull request's base. A gate
+has no such option: given `--base`, it ends with exit code 2 and says
+`bfloo gate has no option --base. Did you mean --deployed?`.
 
 ## What it reads and writes
 
@@ -45,8 +49,8 @@ read-only transaction. It keeps no history and writes nothing to the target, and
 password are never printed.
 
 **It replays your migrations on a throwaway database, as `review` does.** It makes temporary
-checkouts of committed files only, runs `--install` (if given) and `--migrate` at `--base`, reads
-the structure, then runs them again at `--head` on the same empty database and reads it again.
+checkouts of committed files only, runs `--install` (if given) and `--migrate` at `--deployed`,
+reads the structure, then runs them again at `--head` on the same empty database and reads it again.
 The replay works exactly as in [`bfloo review`](review.md#what-it-reads-and-writes): the same
 `BFLOO_REPLAY_DATABASE_URL` or a PostgreSQL started with Docker and removed after, the same
 variables, the same time limit, the same [lock on the address](review.md#what-it-reads-and-writes)
@@ -54,19 +58,20 @@ variables, the same time limit, the same [lock on the address](review.md#what-it
 killed run left, and the same [warning for a repository with git submodules](review.md#what-it-reads-and-writes),
 which the replay does not check out: a migration inside one is not run, and the gate says so once,
 as a warning line above `Replayed on …` in the footer, with `submodules: true` in the record. One
-difference: `--base` is used as it is, not the merge base. It is the commit the target is at. As in
-review, a transaction pooler does not keep the lock's session: give a direct address.
+difference: `--deployed` is used as it is, not a merge base. It is the commit the target is at. As
+in review, a transaction pooler does not keep the lock's session: give a direct address.
 
 If `BFLOO_REPLAY_DATABASE_URL` is set, it must name another database than the target (the same host,
 port and database is refused before anything runs). The Bfloo CLI compares the names as written,
 so `localhost` and `127.0.0.1` look different to it: keep the two addresses apart yourself.
 
-**It reads three structures** (the target, what the base makes, what the head makes) **and compares
-them in two pairs, to give two results:**
+**It reads three structures** (the target, what the deployed commit makes, what the head makes)
+**and compares them in two pairs, to give two results:**
 
-1. What the base's migrations make, against the target. A difference is **drift**.
-2. What the base's migrations make, against what the head's make. A difference is a **change**,
-   and each destructive or risky change is a **finding**, told as in [Findings](findings.md).
+1. What the deployed commit's migrations make, against the target. A difference is **drift**.
+2. What the deployed commit's migrations make, against what the head's make. A difference is a
+   **change**, and each destructive or risky change is a **finding**, told as in
+   [Findings](findings.md).
 
 The tables left out of every comparison (the `bfloo` schema, extension tables, the bookkeeping
 tables of migration tools) are left out of the drift too, and listed at the end of the report.
@@ -92,10 +97,12 @@ neither drift nor a finding
 ([what a snapshot reads and does not read](how-it-works.md#what-a-snapshot-reads)).
 
 **Drift is never accepted.** Your head's migrations and their findings are judged against the
-structure the base makes. If the target is not that structure, the findings say nothing reliable
-about what the migrations will do to it: a column the migration drops may hold other data than
-you think, or a migration may fail on a table that is not there. No option lets it through: put
-the target right, or deploy what it holds.
+structure the deployed commit makes. If the target is not that structure, the findings say nothing
+reliable about what the migrations will do to it: a column the migration drops may hold other data
+than you think, or a migration may fail on a table that is not there. No option lets it through:
+put the target right, or deploy what it holds. If the target is right and the gate still reports
+drift, check that `--deployed` is the commit running on it: see
+[Knowing which commit is deployed](#knowing-which-commit-is-deployed).
 
 ### A danger the project's file accepts
 
@@ -114,7 +121,7 @@ danger no entry accepts blocks the deploy, and the next step gives the entry to 
 differs from it in one key adds a note under the danger's row; an entry that matches nothing is not
 mentioned.
 
-An entry that the commit already deployed (`--base`) holds too, with the same code, database and
+An entry that the commit already deployed (`--deployed`) holds too, with the same code, database and
 keys, still accepts, and is told as earlier: `(accepted earlier, bfloo/accepted-dangers.yaml:5)`,
 with the note `the entry was already deployed: check that its reason still holds` under its row,
 and `1 danger accepted earlier in bfloo/accepted-dangers.yaml` in the first line. A first line that
@@ -136,15 +143,25 @@ With drift present, the gate is still blocked, and its first line says the drift
 
 ### Knowing which commit is deployed
 
-`--base` must be the commit the target is at now. The Bfloo CLI cannot know it: **your pipeline
-knows it, and passes it.** If you give a commit the target is not at, the gate compares the target
-with the wrong migrations, and what it reports is wrong with it.
+`--deployed` must be the commit running on the target now, the one whose migrations the target
+holds. The Bfloo CLI cannot know it: **your pipeline knows it, and passes it.** The gate uses it as
+given: it is not a merge base, and the gate does not look for a better one.
+
+A wrong commit reads as drift on the database. If you give a commit the target is not at, the gate
+compares the target with the wrong migrations: a column the target has that the wrong commit does
+not make is reported as `column only on production`, a table the wrong commit makes that the target
+lacks as `table missing on production`, and a type that differs as `differs`, though nobody
+changed the database by hand. The findings are then judged against the wrong structure too, so
+they say nothing reliable. When the gate reports drift you cannot explain, check the commit
+before the database: the drift's next step says
+`If production is not at main 35e3b30, give the commit deployed there with --deployed.`, naming the
+environment, the ref you gave and its short commit.
 
 One common way is to move a git tag to the commit each deploy puts live, and to give that tag as
-`--base`:
+`--deployed`:
 
 ```bash
-bfloo gate --env production --base deployed-production \
+bfloo gate --env production --deployed deployed-production \
   --install 'npm ci' --migrate 'npx prisma migrate deploy'
 # ... your deploy ...
 git tag -f deployed-production "$GITHUB_SHA" && git push -f origin deployed-production
@@ -193,7 +210,7 @@ jobs:
 
       - name: Gate
         run: >-
-          bfloo gate --env production --base deployed-production
+          bfloo gate --env production --deployed deployed-production
           --install 'npm ci' --migrate 'npx prisma migrate deploy'
 
       - name: Deploy
@@ -281,7 +298,7 @@ jobs:
 
       - name: Gate, with the danger accepted
         run: >-
-          bfloo gate --env production --base deployed-production
+          bfloo gate --env production --deployed deployed-production
           --install 'npm ci' --migrate 'npx prisma migrate deploy' --accept-danger
 
       - name: Deploy
@@ -325,7 +342,7 @@ jobs:
         id: gate
         run: |
           set +e
-          bfloo gate --env production --base deployed-production \
+          bfloo gate --env production --deployed deployed-production \
             --install 'npm ci' --migrate 'npx prisma migrate deploy' --record gate.json
           code=$?
           set -e
@@ -369,7 +386,7 @@ jobs:
 
       - name: Gate, with the danger accepted
         run: >-
-          bfloo gate --env production --base deployed-production
+          bfloo gate --env production --deployed deployed-production
           --install 'npm ci' --migrate 'npx prisma migrate deploy' --accept-danger
 
       - name: Deploy
@@ -411,20 +428,20 @@ and password replaced by `***`.
 
 ## Exit codes
 
-| Code | When                                                                                                                                                                                        |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | The gate was made and passes.                                                                                                                                                               |
-| `1`  | The gate was made and blocks: drift, or a `danger` finding that neither the file nor `--accept-danger` accepted. This code is for that alone.                                               |
-| `2`  | The call is wrong: `--env`, `--base` or `--migrate` is left out, `--time-limit` is not a whole number of minutes from 1 to 35791, or `--env` names an environment the config does not have. |
-| `3`  | The Bfloo CLI crashed: a bug, said on stderr with its stack.                                                                                                                                |
-| `4`  | The gate could not be made. The reason is said on stderr.                                                                                                                                   |
+| Code | When                                                                                                                                                                                                                                           |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | The gate was made and passes.                                                                                                                                                                                                                  |
+| `1`  | The gate was made and blocks: drift, or a `danger` finding that neither the file nor `--accept-danger` accepted. This code is for that alone.                                                                                                  |
+| `2`  | The call is wrong: `--env`, `--deployed` or `--migrate` is left out, `--base` is given (a gate takes `--deployed`), `--time-limit` is not a whole number of minutes from 1 to 35791, or `--env` names an environment the config does not have. |
+| `3`  | The Bfloo CLI crashed: a bug, said on stderr with its stack.                                                                                                                                                                                   |
+| `4`  | The gate could not be made. The reason is said on stderr.                                                                                                                                                                                      |
 
 The gate could not be made (`4`) when:
 
 - there is no project, or its config has problems;
 - the environment lists no database or several, or a variable its connection reads is not set;
 - the target cannot be reached, refuses the connection, or is not PostgreSQL 16;
-- the folder is in no git repository, or `--base` or `--head` names no commit;
+- the folder is in no git repository, or `--deployed` or `--head` names no commit;
 - `BFLOO_REPLAY_DATABASE_URL` is unusable or names the target, or it is not set and Docker is not
   installed, not running or cannot start the image;
 - the project's `bfloo/accepted-dangers.yaml`, as the commit being deployed holds it, has problems.
@@ -456,15 +473,16 @@ A pipeline can therefore tell a deploy that is blocked (`1`) from a tool that co
 
 `--json` prints the gate record as one line of JSON, and `--record` writes the same document,
 indented. It is the [`bfloo review`](review.md#json-output) record with its `outcome` changed,
-and two more fields, `environment` and `drift`; its `database` is the target's, and the `accepted`
-of each finding also says `--accept-danger` when that let the danger through. This is the record of
-a deploy that adds an index to a target with no drift, formatted here for reading:
+its `base` named `deployed`, and two more fields, `environment` and `drift`; its `database` is the
+target's, and the `accepted` of each finding also says `--accept-danger` when that let the danger
+through. This is the record of a deploy that adds an index to a target with no drift, formatted
+here for reading:
 
 ```json
 {
   "format_version": 1,
   "bfloo_version": "0.0.0-dev",
-  "base": {
+  "deployed": {
     "ref": "main",
     "commit": "5c7c1acae8b2e08a1dc643e459196d472bebea2c"
   },
@@ -558,9 +576,9 @@ a deploy that adds an index to a target with no drift, formatted here for readin
 
 | Field                 | What it holds                                                                                                                                                                                                                             |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `base`                | `ref`, the commit already deployed as you typed it, and `commit`, its full hash (not a merge base).                                                                                                                                       |
+| `deployed`            | `ref`, the commit deployed to the target now as you typed it (`--deployed`), and `commit`, its full hash (not a merge base). A gate's record has no `base`.                                                                               |
 | `environment`         | The name of the config's environment whose database was the target. Never its address.                                                                                                                                                    |
-| `drift`               | The differences between what the base's migrations make and the target, as changes, found by name. Empty when there is none.                                                                                                              |
+| `drift`               | The differences between what the deployed commit's migrations make and the target, as changes, found by name. Empty when there is none.                                                                                                   |
 | `database`            | The name of the target's database in the config, which an entry's `database` is matched to.                                                                                                                                               |
 | `findings[].accepted` | How the finding was let through, or `null`: `{ "by": "file", "entry": { "path", "line", "reason", "new" } }` for the file's entry (`new` is `false` when the commit already deployed holds it), `{ "by": "flag" }` for `--accept-danger`. |
 | `counts`              | The findings of each severity, and `accepted`, how many findings were accepted, by the file or the switch.                                                                                                                                |
@@ -581,7 +599,7 @@ database, read from the variable `PRODUCTION_DATABASE_URL`, and whose pipeline s
 ### A danger finding blocks the deploy
 
 ```bash
-bfloo gate --env production --base main --migrate 'bun run scripts/migrate.ts' --record gate.json
+bfloo gate --env production --deployed main --migrate 'bun run scripts/migrate.ts' --record gate.json
 ```
 
 ```text
@@ -590,7 +608,7 @@ bfloo gate · blocked · 1 danger is not accepted
   production matches main 8dacecd  ✓ no drift
   main 8dacecd ──▶ drop-nickname 564d7ef
 
-  3 changes   ✗ 1 danger   ⚠ 0 warnings   • 1 note
+  2 changes   ✗ 1 danger   ⚠ 0 warnings   • 1 note
 
   users
   ├─ ✗ nickname          dropped: its data is lost  column-dropped
@@ -670,16 +688,16 @@ file first.
 ### A person approved the danger
 
 ```bash
-bfloo gate --env production --base main --migrate 'bun run scripts/migrate.ts' --accept-danger
+bfloo gate --env production --deployed main --migrate 'bun run scripts/migrate.ts' --accept-danger
 ```
 
 ```text
 bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by --accept-danger
 
-  production matches main 5c7c1ac  ✓ no drift
-  main 5c7c1ac ──▶ drop-nickname abc2d9b
+  production matches main 7ecf845  ✓ no drift
+  main 7ecf845 ──▶ drop-nickname 6775104
 
-  3 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
+  2 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
 
   users
   ├─ ✗ nickname          dropped: its data is lost (accepted, --accept-danger)  column-dropped
@@ -707,7 +725,7 @@ bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by bfloo/a
   production matches main 5c7c1ac  ✓ no drift
   main 5c7c1ac ──▶ drop-nickname e333b48
 
-  3 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
+  2 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
 
   users
   ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped
@@ -725,7 +743,7 @@ The exit code is `0`.
 
 ### An entry the deployed commit already holds
 
-When the commit already deployed holds the same entry, the danger still passes, and the first line
+When the commit deployed now holds the same entry, the danger still passes, and the first line
 and the row say the entry is earlier, with a note to check its reason:
 
 ```text
@@ -734,7 +752,7 @@ bfloo gate · passed · nothing blocks this deploy; 1 danger accepted earlier in
   production matches main aa424af  ✓ no drift
   main aa424af ──▶ drop-nickname a03b12a
 
-  3 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
+  2 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
 
   users
   ├─ ✗ nickname          dropped: its data is lost (accepted earlier, bfloo/accepted-dangers.yaml:5)  column-dropped
@@ -756,13 +774,17 @@ The exit code is `0`.
 Someone added a column and a table to production by hand, and made `users.email` nullable. Here
 `--accept-danger` is given, and the drift blocks anyway:
 
+```bash
+bfloo gate --env production --deployed main --migrate 'bun run scripts/migrate.ts' --accept-danger
+```
+
 ```text
 bfloo gate · blocked · production has drifted from what main deploys
 
-  production ≠ main 5c7c1ac  ✗ 3 differences
-  main 5c7c1ac ──▶ drop-nickname abc2d9b
+  production ≠ main 7ecf845  ✗ 3 differences
+  main 7ecf845 ──▶ drop-nickname 6775104
 
-  3 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
+  2 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
 
   Drift on production
   ✗ audit   table only on production
@@ -775,7 +797,7 @@ bfloo gate · blocked · production has drifted from what main deploys
   ├─ ✗ nickname          dropped: its data is lost (accepted, --accept-danger)  column-dropped
   └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
 
-  Next: put production right, or deploy what it holds. Nothing lets drift through.
+  Next: put production right, or deploy what it holds. Nothing lets drift through. If production is not at main 7ecf845, give the commit deployed there with --deployed.
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
@@ -786,6 +808,12 @@ bfloo gate · blocked · production has drifted from what main deploys
 
 The exit code is `1`. The text lists the first 20 differences and counts the rest; the record holds
 all of them. The same limit of 20 applies to the findings.
+
+The next step has two sentences, and the second is there only when there is drift. The first is for
+a database someone changed. The second is for a wrong `--deployed`: the same report is what a gate
+shows when production was never touched but runs another commit than the one you gave, so before
+looking in the database, check that `main` is what runs on production. It names the environment,
+the ref you gave and its short commit, as the line above them does.
 
 ### The gate could not be made
 
@@ -893,7 +921,7 @@ record that cannot be written is `✗ bfloo gate could not write <file>`.
 ### A call that is wrong
 
 ```bash
-bfloo gate --env staging --base main --migrate 'bun run scripts/migrate.ts'
+bfloo gate --env staging --deployed main --migrate 'bun run scripts/migrate.ts'
 ```
 
 ```text
@@ -902,6 +930,20 @@ bfloo gate --env staging --base main --migrate 'bun run scripts/migrate.ts'
   environments   production
 
   Next: bfloo env lists every environment and what it reads.
+```
+
+The exit code is `2`.
+
+`--base`, which `bfloo review` takes, is a wrong call for the gate:
+
+```bash
+bfloo gate --env production --base main --migrate 'bun run scripts/migrate.ts'
+```
+
+```text
+✗ bfloo gate has no option --base. Did you mean --deployed?
+
+  Next: bfloo gate --help lists every option.
 ```
 
 The exit code is `2`.

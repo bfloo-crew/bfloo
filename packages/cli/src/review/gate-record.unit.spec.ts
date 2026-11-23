@@ -31,11 +31,20 @@ describe('gateRecordOf', () => {
     expect(gateRecordWith().submodules).toBe(false);
   });
 
+  test('puts `deployed` where the review record puts `base`, in its keys order', () => {
+    expect(Object.keys(gateRecordWith()).slice(0, 4)).toEqual([
+      'formatVersion',
+      'bflooVersion',
+      'deployed',
+      'head'
+    ]);
+  });
+
   test('passes a run with no drift and no findings, with the review record fields', () => {
     expect(gateRecordWith()).toEqual({
       formatVersion: 1,
       bflooVersion: '0.0.0-dev',
-      base: { ref: 'main', commit: 'a'.repeat(40) },
+      deployed: { ref: 'main', commit: 'a'.repeat(40) },
       head: { ref: 'feat/x', commit: 'b'.repeat(40) },
       database: null,
       postgresVersion: '16.11',

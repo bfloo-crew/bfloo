@@ -14,7 +14,7 @@ import { limitWords, noTablesProblem, replayProblemOf } from './replay-problem.t
 import type { ReplayNames } from './types.ts';
 
 // What the base and the head are called in these specs
-const NAMES: ReplayNames = { base: 'main', head: 'drop-nickname' };
+const NAMES: ReplayNames = { base: 'main', startWord: 'base', head: 'drop-nickname' };
 
 // A failed migrate command at the base, which a spec changes a part of
 function failed(rest: Partial<Extract<ReplayProblem, { found: 'command' }>> = {}): ReplayProblem {
@@ -70,6 +70,15 @@ describe('replayProblemOf: a command that failed', () => {
     expect(plain(problem.next)).toBe(
       'run the command in a clean checkout of drop-nickname to see why.'
     );
+  });
+
+  test('calls the start commit by the word of the option that gave it', () => {
+    const problem = replayProblemOf(failed({ step: 'install' }), {
+      ...NAMES,
+      startWord: 'deployed'
+    });
+
+    expect(plain(problem.what)).toBe('the install command failed at the deployed commit');
   });
 
   test('says a command that ran past its limit did, and says how to raise it', () => {

@@ -143,11 +143,14 @@ export interface ReviewInput {
 export type GateOutcome = 'passed' | 'blocked';
 
 /**
- * What `gateRecordOf` is given: a review's input, plus the drift and whether `--accept-danger`
- * lets through the dangers the file does not accept.
+ * What `gateRecordOf` is given: a review's input with the commit deployed in place of the base
+ * (as of 2026-11-23), plus the drift and whether `--accept-danger` lets through the dangers the
+ * file does not accept.
  */
-export interface GateInput extends ReviewInput {
-  /** The differences between what the base deploys and the target, from `diffSnapshots`. */
+export interface GateInput extends Omit<ReviewInput, 'base'> {
+  /** The commit deployed to the target now: the ref as given and its full hash. */
+  deployed: ReviewRevision;
+  /** The differences between what the deployed commit makes and the target (`diffSnapshots`). */
   drift: Change[];
   /** Whether `--accept-danger` was given: the danger findings the file does not accept pass. */
   acceptDanger: boolean;
@@ -158,18 +161,21 @@ export interface GateInput extends ReviewInput {
 }
 
 /**
- * The record of one gate run: the review record's fields (the base is the commit deployed, as
- * given, and the changes and findings are those of base to head), plus the drift of the target and
- * a gate's own outcome (as of 2026-11-12). It holds no time, as the review
+ * The record of one gate run: the review record's fields, with `deployed` in place of `base` (the
+ * commit deployed to the target now, `ref` as given and `commit` its full hash; the changes and
+ * findings are those of the deployed commit to the head; as of 2026-11-23), plus the drift of the
+ * target and a gate's own outcome (as of 2026-11-12). It holds no time, as the review
  * record, and its JSON has snake_case keys as the review record's. Each finding's `accepted` says
  * whether the file accepts it or `--accept-danger` lets it through (as of 2026-11-23).
  */
-export interface GateRecord extends Omit<ReviewRecord, 'outcome'> {
+export interface GateRecord extends Omit<ReviewRecord, 'outcome' | 'base'> {
+  /** The commit deployed to the target now: the ref as given and its full hash. */
+  deployed: ReviewRevision;
   /** The config's environment whose database was the target; never its address. */
   environment: string;
   /**
-   * What differs between the database the base's migrations make and the target, as `base` to
-   * `target` changes, by name; none when the target is what the base deploys.
+   * What differs between the database the deployed commit's migrations make and the target, as
+   * `base` to `target` changes, by name; none when the target is what the deployed commit makes.
    */
   drift: Change[];
   /** `blocked` when there is drift or an unaccepted finding that fails the check, else `passed`. */

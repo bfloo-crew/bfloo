@@ -129,7 +129,9 @@ this list: a change that adds, moves or removes a file updates it.
 - **`program`**: `types.ts` (what a command is), `options.ts` (the options `bfloo` itself takes,
   and those commands share, and how an option is written in a sentence), `parse.ts` (a call's
   arguments read against a command's options, every way they can be wrong said in our own words,
-  never the runtime's: an unknown command or option with its nearest, a value left out, given twice
+  never the runtime's: an unknown command or option with the name the command declares for it
+  (`Command.misnamed`, as of 2026-11-23: a gate's `--base` is `--deployed`) or else its nearest, a
+  value left out, given twice
   or to a switch, an argument no option takes, the options `review` and `gate` need, an `--env` or
   `--db` the config lacks, `init`'s names and `--dir`), `wrong-call.ts` (what a wrong call ends
   with: an error block for each problem, the next step once, or `--json` problems), `run.ts` (a
@@ -166,7 +168,8 @@ this list: a change that adds, moves or removes a file updates it.
   `--db` in `options.ts`). The accepted dangers are read and checked after the commits are found
   and before the replay. What its text shares with the gate's is in `report` (as of 2026-11-20).
   `gate/` holds `constants.ts` (how many differences the text lists), `options.ts`
-  (the options checked, pure, on top of `pipeline`'s: `--env`, `--accept-danger`, `--record`),
+  (the options checked, pure, on top of `pipeline`'s: `--env`, `--deployed`, `--accept-danger`,
+  `--record`),
   `target.ts` (the one database of the environment `--env` names: its settings made as `bfloo ping`
   makes them, the server checked first (`checkTarget`) and its structure read through
   `@bfloo/database` and `snapshot` in a read-only transaction), `steps.ts` (the words of the two
@@ -176,10 +179,12 @@ this list: a change that adds, moves or removes a file updates it.
   words are `report`'s `drift-parts.ts`; and the exit code of its record) and `command.ts`
   (`bfloo gate`: the config's target, the repository, the throwaway database and the two commits
   through `pipeline`, the target checked first, before the throwaway database is started or a
-  migration runs, the accepted dangers read next to it from the commit being deployed and, only to tell the earlier entries, from the base (as of
-  2026-11-23), the replay from the base commit itself, the target read, the drift compared by
-  name, the findings of base to head (the replay and the judgment as the review's, `pipeline`'s
-  `judge.ts`), the record).
+  migration runs, the accepted dangers read next to it from the commit being deployed and, only
+  to tell the earlier entries, from the deployed commit (as of 2026-11-23), the replay from the
+  commit given in `--deployed` itself, the target read, the drift compared by name, the findings
+  of the deployed commit to the head (the replay and the judgment as the review's, `pipeline`'s
+  `judge.ts`, which take their start commit without knowing which command named it), the record,
+  whose `deployed` takes the place of the review record's `base`).
   It needs a config for its target, and never writes to it: the replay's environment holds none of
   the variables the target's connection reads, `target.ts` naming them (a `.env` file a tool reads
   itself can't be stripped, so production addresses stay out of the deploy job's checkout; as of
@@ -194,7 +199,9 @@ this list: a change that adds, moves or removes a file updates it.
   lock on a given throwaway database, as of 2026-11-23; the lines of a tool's output an error shows,
   `LINES_SHOWN` and `DOCKER_LINES_SHOWN`, and the headings over them), `options.ts` (the options
   both commands take, declared once for the help and checked: the head, which each command words
-  for itself, the team's commands, the time limit, the image; and the options a call left out,
+  for itself, the team's commands, the time limit, the image; the long name of the option that
+  gives the start commit, passed in (`startOption`: `base` for a review, `deployed` for a gate),
+  which messages name that commit by; and the options a call left out,
   read from the command's own option table so an error says what the help says), `repository.ts`
   (the git repository, the throwaway database's settings from its variable, or that none is
   given, the commit each ref names, where the head branched off, the name a head is shown by, and
@@ -273,8 +280,9 @@ this list: a change that adds, moves or removes a file updates it.
   made again says so, and says dropped and added again, with its new name, only under two names),
   `change-parts.ts` (a change in short words with a sign `+`, `-` or `~`, for the terminal's tree
   of changes of a review with no finding and the comment's lists of changes), `drift-clauses.ts`
-  (the clauses the gate's drift is told in, from what the base makes to the target across two
-  databases: what only the target has, what it lacks and where it differs from what is expected),
+  (the clauses the gate's drift is told in, from what the deployed commit makes to the target
+  across two databases: what only the target has, what it lacks and where it differs from what is
+  expected),
   `drift-words.ts` (a sentence for every type of change as drift, with every name in a code span)
   and `drift-parts.ts` (the same in short parts for the terminal's tree, naming the environment,
   with no Markdown), `report-words.ts` (a left-out table told in short words for the footer and

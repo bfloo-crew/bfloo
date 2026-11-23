@@ -9,7 +9,10 @@ import type { Snapshot } from '../snapshot/types.ts';
 export interface ReplayInput {
   /** The repository's folder. */
   repo: string;
-  /** The pull request's base: a ref the repository has. */
+  /**
+   * The commit the replay starts from: a ref the repository has. A review's merge base, a gate's
+   * deployed commit (as of 2026-11-23).
+   */
   base: string;
   /** The pull request's head: a ref the repository has. */
   head: string;

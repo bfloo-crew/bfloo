@@ -34,25 +34,29 @@ export type ParsedCall = ParsedOptions | RefusedCall;
  * are each a wrong call, said with the first of them in the call's order. A call is returned as a
  * value, never thrown: it is the person's mistake to show, where a thrown error is a bug.
  *
- * | Wrong                                       | Said as                                          |
- * | ------------------------------------------- | ------------------------------------------------ |
- * | An option the command doesn't take          | `bfloo review has no option --nope`, and the     |
- * |                                             | nearest option, if one is close                  |
- * | A value left out, or an option as its value | `--env needs a value: --env <name>`              |
- * | A value given twice                         | `--env is given twice: it takes one value`       |
- * | A value given to a switch (`--json=1`)      | `--json takes no value`                          |
- * | An argument no option takes                 | `bfloo env takes no argument extra`              |
+ * | Wrong                                       | Said as                                        |
+ * | ------------------------------------------- | ---------------------------------------------- |
+ * | An option the command doesn't take          | `bfloo review has no option --nope`, and the   |
+ * |                                             | option it declares (`misnamed`)                |
+ * |                                             | or the nearest, if one is close                |
+ * | A value left out, or an option as its value | `--env needs a value: --env <name>`            |
+ * | A value given twice                         | `--env is given twice: it takes one value`     |
+ * | A value given to a switch (`--json=1`)      | `--json takes no value`                        |
+ * | An argument no option takes                 | `bfloo env takes no argument extra`            |
  *
  * @param args - The arguments after the command, or after `bfloo` for its own options.
  * @param options - The options they may hold, by long name.
  * @param command - The command's name, as typed after `bfloo`; left out for `bfloo`'s own.
+ * @param misnamed - The names the command declares for options it doesn't take, each with the
+ * option it is called here (`Command.misnamed`); left out: none.
  * @returns The options as given, `true` for a switch and the text for a value; or the problem
  * and the next step to say after it.
  */
 export function parse(
   args: readonly string[],
   options: CommandOptions,
-  command?: string
+  command?: string,
+  misnamed: Readonly<Record<string, string>> = {}
 ): ParsedCall {
   // 1. The tokens, as parseArgs reads them without judging: only the type and the letter of each
   // option, as parseArgs refuses a `short` key whose value is undefined, and the other fields are
@@ -87,11 +91,13 @@ export function parse(
       continue;
     }
 
-    // An option the command doesn't take, with the nearest one it does
+    // An option the command doesn't take, with the one it declares for that name, else the
+    // nearest one it does
     const option = Object.hasOwn(options, token.name) ? options[token.name] : undefined;
     if (option === undefined) {
+      const declared = Object.hasOwn(misnamed, token.name) ? misnamed[token.name] : undefined;
       const meant = token.rawName.startsWith('--')
-        ? nearest(token.name, Object.keys(options))
+        ? (declared ?? nearest(token.name, Object.keys(options)))
         : undefined;
       const summary = say`${asCommand(call)} has no option ${asCommand(token.rawName)}`;
       return {

@@ -5,7 +5,7 @@
 import { withoutEscapes } from '@bfloo/terminal';
 import { asCommand, asName, asVariable, say, type Words } from '@bfloo/words';
 
-import { shortCommit } from '../lib/git.ts';
+import { commitWords, shortCommit } from '../lib/git.ts';
 import { DEFAULT_URL_VARIABLE, MS_PER_MINUTE, MS_PER_SECOND } from '../replay/constants.ts';
 import type { Ended, ReplayProblem } from '../replay/types.ts';
 import {
@@ -61,13 +61,6 @@ function commandNext(ended: Ended, name: string): Words {
   }
 }
 
-// A commit as the report names it: its name and its short hash, `main 8db28d1`; the hash alone when
-// it is the name
-function commitWords(name: string, commit: string): string {
-  const short = shortCommit(commit);
-  return short === name ? short : `${name} ${short}`;
-}
-
 /**
  * Says that the migrate command ran at both commits and made no tables, as a problem of the run
  * (as of 2026-11-23): a command that does nothing, or reads another variable than the address it
@@ -109,8 +102,9 @@ export function noTablesProblem(input: {
  * Says why a replay stopped, as a problem of the run.
  *
  * @param problem - Why, as data ({@link ReplayProblem}).
- * @param names - What the base and the head are called, which the commit of a failed command is
- * shown with: `ea37cc3 (main)`.
+ * @param names - What the start commit and the head are called, which the commit of a failed
+ * command is shown with: `ea37cc3 (main)`; and the word the start commit is called by in the
+ * message (`base` or `deployed`).
  * @returns The problem: for a command, its line, commit and end, and the last lines of its output
  * (`LINES_SHOWN`); when it printed nothing, no block, and the field `printed: nothing`.
  */
@@ -120,11 +114,14 @@ export function replayProblemOf(problem: ReplayProblem, names: ReplayNames): Run
       // The commit as a person knows it: its short hash, and the name it was asked for by
       const name = names[problem.at];
       const short = shortCommit(problem.ref);
+      // What the commit is called in the message: the word of the start option for the replay's
+      // first end, `head` for the second
+      const word = problem.at === 'base' ? names.startWord : 'head';
       // What it printed once the escapes are out, none of it when only blanks and codes remain
       const printed = problem.output.split('\n').map(withoutEscapes);
       const lines = printed.every((line) => line.trim() === '') ? [] : printed;
       return {
-        what: say`the ${problem.step} command failed at the ${problem.at} commit`,
+        what: say`the ${problem.step} command failed at the ${word} commit`,
         fields: [
           { label: 'command', value: [asCommand(problem.command)] },
           { label: 'commit', value: [short === name ? short : `${short} (${name})`] },

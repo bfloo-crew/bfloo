@@ -880,5 +880,7 @@ document on stdout (`invalid_option`, [JSON output](json.md)), and the exit code
 - [Findings](findings.md): every finding, and the safe way to write the step.
 - [How it works](how-it-works.md): the replay and the comparison.
 - [`bfloo gate`](gate.md): the same replay in a deploy pipeline, checked against a real database.
+  It names its start `--deployed`, the commit running on the target, used as given, where this
+  command's `--base` is a pull request's base and the replay starts at the merge base.
 - [The GitHub Action](github-action.md): `bfloo review` on every pull request.
 - [JSON output](json.md) and [Exit codes](exit-codes.md).

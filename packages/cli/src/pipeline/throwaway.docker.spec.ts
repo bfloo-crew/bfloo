@@ -128,7 +128,7 @@ describePostgres('replayShown, a started throwaway on a version bfloo does not r
         { start: true },
         PINNED_IMAGE,
         undefined,
-        { base: 'main', head: 'feature' },
+        { base: 'main', startWord: 'base', head: 'feature' },
         () =>
           Promise.resolve({
             server: {

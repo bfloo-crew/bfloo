@@ -133,7 +133,7 @@ async function gate(
   progress?: RecordedProgress['start']
 ) {
   const outcome = await run(
-    ['gate', '--env', 'production', '--base', 'main~1', '--head', 'main', ...args],
+    ['gate', '--env', 'production', '--deployed', 'main~1', '--head', 'main', ...args],
     COMMANDS,
     { cwd, shell, progress }
   );

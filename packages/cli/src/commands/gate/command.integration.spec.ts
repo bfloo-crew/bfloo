@@ -194,7 +194,7 @@ function argsWith(migrate: string, ...more: string[]): string[] {
   return [
     '--env',
     'production',
-    '--base',
+    '--deployed',
     'main~1',
     '--head',
     'main',
@@ -310,7 +310,7 @@ describePostgres("the run's server", () => {
       expect(written).toEqual({
         format_version: 1,
         bfloo_version: VERSION,
-        base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
+        deployed: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         environment: 'production',
         database: 'main',
@@ -411,7 +411,7 @@ describePostgres("the run's server", () => {
       const { repo, shell } = await addingATable();
 
       const outcome = await gate(
-        ['--env', 'production', '--base', 'main~1', '--migrate', MIGRATE, '--json'],
+        ['--env', 'production', '--deployed', 'main~1', '--migrate', MIGRATE, '--json'],
         repo,
         shell
       );
@@ -422,9 +422,9 @@ describePostgres("the run's server", () => {
       });
     });
 
-    test('replays from the commit named by --base, not from where the head branched off', async () => {
+    test('replays from the commit named by --deployed, not from where the head branched off', async () => {
       // `topic` branched off `main` after 001 and never merged `main` back; `main` moved on to
-      // 002, which the target holds: the merge base of the two (001) is not the base given
+      // 002, which the target holds: the merge base of the two (001) is not the commit given
       const repo = createRepo();
       commitFiles(repo, { 'bfloo/config.yaml': CONFIG, 'migrations/001.sql': USERS });
       git(repo, 'switch', '-q', '-c', 'topic');
@@ -457,7 +457,7 @@ describePostgres("the run's server", () => {
         [
           '--env',
           'production',
-          '--base',
+          '--deployed',
           'main',
           '--head',
           'topic',
@@ -472,7 +472,8 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(0);
       expect(printed.drift).toEqual([]);
-      expect(printed.base.commit).toBe(commitOf(repo, 'main'));
+      expect(printed.deployed.commit).toBe(commitOf(repo, 'main'));
+      expect(printed).not.toHaveProperty('base');
     });
   });
 
@@ -501,7 +502,7 @@ describePostgres("the run's server", () => {
           '  Changes',
           '  + posts   table added',
           '',
-          '  Next: put production right, or deploy what it holds. Nothing lets drift through.',
+          `  Next: put production right, or deploy what it holds. Nothing lets drift through. If production is not at main~1 ${shortOf(repo, 'main~1')}, give the commit deployed there with --deployed.`,
           '',
           ...SCOPE_LINES,
           LEFT_OUT_LINE
@@ -641,7 +642,7 @@ describePostgres("the run's server", () => {
       expect(printed).toEqual({
         format_version: 1,
         bfloo_version: VERSION,
-        base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
+        deployed: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         environment: 'production',
         database: 'main',
@@ -682,7 +683,7 @@ describePostgres("the run's server", () => {
   });
 
   describe('bfloo gate, a call that cannot be answered', () => {
-    test('refuses a call without --env, --base and --migrate with exit code 2', async () => {
+    test('refuses a call without --env, --deployed and --migrate with exit code 2', async () => {
       const outcome = await gate([], tempFolder(), {});
 
       expect(outcome).toEqual({
@@ -692,8 +693,26 @@ describePostgres("the run's server", () => {
           '✗ bfloo gate needs 3 more options',
           '',
           '  --env <name>          the environment in the config whose database is the target',
-          '  --base <ref>          the commit already deployed to the target',
+          '  --deployed <ref>      the commit deployed to the target now',
           '  --migrate <command>   the command that runs your migrations',
+          '',
+          '  Next: bfloo gate --help lists every option.'
+        )
+      });
+    });
+
+    test('refuses --base, which a review takes, and says the gate calls it --deployed', async () => {
+      const outcome = await gate(
+        ['--env', 'production', '--base', 'main~1', '--migrate', MIGRATE],
+        tempFolder(),
+        {}
+      );
+
+      expect(outcome).toEqual({
+        exitCode: 2,
+        stdout: '',
+        stderr: linesOf(
+          '✗ bfloo gate has no option --base. Did you mean --deployed?',
           '',
           '  Next: bfloo gate --help lists every option.'
         )
@@ -709,7 +728,7 @@ describePostgres("the run's server", () => {
       ).toEqual([
         'bfloo gate needs 3 more options.',
         '--env is needed: the environment in the config whose database is the target.',
-        '--base is needed: the commit already deployed to the target.',
+        '--deployed is needed: the commit deployed to the target now.',
         '--migrate is needed: the command that runs your migrations.',
         '--time-limit must be a whole number of minutes from 1 to 35791.'
       ]);
@@ -753,7 +772,7 @@ describePostgres("the run's server", () => {
       const { repo, shell } = await addingATable();
 
       const outcome = await gate(
-        ['--env', 'prodution', '--base', 'main~1', '--migrate', MIGRATE],
+        ['--env', 'prodution', '--deployed', 'main~1', '--migrate', MIGRATE],
         repo,
         shell
       );
@@ -785,7 +804,7 @@ describePostgres("the run's server", () => {
       const { repo, shell } = await addingATable();
 
       const outcome = await gate(
-        ['--env', 'both', '--base', 'main~1', '--migrate', MIGRATE],
+        ['--env', 'both', '--deployed', 'main~1', '--migrate', MIGRATE],
         repo,
         shell
       );
@@ -883,14 +902,14 @@ describePostgres("the run's server", () => {
       const { repo, shell } = await addingATable();
 
       const outcome = await gate(
-        ['--env', 'production', '--base', 'nowhere', '--migrate', MIGRATE],
+        ['--env', 'production', '--deployed', 'nowhere', '--migrate', MIGRATE],
         repo,
         shell
       );
 
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toStartWith(
-        '✗ bfloo gate could not be made: nowhere names no commit here\n\n  ref      nowhere\n  option   --base\n'
+        '✗ bfloo gate could not be made: nowhere names no commit here\n\n  ref      nowhere\n  option   --deployed\n'
       );
     });
   });
@@ -1067,7 +1086,7 @@ describePostgres("the run's server", () => {
         '  Changes',
         '  + posts   table added',
         '',
-        '  Next: put production right, or deploy what it holds. Nothing lets drift through.',
+        `  Next: put production right, or deploy what it holds. Nothing lets drift through. If production is not at main~1 ${shortOf(repo, 'main~1')}, give the commit deployed there with --deployed.`,
         '',
         ...SCOPE_LINES,
         LEFT_OUT_LINE
@@ -1406,7 +1425,7 @@ describePostgres("the run's server", () => {
       const { repo, shell } = await addingATable();
 
       const outcome = await refusedGate(
-        ['--env', 'production', '--base', 'main~1', '--head', 'nowhere', '--migrate', MIGRATE],
+        ['--env', 'production', '--deployed', 'main~1', '--head', 'nowhere', '--migrate', MIGRATE],
         repo,
         shell
       );
@@ -1571,7 +1590,7 @@ describePostgres("the run's server", () => {
       ]);
       // A blank line first, which sets the error apart from the checklist above it
       expect(render(outcome.stderr, 0)).toStartWith(
-        '\n✗ bfloo gate could not be made: the install command failed at the base commit\n'
+        '\n✗ bfloo gate could not be made: the install command failed at the deployed commit\n'
       );
     });
 
@@ -1580,7 +1599,7 @@ describePostgres("the run's server", () => {
       const shown = recordedProgress();
 
       const outcome = await run(
-        ['gate', '--env', 'production', '--base', 'main~1', '--migrate', MIGRATE],
+        ['gate', '--env', 'production', '--deployed', 'main~1', '--migrate', MIGRATE],
         COMMANDS,
         { cwd: repo, shell, progress: shown.start }
       );
@@ -2162,7 +2181,7 @@ describePostgres("the run's server", () => {
       const args = [
         '--env',
         'production',
-        '--base',
+        '--deployed',
         'main~2',
         '--head',
         'main~1',

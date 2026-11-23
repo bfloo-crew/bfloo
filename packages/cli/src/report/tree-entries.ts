@@ -185,7 +185,8 @@ export function changeEntries(changes: readonly Change[], marks: Marks = PLAIN_M
  * The rows of the gate's drift, in the diff's order, each with the mark of a failure and words
  * saying which side has what.
  *
- * @param drift - The drift of a gate record, from what the base makes to the target.
+ * @param drift - The drift of a gate record, from what the deployed commit makes to the
+ * target.
  * @param target - What the target is called: the environment's name.
  * @returns The rows.
  */

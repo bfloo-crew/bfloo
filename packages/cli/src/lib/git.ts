@@ -524,3 +524,16 @@ const SHORT_HASH_LENGTH = 7;
 export function shortCommit(commit: string): string {
   return FULL_HASH.test(commit) ? commit.slice(0, SHORT_HASH_LENGTH) : commit;
 }
+
+/**
+ * A commit as a report names it: the name it was asked for by and its short hash, `main 8db28d1`;
+ * the short hash alone when the name is that hash (typed short, or as a full hash).
+ *
+ * @param name - The ref as the person gave it.
+ * @param commit - The commit's full hash.
+ * @returns The name and the short hash, or the short hash alone.
+ */
+export function commitWords(name: string, commit: string): string {
+  const short = shortCommit(commit);
+  return shortCommit(name) === short ? short : `${name} ${short}`;
+}

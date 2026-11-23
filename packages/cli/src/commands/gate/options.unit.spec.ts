@@ -10,7 +10,7 @@ import { DEFAULT_POSTGRES_IMAGE } from '../../pipeline/constants.ts';
 import { type GateOptions, optionsOf } from './options.ts';
 
 // The least a call needs
-const NEEDED = { env: 'production', base: 'v1', migrate: 'bun run migrate' };
+const NEEDED = { env: 'production', deployed: 'v1', migrate: 'bun run migrate' };
 
 // A problem as a person reads it
 interface ShownProblem {
@@ -44,7 +44,8 @@ describe('optionsOf', () => {
   test('takes the least a call needs, with the defaults', () => {
     expect(checked(NEEDED)).toEqual({
       environment: 'production',
-      base: 'v1',
+      start: 'v1',
+      startOption: 'deployed',
       head: 'HEAD',
       migrate: 'bun run migrate',
       timeLimit: 600_000,
@@ -67,7 +68,8 @@ describe('optionsOf', () => {
       })
     ).toEqual({
       environment: 'production',
-      base: 'v1',
+      start: 'v1',
+      startOption: 'deployed',
       head: 'v2',
       migrate: 'bun run migrate',
       install: 'npm ci',
@@ -83,7 +85,7 @@ describe('optionsOf', () => {
     expect(checked({ 'time-limit': 'x' })).toEqual([
       'bfloo gate needs 3 more options.',
       '--env is needed: the environment in the config whose database is the target.',
-      '--base is needed: the commit already deployed to the target.',
+      '--deployed is needed: the commit deployed to the target now.',
       '--migrate is needed: the command that runs your migrations.',
       '--time-limit must be a whole number of minutes from 1 to 35791'
     ]);
@@ -95,7 +97,7 @@ describe('optionsOf', () => {
         summary: 'bfloo gate needs 3 more options',
         fields: [
           ['--env <name>', 'the environment in the config whose database is the target'],
-          ['--base <ref>', 'the commit already deployed to the target'],
+          ['--deployed <ref>', 'the commit deployed to the target now'],
           ['--migrate <command>', 'the command that runs your migrations']
         ]
       },
@@ -104,8 +106,15 @@ describe('optionsOf', () => {
   });
 
   test('says one option left out as one more option', () => {
-    expect(shown({ env: 'production', base: 'v1' }).map(({ summary }) => summary)).toEqual([
+    expect(shown({ env: 'production', deployed: 'v1' }).map(({ summary }) => summary)).toEqual([
       'bfloo gate needs 1 more option'
+    ]);
+  });
+
+  test('does not read --base as the commit deployed: it fails as --deployed is missing', () => {
+    expect(checked({ env: 'production', base: 'v1', migrate: 'bun run migrate' })).toEqual([
+      'bfloo gate needs 1 more option.',
+      '--deployed is needed: the commit deployed to the target now.'
     ]);
   });
 

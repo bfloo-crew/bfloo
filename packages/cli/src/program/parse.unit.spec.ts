@@ -71,4 +71,50 @@ describe('parse', () => {
   test('says an option it has not, and the nearest it has', () => {
     expect(refusedWith(['--evn'])?.[0]).toBe('bfloo env has no option --evn. Did you mean --env?');
   });
+
+  describe('a name the command declares as misnamed', () => {
+    // A name no spelling would find, said to be what the command calls `--time-limit`
+    const MISNAMED = { timeout: 'time-limit', x: 'env' };
+
+    // What a call is refused with when the command declares the names above
+    function refusedAs(args: string[]): string[] | undefined {
+      const parsed = parse(args, OPTIONS, 'env', MISNAMED);
+      return 'problem' in parsed ? [plain(parsed.problem.summary), plain(parsed.next)] : undefined;
+    }
+
+    test('says the option the command calls it, as it would the nearest', () => {
+      expect(refusedAs(['--timeout', '5'])).toEqual([
+        'bfloo env has no option --timeout. Did you mean --time-limit?',
+        'bfloo env --help lists every option.'
+      ]);
+    });
+
+    test('says it for the name with a value joined by =, and in the call’s order', () => {
+      expect(refusedAs(['--json', '--timeout=5', '--nope'])?.[0]).toBe(
+        'bfloo env has no option --timeout. Did you mean --time-limit?'
+      );
+    });
+
+    test('keeps refusing the name, never reading it as the option', () => {
+      expect('values' in parse(['--timeout', '5'], OPTIONS, 'env', MISNAMED)).toBe(false);
+      expect(parse(['--time-limit', '5'], OPTIONS, 'env', MISNAMED)).toEqual({
+        values: { 'time-limit': '5' }
+      });
+    });
+
+    test('says the nearest option when the name is not one it declares', () => {
+      expect(refusedAs(['--evn'])?.[0]).toBe('bfloo env has no option --evn. Did you mean --env?');
+    });
+
+    test('says only the long name, as a letter has no option to be mistaken for', () => {
+      expect(refusedAs(['-x'])?.[0]).toBe('bfloo env has no option -x');
+      expect(refusedAs(['-e'])?.[0]).toBe('--env needs a value: --env <name>');
+    });
+
+    test('leaves a name that is an option of the command alone', () => {
+      expect(parse(['--env', 'a'], OPTIONS, 'env', { env: 'time-limit' })).toEqual({
+        values: { env: 'a' }
+      });
+    });
+  });
 });

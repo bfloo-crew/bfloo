@@ -9,19 +9,20 @@ see.
 The Bfloo CLI does not read your migration files. It runs your own migrate command (see
 [the migrate command](migrate-command.md)) and looks at the database that results:
 
-1. It finds the base. For `bfloo review`, the base is the commit where the head branched off
-   `--base` (`git merge-base`), so the review shows what the pull request adds, not what the base
-   branch gained meanwhile.
+1. It finds the commit the replay starts from, which the two commands name differently. For
+   `bfloo review`, it is the commit where the head branched off `--base` (`git merge-base`), so the
+   review shows what the pull request adds, not what the base branch gained meanwhile. For
+   `bfloo gate`, it is `--deployed`, the commit running on the target, used as given.
 2. It checks that the throwaway database holds no tables. It refuses to replay on a database that
    does, because your migrations would run on someone's data. It also reads the server's version,
    in full (`16.15`), before any of your commands runs, and refuses a major version other than 16:
    the rules that judge a change were measured on PostgreSQL 16. The version is shown in the
    report (`Replayed on PostgreSQL 16.15.`) and kept in the record as `postgres_version`.
-3. It checks out the base and the head in two temporary git worktrees, so your working folder is
+3. It checks out that commit and the head in two temporary git worktrees, so your working folder is
    not touched. The worktrees hold the repository's own files only: git submodules are not checked
    out, so a migration inside one is not run, and the report says so when a commit has any
    (`submodules` in the record). The worktrees of an earlier run that was killed are removed first.
-4. In the base checkout it runs your `--install` command, if you gave one, then your `--migrate`
+4. In the first checkout it runs your `--install` command, if you gave one, then your `--migrate`
    command. It reads a snapshot of the database.
 5. In the head checkout it runs the same commands on the same database. Your migration tool sees
    what the base left, so it applies only the migrations the pull request added. It reads a second
@@ -133,14 +134,17 @@ that transaction, and `REPEATABLE READ` gives every query in the read one moment
 The read takes no lock on your tables beyond the shared lock any query takes. The target must run
 PostgreSQL 16.
 
-Drift is a difference between the target and what your deployed commit (`--base`) makes. The gate
-compares the snapshot of the throwaway after the base's migrations with the snapshot of the target.
+Drift is a difference between the target and what your deployed commit (`--deployed`) makes. The
+gate compares the snapshot of the throwaway after the deployed commit's migrations with the
+snapshot of the target.
 Across two databases the ids mean nothing, so objects are matched by name, and a table renamed on
 the target shows as one table missing and one table that exists only on the target. Drift always
 blocks the deploy: `--accept-danger` does not let it through.
 
-Findings and drift are separate. The findings judge what the head's migrations do to the base.
-Drift compares the target with the base, not with the head.
+Findings and drift are separate. The findings judge what the head's migrations do to the deployed
+commit's structure. Drift compares the target with the deployed commit's structure, not with the
+head. Because both lean on `--deployed`, it must be the commit the target is at: a wrong one reads
+as drift ([which commit is deployed](gate.md#knowing-which-commit-is-deployed)).
 
 ## What the Bfloo CLI never does
 

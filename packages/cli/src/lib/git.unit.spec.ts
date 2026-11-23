@@ -1,8 +1,9 @@
-// `shortCommit`: a full commit hash as its first seven characters, anything else as it is
+// `shortCommit`: a full commit hash as its first seven characters, anything else as it is;
+// `commitWords`: a commit as a report names it
 
 import { describe, expect, test } from 'bun:test';
 
-import { shortCommit } from './git.ts';
+import { commitWords, shortCommit } from './git.ts';
 
 describe('shortCommit', () => {
   test.each([
@@ -18,4 +19,16 @@ describe('shortCommit', () => {
       expect(shortCommit(ref)).toBe(ref);
     }
   );
+});
+
+describe('commitWords', () => {
+  const full = '35e3b30e43eb0f1c2d3e4f5a6b7c8d9e0f1a2b3c';
+
+  test('says the name and the short hash for a name that is a ref', () => {
+    expect(commitWords('main', full)).toBe('main 35e3b30');
+  });
+
+  test.each(['35e3b30', full])('says the short hash alone when the name is %p', (name) => {
+    expect(commitWords(name, full)).toBe('35e3b30');
+  });
 });

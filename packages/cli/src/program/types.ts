@@ -102,6 +102,14 @@ export interface Command {
    */
   options: CommandOptions;
   /**
+   * Names a call may give an option that the command does not take, by the name as typed (long,
+   * without its dashes), each with the option the command calls it (`base`: `deployed`), for the
+   * wrong call's "Did you mean": spelling would not find it, as the name is a former one or one
+   * likely to be mistaken. The name stays refused, never an alias (as of 2026-11-23). Left out:
+   * none.
+   */
+  misnamed?: Readonly<Record<string, string>>;
+  /**
    * Does the command's work. Called only once its options parsed, and never for `--help`.
    *
    * @param values - Its options, as given.

@@ -156,18 +156,36 @@ describe('commitsOf', () => {
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
     const hash = git(repo, 'rev-parse', 'main').trim();
 
-    expect(commitsOf(repo, 'main', 'HEAD', gitEnvironment())).toEqual({
-      baseCommit: hash,
+    expect(commitsOf(repo, { ref: 'main', option: 'base' }, 'HEAD', gitEnvironment())).toEqual({
+      startCommit: hash,
       headCommit: hash
     });
+  });
+
+  test('says a start that names no commit by the option it was given in, whichever it is', () => {
+    const repo = createRepo();
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
+
+    const deployed = problemOf(
+      commitsOf(repo, { ref: 'nope', option: 'deployed' }, 'HEAD', gitEnvironment())
+    );
+
+    expect(deployed.fields?.map(({ label, value }) => [label, plain(value)])).toEqual([
+      ['ref', 'nope'],
+      ['option', '--deployed']
+    ]);
   });
 
   test('names the ref that names no commit, with the option it was given in', () => {
     const repo = createRepo();
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
 
-    const base = problemOf(commitsOf(repo, 'nope', 'HEAD', gitEnvironment()));
-    const head = problemOf(commitsOf(repo, 'main', 'nada', gitEnvironment()));
+    const base = problemOf(
+      commitsOf(repo, { ref: 'nope', option: 'base' }, 'HEAD', gitEnvironment())
+    );
+    const head = problemOf(
+      commitsOf(repo, { ref: 'main', option: 'base' }, 'nada', gitEnvironment())
+    );
 
     expect(plain(base.what)).toBe('nope names no commit here');
     expect(base.fields?.map(({ label, value }) => [label, plain(value)])).toEqual([
@@ -184,13 +202,17 @@ describe('commitsOf', () => {
     const repo = createRepo();
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
 
-    const problem = problemOf(commitsOf(repo, 'nope', 'HEAD', gitEnvironment()));
+    const problem = problemOf(
+      commitsOf(repo, { ref: 'nope', option: 'base' }, 'HEAD', gitEnvironment())
+    );
 
     expect(plain(problem.next)).toBe('git branch -a lists the branches, git log the commits.');
   });
 
   test('says to fetch the full history in a shallow clone', () => {
-    const problem = problemOf(commitsOf(shallowClone(), 'HEAD~1', 'HEAD', gitEnvironment()));
+    const problem = problemOf(
+      commitsOf(shallowClone(), { ref: 'HEAD~1', option: 'base' }, 'HEAD', gitEnvironment())
+    );
 
     expect(plain(problem.next)).toBe(
       'in CI, fetch the full history (actions/checkout with fetch-depth: 0).'
@@ -203,7 +225,7 @@ describe('branchPointOf', () => {
     const repo = createRepo();
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'first');
     const hash = git(repo, 'rev-parse', 'main').trim();
-    const commits = { baseCommit: hash, headCommit: hash };
+    const commits = { startCommit: hash, headCommit: hash };
 
     expect(branchPointOf(repo, { base: 'main', head: 'HEAD' }, commits, gitEnvironment())).toEqual({
       mergeBase: hash
@@ -216,7 +238,7 @@ describe('branchPointOf', () => {
     git(repo, 'switch', '-q', '--orphan', 'other');
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'unrelated');
     const commits = {
-      baseCommit: git(repo, 'rev-parse', 'main').trim(),
+      startCommit: git(repo, 'rev-parse', 'main').trim(),
       headCommit: git(repo, 'rev-parse', 'other').trim()
     };
 

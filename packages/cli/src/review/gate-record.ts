@@ -7,22 +7,31 @@ import type { GateInput, GateRecord, RecordFinding } from './types.ts';
 
 /**
  * Builds the record of one gate run. The review record's parts (counts, the merged left-out list)
- * are made as a review makes them, with the target's left-out tables beside the base's. The
- * dangers the project's file accepts are accepted `by: 'file'`, with their entries, even when
- * `--accept-danger` was given; the flag accepts the other findings that fail the check, `by:
- * 'flag'`. The counts' `accepted` holds both. The gate is `blocked` when the target has drifted
- * from what the base deploys, whatever is accepted, or when a finding has a severity that fails
- * the check and neither way accepts it.
+ * are made as a review makes them, with the target's left-out tables beside the deployed
+ * commit's. The dangers the project's file accepts are accepted `by: 'file'`, with their entries,
+ * even when `--accept-danger` was given; the flag accepts the other findings that fail the check,
+ * `by: 'flag'`. The counts' `accepted` holds both. The gate is `blocked` when the target has
+ * drifted from what the deployed commit makes, whatever is accepted, or when a finding has a
+ * severity that fails the check and neither way accepts it.
  *
  * @param input - The run's version, revisions, changes, findings, accepted dangers, database,
  * drift and left-out lists.
  * @returns The record, plain data that survives `JSON.stringify` and `JSON.parse` unchanged.
  */
 export function gateRecordOf(input: GateInput): GateRecord {
-  // 1. The review's record, with the target's left-out tables merged in; its findings are
-  // accepted by the file alone, and its outcome is that of the file alone
-  const { outcome: reviewed, ...record } = reviewRecordOf({
+  // 1. The review's record, made with the commit deployed as its base and the target's left-out
+  // tables merged in; its findings are accepted by the file alone, and its outcome is that of the
+  // file alone. The format version and bfloo's version are taken out to be put before `deployed`,
+  // which takes the place `base` has in a review's record
+  const {
+    outcome: reviewed,
+    base: deployed,
+    formatVersion,
+    bflooVersion,
+    ...record
+  } = reviewRecordOf({
     ...input,
+    base: input.deployed,
     baseLeftOut: [...input.baseLeftOut, ...input.targetLeftOut]
   });
 
@@ -39,6 +48,9 @@ export function gateRecordOf(input: GateInput): GateRecord {
   // did
   const blocked = input.drift.length > 0 || (reviewed === 'failed' && !input.acceptDanger);
   return {
+    formatVersion,
+    bflooVersion,
+    deployed,
     ...record,
     findings,
     counts: countsOf(findings),

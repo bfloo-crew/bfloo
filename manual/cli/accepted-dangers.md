@@ -188,7 +188,7 @@ bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by bfloo/a
   production matches main 35e3b30  ✓ no drift
   main 35e3b30 ──▶ drop-nickname c32038f
 
-  3 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
+  2 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
 
   users
   ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped
@@ -343,9 +343,10 @@ longer needs it. An entry that matches nothing is never an error and is never me
 An entry that still accepts a danger is told as **earlier** when it was there before the change
 being checked, because the review that approved it was of another change. The Bfloo CLI reads
 `bfloo/accepted-dangers.yaml` at the base commit too: for `review`, the merge base; for `gate`, the
-commit deployed now. An entry of the head's file is **new** when the base's file holds no entry with
-the same `code`, the same `database` (or none) and the same keys. A changed `reason` or a moved
-line does not make an entry new. A base with no file, a file git cannot show or a file with
+commit deployed now (`--deployed`). An entry of the head's file is **new** when the base's file
+holds no entry with the same `code`, the same `database` (or none) and the same keys. A changed
+`reason` or a moved line does not make an entry new. A base with no file, a file git cannot show
+or a file with
 problems makes every entry new, and says nothing: only the head's file is checked and can stop the
 run. What is accepted does not change at all: an earlier entry accepts as a new one does. The
 difference is in what is told, so that a reviewer sees that nobody has approved this entry for this

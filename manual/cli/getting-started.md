@@ -387,11 +387,12 @@ bfloo ping · reached · the database reached
   └─ ✓ main   PostgreSQL 16.15   localhost:54329/shop   postgres (superuser)   no TLS, this machine
 ```
 
-Run the gate. `--env` names the environment in the config, and `--base` the commit already deployed
-to it:
+Run the gate. `--env` names the environment in the config, and `--deployed` the commit deployed to
+it now (it must be the commit running there; `bfloo review` has a `--base` instead, which a gate
+refuses):
 
 ```bash
-bfloo gate --env local --base main --install "npm ci" --migrate "npx drizzle-kit migrate"
+bfloo gate --env local --deployed main --install "npm ci" --migrate "npx drizzle-kit migrate"
 ```
 
 ```text
@@ -428,7 +429,7 @@ If you have decided the column's data is not needed, a person lets the deploy th
 `--accept-danger`:
 
 ```bash
-bfloo gate --env local --base main --install "npm ci" --migrate "npx drizzle-kit migrate" \
+bfloo gate --env local --deployed main --install "npm ci" --migrate "npx drizzle-kit migrate" \
   --accept-danger
 ```
 

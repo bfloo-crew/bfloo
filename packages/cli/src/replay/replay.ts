@@ -1,6 +1,6 @@
 // The replay of a team's migrations: its migrate command run on one empty throwaway database in a
-// checkout of the base commit and then of the head commit, a snapshot read after each, so the
-// second run applies only what the pull request added
+// checkout of the commit it starts from and then of the head commit, a snapshot read after each,
+// so the second run applies only what the pull request added
 
 import { placeOf } from '@bfloo/database/connection/settings';
 
@@ -56,8 +56,8 @@ async function replayAt(
 
 /**
  * Replays a team's migrations on one throwaway database: the migrate command (after the install
- * command, if any) run in a checkout of the base commit and a snapshot read, then the same in a
- * checkout of the head commit against the same database, so only the pull request's new
+ * command, if any) run in a checkout of the commit it starts from and a snapshot read, then the
+ * same in a checkout of the head commit against the same database, so only the pull request's new
  * migrations run and `diffSnapshots(before, after, { sameDatabase: true })` tells what they did.
  * The database must hold no tables (a schema, a type, a view or a function it holds besides is not
  * looked for). The checkouts are git worktrees in a temporary folder, removed whatever happens,

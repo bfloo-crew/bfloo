@@ -70,6 +70,16 @@ function oddlyEnded(): string[] {
   );
 }
 
+// Every name a command declares for an option it refuses (`Command.misnamed`), as a row of the
+// command's name, the name given and the option it is called (as of 2026-11-23)
+const MISNAMED: [string, string, string][] = [...COMMANDS].flatMap(([name, command]) =>
+  Object.entries(command.misnamed ?? {}).map(([mistaken, meant]): [string, string, string] => [
+    name,
+    mistaken,
+    meant
+  ])
+);
+
 // Every example of every command, as a row of the call and the command's name
 const EXAMPLES: [string, string][] = [...COMMANDS].flatMap(([name, command]) =>
   command.examples.map((example): [string, string] => [example, name])
@@ -81,14 +91,14 @@ describe('the help of every command', () => {
     ['env', []],
     ['ping', []],
     ['review', ['base', 'migrate']],
-    ['gate', ['env', 'base', 'migrate']]
+    ['gate', ['env', 'deployed', 'migrate']]
   ])('declares the required options of %s: %p', (name, required) => {
     expect(requiredIn(name)).toEqual(required);
   });
 
   test.each([
     ['review', ['--base', '--migrate']],
-    ['gate', ['--env', '--base', '--migrate']]
+    ['gate', ['--env', '--deployed', '--migrate']]
   ])('lists each required option of %s under Required, and no other there', (name, listed) => {
     const lines = helpOf(name);
     const start = lines.indexOf('Required') + 1;
@@ -103,12 +113,24 @@ describe('the help of every command', () => {
     ['env', 'bfloo env [options]'],
     ['ping', 'bfloo ping [options]'],
     ['review', 'bfloo review --base <ref> --migrate <command> [options]'],
-    ['gate', 'bfloo gate --env <name> --base <ref> --migrate <command> [options]']
+    ['gate', 'bfloo gate --env <name> --deployed <ref> --migrate <command> [options]']
   ])('spells out the required options of %s in its usage', (name, usage) => {
     const lines = helpOf(name);
 
     expect(lines[lines.indexOf('Usage') + 1]).toBe(`  ${usage}`);
   });
+
+  test.each(MISNAMED)(
+    'declares only names it does not take, for options it takes: --%2$s of %1$s is --%3$s',
+    (name, mistaken, meant) => {
+      const { options } = commandNamed(name);
+
+      expect([Object.hasOwn(options, mistaken), Object.hasOwn(options, meant)]).toEqual([
+        false,
+        true
+      ]);
+    }
+  );
 
   test.each([...COMMANDS.keys()])(
     'has a Required part in the help of %s only if it needs an option',

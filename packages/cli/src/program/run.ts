@@ -97,7 +97,7 @@ export async function run(
   }
 
   // 4. Its options: its help when asked for, its run otherwise
-  const parsed = parse(rest, commandOptions(command), name);
+  const parsed = parse(rest, commandOptions(command), name, command.misnamed);
   if ('problem' in parsed) {
     return wrongCall([parsed.problem], parsed.next);
   }

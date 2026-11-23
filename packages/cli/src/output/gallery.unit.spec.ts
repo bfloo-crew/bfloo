@@ -4,8 +4,8 @@
 // the next step and a footer, under a verdict that wraps like a terminal's; a review that
 // accepts a danger (as of 2026-11-23), and a failed one with its entry to paste; the mockups of
 // `ping`, `env` and `init`, each as its command's report puts it together; the errors of a run
-// that made no tables and of a throwaway on another PostgreSQL (as of 2026-11-23); and the help of
-// `review`
+// that made no tables and of a throwaway on another PostgreSQL (as of 2026-11-23); the help of
+// `review` and of `gate`; and a gate given `--base` (as of 2026-11-23)
 
 import { describe, expect, test } from 'bun:test';
 
@@ -15,6 +15,7 @@ import { asCommand, asKey, asName, asPath, asVariable, say } from '@bfloo/words'
 
 import { NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS, ACCEPTED_DANGERS_PROBLEM_DOCS } from '../acceptance/constants.ts';
+import { GATE as GATE_COMMAND } from '../commands/gate/command.ts';
 import { GATE_OPTIONS } from '../commands/gate/options.ts';
 import { REVIEW as REVIEW_COMMAND } from '../commands/review/command.ts';
 import { REVIEW_OPTIONS } from '../commands/review/options.ts';
@@ -407,7 +408,33 @@ const UNKNOWN_OPTION: Text =
 // The help of `bfloo review`, as the design draws it: from the command's own declarations
 const REVIEW_HELP: Text = commandHelp('review', REVIEW_COMMAND);
 
+// The help of `bfloo gate`, the same way (as of 2026-11-23)
+const GATE_HELP: Text = commandHelp('gate', GATE_COMMAND);
+
+// What the parser says of a gate called with `--base`, the review's option, as the gate declares
+// it misnamed (as of 2026-11-23)
+const MISNAMED_OPTION = parse(['--base', 'main'], GATE_OPTIONS, 'gate', GATE_COMMAND.misnamed);
+
+// That call as an error, the option the gate calls it named in the sentence
+const MISNAMED_BASE: Text =
+  'problem' in MISNAMED_OPTION
+    ? errorBlock({ summary: MISNAMED_OPTION.problem.summary, next: MISNAMED_OPTION.next })
+    : [];
+
 describe('the gallery of help', () => {
+  test('draws the help of gate in a pipe, the deployed commit required and in the usage and every example', () => {
+    const lines = render(GATE_HELP, 0).split('\n');
+
+    expect(lines).toContain(
+      '  bfloo gate --env <name> --deployed <ref> --migrate <command> [options]'
+    );
+    expect(lines).toContain('  --deployed <ref>      The commit deployed to the target now');
+    expect(lines).toContain(
+      '  bfloo gate --env production --deployed v1.4.0 --migrate "npx drizzle-kit migrate"'
+    );
+    expect(lines.join('\n')).not.toContain('--base');
+  });
+
   test('draws the help of review in a pipe: a first line, usage, required, options, examples, exit codes, manual', () => {
     expect(render(REVIEW_HELP, 0)).toBe(
       [
@@ -480,7 +507,7 @@ describe('the gallery of wrong calls', () => {
         '✗ bfloo gate needs 3 more options',
         '',
         '  --env <name>          the environment in the config whose database is the target',
-        '  --base <ref>          the commit already deployed to the target',
+        '  --deployed <ref>      the commit deployed to the target now',
         '  --migrate <command>   the command that runs your migrations',
         '',
         '  Next: bfloo gate --help lists every option.',
@@ -495,6 +522,17 @@ describe('the gallery of wrong calls', () => {
         '✗ bfloo review has no option --migrat. Did you mean --migrate?',
         '',
         '  Next: bfloo review --help lists every option.',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('draws --base given to a gate with the option the gate calls it, in a pipe', () => {
+    expect(render(MISNAMED_BASE, 0)).toBe(
+      [
+        '✗ bfloo gate has no option --base. Did you mean --deployed?',
+        '',
+        '  Next: bfloo gate --help lists every option.',
         ''
       ].join('\n')
     );
