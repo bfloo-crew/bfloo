@@ -1,28 +1,38 @@
-// `verdictSentence`, `acceptDangerWords`, `nextWords`, `acceptedFileOf` and `branchNote`: what a
-// review says in words, once, for both of its texts
+// `verdictSentence`, `acceptedWords`, `acceptedTally`, `earlierNoteWords`, `acceptDangerWords`,
+// `nextWords`, `acceptedFileOf`, `nearMissWords` and `branchNote`: what a review says in words,
+// once, for both of its texts
 
 import { describe, expect, test } from 'bun:test';
 
-import { asCommand, asName, asPath, plain } from '@bfloo/words';
+import { asCommand, asKey, asName, asPath, plain } from '@bfloo/words';
 
 import type { Finding } from '../findings/types.ts';
 import { inlineCode } from '../review/inline-code.ts';
-import { CHANGES, FINDINGS, recordOf } from '../review/review.fixtures.ts';
-import type { FileAcceptance } from '../review/types.ts';
+import { CHANGES, FINDINGS, gateRecordWith, recordOf } from '../review/review.fixtures.ts';
+import type { FileAcceptance, GateRecord } from '../review/types.ts';
 import {
   acceptDangerWords,
   acceptedFileOf,
+  acceptedTally,
+  acceptedWords,
   branchNote,
+  earlierNoteWords,
   nearMissWords,
   nextWords,
   verdictSentence
 } from './review-words.ts';
 
-// The entry of the file that accepts a danger, at line 5
-function accepting(...findings: Finding[]): FileAcceptance[] {
+// The entry of the file that accepts each of the findings, at lines 5, 11, 17 and so on: new, or
+// earlier for the findings named in `earlier`
+function accepting(findings: Finding[], earlier: Finding[] = []): FileAcceptance[] {
   return findings.map((finding, at) => ({
     finding,
-    entry: { path: 'bfloo/accepted-dangers.yaml', line: 5 + at * 6, reason: 'Unused.' }
+    entry: {
+      path: 'bfloo/accepted-dangers.yaml',
+      line: 5 + at * 6,
+      reason: 'Unused.',
+      new: !earlier.includes(finding)
+    }
   }));
 }
 
@@ -46,7 +56,7 @@ describe('verdictSentence', () => {
   test('counts only the dangers no entry accepts when it failed', () => {
     const record = recordOf({
       findings: [FINDINGS['column-dropped'], FINDINGS['table-dropped']],
-      accepted: accepting(FINDINGS['column-dropped'])
+      accepted: accepting([FINDINGS['column-dropped']])
     });
 
     expect(plain(verdictSentence(record))).toBe('1 danger blocks this pull request');
@@ -77,7 +87,7 @@ describe('verdictSentence', () => {
   test('says nothing fails the pull request when every danger is accepted, with the file marked', () => {
     const record = recordOf({
       findings: [FINDINGS['column-dropped']],
-      accepted: accepting(FINDINGS['column-dropped'])
+      accepted: accepting([FINDINGS['column-dropped']])
     });
 
     expect(verdictSentence(record)).toEqual([
@@ -89,7 +99,7 @@ describe('verdictSentence', () => {
   test('counts every danger accepted, in the plural for several', () => {
     const record = recordOf({
       findings: [FINDINGS['column-dropped'], FINDINGS['table-dropped'], FINDINGS['table-renamed']],
-      accepted: accepting(FINDINGS['column-dropped'], FINDINGS['table-dropped'])
+      accepted: accepting([FINDINGS['column-dropped'], FINDINGS['table-dropped']])
     });
 
     expect(plain(verdictSentence(record))).toBe(
@@ -97,10 +107,52 @@ describe('verdictSentence', () => {
     );
   });
 
+  test('says a danger accepted by an earlier entry was accepted earlier, in the file', () => {
+    const record = recordOf({
+      findings: [FINDINGS['column-dropped']],
+      accepted: accepting([FINDINGS['column-dropped']], [FINDINGS['column-dropped']])
+    });
+
+    expect(plain(verdictSentence(record))).toBe(
+      'nothing fails this pull request; 1 danger accepted earlier in bfloo/accepted-dangers.yaml'
+    );
+  });
+
+  test('says several dangers all accepted by earlier entries in the plural', () => {
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
+    const record = recordOf({ findings, accepted: accepting(findings, findings) });
+
+    expect(plain(verdictSentence(record))).toBe(
+      'nothing fails this pull request; 2 dangers accepted earlier in bfloo/accepted-dangers.yaml'
+    );
+  });
+
+  test('says how many of the accepted dangers are earlier when new and earlier entries both accept', () => {
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
+    const record = recordOf({
+      findings,
+      accepted: accepting(findings, [FINDINGS['table-dropped']])
+    });
+
+    expect(plain(verdictSentence(record))).toBe(
+      'nothing fails this pull request; 2 dangers accepted by bfloo/accepted-dangers.yaml, 1 of them earlier'
+    );
+  });
+
+  test('counts earlier dangers in the failed verdict as accepted, not blocking', () => {
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
+    const record = recordOf({
+      findings,
+      accepted: accepting([FINDINGS['column-dropped']], [FINDINGS['column-dropped']])
+    });
+
+    expect(plain(verdictSentence(record))).toBe('1 danger blocks this pull request');
+  });
+
   test('names the file as it is told to, as a terminal shows it from where it runs', () => {
     const record = recordOf({
       findings: [FINDINGS['column-dropped']],
-      accepted: accepting(FINDINGS['column-dropped'])
+      accepted: accepting([FINDINGS['column-dropped']])
     });
 
     expect(plain(verdictSentence(record, '../bfloo/accepted-dangers.yaml'))).toBe(
@@ -119,6 +171,94 @@ describe('verdictSentence', () => {
   });
 });
 
+describe('acceptedWords', () => {
+  // A gate record whose findings are accepted by the flag, with the file accepting those given
+  function gated(
+    findings: Finding[],
+    byFile: Finding[],
+    earlier: Finding[] = []
+  ): Pick<GateRecord, 'findings'> {
+    return gateRecordWith({
+      findings,
+      accepted: accepting(byFile, earlier),
+      acceptDanger: true
+    });
+  }
+
+  test('tells the dangers the flag accepted alone by the flag', () => {
+    const record = gated([FINDINGS['column-dropped']], []);
+
+    expect(plain(acceptedWords(record, 'bfloo/accepted-dangers.yaml'))).toBe(
+      '1 danger accepted by --accept-danger'
+    );
+  });
+
+  test('tells the file and the flag together, the file first', () => {
+    const record = gated(
+      [FINDINGS['column-dropped'], FINDINGS['table-dropped']],
+      [FINDINGS['column-dropped']]
+    );
+
+    expect(plain(acceptedWords(record, 'bfloo/accepted-dangers.yaml'))).toBe(
+      '2 dangers accepted by bfloo/accepted-dangers.yaml and --accept-danger'
+    );
+  });
+
+  test('says how many are earlier when an earlier entry and the flag both accept', () => {
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
+    const record = gated(findings, [FINDINGS['column-dropped']], [FINDINGS['column-dropped']]);
+
+    expect(plain(acceptedWords(record, 'bfloo/accepted-dangers.yaml'))).toBe(
+      '2 dangers accepted by bfloo/accepted-dangers.yaml and --accept-danger, 1 of them earlier'
+    );
+  });
+
+  test('marks the file as a path and the flag as a key', () => {
+    const record = gated([FINDINGS['column-dropped']], [FINDINGS['column-dropped']]);
+
+    expect(acceptedWords(record, 'a.yaml')).toEqual(['1 danger accepted by ', asPath('a.yaml')]);
+    expect(acceptedWords(gated([FINDINGS['column-dropped']], []), 'a.yaml')).toEqual([
+      '1 danger accepted by ',
+      asKey('--accept-danger')
+    ]);
+  });
+});
+
+describe('acceptedTally', () => {
+  test('counts the findings by how they were accepted, and not the others', () => {
+    const findings = [
+      FINDINGS['column-dropped'],
+      FINDINGS['table-dropped'],
+      FINDINGS['not-null-added'],
+      FINDINGS['table-renamed']
+    ];
+    const record = gateRecordWith({
+      findings,
+      accepted: accepting(
+        [FINDINGS['column-dropped'], FINDINGS['table-dropped']],
+        [FINDINGS['table-dropped']]
+      ),
+      acceptDanger: true
+    });
+
+    expect(acceptedTally(record)).toEqual({ fresh: 1, earlier: 1, flag: 1 });
+  });
+});
+
+describe('earlierNoteWords', () => {
+  test('says a review’s entry is older than the pull request', () => {
+    expect(plain(earlierNoteWords('review'))).toBe(
+      'the entry is older than this pull request: check that its reason still holds'
+    );
+  });
+
+  test('says a gate’s entry was already deployed', () => {
+    expect(plain(earlierNoteWords('gate'))).toBe(
+      'the entry was already deployed: check that its reason still holds'
+    );
+  });
+});
+
 describe('acceptedFileOf', () => {
   test('is the path of the entry that accepted a danger', () => {
     const record = recordOf({
@@ -126,7 +266,12 @@ describe('acceptedFileOf', () => {
       accepted: [
         {
           finding: FINDINGS['column-dropped'],
-          entry: { path: 'apps/api/bfloo/accepted-dangers.yaml', line: 2, reason: 'Unused.' }
+          entry: {
+            path: 'apps/api/bfloo/accepted-dangers.yaml',
+            line: 2,
+            reason: 'Unused.',
+            new: true
+          }
         }
       ]
     });
@@ -204,7 +349,7 @@ describe('nextWords', () => {
   test('counts only the dangers no entry accepts', () => {
     const record = recordOf({
       findings: [FINDINGS['column-dropped'], FINDINGS['table-dropped']],
-      accepted: accepting(FINDINGS['column-dropped'])
+      accepted: accepting([FINDINGS['column-dropped']])
     });
 
     expect(plain(nextWords(record) ?? [])).toBe(

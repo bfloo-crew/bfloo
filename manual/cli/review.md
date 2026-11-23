@@ -130,11 +130,18 @@ without matches every run.
 
 A review whose dangers are all accepted passes, in yellow, and says so: the first line names the
 file, the counts say how many dangers were accepted, and each accepted row ends with the file and
-the line of the entry. The record holds each accepted danger in `accepted`. A danger no entry
-accepts fails the check as before, and the next step gives the entry to paste. An entry that names
-a danger but differs from it in one key, such as a typo in a column, adds a note under the
-danger's row. An entry that matches nothing is not mentioned. Every key, every message and how to
-make the approval mean something are in [Accepted dangers](accepted-dangers.md).
+the line of the entry. The record says how each finding was accepted in its `accepted`. A danger no
+entry accepts fails the check as before, and the next step gives the entry to paste. An entry that
+names a danger but differs from it in one key, such as a typo in a column, adds a note under the
+danger's row. An entry that matches nothing is not mentioned.
+
+An entry that the file at the merge base already holds (the same code, database and keys) still
+accepts, and is told as earlier: the row ends with `(accepted earlier, bfloo/accepted-dangers.yaml:5)`,
+a note under it says `the entry is older than this pull request: check that its reason still holds`,
+and the first line says `1 danger accepted earlier in bfloo/accepted-dangers.yaml`. With new and
+earlier entries together it says `2 dangers accepted by bfloo/accepted-dangers.yaml, 1 of them earlier`.
+Every key, every message and how to make the approval mean something are in
+[Accepted dangers](accepted-dangers.md).
 
 ### The pull request comment
 
@@ -214,9 +221,12 @@ Its parts, in order:
   the changes are listed the same way, each with a sign: `+` added, `-` removed, `~` changed.
 - A danger the file accepts ends its bullet with `accepted in`, the file, the line of the entry and
   its reason in quotation marks, shown literally (an `@name` is kept in a code span, so it pings no one): a reason can't add a
-  heading, a link or a mention.
+  heading, a link or a mention. For an entry from before the pull request it says `accepted earlier in`.
   Below the findings, `This pull request accepts 1 danger.` tells the reviewer to approve it only
-  if each reason holds. A danger an entry nearly names has the text's note as a bullet under it.
+  if each reason holds; it counts only the dangers new entries accept and is left out when there is
+  none. When an earlier entry accepts a danger, a line of its own follows:
+  `1 danger is accepted by an entry from before this pull request.` and `Check that its reason still holds for this change.`
+  (`are` and `their` for several). A danger an entry nearly names has the text's note as a bullet under it.
 - `Next:` after a failed review, the same step the text gives, then the entries to paste as a
   block of YAML.
 - Every change by table, and the tables left out, each folded away until opened. A long list is
@@ -350,10 +360,10 @@ that drops one column, formatted here for reading:
       ],
       "facts": { "type": "text" },
       "sentence": "`users.nickname` is dropped: its data is lost.",
-      "docs": "https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped"
+      "docs": "https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped",
+      "accepted": null
     }
   ],
-  "accepted": [],
   "left_out": [
     {
       "namespace": "public",
@@ -362,24 +372,23 @@ that drops one column, formatted here for reading:
       "tool": "Rails, golang-migrate, dbmate and Ecto"
     }
   ],
-  "counts": { "danger": 1, "warning": 0, "note": 0 },
+  "counts": { "danger": 1, "warning": 0, "note": 0, "accepted": 0 },
   "outcome": "failed"
 }
 ```
 
-| Field            | What it holds                                                                                                                                                                                                                                 |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `format_version` | The version of the record's format, `1`.                                                                                                                                                                                                      |
-| `bfloo_version`  | The version of the Bfloo CLI that wrote it.                                                                                                                                                                                                   |
-| `base`           | `ref`, the base as you typed it, and `commit`, the full hash of the merge base.                                                                                                                                                               |
-| `head`           | `ref`, the head as you typed it, and `commit`, its full hash.                                                                                                                                                                                 |
-| `database`       | The database the run checked, the name `--db` gave; `null` when it gave none.                                                                                                                                                                 |
-| `changes`        | Every change between the two structures, each with a `type` and what it is about.                                                                                                                                                             |
-| `findings`       | The destructive and risky steps among the changes, each with its `code`, `severity`, the `changes` it is made of, its `facts`, its `sentence` (the line the text shows) and its `docs` link to [Findings](findings.md).                       |
-| `accepted`       | The danger findings the project's `bfloo/accepted-dangers.yaml` accepts, each as its finding with `by`: `"file"` and `entry`, the file's `path` from the repository's root, the `line` the entry starts on and its `reason`. Empty when none. |
-| `left_out`       | The tables left out, with `why`: `bfloo`, `extension` or `bookkeeping`.                                                                                                                                                                       |
-| `counts`         | How many findings each severity has: `danger`, `warning` and `note`.                                                                                                                                                                          |
-| `outcome`        | `passed`, or `failed` when there is a `danger` finding that is not accepted.                                                                                                                                                                  |
+| Field            | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `format_version` | The version of the record's format, `1`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `bfloo_version`  | The version of the Bfloo CLI that wrote it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `base`           | `ref`, the base as you typed it, and `commit`, the full hash of the merge base.                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `head`           | `ref`, the head as you typed it, and `commit`, its full hash.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `database`       | The database the run checked, the name `--db` gave; `null` when it gave none.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `changes`        | Every change between the two structures, each with a `type` and what it is about.                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `findings`       | The destructive and risky steps among the changes, each with its `code`, `severity`, the `changes` it is made of, its `facts`, its `sentence` (the line the text shows), its `docs` link to [Findings](findings.md) and `accepted`: `null`, or, for a danger the project's `bfloo/accepted-dangers.yaml` accepts, `by`: `"file"` and `entry`, the file's `path` from the repository's root, the `line` the entry starts on, its `reason` and `new`, `false` when the merge base's file already holds the entry. |
+| `left_out`       | The tables left out, with `why`: `bfloo`, `extension` or `bookkeeping`.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `counts`         | How many findings each severity has: `danger`, `warning` and `note`; and `accepted`, how many findings the project's file accepted.                                                                                                                                                                                                                                                                                                                                                                             |
+| `outcome`        | `passed`, or `failed` when there is a `danger` finding that is not accepted.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 The record holds no time. [JSON output](json.md) lists the kinds of change and what the record
 promises.
@@ -456,6 +465,32 @@ bfloo review · passed · nothing fails this pull request; 1 danger accepted by 
 
 The exit code is `0`. The head's id differs from the sample above because the file is part of the
 head commit. `:5` is the line the entry starts on.
+
+### A review whose danger an earlier entry accepts
+
+When the file at the merge base already holds the entry, because the pull request that added it was
+merged before, a pull request that drops the column again passes the same way, and the review says
+that nobody approved the entry for this change:
+
+```text
+bfloo review · passed · nothing fails this pull request; 1 danger accepted earlier in bfloo/accepted-dangers.yaml
+
+  main aa424af ──▶ drop-nickname a03b12a
+  from where drop-nickname branched off main
+
+  3 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
+
+  users
+  ├─ ✗ nickname          dropped: its data is lost (accepted earlier, bfloo/accepted-dangers.yaml:5)  column-dropped
+  │                      the entry is older than this pull request: check that its reason still holds
+  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+
+  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+```
+
+The exit code is `0`, and the record has `"new": false` in that finding's `entry`.
 
 ### A review with nothing to report
 

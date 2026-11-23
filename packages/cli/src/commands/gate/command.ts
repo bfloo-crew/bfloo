@@ -137,6 +137,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     cwd,
     project,
     commit: commits.headCommit,
+    base: commits.baseCommit,
     databases: Object.keys(config.databases),
     shell,
     format,
@@ -290,8 +291,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * code, object and facts and no `database` or the target's (the database of the environment);
  * `--accept-danger` accepts the dangers the file does not. That switch is meant to be set only in
  * a job a person approved, such as a GitHub environment with required reviewers; the approval is
- * GitHub's. Each accepted danger says which way in the text and the record. Warnings and notes
- * are shown and never block. `--record` writes the gate record's JSON to a file.
+ * GitHub's. Each accepted danger says which way in the text and the record (the finding's
+ * `accepted`), and an entry the commit deployed already holds (same code, database and keys) is
+ * told as earlier. Warnings and notes are shown and never block. `--record` writes the gate
+ * record's JSON to a file.
  *
  * Exit code 0 when the gate passes; 1 when it blocks (drift, or a danger finding not accepted),
  * and for that alone; 2 when `--env`, `--base` or `--migrate` is left out, `--time-limit` is no

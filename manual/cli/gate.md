@@ -97,7 +97,15 @@ row ends with the file and the line of the entry: `(accepted, bfloo/accepted-dan
 danger no entry accepts blocks the deploy, and the next step gives the entry to paste (with a
 `database` line when the config has more than one database). An entry that names a danger but
 differs from it in one key adds a note under the danger's row; an entry that matches nothing is not
-mentioned. [Accepted dangers](accepted-dangers.md) tells the file in full.
+mentioned.
+
+An entry that the commit already deployed (`--base`) holds too, with the same code, database and
+keys, still accepts, and is told as earlier: `(accepted earlier, bfloo/accepted-dangers.yaml:5)`,
+with the note `the entry was already deployed: check that its reason still holds` under its row,
+and `1 danger accepted earlier in bfloo/accepted-dangers.yaml` in the first line. A first line that
+counts both says `2 dangers accepted by bfloo/accepted-dangers.yaml, 1 of them earlier`. What is
+accepted does not change: an entry that was there before still lets the danger through.
+[Accepted dangers](accepted-dangers.md) tells the file in full.
 
 ### What `--accept-danger` is for
 
@@ -421,9 +429,9 @@ A pipeline can therefore tell a deploy that is blocked (`1`) from a tool that co
 
 `--json` prints the gate record as one line of JSON, and `--record` writes the same document,
 indented. It is the [`bfloo review`](review.md#json-output) record with its `outcome` changed,
-and two more fields, `environment` and `drift`; its `database` is the target's, and its `accepted`
-also holds the dangers `--accept-danger` let through. This is the record of a deploy that adds an index to a target with no
-drift, formatted here for reading:
+and two more fields, `environment` and `drift`; its `database` is the target's, and the `accepted`
+of each finding also says `--accept-danger` when that let the danger through. This is the record of
+a deploy that adds an index to a target with no drift, formatted here for reading:
 
 ```json
 {
@@ -489,10 +497,10 @@ drift, formatted here for reading:
         "unique": false
       },
       "sentence": "Index `users_email_idx` on `users` is added: unless it is built CONCURRENTLY, writes to `users` wait while it is built.",
-      "docs": "https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#index-added"
+      "docs": "https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#index-added",
+      "accepted": null
     }
   ],
-  "accepted": [],
   "left_out": [
     {
       "namespace": "public",
@@ -501,21 +509,22 @@ drift, formatted here for reading:
       "tool": "Rails, golang-migrate, dbmate and Ecto"
     }
   ],
-  "counts": { "danger": 0, "warning": 0, "note": 1 },
+  "counts": { "danger": 0, "warning": 0, "note": 1, "accepted": 0 },
   "environment": "production",
   "drift": [],
   "outcome": "passed"
 }
 ```
 
-| Field         | What it holds                                                                                                                                                                                       |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `base`        | `ref`, the commit already deployed as you typed it, and `commit`, its full hash (not a merge base).                                                                                                 |
-| `environment` | The name of the config's environment whose database was the target. Never its address.                                                                                                              |
-| `drift`       | The differences between what the base's migrations make and the target, as changes, found by name. Empty when there is none.                                                                        |
-| `database`    | The name of the target's database in the config, which an entry's `database` is matched to.                                                                                                         |
-| `accepted`    | The danger findings that were let through, each as its finding with `by`: `"file"` and the `entry` (`path`, `line`, `reason`) that accepted it, or `"flag"` for `--accept-danger`. Empty when none. |
-| `outcome`     | `passed`, or `blocked` when there is drift or a danger finding that was not accepted.                                                                                                               |
+| Field                 | What it holds                                                                                                                                                                                                                             |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `base`                | `ref`, the commit already deployed as you typed it, and `commit`, its full hash (not a merge base).                                                                                                                                       |
+| `environment`         | The name of the config's environment whose database was the target. Never its address.                                                                                                                                                    |
+| `drift`               | The differences between what the base's migrations make and the target, as changes, found by name. Empty when there is none.                                                                                                              |
+| `database`            | The name of the target's database in the config, which an entry's `database` is matched to.                                                                                                                                               |
+| `findings[].accepted` | How the finding was let through, or `null`: `{ "by": "file", "entry": { "path", "line", "reason", "new" } }` for the file's entry (`new` is `false` when the commit already deployed holds it), `{ "by": "flag" }` for `--accept-danger`. |
+| `counts`              | The findings of each severity, and `accepted`, how many findings were accepted, by the file or the switch.                                                                                                                                |
+| `outcome`             | `passed`, or `blocked` when there is drift or a danger finding that was not accepted.                                                                                                                                                     |
 
 The other fields are those of the review record: `format_version`, `bfloo_version`, `head`,
 `changes`, `findings`, `left_out` and `counts`. The target's left-out tables are in `left_out`
@@ -603,6 +612,31 @@ bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by bfloo/a
 
   users
   ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped
+  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+
+  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+```
+
+The exit code is `0`.
+
+### An entry the deployed commit already holds
+
+When the commit already deployed holds the same entry, the danger still passes, and the first line
+and the row say the entry is earlier, with a note to check its reason:
+
+```text
+bfloo gate · passed · nothing blocks this deploy; 1 danger accepted earlier in bfloo/accepted-dangers.yaml
+
+  production matches main aa424af  ✓ no drift
+  main aa424af ──▶ drop-nickname a03b12a
+
+  3 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
+
+  users
+  ├─ ✗ nickname          dropped: its data is lost (accepted earlier, bfloo/accepted-dangers.yaml:5)  column-dropped
+  │                      the entry was already deployed: check that its reason still holds
   └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md

@@ -89,7 +89,11 @@ A pull request can accept a danger itself, by adding an entry to `bfloo/accepted
 the entry above is what to add. The Action reads the file as the pull request's head commit holds
 it, so a pull request that adds the entry passes, the check green and the `outcome` output
 `passed`, and the comment shows each accepted danger with the entry's file, its line and its
-reason, for whoever reviews the pull request to approve:
+reason, for whoever reviews the pull request to approve. An entry that the file at the merge base
+already holds is not new: its bullet says `accepted earlier in`, the line about what this pull
+request accepts counts only the new entries (and is left out when there is none), and a line of its
+own says how many dangers are accepted by an entry from before the pull request, so the reviewer
+checks that the reason still holds. [Accepted dangers](accepted-dangers.md#old-entries) shows it.
 
 ```text
 <!-- bfloo:review -->

@@ -1,10 +1,12 @@
 // What a review or a gate shows by table: findings, changes or drift, grouped under the table or
 // enum type they belong to, as the output's tree draws them
 
-import type { Finding } from '../findings/types.ts';
+import type { Words } from '@bfloo/words';
+
 import type { TreeNode } from '../output/tree.ts';
 import type { Line, MarkName } from '../output/types.ts';
 import type { FindingGroup } from '../review/finding-parts.ts';
+import type { RecordFinding } from '../review/types.ts';
 
 /** One row of a report's tree: where it sits, and what is said of it. */
 export interface TreeEntry {
@@ -21,16 +23,17 @@ export interface TreeEntry {
   /** The code at the line's right edge, for a finding; left out: none. */
   code?: string;
   /**
-   * The finding the row is about, the same object the run's findings hold, for a text that tells
-   * what is told of a finding beyond the row's words (the pull request comment's accepted danger
-   * and near miss, as of 2026-11-23); left out: a row of a change or a difference.
+   * The finding the row is about, as the record holds it, for a text that tells what is told of a
+   * finding beyond the row's words (the pull request comment's accepted danger, as of
+   * 2026-11-23); left out: a row of a change or a difference.
    */
-  finding?: Finding;
+  finding?: RecordFinding;
   /**
-   * Notes under the row, in the column its text starts at, such as a near miss of an accepted
-   * danger (as of 2026-11-23); left out: none.
+   * Notes under the row, in the column its text starts at, such as a near miss of a danger or the
+   * age of the entry that accepted it (as of 2026-11-23), each a sentence of words, so the comment
+   * can tell it in Markdown too; left out: none.
    */
-  after?: readonly Line[];
+  after?: readonly Words[];
 }
 
 // The name a group is shown by: a table as it is, an enum type after the word `type`

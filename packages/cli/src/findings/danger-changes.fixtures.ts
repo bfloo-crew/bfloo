@@ -1,6 +1,5 @@
 // Test only: changes as a diff makes them that `findingsOf` finds a danger in, one for each of the
-// seven codes a file of accepted dangers can name (`acceptance/real-findings.unit.spec.ts`,
-// `findings/rules.unit.spec.ts`)
+// seven codes a file of accepted dangers can name (`acceptance/real-findings.unit.spec.ts`)
 
 import type { Change } from '../diff/types.ts';
 import type { SnapshotColumn } from '../snapshot/types.ts';

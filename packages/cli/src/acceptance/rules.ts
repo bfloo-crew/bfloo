@@ -70,6 +70,25 @@ function notText(key: string, value: unknown): { message: Words; fix?: string[] 
 }
 
 /**
+ * The one text that says which danger an entry accepts: its code, its database (none is its own
+ * value) and the keys its code takes, in order. Two entries with the same signature accept the
+ * same danger, whatever their reasons or lines: it tells a danger written twice in one file
+ * (`acceptedDangers`) and an entry the base's file already holds (`earlierLines`).
+ *
+ * @param danger - An entry, or what names a danger completely.
+ * @returns The signature, as text.
+ */
+export function dangerSignature(
+  danger: Pick<AcceptedDanger, 'code' | 'database' | 'keys'>
+): string {
+  return JSON.stringify([
+    danger.code,
+    danger.database ?? null,
+    ...DANGER_KEYS[danger.code].map((key) => danger.keys[key])
+  ]);
+}
+
+/**
  * Checks every entry of the file, by the keys its code takes, and the file's entries against each
  * other:
  *
@@ -113,12 +132,7 @@ export function acceptedDangers(
     if (result?.danger === undefined) {
       return [];
     }
-    const { code, database, keys } = result.danger;
-    const signature = JSON.stringify([
-      code,
-      database ?? null,
-      ...DANGER_KEYS[code].map((key) => keys[key])
-    ]);
+    const signature = dangerSignature(result.danger);
     const line = at([DANGERS_KEY, index]).key.line;
     const first = lines.get(signature);
     if (first === undefined) {

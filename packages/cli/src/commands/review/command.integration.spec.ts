@@ -290,7 +290,6 @@ describePostgres("the run's server", () => {
         database: null,
         changes: written.changes,
         findings: [],
-        accepted: [],
         left_out: [
           {
             namespace: 'public',
@@ -299,7 +298,7 @@ describePostgres("the run's server", () => {
             tool: 'Rails, golang-migrate, dbmate and Ecto'
           }
         ],
-        counts: { danger: 0, warning: 0, note: 0 },
+        counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
         outcome: 'passed'
       });
       expect(written.changes).toHaveLength(1);
@@ -340,7 +339,7 @@ describePostgres("the run's server", () => {
         )
       );
       expect(written.outcome).toBe('failed');
-      expect(written.counts).toEqual({ danger: 1, warning: 0, note: 0 });
+      expect(written.counts).toEqual({ danger: 1, warning: 0, note: 0, accepted: 0 });
       expect(written.findings).toMatchObject([
         {
           code: 'column-dropped',
@@ -370,9 +369,8 @@ describePostgres("the run's server", () => {
         database: null,
         changes: printed.changes,
         findings: printed.findings,
-        accepted: [],
         left_out: printed.left_out,
-        counts: { danger: 1, warning: 0, note: 0 },
+        counts: { danger: 1, warning: 0, note: 0, accepted: 0 },
         outcome: 'failed'
       });
       expect(printed.changes).toMatchObject([{ type: 'column-removed' }]);
@@ -1688,14 +1686,162 @@ describePostgres("the run's server, the dangers the file accepts", () => {
     expect(outcome.exitCode).toBe(0);
     expect(printed.outcome).toBe('passed');
     expect(printed.database).toBeNull();
-    expect(printed.counts).toEqual({ danger: 1, warning: 0, note: 0 });
-    expect(printed.accepted).toMatchObject([
+    expect(printed.counts).toEqual({ danger: 1, warning: 0, note: 0, accepted: 1 });
+    expect(printed).not.toHaveProperty('accepted');
+    expect(printed.findings).toMatchObject([
       {
         code: 'column-dropped',
-        by: 'file',
-        entry: { path: 'bfloo/accepted-dangers.yaml', line: 2, reason: 'Unused since March.' }
+        accepted: {
+          by: 'file',
+          entry: {
+            path: 'bfloo/accepted-dangers.yaml',
+            line: 2,
+            reason: 'Unused since March.',
+            new: true
+          }
+        }
       }
     ]);
+  });
+
+  // A pull request that drops `users.email` where the base commit already holds the entry for it
+  function droppingAgain(): string {
+    return repoWith(
+      { 'migrations/001.sql': USERS, 'bfloo/accepted-dangers.yaml': entryFor('email') },
+      { 'migrations/002.sql': 'ALTER TABLE users DROP COLUMN email;' }
+    );
+  }
+
+  test('passes yellow, says accepted earlier with a note, for an entry the base already holds', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingAgain();
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome).toEqual({
+      exitCode: 0,
+      stdout: linesOf(
+        'bfloo review · passed · nothing fails this pull request; 1 danger accepted earlier in bfloo/accepted-dangers.yaml',
+        '',
+        ...directionOf(repo),
+        '',
+        '  1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 0 notes',
+        '',
+        '  users',
+        '  └─ ✗ email   dropped: its data is lost (accepted earlier, bfloo/accepted-dangers.yaml:2)  column-dropped',
+        '               the entry is older than this pull request: check that its reason still holds',
+        '',
+        `  What each finding means: ${FINDINGS_DOCS}`,
+        '',
+        ...LEFT_OUT_LINES
+      ),
+      stderr: ''
+    });
+  });
+
+  test('says in the record that the entry is not new, and that the check passed', async () => {
+    const { connection } = await freshDatabase();
+
+    const outcome = await review(argsOf('--json'), droppingAgain(), shellOf(connection));
+    const printed = JSON.parse(outcome.stdout);
+
+    expect(outcome.exitCode).toBe(0);
+    expect(printed.outcome).toBe('passed');
+    expect(printed.findings[0].accepted.entry).toEqual({
+      path: 'bfloo/accepted-dangers.yaml',
+      line: 2,
+      reason: 'Unused since March.',
+      new: false
+    });
+  });
+
+  test('says one new and one earlier entry in the verdict, the notes and the comment', async () => {
+    const { connection } = await freshDatabase();
+    const both = [
+      'dangers:',
+      '  - code: column-dropped',
+      '    schema: public',
+      '    table: users',
+      '    column: email',
+      '    reason: Unused since March.',
+      '  - code: column-dropped',
+      '    schema: public',
+      '    table: users',
+      '    column: nick',
+      '    reason: Added with this pull request.',
+      ''
+    ].join('\n');
+    const repo = repoWith(
+      {
+        'migrations/001.sql': `${USERS}\nALTER TABLE users ADD COLUMN nick text;`,
+        'bfloo/accepted-dangers.yaml': entryFor('email')
+      },
+      {
+        'migrations/002.sql':
+          'ALTER TABLE users DROP COLUMN email;\nALTER TABLE users DROP COLUMN nick;',
+        'bfloo/accepted-dangers.yaml': both
+      }
+    );
+    const comment = join(tempFolder(), 'comment.md');
+
+    const outcome = await review(argsOf('--comment', comment), repo, shellOf(connection));
+    const written = readFileSync(comment, 'utf8');
+
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.stdout).toStartWith(
+      'bfloo review · passed · nothing fails this pull request; 2 dangers accepted by bfloo/accepted-dangers.yaml, 1 of them earlier\n'
+    );
+    expect(outcome.stdout).toContain('(accepted earlier, bfloo/accepted-dangers.yaml:2)');
+    expect(outcome.stdout).toContain('(accepted, bfloo/accepted-dangers.yaml:7)');
+    expect(outcome.stdout.match(/the entry is older than this pull request/g)).toHaveLength(1);
+    expect(written).toContain(
+      '**This pull request accepts 1 danger.** Approve it only if each reason holds.\n'
+    );
+    expect(written).toContain(
+      '**1 danger is accepted by an entry from before this pull request.**'
+    );
+  });
+
+  test('writes accepted earlier into the comment, with the closing line for earlier entries', async () => {
+    const { connection } = await freshDatabase();
+    const comment = join(tempFolder(), 'comment.md');
+
+    const outcome = await review(
+      argsOf('--comment', comment),
+      droppingAgain(),
+      shellOf(connection)
+    );
+    const written = flat(readFileSync(comment, 'utf8'));
+
+    expect(outcome.exitCode).toBe(0);
+    expect(written).toContain(
+      `${codeLink('column-dropped')}, accepted earlier in \`bfloo/accepted-dangers.yaml\` line 2: “Unused since March.”\n`
+    );
+    expect(written).toContain('1 danger is accepted by an entry from before this pull request.');
+    expect(written).not.toContain('This pull request accepts');
+  });
+
+  test('takes the merge base’s file as the earlier one, not the tip of a base that moved on', async () => {
+    const { connection } = await freshDatabase();
+    const repo = createRepo();
+    commitFiles(repo, { 'migrations/001.sql': USERS });
+    git(repo, 'switch', '-q', '-c', 'topic');
+    commitFiles(repo, {
+      'migrations/002.sql': 'ALTER TABLE users DROP COLUMN email;',
+      'bfloo/accepted-dangers.yaml': entryFor('email')
+    });
+    git(repo, 'switch', '-q', 'main');
+    commitFiles(repo, { 'bfloo/accepted-dangers.yaml': entryFor('email') });
+
+    const outcome = await review(
+      ['--base', 'main', '--head', 'topic', '--migrate', MIGRATE, '--json'],
+      repo,
+      shellOf(connection)
+    );
+    const printed = JSON.parse(outcome.stdout);
+
+    expect(outcome.exitCode).toBe(0);
+    expect(printed.findings[0].accepted.entry.new).toBe(true);
   });
 
   test('matches an entry that names the database --db names, and records it', async () => {
@@ -1707,7 +1853,7 @@ describePostgres("the run's server, the dangers the file accepts", () => {
 
     expect(outcome.exitCode).toBe(0);
     expect(printed.database).toBe('analytics');
-    expect(printed.accepted).toMatchObject([{ by: 'file' }]);
+    expect(printed.findings).toMatchObject([{ accepted: { by: 'file' } }]);
   });
 
   test('fails a danger an entry for a database leaves when --db names none', async () => {

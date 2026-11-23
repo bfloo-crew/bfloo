@@ -12,7 +12,7 @@ import { edged } from '../output/layout.ts';
 import type { Line } from '../output/types.ts';
 import type { FileAcceptance } from '../review/types.ts';
 
-/** What a report tells of the accepted dangers, besides the record's own `accepted`. */
+/** What a report tells of the accepted dangers, besides what each finding's `accepted` holds. */
 export interface Accepting {
   /**
    * The project's file of accepted dangers as a person is shown its path, from where bfloo runs:
@@ -41,8 +41,8 @@ export const NO_ACCEPTING: Accepting = {
  * file accepts, for the record, and what the texts add.
  *
  * @param input - What the run has.
- * @param input.file - The file as `acceptedDangersOf` read it: its entries, its path from the
- * repository's root and as a person is shown it.
+ * @param input.file - The file as `acceptedDangersOf` read it: its entries, the lines of those the
+ * base's file already holds, its path from the repository's root and as a person is shown it.
  * @param input.findings - The run's findings.
  * @param input.database - The run's database, by its name in the config, which an entry's
  * `database` is matched to; left out for a review that names none.
@@ -52,7 +52,12 @@ export const NO_ACCEPTING: Accepting = {
  * accept.
  */
 export function acceptingOf(input: {
-  file: { entries: readonly AcceptedDanger[]; path: string; shown: string };
+  file: {
+    entries: readonly AcceptedDanger[];
+    earlier: readonly number[];
+    path: string;
+    shown: string;
+  };
   findings: readonly Finding[];
   database?: string;
   entryDatabase?: string;
@@ -61,10 +66,16 @@ export function acceptingOf(input: {
   const { file, findings } = input;
   const matched = matchDangers(findings, file.entries, input.database);
 
-  // 2. Each accepted danger with where its entry is and why it is safe
+  // 2. Each accepted danger with where its entry is, why it is safe and whether the entry is new:
+  // it is not when the base's file already held it
   const accepted = matched.accepted.map(({ finding, entry }) => ({
     finding,
-    entry: { path: file.path, line: entry.line, reason: entry.reason }
+    entry: {
+      path: file.path,
+      line: entry.line,
+      reason: entry.reason,
+      new: !file.earlier.includes(entry.line)
+    }
   }));
 
   // 3. The entries to paste for the dangers no entry accepts

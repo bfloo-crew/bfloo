@@ -32,12 +32,19 @@ export interface FindingWords {
   docs: string;
 }
 
-/** A finding as a record holds it: the finding and its `sentence` and `docs`. */
-export type RecordFinding = Finding & FindingWords;
+/**
+ * A finding as a record holds it: the finding, its `sentence` and `docs`, and `accepted`: how the
+ * run let it through, or `null` when it did not (as of 2026-11-23). Every text reads it from here.
+ */
+export type RecordFinding = Finding &
+  FindingWords & {
+    /** How the finding was accepted; `null` when it was not. */
+    accepted: AcceptedWay | null;
+  };
 
 /**
- * The entry of a project's `bfloo/accepted-dangers.yaml` that accepted a danger: where it is and
- * why the team said it is safe.
+ * The entry of a project's `bfloo/accepted-dangers.yaml` that accepted a danger: where it is, why
+ * the team said it is safe, and whether it is new in this pull request.
  */
 export interface AcceptedEntry {
   /** The file's path from the repository's root, with `/`: `bfloo/accepted-dangers.yaml`. */
@@ -46,11 +53,19 @@ export interface AcceptedEntry {
   line: number;
   /** The reason the entry gives, as written. */
   reason: string;
+  /**
+   * Whether the entry is new: `true` when the base's file holds no entry with the same code,
+   * database and keys (`earlierLines`); `false` for an earlier entry, which was accepted before
+   * this pull request, or before the commit deployed, and still accepts (as of 2026-11-23).
+   */
+  new: boolean;
 }
 
 /**
  * A danger finding the file accepts, as a run gives it to the record: the finding (the same object
- * as in the run's findings) and the entry that accepts it.
+ * as in the run's findings) and the entry that accepts it. The record's builder finds the finding
+ * among the input's findings by that identity, once, and keeps no trace of it: the record's own
+ * findings say `accepted` themselves.
  */
 export interface FileAcceptance {
   /** The finding, an element of the input's `findings`. */
@@ -60,7 +75,7 @@ export interface FileAcceptance {
 }
 
 /**
- * How a danger was accepted, as an accepted finding says it: `by: 'file'` with the entry that
+ * How a danger was accepted, as a finding's `accepted` says it: `by: 'file'` with the entry that
  * accepts it, or `by: 'flag'` (`bfloo gate --accept-danger`), which accepts the dangers the file
  * does not.
  */
@@ -80,8 +95,14 @@ export interface AcceptedByFlag {
   by: 'flag';
 }
 
-/** A finding the run let through, as a record holds it: the finding and how it was accepted. */
-export type AcceptedFinding = RecordFinding & AcceptedWay;
+/**
+ * How many findings a record has of each severity, and how many were accepted (as of 2026-11-23);
+ * a count with none is `0`.
+ */
+export interface RecordCounts extends Record<FindingSeverity, number> {
+  /** How many findings were accepted, by the project's file or `--accept-danger`. */
+  accepted: number;
+}
 
 /** What `reviewRecordOf` is given. */
 export interface ReviewInput {
@@ -132,9 +153,9 @@ export interface GateInput extends ReviewInput {
 /**
  * The record of one gate run: the review record's fields (the base is the commit deployed, as
  * given, and the changes and findings are those of base to head), plus the drift of the target and
- * what was accepted, and a gate's own outcome (as of 2026-11-12). It holds no time, as the review
- * record, and its JSON has snake_case keys as the review record's. Its `accepted` are the dangers
- * the file accepts and those `--accept-danger` lets through (as of 2026-11-23), each saying which.
+ * a gate's own outcome (as of 2026-11-12). It holds no time, as the review
+ * record, and its JSON has snake_case keys as the review record's. Each finding's `accepted` says
+ * whether the file accepts it or `--accept-danger` lets it through (as of 2026-11-23).
  */
 export interface GateRecord extends Omit<ReviewRecord, 'outcome'> {
   /** The config's environment whose database was the target; never its address. */
@@ -173,20 +194,18 @@ export interface ReviewRecord {
   changes: Change[];
   /**
    * The destructive and risky steps among them, in the changes' order, each with its `sentence`
-   * and `docs` link.
+   * and `docs` link, and `accepted`: how it was let through (`by`, with the entry's path, line,
+   * reason and whether it is new when the file did), or `null`. A review accepts by the file
+   * alone; a gate by the file and, for the dangers the file does not name, by `--accept-danger`
+   * (as of 2026-11-23).
    */
   findings: RecordFinding[];
-  /**
-   * The danger findings let through, in the findings' order, each as its finding and how it was
-   * accepted (`by`, with the entry's path, line and reason when the file did); none when nothing
-   * was. A review accepts by the file alone; a gate by the file and, for the dangers the file does
-   * not name, by `--accept-danger` (as of 2026-11-23).
-   */
-  accepted: AcceptedFinding[];
   /** The tables either snapshot left out, de-duplicated and ordered by schema and name. */
   leftOut: SnapshotLeftOut[];
-  /** How many findings have each severity; a severity with none is `0`. */
-  counts: Record<FindingSeverity, number>;
+  /**
+   * How many findings have each severity and how many were accepted; a count with none is `0`.
+   */
+  counts: RecordCounts;
   /**
    * `failed` when a finding has a severity in `FAILING_SEVERITIES` and is not accepted, else
    * `passed`.

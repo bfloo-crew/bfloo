@@ -193,10 +193,10 @@ drops a column, from a real run (written over several lines here):
         "type": "text"
       },
       "sentence": "`users.nickname` is dropped: its data is lost.",
-      "docs": "https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped"
+      "docs": "https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped",
+      "accepted": null
     }
   ],
-  "accepted": [],
   "left_out": [
     {
       "namespace": "public",
@@ -208,7 +208,8 @@ drops a column, from a real run (written over several lines here):
   "counts": {
     "danger": 1,
     "warning": 0,
-    "note": 0
+    "note": 0,
+    "accepted": 0
   },
   "outcome": "failed"
 }
@@ -216,39 +217,40 @@ drops a column, from a real run (written over several lines here):
 
 The top-level fields:
 
-| Field            | Type            | Holds                                                                           |
-| ---------------- | --------------- | ------------------------------------------------------------------------------- |
-| `format_version` | number          | The version of the record's format ([below](#format-version))                   |
-| `bfloo_version`  | string          | The version of the Bfloo CLI that wrote the record                              |
-| `base`           | object          | `ref`, the base as you gave it, and `commit`, its full hash                     |
-| `head`           | object          | `ref` and `commit` of the head                                                  |
-| `database`       | string or null  | The database the run checked: the name `--db` gave, `null` when it gave none    |
-| `changes`        | list of objects | Every change between the two structures, in the diff's order                    |
-| `findings`       | list of objects | The risky steps among the changes, in the changes' order                        |
-| `accepted`       | list of objects | The danger findings let through, each with how ([below](#accepted-dangers))     |
-| `left_out`       | list of objects | The tables not compared, ordered by schema and name                             |
-| `counts`         | object          | How many findings have each severity: `danger`, `warning`, `note`; `0` for none |
-| `outcome`        | string          | `failed` when a finding is a `danger` that is not accepted, else `passed`       |
+| Field            | Type            | Holds                                                                                                         |
+| ---------------- | --------------- | ------------------------------------------------------------------------------------------------------------- |
+| `format_version` | number          | The version of the record's format ([below](#format-version))                                                 |
+| `bfloo_version`  | string          | The version of the Bfloo CLI that wrote the record                                                            |
+| `base`           | object          | `ref`, the base as you gave it, and `commit`, its full hash                                                   |
+| `head`           | object          | `ref` and `commit` of the head                                                                                |
+| `database`       | string or null  | The database the run checked: the name `--db` gave, `null` when it gave none                                  |
+| `changes`        | list of objects | Every change between the two structures, in the diff's order                                                  |
+| `findings`       | list of objects | The risky steps among the changes, in the changes' order                                                      |
+| `left_out`       | list of objects | The tables not compared, ordered by schema and name                                                           |
+| `counts`         | object          | How many findings have each severity: `danger`, `warning`, `note`, and how many were `accepted`; `0` for none |
+| `outcome`        | string          | `failed` when a finding is a `danger` that is not accepted, else `passed`                                     |
 
 For a review, `base.commit` is the merge base: the point where the head branched off the base you
 named, not that base's tip. `ref` is what you typed.
 
 ### Accepted dangers
 
-`accepted` holds the danger findings that were let through, in the findings' order, each with every
-field of a finding (`sentence` and `docs` too) and these:
+Every finding has an `accepted` field: `null` when it was not let through, else an object with:
 
-| Field   | Type   | Holds                                                                                                |
-| ------- | ------ | ---------------------------------------------------------------------------------------------------- |
-| `by`    | string | `file` when the project's `bfloo/accepted-dangers.yaml` accepted it, `flag` for `--accept-danger`    |
-| `entry` | object | The entry of the file that accepted it; for `by` `file` only: `path`, `line` and `reason`, see below |
+| Field   | Type   | Holds                                                                                                       |
+| ------- | ------ | ----------------------------------------------------------------------------------------------------------- |
+| `by`    | string | `file` when the project's `bfloo/accepted-dangers.yaml` accepted it, `flag` for `--accept-danger`           |
+| `entry` | object | The entry of the file that accepted it; for `by` `file` only: `path`, `line`, `reason` and `new`, see below |
 
 `entry.path` is the file's path from the repository's root, with `/`; `entry.line` the line the
-entry starts on, from 1; `entry.reason` the reason the entry gives, as written. A danger the file
-accepts is `by` `file` even when `--accept-danger` was given. The findings in `findings` are the
-same as before, accepted or not, and `counts` counts them all: a review is `passed` when every
-`danger` is in `accepted`. These fields were added without a new `format_version`. The file that
-makes an entry is told in [Accepted dangers](accepted-dangers.md).
+entry starts on, from 1; `entry.reason` the reason the entry gives, as written; `entry.new` is
+`true` when the file at the base holds no entry with the same code, database and keys, and `false`
+for an entry from before (the merge base for a review, the commit deployed for a gate). A danger the
+file accepts is `by` `file` even when `--accept-danger` was given. There is no separate list of
+accepted findings: the findings are the same as before, accepted or not, `counts` counts them all,
+and `counts.accepted` says how many were let through. A review is `passed` when every `danger` has
+an `accepted` that is not `null`. These fields were added without a new `format_version`. The file
+that makes an entry is told in [Accepted dangers](accepted-dangers.md).
 
 Each finding has these fields:
 
@@ -265,6 +267,7 @@ Each finding has these fields:
 | `facts`      | object          | Details behind it, such as the type before and after                   |
 | `sentence`   | string          | The words a person reads, as the terminal prints them                  |
 | `docs`       | string          | The link to its section of the [findings page](findings.md)            |
+| `accepted`   | object or null  | How it was let through, or `null` ([above](#accepted-dangers))         |
 
 A finding has `column` (a table or column finding), `constraint` (a constraint finding), `index` (an
 index finding) or `enum_type` (an enum finding); read `code` first. `facts` is a flat object of
@@ -365,9 +368,9 @@ before `counts` are left out):
 In a gate, `base` is the commit already deployed, as you gave it, not a merge base. `changes` and
 `findings` are those of the base's migrations to the head's. `drift` is written in the same change
 kinds, from the base's structure to the target's: a `column-added` in it is a column that exists
-only on the target. In a gate `database` is the name of the target's database in the config, and
-`accepted` holds the dangers the file accepts (`by` `file`) and those `--accept-danger` let through
-(`by` `flag`), as [described above](#accepted-dangers).
+only on the target. In a gate `database` is the name of the target's database in the config, and a
+finding's `accepted` says whether the file accepted it (`by` `file`) or `--accept-danger` let it
+through (`by` `flag`), as [described above](#accepted-dangers).
 
 ## Format version
 

@@ -91,6 +91,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     root,
     cwd,
     commit: commits.headCommit,
+    base: mergeBase,
     shell,
     format,
     command: 'review',
@@ -216,10 +217,12 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  *
  * A danger finding that an entry of the project's `bfloo/accepted-dangers.yaml` at the head commit
  * accepts (the same code, the same object and facts, and no `database` or the one `--db` names)
- * is let through, and said so in the text and the record (`accepted`, with the entry's file, line
- * and reason): a review whose every danger is accepted passes (as of 2026-11-23). A danger no
- * entry accepts fails it, and its next step gives the entries to paste. A review without `--db`
- * matches only the entries that name no database.
+ * is let through, and said so in the text and the record (the finding's `accepted`, with the
+ * entry's file, line and reason): a review whose every danger is accepted passes (as of
+ * 2026-11-23). An entry is new when the file at the merge base holds no entry with the same code,
+ * database and keys; an older one still accepts, and the text and the record say it is earlier
+ * (`new`: `false`). A danger no entry accepts fails it, and its next step gives the entries to
+ * paste. A review without `--db` matches only the entries that name no database.
  *
  * Exit code 0 when the check passes; 1 when it fails (a danger finding no entry accepts), and for
  * that alone; 2 when `--base` or `--migrate` is left out, `--time-limit` is no whole number of

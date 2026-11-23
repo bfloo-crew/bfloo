@@ -47,10 +47,16 @@ function shown(
 function acceptingFor(
   findings: Finding[],
   entries: AcceptedDanger[] = [],
-  database?: string
+  database?: string,
+  earlier: number[] = []
 ): ReturnType<typeof acceptingOf> {
   return acceptingOf({
-    file: { entries, path: 'bfloo/accepted-dangers.yaml', shown: 'bfloo/accepted-dangers.yaml' },
+    file: {
+      entries,
+      earlier,
+      path: 'bfloo/accepted-dangers.yaml',
+      shown: 'bfloo/accepted-dangers.yaml'
+    },
     findings,
     ...(database === undefined ? {} : { database, entryDatabase: database })
   });
@@ -437,6 +443,58 @@ describe('renderReview: the dangers the file accepts', () => {
       ].join('\n')
     );
     expect(exitCodeOf(record)).toBe(0);
+  });
+
+  test('says an earlier entry’s danger passed yellow too, accepted earlier, with a note under its row', () => {
+    const findings = [DANGERS['column-dropped'], FINDINGS['index-added']];
+    const { accepted, accepting } = acceptingFor(
+      findings,
+      [entryFor('column-dropped')],
+      undefined,
+      [5]
+    );
+    const record = recordOf({ findings, accepted });
+
+    expect(shown(record, {}, undefined, accepting)).toBe(
+      [
+        'bfloo review · passed · nothing fails this pull request; 1 danger accepted earlier in bfloo/accepted-dangers.yaml',
+        '',
+        ...DIRECTION,
+        '',
+        '  0 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note',
+        '',
+        '  users',
+        '  ├─ ✗ nickname   dropped: its data is lost (accepted earlier, bfloo/accepted-dangers.yaml:5)  column-dropped',
+        '  │               the entry is older than this pull request: check that its reason still holds',
+        '  └─ • i          index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added',
+        '',
+        DOCS_LINE,
+        ''
+      ].join('\n')
+    );
+    expect(render(renderReview(record, {}, undefined, accepting), 16)).toContain(
+      '\x1b[43m passed \x1b[49m'
+    );
+    expect(exitCodeOf(record)).toBe(0);
+  });
+
+  test('says how many of two accepted dangers are earlier, and notes only the earlier one', () => {
+    const findings = [DANGERS['column-dropped'], DANGERS['table-dropped']];
+    const { accepted, accepting } = acceptingFor(
+      findings,
+      [entryFor('column-dropped', { line: 3 }), entryFor('table-dropped', { line: 9 })],
+      undefined,
+      [9]
+    );
+
+    const text = shown(recordOf({ findings, accepted }), {}, undefined, accepting);
+
+    expect(text.split('\n')[0]).toBe(
+      'bfloo review · passed · nothing fails this pull request; 2 dangers accepted by bfloo/accepted-dangers.yaml, 1 of them earlier'
+    );
+    expect(text).toContain('(accepted, bfloo/accepted-dangers.yaml:3)');
+    expect(text).toContain('(accepted earlier, bfloo/accepted-dangers.yaml:9)');
+    expect(text.match(/the entry is older than this pull request/g)).toHaveLength(1);
   });
 
   test('shows the verdict as a yellow badge in colour', () => {

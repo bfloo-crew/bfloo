@@ -254,6 +254,7 @@ describe('matchDangers, the near miss', () => {
 
       expect(near).toEqual({
         finding: DANGERS[code],
+        at: 0,
         entry,
         key,
         written: 'other',
@@ -317,6 +318,15 @@ describe('matchDangers, the near miss', () => {
       'table-dropped',
       'column-dropped'
     ]);
+  });
+
+  test('tells where each finding is among those given, so a text finds its row', () => {
+    const findings = [DANGERS['table-dropped'], DANGERS['column-dropped']];
+    const entries = [entryFor('column-dropped', { keys: { column: 'nikname' } })];
+
+    const matched = matchDangers(findings, entries);
+
+    expect(matched.nearMisses.map(({ at }) => at)).toEqual([1]);
   });
 });
 

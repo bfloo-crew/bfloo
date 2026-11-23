@@ -187,7 +187,7 @@ jobs:
           set -euo pipefail
           test "$OUTCOME" = passed
           jq -e '.outcome == "passed" and .counts.danger == 1 and .database == "analytics"' "$RECORD"
-          jq -e '.accepted | length == 1 and .[0].by == "file" and .[0].entry.line == 2' "$RECORD"
+          jq -e '[.findings[] | select(.accepted != null)] | length == 1 and .[0].accepted.by == "file" and .[0].accepted.entry.line == 2 and .[0].accepted.entry.new == true' "$RECORD"
 
       - name: Review a head whose migration fails
         id: broken

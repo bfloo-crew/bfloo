@@ -451,7 +451,7 @@ describe('Report the outcome', () => {
     const record = join(work, 'record.json');
     writeFileSync(
       record,
-      '{"outcome":"passed","accepted":[{"code":"column-dropped","by":"file"}]}'
+      '{"outcome":"passed","findings":[{"code":"column-dropped","accepted":{"by":"file"}}]}'
     );
     const run = runStep(step, { RECORD_FILE: record, EXIT_CODE: '0' });
 

@@ -32,13 +32,14 @@ export interface WrittenFiles {
 
 // What the review lists under its counts: the findings by table, the first ones and how many more
 // there are; with no findings, the changes the same way; with neither, nothing. A danger the file
-// accepts says so and where, and one it nearly names has a note under its row
+// accepts says so and where (an earlier entry's with a note), and one it nearly names has a note
+// under its row
 function listing(record: ReviewRecord, accepting: Accepting): Line[] {
   const findings = record.findings.length > 0;
   return findings
     ? listed(
         findingEntries(record.findings, {
-          accepted: record.accepted,
+          via: 'review',
           file: accepting.file,
           nearMisses: accepting.nearMisses
         }),
@@ -62,7 +63,7 @@ function advice(record: ReviewRecord, accepting: Accepting): Line[] {
 // accepted, as it is a pass someone should know the cost of
 function verdictLabel(record: ReviewRecord): Label {
   if (record.outcome === 'failed') return { label: 'failed', tone: 'red' };
-  return { label: 'passed', tone: record.accepted.length > 0 ? 'yellow' : 'green' };
+  return { label: 'passed', tone: record.counts.accepted > 0 ? 'yellow' : 'green' };
 }
 
 // The footer's facts: the tables left out, then the files written
@@ -87,8 +88,10 @@ function footer(record: ReviewRecord, written: WrittenFiles): Line[] {
  * - the findings as a tree by table, the tables holding a danger first, then a warning, then only
  *   notes, and within a table the gravest first (the first {@link SHOWN_FINDINGS}, the rest
  *   counted); with no findings, the changes as a tree by table, each with a sign;
- * - a danger the project's file accepts ends its row with `(accepted, <file>:<line>)`, and one it
- *   nearly names has a note under its row saying which entry and what to change;
+ * - a danger the project's file accepts ends its row with `(accepted, <file>:<line>)`, or
+ *   `(accepted earlier, <file>:<line>)` with a note under its row when the base's file already
+ *   held the entry (as of 2026-11-23), and one it nearly names has a note under its row saying
+ *   which entry and what to change;
  * - when it failed, the next step, saying to fix the dangers or accept them in the file, with the
  *   entries to paste under it, and when there is a finding, the link to the page that tells each;
  * - the footer, dim: the tables left out (the first `SHOWN_LEFT_OUT`, the rest counted), and
@@ -130,7 +133,7 @@ export function renderReview(
       kind: 'change',
       note: branchNote(headName, record.base.ref)
     }),
-    [recordCounts(record, record.accepted.length)],
+    [recordCounts(record)],
     listing(record, accepting),
     advice(record, accepting),
     footer(record, written)

@@ -148,6 +148,54 @@ const ACCEPTED_REVIEW: Text = [
   indented(['What each finding means: ', urlLink(FINDINGS)], 2)
 ];
 
+// A review whose one danger an entry from before the pull request accepts, as the design draws it
+// (as of 2026-11-23): the same yellow pass, saying it was accepted earlier, the row ending with
+// `accepted earlier` and where its entry is, and a note under the row saying to check the reason
+const ACCEPTED_EARLIER_REVIEW: Text = [
+  verdictLine('review', { label: 'passed', tone: 'yellow' }, [
+    'nothing fails this pull request; 1 danger accepted earlier in ',
+    asPath('bfloo/accepted-dangers.yaml')
+  ]),
+  [],
+  ...directionLines({
+    from: { name: 'main', commit: '6d062a8' },
+    to: { name: 'drop-nickname', commit: '751f309' },
+    kind: 'change',
+    note: 'from where drop-nickname branched off main'
+  }).map((line) => indented(line, 2)),
+  [],
+  indented(
+    countsLine([
+      { count: 1, singular: 'change' },
+      { mark: 'fail', count: 1, singular: 'danger', remark: '(1 accepted)' },
+      { mark: 'warn', count: 0, singular: 'warning' },
+      { mark: 'note', count: 0, singular: 'note' }
+    ]),
+    2
+  ),
+  [],
+  ...tree([
+    {
+      name: 'users',
+      children: [
+        {
+          mark: 'fail',
+          name: 'nickname',
+          text: [
+            'dropped: its data is lost (accepted earlier, ',
+            asPath('bfloo/accepted-dangers.yaml:5'),
+            ')'
+          ],
+          code: 'column-dropped',
+          after: [['the entry is older than this pull request: check that its reason still holds']]
+        }
+      ]
+    }
+  ]).map((line) => indented(line, 2)),
+  [],
+  indented(['What each finding means: ', urlLink(FINDINGS)], 2)
+];
+
 // A ping with one database reached, one refused and one not set up, as the design draws it: the
 // verdict, then one tree of environments and their databases, each failure with what to do next
 const PING: Text = [
@@ -561,6 +609,26 @@ describe('the gallery', () => {
         '  users',
         '  ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped',
         '  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added',
+        '',
+        `  What each finding means: ${FINDINGS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('reads a review accepted by an earlier entry as the design says in a pipe: accepted earlier, and a note under the row', () => {
+    expect(render(ACCEPTED_EARLIER_REVIEW, 0)).toBe(
+      [
+        'bfloo review · passed · nothing fails this pull request; 1 danger accepted earlier in bfloo/accepted-dangers.yaml',
+        '',
+        '  main 6d062a8 ──▶ drop-nickname 751f309',
+        '  from where drop-nickname branched off main',
+        '',
+        '  1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 0 notes',
+        '',
+        '  users',
+        '  └─ ✗ nickname   dropped: its data is lost (accepted earlier, bfloo/accepted-dangers.yaml:5)  column-dropped',
+        '                  the entry is older than this pull request: check that its reason still holds',
         '',
         `  What each finding means: ${FINDINGS}`,
         ''

@@ -302,9 +302,8 @@ describePostgres("the run's server", () => {
             tool: 'Rails, golang-migrate, dbmate and Ecto'
           }
         ],
-        counts: { danger: 0, warning: 0, note: 0 },
+        counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
         drift: [],
-        accepted: [],
         outcome: 'passed'
       });
       expect(written.changes).toMatchObject([{ type: 'table-added' }]);
@@ -533,7 +532,7 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(1);
       expect(printed.outcome).toBe('blocked');
       expect(printed.drift).toEqual([]);
-      expect(printed.counts).toEqual({ danger: 1, warning: 0, note: 0 });
+      expect(printed.counts).toEqual({ danger: 1, warning: 0, note: 0, accepted: 0 });
       expect(printed.findings).toMatchObject([
         {
           code: 'enum-label-removed',
@@ -563,16 +562,17 @@ describePostgres("the run's server", () => {
       expect(outcome.stdout).toContain(`What each finding means: ${FINDINGS_DOCS}\n`);
       expect(written.outcome).toBe('passed');
       expect(written.counts.danger).toBe(1);
-      expect(written.accepted).toMatchObject([
+      expect(written.counts.accepted).toBe(1);
+      expect(written).not.toHaveProperty('accepted');
+      expect(written.findings).toMatchObject([
         {
           code: 'column-dropped',
           severity: 'danger',
           sentence: expect.stringContaining('`users.email` is dropped'),
           docs: `${FINDINGS_DOCS}#column-dropped`,
-          by: 'flag'
+          accepted: { by: 'flag' }
         }
       ]);
-      expect(written.findings).toMatchObject([{ docs: `${FINDINGS_DOCS}#column-dropped` }]);
     });
 
     test('never lets drift through with --accept-danger', async () => {
@@ -585,7 +585,9 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(1);
       expect(printed.outcome).toBe('blocked');
       expect(printed.drift).toMatchObject([{ type: 'column-added' }]);
-      expect(printed.accepted).toMatchObject([{ code: 'column-dropped' }]);
+      expect(printed.findings).toMatchObject([
+        { code: 'column-dropped', accepted: { by: 'flag' } }
+      ]);
     });
 
     test('prints the record as one line of JSON with --json, with the same exit code', async () => {
@@ -607,9 +609,8 @@ describePostgres("the run's server", () => {
         changes: printed.changes,
         findings: printed.findings,
         left_out: printed.left_out,
-        counts: { danger: 1, warning: 0, note: 0 },
+        counts: { danger: 1, warning: 0, note: 0, accepted: 0 },
         drift: [],
-        accepted: [],
         outcome: 'blocked'
       });
       expect(printed.findings).toMatchObject([{ code: 'column-dropped', severity: 'danger' }]);
@@ -1700,13 +1701,101 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(0);
       expect(printed.outcome).toBe('passed');
       expect(printed.database).toBe('main');
-      expect(printed.accepted).toMatchObject([
+      expect(printed.findings).toMatchObject([
         {
           code: 'column-dropped',
-          by: 'file',
-          entry: { path: 'bfloo/accepted-dangers.yaml', line: 2, reason: 'Unused since March.' }
+          accepted: {
+            by: 'file',
+            entry: {
+              path: 'bfloo/accepted-dangers.yaml',
+              line: 2,
+              reason: 'Unused since March.',
+              new: true
+            }
+          }
         }
       ]);
+      expect(printed.counts.accepted).toBe(1);
+    });
+
+    // A deploy that drops `users.email` where the commit deployed already holds the entry for it
+    function droppingAgain() {
+      return deploy(
+        { 'migrations/001.sql': USERS, 'bfloo/accepted-dangers.yaml': entryFor('email') },
+        { 'migrations/002.sql': 'ALTER TABLE users DROP COLUMN email;' }
+      );
+    }
+
+    test('lets an entry the deployed commit already holds through, yellow, as accepted earlier with a note', async () => {
+      const { repo, shell } = await droppingAgain();
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toStartWith(
+        'bfloo gate · passed · nothing blocks this deploy; 1 danger accepted earlier in bfloo/accepted-dangers.yaml\n'
+      );
+      expect(outcome.stdout).toContain(
+        '  └─ ✗ email   dropped: its data is lost (accepted earlier, bfloo/accepted-dangers.yaml:2)  column-dropped\n' +
+          '               the entry was already deployed: check that its reason still holds\n'
+      );
+    });
+
+    test('says in the record that the deployed commit’s entry is not new', async () => {
+      const { repo, shell } = await droppingAgain();
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+      const printed = JSON.parse(outcome.stdout);
+
+      expect(printed.outcome).toBe('passed');
+      expect(printed.findings[0].accepted).toEqual({
+        by: 'file',
+        entry: {
+          path: 'bfloo/accepted-dangers.yaml',
+          line: 2,
+          reason: 'Unused since March.',
+          new: false
+        }
+      });
+    });
+
+    test('says an earlier entry, a new one and the flag together in the verdict', async () => {
+      const both = [
+        'dangers:',
+        '  - code: column-dropped',
+        '    schema: public',
+        '    table: users',
+        '    column: email',
+        '    reason: Unused since March.',
+        '  - code: column-dropped',
+        '    schema: public',
+        '    table: users',
+        '    column: nick',
+        '    reason: Added with this change.',
+        ''
+      ].join('\n');
+      const { repo, shell } = await deploy(
+        {
+          'migrations/001.sql': `${USERS}\nALTER TABLE users ADD COLUMN nick text;\nALTER TABLE users ADD COLUMN age integer;`,
+          'bfloo/accepted-dangers.yaml': entryFor('email')
+        },
+        {
+          'migrations/002.sql':
+            'ALTER TABLE users DROP COLUMN email;\nALTER TABLE users DROP COLUMN nick;\nALTER TABLE users DROP COLUMN age;',
+          'bfloo/accepted-dangers.yaml': both
+        }
+      );
+
+      const outcome = await gate(argsOf('--accept-danger'), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toStartWith(
+        'bfloo gate · passed · nothing blocks this deploy; 3 dangers accepted by bfloo/accepted-dangers.yaml and --accept-danger, 1 of them earlier\n'
+      );
+      expect(outcome.stdout).toContain('(accepted earlier, bfloo/accepted-dangers.yaml:2)');
+      expect(outcome.stdout).toContain('(accepted, bfloo/accepted-dangers.yaml:7)');
+      expect(outcome.stdout).toContain('(accepted, --accept-danger)');
+      expect(outcome.stdout.match(/the entry was already deployed/g)).toHaveLength(1);
     });
 
     test('says the file for the danger it accepts and the flag for the rest, as each row and the verdict', async () => {
@@ -1734,7 +1823,7 @@ describePostgres("the run's server", () => {
 
       const outcome = await gate(argsOf('--accept-danger', '--json'), repo, shell);
 
-      expect(JSON.parse(outcome.stdout).accepted).toMatchObject([{ by: 'file' }]);
+      expect(JSON.parse(outcome.stdout).findings).toMatchObject([{ accepted: { by: 'file' } }]);
     });
 
     test('blocks on drift whatever the file accepts', async () => {
@@ -1747,7 +1836,7 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(1);
       expect(printed.outcome).toBe('blocked');
       expect(printed.drift).toMatchObject([{ type: 'column-added' }]);
-      expect(printed.accepted).toMatchObject([{ by: 'file' }]);
+      expect(printed.findings).toMatchObject([{ accepted: { by: 'file' } }]);
     });
 
     test('blocks a danger an entry for another database leaves, with the entry to paste', async () => {

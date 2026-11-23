@@ -84,8 +84,7 @@ function fieldNamesNamed(record: ReviewRecord | GateRecord): unknown {
   const named = {
     ...record,
     changes: record.changes.map(changeNamed),
-    findings: record.findings.map(findingNamed),
-    accepted: record.accepted.map(findingNamed)
+    findings: record.findings.map(findingNamed)
   };
   if ('drift' in record) {
     return { ...named, drift: record.drift.map(changeNamed) };
@@ -101,8 +100,9 @@ function fieldNamesNamed(record: ReviewRecord | GateRecord): unknown {
  * in the changes, a gate's drift and a finding's changes, and a finding's `facts.fields`
  * (`'onDelete,validated'` is `'on_delete,validated'`). No other value is touched. The comment and
  * the terminal text are built from the record itself, so they are not touched by it. Every object
- * in a record has keys the code named (`counts` has the severities, a finding's `facts` the names
- * the finding rules give), so all of them are converted, none skipped.
+ * in a record has keys the code named (`counts` has the severities and `accepted`, a finding's
+ * `facts` the names the finding rules give, its `accepted` `by`, `entry` and the entry's `new`), so
+ * all of them are converted, none skipped.
  *
  * @param record - The review record or the gate record.
  * @returns The document, plain data to give to `JSON.stringify`.

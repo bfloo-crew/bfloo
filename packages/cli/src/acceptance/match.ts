@@ -18,6 +18,11 @@ export interface DangerMatch {
 export interface NearMiss {
   /** The finding, the same object the run's findings hold. */
   finding: Finding;
+  /**
+   * The finding's place among the findings given, from 0: what a text finds its row by, as a
+   * record's findings keep the run's order (as of 2026-11-23).
+   */
+  at: number;
   /** The first applicable entry, in file order, with the finding's code and one key unlike it. */
   entry: AcceptedDanger;
   /** The key that differs, such as `column`. */
@@ -82,7 +87,7 @@ export function matchDangers(
   const accepted: DangerMatch[] = [];
   const nearMisses: NearMiss[] = [];
 
-  for (const finding of findings) {
+  for (const [at, finding] of findings.entries()) {
     // 1. Only a danger the file can name has anything to match
     const named = dangerKeysOf(finding);
     if (named === undefined) {
@@ -102,7 +107,7 @@ export function matchDangers(
       const [key, ...more] = differingKeys(one, named.code, named.keys);
       const found = key === undefined ? undefined : named.keys[key];
       if (key !== undefined && more.length === 0 && found !== undefined) {
-        nearMisses.push({ finding, entry: one, key, written: one.keys[key] ?? '', found });
+        nearMisses.push({ finding, at, entry: one, key, written: one.keys[key] ?? '', found });
         break;
       }
     }

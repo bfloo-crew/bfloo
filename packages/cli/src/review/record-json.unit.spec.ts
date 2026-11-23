@@ -18,7 +18,8 @@ import {
 } from './review.fixtures.ts';
 
 // Every key a review record with every kind of change and finding holds, once each, sorted, as
-// `recordJson` writes them. The code names each one (a finding's `facts` and the `counts` too), so
+// `recordJson` writes them. The code names each one (a finding's `facts`, `accepted` and the
+// `counts` too), so
 // a name that came out odd, or a key added without thought, shows here
 const KEYS = [
   'accepted',
@@ -81,6 +82,7 @@ const KEYS = [
   'method',
   'name',
   'namespace',
+  'new',
   'no_inherit',
   'not_null',
   'note',
@@ -140,7 +142,7 @@ function keysOf(value: unknown): string[] {
 
 // A review record and a gate record holding every kind of change and every finding code, each
 // with its own left-out kind, a danger finding accepted by the file in the review, and the
-// dangers accepted by the flag in the gate's
+// dangers accepted by the flag in the gate's (the finding the file accepts by an earlier entry)
 function documents(): { review: unknown; gate: unknown } {
   // The fixtures' constraints have no foreign key, and no change is retyped, nor an index with
   // storage options: these three carry the keys that would otherwise go unseen
@@ -195,7 +197,7 @@ function documents(): { review: unknown; gate: unknown } {
         accepted: [
           {
             finding: FINDINGS['column-dropped'],
-            entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.' }
+            entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true }
           }
         ]
       })
@@ -210,7 +212,7 @@ function documents(): { review: unknown; gate: unknown } {
         accepted: [
           {
             finding: FINDINGS['column-dropped'],
-            entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.' }
+            entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true }
           }
         ],
         targetLeftOut: leftOut
@@ -327,15 +329,19 @@ describe('recordJson', () => {
       database: null,
       changes: [],
       findings: [],
-      accepted: [],
       left_out: [],
-      counts: { danger: 0, warning: 0, note: 0 },
+      counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
       outcome: 'passed'
     });
   });
 
-  test('writes how a danger was accepted: `by`, and for the file the entry’s path, line and reason', () => {
-    const entry = { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused since March.' };
+  test('writes how a danger was accepted on its finding: `by`, and for the file the entry’s path, line, reason and `new`', () => {
+    const entry = {
+      path: 'bfloo/accepted-dangers.yaml',
+      line: 5,
+      reason: 'Unused since March.',
+      new: false
+    };
     const record = recordOf({
       findings: [FINDINGS['column-dropped']],
       accepted: [{ finding: FINDINGS['column-dropped'], entry }],
@@ -346,9 +352,17 @@ describe('recordJson', () => {
 
     expect(json).toMatchObject({
       database: 'analytics',
-      accepted: [{ code: 'column-dropped', by: 'file', entry }]
+      findings: [{ code: 'column-dropped', accepted: { by: 'file', entry } }],
+      counts: { danger: 1, accepted: 1 }
     });
     expect(JSON.parse(JSON.stringify(json))).toEqual(json);
+  });
+
+  test('writes `accepted: null` on a finding nothing accepted, and no list of accepted findings', () => {
+    const json = recordJson(recordOf({ findings: [FINDINGS['column-dropped']] }));
+
+    expect(json).toMatchObject({ findings: [{ code: 'column-dropped', accepted: null }] });
+    expect(json).not.toHaveProperty('accepted');
   });
 
   test('writes a danger the flag accepted with `by` and no entry', () => {
@@ -356,7 +370,10 @@ describe('recordJson', () => {
       gateRecordWith({ findings: [FINDINGS['column-dropped']], acceptDanger: true })
     );
 
-    expect(json).toMatchObject({ accepted: [{ code: 'column-dropped', by: 'flag' }] });
+    expect(json).toMatchObject({
+      findings: [{ code: 'column-dropped', accepted: { by: 'flag' } }],
+      counts: { accepted: 1 }
+    });
     expect(JSON.stringify(json)).not.toContain('"entry"');
   });
 
@@ -370,10 +387,9 @@ describe('recordJson', () => {
       changes: [],
       findings: [],
       left_out: [],
-      counts: { danger: 0, warning: 0, note: 0 },
+      counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
       environment: 'production',
       drift: [],
-      accepted: [],
       outcome: 'passed'
     });
   });
@@ -475,7 +491,7 @@ describe('recordJson', () => {
 
     const written = JSON.stringify(recordJson(record));
 
-    expect(written.match(/"fields":\["on_delete"\]/g)).toHaveLength(4);
+    expect(written.match(/"fields":\["on_delete"\]/g)).toHaveLength(3);
     expect(written).not.toContain('onDelete');
   });
 
@@ -487,8 +503,7 @@ describe('recordJson', () => {
     const record = gateRecordWith({ findings: [replaced], acceptDanger: true });
 
     expect(recordJson(record)).toMatchObject({
-      findings: [{ facts: { fields: 'on_delete,validated,columns' } }],
-      accepted: [{ facts: { fields: 'on_delete,validated,columns' } }]
+      findings: [{ facts: { fields: 'on_delete,validated,columns' }, accepted: { by: 'flag' } }]
     });
   });
 

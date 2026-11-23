@@ -40,6 +40,10 @@ const BAD = [
   ''
 ].join('\n');
 
+// A base no repository holds, which git can't show a file at: every entry is new where a test gives
+// no base of its own
+const NO_COMMIT = 'c'.repeat(40);
+
 // A repository whose one commit holds these files, by their paths, and its root as git gives it
 function committed(files: Readonly<Record<string, string>>): { root: string; commit: string } {
   const repo = createRepo();
@@ -55,13 +59,14 @@ function committed(files: Readonly<Record<string, string>>): { root: string; com
 // Reads the dangers of a repository from a folder of it, as a review (no project) or a gate (the
 // project's folder), in text
 function read(
-  input: { root: string; commit: string; cwd?: string; project?: string },
+  input: { root: string; commit: string; base?: string; cwd?: string; project?: string },
   more: { format?: 'text' | 'json'; command?: 'review' | 'gate'; afterChecklist?: boolean } = {}
 ) {
   return acceptedDangersOf({
     root: input.root,
     cwd: input.cwd ?? input.root,
     commit: input.commit,
+    base: input.base ?? NO_COMMIT,
     shell: gitEnvironment(),
     format: more.format ?? 'text',
     command: more.command ?? 'review',
@@ -86,7 +91,7 @@ describe('acceptedDangersOf, where the file is', () => {
   test('accepts nothing, and says nothing, when the commit has no file', () => {
     const { root, commit } = committed({ 'README.md': 'hello\n' });
 
-    expect(read({ root, commit })).toEqual({ entries: [], path: FILE, shown: FILE });
+    expect(read({ root, commit })).toEqual({ entries: [], earlier: [], path: FILE, shown: FILE });
   });
 
   test('names where the file would be, as the record and as a person is shown it', () => {
@@ -97,6 +102,7 @@ describe('acceptedDangersOf, where the file is', () => {
       read({ root, commit, project: join(root, 'apps/api'), cwd: join(root, 'apps/api/src') })
     ).toEqual({
       entries: [],
+      earlier: [],
       path: `apps/api/${FILE}`,
       shown: `../${FILE}`
     });
@@ -167,6 +173,7 @@ describe('acceptedDangersOf, where the file is', () => {
 
     expect(read({ root, commit, project: tempFolder() })).toEqual({
       entries: [],
+      earlier: [],
       path: FILE,
       shown: FILE
     });
@@ -276,6 +283,7 @@ describe('acceptedDangersOf, a file with problems', () => {
       root,
       cwd: root,
       commit,
+      base: NO_COMMIT,
       shell: gitEnvironment(),
       format: 'text',
       command: 'gate'
@@ -290,6 +298,111 @@ describe('acceptedDangersOf, a file with problems', () => {
   });
 });
 
+// A repository with a base commit and a head commit on top of it, each holding the files given
+// (a file the head does not list stays as the base has it), and both commits' hashes
+function committedTwice(
+  baseFiles: Readonly<Record<string, string>>,
+  headFiles: Readonly<Record<string, string>>
+): { root: string; base: string; commit: string } {
+  const { root, commit: base } = committed(baseFiles);
+  for (const [path, text] of Object.entries(headFiles)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '--allow-empty', '-m', 'head');
+  return { root, base, commit: git(root, 'rev-parse', 'HEAD').trim() };
+}
+
+describe('acceptedDangersOf, which entries are earlier', () => {
+  test('tells an entry the base’s file already holds, by its line in the head’s', () => {
+    const { root, base, commit } = committedTwice(
+      { [FILE]: SOUND },
+      { [FILE]: `# moved\n${SOUND}` }
+    );
+
+    expect(read({ root, commit, base })).toMatchObject({
+      entries: [{ code: 'column-dropped', line: 3 }],
+      earlier: [3]
+    });
+  });
+
+  test('does not make an entry new for a changed reason', () => {
+    const { root, base, commit } = committedTwice(
+      { [FILE]: SOUND },
+      { [FILE]: SOUND.replace('Unused.', 'A better reason.') }
+    );
+
+    expect(read({ root, commit, base })).toMatchObject({
+      entries: [{ reason: 'A better reason.' }],
+      earlier: [2]
+    });
+  });
+
+  test('makes an entry new that the base’s file does not hold, and tells each on its own', () => {
+    const added = `${SOUND}  - code: table-dropped\n    schema: public\n    table: orders\n    reason: Gone.\n`;
+    const { root, base, commit } = committedTwice({ [FILE]: SOUND }, { [FILE]: added });
+
+    expect(read({ root, commit, base })).toMatchObject({
+      entries: [{ line: 2 }, { line: 7 }],
+      earlier: [2]
+    });
+  });
+
+  test('makes an entry for another database new', () => {
+    const { root, base, commit } = committedTwice(
+      { [FILE]: `${SOUND}    database: main\n` },
+      { [FILE]: `${SOUND}    database: analytics\n` }
+    );
+
+    expect(read({ root, commit, base })).toMatchObject({ earlier: [] });
+  });
+
+  test('makes every entry new when the base has no file, and says nothing', () => {
+    const { root, base, commit } = committedTwice({ 'README.md': 'hello\n' }, { [FILE]: SOUND });
+
+    expect(read({ root, commit, base })).toMatchObject({
+      entries: [{ line: 2 }],
+      earlier: []
+    });
+  });
+
+  test('makes every entry new when the base’s file has problems, and says nothing of them', () => {
+    const { root, base, commit } = committedTwice({ [FILE]: BAD }, { [FILE]: SOUND });
+
+    expect(read({ root, commit, base })).toMatchObject({ entries: [{ line: 2 }], earlier: [] });
+  });
+
+  test('makes every entry new when git can not show the base, and says nothing', () => {
+    const { root, commit } = committed({ [FILE]: SOUND });
+
+    expect(read({ root, commit, base: 'd'.repeat(40) })).toMatchObject({ earlier: [] });
+  });
+
+  test('still stops the run for the head’s file with problems, whatever the base holds', () => {
+    const { root, base, commit } = committedTwice({ [FILE]: SOUND }, { [FILE]: BAD });
+
+    expect(ended(read({ root, commit, base })).exitCode).toBe(4);
+  });
+
+  test('reads the base’s file in the same project folder as the head’s, for a gate', () => {
+    const { root, base, commit } = committedTwice(
+      { [`apps/api/${FILE}`]: SOUND, [FILE]: 'dangers: []\n' },
+      { [`apps/api/${FILE}`]: SOUND }
+    );
+
+    expect(
+      read({ root, commit, base, project: join(root, 'apps/api') }, { command: 'gate' })
+    ).toMatchObject({ earlier: [2] });
+  });
+
+  test('has none earlier when the head accepts nothing', () => {
+    const { root, base, commit } = committedTwice({ [FILE]: SOUND }, { [FILE]: 'dangers: []\n' });
+
+    expect(read({ root, commit, base })).toMatchObject({ entries: [], earlier: [] });
+  });
+});
+
 describe('acceptedDangersOf, what git can not answer', () => {
   test('ends the run as one with no usable repository when git is not on the PATH', () => {
     const { root, commit } = committed({ [FILE]: SOUND });
@@ -298,6 +411,7 @@ describe('acceptedDangersOf, what git can not answer', () => {
       root,
       cwd: root,
       commit,
+      base: NO_COMMIT,
       shell: { PATH: tempFolder() },
       format: 'text',
       command: 'review'

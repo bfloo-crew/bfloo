@@ -10,10 +10,14 @@ import { FINDINGS } from '../review/review.fixtures.ts';
 import { acceptingOf, entryBlock } from './accepting.ts';
 
 // A file at the repository's root, as `acceptedDangersOf` gives it
-const FILE = { path: 'bfloo/accepted-dangers.yaml', shown: '../bfloo/accepted-dangers.yaml' };
+const FILE = {
+  earlier: [],
+  path: 'bfloo/accepted-dangers.yaml',
+  shown: '../bfloo/accepted-dangers.yaml'
+};
 
 describe('acceptingOf', () => {
-  test('gives each danger an entry accepts with the entry’s path, line and reason', () => {
+  test('gives each danger an entry accepts with the entry’s path, line and reason, new', () => {
     const entry = { ...entryFor('column-dropped', { line: 9 }), reason: 'Copied first.' };
 
     const { accepted } = acceptingOf({
@@ -24,9 +28,41 @@ describe('acceptingOf', () => {
     expect(accepted).toEqual([
       {
         finding: DANGERS['column-dropped'],
-        entry: { path: 'bfloo/accepted-dangers.yaml', line: 9, reason: 'Copied first.' }
+        entry: {
+          path: 'bfloo/accepted-dangers.yaml',
+          line: 9,
+          reason: 'Copied first.',
+          new: true
+        }
       }
     ]);
+  });
+
+  test('says an entry is not new when its line is among the earlier ones, and another is', () => {
+    const entries = [
+      entryFor('column-dropped', { line: 3 }),
+      entryFor('table-dropped', { line: 9 })
+    ];
+
+    const { accepted } = acceptingOf({
+      file: { entries, ...FILE, earlier: [3] },
+      findings: [DANGERS['column-dropped'], DANGERS['table-dropped']]
+    });
+
+    expect(accepted.map(({ entry }) => [entry.line, entry.new])).toEqual([
+      [3, false],
+      [9, true]
+    ]);
+  });
+
+  test('still accepts, with no entry to paste, a danger an earlier entry accepts', () => {
+    const { accepted, accepting } = acceptingOf({
+      file: { entries: [entryFor('column-dropped', { line: 3 })], ...FILE, earlier: [3] },
+      findings: [DANGERS['column-dropped']]
+    });
+
+    expect(accepted).toHaveLength(1);
+    expect(accepting.entries).toEqual([]);
   });
 
   test('names the file as the person is shown it, not as the record holds it', () => {

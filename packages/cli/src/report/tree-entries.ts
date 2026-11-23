@@ -1,23 +1,22 @@
 // The rows of a report's tree: each finding, change or difference with where it sits, its mark or
 // sign and its words, in the order the terminal shows them
 
-import { asKey, asPath } from '@bfloo/words';
+import { asKey, asPath, type Words } from '@bfloo/words';
 
 import { ACCEPTED_DANGERS_FILE } from '../acceptance/constants.ts';
 import type { NearMiss } from '../acceptance/match.ts';
 import type { Change } from '../diff/types.ts';
-import type { Finding, FindingSeverity } from '../findings/types.ts';
+import type { FindingSeverity } from '../findings/types.ts';
 import type { Line, MarkName } from '../output/types.ts';
-import { acceptedFinding, isSameFinding } from '../review/accepted.ts';
 import { changeParts } from '../review/change-parts.ts';
 import { SEVERITIES } from '../review/constants.ts';
 import { driftParts } from '../review/drift-parts.ts';
 import { type Marks, PLAIN_MARKS } from '../review/finding-marks.ts';
 import { findingParts } from '../review/finding-parts.ts';
-import type { AcceptedFinding } from '../review/types.ts';
+import type { AcceptedWay, RecordFinding } from '../review/types.ts';
 import { ACCEPT_DANGER_FLAG } from './constants.ts';
 import type { TreeEntry } from './grouped-tree.ts';
-import { nearMissWords } from './review-words.ts';
+import { earlierNoteWords, nearMissWords } from './review-words.ts';
 
 // The mark of each severity: a danger fails, a warning warns, a note is information
 const MARK_OF: Record<FindingSeverity, MarkName> = {
@@ -48,19 +47,23 @@ interface RankedGroup {
 /** What {@link findingEntries} tells of the findings beside their words. */
 export interface FindingRows {
   /**
-   * The findings that were accepted, with how (a record's `accepted`): a row's text ends with
-   * `(accepted, bfloo/accepted-dangers.yaml:5)` for one the file accepted, `(accepted,
-   * --accept-danger)` for one the flag did; left out: none.
+   * Whose terminal text the rows are for, which tells how a finding's `accepted` is shown: a
+   * row's text ends with `(accepted, bfloo/accepted-dangers.yaml:5)` for one a new entry of the
+   * file accepted, `(accepted earlier, bfloo/accepted-dangers.yaml:5)` with a note under it
+   * (`earlierNoteWords`, worded by `via`) for one an earlier entry accepted, and `(accepted,
+   * --accept-danger)` for one the flag did; left out: the rows say nothing of acceptance, as the
+   * pull request comment tells it in its own words.
    */
-  accepted?: readonly AcceptedFinding[];
+  via?: 'review' | 'gate';
   /**
    * The path of the file that accepted them as a person is shown it, from where bfloo runs, which
    * the rows name; left out: the path the entry holds, from the repository's root.
    */
   file?: string;
   /**
-   * The near misses of the dangers no entry accepts: the row of each that is not accepted has a
-   * note under it saying which entry nearly names it; left out: none.
+   * The near misses of the dangers no entry accepts, by the finding's place in the list given
+   * (`NearMiss.at`): the row of each that is not accepted has a note under it saying which entry
+   * nearly names it; left out: none.
    */
   nearMisses?: readonly NearMiss[];
   /**
@@ -70,16 +73,27 @@ export interface FindingRows {
   marks?: Marks;
 }
 
-// The words that end an accepted finding's row: that it was accepted, and how
-function acceptedWords(accepted: AcceptedFinding, file: string | undefined): Line {
-  return accepted.by === 'file'
-    ? [' (accepted, ', asPath(`${file ?? accepted.entry.path}:${accepted.entry.line}`), ')']
-    : [' (accepted, ', asKey(ACCEPT_DANGER_FLAG), ')'];
+// The words that end an accepted finding's row: that it was accepted, by what, and, for an entry
+// that was there before, that it is earlier
+function acceptedSuffix(accepted: AcceptedWay, file: string | undefined): Line {
+  if (accepted.by === 'flag') return [' (accepted, ', asKey(ACCEPT_DANGER_FLAG), ')'];
+  const { entry } = accepted;
+  return [
+    entry.new ? ' (accepted, ' : ' (accepted earlier, ',
+    asPath(`${file ?? entry.path}:${entry.line}`),
+    ')'
+  ];
+}
+
+// The note under an accepted finding's row, if it needs one: an earlier entry's reason is to be
+// checked again; none for a new entry or the flag
+function acceptedNote(accepted: AcceptedWay, via: 'review' | 'gate'): Words[] {
+  return accepted.by === 'file' && !accepted.entry.new ? [earlierNoteWords(via)] : [];
 }
 
 // The note under a row whose danger an entry nearly names: where the entry is, what it wrote and
 // what the finding has
-function nearMissNote({ entry, written, found }: NearMiss, file: string): Line {
+function nearMissNote({ entry, written, found }: NearMiss, file: string): Words {
   return nearMissWords(`${file}:${entry.line}`, written, found);
 }
 
@@ -94,26 +108,28 @@ function nearMissNote({ entry, written, found }: NearMiss, file: string): Line {
  * @returns The rows, each group's rows together.
  */
 export function findingEntries(
-  findings: readonly Finding[],
-  { accepted = [], file, nearMisses = [], marks = PLAIN_MARKS }: FindingRows = {}
+  findings: readonly RecordFinding[],
+  { via, file, nearMisses = [], marks = PLAIN_MARKS }: FindingRows = {}
 ): TreeEntry[] {
   // 1. Each finding as a row, in its group
   const groups = new Map<string, RankedGroup>();
   findings.forEach((finding, at) => {
     const { group, object, predicate } = findingParts(finding, marks);
-    const way = acceptedFinding(accepted, finding);
-    const miss =
-      way === undefined
-        ? nearMisses.find((near) => isSameFinding(near.finding, finding))
-        : undefined;
+    const way = finding.accepted;
+    const told = via === undefined || way === null ? undefined : { way, via };
+    const miss = way === null ? nearMisses.find((near) => near.at === at) : undefined;
+    const notes = [
+      ...(told === undefined ? [] : acceptedNote(told.way, told.via)),
+      ...(miss === undefined ? [] : [nearMissNote(miss, file ?? ACCEPTED_DANGERS_FILE)])
+    ];
     const entry: TreeEntry = {
       group,
       object,
       mark: MARK_OF[finding.severity],
-      text: way === undefined ? [predicate] : [predicate, ...acceptedWords(way, file)],
+      text: told === undefined ? [predicate] : [predicate, ...acceptedSuffix(told.way, file)],
       code: finding.code,
       finding,
-      ...(miss === undefined ? {} : { after: [nearMissNote(miss, file ?? ACCEPTED_DANGERS_FILE)] })
+      ...(notes.length === 0 ? {} : { after: notes })
     };
     const ranked: RankedEntry = { entry, rank: rankOf(finding.severity), at };
     const key = `${group.kind}:${group.name}`;

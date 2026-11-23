@@ -285,14 +285,14 @@ describes each part.
   "findings": [
     ...
   ],
-  "accepted": [],
   "left_out": [
     ...
   ],
   "counts": {
     "danger": 1,
     "warning": 0,
-    "note": 0
+    "note": 0,
+    "accepted": 0
   },
   "outcome": "failed"
 }

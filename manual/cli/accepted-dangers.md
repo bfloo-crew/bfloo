@@ -169,8 +169,10 @@ links and mentions in it are shown as text.
 **This pull request accepts 1 danger.** Approve it only if each reason holds.
 ```
 
-In the JSON record, each accepted danger is in `accepted` with `by` set to `file` and the entry
-that accepted it:
+In the JSON record, each finding has an `accepted` field: `null` when nothing accepted it, and, for a
+danger the file accepted, `by` set to `file` and the entry that accepted it, with `new` saying
+whether the entry is new in this pull request (it is when the base's file holds no entry for the
+same danger; see [Old entries](#old-entries)):
 
 ```json
 {
@@ -178,7 +180,8 @@ that accepted it:
   "entry": {
     "path": "bfloo/accepted-dangers.yaml",
     "line": 5,
-    "reason": "Unused since the March release; copied to the archive first."
+    "reason": "Unused since the March release; copied to the archive first.",
+    "new": true
   }
 }
 ```
@@ -268,9 +271,77 @@ either way.
 
 ## Old entries
 
-An entry that matches nothing is never an error and is never mentioned. The Bfloo CLI does not
-remove entries, so an entry stays in the file until someone removes it, and accepts the same danger
-again if the same one comes back: remove an entry in the pull request that no longer needs it.
+An entry stays in the file until someone removes it, and accepts the same danger again if the same
+one comes back. The Bfloo CLI does not remove entries: remove an entry in the pull request that no
+longer needs it. An entry that matches nothing is never an error and is never mentioned.
+
+An entry that still accepts a danger is told as **earlier** when it was there before the change
+being checked, because the review that approved it was of another change. The Bfloo CLI reads
+`bfloo/accepted-dangers.yaml` at the base commit too: for `review`, the merge base; for `gate`, the
+commit deployed now. An entry of the head's file is **new** when the base's file holds no entry with
+the same `code`, the same `database` (or none) and the same keys. A changed `reason` or a moved
+line does not make an entry new. A base with no file, a file git cannot show or a file with
+problems makes every entry new, and says nothing: only the head's file is checked and can stop the
+run. What is accepted does not change at all: an earlier entry accepts as a new one does. The
+difference is in what is told, so that a reviewer sees that nobody has approved this entry for this
+change.
+
+Here the base commit already holds the entry for `users.nickname`, and this pull request drops the
+column:
+
+```text
+bfloo review · passed · nothing fails this pull request; 1 danger accepted earlier in bfloo/accepted-dangers.yaml
+
+  main aa424af ──▶ drop-nickname a03b12a
+  from where drop-nickname branched off main
+
+  3 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
+
+  users
+  ├─ ✗ nickname          dropped: its data is lost (accepted earlier, bfloo/accepted-dangers.yaml:5)  column-dropped
+  │                      the entry is older than this pull request: check that its reason still holds
+  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+
+  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+```
+
+The check still passes, in yellow. `gate` words the note for what it knows:
+`the entry was already deployed: check that its reason still holds`. When new and earlier entries
+both accept, the first line counts both:
+`2 dangers accepted by bfloo/accepted-dangers.yaml, 1 of them earlier`. The gate adds
+`and --accept-danger` after the file when the switch let dangers through too.
+
+The pull request comment says `accepted earlier in` in the bullet, and closes with a line for each
+kind. The line about what this pull request accepts counts only the new entries' dangers and is left
+out when there is none:
+
+```markdown
+## ⚠️ bfloo review: passed: nothing fails this pull request; 1 danger accepted earlier in `bfloo/accepted-dangers.yaml`
+
+- ❌ **`nickname`**: dropped: its data is lost
+  ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)),
+  accepted earlier in `bfloo/accepted-dangers.yaml` line 5: “Unused since the March release; copied
+  to the archive first.”
+
+**1 danger is accepted by an entry from before this pull request.** Check that its reason still
+holds for this change.
+```
+
+In the JSON record, the entry of that finding has `"new": false`:
+
+```json
+{
+  "by": "file",
+  "entry": {
+    "path": "bfloo/accepted-dangers.yaml",
+    "line": 5,
+    "reason": "Unused since the March release; copied to the archive first.",
+    "new": false
+  }
+}
+```
 
 ## When the file has problems
 
@@ -397,5 +468,5 @@ request that added it, and a deploy from `main` accepts what that review approve
 - [`bfloo gate`](gate.md): the check before a deploy.
 - [The GitHub Action](github-action.md): the comment, and the `database` input.
 - [Findings](findings.md): each danger, and the safe way to write the step.
-- [JSON output](json.md#accepted-dangers): the `accepted` field.
+- [JSON output](json.md#accepted-dangers): the `accepted` field of a finding.
 - [Exit codes](exit-codes.md): `4`, for a file with problems.

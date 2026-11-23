@@ -139,7 +139,7 @@ describe('renderGate: the verdict', () => {
   test('says a pass with a danger the file accepted names the file, with both ways named together', () => {
     const findings = [DANGERS['column-dropped'], DANGERS['table-dropped']];
     const { accepted } = acceptingOf({
-      file: { entries: [entryFor('column-dropped')], path: FILE, shown: FILE },
+      file: { entries: [entryFor('column-dropped')], earlier: [], path: FILE, shown: FILE },
       findings
     });
 
@@ -151,6 +151,59 @@ describe('renderGate: the verdict', () => {
     );
     expect(linesOf(byBoth)[0]).toBe(
       `bfloo gate · passed · nothing blocks this deploy; 2 dangers accepted by ${FILE} and --accept-danger`
+    );
+  });
+
+  test('says a pass the file accepted only by an earlier entry says earlier, with the file', () => {
+    const { accepted } = acceptingOf({
+      file: {
+        entries: [entryFor('column-dropped', { line: 3 })],
+        earlier: [3],
+        path: FILE,
+        shown: FILE
+      },
+      findings: [DANGERS['column-dropped']]
+    });
+
+    const record = gateRecordWith({ findings: [DANGERS['column-dropped']], accepted });
+
+    expect(linesOf(record)[0]).toBe(
+      `bfloo gate · passed · nothing blocks this deploy; 1 danger accepted earlier in ${FILE}`
+    );
+    expect(exitCodeOf(record)).toBe(0);
+  });
+
+  test('says how many of the accepted dangers are earlier when a new entry accepts another', () => {
+    const findings = [DANGERS['column-dropped'], DANGERS['table-dropped']];
+    const { accepted } = acceptingOf({
+      file: {
+        entries: [entryFor('column-dropped', { line: 3 }), entryFor('table-dropped', { line: 9 })],
+        earlier: [9],
+        path: FILE,
+        shown: FILE
+      },
+      findings
+    });
+
+    expect(linesOf(gateRecordWith({ findings, accepted }))[0]).toBe(
+      `bfloo gate · passed · nothing blocks this deploy; 2 dangers accepted by ${FILE}, 1 of them earlier`
+    );
+  });
+
+  test('says an earlier entry and the flag together, with how many are earlier', () => {
+    const findings = [DANGERS['column-dropped'], DANGERS['table-dropped']];
+    const { accepted } = acceptingOf({
+      file: {
+        entries: [entryFor('column-dropped', { line: 3 })],
+        earlier: [3],
+        path: FILE,
+        shown: FILE
+      },
+      findings
+    });
+
+    expect(linesOf(gateRecordWith({ findings, accepted, acceptDanger: true }))[0]).toBe(
+      `bfloo gate · passed · nothing blocks this deploy; 2 dangers accepted by ${FILE} and --accept-danger, 1 of them earlier`
     );
   });
 
@@ -409,7 +462,7 @@ describe('renderGate: the findings and the changes', () => {
     });
 
     const { accepting } = acceptingOf({
-      file: { entries: [], path: FILE, shown: FILE },
+      file: { entries: [], earlier: [], path: FILE, shown: FILE },
       findings: record.findings
     });
 
@@ -465,7 +518,12 @@ describe('renderGate: the findings and the changes', () => {
   test('ends each danger with its own way: the file’s entry line, or the flag', () => {
     const findings = [DANGERS['column-dropped'], DANGERS['table-dropped']];
     const { accepted, accepting } = acceptingOf({
-      file: { entries: [entryFor('column-dropped', { line: 9 })], path: FILE, shown: FILE },
+      file: {
+        entries: [entryFor('column-dropped', { line: 9 })],
+        earlier: [],
+        path: FILE,
+        shown: FILE
+      },
       findings
     });
     const text = shown(
@@ -479,11 +537,50 @@ describe('renderGate: the findings and the changes', () => {
     expect(text).toContain('dropped: its data is lost (accepted, --accept-danger)  table-dropped');
   });
 
+  test('ends a danger an earlier entry accepted with `accepted earlier`, and the note that it was deployed', () => {
+    const findings = [DANGERS['column-dropped']];
+    const { accepted, accepting } = acceptingOf({
+      file: {
+        entries: [entryFor('column-dropped', { line: 9 })],
+        earlier: [9],
+        path: FILE,
+        shown: FILE
+      },
+      findings
+    });
+
+    const text = shown(gateRecordWith({ findings, accepted }), undefined, undefined, accepting);
+
+    expect(text).toContain(
+      `dropped: its data is lost (accepted earlier, ${FILE}:9)  column-dropped\n`
+    );
+    expect(text).toContain('the entry was already deployed: check that its reason still holds\n');
+  });
+
+  test('puts no note under a danger a new entry accepted', () => {
+    const findings = [DANGERS['column-dropped']];
+    const { accepted, accepting } = acceptingOf({
+      file: {
+        entries: [entryFor('column-dropped', { line: 9 })],
+        earlier: [],
+        path: FILE,
+        shown: FILE
+      },
+      findings
+    });
+
+    const text = shown(gateRecordWith({ findings, accepted }), undefined, undefined, accepting);
+
+    expect(text).toContain(`(accepted, ${FILE}:9)`);
+    expect(text).not.toContain('already deployed');
+  });
+
   test('puts a note under a danger blocked that an entry nearly names, and the entry to paste, with the database', () => {
     const findings = [DANGERS['column-dropped']];
     const { accepted, accepting } = acceptingOf({
       file: {
         entries: [entryFor('column-dropped', { keys: { column: 'nikname' }, line: 7 })],
+        earlier: [],
         path: FILE,
         shown: FILE
       },
@@ -505,6 +602,7 @@ describe('renderGate: the findings and the changes', () => {
     const { accepted, accepting } = acceptingOf({
       file: {
         entries: [entryFor('column-dropped', { keys: { column: 'nikname' } })],
+        earlier: [],
         path: FILE,
         shown: FILE
       },
@@ -591,7 +689,7 @@ describe('renderGate: what to do next and the links', () => {
   test('says the next step for the dangers neither way accepted only', () => {
     const findings = [DANGERS['column-dropped'], DANGERS['table-dropped']];
     const { accepted, accepting } = acceptingOf({
-      file: { entries: [entryFor('column-dropped')], path: FILE, shown: FILE },
+      file: { entries: [entryFor('column-dropped')], earlier: [], path: FILE, shown: FILE },
       findings
     });
 

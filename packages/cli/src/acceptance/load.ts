@@ -74,7 +74,8 @@ export function acceptedDangersPath(folder: string): string {
  * @param input.root - The repository's root, where git runs.
  * @param input.folder - The project's folder from the root, written with `/`, `''` for the root
  * itself (`folderInRepository`).
- * @param input.commit - The commit whose file is read: the head's full hash.
+ * @param input.commit - The commit whose file is read: the head's full hash, or the base's for the
+ * earlier entries.
  * @param input.databases - The names of the config's databases an entry's `database` is checked
  * against; left out where no config is known.
  * @param input.shell - The process's environment, which git runs with.

@@ -146,7 +146,7 @@ this list: a change that adds, moves or removes a file updates it.
   words are `review`'s `drift-parts.ts`; and the exit code of its record) and `command.ts`
   (`bfloo gate`: the config's target, the repository, the throwaway database and the two commits
   through `pipeline`, the target checked first, before the throwaway database is started or a
-  migration runs, the accepted dangers read next to it from the commit being deployed (as of
+  migration runs, the accepted dangers read next to it from the commit being deployed and, only to tell the earlier entries, from the base (as of
   2026-11-23), the replay from the base commit itself, the target read, the drift compared by
   name, the findings of base to head, the record).
   It needs a config for its target, and never writes to it: the replay's environment holds none of
@@ -192,18 +192,21 @@ this list: a change that adds, moves or removes a file updates it.
   in the repository, from its config for the gate and by the nearest `bfloo/` from where a review
   runs, the file read as the head commit holds it through `acceptance`, and a run ended with exit
   code 4 for a file with problems, as the numbered list of `output`'s `problem-list.ts` or as
-  `invalid_acceptances` in `--json`). Docker's and git's problems are
-  built in `throwaway.ts` and `repository.ts`, the gate's target's in `commands/gate/target.ts`. It
+  `invalid_acceptances` in `--json`; the base's file read too, only to tell which entries the head
+  holds that the base already did, `earlier`, which never stops a run, as of 2026-11-23). Docker's
+  and git's problems are built in `throwaway.ts` and `repository.ts`, the gate's target's in `commands/gate/target.ts`. It
   sits between `commands` and `replay` and `@bfloo/database` (as of 2026-11-12), so `bfloo review`
   and `bfloo gate`, which never import each other, run the same steps up to the diff.
 - **`report`**: what the texts of `bfloo review` and `bfloo gate` share, as the two never import
   each other (as of 2026-11-20). `constants.ts` (how many findings, or changes when there are
   none, a text lists), `tree-entries.ts` (the rows of a tree: the findings grouped by
   table and ordered gravest first, an accepted one ending with how it was accepted and the file's
-  line, a danger an entry nearly names with a note under its row, or the changes with their signs,
+  line (`accepted earlier` with a note under its row for an entry the base already held), a
+  danger an entry nearly names with a note under its row, or the changes with their signs,
   or the drift marked as failures; as of 2026-11-23), `grouped-tree.ts` (those rows as the tree's
   nodes, a table or enum type a root), `listing.ts` (the first rows as that tree, and a dim line counting the rest),
-  `counts.ts` (the changes and each severity, the dangers saying how many were accepted),
+  `counts.ts` (the changes and each severity, the dangers saying how many were accepted, from the
+  record's `counts.accepted`),
   `accepting.ts` (as of 2026-11-23: what a run tells of the file beyond the record, the file's path
   as a person is shown it, the entries to paste and the near misses, made once from the file's
   entries and the findings by `acceptingOf`, and the entries as the block under a next step),
@@ -211,15 +214,18 @@ this list: a change that adds, moves or removes a file updates it.
   finding), `footer.ts` (the tables left out and the files written, dim) and `assemble.ts` (the
   verdict, then each part under it, set apart by a blank line). Added on 2026-11-22: `review-words.ts`
   (what a review says, once, for both texts: the verdict's sentence, the next step after a
-  failure, which for a danger says how to accept it, the note under the direction), and the pull
+  failure, which for a danger says how to accept it, the note under the direction, and, as of
+  2026-11-23, what a pass says it accepted: `acceptedWords`, with the dangers an earlier entry
+  accepted told apart, and `earlierNoteWords`), and the pull
   request comment: `comment.ts`
   (`commentOf`: the comment's Markdown, its marker first, then the verdict heading with `❌`,
   `✅` or, for a pass that accepted dangers, `⚠️`, the direction, the counts as a table (the
   dangers with `(N accepted)`), the findings (or the changes, with no findings) by table in the
   terminal tree's order with the marks `COMMENT_MARKS`, each bullet ending with its code as a link
   to the findings page and, for an accepted danger, `accepted in` its entry's file, line and
-  reason, a near miss as a bullet under it (as of 2026-11-23), the line that tells the reviewer
-  what the pull request accepts, `**Next:**` with the entries to paste in a fenced `yaml` block,
+  reason (`accepted earlier in` for an earlier entry), a near miss as a bullet under it (as of
+  2026-11-23), the lines that tell the reviewer what the pull request accepts, by new entries, and
+  what an entry from before it accepts, `**Next:**` with the entries to paste in a fenced `yaml` block,
   every change in a collapsed block and the tables left out in another, cut to
   `COMMENT_MAX_CHARS`), `markdown-words.ts` (marked words as Markdown, every marked word in a
   code span; a person's text made inert, `markdownText`; lines as a fenced block, `codeFence`)
@@ -286,7 +292,9 @@ this list: a change that adds, moves or removes a file updates it.
   table, column, enum type, label and types become an entry's values), `match.ts` (`matchDangers`,
   pure: which danger findings the entries accept, by code, database and every key compared
   exactly, the first entry in file order the one named, and which an entry nearly names, one key
-  apart), `entry-text.ts` (the entries to paste for the dangers nothing accepts, each value
+  apart), `earlier.ts` (which entries of the head's file the base's file already holds, by the
+  signature `rules.ts`'s `dangerSignature` gives a danger, which also tells a danger written twice;
+  as of 2026-11-23), `entry-text.ts` (the entries to paste for the dangers nothing accepts, each value
   written through `lib/yaml/write.ts`'s `yamlScalar` so the file reads it back as the same text)
   and `match.fixtures.ts` (test only: a danger finding of each code),
   `accepted-dangers-docs.fixtures.ts` and `accepted-dangers-docs.unit.spec.ts` (test only, and the
@@ -449,15 +457,15 @@ this list: a change that adds, moves or removes a file updates it.
   shows, `FINDINGS_DOCS`, the findings page's URL), `finding-docs.ts` (`findingDocs`: a finding's
   link, the page and its code as the anchor), `types.ts` (the review record as
   plain data, JSON underneath: the pull request's base and head, the database checked, the
-  changes, the findings, each with its `sentence` and `docs` (`RecordFinding`), those accepted and
-  how (`AcceptedFinding`), what
-  the snapshots left out, the counts per severity and the outcome; the gate's input, record and
-  outcome: `GateInput`, `GateRecord`, `GateOutcome`; its fields are camelCase), `record.ts`
+  changes, the findings, each with its `sentence` and `docs` and how it was accepted, or `null`
+  (`RecordFinding`; `AcceptedWay`), what
+  the snapshots left out, the counts per severity and how many were accepted (`RecordCounts`) and
+  the outcome; the gate's input, record and outcome: `GateInput`, `GateRecord`, `GateOutcome`; its fields are camelCase), `record.ts`
   (`reviewRecordOf`: the record built, both left-out lists merged, each finding given its sentence
   and link: the one place the words of a finding are made, which the comment and the terminal
-  text read; and the dangers the file accepts, each with its entry's path, line and reason, and
-  the database the run checked, as of 2026-11-23), `accepted.ts` (which finding of a record was
-  accepted, and how: a record's copies of a finding are told by the `changes` they keep),
+  text read; and the dangers the file accepts, each finding saying so itself with its entry's
+  path, line, reason and whether it is new, and the database the run checked, as of 2026-11-23;
+  `countsOf`, the counts including how many were accepted, which the gate's record reuses),
   `record-json.ts`
   (`recordJson`: either record as the JSON document of `--json` and `--record`, every key at
   every depth in snake_case, `formatVersion` as `format_version`, values untouched; the record's

@@ -31,9 +31,14 @@ config is checked, every problem with its place and the text that puts it right,
 the file has problems (as of 2026-11-23); `bfloo review --db` names the database a run checks.
 A danger an entry of that file names (its code, its database when it has one, and every key its
 code takes, compared exactly: `acceptance/match.ts`) is accepted: a `review` whose every danger is
-accepted passes, yellow, and a `gate` lets it through, each accepted row and the records
-(`accepted`, `by: 'file'` with the entry's path, line and reason, or `by: 'flag'` for
-`bfloo gate --accept-danger`, and the run's `database`) saying how; a danger nothing accepts gets
+accepted passes, yellow, and a `gate` lets it through, each accepted row and the records saying how
+(each finding's `accepted`: `null`, `by: 'file'` with the entry's path, line, reason and `new`, or
+`by: 'flag'` for `bfloo gate --accept-danger`, `counts.accepted` and the run's `database`; no
+top-level list, as of 2026-11-23); an entry is `new` when the file at the base (the merge base for
+`review`, the commit deployed for `gate`, read by `pipeline/accepted-dangers.ts`) holds no entry
+with the same code, database and keys (`acceptance/earlier.ts`, one signature with the check for a
+danger written twice, `dangerSignature`), and an earlier one is told `accepted earlier` with a note
+(`report/review-words.ts`, as of 2026-11-23); a danger nothing accepts gets
 the entry to paste as its next step, and an entry one key off a danger a note under its row
 (`report/accepting.ts`, as of 2026-11-23). A reason is at most `REASON_MAX_LENGTH` (500) characters,
 so the comment that shows every reason stays under GitHub's cap, and the file's manual page,

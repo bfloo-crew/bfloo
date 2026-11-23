@@ -9,13 +9,31 @@ import { asKey, asName, asPath } from '@bfloo/words';
 import type { Finding } from '../findings/types.ts';
 import { CODE_MARKS } from '../review/finding-marks.ts';
 import { at, CHANGES, FINDINGS, found, foundEnum } from '../review/review.fixtures.ts';
-import type { AcceptedFinding, RecordFinding } from '../review/types.ts';
-import { changeEntries, driftEntries, findingEntries } from './tree-entries.ts';
+import type { AcceptedEntry, AcceptedWay, RecordFinding } from '../review/types.ts';
+import {
+  changeEntries,
+  driftEntries,
+  type FindingRows,
+  findingEntries as rowsOfRecord
+} from './tree-entries.ts';
 
 // A finding as a record holds it: with the words a person reads and the link, which these rows
-// do not use
-function recordFinding(finding: Finding): RecordFinding {
-  return { ...finding, sentence: '', docs: '' };
+// do not use, and how it was accepted (not, unless said)
+function recordFinding(finding: Finding, accepted: AcceptedWay | null = null): RecordFinding {
+  return { ...finding, sentence: '', docs: '', accepted };
+}
+
+// The entry of the file that accepts a danger in these specs: new unless said
+function entryOf(parts: Partial<AcceptedEntry> = {}): AcceptedEntry {
+  return { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true, ...parts };
+}
+
+// The rows of findings, each made a record's finding first unless it already is one
+function findingEntries(findings: readonly (Finding | RecordFinding)[], rows?: FindingRows) {
+  return rowsOfRecord(
+    findings.map((finding) => ('accepted' in finding ? finding : recordFinding(finding))),
+    rows
+  );
 }
 
 // What a row says of where it sits: its group's name, its object and its mark
@@ -32,7 +50,7 @@ describe('findingEntries', () => {
         mark: 'fail',
         text: ['dropped: its data is lost'],
         code: 'column-dropped',
-        finding: FINDINGS['column-dropped']
+        finding: recordFinding(FINDINGS['column-dropped'])
       },
       {
         group: { kind: 'table', name: 'users' },
@@ -40,13 +58,16 @@ describe('findingEntries', () => {
         mark: 'warn',
         text: ['renamed from full_name: code that still uses the old name fails'],
         code: 'column-renamed',
-        finding: FINDINGS['column-renamed']
+        finding: recordFinding(FINDINGS['column-renamed'])
       }
     ]);
   });
 
-  test('gives each row the finding it is about, the same object, and a change’s row none', () => {
-    const findings = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
+  test('gives each row the finding it is about, as the record holds it, and a change’s row none', () => {
+    const findings = [
+      recordFinding(FINDINGS['column-dropped']),
+      recordFinding(FINDINGS['table-dropped'])
+    ];
 
     const entries = findingEntries(findings);
 
@@ -54,35 +75,38 @@ describe('findingEntries', () => {
     expect(changeEntries([CHANGES['table-added']])[0]?.finding).toBeUndefined();
   });
 
-  test('ends the text of a finding the file accepted with where its entry is, and no other', () => {
-    const [dropped, renamed] = [FINDINGS['column-dropped'], FINDINGS['column-renamed']];
-    const accepted: AcceptedFinding[] = [
-      {
-        ...recordFinding(dropped),
-        by: 'file',
-        entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.' }
-      }
-    ];
+  test('says nothing of acceptance when it is not told whose text the rows are for', () => {
+    const dropped = recordFinding(FINDINGS['column-dropped'], { by: 'file', entry: entryOf() });
 
-    const entries = findingEntries([dropped, renamed], { accepted });
+    const [entry] = findingEntries([dropped]);
+
+    expect(entry?.text).toEqual(['dropped: its data is lost']);
+    expect(entry?.after).toBeUndefined();
+  });
+
+  test('ends the text of a finding the file accepted with where its entry is, and no other', () => {
+    const dropped = recordFinding(FINDINGS['column-dropped'], { by: 'file', entry: entryOf() });
+    const renamed = recordFinding(FINDINGS['column-renamed']);
+
+    const entries = findingEntries([dropped, renamed], { via: 'review' });
 
     expect(entries.map(({ text }) => text)).toEqual([
       ['dropped: its data is lost', ' (accepted, ', asPath('bfloo/accepted-dangers.yaml:5'), ')'],
       ['renamed from full_name: code that still uses the old name fails']
     ]);
+    expect(entries.map(({ after }) => after)).toEqual([undefined, undefined]);
   });
 
   test('names the file as a person is shown it, from where bfloo runs, when it is told to', () => {
-    const dropped = FINDINGS['column-dropped'];
-    const accepted: AcceptedFinding[] = [
-      {
-        ...recordFinding(dropped),
-        by: 'file',
-        entry: { path: 'apps/api/bfloo/accepted-dangers.yaml', line: 2, reason: 'Unused.' }
-      }
-    ];
+    const dropped = recordFinding(FINDINGS['column-dropped'], {
+      by: 'file',
+      entry: entryOf({ path: 'apps/api/bfloo/accepted-dangers.yaml', line: 2 })
+    });
 
-    const [entry] = findingEntries([dropped], { accepted, file: 'bfloo/accepted-dangers.yaml' });
+    const [entry] = findingEntries([dropped], {
+      via: 'review',
+      file: 'bfloo/accepted-dangers.yaml'
+    });
 
     expect(entry?.text).toEqual([
       'dropped: its data is lost',
@@ -92,12 +116,51 @@ describe('findingEntries', () => {
     ]);
   });
 
-  test('ends the text of a finding the flag accepted with the flag', () => {
-    const dropped = FINDINGS['column-dropped'];
-
-    const [entry] = findingEntries([dropped], {
-      accepted: [{ ...recordFinding(dropped), by: 'flag' }]
+  test('ends the text of a finding accepted by an earlier entry with `accepted earlier`, and a note under it', () => {
+    const dropped = recordFinding(FINDINGS['column-dropped'], {
+      by: 'file',
+      entry: entryOf({ new: false })
     });
+
+    const [entry] = findingEntries([dropped], { via: 'review' });
+
+    expect(entry?.text).toEqual([
+      'dropped: its data is lost',
+      ' (accepted earlier, ',
+      asPath('bfloo/accepted-dangers.yaml:5'),
+      ')'
+    ]);
+    expect(entry?.after).toEqual([
+      ['the entry is older than this pull request: check that its reason still holds']
+    ]);
+  });
+
+  test('words the note of an earlier entry for the gate as already deployed', () => {
+    const dropped = recordFinding(FINDINGS['column-dropped'], {
+      by: 'file',
+      entry: entryOf({ new: false })
+    });
+
+    const [entry] = findingEntries([dropped], { via: 'gate' });
+
+    expect(entry?.after).toEqual([
+      ['the entry was already deployed: check that its reason still holds']
+    ]);
+  });
+
+  test('puts no note under a row accepted by a new entry', () => {
+    const dropped = recordFinding(FINDINGS['column-dropped'], {
+      by: 'file',
+      entry: entryOf({ new: true })
+    });
+
+    expect(findingEntries([dropped], { via: 'gate' })[0]?.after).toBeUndefined();
+  });
+
+  test('ends the text of a finding the flag accepted with the flag', () => {
+    const dropped = recordFinding(FINDINGS['column-dropped'], { by: 'flag' });
+
+    const [entry] = findingEntries([dropped], { via: 'gate' });
 
     expect(entry?.text).toEqual([
       'dropped: its data is lost',
@@ -105,13 +168,14 @@ describe('findingEntries', () => {
       asKey('--accept-danger'),
       ')'
     ]);
+    expect(entry?.after).toBeUndefined();
   });
 
   test('puts a note under the row of a danger an entry nearly names, and under no other', () => {
     const [dropped, other] = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
     const entry = { code: 'column-dropped', keys: {}, reason: 'Unused.', line: 5 } as const;
     const nearMisses = [
-      { finding: dropped, entry, key: 'column', written: 'emial', found: 'email' }
+      { finding: dropped, at: 0, entry, key: 'column', written: 'emial', found: 'email' }
     ];
 
     const entries = findingEntries([dropped, other], { nearMisses });
@@ -131,17 +195,26 @@ describe('findingEntries', () => {
     ]);
   });
 
-  test('puts no note under a row that was accepted, by whatever way', () => {
-    const dropped = FINDINGS['column-dropped'];
+  test('finds a near miss’s row by its place among the findings, not by the finding', () => {
+    const [first, second] = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
     const entry = { code: 'column-dropped', keys: {}, reason: 'Unused.', line: 5 } as const;
     const nearMisses = [
-      { finding: dropped, entry, key: 'column', written: 'emial', found: 'email' }
+      { finding: second, at: 1, entry, key: 'column', written: 'emial', found: 'email' }
     ];
 
-    const [row] = findingEntries([dropped], {
-      accepted: [{ ...recordFinding(dropped), by: 'flag' }],
-      nearMisses
-    });
+    const entries = findingEntries([first, second], { nearMisses });
+
+    expect(entries.map(({ after }) => after !== undefined)).toEqual([false, true]);
+  });
+
+  test('puts no near-miss note under a row that was accepted, by whatever way', () => {
+    const dropped = recordFinding(FINDINGS['column-dropped'], { by: 'flag' });
+    const entry = { code: 'column-dropped', keys: {}, reason: 'Unused.', line: 5 } as const;
+    const nearMisses = [
+      { finding: dropped, at: 0, entry, key: 'column', written: 'emial', found: 'email' }
+    ];
+
+    const [row] = findingEntries([dropped], { via: 'gate', nearMisses });
 
     expect(row?.after).toBeUndefined();
   });

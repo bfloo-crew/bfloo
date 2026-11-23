@@ -12,11 +12,17 @@ import { CHANGES, FINDINGS, gateRecordWith } from './review.fixtures.ts';
 import type { RecordFinding } from './types.ts';
 
 // The entry of the file that accepts a danger in these specs
-const ENTRY = { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.' };
+const ENTRY = { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true };
 
-// A finding as a record holds it: with its sentence and its link
-function withWords(finding: Finding): RecordFinding {
-  return { ...finding, sentence: findingSentence(finding), docs: findingDocs(finding.code) };
+// A finding as a record holds it: with its sentence and its link, and how it was accepted (not,
+// unless said)
+function withWords(finding: Finding, accepted: RecordFinding['accepted'] = null): RecordFinding {
+  return {
+    ...finding,
+    sentence: findingSentence(finding),
+    docs: findingDocs(finding.code),
+    accepted
+  };
 }
 
 describe('gateRecordOf', () => {
@@ -30,10 +36,9 @@ describe('gateRecordOf', () => {
       changes: [],
       findings: [],
       leftOut: [],
-      counts: { danger: 0, warning: 0, note: 0 },
+      counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
       environment: 'production',
       drift: [],
-      accepted: [],
       outcome: 'passed'
     });
   });
@@ -54,8 +59,8 @@ describe('gateRecordOf', () => {
     const record = gateRecordWith({ findings });
 
     expect(record.outcome).toBe('passed');
-    expect(record.counts).toEqual({ danger: 0, warning: 3, note: 1 });
-    expect(record.accepted).toEqual([]);
+    expect(record.counts).toEqual({ danger: 0, warning: 3, note: 1, accepted: 0 });
+    expect(record.findings.every(({ accepted }) => accepted === null)).toBe(true);
   });
 
   test('blocks on drift, which the findings do not change', () => {
@@ -69,7 +74,8 @@ describe('gateRecordOf', () => {
     const record = gateRecordWith({ findings: [FINDINGS['column-dropped']] });
 
     expect(record.outcome).toBe('blocked');
-    expect(record.accepted).toEqual([]);
+    expect(record.findings.map(({ accepted }) => accepted)).toEqual([null]);
+    expect(record.counts.accepted).toBe(0);
   });
 
   test('lets a danger finding through with --accept-danger, and says which', () => {
@@ -77,16 +83,24 @@ describe('gateRecordOf', () => {
     const record = gateRecordWith({ findings, acceptDanger: true });
 
     expect(record.outcome).toBe('passed');
-    expect(record.accepted).toEqual([{ ...withWords(FINDINGS['column-dropped']), by: 'flag' }]);
-    expect(record.counts.danger).toBe(1);
+    expect(record.findings).toEqual([
+      withWords(FINDINGS['column-dropped'], { by: 'flag' }),
+      withWords(FINDINGS['table-renamed'])
+    ]);
+    expect(record.counts).toEqual({ danger: 1, warning: 1, note: 0, accepted: 1 });
   });
 
-  test('gives an accepted finding its sentence and link, as the finding in the list has them', () => {
+  test('keeps an accepted finding’s sentence and link', () => {
     const record = gateRecordWith({ findings: [FINDINGS['column-dropped']], acceptDanger: true });
 
-    expect(record.accepted[0]?.sentence).toBe(findingSentence(FINDINGS['column-dropped']));
-    expect(record.accepted[0]?.docs).toBe(findingDocs('column-dropped'));
-    expect(record.accepted[0]).toEqual({ ...record.findings[0], by: 'flag' });
+    expect(record.findings[0]?.sentence).toBe(findingSentence(FINDINGS['column-dropped']));
+    expect(record.findings[0]?.docs).toBe(findingDocs('column-dropped'));
+  });
+
+  test('holds no list of accepted findings beside the findings', () => {
+    const record = gateRecordWith({ findings: [FINDINGS['column-dropped']], acceptDanger: true });
+
+    expect(Object.keys(record)).not.toContain('accepted');
   });
 
   test('lets a danger the file accepts through with no flag, saying which entry did', () => {
@@ -97,9 +111,20 @@ describe('gateRecordOf', () => {
     });
 
     expect(record.outcome).toBe('passed');
-    expect(record.accepted).toEqual([
-      { ...withWords(FINDINGS['column-dropped']), by: 'file', entry: ENTRY }
+    expect(record.findings).toEqual([
+      withWords(FINDINGS['column-dropped'], { by: 'file', entry: ENTRY }),
+      withWords(FINDINGS['table-renamed'])
     ]);
+  });
+
+  test('keeps whether the entry is new or earlier on the finding', () => {
+    const entry = { ...ENTRY, new: false };
+    const record = gateRecordWith({
+      findings: [FINDINGS['column-dropped']],
+      accepted: [{ finding: FINDINGS['column-dropped'], entry }]
+    });
+
+    expect(record.findings[0]?.accepted).toEqual({ by: 'file', entry });
   });
 
   test('says `file`, not `flag`, for a danger the file accepts even when the flag is given', () => {
@@ -109,7 +134,7 @@ describe('gateRecordOf', () => {
       acceptDanger: true
     });
 
-    expect(record.accepted.map(({ by }) => by)).toEqual(['file']);
+    expect(record.findings.map(({ accepted }) => accepted?.by)).toEqual(['file']);
   });
 
   test('accepts the dangers the file does not with the flag, each saying its own way, in order', () => {
@@ -121,10 +146,11 @@ describe('gateRecordOf', () => {
     });
 
     expect(record.outcome).toBe('passed');
-    expect(record.accepted.map(({ code, by }) => [code, by])).toEqual([
+    expect(record.findings.map(({ code, accepted }) => [code, accepted?.by])).toEqual([
       ['table-dropped', 'flag'],
       ['column-dropped', 'file']
     ]);
+    expect(record.counts.accepted).toBe(2);
   });
 
   test('blocks on a danger neither way accepts, though the file accepts another', () => {
@@ -135,8 +161,8 @@ describe('gateRecordOf', () => {
     });
 
     expect(record.outcome).toBe('blocked');
-    expect(record.accepted.map(({ code }) => code)).toEqual(['column-dropped']);
-    expect(record.counts.danger).toBe(2);
+    expect(record.findings.map(({ accepted }) => accepted === null)).toEqual([true, false]);
+    expect(record.counts).toEqual({ danger: 2, warning: 0, note: 0, accepted: 1 });
   });
 
   test('blocks on drift whatever the file accepts', () => {
@@ -147,7 +173,7 @@ describe('gateRecordOf', () => {
     });
 
     expect(record.outcome).toBe('blocked');
-    expect(record.accepted).toHaveLength(1);
+    expect(record.counts.accepted).toBe(1);
   });
 
   test('holds the target’s database, which the matching used', () => {
@@ -160,11 +186,9 @@ describe('gateRecordOf', () => {
     const accepted = gateRecordWith({ findings, acceptDanger: true });
 
     expect(blocked.outcome).toBe('blocked');
-    expect(blocked.counts).toEqual({ danger: 1, warning: 1, note: 0 });
+    expect(blocked.counts).toEqual({ danger: 1, warning: 1, note: 0, accepted: 0 });
     expect(accepted.outcome).toBe('passed');
-    expect(accepted.accepted).toEqual([
-      { ...withWords(FINDINGS['enum-label-removed']), by: 'flag' }
-    ]);
+    expect(accepted.findings[0]).toEqual(withWords(FINDINGS['enum-label-removed'], { by: 'flag' }));
   });
 
   test('never accepts drift, with --accept-danger or without', () => {
