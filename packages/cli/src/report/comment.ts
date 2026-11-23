@@ -6,6 +6,7 @@
 
 import { displayWidth } from '@bfloo/terminal';
 
+import { ACCEPTED_DANGERS_DOCS } from '../acceptance/constants.ts';
 import { shortCommit } from '../lib/git.ts';
 import {
   BLOCK_RESERVE_CHARS,
@@ -18,7 +19,7 @@ import type { FindingGroup } from '../review/finding-parts.ts';
 import { inlineCode } from '../review/inline-code.ts';
 import { LEFT_OUT_INTRO, leftOutSentence } from '../review/report-words.ts';
 import type { AcceptedWay, ReviewRecord } from '../review/types.ts';
-import { type Accepting, NO_ACCEPTING } from './accepting.ts';
+import { type Accepting, fileLines, NO_ACCEPTING } from './accepting.ts';
 import {
   ACCEPT_DANGER_FLAG,
   COMMENT_CONTINUATION,
@@ -155,16 +156,25 @@ function reviewerLines(record: ReviewRecord): string[] {
   ];
 }
 
-// The next step of a failed review, wrapped, and under it the entries to paste as a code block
+// The next step of a failed review, wrapped, and under it what goes into the file as a code block
+// (the fence sets it apart, so no rules) and the link to how to accept a danger
 function nextLinesOf(record: ReviewRecord, accepting: Accepting): string[] {
   // 1. Nothing to do after a pass
   const entries = accepting.entries;
-  const next = nextWords(record, accepting.file, entries.length > 0, accepting.newFile);
+  const next = nextWords(record, accepting.file, accepting.newFile, entries.length > 0);
   if (next === undefined) return [];
 
-  // 2. The words, then the entries a person pastes, each line kept whole
+  // 2. The words, then the lines a person pastes into the file, each kept whole, and the link
   const words = wrappedMarkdown(`**Next:** ${markdownWords(next)}`, COMMENT_WRAP_WIDTH, '');
-  return entries.length === 0 ? [...words, ''] : [...words, '', ...codeFence(entries, 'yaml'), ''];
+  if (entries.length === 0) return [...words, ''];
+  return [
+    ...words,
+    '',
+    ...codeFence(fileLines(entries, accepting.newFile), 'yaml'),
+    '',
+    `[How to accept a danger](${ACCEPTED_DANGERS_DOCS})`,
+    ''
+  ];
 }
 
 // A change as a row: its sign in a code span, what it is about, and its words
@@ -285,21 +295,23 @@ function countsTable(record: ReviewRecord): string[] {
  *   each reason holds.`, counting only the new entries' dangers; and when an entry from before the
  *   pull request accepted one, `**1 danger is accepted by an entry from before this pull request.**
  *   Check that its reason still holds for this change.` (`are` and `their` for several);
- * - on a failed review, `**Next:**` and the terminal's next step, which ends with a colon and is
- *   followed by the entries to paste as a fenced `yaml` block when there are any (the block holds
- *   the entries as they are, with no indent; the next step adds `(a new file: start it with the
- *   line dangers:)` before its colon when the head commit holds no such file, as of 2026-11-23);
+ * - on a failed review, `**Next:**` and the terminal's next step (`fix the danger, or accept it:
+ *   add this entry to `bfloo/accepted-dangers.yaml`.`, or `create `bfloo/accepted-dangers.yaml`
+ *   with these lines.` when the head commit holds no such file), followed, when there are entries
+ *   to paste, by a fenced `yaml` block holding exactly what goes into the file (the entries two
+ *   spaces in; for a new file `dangers:` first) and a line `[How to accept a danger](<the
+ *   page>)`; no rules, the fence sets it apart (as of 2026-11-24);
  * - every change, by table, collapsed, when there are findings above it; and the tables left out,
  *   collapsed.
  *
  * A danger the project's file accepts (as of 2026-11-23) changes the rest: the heading has the
- * mark `⚠️` and says `passed: nothing fails this pull request; 1 danger accepted by
- * `bfloo/accepted-dangers.yaml`` (`acceptedWords` says earlier entries too; a failed review
- * keeps its `❌`); the dangers count reads `1 (1 accepted)`; the danger's bullet ends with
- * `, accepted in `<path>` line N: “<reason>”` (`accepted earlier in` for an earlier entry), the
- * reason made safe for Markdown (`markdownText`: one line, nothing in it opens a span, a tag or a link, and a
- * mention is in a code span so it pings no one); and a danger an entry nearly names, or an entry
- * for another database names exactly, has the terminal's note as a bullet under its own. The
+ * mark `⚠️` and says `passed: 1 danger accepted` (`acceptedWords` says earlier entries too; a
+ * failed review keeps its `❌`); the dangers count reads `1 (1 accepted)`; the danger's bullet
+ * ends with `, accepted in `<path>` line N: “<reason>”` (`accepted earlier in` for an earlier
+ * entry), the reason made safe for Markdown (`markdownText`: one line, nothing in it opens a
+ * span, a tag or a link, and a mention is in a code span so it pings no one); and a danger an
+ * entry nearly names, or an entry for another database names exactly, has the terminal's note as
+ * a bullet under its own. The
  * terminal's hint that the file has changes not committed is not in the comment, which is of the
  * commit. The closing lines count every accepted danger,
  * including any whose bullet was cut for room; the review record holds them all.
@@ -315,12 +327,9 @@ function countsTable(record: ReviewRecord): string[] {
  * @param record - The review record.
  * @param headName - The name to show for the head: the current branch for a head given as `HEAD`,
  * as the terminal shows it; left out: the head's ref as typed.
- * @param accepting - What is told of the project's accepted dangers beyond the record
- * ({@link Accepting}): the file to accept dangers in, as a path from the repository's root, which
- * a project in a subfolder has (`apps/api/bfloo/accepted-dangers.yaml`), the entries to paste, the
- * near misses, the dangers an entry for another database names (skipped, a bullet under the
- * danger) and the new-file words; never the uncommitted hint; left out: the usual file and nothing
- * more.
+ * @param accepting - What is told of the project's accepted dangers beyond the record, see
+ * {@link Accepting}; its file is a path from the repository's root, which a project in a
+ * subfolder has (`apps/api/bfloo/accepted-dangers.yaml`).
  * @returns The comment's Markdown, ending with a newline.
  */
 export function commentOf(

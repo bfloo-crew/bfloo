@@ -40,10 +40,14 @@ top-level list, as of 2026-11-23); an entry is `new` when the file at the base (
 head commit's through `lib/git.ts`'s `differsFromCommit`; as of 2026-11-23) holds no entry
 with the same code, database and keys (`acceptance/earlier.ts`, one signature with the check for a
 danger written twice, `dangerSignature`), and an earlier one is told `accepted earlier` with a note
-(`report/review-words.ts`, as of 2026-11-23); a danger nothing accepts gets
-the entry to paste as its next step, printed as the file holds an entry (after a blank line, two
-spaces in, no bars, never wrapped; the next step adds `(a new file: start it with the line
-dangers:)` when the head commit has none), an entry one key off a danger a note under its row, and
+(`report/review-words.ts`, as of 2026-11-23); a pass that accepted dangers says the outcome and the
+count alone (`passed · 1 danger accepted`, never the file; as of 2026-11-24); a danger nothing
+accepts gets the entry to paste as its next step, printed between two dim rules as the file holds an
+entry (two spaces in, no bars, never wrapped; the next step says `add this entry to` the file, or
+`create` it `with these lines` when the head commit has none, and then the block is the whole file,
+`dangers:` first at column 0; a gate's words end `in a pull request` and add the way at deploy under
+the block; links to `accepted-dangers.md` and the findings page close it; as of 2026-11-24), an
+entry one key off a danger a note under its row, and
 an entry for another database that names it exactly a note saying which database it is for and
 which the run checks (`report/accepting.ts`, as of 2026-11-23). The text of `review` and `gate`
 hints, above the next step, that the working folder's file differs from the head commit's when the
@@ -72,8 +76,9 @@ tree of findings, changes or drift by table, its cut, the counts line, the foote
 report: a heading with the verdict (`❌`/`✅`, `⚠️` for a pass that accepted dangers), the
 direction, the counts as a table, the findings or changes by table with their marks (`❌` `⚠️`
 `ℹ️`) and, as of 2026-11-23, each accepted danger's entry with its reason made safe for Markdown
-(`markdownText`), a line for the reviewer, `**Next:**` with the entries to paste in a `yaml` block,
-and the rest in collapsed blocks, every name in a code span (`inlineCode`) and every bullet
+(`markdownText`), a line for the reviewer, `**Next:**` with what goes into the file in a `yaml`
+block and a link to how to accept a danger, and the rest in collapsed blocks, every name in a
+code span (`inlineCode`) and every bullet
 wrapped (`markdown-wrap.ts`); its words
 (the verdict's sentence, the next step, the note under the direction) are the terminal's, from
 `review-words.ts`, and a finding's or a change's parts are the terminal tree's (`findingParts`,

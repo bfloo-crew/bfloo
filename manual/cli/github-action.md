@@ -53,16 +53,18 @@ _from where `drop-nickname` branched off `main`_
 - ❌ **`nickname`**: dropped: its data is lost
   ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))
 
-**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request (a new
-file: start it with the line dangers:):
+**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.
 
 ```yaml
-- code: column-dropped
-  schema: public
-  table: users
-  column: nickname
-  reason: <why it is safe>
+dangers:
+  - code: column-dropped
+    schema: public
+    table: users
+    column: nickname
+    reason: <why it is safe>
 ```
+
+[How to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)
 
 <details>
 <summary>All changes (1)</summary>
@@ -98,7 +100,7 @@ checks that the reason still holds. [Accepted dangers](accepted-dangers.md#old-e
 
 ```text
 <!-- bfloo:review -->
-## ⚠️ bfloo review: passed: nothing fails this pull request; 1 danger accepted by `bfloo/accepted-dangers.yaml`
+## ⚠️ bfloo review: passed: 1 danger accepted
 
 `main` c0606e7 → `drop-nickname` 84f4dfd
 

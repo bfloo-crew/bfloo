@@ -27,6 +27,9 @@ import { fakeDocker } from '../../test/docker.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
+// The rule above and below the entries to paste, as a pipe shows it: 30 columns, two spaces in
+const RULE = `  ${'─'.repeat(30)}`;
+
 // The test migrator, run with the bun that runs the tests, by absolute paths
 const MIGRATE = `"${process.execPath}" "${join(import.meta.dirname, '../../test/migrator.fixtures.ts')}"`;
 
@@ -326,14 +329,18 @@ describePostgres("the run's server", () => {
           '  users',
           '  └─ ✗ email   dropped: its data is lost  column-dropped',
           '',
-          '  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request (a new file: start it with the line dangers:):',
+          '  Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines.',
           '',
+          RULE,
+          'dangers:',
           '  - code: column-dropped',
           '    schema: public',
           '    table: users',
           '    column: email',
           '    reason: <why it is safe>',
+          RULE,
           '',
+          `  How to accept a danger: ${ACCEPTED_DANGERS_DOCS}`,
           `  What each finding means: ${FINDINGS_DOCS}`,
           '',
           ...LEFT_OUT_LINES,
@@ -687,16 +694,18 @@ describePostgres("the run's server", () => {
           '  CONCURRENTLY',
           `  ${codeLink('index-added')}`,
           '',
-          '**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request (a new',
-          'file: start it with the line dangers:):',
+          '**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.',
           '',
           '```yaml',
-          '- code: enum-label-removed',
-          '  schema: public',
-          '  enum: staff_role',
-          '  label: INTERN',
-          '  reason: <why it is safe>',
+          'dangers:',
+          '  - code: enum-label-removed',
+          '    schema: public',
+          '    enum: staff_role',
+          '    label: INTERN',
+          '    reason: <why it is safe>',
           '```',
+          '',
+          `[How to accept a danger](${ACCEPTED_DANGERS_DOCS})`,
           '',
           '<details>',
           '<summary>All changes (5)</summary>',
@@ -1662,7 +1671,7 @@ describePostgres("the run's server, the dangers the file accepts", () => {
     expect(outcome).toEqual({
       exitCode: 0,
       stdout: linesOf(
-        'bfloo review · passed · nothing fails this pull request; 1 danger accepted by bfloo/accepted-dangers.yaml',
+        'bfloo review · passed · 1 danger accepted',
         '',
         ...directionOf(repo),
         '',
@@ -1724,7 +1733,7 @@ describePostgres("the run's server, the dangers the file accepts", () => {
     expect(outcome).toEqual({
       exitCode: 0,
       stdout: linesOf(
-        'bfloo review · passed · nothing fails this pull request; 1 danger accepted earlier in bfloo/accepted-dangers.yaml',
+        'bfloo review · passed · 1 danger accepted earlier',
         '',
         ...directionOf(repo),
         '',
@@ -1792,7 +1801,7 @@ describePostgres("the run's server, the dangers the file accepts", () => {
 
     expect(outcome.exitCode).toBe(0);
     expect(outcome.stdout).toStartWith(
-      'bfloo review · passed · nothing fails this pull request; 2 dangers accepted by bfloo/accepted-dangers.yaml, 1 of them earlier\n'
+      'bfloo review · passed · 2 dangers accepted, 1 of them earlier\n'
     );
     expect(outcome.stdout).toContain('(accepted earlier, bfloo/accepted-dangers.yaml:2)');
     expect(outcome.stdout).toContain('(accepted, bfloo/accepted-dangers.yaml:7)');
@@ -1906,12 +1915,13 @@ describePostgres("the run's server, the dangers the file accepts", () => {
     const withFile = await review(argsOf(), held, shellOf(connection));
 
     expect(without.stdout).toContain(
-      '  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request (a new file: start it with the line dangers:):\n\n  - code: column-dropped\n'
+      `  Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines.\n\n${RULE}\ndangers:\n  - code: column-dropped\n`
     );
-    expect(readFileSync(comment, 'utf8').replace(/\s+/g, ' ')).toContain(
-      'in this pull request (a new file: start it with the line dangers:):'
+    expect(readFileSync(comment, 'utf8')).toContain(
+      '**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.\n\n```yaml\ndangers:\n  - code: column-dropped\n'
     );
-    expect(withFile.stdout).not.toContain('a new file');
+    expect(withFile.stdout).not.toContain('create bfloo');
+    expect(withFile.stdout).not.toContain('dangers:\n');
   });
 
   test('hints that the file has changes not committed, just above the next step, the head checked out', async () => {
@@ -2020,9 +2030,7 @@ describePostgres("the run's server, the dangers the file accepts", () => {
     const written = flat(readFileSync(comment, 'utf8'));
 
     expect(outcome.exitCode).toBe(0);
-    expect(written).toContain(
-      '## ⚠️ bfloo review: passed: nothing fails this pull request; 1 danger accepted by `bfloo/accepted-dangers.yaml`\n'
-    );
+    expect(written).toContain('## ⚠️ bfloo review: passed: 1 danger accepted\n');
     expect(written).toContain('| 1       | 1 (1 accepted) | 0           | 0        |');
     expect(written).toContain(
       `- ❌ **\`email\`**: dropped: its data is lost ${codeLink('column-dropped')}, accepted in \`bfloo/accepted-dangers.yaml\` line 2: “Unused since March.”\n`
@@ -2053,7 +2061,7 @@ describePostgres("the run's server, the dangers the file accepts", () => {
 
     expect(outcome.exitCode).toBe(0);
     expect(written).toContain('accepted in `apps/api/bfloo/accepted-dangers.yaml` line 2: ');
-    expect(written).toContain('1 danger accepted by `apps/api/bfloo/accepted-dangers.yaml`');
+    expect(written).toContain('passed: 1 danger accepted\n');
   });
 
   test('writes the entry to paste in the comment of a failed review, with the database --db named', async () => {
@@ -2070,16 +2078,18 @@ describePostgres("the run's server, the dangers the file accepts", () => {
     expect(outcome.exitCode).toBe(1);
     expect(readFileSync(comment, 'utf8')).toContain(
       [
-        '**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request:',
+        '**Next:** fix the danger, or accept it: add this entry to `bfloo/accepted-dangers.yaml`.',
         '',
         '```yaml',
-        '- code: column-dropped',
-        '  schema: public',
-        '  table: users',
-        '  column: email',
-        '  database: orders',
-        '  reason: <why it is safe>',
+        '  - code: column-dropped',
+        '    schema: public',
+        '    table: users',
+        '    column: email',
+        '    database: orders',
+        '    reason: <why it is safe>',
         '```',
+        '',
+        `[How to accept a danger](${ACCEPTED_DANGERS_DOCS})`,
         ''
       ].join('\n')
     );
@@ -2149,13 +2159,15 @@ describePostgres("the run's server, the dangers the file accepts", () => {
     );
     expect(outcome.stdout).toContain('(accepted, bfloo/accepted-dangers.yaml:2)');
     expect(outcome.stdout).toContain(
-      '  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request:\n' +
+      '  Next: fix the danger, or accept it: add this entry to bfloo/accepted-dangers.yaml.\n' +
         '\n' +
+        `${RULE}\n` +
         '  - code: column-dropped\n' +
         '    schema: public\n' +
         '    table: users\n' +
         '    column: nick\n' +
         '    reason: <why it is safe>\n' +
+        `${RULE}\n` +
         '\n'
     );
   });
