@@ -247,6 +247,9 @@ _from where `drop-nickname` branched off `main`_
 | ------- | ---------- | ----------- | -------- |
 | 1       | 1          | 0           | 0        |
 
+_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
+triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.15._
+
 ### `users`
 
 - ❌ **`nickname`**: dropped: its data is lost
@@ -266,10 +269,10 @@ file: start it with the line dangers:):
 ...
 ````
 
-On GitHub it shows as a heading, a table of counts and one list of findings under each table, so
-the dangers are the first thing a reviewer sees. Below them, two folded sections list every change
-and the tables left out of the comparison. [`bfloo review`](review.md#the-pull-request-comment)
-describes each part.
+On GitHub it shows as a heading, a table of counts, a line in italics that says what was checked
+and what was not, and one list of findings under each table, so the dangers are the first thing a
+reviewer sees. Below them, two folded sections list every change and the tables left out of the
+comparison. [`bfloo review`](review.md#the-pull-request-comment) describes each part.
 
 `record.json` is the same review for programs. Its start and end:
 
@@ -286,6 +289,8 @@ describes each part.
     "commit": "6987068b9485941f22886f378753df41aad8fd90"
   },
   "database": null,
+  "postgres_version": "16.15",
+  "submodules": false,
   "changes": [
     ...
   ],
@@ -294,6 +299,23 @@ describes each part.
   ],
   "left_out": [
     ...
+  ],
+  "checked": [
+    "tables",
+    "columns",
+    "constraints",
+    "indexes",
+    "enum_types"
+  ],
+  "not_checked": [
+    "views",
+    "functions",
+    "triggers",
+    "sequences",
+    "policies",
+    "roles",
+    "grants",
+    "rows"
   ],
   "counts": {
     "danger": 1,
@@ -306,8 +328,9 @@ describes each part.
 ```
 
 `ref` is the name you gave on the command line, so `base` shows `main` and `head`, which you did not
-give, shows `HEAD`. `commit` is the full hash each one pointed to. [JSON output](json.md) describes
-every field.
+give, shows `HEAD`. `commit` is the full hash each one pointed to. `postgres_version` is the
+PostgreSQL the migrations were replayed on, and `checked` and `not_checked` say what the review
+compared and what it did not. [JSON output](json.md) describes every field.
 
 Both files are written into the folder; delete them, or ignore them, before the next step.
 
@@ -364,7 +387,8 @@ It made the folder `bfloo/`, holding `config.yaml`. In `database   main, Postgre
 the database's name in the config, not a git branch.
 
 The config holds the name of the variable, never its value. [The config file](config.md) tells
-every option.
+every option. In a project of your own you would commit `bfloo/config.yaml` and the changed
+`.gitignore`. The tutorial leaves them uncommitted: the gate reads the config from the folder.
 
 Check where the variable comes from, then that the database can be reached:
 
