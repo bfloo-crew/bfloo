@@ -8,18 +8,17 @@ import { asPath, say } from '@bfloo/words';
 
 import { type Accepting, NO_ACCEPTING } from '../../acceptance/accepting.ts';
 import { directionLines } from '../../output/direction.ts';
-import { nextStep } from '../../output/next-step.ts';
 import type { ExitCode, Line, Text } from '../../output/types.ts';
 import { verdictLine } from '../../output/verdict.ts';
-import { entryBlock, uncommittedNote } from '../../report/accepting.ts';
-import { assembled } from '../../report/assemble.ts';
+import { acceptingAdvice, uncommittedNote } from '../../report/accepting.ts';
+import { assembled, type FlushLine } from '../../report/assemble.ts';
 import { SHOWN_FINDINGS } from '../../report/constants.ts';
 import { recordCounts } from '../../report/counts.ts';
 import { findingsLink } from '../../report/findings-link.ts';
 import { reportFooter } from '../../report/footer.ts';
 import { listed } from '../../report/listing.ts';
 import { placeOf } from '../../report/place.ts';
-import { branchNote, nextWords, verdictSentence } from '../../report/review-words.ts';
+import { branchNote, verdictSentence } from '../../report/review-words.ts';
 import { changeEntries, findingEntries } from '../../report/tree-entries.ts';
 import type { ReviewRecord } from '../../review/types.ts';
 
@@ -51,12 +50,13 @@ function listing(record: ReviewRecord, accepting: Accepting): Line[] {
     : listed(changeEntries(record.changes), SHOWN_FINDINGS, 'change');
 }
 
-// What to do and where each finding is told: the next step on a failed review, with the entries
-// to paste under it, and a link to the page that tells every finding when there is any
-function advice(record: ReviewRecord, accepting: Accepting): Line[] {
-  const next = nextWords(record, accepting.file, accepting.entries.length > 0, accepting.newFile);
+// What to do and where each finding is told: on a failed review the next step, the entries to
+// paste under it and the link to how to accept a danger (`acceptingAdvice`), and a link to the
+// page that tells every finding when there is any
+function advice(record: ReviewRecord, accepting: Accepting): (Line | FlushLine)[] {
+  const refused = record.counts.danger - record.counts.accepted;
   return [
-    ...(next === undefined ? [] : [nextStep(next), ...entryBlock(accepting.entries)]),
+    ...(record.outcome === 'failed' ? acceptingAdvice('review', refused, accepting) : []),
     ...(record.findings.length > 0 ? [findingsLink()] : [])
   ];
 }
@@ -101,17 +101,19 @@ function footer(record: ReviewRecord, written: WrittenFiles): Line[] {
  * - when the head is the commit checked out and the file in the working folder differs from the
  *   commit's, a note line above the next step, or the link, saying the review reads the commit
  *   (as of 2026-11-23);
- * - when it failed, the next step, saying to fix the dangers or accept them in the file (with `(a
- *   new file: start it with the line dangers:)` when the head commit has none), then, after a blank
- *   line, the entries to paste exactly as the file holds an entry (two spaces in, no bars, never
- *   wrapped) and a blank line, and when there is a finding, the link to the page that tells each;
+ * - when it failed, the next step, saying to fix the dangers or accept them: add the entries to the
+ *   file, or, when the head commit has none, create it with these lines (as of 2026-11-24); then,
+ *   after a blank line, between two dim rules, the entries exactly as the file holds them (two
+ *   spaces in, no bars, never wrapped, and `dangers:` first at column 0 for a new file), a blank
+ *   line, the link to how to accept a danger, and when there is a finding, the link to the page
+ *   that tells each. A review never names `--accept-danger`;
  * - the footer, dim: for a repository with git submodules, once, the warning `⚠ this repository
  *   has git submodules; the replay does not check them out, so migrations inside one are not run`
  *   (as of 2026-11-23); which PostgreSQL the replay ran on (`Replayed on PostgreSQL 16.11.`), what
  *   was checked and what was not (`Checked: tables, columns, constraints, indexes and enum types.`
  *   and `Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.`,
- *   as of 2026-11-23), the tables left out (the first `SHOWN_LEFT_OUT`, the rest counted), and where the
- *   files were written.
+ *   as of 2026-11-23), the tables left out (the first `SHOWN_LEFT_OUT`, the rest counted), and
+ *   where the files were written.
  *
  * A review that passed by accepting dangers is a yellow `passed`, as a pass someone should know
  * the cost of; one that failed is red, whatever else was accepted.
@@ -124,9 +126,8 @@ function footer(record: ReviewRecord, written: WrittenFiles): Line[] {
  * @param written - The files that were written.
  * @param headName - The name to show for the head, which is the current branch for a head given
  * as `HEAD`; left out, the head's ref as typed.
- * @param accepting - Where the accepted dangers' file is as a person is shown it, the entries to
- * paste, the near misses, the dangers an entry for another database names (skipped), the new-file
- * words and the uncommitted hint ({@link Accepting}); left out: the usual file and nothing more.
+ * @param accepting - What is told of the accepted dangers, see {@link Accepting}; left out: the
+ * usual file and nothing more.
  * @returns The lines to print.
  */
 export function renderReview(
@@ -136,11 +137,7 @@ export function renderReview(
   accepting: Accepting = NO_ACCEPTING
 ): Text {
   // 1. The verdict: red when it failed, yellow when it passed by accepting dangers, else green
-  const verdict = verdictLine(
-    'review',
-    verdictLabel(record),
-    verdictSentence(record, accepting.file)
-  );
+  const verdict = verdictLine('review', verdictLabel(record), verdictSentence(record));
 
   // 2. Each part that has anything to say, under it
   return assembled(verdict, [

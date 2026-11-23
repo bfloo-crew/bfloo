@@ -1,5 +1,5 @@
 // `verdictSentence`, `acceptedWords`, `acceptedTally`, `earlierNoteWords`, `acceptDangerWords`,
-// `nextWords`, `acceptedFileOf`, `nearMissWords`, `skippedWords`, `uncommittedWords` and
+// `deployWords`, `nextWords`, `nearMissWords`, `skippedWords`, `uncommittedWords` and
 // `branchNote`: what a review says in words, once, for both of its texts
 
 import { describe, expect, test } from 'bun:test';
@@ -12,10 +12,10 @@ import { CHANGES, FINDINGS, gateRecordWith, recordOf } from '../review/review.fi
 import type { FileAcceptance, GateRecord } from '../review/types.ts';
 import {
   acceptDangerWords,
-  acceptedFileOf,
   acceptedTally,
   acceptedWords,
   branchNote,
+  deployWords,
   earlierNoteWords,
   nearMissWords,
   nextWords,
@@ -87,16 +87,13 @@ describe('verdictSentence', () => {
     ).toBe('no dangers; 2 warnings and 1 note to read');
   });
 
-  test('says nothing fails the pull request when every danger is accepted, with the file marked', () => {
+  test('says only the count when every danger is accepted, with no file and no first clause', () => {
     const record = recordOf({
       findings: [FINDINGS['column-dropped']],
       accepted: accepting([FINDINGS['column-dropped']])
     });
 
-    expect(verdictSentence(record)).toEqual([
-      'nothing fails this pull request; 1 danger accepted by ',
-      asPath('bfloo/accepted-dangers.yaml')
-    ]);
+    expect(verdictSentence(record)).toEqual(['1 danger accepted']);
   });
 
   test('counts every danger accepted, in the plural for several', () => {
@@ -105,29 +102,23 @@ describe('verdictSentence', () => {
       accepted: accepting([FINDINGS['column-dropped'], FINDINGS['table-dropped']])
     });
 
-    expect(plain(verdictSentence(record))).toBe(
-      'nothing fails this pull request; 2 dangers accepted by bfloo/accepted-dangers.yaml'
-    );
+    expect(plain(verdictSentence(record))).toBe('2 dangers accepted');
   });
 
-  test('says a danger accepted by an earlier entry was accepted earlier, in the file', () => {
+  test('says a danger accepted by an earlier entry was accepted earlier', () => {
     const record = recordOf({
       findings: [FINDINGS['column-dropped']],
       accepted: accepting([FINDINGS['column-dropped']], [FINDINGS['column-dropped']])
     });
 
-    expect(plain(verdictSentence(record))).toBe(
-      'nothing fails this pull request; 1 danger accepted earlier in bfloo/accepted-dangers.yaml'
-    );
+    expect(plain(verdictSentence(record))).toBe('1 danger accepted earlier');
   });
 
   test('says several dangers all accepted by earlier entries in the plural', () => {
     const findings = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
     const record = recordOf({ findings, accepted: accepting(findings, findings) });
 
-    expect(plain(verdictSentence(record))).toBe(
-      'nothing fails this pull request; 2 dangers accepted earlier in bfloo/accepted-dangers.yaml'
-    );
+    expect(plain(verdictSentence(record))).toBe('2 dangers accepted earlier');
   });
 
   test('says how many of the accepted dangers are earlier when new and earlier entries both accept', () => {
@@ -137,9 +128,7 @@ describe('verdictSentence', () => {
       accepted: accepting(findings, [FINDINGS['table-dropped']])
     });
 
-    expect(plain(verdictSentence(record))).toBe(
-      'nothing fails this pull request; 2 dangers accepted by bfloo/accepted-dangers.yaml, 1 of them earlier'
-    );
+    expect(plain(verdictSentence(record))).toBe('2 dangers accepted, 1 of them earlier');
   });
 
   test('counts earlier dangers in the failed verdict as accepted, not blocking', () => {
@@ -150,17 +139,6 @@ describe('verdictSentence', () => {
     });
 
     expect(plain(verdictSentence(record))).toBe('1 danger blocks this pull request');
-  });
-
-  test('names the file as it is told to, as a terminal shows it from where it runs', () => {
-    const record = recordOf({
-      findings: [FINDINGS['column-dropped']],
-      accepted: accepting([FINDINGS['column-dropped']])
-    });
-
-    expect(plain(verdictSentence(record, '../bfloo/accepted-dangers.yaml'))).toBe(
-      'nothing fails this pull request; 1 danger accepted by ../bfloo/accepted-dangers.yaml'
-    );
   });
 
   test('says nothing risky was found in what was checked when there are changes and no findings', () => {
@@ -196,42 +174,34 @@ describe('acceptedWords', () => {
     });
   }
 
-  test('tells the dangers the flag accepted alone by the flag', () => {
+  test('counts a danger the flag accepted alone, and names neither the flag nor a file', () => {
     const record = gated([FINDINGS['column-dropped']], []);
 
-    expect(plain(acceptedWords(record, 'bfloo/accepted-dangers.yaml'))).toBe(
-      '1 danger accepted by --accept-danger'
-    );
+    expect(plain(acceptedWords(record))).toBe('1 danger accepted');
   });
 
-  test('tells the file and the flag together, the file first', () => {
+  test('counts the file’s dangers and the flag’s together', () => {
     const record = gated(
       [FINDINGS['column-dropped'], FINDINGS['table-dropped']],
       [FINDINGS['column-dropped']]
     );
 
-    expect(plain(acceptedWords(record, 'bfloo/accepted-dangers.yaml'))).toBe(
-      '2 dangers accepted by bfloo/accepted-dangers.yaml and --accept-danger'
-    );
+    expect(plain(acceptedWords(record))).toBe('2 dangers accepted');
   });
 
   test('says how many are earlier when an earlier entry and the flag both accept', () => {
     const findings = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
     const record = gated(findings, [FINDINGS['column-dropped']], [FINDINGS['column-dropped']]);
 
-    expect(plain(acceptedWords(record, 'bfloo/accepted-dangers.yaml'))).toBe(
-      '2 dangers accepted by bfloo/accepted-dangers.yaml and --accept-danger, 1 of them earlier'
-    );
+    expect(plain(acceptedWords(record))).toBe('2 dangers accepted, 1 of them earlier');
   });
 
-  test('marks the file as a path and the flag as a key', () => {
-    const record = gated([FINDINGS['column-dropped']], [FINDINGS['column-dropped']]);
+  test('says earlier alone only when every danger is by an earlier entry', () => {
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
 
-    expect(acceptedWords(record, 'a.yaml')).toEqual(['1 danger accepted by ', asPath('a.yaml')]);
-    expect(acceptedWords(gated([FINDINGS['column-dropped']], []), 'a.yaml')).toEqual([
-      '1 danger accepted by ',
-      asKey('--accept-danger')
-    ]);
+    expect(plain(acceptedWords(gated(findings, findings, findings)))).toBe(
+      '2 dangers accepted earlier'
+    );
   });
 });
 
@@ -270,110 +240,100 @@ describe('earlierNoteWords', () => {
   });
 });
 
-describe('acceptedFileOf', () => {
-  test('is the path of the entry that accepted a danger', () => {
-    const record = recordOf({
-      findings: [FINDINGS['column-dropped']],
-      accepted: [
-        {
-          finding: FINDINGS['column-dropped'],
-          match: 'exact',
-          entry: {
-            path: 'apps/api/bfloo/accepted-dangers.yaml',
-            line: 2,
-            reason: 'Unused.',
-            new: true
-          }
-        }
-      ]
-    });
-
-    expect(acceptedFileOf(record)).toBe('apps/api/bfloo/accepted-dangers.yaml');
-  });
-
-  test('is the usual file when no entry accepted a danger', () => {
-    expect(acceptedFileOf(recordOf())).toBe('bfloo/accepted-dangers.yaml');
-  });
-});
-
 describe('acceptDangerWords', () => {
+  const file = 'bfloo/accepted-dangers.yaml';
+
   test.each([
-    { dangers: 1, step: 'fix the danger, or accept it in ' },
-    { dangers: 3, step: 'fix the dangers, or accept them in ' }
+    { dangers: 1, words: 'fix the danger, or accept it: add this entry to ' },
+    { dangers: 3, words: 'fix the dangers, or accept them: add these entries to ' }
   ])(
-    "tells a review's $dangers danger(s) to be fixed or accepted in the file",
-    ({ dangers, step }) => {
-      expect(acceptDangerWords(dangers, 'review', 'bfloo/accepted-dangers.yaml')).toEqual([
-        step,
-        asPath('bfloo/accepted-dangers.yaml'),
-        ' in this pull request.'
+    'tells a review’s $dangers danger(s) to be fixed or accepted by adding to the file',
+    ({ dangers, words }) => {
+      expect(acceptDangerWords(dangers, 'review', file)).toEqual([words, asPath(file), '.']);
+    }
+  );
+
+  test.each([
+    { dangers: 1, words: 'fix the danger, or accept it: add this entry to ' },
+    { dangers: 2, words: 'fix the dangers, or accept them: add these entries to ' }
+  ])(
+    'ends a gate’s $dangers danger(s) with the pull request it is done in',
+    ({ dangers, words }) => {
+      expect(acceptDangerWords(dangers, 'gate', '../bfloo/accepted-dangers.yaml')).toEqual([
+        words,
+        asPath('../bfloo/accepted-dangers.yaml'),
+        ' in a pull request.'
       ]);
     }
   );
 
-  test('ends with a colon when the entries are shown right after it', () => {
-    expect(plain(acceptDangerWords(1, 'review', 'bfloo/accepted-dangers.yaml', true))).toBe(
-      'fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request:'
-    );
-  });
-
   test.each([
     {
+      via: 'review' as const,
       dangers: 1,
-      step: 'fix the danger, accept it in ',
-      later: ' in a pull request, or accept it at deploy with '
+      text: 'fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines.'
     },
     {
+      via: 'review' as const,
       dangers: 2,
-      step: 'fix the dangers, accept them in ',
-      later: ' in a pull request, or accept them at deploy with '
+      text: 'fix the dangers, or accept them: create bfloo/accepted-dangers.yaml with these lines.'
+    },
+    {
+      via: 'gate' as const,
+      dangers: 1,
+      text: 'fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines in a pull request.'
+    },
+    {
+      via: 'gate' as const,
+      dangers: 2,
+      text: 'fix the dangers, or accept them: create bfloo/accepted-dangers.yaml with these lines in a pull request.'
     }
-  ])("tells a gate's $dangers danger(s) the three ways", ({ dangers, step, later }) => {
-    expect(acceptDangerWords(dangers, 'gate', '../bfloo/accepted-dangers.yaml')).toEqual([
-      step,
-      asPath('../bfloo/accepted-dangers.yaml'),
-      later,
-      asCommand('bfloo gate --accept-danger'),
-      '.'
-    ]);
+  ])(
+    'says to create the file with these lines for a new file: $via, $dangers',
+    ({ via, dangers, text }) => {
+      expect(plain(acceptDangerWords(dangers, via, file, true))).toBe(text);
+    }
+  );
+
+  test.each([
+    { via: 'review' as const, dangers: 1, text: 'fix the danger.' },
+    { via: 'gate' as const, dangers: 3, text: 'fix the dangers.' }
+  ])('says only to fix with no entries to paste: $via, $dangers', ({ via, dangers, text }) => {
+    expect(plain(acceptDangerWords(dangers, via, file, false, false))).toBe(text);
+  });
+
+  test.each([{ via: 'review' as const }, { via: 'gate' as const }])(
+    'says nothing of creating a file unless it is new, and never of the deploy way: $via',
+    ({ via }) => {
+      const words = plain(acceptDangerWords(1, via, file));
+
+      expect(words).not.toContain('create');
+      expect(words).not.toContain('--accept-danger');
+      expect(words).not.toContain('new file');
+    }
+  );
+
+  test('marks the file as a path', () => {
+    expect(acceptDangerWords(1, 'review', file, true)).toContainEqual(asPath(file));
   });
 });
 
-describe('acceptDangerWords, a new file', () => {
-  test('says a review’s file is new before the colon of the entries', () => {
-    expect(plain(acceptDangerWords(1, 'review', 'bfloo/accepted-dangers.yaml', true, true))).toBe(
-      'fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request (a new file: start it with the line dangers:):'
-    );
+describe('deployWords', () => {
+  test.each([
+    {
+      dangers: 1,
+      text: 'Or accept it at deploy, in a job a person approved: bfloo gate --accept-danger'
+    },
+    {
+      dangers: 2,
+      text: 'Or accept them at deploy, in a job a person approved: bfloo gate --accept-danger'
+    }
+  ])('tells the way at deploy for $dangers danger(s), with no stop', ({ dangers, text }) => {
+    expect(plain(deployWords(dangers))).toBe(text);
   });
 
-  test('says a gate’s file is new after its pull request, before the deploy way', () => {
-    expect(plain(acceptDangerWords(2, 'gate', 'bfloo/accepted-dangers.yaml', true, true))).toBe(
-      'fix the dangers, accept them in bfloo/accepted-dangers.yaml in a pull request (a new file: start it with the line dangers:), or accept them at deploy with bfloo gate --accept-danger.'
-    );
-  });
-
-  test('says nothing of a new file unless told', () => {
-    expect(
-      plain(acceptDangerWords(1, 'review', 'bfloo/accepted-dangers.yaml', true))
-    ).not.toContain('new file');
-    expect(plain(acceptDangerWords(1, 'gate', 'bfloo/accepted-dangers.yaml'))).not.toContain(
-      'new file'
-    );
-  });
-
-  test('is the next step’s too, as nextWords is told', () => {
-    expect(
-      plain(
-        nextWords(
-          recordOf({ findings: [FINDINGS['column-dropped']] }),
-          'bfloo/accepted-dangers.yaml',
-          true,
-          true
-        ) ?? []
-      )
-    ).toBe(
-      'fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request (a new file: start it with the line dangers:):'
-    );
+  test('marks the command as one, whole', () => {
+    expect(deployWords(1)).toContainEqual(asCommand('bfloo gate --accept-danger'));
   });
 });
 
@@ -440,11 +400,11 @@ describe('uncommittedWords', () => {
 });
 
 describe('nextWords', () => {
-  test('tells a failed review to fix the danger or accept it in the file', () => {
+  test('tells a failed review to fix the danger or accept it by adding to the file', () => {
     expect(nextWords(recordOf({ findings: [FINDINGS['column-dropped']] }))).toEqual([
-      'fix the danger, or accept it in ',
+      'fix the danger, or accept it: add this entry to ',
       asPath('bfloo/accepted-dangers.yaml'),
-      ' in this pull request.'
+      '.'
     ]);
   });
 
@@ -455,7 +415,7 @@ describe('nextWords', () => {
           recordOf({ findings: [FINDINGS['column-dropped'], FINDINGS['table-dropped']] })
         ) ?? []
       )
-    ).toBe('fix the dangers, or accept them in bfloo/accepted-dangers.yaml in this pull request.');
+    ).toBe('fix the dangers, or accept them: add these entries to bfloo/accepted-dangers.yaml.');
   });
 
   test('counts only the dangers no entry accepts', () => {
@@ -465,22 +425,31 @@ describe('nextWords', () => {
     });
 
     expect(plain(nextWords(record) ?? [])).toBe(
-      'fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request.'
+      'fix the danger, or accept it: add this entry to bfloo/accepted-dangers.yaml.'
     );
   });
 
-  test('names the file and ends with a colon as it is told to', () => {
+  test('names the file as it is told to', () => {
     expect(
       plain(
         nextWords(
           recordOf({ findings: [FINDINGS['column-dropped']] }),
-          'apps/api/bfloo/accepted-dangers.yaml',
+          'apps/api/bfloo/accepted-dangers.yaml'
+        ) ?? []
+      )
+    ).toBe('fix the danger, or accept it: add this entry to apps/api/bfloo/accepted-dangers.yaml.');
+  });
+
+  test('says to create the file when it is told the head commit has none', () => {
+    expect(
+      plain(
+        nextWords(
+          recordOf({ findings: [FINDINGS['column-dropped']] }),
+          'bfloo/accepted-dangers.yaml',
           true
         ) ?? []
       )
-    ).toBe(
-      'fix the danger, or accept it in apps/api/bfloo/accepted-dangers.yaml in this pull request:'
-    );
+    ).toBe('fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines.');
   });
 
   test('has nothing to say after a pass', () => {

@@ -14,7 +14,7 @@ import type { AcceptedDanger } from './types.ts';
 export interface Accepting {
   /**
    * The project's file of accepted dangers as a person is shown its path, from where bfloo runs:
-   * what the rows, the verdict and the next step name, with the line of an entry. The PR comment
+   * what the rows and the next step name, with the line of an entry. The PR comment
    * replaces it with the path from the repository's root (`commands/review/command.ts`).
    */
   file: string;
@@ -31,8 +31,8 @@ export interface Accepting {
    */
   skipped: readonly SkippedMatch[];
   /**
-   * Whether the head commit holds no file of accepted dangers, so the next step says the entries
-   * start one (as of 2026-11-23).
+   * Whether the head commit holds no file of accepted dangers, so the next step says to create it
+   * and the entries to paste are the whole new file, `dangers:` first (as of 2026-11-24).
    */
   newFile: boolean;
   /**

@@ -30,13 +30,8 @@ import { exitCodesLine } from '../program/help.fixtures.ts';
 import { commandHelp } from '../program/help.ts';
 import { parse } from '../program/parse.ts';
 import { optionsHelp } from '../program/wrong-call.ts';
-import { entryBlock, uncommittedNote } from '../report/accepting.ts';
-import {
-  acceptDangerWords,
-  deployedNameWords,
-  earlierNoteWords,
-  skippedWords
-} from '../report/review-words.ts';
+import { acceptingAdvice, uncommittedNote } from '../report/accepting.ts';
+import { deployedNameWords, earlierNoteWords, skippedWords } from '../report/review-words.ts';
 import { checkedWords, notCheckedWords, replayedWords } from '../report/scope-words.ts';
 import { countsLine } from './counts.ts';
 import { directionLines } from './direction.ts';
@@ -100,7 +95,7 @@ const REVIEW: Text = [
   ]).map((line) => indented(line, 2)),
   [],
   indented(
-    nextStep(['fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request.']),
+    nextStep(['fix the danger, or accept it: add this entry to bfloo/accepted-dangers.yaml.']),
     2
   ),
   indented(['What each finding means: ', urlLink(FINDINGS)], 2),
@@ -117,10 +112,7 @@ const REVIEW: Text = [
 // counts remarking what was accepted, the danger's row ending with where its entry is, the note
 // beside it, and no next step, since nothing is left to do
 const ACCEPTED_REVIEW: Text = [
-  verdictLine('review', { label: 'passed', tone: 'yellow' }, [
-    'nothing fails this pull request; 1 danger accepted by ',
-    asPath('bfloo/accepted-dangers.yaml')
-  ]),
+  verdictLine('review', { label: 'passed', tone: 'yellow' }, ['1 danger accepted']),
   [],
   ...directionLines({
     from: { name: 'main', commit: '6d062a8' },
@@ -172,10 +164,7 @@ const ACCEPTED_REVIEW: Text = [
 // (as of 2026-11-23): the same yellow pass, saying it was accepted earlier, the row ending with
 // `accepted earlier` and where its entry is, and a note under the row saying to check the reason
 const ACCEPTED_EARLIER_REVIEW: Text = [
-  verdictLine('review', { label: 'passed', tone: 'yellow' }, [
-    'nothing fails this pull request; 1 danger accepted earlier in ',
-    asPath('bfloo/accepted-dangers.yaml')
-  ]),
+  verdictLine('review', { label: 'passed', tone: 'yellow' }, ['1 danger accepted earlier']),
   [],
   ...directionLines({
     from: { name: 'main', commit: '6d062a8' },
@@ -263,44 +252,36 @@ function gateFrame(
 
 // A gate that an entry accepts by a type change's final type, the net change from the commit
 // deployed, with the type the entry says it went from (as of 2026-11-23)
-const GATE_FINAL_TYPE: Text = gateFrame(
-  'passed',
-  ['nothing blocks this deploy; 1 danger accepted by its final type'],
-  {
-    name: 'age',
-    text: [
-      'type changed: values may not fit (accepted by its final type, ',
-      asPath('bfloo/accepted-dangers.yaml:2'),
-      '; the entry says ',
-      asKey('from'),
-      ' ',
-      asName('bigint'),
-      ')'
-    ],
-    code: 'type-changed'
-  }
-);
+const GATE_FINAL_TYPE: Text = gateFrame('passed', ['1 danger accepted'], {
+  name: 'age',
+  text: [
+    'type changed: values may not fit (accepted by its final type, ',
+    asPath('bfloo/accepted-dangers.yaml:2'),
+    '; the entry says ',
+    asKey('from'),
+    ' ',
+    asName('bigint'),
+    ')'
+  ],
+  code: 'type-changed'
+});
 
 // The same with an entry the commit deployed already held: `accepted earlier by its final type`,
 // and the gate's note under the row (as of 2026-11-23)
-const GATE_FINAL_TYPE_EARLIER: Text = gateFrame(
-  'passed',
-  ['nothing blocks this deploy; 1 danger accepted earlier by its final type'],
-  {
-    name: 'age',
-    text: [
-      'type changed: values may not fit (accepted earlier by its final type, ',
-      asPath('bfloo/accepted-dangers.yaml:2'),
-      '; the entry says ',
-      asKey('from'),
-      ' ',
-      asName('bigint'),
-      ')'
-    ],
-    code: 'type-changed',
-    after: [earlierNoteWords('gate')]
-  }
-);
+const GATE_FINAL_TYPE_EARLIER: Text = gateFrame('passed', ['1 danger accepted earlier'], {
+  name: 'age',
+  text: [
+    'type changed: values may not fit (accepted earlier by its final type, ',
+    asPath('bfloo/accepted-dangers.yaml:2'),
+    '; the entry says ',
+    asKey('from'),
+    ' ',
+    asName('bigint'),
+    ')'
+  ],
+  code: 'type-changed',
+  after: [earlierNoteWords('gate')]
+});
 
 // A blocked gate whose danger an entry names by another column name: the gate's note says what
 // the commit deployed has, never that a rename happened (as of 2026-11-23)
@@ -311,10 +292,11 @@ const GATE_NAME_NEAR_MISS: Text = gateFrame('failed', ['1 danger blocks this dep
   after: [deployedNameWords('bfloo/accepted-dangers.yaml:2', 'nickname', 'main 35e3b30', 'nick')]
 });
 
-// A failed review as the design draws it for an entry to paste (as of 2026-11-23): a note under
+// A failed review as the design draws it for an entry to paste (as of 2026-11-24): a note under
 // the blocked row that an entry for another database skipped it, the hint that the file has
-// changes not committed, the next step for a file that is new, and the entry as the file holds
-// it: after a blank line, two spaces in, no bar, and a blank line
+// changes not committed, the next step for a file that is new, and the whole new file between two
+// dim rules: `dangers:` at the margin, the entry two spaces in, no bar; then the link to how to
+// accept a danger
 const PASTE_REVIEW: Text = [
   verdictLine('review', { label: 'failed', tone: 'red' }, ['1 danger blocks this pull request']),
   [],
@@ -357,14 +339,17 @@ const PASTE_REVIEW: Text = [
     '751f309'
   ).map((line) => indented(line, 2)),
   [],
-  indented(nextStep(acceptDangerWords(1, 'review', 'bfloo/accepted-dangers.yaml', true, true)), 2),
-  ...entryBlock([
-    '- code: column-dropped',
-    '  schema: public',
-    '  table: users',
-    '  column: nickname',
-    '  reason: <why it is safe>'
-  ]).map((line) => indented(line, 2)),
+  ...acceptingAdvice('review', 1, {
+    ...NO_ACCEPTING,
+    newFile: true,
+    entries: [
+      '- code: column-dropped',
+      '  schema: public',
+      '  table: users',
+      '  column: nickname',
+      '  reason: <why it is safe>'
+    ]
+  }).map((line) => ('flush' in line ? line.flush : indented(line, 2))),
   indented(['What each finding means: ', urlLink(FINDINGS)], 2)
 ];
 
@@ -961,7 +946,7 @@ describe('the gallery', () => {
         '  ├─ ✗ nickname          dropped: its data is lost  column-dropped',
         '  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added',
         '',
-        '  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request.',
+        '  Next: fix the danger, or accept it: add this entry to bfloo/accepted-dangers.yaml.',
         `  What each finding means: ${FINDINGS}`,
         '',
         '  Replayed on PostgreSQL 16.11.',
@@ -976,7 +961,7 @@ describe('the gallery', () => {
   test('reads an accepted review as the design says in a pipe: a yellow pass, the remark, the row ending with its entry, no next step', () => {
     expect(render(ACCEPTED_REVIEW, 0)).toBe(
       [
-        'bfloo review · passed · nothing fails this pull request; 1 danger accepted by bfloo/accepted-dangers.yaml',
+        'bfloo review · passed · 1 danger accepted',
         '',
         '  main 6d062a8 ──▶ drop-nickname 751f309',
         '  from where drop-nickname branched off main',
@@ -996,7 +981,7 @@ describe('the gallery', () => {
   test('reads a review accepted by an earlier entry as the design says in a pipe: accepted earlier, and a note under the row', () => {
     expect(render(ACCEPTED_EARLIER_REVIEW, 0)).toBe(
       [
-        'bfloo review · passed · nothing fails this pull request; 1 danger accepted earlier in bfloo/accepted-dangers.yaml',
+        'bfloo review · passed · 1 danger accepted earlier',
         '',
         '  main 6d062a8 ──▶ drop-nickname 751f309',
         '  from where drop-nickname branched off main',
@@ -1016,7 +1001,7 @@ describe('the gallery', () => {
   test('reads a gate accepted by a final type as the design says in a pipe: the type the entry says it went from', () => {
     expect(render(GATE_FINAL_TYPE, 0)).toBe(
       [
-        'bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by its final type',
+        'bfloo gate · passed · 1 danger accepted',
         '',
         '  main 35e3b30 ──▶ main 751f309',
         '  from the commit deployed to the head',
@@ -1035,7 +1020,7 @@ describe('the gallery', () => {
   test('reads a gate accepted earlier by a final type with the gate’s note under the row, in a pipe', () => {
     expect(render(GATE_FINAL_TYPE_EARLIER, 0)).toBe(
       [
-        'bfloo gate · passed · nothing blocks this deploy; 1 danger accepted earlier by its final type',
+        'bfloo gate · passed · 1 danger accepted earlier',
         '',
         '  main 35e3b30 ──▶ main 751f309',
         '  from the commit deployed to the head',
@@ -1088,14 +1073,18 @@ describe('the gallery', () => {
         '',
         '  • bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit (drop-nickname 751f309)',
         '',
-        '  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request (a new file: start it with the line dangers:):',
+        '  Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines.',
         '',
+        `  ${'─'.repeat(30)}`,
+        'dangers:',
         '  - code: column-dropped',
         '    schema: public',
         '    table: users',
         '    column: nickname',
         '    reason: <why it is safe>',
+        `  ${'─'.repeat(30)}`,
         '',
+        `  How to accept a danger: ${ACCEPTED_DANGERS_DOCS}`,
         `  What each finding means: ${FINDINGS}`,
         ''
       ].join('\n')
@@ -1114,7 +1103,7 @@ describe('the gallery', () => {
     const lines = render(ACCEPTED_REVIEW, 16, 120, true).split('\n');
 
     expect(lines[0]).toBe(
-      '\x1b[1mbfloo review\x1b[22m \x1b[1m\x1b[30m\x1b[43m passed \x1b[49m\x1b[39m\x1b[22m nothing fails this pull request; 1 danger accepted by \x1b[36mbfloo/accepted-dangers.yaml\x1b[39m'
+      '\x1b[1mbfloo review\x1b[22m \x1b[1m\x1b[30m\x1b[43m passed \x1b[49m\x1b[39m\x1b[22m 1 danger accepted'
     );
     expect(lines[8]).toContain('(accepted, \x1b[36mbfloo/accepted-dangers.yaml:5\x1b[39m)');
   });
@@ -1134,8 +1123,8 @@ describe('the gallery', () => {
         '  └─ • users_email_idx   index added: writes to users wait while it is built,',
         '                         unless it is built CONCURRENTLY             index-added',
         '',
-        '  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull',
-        '        request.',
+        '  Next: fix the danger, or accept it: add this entry to',
+        '        bfloo/accepted-dangers.yaml.',
         '  What each finding means:',
         `  ${FINDINGS}`,
         '',
@@ -1164,8 +1153,8 @@ describe('the gallery', () => {
         '  \x1b[2m└─ \x1b[22m\x1b[90m•\x1b[39m \x1b[1musers_email_idx\x1b[22m   index added: writes to users wait while it is built,',
         '                         unless it is built CONCURRENTLY             \x1b[2mindex-added\x1b[22m',
         '',
-        '  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull',
-        '        request.',
+        '  Next: fix the danger, or accept it: add this entry to',
+        '        bfloo/accepted-dangers.yaml.',
         '  What each finding means:',
         `  \x1b]8;;${FINDINGS}\x1b\\\x1b[4m\x1b[34m${FINDINGS}\x1b[39m\x1b[24m\x1b]8;;\x1b\\`,
         '',

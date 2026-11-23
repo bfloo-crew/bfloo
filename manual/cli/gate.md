@@ -56,9 +56,10 @@ The replay works exactly as in [`bfloo review`](review.md#what-it-reads-and-writ
 `BFLOO_REPLAY_DATABASE_URL` or a PostgreSQL started with Docker and removed after, the same
 variables, the same time limit, the same [lock on the address](review.md#what-it-reads-and-writes)
 (a second run on one `BFLOO_REPLAY_DATABASE_URL` is refused), the same sweep of the checkouts a
-killed run left, and the same [warning for a repository with git submodules](review.md#what-it-reads-and-writes),
-which the replay does not check out: a migration inside one is not run, and the gate says so once,
-as a warning line above `Replayed on …` in the footer, with `submodules: true` in the record. One
+killed run left, and the same
+[warning for a repository with git submodules](review.md#what-it-reads-and-writes), which the
+replay does not check out: a migration inside one is not run, and the gate says so once, as a
+warning line above `Replayed on …` in the footer, with `submodules: true` in the record. One
 difference: `--deployed` is used as it is, not a merge base. It is the commit the target is at. As
 in review, a transaction pooler does not keep the lock's session: give a direct address.
 
@@ -91,7 +92,8 @@ A `passed` gate speaks only for what was checked: the tables, columns, constrain
 enum types of the structures it read. Every gate report says so in two lines in its footer, after
 a third that says which PostgreSQL the migrations were replayed on (`Replayed on PostgreSQL
 16.15.`, in full as the server names it, which the record holds as `postgres_version`), and its
-record holds both lists as `checked` and `not_checked`, whatever its outcome: `Checked: tables, columns, constraints, indexes and enum types.` and
+record holds both lists as `checked` and `not_checked`, whatever its outcome:
+`Checked: tables, columns, constraints, indexes and enum types.` and
 `Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.` A change to
 a view, a function, a trigger, a sequence, a row-security policy, a role, a grant or a row is
 neither drift nor a finding
@@ -117,19 +119,21 @@ entry with a `database` matches only the database of the target
 environment that it names; the gate knows the target's name from the config. Drift is not accepted
 by an entry, any more than by the switch below.
 
-The first line says which file accepted the dangers, the counts say how many, and each accepted
-row ends with the file and the line of the entry: `(accepted, bfloo/accepted-dangers.yaml:5)`. A
-danger no entry accepts blocks the deploy, and the next step gives the entry to paste (with a
-`database` line when the config has more than one database). An entry that names a danger but
-differs from it in one key adds a note under the danger's row (a name that differs is told as the
-name the commit deployed has, as [the next section](#a-deploy-that-spans-several-pull-requests)
-shows); an entry that matches nothing is not mentioned.
+The first line says how many dangers were accepted (`passed · 2 dangers accepted`), the counts say
+how many too, and each accepted row ends with the file and the line of the entry:
+`(accepted, bfloo/accepted-dangers.yaml:5)`. A danger no entry accepts blocks the deploy, and the
+next step gives the entry to paste (with a `database` line when the config has more than one
+database). An entry that names a danger but differs from it in one key adds a note under the
+danger's row (a name that differs is told as the name the commit deployed has, as
+[the next section](#a-deploy-that-spans-several-pull-requests) shows); an entry that matches
+nothing is not mentioned.
 
 An entry that the commit already deployed (`--deployed`) holds too, with the same code, database and
 keys, still accepts, and is told as earlier: `(accepted earlier, bfloo/accepted-dangers.yaml:5)`,
 with the note `the entry was already deployed: check that its reason still holds` under its row,
-and `1 danger accepted earlier in bfloo/accepted-dangers.yaml` in the first line. A first line that
-counts both says `2 dangers accepted by bfloo/accepted-dangers.yaml, 1 of them earlier`. What is
+and `1 danger accepted earlier` in the first line. A first line that counts both says
+`2 dangers accepted, 1 of them earlier`. A danger `--accept-danger` let through is counted too, and
+only its row says which way it passed. What is
 accepted does not change: an entry that was there before still lets the danger through.
 [Accepted dangers](accepted-dangers.md) tells the file in full.
 
@@ -171,14 +175,18 @@ bfloo gate · blocked · 1 danger is not accepted
   └─ ✗ nick   dropped: its data is lost  column-dropped
               bfloo/accepted-dangers.yaml:2 accepts it as nickname; the commit deployed, deployed-production a41468e, has it as nick: accept it under that name for this deploy
 
-  Next: fix the danger, accept it in bfloo/accepted-dangers.yaml in a pull request, or accept it at deploy with bfloo gate --accept-danger.
+  Next: fix the danger, or accept it: add this entry to bfloo/accepted-dangers.yaml in a pull request.
 
+  ──────────────────────────────
   - code: column-dropped
     schema: public
     table: users
     column: nick
     reason: <why it is safe>
+  ──────────────────────────────
 
+  Or accept it at deploy, in a job a person approved: bfloo gate --accept-danger
+  How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
@@ -203,7 +211,7 @@ under the name the commit deployed has, in either of two ways:
 With the entry for `nick` beside the other, the same gate passes:
 
 ```text
-bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by bfloo/accepted-dangers.yaml
+bfloo gate · passed · 1 danger accepted
 
   production matches deployed-production a41468e  ✓ no drift
   deployed-production a41468e ──▶ main 4f065d7
@@ -244,7 +252,7 @@ final type**: when its code, `schema`, `table`, `column` and `to` equal the find
 its `from` says. The row says so, and what the entry says it went from:
 
 ```text
-bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by bfloo/accepted-dangers.yaml
+bfloo gate · passed · 1 danger accepted
 
   production matches deployed-production 2a94ef7  ✓ no drift
   deployed-production 2a94ef7 ──▶ main 231d841
@@ -296,7 +304,7 @@ approved, such as a GitHub environment with required reviewers, and never in the
 every push. A run with it says how many findings it let through, in the first line when the gate
 passes and in the counts (`1 danger (1 accepted)`), and marks each of them
 `(accepted, --accept-danger)`. When the file accepts some dangers and the switch the rest, the
-first line names both: `2 dangers accepted by bfloo/accepted-dangers.yaml and --accept-danger`.
+first line counts them together, `2 dangers accepted`, and each row says which way it passed.
 With drift present, the gate is still blocked, and its first line says the drift is why.
 
 ### Knowing which commit is deployed
@@ -857,14 +865,19 @@ bfloo gate · blocked · 1 danger is not accepted
   ├─ ✗ nickname          dropped: its data is lost  column-dropped
   └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
 
-  Next: fix the danger, accept it in bfloo/accepted-dangers.yaml in a pull request (a new file: start it with the line dangers:), or accept it at deploy with bfloo gate --accept-danger.
+  Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines in a pull request.
 
+  ──────────────────────────────
+dangers:
   - code: column-dropped
     schema: public
     table: users
     column: nickname
     reason: <why it is safe>
+  ──────────────────────────────
 
+  Or accept it at deploy, in a job a person approved: bfloo gate --accept-danger
+  How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
@@ -880,9 +893,15 @@ differences), and the two commits compared. The rest reads as in
 [`bfloo review`](review.md#what-the-text-shows): the counts, the findings as a tree by table, the
 next step and the tables left out.
 
-The entry to paste is printed as the file holds an entry, two spaces in with no bar, so it pastes
-under `dangers:`. When the commit being deployed holds no `bfloo/accepted-dangers.yaml`, as here,
-the next step adds `(a new file: start it with the line dangers:)` after the pull request. A danger
+The entry to paste is printed between two dim rules as the file holds an entry, two spaces in with
+no bar, so it pastes under `dangers:`. When the commit being deployed holds no
+`bfloo/accepted-dangers.yaml`, as here, the next step says to create the file with these lines, and
+the lines between the rules are the whole new file, `dangers:` first at the left edge; with a file,
+it says `add this entry to` it. Both end with `in a pull request`: that is where the project's file
+changes. The line under the rules is the other way, at deploy: `--accept-danger`, which a person
+approves in the job that sets it (see
+[Letting a danger through with a person's approval](#letting-a-danger-through-with-a-persons-approval)).
+A link to [Accepted dangers](accepted-dangers.md) follows. A danger
 that an entry names exactly for another database than the target's is told under its row
 (`... accepts this for the database analytics; this run checks main`), as
 [Accepted dangers](accepted-dangers.md#which-database-an-entry-applies-to) shows.
@@ -909,14 +928,19 @@ bfloo gate · blocked · 1 danger is not accepted
 
   • bfloo/accepted-dangers.yaml has changes that are not committed: the gate reads the commit (drop-nickname 35d7349)
 
-  Next: fix the danger, accept it in bfloo/accepted-dangers.yaml in a pull request (a new file: start it with the line dangers:), or accept it at deploy with bfloo gate --accept-danger.
+  Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines in a pull request.
 
+  ──────────────────────────────
+dangers:
   - code: column-dropped
     schema: public
     table: users
     column: nickname
     reason: <why it is safe>
+  ──────────────────────────────
 
+  Or accept it at deploy, in a job a person approved: bfloo gate --accept-danger
+  How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
@@ -935,7 +959,7 @@ bfloo gate --env production --deployed main --migrate 'bun run scripts/migrate.t
 ```
 
 ```text
-bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by --accept-danger
+bfloo gate · passed · 1 danger accepted
 
   production matches main 7ecf845  ✓ no drift
   main 7ecf845 ──▶ drop-nickname 6775104
@@ -963,7 +987,7 @@ The same deploy, when the commit being deployed holds the entry of
 no `--accept-danger` is given:
 
 ```text
-bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by bfloo/accepted-dangers.yaml
+bfloo gate · passed · 1 danger accepted
 
   production matches main 5c7c1ac  ✓ no drift
   main 5c7c1ac ──▶ drop-nickname e333b48
@@ -990,7 +1014,7 @@ When the commit deployed now holds the same entry, the danger still passes, and 
 and the row say the entry is earlier, with a note to check its reason:
 
 ```text
-bfloo gate · passed · nothing blocks this deploy; 1 danger accepted earlier in bfloo/accepted-dangers.yaml
+bfloo gate · passed · 1 danger accepted earlier
 
   production matches main aa424af  ✓ no drift
   main aa424af ──▶ drop-nickname a03b12a
