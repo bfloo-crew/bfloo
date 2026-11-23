@@ -37,6 +37,9 @@ import { recordedProgress } from '../../test/progress.fixtures.ts';
 import { MASKED_VERSION, maskedVersion, versionOf } from '../../test/server-version.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
+// The rule above and below the entries to paste, as a pipe shows it: 30 columns, two spaces in
+const RULE = `  ${'─'.repeat(30)}`;
+
 // The test migrator's file, by its absolute path
 const MIGRATOR = join(import.meta.dirname, '../../test/migrator.fixtures.ts');
 
@@ -540,15 +543,20 @@ describePostgres("the run's server", () => {
           '  users',
           '  └─ ✗ email   dropped: its data is lost  column-dropped',
           '',
-          '  Next: fix the danger, accept it in bfloo/accepted-dangers.yaml in a pull request (a new file: start it with the line dangers:), or accept it at deploy with bfloo gate --accept-danger.',
+          '  Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines in a pull request.',
           '',
+          RULE,
+          'dangers:',
           '  - code: column-dropped',
           '    schema: public',
           '    table: users',
           '    column: email',
           '    database: main',
           '    reason: <why it is safe>',
+          RULE,
           '',
+          '  Or accept it at deploy, in a job a person approved: bfloo gate --accept-danger',
+          `  How to accept a danger: ${ACCEPTED_DANGERS_DOCS}`,
           `  What each finding means: ${FINDINGS_DOCS}`
         )
       );
@@ -591,9 +599,7 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(0);
       expect(outcome.stderr).toBe('');
-      expect(outcome.stdout).toStartWith(
-        'bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by --accept-danger\n'
-      );
+      expect(outcome.stdout).toStartWith('bfloo gate · passed · 1 danger accepted\n');
       expect(outcome.stdout).toContain('  1 change   ✗ 1 danger (1 accepted)');
       expect(outcome.stdout).toContain(
         '  └─ ✗ email   dropped: its data is lost (accepted, --accept-danger)  column-dropped\n'
@@ -1893,9 +1899,7 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(0);
       expect(outcome.stderr).toBe('');
-      expect(outcome.stdout).toStartWith(
-        'bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by bfloo/accepted-dangers.yaml\n'
-      );
+      expect(outcome.stdout).toStartWith('bfloo gate · passed · 1 danger accepted\n');
       expect(outcome.stdout).toContain('  1 change   ✗ 1 danger (1 accepted)');
       expect(outcome.stdout).toContain(
         '  └─ ✗ email   dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:2)  column-dropped\n'
@@ -1943,9 +1947,7 @@ describePostgres("the run's server", () => {
       const outcome = await gate(argsOf(), repo, shell);
 
       expect(outcome.exitCode).toBe(0);
-      expect(outcome.stdout).toStartWith(
-        'bfloo gate · passed · nothing blocks this deploy; 1 danger accepted earlier in bfloo/accepted-dangers.yaml\n'
-      );
+      expect(outcome.stdout).toStartWith('bfloo gate · passed · 1 danger accepted earlier\n');
       expect(outcome.stdout).toContain(
         '  └─ ✗ email   dropped: its data is lost (accepted earlier, bfloo/accepted-dangers.yaml:2)  column-dropped\n' +
           '               the entry was already deployed: check that its reason still holds\n'
@@ -2001,7 +2003,7 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(0);
       expect(outcome.stdout).toStartWith(
-        'bfloo gate · passed · nothing blocks this deploy; 3 dangers accepted by bfloo/accepted-dangers.yaml and --accept-danger, 1 of them earlier\n'
+        'bfloo gate · passed · 3 dangers accepted, 1 of them earlier\n'
       );
       expect(outcome.stdout).toContain('(accepted earlier, bfloo/accepted-dangers.yaml:2)');
       expect(outcome.stdout).toContain('(accepted, bfloo/accepted-dangers.yaml:7)');
@@ -2022,9 +2024,7 @@ describePostgres("the run's server", () => {
       const outcome = await gate(argsOf('--accept-danger'), repo, shell);
 
       expect(outcome.exitCode).toBe(0);
-      expect(outcome.stdout).toStartWith(
-        'bfloo gate · passed · nothing blocks this deploy; 2 dangers accepted by bfloo/accepted-dangers.yaml and --accept-danger\n'
-      );
+      expect(outcome.stdout).toStartWith('bfloo gate · passed · 2 dangers accepted\n');
       expect(outcome.stdout).toContain('(accepted, bfloo/accepted-dangers.yaml:2)');
       expect(outcome.stdout).toContain('(accepted, --accept-danger)');
     });
@@ -2080,7 +2080,7 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(1);
       expect(outcome.stdout).toContain('\n  - code: column-dropped\n');
-      expect(outcome.stdout).toContain('    reason: <why it is safe>\n\n');
+      expect(outcome.stdout).toContain(`    reason: <why it is safe>\n${RULE}\n\n`);
       expect(outcome.stdout).not.toContain('database:');
     });
 
@@ -2094,7 +2094,9 @@ describePostgres("the run's server", () => {
         '  └─ ✗ email   dropped: its data is lost  column-dropped\n' +
           '               bfloo/accepted-dangers.yaml:2 names emial: did you mean email?\n'
       );
-      expect(outcome.stdout).toContain('  Next: fix the danger, accept it in');
+      expect(outcome.stdout).toContain(
+        '  Next: fix the danger, or accept it: add this entry to bfloo/accepted-dangers.yaml in a pull request.'
+      );
     });
 
     test('says the file is new in the next step only when the head commit holds none', async () => {
@@ -2105,9 +2107,9 @@ describePostgres("the run's server", () => {
       const held = await droppingWith(entryFor('emial'));
 
       expect((await gate(argsOf(), none.repo, none.shell)).stdout).toContain(
-        'in a pull request (a new file: start it with the line dangers:), or accept it at deploy'
+        `create bfloo/accepted-dangers.yaml with these lines in a pull request.\n\n${RULE}\ndangers:\n  - code: column-dropped\n`
       );
-      expect((await gate(argsOf(), held.repo, held.shell)).stdout).not.toContain('a new file');
+      expect((await gate(argsOf(), held.repo, held.shell)).stdout).not.toContain('create bfloo');
     });
 
     test('hints that the file has changes not committed, just above the next step, the head checked out', async () => {

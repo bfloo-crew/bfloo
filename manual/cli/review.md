@@ -155,19 +155,23 @@ types before and after, and says why it is safe in `reason`; every value must eq
 exactly. An entry with a `database` matches only a run that names that database with `--db`; one
 without matches every run.
 
-A review whose dangers are all accepted passes, in yellow, and says so: the first line names the
-file, the counts say how many dangers were accepted, and each accepted row ends with the file and
-the line of the entry. The record says how each finding was accepted in its `accepted`. A danger no
-entry accepts fails the check as before, and the next step gives the entry to paste. An entry that
+A review whose dangers are all accepted passes, in yellow, and says so: the first line says
+`passed · 1 danger accepted` (the count, and nothing else), the counts line says how many dangers
+were accepted, and each accepted row ends with the file and the line of the entry. The record says
+how each finding was accepted in its `accepted`. A danger no entry accepts fails the check as
+before, and the next step gives the entry to paste. An entry that
 names a danger but differs from it in one key, such as a typo in a column, adds a note under the
 danger's row. So does an entry that names the danger exactly but is for another database: the note
 says which entry, which database it is for and what this run named
 (`this run named no database (--db)`, or `this run checks main`); the danger still fails the
 check. An entry that matches nothing is not mentioned.
 
-The entry to paste is printed as the file holds an entry, so it pastes straight under `dangers:`.
-When the head commit holds no `bfloo/accepted-dangers.yaml` yet, the next step adds
-`(a new file: start it with the line dangers:)`.
+The next step says to add the entry to the file, and the entry is printed between two dim rules as
+the file holds an entry, two spaces in, so it pastes straight under `dangers:`. When the head commit
+holds no `bfloo/accepted-dangers.yaml` yet, the next step says to create the file with these lines,
+and the lines between the rules are the whole new file, `dangers:` first at the left edge. A link to
+[Accepted dangers](accepted-dangers.md) follows the entry. A review never names `--accept-danger`:
+that switch is the gate's.
 
 When the head is the commit checked out in your folder and `bfloo/accepted-dangers.yaml` there
 differs from the commit's (edited, staged, untracked or deleted), the text adds a line above the
@@ -178,8 +182,8 @@ the record or `--json`.
 An entry that the file at the merge base already holds (the same code, database and keys) still
 accepts, and is told as earlier: the row ends with `(accepted earlier, bfloo/accepted-dangers.yaml:5)`,
 a note under it says `the entry is older than this pull request: check that its reason still holds`,
-and the first line says `1 danger accepted earlier in bfloo/accepted-dangers.yaml`. With new and
-earlier entries together it says `2 dangers accepted by bfloo/accepted-dangers.yaml, 1 of them earlier`.
+and the first line says `1 danger accepted earlier`. With new and earlier entries together it says
+`2 dangers accepted, 1 of them earlier`.
 Every key, every message and how to make the approval mean something are in
 [Accepted dangers](accepted-dangers.md).
 
@@ -212,16 +216,18 @@ triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16
   built CONCURRENTLY
   ([index-added](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#index-added))
 
-**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request (a new
-file: start it with the line dangers:):
+**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.
 
 ```yaml
-- code: column-dropped
-  schema: public
-  table: users
-  column: nickname
-  reason: <why it is safe>
+dangers:
+  - code: column-dropped
+    schema: public
+    table: users
+    column: nickname
+    reason: <why it is safe>
 ```
+
+[How to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)
 
 <details>
 <summary>All changes (3)</summary>
@@ -276,8 +282,9 @@ so migrations inside one are not run_`.
   none. When an earlier entry accepts a danger, a line of its own follows:
   `1 danger is accepted by an entry from before this pull request.` and `Check that its reason still holds for this change.`
   (`are` and `their` for several). A danger an entry nearly names has the text's note as a bullet under it.
-- `Next:` after a failed review, the same step the text gives, then the entries to paste as a
-  block of YAML.
+- `Next:` after a failed review, the same step the text gives, then what goes into the file as a
+  block of YAML (the entries two spaces in, and `dangers:` first for a new file), then a link to
+  [Accepted dangers](accepted-dangers.md). The block has no rules: its fence sets it apart.
 - Every change by table, and the tables left out, each folded away until opened. A long list is
   cut to what GitHub allows in one comment (65,536 characters) and ends with
   `- and N more, see the review record`.
@@ -488,14 +495,18 @@ bfloo review · failed · 1 danger blocks this pull request
   ├─ ✗ nickname          dropped: its data is lost  column-dropped
   └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
 
-  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request (a new file: start it with the line dangers:):
+  Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines.
 
+  ──────────────────────────────
+dangers:
   - code: column-dropped
     schema: public
     table: users
     column: nickname
     reason: <why it is safe>
+  ──────────────────────────────
 
+  How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
@@ -506,10 +517,11 @@ bfloo review · failed · 1 danger blocks this pull request
   Wrote the record to record.json.
 ```
 
-The exit code is `1`. The entry is printed as the file holds one, two spaces in and with no bar, so
-you can copy the lines and paste them under `dangers:`. A project with no
-`bfloo/accepted-dangers.yaml` yet gets `(a new file: start it with the line dangers:)` in the next
-step. While it runs, a checklist of the steps is shown on stderr, each with its time
+The exit code is `1`. This project has no `bfloo/accepted-dangers.yaml` yet, so the next step says
+to create it, and the lines between the two rules are the whole file, `dangers:` first at the left
+edge and the entry two spaces in, with no bar: copy them as they are. When the file exists, the
+next step says `add this entry to` it, and the lines are the entry alone, to paste under
+`dangers:`. While it runs, a checklist of the steps is shown on stderr, each with its time
 (not with `--json`, in a pipe or in CI, where `CI` is set to anything but nothing, `0` or `false`).
 
 ### A file with changes not committed
@@ -529,14 +541,18 @@ bfloo review · failed · 1 danger blocks this pull request
 
   • bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit (drop-nickname 01ede3a)
 
-  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request (a new file: start it with the line dangers:):
+  Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines.
 
+  ──────────────────────────────
+dangers:
   - code: column-dropped
     schema: public
     table: users
     column: nickname
     reason: <why it is safe>
+  ──────────────────────────────
 
+  How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
@@ -566,7 +582,7 @@ dangers:
 ```
 
 ```text
-bfloo review · passed · nothing fails this pull request; 1 danger accepted by bfloo/accepted-dangers.yaml
+bfloo review · passed · 1 danger accepted
 
   main 5c7c1ac ──▶ drop-nickname e333b48
   from where drop-nickname branched off main
@@ -595,7 +611,7 @@ merged before, a pull request that drops the column again passes the same way, a
 that nobody approved the entry for this change:
 
 ```text
-bfloo review · passed · nothing fails this pull request; 1 danger accepted earlier in bfloo/accepted-dangers.yaml
+bfloo review · passed · 1 danger accepted earlier
 
   main aa424af ──▶ drop-nickname a03b12a
   from where drop-nickname branched off main

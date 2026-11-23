@@ -22,10 +22,10 @@ On each run, in your job:
    after each, in memory, and the two are compared. A column renamed is told from a column dropped
    and added again by PostgreSQL's own ids. [How it works](how-it-works.md) tells more.
 4. It writes the result as the pull request's comment (updated on each push, never repeated), as
-   the job summary, and as a JSON record, and fails the job when a finding is a `danger` no entry accepts. The
-   dangers are the steps that lose data or can fail a deploy: [Findings](findings.md) lists them
-   all, with the safe way to write each step. Constraint, index and partition changes are warnings
-   or notes, never dangers: see [Findings](findings.md).
+   the job summary, and as a JSON record, and fails the job when a finding is a `danger` no entry
+   accepts. The dangers are the steps that lose data or can fail a deploy:
+   [Findings](findings.md) lists them all, with the safe way to write each step. Constraint, index
+   and partition changes are warnings or notes, never dangers: see [Findings](findings.md).
 
    The comment is posted only on a `pull_request` event, and not for a fork's pull request; on
    other events the review is in the job summary and the outputs.
@@ -34,8 +34,9 @@ On each run, in your job:
 
 The comment is the one [`bfloo review --comment`](review.md#the-pull-request-comment) writes: the
 verdict as a heading, the two sides compared, the counts as a table, a line in italics saying
-what was checked and what was not and which PostgreSQL the migrations were replayed on, the findings under the table each is about, and what to do
-next, with the entry to paste. For a pull request that drops a column:
+what was checked and what was not and which PostgreSQL the migrations were replayed on, the
+findings under the table each is about, and what to do next, with the entry to paste. For a pull
+request that drops a column:
 
 ````text
 <!-- bfloo:review -->
@@ -57,16 +58,18 @@ triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16
 - ❌ **`nickname`**: dropped: its data is lost
   ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))
 
-**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request (a new
-file: start it with the line dangers:):
+**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.
 
 ```yaml
-- code: column-dropped
-  schema: public
-  table: users
-  column: nickname
-  reason: <why it is safe>
+dangers:
+  - code: column-dropped
+    schema: public
+    table: users
+    column: nickname
+    reason: <why it is safe>
 ```
+
+[How to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)
 
 <details>
 <summary>All changes (1)</summary>
@@ -102,7 +105,7 @@ checks that the reason still holds. [Accepted dangers](accepted-dangers.md#old-e
 
 ```text
 <!-- bfloo:review -->
-## ⚠️ bfloo review: passed: nothing fails this pull request; 1 danger accepted by `bfloo/accepted-dangers.yaml`
+## ⚠️ bfloo review: passed: 1 danger accepted
 
 `main` c0606e7 → `drop-nickname` 84f4dfd
 

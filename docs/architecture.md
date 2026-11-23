@@ -292,29 +292,37 @@ this list: a change that adds, moves or removes a file updates it.
   record, which `acceptance/accepting.ts`'s `acceptingOf` makes once from the file's entries and
   the findings (the file's path as a person is shown it, the entries to paste, the near misses and
   the skipped matches, whether the file is new and whether the working folder's has changes not
-  committed); the entries as the block under a next step, with no bars, two spaces in and a blank
-  line each side, `entryBlock`, and the hint of changes not committed, `uncommittedNote`),
-  `plural.ts` (a count and its word), `findings-link.ts` (the line to the page that tells each
-  finding), `footer.ts` (which PostgreSQL the replay ran on, what was checked and what was not, the
-  tables left out and the files written, dim), `scope-words.ts` (the sentences
+  committed); as of 2026-11-24, `acceptingAdvice`, the one place both commands take what to do
+  about the dangers nothing accepts from: the next step, the entries as the block (`entryBlock`: a
+  blank line, a dim rule, the lines as the file holds them with no bars and two spaces in,
+  `dangers:` first at the margin for a new file, a rule, a blank line), for a gate the way at
+  deploy, and the link to how to accept a danger; `fileLines`, the same lines for the comment's
+  fence; and the hint of changes not committed, `uncommittedNote`),
+  `accepted-dangers-link.ts` (the line to the page that tells how to accept a danger, as of
+  2026-11-24), `plural.ts` (a count and its word), `findings-link.ts` (the line to the page that
+  tells each finding), `footer.ts` (which PostgreSQL the replay ran on, what was checked and what
+  was not, the tables left out and the files written, dim), `scope-words.ts` (the sentences
   `Replayed on PostgreSQL 16.11.`, `Checked: ...` and `Not checked: ...`, the last two told from
   the snapshot's two lists, for the footer and the comment's italic line, as of 2026-11-23) and
-  `assemble.ts` (the verdict, then each part under it, set apart by a blank line). Added on 2026-11-22: `review-words.ts`
+  `assemble.ts` (the verdict, then each part under it, set apart by a blank line, a line marked
+  `flush` staying at the margin). Added on 2026-11-22: `review-words.ts`
   (what a review says, once, for both texts: the verdict's sentence, the next step after a
-  failure, which for a danger says how to accept it, the note under the direction, and, as of
-  2026-11-23, what a pass says it accepted: `acceptedWords`, with the dangers an earlier entry
-  accepted told apart, `earlierNoteWords`, `skippedWords` for an entry for another database,
-  `uncommittedWords`, and the next step's `(a new file: ...)` words), and the pull
-  request comment: `comment.ts`
+  failure, which for a danger says how to accept it (`acceptDangerWords`, and the gate's
+  `deployWords`; a gate's words end `in a pull request`), the note under the direction, and, as
+  of 2026-11-23, what a pass says it accepted: `acceptedWords`, the count and how many are by an
+  earlier entry, with no file (as of 2026-11-24), `earlierNoteWords`, `skippedWords` for an entry
+  for another database, `uncommittedWords`), and the pull request comment: `comment.ts`
   (`commentOf`: the comment's Markdown, its marker first, then the verdict heading with `❌`,
   `✅` or, for a pass that accepted dangers, `⚠️`, the direction, the counts as a table (the
   dangers with `(N accepted)`), the findings (or the changes, with no findings) by table in the
   terminal tree's order with the marks `COMMENT_MARKS`, each bullet ending with its code as a link
   to the findings page and, for an accepted danger, `accepted in` its entry's file, line and
   reason (`accepted earlier in` for an earlier entry), a near miss, or a danger an entry for
-  another database names (skipped), as a bullet under it (as of 2026-11-23), the lines that tell the reviewer what the pull request accepts, by new entries, and
-  what an entry from before it accepts, `**Next:**` with the entries to paste in a fenced `yaml` block,
-  every change in a collapsed block and the tables left out in another, cut to
+  another database names (skipped), as a bullet under it (as of 2026-11-23), the lines that tell
+  the reviewer what the pull request accepts, by new entries, and what an entry from before it
+  accepts, `**Next:**` with what goes into the file (the entries, `dangers:` first for a new
+  file) in a fenced `yaml` block and a link to how to accept a danger (as of 2026-11-24), every
+  change in a collapsed block and the tables left out in another, cut to
   `COMMENT_MAX_CHARS`), `markdown-words.ts` (marked words as Markdown, every marked word in a
   code span; a person's text made inert, `markdownText`; lines as a fenced block, `codeFence`)
   and `markdown-wrap.ts` (a line of source wrapped only where it changes nothing on the page: never

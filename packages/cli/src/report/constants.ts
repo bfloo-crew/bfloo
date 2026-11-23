@@ -4,6 +4,7 @@
 
 import type { FindingSeverity } from '../findings/types.ts';
 import type { MarkName } from '../output/types.ts';
+import { PART_INDENT } from './assemble.ts';
 
 /**
  * The first line of the pull request comment, an HTML comment GitHub does not show. A later run
@@ -46,10 +47,20 @@ export const SHOWN_FINDINGS = 20;
 export const ACCEPT_DANGER_FLAG = '--accept-danger';
 
 /**
- * What a next step adds when the head commit holds no file of accepted dangers yet (as of
- * 2026-11-23): the entries to paste start one, under its first line.
+ * The narrowest a rule is drawn above and below the entries to paste (as of 2026-11-24): a rule is
+ * as wide as the widest line of the block, and never narrower than this, so a short entry still
+ * has a rule that reads as one.
  */
-export const NEW_FILE_WORDS = '(a new file: start it with the line dangers:)';
+export const RULE_MIN_WIDTH = 30;
+
+/** What a rule above and below the entries to paste is drawn with, repeated. */
+export const RULE_CHARACTER = '─';
+
+/**
+ * The spaces an entry sits in under `dangers:` in the file (as of 2026-11-24): the pull request
+ * comment's fence keeps them, and the terminal's block gets the same from the report's margin.
+ */
+export const ENTRY_INDENT = ' '.repeat(PART_INDENT);
 
 /**
  * The mark of each meaning in the pull request comment (as of 2026-11-22): emoji, which GitHub
