@@ -22,7 +22,11 @@ The file is `bfloo/accepted-dangers.yaml`, in the `bfloo/` folder of the project
 - **It is read as the commit being checked holds it.** For `review` that is the head commit (`--head`,
   `HEAD` when left out); for `gate`, the commit being deployed. The Bfloo CLI asks git for the file
   at that commit and never reads the working folder, so a file you have edited and not committed
-  accepts nothing, and the danger accepted is the one that was replayed.
+  accepts nothing, and the danger accepted is the one that was replayed. When the head is the
+  commit checked out in your folder and the file there differs from the commit's (edited, staged,
+  untracked or deleted), the text of `review` and `gate` says so above the next step:
+  `• bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit (drop-nickname 01ede3a)`.
+  Commit the file, and run it again. The line is not in the comment, the record or `--json`.
 - **`review` finds the `bfloo/` folder from where it runs.** It takes the nearest `bfloo/` folder
   from the folder you run in up to the root of the repository, and the root's when there is none.
   `review` needs no config file.
@@ -106,6 +110,41 @@ checks that database, by its name in [the config](config.md):
 A project with one database writes no `database` and passes nothing. Where a config without
 problems is found (always for `gate`, for `review` when the project has one), a `database` that is
 not one of its databases is a problem, with the nearest name.
+
+An entry that names a danger exactly but is for another database does not accept it, and it is easy
+to forget: a review with no `--db` skips every entry that has a `database`. The danger stays
+blocked, and a note under its row says which entry, which database it is for and what the run
+named. Here the entry has `database: analytics` and the review was run with no `--db`:
+
+```text
+bfloo review · failed · 1 danger blocks this pull request
+
+  main 8dacecd ──▶ drop-nickname d5ebdc3
+  from where drop-nickname branched off main
+
+  3 changes   ✗ 1 danger   ⚠ 0 warnings   • 1 note
+
+  users
+  ├─ ✗ nickname          dropped: its data is lost  column-dropped
+  │                      bfloo/accepted-dangers.yaml:5 accepts this for the database analytics; this run named no database (--db)
+  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+
+  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request:
+
+  - code: column-dropped
+    schema: public
+    table: users
+    column: nickname
+    reason: <why it is safe>
+
+  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+```
+
+With `--db main` the note ends `this run checks main`; for `gate`, it names the target's database
+the same way. The pull request comment has the note under the bullet. The record does not change:
+the finding is not accepted.
 
 ## What the Bfloo CLI shows
 
@@ -197,7 +236,7 @@ It fails as it did before the file, and the next step gives the entry to paste:
 ```text
 bfloo review · failed · 1 danger blocks this pull request
 
-  main 35e3b30 ──▶ drop-nickname 0d78917
+  main 8dacecd ──▶ drop-nickname 13b02a8
   from where drop-nickname branched off main
 
   3 changes   ✗ 1 danger   ⚠ 0 warnings   • 1 note
@@ -206,20 +245,25 @@ bfloo review · failed · 1 danger blocks this pull request
   ├─ ✗ nickname          dropped: its data is lost  column-dropped
   └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
 
-  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request:
-  │ - code: column-dropped
-  │   schema: public
-  │   table: users
-  │   column: nickname
-  │   reason: <why it is safe>
+  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request (a new file: start it with the line dangers:):
+
+  - code: column-dropped
+    schema: public
+    table: users
+    column: nickname
+    reason: <why it is safe>
+
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
-The exit code is `1`. When the run names a database (`--db main`), the entry to paste has a
-`database: main` line under `column`. The pull request comment gives the same entry in a block of
-YAML.
+The exit code is `1`. The entry is printed with no bar, two spaces in, the indent an entry has under
+`dangers:` in the file above, so you copy the lines and paste them as they are. When the head commit
+has no `bfloo/accepted-dangers.yaml`, as here, the next step adds `(a new file: start it with the
+line dangers:)`; with a file, it does not. When the run names a database (`--db main`), the entry to
+paste has a `database: main` line under `column`. The pull request comment gives the same entry in
+a block of YAML, and the same new-file words.
 
 ### An entry that is one key off
 
@@ -229,36 +273,42 @@ danger stays blocked, and a note under its row says which key to look at. Here `
 ```text
 bfloo review · failed · 1 danger blocks this pull request
 
-  main 35e3b30 ──▶ drop-nickname d40a708
+  main 8dacecd ──▶ drop-nickname 7fba21c
   from where drop-nickname branched off main
 
   3 changes   ✗ 1 danger   ⚠ 0 warnings   • 1 note
 
   users
   ├─ ✗ nickname          dropped: its data is lost  column-dropped
-  │                      bfloo/accepted-dangers.yaml:2 names nikname: did you mean nickname?
+  │                      bfloo/accepted-dangers.yaml:5 names nikname: did you mean nickname?
   └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
 
   Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request:
-  │ - code: column-dropped
-  │   schema: public
-  │   table: users
-  │   column: nickname
-  │   reason: <why it is safe>
+
+  - code: column-dropped
+    schema: public
+    table: users
+    column: nickname
+    reason: <why it is safe>
+
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
-An entry that matches nothing says nothing, whether it is old, or for another database.
+An entry that matches nothing says nothing, except one that names the danger exactly for another
+database, which [the section on databases](#which-database-an-entry-applies-to) shows.
 
 ## How to get the entry
 
 Nobody needs to type the keys. When a danger is not accepted, the next step prints the entry ready to
 paste, with every key its code takes, each value as the finding has it, written so that YAML reads
-it back as the same text. Paste it under `dangers:` in `bfloo/accepted-dangers.yaml` (create the file
-with `dangers:` if the project has none), and replace `<why it is safe>` with the reason. Commit the
-file in the pull request.
+it back as the same text. The lines have no bars and sit two spaces in, as an entry does under
+`dangers:` in the file, so they paste as they are. Paste them under `dangers:` in
+`bfloo/accepted-dangers.yaml` (create the file with `dangers:` if the project has none: the next
+step says `(a new file: start it with the line dangers:)` then), and replace `<why it is safe>`
+with the reason. Commit the file in the pull request: the review reads the commit, and says when
+the file in your folder has changes that are not committed.
 
 ## `--accept-danger`
 

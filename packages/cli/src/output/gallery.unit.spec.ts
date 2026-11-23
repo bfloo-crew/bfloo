@@ -2,8 +2,9 @@
 // whole, as plain text and in 16 colours, so a command that switches to the pieces can rely on
 // what they look like together: the review's verdict, direction, counts and a two-item tree, then
 // the next step and a footer, under a verdict that wraps like a terminal's; a review that
-// accepts a danger (as of 2026-11-23); the mockups of `ping`, `env` and `init`, each as its
-// command's report puts it together; and the help of `review`
+// accepts a danger (as of 2026-11-23), and a failed one with its entry to paste; the mockups of
+// `ping`, `env` and `init`, each as its command's report puts it together; and the help of
+// `review`
 
 import { describe, expect, test } from 'bun:test';
 
@@ -20,6 +21,8 @@ import { exitCodesLine } from '../program/help.fixtures.ts';
 import { commandHelp } from '../program/help.ts';
 import { parse } from '../program/parse.ts';
 import { optionsHelp } from '../program/wrong-call.ts';
+import { entryBlock, NO_ACCEPTING, uncommittedNote } from '../report/accepting.ts';
+import { acceptDangerWords, skippedWords } from '../report/review-words.ts';
 import { MANUAL_FOLDER } from './constants.ts';
 import { countsLine } from './counts.ts';
 import { directionLines } from './direction.ts';
@@ -193,6 +196,63 @@ const ACCEPTED_EARLIER_REVIEW: Text = [
     }
   ]).map((line) => indented(line, 2)),
   [],
+  indented(['What each finding means: ', urlLink(FINDINGS)], 2)
+];
+
+// A failed review as the design draws it for an entry to paste (as of 2026-11-23): a note under
+// the blocked row that an entry for another database skipped it, the hint that the file has
+// changes not committed, the next step for a file that is new, and the entry as the file holds
+// it: after a blank line, two spaces in, no bar, and a blank line
+const PASTE_REVIEW: Text = [
+  verdictLine('review', { label: 'failed', tone: 'red' }, ['1 danger blocks this pull request']),
+  [],
+  ...directionLines({
+    from: { name: 'main', commit: '6d062a8' },
+    to: { name: 'drop-nickname', commit: '751f309' },
+    kind: 'change',
+    note: 'from where drop-nickname branched off main'
+  }).map((line) => indented(line, 2)),
+  [],
+  indented(
+    countsLine([
+      { count: 1, singular: 'change' },
+      { mark: 'fail', count: 1, singular: 'danger' },
+      { mark: 'warn', count: 0, singular: 'warning' },
+      { mark: 'note', count: 0, singular: 'note' }
+    ]),
+    2
+  ),
+  [],
+  ...tree([
+    {
+      name: 'users',
+      children: [
+        {
+          mark: 'fail',
+          name: 'nickname',
+          text: ['dropped: its data is lost'],
+          code: 'column-dropped',
+          after: [skippedWords('bfloo/accepted-dangers.yaml:7', 'analytics', undefined)]
+        }
+      ]
+    }
+  ]).map((line) => indented(line, 2)),
+  [],
+  ...uncommittedNote(
+    { ...NO_ACCEPTING, uncommitted: true },
+    'review',
+    'drop-nickname',
+    '751f309'
+  ).map((line) => indented(line, 2)),
+  [],
+  indented(nextStep(acceptDangerWords(1, 'review', 'bfloo/accepted-dangers.yaml', true, true)), 2),
+  ...entryBlock([
+    '- code: column-dropped',
+    '  schema: public',
+    '  table: users',
+    '  column: nickname',
+    '  reason: <why it is safe>'
+  ]).map((line) => indented(line, 2)),
   indented(['What each finding means: ', urlLink(FINDINGS)], 2)
 ];
 
@@ -634,6 +694,44 @@ describe('the gallery', () => {
         ''
       ].join('\n')
     );
+  });
+
+  test('reads a failed review with its entry to paste as the design says in a pipe: no bars, the file’s own indent, the hint above the next step', () => {
+    expect(render(PASTE_REVIEW, 0)).toBe(
+      [
+        'bfloo review · failed · 1 danger blocks this pull request',
+        '',
+        '  main 6d062a8 ──▶ drop-nickname 751f309',
+        '  from where drop-nickname branched off main',
+        '',
+        '  1 change   ✗ 1 danger   ⚠ 0 warnings   • 0 notes',
+        '',
+        '  users',
+        '  └─ ✗ nickname   dropped: its data is lost  column-dropped',
+        '                  bfloo/accepted-dangers.yaml:7 accepts this for the database analytics; this run named no database (--db)',
+        '',
+        '  • bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit (drop-nickname 751f309)',
+        '',
+        '  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request (a new file: start it with the line dangers:):',
+        '',
+        '  - code: column-dropped',
+        '    schema: public',
+        '    table: users',
+        '    column: nickname',
+        '    reason: <why it is safe>',
+        '',
+        `  What each finding means: ${FINDINGS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('keeps the entry whole on a terminal 60 columns wide, wrapping what is around it', () => {
+    const lines = render(PASTE_REVIEW, 0, 60).split('\n');
+
+    expect(lines).toContain('  - code: column-dropped');
+    expect(lines).toContain('    reason: <why it is safe>');
+    expect(lines.some((line) => line.includes('│'))).toBe(false);
   });
 
   test('paints an accepted review in 16 colours: a yellow badge, the path of the entry in cyan', () => {

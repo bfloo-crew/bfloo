@@ -13,7 +13,12 @@ import { nextStep } from '../../output/next-step.ts';
 import { mark } from '../../output/spans.ts';
 import type { ExitCode, Line, Text } from '../../output/types.ts';
 import { verdictLine } from '../../output/verdict.ts';
-import { type Accepting, entryBlock, NO_ACCEPTING } from '../../report/accepting.ts';
+import {
+  type Accepting,
+  entryBlock,
+  NO_ACCEPTING,
+  uncommittedNote
+} from '../../report/accepting.ts';
 import { assembled } from '../../report/assemble.ts';
 import { SHOWN_FINDINGS } from '../../report/constants.ts';
 import { recordCounts } from '../../report/counts.ts';
@@ -105,7 +110,8 @@ function findingsPart(record: GateRecord, accepting: Accepting): Line[] {
         findingEntries(record.findings, {
           via: 'gate',
           file: accepting.file,
-          nearMisses: accepting.nearMisses
+          nearMisses: accepting.nearMisses,
+          skipped: accepting.skipped
         }),
         SHOWN_FINDINGS,
         'finding'
@@ -133,7 +139,15 @@ function advice(record: GateRecord, accepting: Accepting): Line[] {
     );
   } else if (refused > 0) {
     next.push(
-      nextStep(acceptDangerWords(refused, 'gate', accepting.file)),
+      nextStep(
+        acceptDangerWords(
+          refused,
+          'gate',
+          accepting.file,
+          accepting.entries.length > 0,
+          accepting.newFile
+        )
+      ),
       ...entryBlock(accepting.entries)
     );
   }
@@ -162,9 +176,17 @@ function advice(record: GateRecord, accepting: Accepting): Line[] {
  *   that one nearly names with a note under its row (the first {@link SHOWN_FINDINGS}, the rest
  *   counted); with no findings, the changes as a tree by table. Under a heading, `Findings` or
  *   `Changes`, only when the drift is shown too;
+ * - a danger no entry accepts that an entry for another database names exactly has a note under
+ *   its row saying which entry, for which database, and which database the gate checks (as of
+ *   2026-11-23);
+ * - when the head is the commit checked out and the file in the working folder differs from the
+ *   commit's, a note line above the next step, or the link, saying the gate reads the commit (as
+ *   of 2026-11-23);
  * - when it is blocked, the next step (for dangers: fix them, accept them in the file in a pull
- *   request, or accept them at deploy, with the entries to paste under it), and when there is a
- *   finding, the link to the page that tells each;
+ *   request (`(a new file: start it with the line dangers:)` when the head commit has none), or
+ *   accept them at deploy, then, after a blank line, the entries to paste as the file holds an
+ *   entry: two spaces in, no bars, never wrapped, and a blank line), and when there is a finding,
+ *   the link to the page that tells each;
  * - the footer, dim: the tables left out, and where the record was written.
  *
  * No Markdown shows: a name is bold. A finding's words for the tree are `findingParts`'s, and a
@@ -175,7 +197,8 @@ function advice(record: GateRecord, accepting: Accepting): Line[] {
  * @param headName - The name to show for the head, which is the current branch for a head given
  * as `HEAD`; left out, the head's ref as typed.
  * @param accepting - Where the accepted dangers' file is as a person is shown it, the entries to
- * paste and the near misses ({@link Accepting}); left out: the usual file and nothing more.
+ * paste, the near misses, the dangers an entry for another database names (skipped), the new-file
+ * words and the uncommitted hint ({@link Accepting}); left out: the usual file and nothing more.
  * @returns The lines to print.
  */
 export function renderGate(
@@ -197,6 +220,7 @@ export function renderGate(
     [recordCounts(record)],
     driftPart(record),
     findingsPart(record, accepting),
+    uncommittedNote(accepting, 'gate', headName, shortCommit(record.head.commit)),
     advice(record, accepting),
     reportFooter(
       record.leftOut,

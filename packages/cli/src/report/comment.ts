@@ -159,7 +159,7 @@ function reviewerLines(record: ReviewRecord): string[] {
 function nextLinesOf(record: ReviewRecord, accepting: Accepting): string[] {
   // 1. Nothing to do after a pass
   const entries = accepting.entries;
-  const next = nextWords(record, accepting.file, entries.length > 0);
+  const next = nextWords(record, accepting.file, entries.length > 0, accepting.newFile);
   if (next === undefined) return [];
 
   // 2. The words, then the entries a person pastes, each line kept whole
@@ -286,7 +286,9 @@ function countsTable(record: ReviewRecord): string[] {
  *   pull request accepted one, `**1 danger is accepted by an entry from before this pull request.**
  *   Check that its reason still holds for this change.` (`are` and `their` for several);
  * - on a failed review, `**Next:**` and the terminal's next step, which ends with a colon and is
- *   followed by the entries to paste as a fenced `yaml` block when there are any;
+ *   followed by the entries to paste as a fenced `yaml` block when there are any (the block holds
+ *   the entries as they are, with no indent; the next step adds `(a new file: start it with the
+ *   line dangers:)` before its colon when the head commit holds no such file, as of 2026-11-23);
  * - every change, by table, collapsed, when there are findings above it; and the tables left out,
  *   collapsed.
  *
@@ -296,8 +298,10 @@ function countsTable(record: ReviewRecord): string[] {
  * keeps its `❌`); the dangers count reads `1 (1 accepted)`; the danger's bullet ends with
  * `, accepted in `<path>` line N: “<reason>”` (`accepted earlier in` for an earlier entry), the
  * reason made safe for Markdown (`markdownText`: one line, nothing in it opens a span, a tag or a link, and a
- * mention is in a code span so it pings no one); and a danger an entry nearly names has the
- * terminal's note as a bullet under its own. The closing lines count every accepted danger,
+ * mention is in a code span so it pings no one); and a danger an entry nearly names, or an entry
+ * for another database names exactly, has the terminal's note as a bullet under its own. The
+ * terminal's hint that the file has changes not committed is not in the comment, which is of the
+ * commit. The closing lines count every accepted danger,
  * including any whose bullet was cut for room; the review record holds them all.
  *
  * Every name and type a team wrote is in a code span, so none can break the comment or add HTML.
@@ -313,8 +317,10 @@ function countsTable(record: ReviewRecord): string[] {
  * as the terminal shows it; left out: the head's ref as typed.
  * @param accepting - What is told of the project's accepted dangers beyond the record
  * ({@link Accepting}): the file to accept dangers in, as a path from the repository's root, which
- * a project in a subfolder has (`apps/api/bfloo/accepted-dangers.yaml`), the entries to paste and
- * the near misses; left out: the usual file and nothing more.
+ * a project in a subfolder has (`apps/api/bfloo/accepted-dangers.yaml`), the entries to paste, the
+ * near misses, the dangers an entry for another database names (skipped, a bullet under the
+ * danger) and the new-file words; never the uncommitted hint; left out: the usual file and nothing
+ * more.
  * @returns The comment's Markdown, ending with a newline.
  */
 export function commentOf(
@@ -351,6 +357,7 @@ export function commentOf(
       ? findingEntries(record.findings, {
           file: accepting.file,
           nearMisses: accepting.nearMisses,
+          skipped: accepting.skipped,
           marks: CODE_MARKS
         }).map((entry) => findingRow(entry, docs))
       : changeEntries(record.changes, CODE_MARKS).map(changeRow);

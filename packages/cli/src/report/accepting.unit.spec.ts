@@ -1,13 +1,14 @@
 // `acceptingOf` and `entryBlock`: what a run tells of the accepted dangers once its findings are
 // known: the dangers the file accepts with their entries, the entries to paste for the rest with
-// the database when told to, the near misses, and the block the entries are shown in
+// the database when told to, the near misses and skipped matches, whether the file is new or has
+// changes not committed, the block the entries are shown in and the hint of changes not committed
 
 import { describe, expect, test } from 'bun:test';
 
 import { DANGERS, entryFor } from '../acceptance/match.fixtures.ts';
 import { render } from '../output/terminal.ts';
 import { FINDINGS } from '../review/review.fixtures.ts';
-import { acceptingOf, entryBlock } from './accepting.ts';
+import { acceptingOf, entryBlock, NO_ACCEPTING, uncommittedNote } from './accepting.ts';
 
 // A file at the repository's root, as `acceptedDangersOf` gives it
 const FILE = {
@@ -148,11 +149,73 @@ describe('acceptingOf', () => {
   });
 });
 
+describe('acceptingOf, the skipped matches, the new file and the uncommitted file', () => {
+  test('gives the entries for another database that name a danger exactly, with the run’s database', () => {
+    const entry = entryFor('column-dropped', { database: 'analytics', line: 7 });
+
+    const { accepted, accepting } = acceptingOf({
+      file: { entries: [entry], ...FILE },
+      findings: [DANGERS['column-dropped']],
+      database: 'main'
+    });
+
+    expect(accepted).toEqual([]);
+    expect(accepting.skipped).toEqual([
+      {
+        finding: DANGERS['column-dropped'],
+        at: 0,
+        entry,
+        entryDatabase: 'analytics',
+        runDatabase: 'main'
+      }
+    ]);
+  });
+
+  test('gives none for a run whose database the entry names', () => {
+    const entry = entryFor('column-dropped', { database: 'analytics' });
+
+    const { accepting } = acceptingOf({
+      file: { entries: [entry], ...FILE },
+      findings: [DANGERS['column-dropped']],
+      database: 'analytics'
+    });
+
+    expect(accepting.skipped).toEqual([]);
+  });
+
+  test('says the file is new only when the head commit holds none', () => {
+    const none = acceptingOf({ file: { entries: [], ...FILE, exists: false }, findings: [] });
+    const held = acceptingOf({ file: { entries: [], ...FILE, exists: true }, findings: [] });
+    const unsaid = acceptingOf({ file: { entries: [], ...FILE }, findings: [] });
+
+    expect(none.accepting.newFile).toBe(true);
+    expect(held.accepting.newFile).toBe(false);
+    expect(unsaid.accepting.newFile).toBe(false);
+  });
+
+  test('passes on whether the file has changes not committed', () => {
+    const changed = acceptingOf({
+      file: { entries: [], ...FILE, uncommitted: true },
+      findings: []
+    });
+    const unsaid = acceptingOf({ file: { entries: [], ...FILE }, findings: [] });
+
+    expect(changed.accepting.uncommitted).toBe(true);
+    expect(unsaid.accepting.uncommitted).toBe(false);
+  });
+});
+
 describe('entryBlock', () => {
-  test('shows each line behind the dim edge, as a tool’s output is shown', () => {
+  test('puts a blank line before and after, and each line as it is', () => {
     const lines = entryBlock(['- code: table-dropped', '  schema: public']);
 
-    expect(render(lines, 0)).toBe('│ - code: table-dropped\n│   schema: public\n');
+    expect(render(lines, 0)).toBe('\n- code: table-dropped\n  schema: public\n\n');
+  });
+
+  test('shows no bar and no colour on a line, a terminal and a pipe alike', () => {
+    const lines = entryBlock(['- code: table-dropped']);
+
+    expect(render(lines, 256)).toBe('\n- code: table-dropped\n\n');
   });
 
   test('shows nothing for no entries', () => {
@@ -162,6 +225,37 @@ describe('entryBlock', () => {
   test('never wraps a line, so it is copied as it is', () => {
     const text = render(entryBlock([`- code: ${'x'.repeat(200)}`]), 0, 40);
 
-    expect(text.split('\n')).toHaveLength(2);
+    expect(text.split('\n')).toEqual(['', `- code: ${'x'.repeat(200)}`, '', '']);
+  });
+});
+
+describe('uncommittedNote', () => {
+  test('says the review reads the commit, the head as the report names it', () => {
+    const note = uncommittedNote(
+      { ...NO_ACCEPTING, uncommitted: true },
+      'review',
+      'HEAD',
+      '751f309'
+    );
+
+    expect(render(note, 0)).toBe(
+      '• bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit (HEAD 751f309)\n'
+    );
+  });
+
+  test('says the gate reads it, the file as the person is shown it', () => {
+    const accepting = {
+      ...NO_ACCEPTING,
+      file: '../bfloo/accepted-dangers.yaml',
+      uncommitted: true
+    };
+
+    expect(render(uncommittedNote(accepting, 'gate', 'main', '751f309'), 0)).toContain(
+      '• ../bfloo/accepted-dangers.yaml has changes that are not committed: the gate reads the commit (main 751f309)'
+    );
+  });
+
+  test('says nothing when nothing is uncommitted', () => {
+    expect(uncommittedNote(NO_ACCEPTING, 'review', 'HEAD', '751f309')).toEqual([]);
   });
 });

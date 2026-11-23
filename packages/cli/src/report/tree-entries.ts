@@ -4,7 +4,7 @@
 import { asKey, asPath, type Words } from '@bfloo/words';
 
 import { ACCEPTED_DANGERS_FILE } from '../acceptance/constants.ts';
-import type { NearMiss } from '../acceptance/match.ts';
+import type { NearMiss, SkippedMatch } from '../acceptance/match.ts';
 import type { Change } from '../diff/types.ts';
 import type { FindingSeverity } from '../findings/types.ts';
 import type { Line, MarkName } from '../output/types.ts';
@@ -16,7 +16,7 @@ import { findingParts } from '../review/finding-parts.ts';
 import type { AcceptedWay, RecordFinding } from '../review/types.ts';
 import { ACCEPT_DANGER_FLAG } from './constants.ts';
 import type { TreeEntry } from './grouped-tree.ts';
-import { earlierNoteWords, nearMissWords } from './review-words.ts';
+import { earlierNoteWords, nearMissWords, skippedWords } from './review-words.ts';
 
 // The mark of each severity: a danger fails, a warning warns, a note is information
 const MARK_OF: Record<FindingSeverity, MarkName> = {
@@ -67,6 +67,12 @@ export interface FindingRows {
    */
   nearMisses?: readonly NearMiss[];
   /**
+   * The dangers no entry accepts that an entry for another database names exactly, by the
+   * finding's place as `nearMisses` are (as of 2026-11-23): the row of each has a note under it
+   * saying which entry, for which database, and which database the run is on; left out: none.
+   */
+  skipped?: readonly SkippedMatch[];
+  /**
    * How the names inside each row's words are shown; left out: as plain text, for the terminal
    * (the comment passes its code spans).
    */
@@ -97,6 +103,12 @@ function nearMissNote({ entry, written, found }: NearMiss, file: string): Words 
   return nearMissWords(`${file}:${entry.line}`, written, found);
 }
 
+// The note under a row whose danger an entry for another database names exactly: where the entry
+// is, the database it is for and the one the run is on
+function skippedNote(skip: SkippedMatch, file: string): Words {
+  return skippedWords(`${file}:${skip.entry.line}`, skip.entryDatabase, skip.runDatabase);
+}
+
 /**
  * The rows of the findings, in the order the terminal shows them: grouped by table (an enum
  * type's findings under the type), the tables holding a danger first, then a warning, then those
@@ -109,18 +121,21 @@ function nearMissNote({ entry, written, found }: NearMiss, file: string): Words 
  */
 export function findingEntries(
   findings: readonly RecordFinding[],
-  { via, file, nearMisses = [], marks = PLAIN_MARKS }: FindingRows = {}
+  { via, file, nearMisses = [], skipped = [], marks = PLAIN_MARKS }: FindingRows = {}
 ): TreeEntry[] {
-  // 1. Each finding as a row, in its group
+  // 1. Each finding as a row, in its group; the file its notes name is the same for every row
   const groups = new Map<string, RankedGroup>();
+  const where = file ?? ACCEPTED_DANGERS_FILE;
   findings.forEach((finding, at) => {
     const { group, object, predicate } = findingParts(finding, marks);
     const way = finding.accepted;
     const told = via === undefined || way === null ? undefined : { way, via };
     const miss = way === null ? nearMisses.find((near) => near.at === at) : undefined;
+    const skip = way === null ? skipped.find((one) => one.at === at) : undefined;
     const notes = [
       ...(told === undefined ? [] : acceptedNote(told.way, told.via)),
-      ...(miss === undefined ? [] : [nearMissNote(miss, file ?? ACCEPTED_DANGERS_FILE)])
+      ...(skip === undefined ? [] : [skippedNote(skip, where)]),
+      ...(miss === undefined ? [] : [nearMissNote(miss, where)])
     ];
     const entry: TreeEntry = {
       group,

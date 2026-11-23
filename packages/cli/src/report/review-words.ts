@@ -7,7 +7,7 @@ import { asCommand, asKey, asName, asPath, say, sentence, type Words } from '@bf
 
 import { ACCEPTED_DANGERS_FILE } from '../acceptance/constants.ts';
 import type { ReviewRecord } from '../review/types.ts';
-import { ACCEPT_DANGER_FLAG } from './constants.ts';
+import { ACCEPT_DANGER_FLAG, NEW_FILE_WORDS } from './constants.ts';
 import { howMany } from './plural.ts';
 
 // What a review's words are told from: the outcome, the counts, what there is to list, and, in
@@ -142,6 +142,9 @@ export function verdictSentence(record: ReviewFacts, file: string = acceptedFile
  * @param file - The file to accept them in, as a person is shown its path.
  * @param entriesFollow - Whether the entries to paste are shown right after the words, which a
  * review's end with a colon for; left out: they are not.
+ * @param newFile - Whether the head commit holds no such file yet, so the entries start one (as of
+ * 2026-11-23): the words say so, `(a new file: start it with the line dangers:)`, after the
+ * pull request; left out: they do not.
  * @returns The words, ended with a stop (a colon for a review's followed by the entries): `fix the
  * danger, or accept it in bfloo/accepted-dangers.yaml in this pull request.`
  */
@@ -149,18 +152,20 @@ export function acceptDangerWords(
   dangers: number,
   via: 'review' | 'gate',
   file: string,
-  entriesFollow = false
+  entriesFollow = false,
+  newFile = false
 ): Words {
-  // 1. The words for one danger or for several
+  // 1. The words for one danger or for several, and for a file that has to be started
   const one = dangers === 1;
   const fix = `fix the ${one ? 'danger' : 'dangers'}`;
   const them = one ? 'it' : 'them';
+  const start = newFile ? ` ${NEW_FILE_WORDS}` : '';
 
   // 2. A review accepts in its pull request, which its stop depends on; a gate also at deploy
   if (via === 'review') {
-    return say`${fix}, or accept ${them} in ${asPath(file)} in this pull request${entriesFollow ? ':' : '.'}`;
+    return say`${fix}, or accept ${them} in ${asPath(file)} in this pull request${start}${entriesFollow ? ':' : '.'}`;
   }
-  return say`${fix}, accept ${them} in ${asPath(file)} in a pull request, or accept ${them} at deploy with ${asCommand(`bfloo gate ${ACCEPT_DANGER_FLAG}`)}.`;
+  return say`${fix}, accept ${them} in ${asPath(file)} in a pull request${start}, or accept ${them} at deploy with ${asCommand(`bfloo gate ${ACCEPT_DANGER_FLAG}`)}.`;
 }
 
 /**
@@ -171,20 +176,24 @@ export function acceptDangerWords(
  * project's usual `bfloo/accepted-dangers.yaml`.
  * @param entriesFollow - Whether the entries to paste are shown right after the words; left out:
  * they are not (the pull request comment's next step).
+ * @param newFile - Whether the head commit holds no such file yet ({@link acceptDangerWords});
+ * left out: it does.
  * @returns The words, ended with a stop; `undefined` when the review passed, which has nothing to
  * do.
  */
 export function nextWords(
   record: Pick<ReviewRecord, 'outcome' | 'counts'>,
   file: string = ACCEPTED_DANGERS_FILE,
-  entriesFollow = false
+  entriesFollow = false,
+  newFile = false
 ): Words | undefined {
   if (record.outcome !== 'failed') return undefined;
   return acceptDangerWords(
     record.counts.danger - record.counts.accepted,
     'review',
     file,
-    entriesFollow
+    entriesFollow,
+    newFile
   );
 }
 
@@ -215,6 +224,49 @@ export function nearMissWords(entryAt: string, written: string, found: string): 
 export function earlierNoteWords(via: 'review' | 'gate'): Words {
   const when = via === 'review' ? 'is older than this pull request' : 'was already deployed';
   return [`the entry ${when}: check that its reason still holds`];
+}
+
+/**
+ * The note under the row of a danger that an entry for another database names exactly (as of
+ * 2026-11-23), said once for the terminal's tree and the pull request comment.
+ *
+ * @param entryAt - Where the entry is, as a person is shown it: the file's path, a colon and the
+ * entry's line.
+ * @param entryDatabase - The database the entry applies to.
+ * @param runDatabase - The run's database; left out for a review that named none.
+ * @returns The words: `bfloo/accepted-dangers.yaml:7 accepts this for the database analytics; this
+ * run named no database (--db)`, or `...; this run checks main`.
+ */
+export function skippedWords(
+  entryAt: string,
+  entryDatabase: string,
+  runDatabase: string | undefined
+): Words {
+  const run =
+    runDatabase === undefined
+      ? say`this run named no database (${asKey('--db')})`
+      : say`this run checks ${asName(runDatabase)}`;
+  return say`${asPath(entryAt)} accepts this for the database ${asName(entryDatabase)}; ${run}`;
+}
+
+/**
+ * The note that the project's file has changes the run does not read (as of 2026-11-23): the run
+ * reads the commit, never the working folder.
+ *
+ * @param file - The file as a person is shown its path.
+ * @param via - `review` or `gate`: which command reads the commit.
+ * @param head - The head as the report names it.
+ * @param commit - The head's commit, short.
+ * @returns The words: `bfloo/accepted-dangers.yaml has changes that are not committed: the review
+ * reads the commit (drop-nickname 751f309)`.
+ */
+export function uncommittedWords(
+  file: string,
+  via: 'review' | 'gate',
+  head: string,
+  commit: string
+): Words {
+  return say`${asPath(file)} has changes that are not committed: the ${via} reads the commit (${asName(head)} ${commit})`;
 }
 
 /**

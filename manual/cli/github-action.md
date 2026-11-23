@@ -53,7 +53,8 @@ _from where `drop-nickname` branched off `main`_
 - ❌ **`nickname`**: dropped: its data is lost
   ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))
 
-**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request:
+**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request (a new
+file: start it with the line dangers:):
 
 ```yaml
 - code: column-dropped

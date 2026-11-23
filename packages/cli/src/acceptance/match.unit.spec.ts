@@ -1,6 +1,6 @@
 // `matchDangers`: which danger findings the entries of the file accept, for each code, by every
-// key compared exactly, by the database, several entries, the entry that is named, the near miss
-// and what is left silent
+// key compared exactly, by the database, several entries, the entry that is named, the near miss,
+// the skipped match (an entry for another database) and what is left silent
 
 import { describe, expect, test } from 'bun:test';
 
@@ -102,7 +102,7 @@ describe('matchDangers, an entry that accepts a finding', () => {
 
     const matched = matchDangers([warning], [entryFor('type-changed')]);
 
-    expect(matched).toEqual({ accepted: [], nearMisses: [] });
+    expect(matched).toEqual({ accepted: [], nearMisses: [], skipped: [] });
   });
 
   test('never accepts a finding of a code no file can name', () => {
@@ -110,7 +110,8 @@ describe('matchDangers, an entry that accepts a finding', () => {
 
     expect(matchDangers([renamed], [entryFor('column-dropped')])).toEqual({
       accepted: [],
-      nearMisses: []
+      nearMisses: [],
+      skipped: []
     });
   });
 
@@ -334,12 +335,17 @@ describe('matchDangers, silence', () => {
   test('says nothing for entries and no findings', () => {
     expect(matchDangers([], [entryFor('column-dropped')])).toEqual({
       accepted: [],
-      nearMisses: []
+      nearMisses: [],
+      skipped: []
     });
   });
 
   test('says nothing for findings and no entries', () => {
-    expect(matchDangers(Object.values(DANGERS), [])).toEqual({ accepted: [], nearMisses: [] });
+    expect(matchDangers(Object.values(DANGERS), [])).toEqual({
+      accepted: [],
+      nearMisses: [],
+      skipped: []
+    });
   });
 
   test('says nothing of an entry that matches no finding, for another object or another code', () => {
@@ -350,7 +356,120 @@ describe('matchDangers, silence', () => {
 
     expect(matchDangers([DANGERS['column-dropped'], DANGERS['table-dropped']], entries)).toEqual({
       accepted: [],
-      nearMisses: []
+      nearMisses: [],
+      skipped: []
     });
+  });
+});
+
+describe('matchDangers, the skipped match', () => {
+  test('tells an entry for a database that names the danger exactly when the run names none', () => {
+    const entry = entryFor('column-dropped', { database: 'analytics', line: 7 });
+
+    const matched = matchDangers([DANGERS['column-dropped']], [entry]);
+
+    expect(matched.accepted).toEqual([]);
+    expect(matched.skipped).toEqual([
+      {
+        finding: DANGERS['column-dropped'],
+        at: 0,
+        entry,
+        entryDatabase: 'analytics',
+        runDatabase: undefined
+      }
+    ]);
+  });
+
+  test('tells an entry for a database when the run names another one, and which', () => {
+    const entry = entryFor('column-dropped', { database: 'analytics', line: 7 });
+
+    const matched = matchDangers([DANGERS['column-dropped']], [entry], 'main');
+
+    expect(matched.skipped).toEqual([
+      {
+        finding: DANGERS['column-dropped'],
+        at: 0,
+        entry,
+        entryDatabase: 'analytics',
+        runDatabase: 'main'
+      }
+    ]);
+  });
+
+  test.each(CODES.map((code) => ({ code })))(
+    'tells a skipped match of the $code finding',
+    ({ code }) => {
+      const entry = entryFor(code, { database: 'analytics' });
+
+      expect(matchDangers([DANGERS[code]], [entry], 'main').skipped).toHaveLength(1);
+    }
+  );
+
+  test('tells nothing when the entry applies: it accepts, and nothing is skipped', () => {
+    const entry = entryFor('column-dropped', { database: 'analytics' });
+
+    const matched = matchDangers([DANGERS['column-dropped']], [entry], 'analytics');
+
+    expect(matched.accepted).toHaveLength(1);
+    expect(matched.skipped).toEqual([]);
+  });
+
+  test('tells nothing for an entry that names no database, which applies to every run', () => {
+    const matched = matchDangers([DANGERS['column-dropped']], [entryFor('column-dropped')]);
+
+    expect(matched.skipped).toEqual([]);
+  });
+
+  test('tells nothing when an applicable entry accepts, though another entry is for another database', () => {
+    const entries = [
+      entryFor('column-dropped', { database: 'analytics', line: 3 }),
+      entryFor('column-dropped', { line: 9 })
+    ];
+
+    const matched = matchDangers([DANGERS['column-dropped']], entries, 'main');
+
+    expect(matched.accepted[0]?.entry.line).toBe(9);
+    expect(matched.skipped).toEqual([]);
+  });
+
+  test('tells nothing when a key differs, though the database does too', () => {
+    const entry = entryFor('column-dropped', {
+      database: 'analytics',
+      keys: { column: 'nikname' }
+    });
+
+    expect(matchDangers([DANGERS['column-dropped']], [entry], 'main').skipped).toEqual([]);
+  });
+
+  test('tells the first such entry in file order, only one for a finding', () => {
+    const entries = [
+      entryFor('column-dropped', { database: 'analytics', line: 3 }),
+      entryFor('column-dropped', { database: 'reports', line: 9 })
+    ];
+
+    const matched = matchDangers([DANGERS['column-dropped']], entries);
+
+    expect(matched.skipped.map(({ entry }) => entry.line)).toEqual([3]);
+  });
+
+  test('wins over a near miss of the same finding', () => {
+    const entries = [
+      entryFor('column-dropped', { line: 3, keys: { column: 'nikname' } }),
+      entryFor('column-dropped', { database: 'analytics', line: 9 })
+    ];
+
+    const matched = matchDangers([DANGERS['column-dropped']], entries);
+
+    expect(matched.skipped.map(({ entry }) => entry.line)).toEqual([9]);
+    expect(matched.nearMisses).toEqual([]);
+  });
+
+  test('tells where each finding is among those given, in the findings’ order', () => {
+    const findings = [DANGERS['table-dropped'], DANGERS['column-dropped']];
+    const entries = [entryFor('column-dropped', { database: 'analytics' })];
+
+    const matched = matchDangers(findings, entries);
+
+    expect(matched.skipped.map(({ at }) => at)).toEqual([1]);
   });
 });

@@ -35,12 +35,20 @@ accepted passes, yellow, and a `gate` lets it through, each accepted row and the
 (each finding's `accepted`: `null`, `by: 'file'` with the entry's path, line, reason and `new`, or
 `by: 'flag'` for `bfloo gate --accept-danger`, `counts.accepted` and the run's `database`; no
 top-level list, as of 2026-11-23); an entry is `new` when the file at the base (the merge base for
-`review`, the commit deployed for `gate`, read by `pipeline/accepted-dangers.ts`) holds no entry
+`review`, the commit deployed for `gate`, read by `pipeline/accepted-dangers.ts`, which also reports
+`exists`, the head holding the file, and `uncommitted`, the working folder's file differing from the
+head commit's through `lib/git.ts`'s `differsFromCommit`; as of 2026-11-23) holds no entry
 with the same code, database and keys (`acceptance/earlier.ts`, one signature with the check for a
 danger written twice, `dangerSignature`), and an earlier one is told `accepted earlier` with a note
 (`report/review-words.ts`, as of 2026-11-23); a danger nothing accepts gets
-the entry to paste as its next step, and an entry one key off a danger a note under its row
-(`report/accepting.ts`, as of 2026-11-23). A reason is at most `REASON_MAX_LENGTH` (500) characters,
+the entry to paste as its next step, printed as the file holds an entry (after a blank line, two
+spaces in, no bars, never wrapped; the next step adds `(a new file: start it with the line
+dangers:)` when the head commit has none), an entry one key off a danger a note under its row, and
+an entry for another database that names it exactly a note saying which database it is for and
+which the run checks (`report/accepting.ts`, as of 2026-11-23). The text of `review` and `gate`
+hints, above the next step, that the working folder's file differs from the head commit's when the
+head is the commit checked out (`lib/git.ts`'s `differsFromCommit`; never with `--json`, never in
+the comment or the record). A reason is at most `REASON_MAX_LENGTH` (500) characters,
 so the comment that shows every reason stays under GitHub's cap, and the file's manual page,
 `manual/cli/accepted-dangers.md`, is held to the code by `acceptance/accepted-dangers-docs.unit.spec.ts`
 (its table of codes and keys, its table of messages, the length; as of 2026-11-23).

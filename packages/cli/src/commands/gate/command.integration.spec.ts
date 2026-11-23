@@ -6,7 +6,7 @@
 // everything printed
 
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Client } from 'pg';
 
@@ -503,13 +503,15 @@ describePostgres("the run's server", () => {
           '  users',
           '  └─ ✗ email   dropped: its data is lost  column-dropped',
           '',
-          '  Next: fix the danger, accept it in bfloo/accepted-dangers.yaml in a pull request, or accept it at deploy with bfloo gate --accept-danger.',
-          '  │ - code: column-dropped',
-          '  │   schema: public',
-          '  │   table: users',
-          '  │   column: email',
-          '  │   database: main',
-          '  │   reason: <why it is safe>',
+          '  Next: fix the danger, accept it in bfloo/accepted-dangers.yaml in a pull request (a new file: start it with the line dangers:), or accept it at deploy with bfloo gate --accept-danger.',
+          '',
+          '  - code: column-dropped',
+          '    schema: public',
+          '    table: users',
+          '    column: email',
+          '    database: main',
+          '    reason: <why it is safe>',
+          '',
           `  What each finding means: ${FINDINGS_DOCS}`
         )
       );
@@ -1846,7 +1848,11 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(1);
       expect(outcome.stdout).toStartWith('bfloo gate · blocked · 1 danger is not accepted\n');
-      expect(outcome.stdout).toContain('  │   database: main\n');
+      expect(outcome.stdout).toContain('    database: main\n');
+      expect(outcome.stdout).toContain(
+        '  └─ ✗ email   dropped: its data is lost  column-dropped\n' +
+          '               bfloo/accepted-dangers.yaml:2 accepts this for the database analytics; this run checks main\n'
+      );
       expect(outcome.stdout).not.toContain('did you mean');
     });
 
@@ -1864,8 +1870,8 @@ describePostgres("the run's server", () => {
       const outcome = await gate(argsOf(), repo, shell);
 
       expect(outcome.exitCode).toBe(1);
-      expect(outcome.stdout).toContain('  │ - code: column-dropped\n');
-      expect(outcome.stdout).toContain('  │   reason: <why it is safe>\n');
+      expect(outcome.stdout).toContain('\n  - code: column-dropped\n');
+      expect(outcome.stdout).toContain('    reason: <why it is safe>\n\n');
       expect(outcome.stdout).not.toContain('database:');
     });
 
@@ -1880,6 +1886,95 @@ describePostgres("the run's server", () => {
           '               bfloo/accepted-dangers.yaml:2 names emial: did you mean email?\n'
       );
       expect(outcome.stdout).toContain('  Next: fix the danger, accept it in');
+    });
+
+    test('says the file is new in the next step only when the head commit holds none', async () => {
+      const none = await deploy(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': 'ALTER TABLE users DROP COLUMN email;' }
+      );
+      const held = await droppingWith(entryFor('emial'));
+
+      expect((await gate(argsOf(), none.repo, none.shell)).stdout).toContain(
+        'in a pull request (a new file: start it with the line dangers:), or accept it at deploy'
+      );
+      expect((await gate(argsOf(), held.repo, held.shell)).stdout).not.toContain('a new file');
+    });
+
+    test('hints that the file has changes not committed, just above the next step, the head checked out', async () => {
+      const { repo, shell } = await droppingWith(entryFor('emial'));
+      writeFileSync(join(repo, 'bfloo/accepted-dangers.yaml'), entryFor('email'));
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toContain(
+        `\n  • bfloo/accepted-dangers.yaml has changes that are not committed: the gate reads the commit (main ${shortOf(repo, 'main')})\n\n  Next: fix the danger`
+      );
+    });
+
+    test('hints at a file deleted from the working folder', async () => {
+      const deleted = await droppingWith(entryFor('emial'));
+      rmSync(join(deleted.repo, 'bfloo/accepted-dangers.yaml'));
+
+      const outcome = await gate(argsOf(), deleted.repo, deleted.shell);
+
+      expect(outcome.stdout).toContain(
+        'bfloo/accepted-dangers.yaml has changes that are not committed: the gate reads the commit'
+      );
+    });
+
+    test('hints at a file the head commit lacks that is in the working folder, untracked', async () => {
+      const untracked = await deploy(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': 'ALTER TABLE users DROP COLUMN email;' }
+      );
+      writeFiles(untracked.repo, { 'bfloo/accepted-dangers.yaml': entryFor('email') });
+
+      const outcome = await gate(argsOf(), untracked.repo, untracked.shell);
+
+      expect(outcome.stdout).toContain(
+        'bfloo/accepted-dangers.yaml has changes that are not committed: the gate reads the commit'
+      );
+    });
+
+    test('hints at nothing when the file is as the commit holds it', async () => {
+      const { repo, shell } = await droppingWith(entryFor('emial'));
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.stdout).not.toContain('not committed');
+    });
+
+    test('hints at nothing when the head is a commit other than the one checked out', async () => {
+      const { repo, shell } = await droppingWith(entryFor('emial'));
+      commitFiles(repo, { 'README.md': 'later\n' });
+      writeFileSync(join(repo, 'bfloo/accepted-dangers.yaml'), entryFor('email'));
+      const args = [
+        '--env',
+        'production',
+        '--base',
+        'main~2',
+        '--head',
+        'main~1',
+        '--migrate',
+        MIGRATE
+      ];
+
+      const outcome = await gate(args, repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).not.toContain('not committed');
+    });
+
+    test('hints at nothing with --json, and the record does not hold the hint', async () => {
+      const { repo, shell } = await droppingWith(entryFor('emial'));
+      writeFileSync(join(repo, 'bfloo/accepted-dangers.yaml'), entryFor('email'));
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+
+      expect(outcome.stdout).not.toContain('not committed');
+      expect(JSON.parse(outcome.stdout).outcome).toBe('blocked');
     });
   });
 

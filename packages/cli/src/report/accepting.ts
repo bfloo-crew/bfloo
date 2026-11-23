@@ -1,16 +1,19 @@
 // What a text of `bfloo review` or `bfloo gate` needs to tell of the project's accepted dangers
 // beyond what the record holds: where the file is as a person is shown it, the entries to paste
-// for the dangers nothing accepts, and the entries that nearly name one; and the one place a run
-// turns the file's entries and its findings into both
+// for the dangers nothing accepts, the entries that nearly name one or name one for another
+// database, and a hint of changes not committed; and the one place a run turns the file's entries
+// and its findings into both
 
 import { ACCEPTED_DANGERS_FILE } from '../acceptance/constants.ts';
 import { entryLines } from '../acceptance/entry-text.ts';
-import { matchDangers, type NearMiss } from '../acceptance/match.ts';
+import { matchDangers, type NearMiss, type SkippedMatch } from '../acceptance/match.ts';
 import type { AcceptedDanger } from '../acceptance/types.ts';
 import type { Finding } from '../findings/types.ts';
-import { edged } from '../output/layout.ts';
+import { hung, verbatim } from '../output/layout.ts';
+import { mark } from '../output/spans.ts';
 import type { Line } from '../output/types.ts';
 import type { FileAcceptance } from '../review/types.ts';
+import { uncommittedWords } from './review-words.ts';
 
 /** What a report tells of the accepted dangers, besides what each finding's `accepted` holds. */
 export interface Accepting {
@@ -27,13 +30,31 @@ export interface Accepting {
   entries: readonly string[];
   /** The dangers nothing accepts that an entry nearly names, with that entry. */
   nearMisses: readonly NearMiss[];
+  /**
+   * The dangers nothing accepts that an entry for another database names exactly, with that entry
+   * (as of 2026-11-23).
+   */
+  skipped: readonly SkippedMatch[];
+  /**
+   * Whether the head commit holds no file of accepted dangers, so the next step says the entries
+   * start one (as of 2026-11-23).
+   */
+  newFile: boolean;
+  /**
+   * Whether the working folder's file has changes the commit does not hold, which the text hints
+   * at; never the pull request comment (as of 2026-11-23).
+   */
+  uncommitted: boolean;
 }
 
-/** The accepting of a report given nothing to tell: the usual file, no entries, no near misses. */
+/** The accepting of a report given nothing to tell: the usual file, nothing more. */
 export const NO_ACCEPTING: Accepting = {
   file: ACCEPTED_DANGERS_FILE,
   entries: [],
-  nearMisses: []
+  nearMisses: [],
+  skipped: [],
+  newFile: false,
+  uncommitted: false
 };
 
 /**
@@ -42,7 +63,9 @@ export const NO_ACCEPTING: Accepting = {
  *
  * @param input - What the run has.
  * @param input.file - The file as `acceptedDangersOf` read it: its entries, the lines of those the
- * base's file already holds, its path from the repository's root and as a person is shown it.
+ * base's file already holds, whether the head commit holds it (`exists`; left out: it does),
+ * whether the working folder's has changes not committed (`uncommitted`; left out: none), its path
+ * from the repository's root and as a person is shown it.
  * @param input.findings - The run's findings.
  * @param input.database - The run's database, by its name in the config, which an entry's
  * `database` is matched to; left out for a review that names none.
@@ -55,6 +78,8 @@ export function acceptingOf(input: {
   file: {
     entries: readonly AcceptedDanger[];
     earlier: readonly number[];
+    exists?: boolean;
+    uncommitted?: boolean;
     path: string;
     shown: string;
   };
@@ -87,18 +112,44 @@ export function acceptingOf(input: {
     accepting: {
       file: file.shown,
       entries: entryLines(unaccepted, input.entryDatabase),
-      nearMisses: matched.nearMisses
+      nearMisses: matched.nearMisses,
+      skipped: matched.skipped,
+      newFile: file.exists === false,
+      uncommitted: file.uncommitted ?? false
     }
   };
 }
 
 /**
- * The entries to paste, as the block under a next step: each line behind the dim edge a fix and a
- * tool's output are shown behind, never wrapped, so it is copied as it is.
+ * The entries to paste, as the block under a next step (as of 2026-11-23): a blank line, each
+ * line as it is, never wrapped, and a blank line. The lines are indented by the report's
+ * assembling (two spaces), which is also where an entry sits under `dangers:` in the file the
+ * manual shows, so they paste with no change and no bar to take off.
  *
  * @param entries - The lines of the entries (`entryLines`).
  * @returns The lines of the block; none for no entries.
  */
 export function entryBlock(entries: readonly string[]): Line[] {
-  return entries.map(edged);
+  if (entries.length === 0) return [];
+  return [[], ...entries.map((entry) => verbatim([entry])), []];
+}
+
+/**
+ * The note that the project's file has changes the run does not read (as of 2026-11-23), a line
+ * for the text of a review or a gate, above its next step.
+ *
+ * @param accepting - What the run tells of the accepted dangers.
+ * @param via - `review` or `gate`.
+ * @param head - The head as the report names it.
+ * @param commit - The head's commit, as the report shows it.
+ * @returns The line, marked as a note; none when the file has nothing uncommitted.
+ */
+export function uncommittedNote(
+  accepting: Accepting,
+  via: 'review' | 'gate',
+  head: string,
+  commit: string
+): Line[] {
+  if (!accepting.uncommitted) return [];
+  return [hung([mark('note'), ' '], uncommittedWords(accepting.file, via, head, commit))];
 }

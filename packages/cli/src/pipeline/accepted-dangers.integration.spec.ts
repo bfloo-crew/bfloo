@@ -91,7 +91,14 @@ describe('acceptedDangersOf, where the file is', () => {
   test('accepts nothing, and says nothing, when the commit has no file', () => {
     const { root, commit } = committed({ 'README.md': 'hello\n' });
 
-    expect(read({ root, commit })).toEqual({ entries: [], earlier: [], path: FILE, shown: FILE });
+    expect(read({ root, commit })).toEqual({
+      entries: [],
+      earlier: [],
+      exists: false,
+      uncommitted: false,
+      path: FILE,
+      shown: FILE
+    });
   });
 
   test('names where the file would be, as the record and as a person is shown it', () => {
@@ -103,6 +110,8 @@ describe('acceptedDangersOf, where the file is', () => {
     ).toEqual({
       entries: [],
       earlier: [],
+      exists: false,
+      uncommitted: false,
       path: `apps/api/${FILE}`,
       shown: `../${FILE}`
     });
@@ -174,6 +183,8 @@ describe('acceptedDangersOf, where the file is', () => {
     expect(read({ root, commit, project: tempFolder() })).toEqual({
       entries: [],
       earlier: [],
+      exists: false,
+      uncommitted: false,
       path: FILE,
       shown: FILE
     });
@@ -400,6 +411,51 @@ describe('acceptedDangersOf, which entries are earlier', () => {
     const { root, base, commit } = committedTwice({ [FILE]: SOUND }, { [FILE]: 'dangers: []\n' });
 
     expect(read({ root, commit, base })).toMatchObject({ entries: [], earlier: [] });
+  });
+});
+
+describe('acceptedDangersOf, whether the file exists and has changes not committed', () => {
+  test('says the head commit holds the file, and nothing is uncommitted when the folder agrees', () => {
+    const { root, commit } = committed({ [FILE]: SOUND });
+
+    expect(read({ root, commit })).toMatchObject({ exists: true, uncommitted: false });
+  });
+
+  test('says the file is uncommitted when the head is the checked out commit and it is edited', () => {
+    const { root, commit } = committed({ [FILE]: SOUND });
+    writeFileSync(join(root, FILE), `${SOUND}# edited\n`);
+
+    expect(read({ root, commit })).toMatchObject({ exists: true, uncommitted: true });
+  });
+
+  test('says the file is uncommitted where it is only in the working folder', () => {
+    const { root, commit } = committed({ 'README.md': 'hello\n' });
+    mkdirSync(join(root, 'bfloo'));
+    writeFileSync(join(root, FILE), SOUND);
+
+    expect(read({ root, commit })).toMatchObject({ exists: false, uncommitted: true });
+  });
+
+  test('says the file is uncommitted where it is deleted from the working folder', () => {
+    const { root, commit } = committed({ [FILE]: SOUND });
+    git(root, 'rm', '-q', '-f', FILE);
+
+    expect(read({ root, commit })).toMatchObject({ exists: true, uncommitted: true });
+  });
+
+  test('says nothing is uncommitted when the head is a commit other than the checked out one', () => {
+    const { root, commit } = committed({ [FILE]: SOUND });
+    writeFileSync(join(root, FILE), `${SOUND}# edited\n`);
+    git(root, 'commit', '-q', '-a', '-m', 'later');
+    writeFileSync(join(root, FILE), `${SOUND}# edited again\n`);
+
+    expect(read({ root, commit })).toMatchObject({ exists: true, uncommitted: false });
+  });
+
+  test('says nothing is uncommitted for a project outside the repository', () => {
+    const { root, commit } = committed({ [FILE]: SOUND });
+
+    expect(read({ root, commit, project: tempFolder() })).toMatchObject({ uncommitted: false });
   });
 });
 

@@ -11,7 +11,12 @@ import { directionLines } from '../../output/direction.ts';
 import { nextStep } from '../../output/next-step.ts';
 import type { ExitCode, Line, Text } from '../../output/types.ts';
 import { verdictLine } from '../../output/verdict.ts';
-import { type Accepting, entryBlock, NO_ACCEPTING } from '../../report/accepting.ts';
+import {
+  type Accepting,
+  entryBlock,
+  NO_ACCEPTING,
+  uncommittedNote
+} from '../../report/accepting.ts';
 import { assembled } from '../../report/assemble.ts';
 import { SHOWN_FINDINGS } from '../../report/constants.ts';
 import { recordCounts } from '../../report/counts.ts';
@@ -41,7 +46,8 @@ function listing(record: ReviewRecord, accepting: Accepting): Line[] {
         findingEntries(record.findings, {
           via: 'review',
           file: accepting.file,
-          nearMisses: accepting.nearMisses
+          nearMisses: accepting.nearMisses,
+          skipped: accepting.skipped
         }),
         SHOWN_FINDINGS,
         'finding'
@@ -52,7 +58,7 @@ function listing(record: ReviewRecord, accepting: Accepting): Line[] {
 // What to do and where each finding is told: the next step on a failed review, with the entries
 // to paste under it, and a link to the page that tells every finding when there is any
 function advice(record: ReviewRecord, accepting: Accepting): Line[] {
-  const next = nextWords(record, accepting.file, accepting.entries.length > 0);
+  const next = nextWords(record, accepting.file, accepting.entries.length > 0, accepting.newFile);
   return [
     ...(next === undefined ? [] : [nextStep(next), ...entryBlock(accepting.entries)]),
     ...(record.findings.length > 0 ? [findingsLink()] : [])
@@ -92,8 +98,16 @@ function footer(record: ReviewRecord, written: WrittenFiles): Line[] {
  *   `(accepted earlier, <file>:<line>)` with a note under its row when the base's file already
  *   held the entry (as of 2026-11-23), and one it nearly names has a note under its row saying
  *   which entry and what to change;
- * - when it failed, the next step, saying to fix the dangers or accept them in the file, with the
- *   entries to paste under it, and when there is a finding, the link to the page that tells each;
+ * - a danger no entry accepts that an entry for another database names exactly has a note under
+ *   its row saying which entry, for which database, and that the run named no database or checks
+ *   another (as of 2026-11-23);
+ * - when the head is the commit checked out and the file in the working folder differs from the
+ *   commit's, a note line above the next step, or the link, saying the review reads the commit
+ *   (as of 2026-11-23);
+ * - when it failed, the next step, saying to fix the dangers or accept them in the file (with `(a
+ *   new file: start it with the line dangers:)` when the head commit has none), then, after a blank
+ *   line, the entries to paste exactly as the file holds an entry (two spaces in, no bars, never
+ *   wrapped) and a blank line, and when there is a finding, the link to the page that tells each;
  * - the footer, dim: the tables left out (the first `SHOWN_LEFT_OUT`, the rest counted), and
  *   where the files were written.
  *
@@ -109,7 +123,8 @@ function footer(record: ReviewRecord, written: WrittenFiles): Line[] {
  * @param headName - The name to show for the head, which is the current branch for a head given
  * as `HEAD`; left out, the head's ref as typed.
  * @param accepting - Where the accepted dangers' file is as a person is shown it, the entries to
- * paste and the near misses ({@link Accepting}); left out: the usual file and nothing more.
+ * paste, the near misses, the dangers an entry for another database names (skipped), the new-file
+ * words and the uncommitted hint ({@link Accepting}); left out: the usual file and nothing more.
  * @returns The lines to print.
  */
 export function renderReview(
@@ -135,6 +150,7 @@ export function renderReview(
     }),
     [recordCounts(record)],
     listing(record, accepting),
+    uncommittedNote(accepting, 'review', headName, shortCommit(record.head.commit)),
     advice(record, accepting),
     footer(record, written)
   ]);

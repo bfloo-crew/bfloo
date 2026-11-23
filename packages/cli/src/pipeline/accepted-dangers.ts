@@ -11,7 +11,7 @@ import { ACCEPTED_DANGERS_FILE, ACCEPTED_DANGERS_PROBLEM_DOCS } from '../accepta
 import { earlierLines } from '../acceptance/earlier.ts';
 import { acceptedDangersPath, loadAcceptances } from '../acceptance/load.ts';
 import type { AcceptedDanger } from '../acceptance/types.ts';
-import { shortCommit } from '../lib/git.ts';
+import { commitOf, differsFromCommit, shortCommit } from '../lib/git.ts';
 import { COULD_NOT_BE_MADE } from '../output/constants.ts';
 import { fileProblemsJson, problemsJson } from '../output/json.ts';
 import { renderProblems } from '../output/problem-list.ts';
@@ -33,6 +33,15 @@ export interface AcceptedFile {
    * when the base has no file, git can't show it, or it has problems.
    */
   earlier: number[];
+  /** Whether the head commit holds the file: `false` says the entries to paste start a new one. */
+  exists: boolean;
+  /**
+   * Whether the head is the commit checked out in the folder the run is in, and the working
+   * folder's file differs from the commit's (edited, staged, untracked, deleted), so the run reads
+   * a file other than the one in front of the person (as of 2026-11-23). `false` when the head is
+   * another commit, or git can't say.
+   */
+  uncommitted: boolean;
   /**
    * The file's path from the repository's root, with `/`, where the head commit holds it or would:
    * what a record names. `bfloo/accepted-dangers.yaml` when the project is outside the repository.
@@ -71,6 +80,19 @@ function earlierEntries(
   return loaded.found === 'entries' ? earlierLines(entries, loaded.entries) : [];
 }
 
+// Whether the working folder's file differs from the head commit's, when the head is the commit
+// checked out here (`HEAD` names it): a head given as another commit is not the folder's, so the
+// folder's file is none of its business. git missing or failing says no
+function hasUncommittedChanges(
+  root: string,
+  commit: string,
+  path: string,
+  shell: Readonly<Record<string, string | undefined>>
+): boolean {
+  if (commitOf(root, 'HEAD', shell) !== commit) return false;
+  return differsFromCommit(root, commit, path, shell) === true;
+}
+
 /**
  * Reads the project's accepted dangers as the head commit holds them and checks them, before the
  * throwaway database starts or a migration runs, so a file with problems is told in seconds. The
@@ -82,7 +104,9 @@ function earlierEntries(
  * `COULD_NOT_BE_MADE`: its problems numbered as the config's are (`renderProblems`), or, with
  * `--json`, as `invalid_acceptances` problems. git missing, or unable to show the file, ends it as
  * a run with no usable repository. The base's file is read too, only to tell which entries are
- * earlier (`earlier`); it never ends the run, whatever it is (as of 2026-11-23).
+ * earlier (`earlier`); it never ends the run, whatever it is (as of 2026-11-23). When the head is
+ * the commit checked out, the working folder's file is compared to the commit's, only to hint at
+ * changes not committed (`uncommitted`); the run still reads the commit alone.
  *
  * @param input - What to read.
  * @param input.root - The repository's root.
@@ -117,7 +141,14 @@ export function acceptedDangersOf(input: {
   const { root, cwd, command, format, afterChecklist = false } = input;
   const folder = folderInRepository(root, input.project ?? nearestProjectFolder(root, cwd));
   if (folder === undefined) {
-    return { entries: [], earlier: [], path: ACCEPTED_DANGERS_FILE, shown: ACCEPTED_DANGERS_FILE };
+    return {
+      entries: [],
+      earlier: [],
+      exists: false,
+      uncommitted: false,
+      path: ACCEPTED_DANGERS_FILE,
+      shown: ACCEPTED_DANGERS_FILE
+    };
   }
   const path = acceptedDangersPath(folder);
   const shown = shownFile(root, cwd, path);
@@ -130,13 +161,23 @@ export function acceptedDangersOf(input: {
     shell: input.shell,
     ...(input.databases === undefined ? {} : { databases: input.databases })
   });
+  const uncommitted = hasUncommittedChanges(root, input.commit, path, input.shell);
   switch (loaded.found) {
     case 'none':
-      return { entries: [], earlier: [], path, shown };
+      return {
+        entries: [],
+        earlier: [],
+        exists: false,
+        uncommitted,
+        path,
+        shown
+      };
     case 'entries':
       return {
         entries: loaded.entries,
         earlier: earlierEntries(input, folder, loaded.entries),
+        exists: true,
+        uncommitted,
         path,
         shown
       };

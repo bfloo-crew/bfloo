@@ -1045,11 +1045,24 @@ describe('commentOf', () => {
     function reviewed(
       findings: Finding[],
       entries: AcceptedDanger[],
-      options: { file?: string; database?: string; earlier?: number[] } = {}
+      options: {
+        file?: string;
+        database?: string;
+        earlier?: number[];
+        exists?: boolean;
+        uncommitted?: boolean;
+      } = {}
     ): { comment: string; accepting: Accepting } {
       const path = options.file ?? FILE;
       const { accepted, accepting } = acceptingOf({
-        file: { entries, earlier: options.earlier ?? [], path, shown: path },
+        file: {
+          entries,
+          earlier: options.earlier ?? [],
+          path,
+          shown: path,
+          ...(options.exists === undefined ? {} : { exists: options.exists }),
+          ...(options.uncommitted === undefined ? {} : { uncommitted: options.uncommitted })
+        },
         findings,
         ...(options.database === undefined
           ? {}
@@ -1282,6 +1295,65 @@ describe('commentOf', () => {
           ''
         ].join('\n')
       );
+    });
+
+    test('says an entry for another database under the danger’s bullet, names in code spans', () => {
+      const { comment, accepting } = reviewed(
+        [DANGERS['column-dropped']],
+        [{ ...entryFor('column-dropped', { database: 'analytics' }), line: 7 }]
+      );
+
+      expect(accepting.skipped).toHaveLength(1);
+      expect(comment).toContain(
+        [
+          '### `users`',
+          '',
+          `- ❌ **\`nickname\`**: dropped: its data is lost`,
+          `  ${link('column-dropped')}`,
+          '  - `bfloo/accepted-dangers.yaml:7` accepts this for the database `analytics`; this run named no',
+          '    database (`--db`)',
+          ''
+        ].join('\n')
+      );
+    });
+
+    test('says which database the run checks when it names another', () => {
+      const { comment } = reviewed(
+        [DANGERS['column-dropped']],
+        [{ ...entryFor('column-dropped', { database: 'analytics' }), line: 7 }],
+        { database: 'main' }
+      );
+
+      expect(comment.replace(/\s+/g, ' ')).toContain(
+        '`bfloo/accepted-dangers.yaml:7` accepts this for the database `analytics`; this run checks `main`'
+      );
+    });
+
+    test('says no skipped match for an entry that applies, which accepts', () => {
+      const { comment } = reviewed(
+        [DANGERS['column-dropped']],
+        [entryFor('column-dropped', { database: 'analytics' })],
+        { database: 'analytics' }
+      );
+
+      expect(comment).not.toContain('accepts this for the database');
+    });
+
+    test('says the file is new before the colon, the yaml block unchanged', () => {
+      const withFile = reviewed([DANGERS['column-dropped']], [], { exists: true });
+      const newFile = reviewed([DANGERS['column-dropped']], [], { exists: false });
+
+      expect(newFile.comment.replace(/\s+/g, ' ')).toContain(
+        '**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request (a new file: start it with the line dangers:):'
+      );
+      expect(withFile.comment).not.toContain('a new file');
+      expect(fenced(newFile.comment)).toEqual(fenced(withFile.comment));
+    });
+
+    test('never hints at changes not committed, which are the terminal’s alone', () => {
+      const { comment } = reviewed([DANGERS['column-dropped']], [], { uncommitted: true });
+
+      expect(comment).not.toContain('not committed');
     });
 
     test('says no near miss for a danger that was accepted', () => {

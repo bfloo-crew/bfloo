@@ -544,8 +544,8 @@ bfloo gate --env production --base main --migrate 'bun run scripts/migrate.ts' -
 ```text
 bfloo gate · blocked · 1 danger is not accepted
 
-  production matches main 5c7c1ac  ✓ no drift
-  main 5c7c1ac ──▶ drop-nickname abc2d9b
+  production matches main 8dacecd  ✓ no drift
+  main 8dacecd ──▶ drop-nickname 564d7ef
 
   3 changes   ✗ 1 danger   ⚠ 0 warnings   • 1 note
 
@@ -553,12 +553,14 @@ bfloo gate · blocked · 1 danger is not accepted
   ├─ ✗ nickname          dropped: its data is lost  column-dropped
   └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
 
-  Next: fix the danger, accept it in bfloo/accepted-dangers.yaml in a pull request, or accept it at deploy with bfloo gate --accept-danger.
-  │ - code: column-dropped
-  │   schema: public
-  │   table: users
-  │   column: nickname
-  │   reason: <why it is safe>
+  Next: fix the danger, accept it in bfloo/accepted-dangers.yaml in a pull request (a new file: start it with the line dangers:), or accept it at deploy with bfloo gate --accept-danger.
+
+  - code: column-dropped
+    schema: public
+    table: users
+    column: nickname
+    reason: <why it is safe>
+
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
@@ -570,6 +572,51 @@ what was checked: the target against the commit deployed (`✓ no drift`, or `�
 differences), and the two commits compared. The rest reads as in
 [`bfloo review`](review.md#what-the-text-shows): the counts, the findings as a tree by table, the
 next step and the tables left out.
+
+The entry to paste is printed as the file holds an entry, two spaces in with no bar, so it pastes
+under `dangers:`. When the commit being deployed holds no `bfloo/accepted-dangers.yaml`, as here,
+the next step adds `(a new file: start it with the line dangers:)` after the pull request. A danger
+that an entry names exactly for another database than the target's is told under its row
+(`... accepts this for the database analytics; this run checks main`), as
+[Accepted dangers](accepted-dangers.md#which-database-an-entry-applies-to) shows.
+
+When the head is the commit checked out in your folder and the file there differs from the
+commit's, the text adds a line above the next step, as
+[A file with changes not committed](#a-file-with-changes-not-committed) shows. The line is not in
+the record or `--json`.
+
+### A file with changes not committed
+
+The same gate, in a folder where `bfloo/accepted-dangers.yaml` is new and not committed:
+
+```text
+bfloo gate · blocked · 1 danger is not accepted
+
+  production matches main e16a405  ✓ no drift
+  main e16a405 ──▶ drop-nickname 35d7349
+
+  1 change   ✗ 1 danger   ⚠ 0 warnings   • 0 notes
+
+  users
+  └─ ✗ nickname   dropped: its data is lost  column-dropped
+
+  • bfloo/accepted-dangers.yaml has changes that are not committed: the gate reads the commit (drop-nickname 35d7349)
+
+  Next: fix the danger, accept it in bfloo/accepted-dangers.yaml in a pull request (a new file: start it with the line dangers:), or accept it at deploy with bfloo gate --accept-danger.
+
+  - code: column-dropped
+    schema: public
+    table: users
+    column: nickname
+    reason: <why it is safe>
+
+  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+```
+
+The line ends with the head's name and its short hash. The gate reads the commit, so commit the
+file first.
 
 ### A person approved the danger
 

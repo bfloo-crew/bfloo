@@ -1,6 +1,6 @@
 // `verdictSentence`, `acceptedWords`, `acceptedTally`, `earlierNoteWords`, `acceptDangerWords`,
-// `nextWords`, `acceptedFileOf`, `nearMissWords` and `branchNote`: what a review says in words,
-// once, for both of its texts
+// `nextWords`, `acceptedFileOf`, `nearMissWords`, `skippedWords`, `uncommittedWords` and
+// `branchNote`: what a review says in words, once, for both of its texts
 
 import { describe, expect, test } from 'bun:test';
 
@@ -19,6 +19,8 @@ import {
   earlierNoteWords,
   nearMissWords,
   nextWords,
+  skippedWords,
+  uncommittedWords,
   verdictSentence
 } from './review-words.ts';
 
@@ -324,6 +326,88 @@ describe('acceptDangerWords', () => {
       asCommand('bfloo gate --accept-danger'),
       '.'
     ]);
+  });
+});
+
+describe('acceptDangerWords, a new file', () => {
+  test('says a review’s file is new before the colon of the entries', () => {
+    expect(plain(acceptDangerWords(1, 'review', 'bfloo/accepted-dangers.yaml', true, true))).toBe(
+      'fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request (a new file: start it with the line dangers:):'
+    );
+  });
+
+  test('says a gate’s file is new after its pull request, before the deploy way', () => {
+    expect(plain(acceptDangerWords(2, 'gate', 'bfloo/accepted-dangers.yaml', true, true))).toBe(
+      'fix the dangers, accept them in bfloo/accepted-dangers.yaml in a pull request (a new file: start it with the line dangers:), or accept them at deploy with bfloo gate --accept-danger.'
+    );
+  });
+
+  test('says nothing of a new file unless told', () => {
+    expect(
+      plain(acceptDangerWords(1, 'review', 'bfloo/accepted-dangers.yaml', true))
+    ).not.toContain('new file');
+    expect(plain(acceptDangerWords(1, 'gate', 'bfloo/accepted-dangers.yaml'))).not.toContain(
+      'new file'
+    );
+  });
+
+  test('is the next step’s too, as nextWords is told', () => {
+    expect(
+      plain(
+        nextWords(
+          recordOf({ findings: [FINDINGS['column-dropped']] }),
+          'bfloo/accepted-dangers.yaml',
+          true,
+          true
+        ) ?? []
+      )
+    ).toBe(
+      'fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request (a new file: start it with the line dangers:):'
+    );
+  });
+});
+
+describe('skippedWords', () => {
+  test('says a run with no database named none, with the option that names one', () => {
+    expect(plain(skippedWords('bfloo/accepted-dangers.yaml:7', 'analytics', undefined))).toBe(
+      'bfloo/accepted-dangers.yaml:7 accepts this for the database analytics; this run named no database (--db)'
+    );
+  });
+
+  test('says which database a run checks when it names one', () => {
+    expect(plain(skippedWords('bfloo/accepted-dangers.yaml:7', 'analytics', 'main'))).toBe(
+      'bfloo/accepted-dangers.yaml:7 accepts this for the database analytics; this run checks main'
+    );
+  });
+
+  test('marks the entry’s place as a path, both databases as names and the option as a key', () => {
+    expect(skippedWords('a.yaml:7', 'analytics', undefined)).toEqual([
+      asPath('a.yaml:7'),
+      ' accepts this for the database ',
+      asName('analytics'),
+      '; this run named no database (',
+      asKey('--db'),
+      ')'
+    ]);
+    expect(skippedWords('a.yaml:7', 'analytics', 'main')).toContainEqual(asName('main'));
+  });
+});
+
+describe('uncommittedWords', () => {
+  test('says the file has changes not committed and the review reads the commit', () => {
+    expect(
+      plain(uncommittedWords('bfloo/accepted-dangers.yaml', 'review', 'HEAD', '751f309'))
+    ).toBe(
+      'bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit (HEAD 751f309)'
+    );
+  });
+
+  test('says the gate for a gate, the file as the person is shown it', () => {
+    expect(
+      plain(uncommittedWords('../bfloo/accepted-dangers.yaml', 'gate', 'main', '751f309'))
+    ).toBe(
+      '../bfloo/accepted-dangers.yaml has changes that are not committed: the gate reads the commit (main 751f309)'
+    );
   });
 });
 

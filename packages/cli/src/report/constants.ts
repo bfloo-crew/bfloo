@@ -16,6 +16,12 @@ export const SHOWN_FINDINGS = 20;
 export const ACCEPT_DANGER_FLAG = '--accept-danger';
 
 /**
+ * What a next step adds when the head commit holds no file of accepted dangers yet (as of
+ * 2026-11-23): the entries to paste start one, under its first line.
+ */
+export const NEW_FILE_WORDS = '(a new file: start it with the line dangers:)';
+
+/**
  * The mark of each meaning in the pull request comment (as of 2026-11-22): emoji, which GitHub
  * draws in colour, where the terminal's `OUTPUT_MARKS` are one coloured glyph each. A danger is
  * `❌`, a warning `⚠️`, a note `ℹ️`, fine `✅`, not applicable `➖`.

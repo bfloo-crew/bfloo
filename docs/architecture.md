@@ -58,7 +58,8 @@ src/
 │   │                a time limit, Docker's absence and its stopped daemon told apart
 │   ├── git.ts       what git says: a folder's repository, a ref's commit, the branch HEAD is on,
 │   │                where two commits branched apart, whether a clone is shallow, a file tracked
-│   │                or ignored, a file's text at a commit; a commit as a person reads it
+│   │                or ignored, a file's text at a commit, whether a file of the working
+│   │                folder differs from a commit's; a commit as a person reads it
 │   ├── worktree.ts  commits checked out as worktrees in a temporary folder, removed after
 │   ├── problems.ts  the one shape every reader reports a problem in
 │   ├── yaml/        YAML 1.2 with places, refusing what isn't plain; and written, with comments
@@ -193,7 +194,9 @@ this list: a change that adds, moves or removes a file updates it.
   runs, the file read as the head commit holds it through `acceptance`, and a run ended with exit
   code 4 for a file with problems, as the numbered list of `output`'s `problem-list.ts` or as
   `invalid_acceptances` in `--json`; the base's file read too, only to tell which entries the head
-  holds that the base already did, `earlier`, which never stops a run, as of 2026-11-23). Docker's
+  holds that the base already did, `earlier`, which never stops a run; it also reports `exists`
+  (the head holds the file) and `uncommitted` (the working folder's file differs from the head
+  commit's, through `lib/git.ts`'s `differsFromCommit`; as of 2026-11-23)). Docker's
   and git's problems are built in `throwaway.ts` and `repository.ts`, the gate's target's in `commands/gate/target.ts`. It
   sits between `commands` and `replay` and `@bfloo/database` (as of 2026-11-12), so `bfloo review`
   and `bfloo gate`, which never import each other, run the same steps up to the diff.
@@ -202,29 +205,34 @@ this list: a change that adds, moves or removes a file updates it.
   none, a text lists), `tree-entries.ts` (the rows of a tree: the findings grouped by
   table and ordered gravest first, an accepted one ending with how it was accepted and the file's
   line (`accepted earlier` with a note under its row for an entry the base already held), a
-  danger an entry nearly names with a note under its row, or the changes with their signs,
+  danger an entry nearly names, or an entry for another database names exactly, with a note under
+  its row, or the changes with their signs,
   or the drift marked as failures; as of 2026-11-23), `grouped-tree.ts` (those rows as the tree's
   nodes, a table or enum type a root), `listing.ts` (the first rows as that tree, and a dim line counting the rest),
   `counts.ts` (the changes and each severity, the dangers saying how many were accepted, from the
   record's `counts.accepted`),
   `accepting.ts` (as of 2026-11-23: what a run tells of the file beyond the record, the file's path
-  as a person is shown it, the entries to paste and the near misses, made once from the file's
-  entries and the findings by `acceptingOf`, and the entries as the block under a next step),
+  as a person is shown it, the entries to paste, the near misses and the skipped matches, whether
+  the file is new and whether the working folder's has changes not committed, made once from the
+  file's entries and the findings by `acceptingOf`; the entries as the block under a next step,
+  with no bars, two spaces in and a blank line each side, and the hint of changes not committed,
+  `uncommittedNote`),
   `plural.ts` (a count and its word), `findings-link.ts` (the line to the page that tells each
   finding), `footer.ts` (the tables left out and the files written, dim) and `assemble.ts` (the
   verdict, then each part under it, set apart by a blank line). Added on 2026-11-22: `review-words.ts`
   (what a review says, once, for both texts: the verdict's sentence, the next step after a
   failure, which for a danger says how to accept it, the note under the direction, and, as of
   2026-11-23, what a pass says it accepted: `acceptedWords`, with the dangers an earlier entry
-  accepted told apart, and `earlierNoteWords`), and the pull
+  accepted told apart, `earlierNoteWords`, `skippedWords` for an entry for another database,
+  `uncommittedWords`, and the next step's `(a new file: ...)` words), and the pull
   request comment: `comment.ts`
   (`commentOf`: the comment's Markdown, its marker first, then the verdict heading with `❌`,
   `✅` or, for a pass that accepted dangers, `⚠️`, the direction, the counts as a table (the
   dangers with `(N accepted)`), the findings (or the changes, with no findings) by table in the
   terminal tree's order with the marks `COMMENT_MARKS`, each bullet ending with its code as a link
   to the findings page and, for an accepted danger, `accepted in` its entry's file, line and
-  reason (`accepted earlier in` for an earlier entry), a near miss as a bullet under it (as of
-  2026-11-23), the lines that tell the reviewer what the pull request accepts, by new entries, and
+  reason (`accepted earlier in` for an earlier entry), a near miss, or a danger an entry for
+  another database names (skipped), as a bullet under it (as of 2026-11-23), the lines that tell the reviewer what the pull request accepts, by new entries, and
   what an entry from before it accepts, `**Next:**` with the entries to paste in a fenced `yaml` block,
   every change in a collapsed block and the tables left out in another, cut to
   `COMMENT_MAX_CHARS`), `markdown-words.ts` (marked words as Markdown, every marked word in a
@@ -291,8 +299,9 @@ this list: a change that adds, moves or removes a file updates it.
   it: its code and the value of each key its code takes, the one place a finding's namespace,
   table, column, enum type, label and types become an entry's values), `match.ts` (`matchDangers`,
   pure: which danger findings the entries accept, by code, database and every key compared
-  exactly, the first entry in file order the one named, and which an entry nearly names, one key
-  apart), `earlier.ts` (which entries of the head's file the base's file already holds, by the
+  exactly, the first entry in file order the one named, which an entry nearly names, one key
+  apart, and which an entry for another database names exactly, a skipped match that wins over a
+  near miss), `earlier.ts` (which entries of the head's file the base's file already holds, by the
   signature `rules.ts`'s `dangerSignature` gives a danger, which also tells a danger written twice;
   as of 2026-11-23), `entry-text.ts` (the entries to paste for the dangers nothing accepts, each value
   written through `lib/yaml/write.ts`'s `yamlScalar` so the file reads it back as the same text)

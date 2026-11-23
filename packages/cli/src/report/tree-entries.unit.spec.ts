@@ -207,6 +207,80 @@ describe('findingEntries', () => {
     expect(entries.map(({ after }) => after !== undefined)).toEqual([false, true]);
   });
 
+  test('puts a note under the row of a danger an entry for another database names, and under no other', () => {
+    const [dropped, other] = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
+    const entry = {
+      code: 'column-dropped',
+      database: 'analytics',
+      keys: {},
+      reason: 'Unused.',
+      line: 7
+    } as const;
+    const skipped = [
+      { finding: dropped, at: 0, entry, entryDatabase: 'analytics', runDatabase: undefined }
+    ];
+
+    const entries = findingEntries([dropped, other], { skipped });
+
+    expect(entries.map(({ after }) => after)).toEqual([
+      [
+        [
+          asPath('bfloo/accepted-dangers.yaml:7'),
+          ' accepts this for the database ',
+          asName('analytics'),
+          '; this run named no database (',
+          asKey('--db'),
+          ')'
+        ]
+      ],
+      undefined
+    ]);
+  });
+
+  test('says in the note which database the run checks, and names the file as it is shown', () => {
+    const dropped = FINDINGS['column-dropped'];
+    const entry = {
+      code: 'column-dropped',
+      database: 'analytics',
+      keys: {},
+      reason: 'Unused.',
+      line: 7
+    } as const;
+    const skipped = [
+      { finding: dropped, at: 0, entry, entryDatabase: 'analytics', runDatabase: 'main' }
+    ];
+
+    const [row] = findingEntries([dropped], { skipped, file: '../bfloo/accepted-dangers.yaml' });
+
+    expect(row?.after).toEqual([
+      [
+        asPath('../bfloo/accepted-dangers.yaml:7'),
+        ' accepts this for the database ',
+        asName('analytics'),
+        '; this run checks ',
+        asName('main')
+      ]
+    ]);
+  });
+
+  test('puts no skipped note under a row that was accepted', () => {
+    const dropped = recordFinding(FINDINGS['column-dropped'], { by: 'flag' });
+    const entry = {
+      code: 'column-dropped',
+      database: 'analytics',
+      keys: {},
+      reason: 'Unused.',
+      line: 7
+    } as const;
+    const skipped = [
+      { finding: dropped, at: 0, entry, entryDatabase: 'analytics', runDatabase: undefined }
+    ];
+
+    const [row] = findingEntries([dropped], { via: 'gate', skipped });
+
+    expect(row?.after).toBeUndefined();
+  });
+
   test('puts no near-miss note under a row that was accepted, by whatever way', () => {
     const dropped = recordFinding(FINDINGS['column-dropped'], { by: 'flag' });
     const entry = { code: 'column-dropped', keys: {}, reason: 'Unused.', line: 5 } as const;

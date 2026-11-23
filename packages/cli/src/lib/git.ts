@@ -391,6 +391,61 @@ export function isShallow(
 }
 
 /**
+ * Tells whether a file of the working folder differs from the commit's (as of 2026-11-23): edited,
+ * staged, deleted, or present where the commit has none (untracked); a file the repository ignores
+ * counts as absent.
+ *
+ * @param folder - The repository's root, which exists: the path is read from it.
+ * @param commit - The commit's full hash, or a ref git reads as a commit. One that starts with `-`
+ * is read as no commit, as git would read it as an option.
+ * @param path - The file's path from the repository's root, written with `/`.
+ * @param env - The environment git runs with: the person's own.
+ * @returns `true` when the working folder's file differs from the commit's, `false` when it is the
+ * same (or absent from both); `undefined` when git can't say: no git, no repository, a commit it
+ * doesn't hold.
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function differsFromCommit(
+  folder: string,
+  commit: string,
+  path: string,
+  env: Readonly<Record<string, string | undefined>>
+): boolean | undefined {
+  // 1. A commit read as an option names nothing to compare to
+  if (commit.startsWith('-')) {
+    return undefined;
+  }
+
+  // 2. A file git does not track yet is no part of a diff: one the commit lacks and the working
+  // folder has is a difference. This is asked first, as it fails outside a repository, where
+  // `git diff` would compare two paths instead
+  // (the path is taken literally, as a file's name is, never as a pattern)
+  const untracked = runGit(
+    folder,
+    ['--literal-pathspecs', 'ls-files', '--others', '--exclude-standard', '--', path],
+    env
+  );
+  if (untracked === undefined || untracked.status !== 0) {
+    return undefined;
+  }
+  if (untracked.stdout.trim() !== '') {
+    return true;
+  }
+
+  // 3. What the commit and the working folder hold at the path, staged changes included: status 1
+  // is a difference, 0 none, anything else git's own failure
+  const tracked = runGit(
+    folder,
+    ['--literal-pathspecs', 'diff', '--quiet', commit, '--', path],
+    env
+  );
+  if (tracked === undefined || (tracked.status !== 0 && tracked.status !== 1)) {
+    return undefined;
+  }
+  return tracked.status === 1;
+}
+
+/**
  * Runs git in a folder, in English, as the person has it installed: with their environment less
  * the variables that would send it to another repository, and with no limit on what it prints.
  *

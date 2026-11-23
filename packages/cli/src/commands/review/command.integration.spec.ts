@@ -5,7 +5,7 @@
 // address kept out of everything printed or written
 
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import {
@@ -326,12 +326,14 @@ describePostgres("the run's server", () => {
           '  users',
           '  └─ ✗ email   dropped: its data is lost  column-dropped',
           '',
-          '  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request:',
-          '  │ - code: column-dropped',
-          '  │   schema: public',
-          '  │   table: users',
-          '  │   column: email',
-          '  │   reason: <why it is safe>',
+          '  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request (a new file: start it with the line dangers:):',
+          '',
+          '  - code: column-dropped',
+          '    schema: public',
+          '    table: users',
+          '    column: email',
+          '    reason: <why it is safe>',
+          '',
           `  What each finding means: ${FINDINGS_DOCS}`,
           '',
           ...LEFT_OUT_LINES,
@@ -685,7 +687,8 @@ describePostgres("the run's server", () => {
           '  CONCURRENTLY',
           `  ${codeLink('index-added')}`,
           '',
-          '**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request:',
+          '**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request (a new',
+          'file: start it with the line dangers:):',
           '',
           '```yaml',
           '- code: enum-label-removed',
@@ -1863,8 +1866,149 @@ describePostgres("the run's server, the dangers the file accepts", () => {
     const outcome = await review(argsOf(), repo, shellOf(connection));
 
     expect(outcome.exitCode).toBe(1);
-    expect(outcome.stdout).not.toContain('  │   database:');
+    expect(outcome.stdout).not.toContain('    database:');
     expect(outcome.stdout).not.toContain('did you mean');
+    expect(outcome.stdout).toContain(
+      '  └─ ✗ email   dropped: its data is lost  column-dropped\n' +
+        '               bfloo/accepted-dangers.yaml:2 accepts this for the database analytics; this run named no database (--db)\n'
+    );
+  });
+
+  test('says the entry for another database in the comment too, and leaves the record as it was', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('email', ['    database: analytics']));
+    const comment = join(tempFolder(), 'comment.md');
+
+    const outcome = await review(
+      argsOf('--db', 'orders', '--comment', comment),
+      repo,
+      shellOf(connection)
+    );
+
+    expect(outcome.exitCode).toBe(1);
+    expect(readFileSync(comment, 'utf8').replace(/\s+/g, ' ')).toContain(
+      '- `bfloo/accepted-dangers.yaml:2` accepts this for the database `analytics`; this run checks `orders`'
+    );
+
+    const second = await freshDatabase();
+    const json = await review(argsOf('--db', 'orders', '--json'), repo, shellOf(second.connection));
+
+    expect(JSON.parse(json.stdout).findings).toMatchObject([{ accepted: null }]);
+  });
+
+  test('says the file is new in the next step only when the head commit holds none', async () => {
+    const { connection } = await freshDatabase();
+    const none = droppingAColumn();
+    const held = droppingWith(entryFor('emial'));
+    const comment = join(tempFolder(), 'comment.md');
+
+    const without = await review(argsOf('--comment', comment), none, shellOf(connection));
+    const withFile = await review(argsOf(), held, shellOf(connection));
+
+    expect(without.stdout).toContain(
+      '  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request (a new file: start it with the line dangers:):\n\n  - code: column-dropped\n'
+    );
+    expect(readFileSync(comment, 'utf8').replace(/\s+/g, ' ')).toContain(
+      'in this pull request (a new file: start it with the line dangers:):'
+    );
+    expect(withFile.stdout).not.toContain('a new file');
+  });
+
+  test('hints that the file has changes not committed, just above the next step, the head checked out', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('emial'));
+    writeFileSync(join(repo, 'bfloo/accepted-dangers.yaml'), entryFor('email'));
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.stdout).toContain(
+      `\n  • bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit (main ${shortOf(repo, 'main')})\n\n  Next: fix the danger`
+    );
+  });
+
+  test('hints as the last line before the link when the danger is accepted and there is no next step', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('email'));
+    writeFileSync(join(repo, 'bfloo/accepted-dangers.yaml'), `${entryFor('email')}# edited\n`);
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.stdout).toContain(
+      `\n  • bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit (main ${shortOf(repo, 'main')})\n\n  What each finding means:`
+    );
+  });
+
+  test('hints at a file deleted from the working folder', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('emial'));
+    rmSync(join(repo, 'bfloo/accepted-dangers.yaml'));
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.stdout).toContain(
+      'bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit'
+    );
+  });
+
+  test('hints at a file the head commit lacks that is in the working folder, untracked', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingAColumn();
+    writeFiles(repo, { 'bfloo/accepted-dangers.yaml': entryFor('email') });
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.stdout).toContain(
+      'bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit'
+    );
+  });
+
+  test('hints at nothing when the file is as the commit holds it', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('emial'));
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.stdout).not.toContain('not committed');
+  });
+
+  test('hints at nothing when --head names a commit other than the one checked out', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('emial'));
+    commitFiles(repo, { 'README.md': 'later\n' });
+    writeFileSync(join(repo, 'bfloo/accepted-dangers.yaml'), entryFor('email'));
+
+    const outcome = await review(
+      ['--base', 'main~2', '--head', 'main~1', '--migrate', MIGRATE],
+      repo,
+      shellOf(connection)
+    );
+
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.stdout).not.toContain('not committed');
+  });
+
+  test('hints at nothing with --json, and neither the comment nor the record holds the hint', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('emial'));
+    writeFileSync(join(repo, 'bfloo/accepted-dangers.yaml'), entryFor('email'));
+    const folder = tempFolder();
+    const comment = join(folder, 'comment.md');
+    const record = join(folder, 'record.json');
+
+    const second = await freshDatabase();
+    const json = await review(argsOf('--json'), repo, shellOf(connection));
+    await review(
+      argsOf('--comment', comment, '--record', record),
+      repo,
+      shellOf(second.connection)
+    );
+
+    expect(json.stdout).not.toContain('not committed');
+    expect(JSON.parse(json.stdout).outcome).toBe('failed');
+    expect(readFileSync(comment, 'utf8')).not.toContain('not committed');
+    expect(readFileSync(record, 'utf8')).not.toContain('not committed');
   });
 
   test('writes a comment for the reviewer: yellow, the entry’s line and reason, what is accepted', async () => {
@@ -1951,7 +2095,10 @@ describePostgres("the run's server, the dangers the file accepts", () => {
     const outcome = await review(argsOf('--db', 'orders'), repo, shellOf(connection));
 
     expect(outcome.exitCode).toBe(1);
-    expect(outcome.stdout).toContain('  │   database: orders\n');
+    expect(outcome.stdout).toContain('    database: orders\n');
+    expect(outcome.stdout).toContain(
+      'bfloo/accepted-dangers.yaml:2 accepts this for the database analytics; this run checks orders\n'
+    );
   });
 
   test('fails a danger an entry nearly names, with a note under its row and the entry to paste', async () => {
@@ -1968,7 +2115,7 @@ describePostgres("the run's server, the dangers the file accepts", () => {
       '  └─ ✗ email   dropped: its data is lost  column-dropped\n' +
         '               bfloo/accepted-dangers.yaml:2 names emial: did you mean email?\n'
     );
-    expect(outcome.stdout).toContain('  │ - code: column-dropped\n');
+    expect(outcome.stdout).toContain('\n  - code: column-dropped\n');
   });
 
   test('says nothing of an entry that matches nothing, and fails a danger it does not accept', async () => {
@@ -2003,11 +2150,13 @@ describePostgres("the run's server, the dangers the file accepts", () => {
     expect(outcome.stdout).toContain('(accepted, bfloo/accepted-dangers.yaml:2)');
     expect(outcome.stdout).toContain(
       '  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request:\n' +
-        '  │ - code: column-dropped\n' +
-        '  │   schema: public\n' +
-        '  │   table: users\n' +
-        '  │   column: nick\n' +
-        '  │   reason: <why it is safe>\n'
+        '\n' +
+        '  - code: column-dropped\n' +
+        '    schema: public\n' +
+        '    table: users\n' +
+        '    column: nick\n' +
+        '    reason: <why it is safe>\n' +
+        '\n'
     );
   });
 });
