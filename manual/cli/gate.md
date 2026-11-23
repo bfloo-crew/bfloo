@@ -76,6 +76,14 @@ The gate is `blocked` when:
 
 Otherwise it is `passed`. Warnings and notes are shown and never block.
 
+A `passed` gate speaks only for what was checked: the tables, columns, constraints, indexes and
+enum types of the structures it read. Every gate report says so in two lines in its footer, and
+its record holds both lists as `checked` and `not_checked`, whatever its outcome: `Checked: tables, columns, constraints, indexes and enum types.` and
+`Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.` A change to
+a view, a function, a trigger, a sequence, a row-security policy, a role, a grant or a row is
+neither drift nor a finding
+([what a snapshot reads and does not read](how-it-works.md#what-a-snapshot-reads)).
+
 **Drift is never accepted.** Your head's migrations and their findings are judged against the
 structure the base makes. If the target is not that structure, the findings say nothing reliable
 about what the migrations will do to it: a column the migration drops may hold other data than
@@ -509,6 +517,17 @@ a deploy that adds an index to a target with no drift, formatted here for readin
       "tool": "Rails, golang-migrate, dbmate and Ecto"
     }
   ],
+  "checked": ["tables", "columns", "constraints", "indexes", "enum_types"],
+  "not_checked": [
+    "views",
+    "functions",
+    "triggers",
+    "sequences",
+    "policies",
+    "roles",
+    "grants",
+    "rows"
+  ],
   "counts": { "danger": 0, "warning": 0, "note": 1, "accepted": 0 },
   "environment": "production",
   "drift": [],
@@ -527,8 +546,9 @@ a deploy that adds an index to a target with no drift, formatted here for readin
 | `outcome`             | `passed`, or `blocked` when there is drift or a danger finding that was not accepted.                                                                                                                                                     |
 
 The other fields are those of the review record: `format_version`, `bfloo_version`, `head`,
-`changes`, `findings`, `left_out` and `counts`. The target's left-out tables are in `left_out`
-with the others. The full shape is in [JSON output](json.md).
+`changes`, `findings`, `left_out`, `checked`, `not_checked` and `counts`. The target's left-out
+tables are in `left_out` with the others. `checked` and `not_checked` name what the gate looked at
+and what it did not, as in the review record. The full shape is in [JSON output](json.md).
 
 ## Examples
 
@@ -563,6 +583,8 @@ bfloo gate · blocked · 1 danger is not accepted
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
   Wrote the record to gate.json.
 ```
@@ -612,6 +634,8 @@ bfloo gate · blocked · 1 danger is not accepted
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -638,6 +662,8 @@ bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by --accep
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -663,6 +689,8 @@ bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by bfloo/a
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -688,6 +716,8 @@ bfloo gate · passed · nothing blocks this deploy; 1 danger accepted earlier in
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -720,6 +750,8 @@ bfloo gate · blocked · production has drifted from what main deploys
   Next: put production right, or deploy what it holds. Nothing lets drift through.
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 

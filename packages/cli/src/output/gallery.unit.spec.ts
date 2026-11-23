@@ -25,6 +25,7 @@ import { parse } from '../program/parse.ts';
 import { optionsHelp } from '../program/wrong-call.ts';
 import { entryBlock, uncommittedNote } from '../report/accepting.ts';
 import { acceptDangerWords, skippedWords } from '../report/review-words.ts';
+import { checkedWords, notCheckedWords } from '../report/scope-words.ts';
 import { countsLine } from './counts.ts';
 import { directionLines } from './direction.ts';
 import { errorBlock } from './error-block.ts';
@@ -93,6 +94,8 @@ const REVIEW: Text = [
   indented(['What each finding means: ', urlLink(FINDINGS)], 2),
   [],
   ...footerLines([
+    checkedWords(),
+    notCheckedWords(),
     ['Not compared: ', asPath('drizzle.__drizzle_migrations'), " (Drizzle's own table)"]
   ]).map((line) => indented(line, 2))
 ];
@@ -651,6 +654,8 @@ describe('the gallery', () => {
         '  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request.',
         `  What each finding means: ${FINDINGS}`,
         '',
+        '  Checked: tables, columns, constraints, indexes and enum types.',
+        '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.',
         "  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)",
         ''
       ].join('\n')
@@ -764,6 +769,9 @@ describe('the gallery', () => {
         '  What each finding means:',
         `  ${FINDINGS}`,
         '',
+        '  Checked: tables, columns, constraints, indexes and enum types.',
+        '  Not checked: views, functions, triggers, sequences, policies, roles, grants',
+        '  and rows.',
         "  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)",
         ''
       ].join('\n')
@@ -790,6 +798,9 @@ describe('the gallery', () => {
         '  What each finding means:',
         `  \x1b]8;;${FINDINGS}\x1b\\\x1b[4m\x1b[34m${FINDINGS}\x1b[39m\x1b[24m\x1b]8;;\x1b\\`,
         '',
+        '  \x1b[2mChecked: tables, columns, constraints, indexes and enum types.\x1b[22m',
+        '  \x1b[2mNot checked: views, functions, triggers, sequences, policies, roles, grants\x1b[22m',
+        '  \x1b[2mand rows.\x1b[22m',
         "  \x1b[2mNot compared: \x1b[22m\x1b[36mdrizzle.__drizzle_migrations\x1b[39m\x1b[2m (Drizzle's own table)\x1b[22m",
         ''
       ].join('\n')

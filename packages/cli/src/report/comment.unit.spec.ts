@@ -104,6 +104,13 @@ const DESIGNED = recordOf({
   baseLeftOut: [{ namespace: 'bfloo', name: 'runs', why: 'bfloo' }]
 });
 
+// The italic line under the counts (as of 2026-11-23): what was checked and what was not, wrapped
+// at `COMMENT_WRAP_WIDTH`, the second line under the first with no indent
+const SCOPE = [
+  '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,',
+  'triggers, sequences, policies, roles, grants and rows._'
+];
+
 describe('commentOf', () => {
   test('starts with the marker on its own first line and ends with one newline', () => {
     const comment = commentOf(recordOf());
@@ -126,6 +133,8 @@ describe('commentOf', () => {
         '| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |',
         '| ------- | ---------- | ----------- | -------- |',
         '| 2       | 1          | 0           | 1        |',
+        '',
+        ...SCOPE,
         '',
         '### `users`',
         '',
@@ -219,17 +228,17 @@ describe('commentOf', () => {
       );
     });
 
-    test('marks a passed review with a tick, and says there are no schema changes', () => {
+    test('marks a passed review with a tick, and says no changes were found in what was checked', () => {
       expect(commentOf(recordOf()).split('\n')[1]).toBe(
-        '## ✅ bfloo review: passed: no schema changes'
+        '## ✅ bfloo review: passed: no changes found in what was checked'
       );
     });
 
-    test('says a pass with changes and no findings found no destructive or risky steps', () => {
+    test('says a pass with changes and no findings found no risky steps in what was checked', () => {
       const comment = commentOf(recordOf({ changes: [CHANGES['table-added']] }));
 
       expect(comment.split('\n')[1]).toBe(
-        '## ✅ bfloo review: passed: no destructive or risky steps'
+        '## ✅ bfloo review: passed: no destructive or risky steps found in what was checked'
       );
     });
 
@@ -275,6 +284,49 @@ describe('commentOf', () => {
       expect(commentOf(recordOf({ head: revision('HEAD', 'b'.repeat(40)) }))).toContain(
         '→ `HEAD` bbbbbbb\n'
       );
+    });
+  });
+
+  describe('what was checked', () => {
+    test('is one italic line under the counts table, a blank line between, wrapped as the comment is', () => {
+      const lines = commentOf(recordOf({ changes: [CHANGES['table-added']] })).split('\n');
+      const table = lines.findIndex((line) => line.startsWith('| 1 '));
+
+      expect(lines.slice(table + 1, table + 5)).toEqual(['', ...SCOPE, '']);
+      expect(SCOPE.every((line) => line.length <= COMMENT_WRAP_WIDTH)).toBe(true);
+    });
+
+    test('reads as the one line the page draws, joined as Markdown joins a wrapped paragraph', () => {
+      const joined = SCOPE.join(' ');
+
+      expect(joined).toBe(
+        '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions, triggers, sequences, policies, roles, grants and rows._'
+      );
+    });
+
+    test.each([
+      { name: 'a pass with no changes', record: recordOf() },
+      { name: 'a pass with findings', record: recordOf({ findings: [FINDINGS['table-renamed']] }) },
+      { name: 'a failure', record: recordOf({ findings: [FINDINGS['column-dropped']] }) }
+    ])('is in $name, once', ({ record }) => {
+      const comment = commentOf(record);
+
+      expect(comment).toContain(`\n\n${SCOPE.join('\n')}\n\n`);
+      expect(comment.split('Not checked:')).toHaveLength(2);
+    });
+
+    test('comes before the findings and the changes, after the note under the direction', () => {
+      const comment = commentOf(DESIGNED, 'drop-nickname');
+
+      expect(comment.indexOf('_from where')).toBeLessThan(comment.indexOf('| Changes'));
+      expect(comment.indexOf('| 2 ')).toBeLessThan(comment.indexOf(SCOPE[0] ?? ''));
+      expect(comment.indexOf(SCOPE[0] ?? '')).toBeLessThan(comment.indexOf('### `users`'));
+    });
+
+    test('is above the line that says there are no schema changes', () => {
+      const comment = commentOf(recordOf());
+
+      expect(comment.indexOf(SCOPE[0] ?? '')).toBeLessThan(comment.indexOf('No schema changes.'));
     });
   });
 
@@ -1110,6 +1162,8 @@ describe('commentOf', () => {
           '| ------- | -------------- | ----------- | -------- |',
           '| 0       | 1 (1 accepted) | 0           | 0        |',
           '',
+          ...SCOPE,
+          '',
           '### `users`',
           '',
           '- ❌ **`nickname`**: dropped: its data is lost',
@@ -1456,6 +1510,8 @@ describe('commentOf', () => {
           '| Changes | ❌ Dangers     | ⚠️ Warnings | ℹ️ Notes |',
           '| ------- | -------------- | ----------- | -------- |',
           '| 0       | 1 (1 accepted) | 0           | 0        |',
+          '',
+          ...SCOPE,
           '',
           '### `users`',
           '',

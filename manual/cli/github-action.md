@@ -33,8 +33,9 @@ On each run, in your job:
 ## What the comment looks like
 
 The comment is the one [`bfloo review --comment`](review.md#the-pull-request-comment) writes: the
-verdict as a heading, the two sides compared, the counts as a table, the findings under the table
-each is about, and what to do next, with the entry to paste. For a pull request that drops a column:
+verdict as a heading, the two sides compared, the counts as a table, a line in italics saying
+what was checked and what was not, the findings under the table each is about, and what to do
+next, with the entry to paste. For a pull request that drops a column:
 
 ````text
 <!-- bfloo:review -->
@@ -47,6 +48,9 @@ _from where `drop-nickname` branched off `main`_
 | Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |
 | ------- | ---------- | ----------- | -------- |
 | 1       | 1          | 0           | 0        |
+
+_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
+triggers, sequences, policies, roles, grants and rows._
 
 ### `users`
 
@@ -107,6 +111,9 @@ _from where `drop-nickname` branched off `main`_
 | Changes | ❌ Dangers     | ⚠️ Warnings | ℹ️ Notes |
 | ------- | -------------- | ----------- | -------- |
 | 1       | 1 (1 accepted) | 0           | 0        |
+
+_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
+triggers, sequences, policies, roles, grants and rows._
 
 ### `users`
 

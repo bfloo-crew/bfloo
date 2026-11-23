@@ -39,6 +39,13 @@ const MIGRATOR = join(import.meta.dirname, '../../test/migrator.fixtures.ts');
 // The command that runs the test migrator, with the bun that runs the tests
 const MIGRATE = `"${process.execPath}" "${MIGRATOR}"`;
 
+// What the text's footer says first, after a blank line: what was checked and what was not, in
+// every report that was made (as of 2026-11-23)
+const SCOPE_LINES = [
+  '  Checked: tables, columns, constraints, indexes and enum types.',
+  '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
+];
+
 // What the text says of the tables left out, in its footer: every run here leaves out the
 // migration tool's table the test migrator keeps
 const LEFT_OUT_LINE =
@@ -277,6 +284,7 @@ describePostgres("the run's server", () => {
           '',
           '  + posts   table added',
           '',
+          ...SCOPE_LINES,
           LEFT_OUT_LINE,
           `  Wrote the record to ${record}.`
         ),
@@ -301,6 +309,17 @@ describePostgres("the run's server", () => {
             why: 'bookkeeping',
             tool: 'Rails, golang-migrate, dbmate and Ecto'
           }
+        ],
+        checked: ['tables', 'columns', 'constraints', 'indexes', 'enum_types'],
+        not_checked: [
+          'views',
+          'functions',
+          'triggers',
+          'sequences',
+          'policies',
+          'roles',
+          'grants',
+          'rows'
         ],
         counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
         drift: [],
@@ -339,6 +358,7 @@ describePostgres("the run's server", () => {
           '',
           '  + posts   table added',
           '',
+          ...SCOPE_LINES,
           LEFT_OUT_LINE
         ),
         stderr: ''
@@ -467,6 +487,7 @@ describePostgres("the run's server", () => {
           '',
           '  Next: put production right, or deploy what it holds. Nothing lets drift through.',
           '',
+          ...SCOPE_LINES,
           LEFT_OUT_LINE
         )
       );
@@ -611,6 +632,17 @@ describePostgres("the run's server", () => {
         changes: printed.changes,
         findings: printed.findings,
         left_out: printed.left_out,
+        checked: ['tables', 'columns', 'constraints', 'indexes', 'enum_types'],
+        not_checked: [
+          'views',
+          'functions',
+          'triggers',
+          'sequences',
+          'policies',
+          'roles',
+          'grants',
+          'rows'
+        ],
         counts: { danger: 1, warning: 0, note: 0, accepted: 0 },
         drift: [],
         outcome: 'blocked'
@@ -1019,6 +1051,7 @@ describePostgres("the run's server", () => {
         '',
         '  Next: put production right, or deploy what it holds. Nothing lets drift through.',
         '',
+        ...SCOPE_LINES,
         LEFT_OUT_LINE
       );
     }

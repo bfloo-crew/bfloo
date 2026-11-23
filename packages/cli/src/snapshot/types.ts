@@ -384,6 +384,17 @@ export interface BookkeepingTable {
   name: string;
 }
 
+/**
+ * One kind of thing a snapshot reads or does not read, as a person reads it and as a machine names
+ * it (as of 2026-11-23).
+ */
+export interface SnapshotScopeItem {
+  /** The word a report says it with, in the plural: `enum types`. */
+  word: string;
+  /** The stable name the review and gate records hold, in snake_case: `enum_types`. */
+  name: string;
+}
+
 /** One session setting the snapshot read pins, because it changes how PostgreSQL prints. */
 export interface PrintSetting {
   /** The setting's name, as `set_config` takes it. */

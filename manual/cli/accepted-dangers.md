@@ -139,6 +139,8 @@ bfloo review · failed · 1 danger blocks this pull request
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -170,6 +172,8 @@ bfloo review · passed · nothing fails this pull request; 1 danger accepted by 
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -190,6 +194,8 @@ bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by bfloo/a
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -255,6 +261,8 @@ bfloo review · failed · 1 danger blocks this pull request
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -293,6 +301,8 @@ bfloo review · failed · 1 danger blocks this pull request
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -354,6 +364,8 @@ bfloo review · passed · nothing fails this pull request; 1 danger accepted ear
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 

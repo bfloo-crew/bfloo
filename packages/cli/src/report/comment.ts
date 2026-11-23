@@ -5,6 +5,7 @@
 // here every name is in a code span and the marks are emoji
 
 import { displayWidth } from '@bfloo/terminal';
+import { plain } from '@bfloo/words';
 
 import { type Accepting, NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { shortCommit } from '../lib/git.ts';
@@ -28,6 +29,7 @@ import { wrappedMarkdown } from './markdown-wrap.ts';
 import { howMany } from './plural.ts';
 import { LEFT_OUT_INTRO, leftOutSentence } from './report-words.ts';
 import { acceptedTally, branchNote, nextWords, verdictSentence } from './review-words.ts';
+import { checkedWords, notCheckedWords } from './scope-words.ts';
 import { changeEntries, findingEntries } from './tree-entries.ts';
 
 // One bullet of a list, wrapped, with the table it is under. Its fields: `key`, which table or enum
@@ -171,6 +173,13 @@ function changeRow(entry: TreeEntry): Row {
   return rowOf(entry, `- ${sign}${aboutOf(entry)}${textOf(entry)}`);
 }
 
+// What the run checked and what it did not, as one italic line under the counts, wrapped as the
+// comment's lines are (as of 2026-11-23): the terminal's two sentences, which the footer says too
+function scopeLines(): string[] {
+  const text = `_${plain(checkedWords())} ${plain(notCheckedWords())}_`;
+  return wrappedMarkdown(text, COMMENT_WRAP_WIDTH, '');
+}
+
 // The rows as lines: each table's heading, a blank line, its bullets, a blank line after the last.
 // Only the leading rows that fit the room are kept, and a "more" line counts the rest
 function listLines(rows: Row[], room: number): string[] {
@@ -273,7 +282,10 @@ function countsTable(record: ReviewRecord): string[] {
  *   mark, `bfloo review`, the outcome and the terminal's verdict sentence (`verdictSentence`);
  * - the direction, `` `main` 6d062a8 → `drop-nickname` 751f309 ``, and the note that the head
  *   branched off the base;
- * - the counts as a one-row table, a zero shown as 0;
+ * - the counts as a one-row table, a zero shown as 0, and under it one italic line saying what was
+ *   checked and what was not (`_Checked: tables, columns, constraints, indexes and enum types. Not
+ *   checked: views, functions, triggers, sequences, policies, roles, grants and rows._`, wrapped,
+ *   as of 2026-11-23);
  * - the findings grouped by table (`### `users``), the tables holding a danger first, then a
  *   warning, then only notes, and within a table the gravest first, as the terminal's tree orders
  *   them; each a bullet with its mark, what it is about in bold, the terminal's words for it, and
@@ -334,6 +346,8 @@ export function commentOf(
     ...directionMarkdown(record, headName),
     '',
     ...countsTable(record),
+    '',
+    ...scopeLines(),
     ''
   ];
 

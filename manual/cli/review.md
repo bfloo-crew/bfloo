@@ -108,8 +108,9 @@ Under it:
   `~` changed.
 - After a failed review, `Next:` and the step to take. When there are findings, a line points to
   [Findings](findings.md), which tells what each code means and the safe way to write the step.
-- The tables left out (`Not compared`), the first 20 listed and the rest counted, then the files
-  written.
+- Two dim lines saying what the review checked and what it did not (`Checked:` and `Not checked:`),
+  the same in every review. Then the tables left out (`Not compared`), the first 20 listed and the
+  rest counted, then the files written.
 
 On a terminal, the steps that ran are shown as a checklist on stderr while the command works, and
 the colours mark what a word is: paths, commands, names. In a pipe, or with `NO_COLOR` set, the
@@ -174,6 +175,9 @@ _from where `drop-nickname` branched off `main`_
 | ------- | ---------- | ----------- | -------- |
 | 3       | 1          | 0           | 1        |
 
+_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
+triggers, sequences, policies, roles, grants and rows._
+
 ### `users`
 
 - ❌ **`nickname`**: dropped: its data is lost
@@ -228,6 +232,8 @@ Its parts, in order:
   span, and where the head branched off.
 - The counts as a table, a zero shown as `0`. The dangers add how many were accepted, as in
   `1 (1 accepted)`.
+- One line in italics under the counts, saying what the review checked and what it did not, as the
+  text's two footer lines do.
 - The findings by table, the tables holding a danger first, then a warning, then only notes, and
   within a table the gravest first. Each has its mark (`❌` danger, `⚠️` warning, `ℹ️` note), what it
   is about in bold, what happens to it, and its code, a link to its section of
@@ -386,6 +392,17 @@ that drops one column, formatted here for reading:
       "tool": "Rails, golang-migrate, dbmate and Ecto"
     }
   ],
+  "checked": ["tables", "columns", "constraints", "indexes", "enum_types"],
+  "not_checked": [
+    "views",
+    "functions",
+    "triggers",
+    "sequences",
+    "policies",
+    "roles",
+    "grants",
+    "rows"
+  ],
   "counts": { "danger": 1, "warning": 0, "note": 0, "accepted": 0 },
   "outcome": "failed"
 }
@@ -401,6 +418,8 @@ that drops one column, formatted here for reading:
 | `changes`        | Every change between the two structures, each with a `type` and what it is about.                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `findings`       | The destructive and risky steps among the changes, each with its `code`, `severity`, the `changes` it is made of, its `facts`, its `sentence` (the line the text shows), its `docs` link to [Findings](findings.md) and `accepted`: `null`, or, for a danger the project's `bfloo/accepted-dangers.yaml` accepts, `by`: `"file"` and `entry`, the file's `path` from the repository's root, the `line` the entry starts on, its `reason` and `new`, `false` when the merge base's file already holds the entry. |
 | `left_out`       | The tables left out, with `why`: `bfloo`, `extension` or `bookkeeping`.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `checked`        | What the review looked at, by name: `tables`, `columns`, `constraints`, `indexes` and `enum_types`.                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `not_checked`    | What it did not look at, by name: `views`, `functions`, `triggers`, `sequences`, `policies`, `roles`, `grants` and `rows`.                                                                                                                                                                                                                                                                                                                                                                                      |
 | `counts`         | How many findings each severity has: `danger`, `warning` and `note`; and `accepted`, how many findings the project's file accepted.                                                                                                                                                                                                                                                                                                                                                                             |
 | `outcome`        | `passed`, or `failed` when there is a `danger` finding that is not accepted.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
@@ -437,6 +456,8 @@ bfloo review · failed · 1 danger blocks this pull request
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
   Wrote the comment to comment.md.
   Wrote the record to record.json.
@@ -475,6 +496,8 @@ bfloo review · failed · 1 danger blocks this pull request
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -512,6 +535,8 @@ bfloo review · passed · nothing fails this pull request; 1 danger accepted by 
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -539,6 +564,8 @@ bfloo review · passed · nothing fails this pull request; 1 danger accepted ear
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -551,18 +578,39 @@ bfloo review --base HEAD --migrate 'bun run scripts/migrate.ts'
 ```
 
 ```text
-bfloo review · passed · no schema changes
+bfloo review · passed · no changes found in what was checked
 
   HEAD 5c7c1ac ──▶ main 5c7c1ac
   from where main branched off HEAD
 
   0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
-The exit code is `0`. When there are changes but no findings, the first line says that no
-destructive or risky steps were found, and the changes are listed.
+The exit code is `0`. A pass speaks only for what was checked: a migration that changes a view, a
+function, a trigger, a sequence, a row-security policy, a role, a grant or rows is not looked at,
+which is why the sentence says `in what was checked`
+([what a snapshot reads and does not read](how-it-works.md#what-a-snapshot-reads)). When there are changes
+but no findings, the first line says that no destructive or risky steps were found in what was
+checked, and the changes are listed:
+
+```text
+bfloo review · passed · no destructive or risky steps found in what was checked
+
+  main 66fa02b ──▶ add-posts 4f00ccd
+  from where add-posts branched off main
+
+  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes
+
+  + posts   table added
+
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+```
 
 ### Use a database you started yourself
 

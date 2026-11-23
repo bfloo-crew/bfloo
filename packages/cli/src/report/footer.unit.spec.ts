@@ -1,5 +1,6 @@
-// `reportFooter`: a line for each table left out, the first ones and how many more, then the files
-// written, all dim, a table's name in the look of a path
+// `reportFooter`: the two lines of what was checked and what was not, a line for each table left
+// out, the first ones and how many more, then the files written, all dim, a table's name in the
+// look of a path
 
 import { describe, expect, test } from 'bun:test';
 
@@ -10,9 +11,29 @@ import { reportFooter } from './footer.ts';
 // A table bfloo left out as its own
 const OWN = { namespace: 'bfloo', name: 'runs', why: 'bfloo' as const };
 
+// The two lines every footer starts with
+const SCOPE = [
+  'Checked: tables, columns, constraints, indexes and enum types.',
+  'Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
+];
+
 describe('reportFooter', () => {
-  test('says nothing when nothing was left out and nothing written', () => {
-    expect(reportFooter([], [])).toEqual([]);
+  test('says what was checked and what was not when nothing was left out and nothing written', () => {
+    expect(render(reportFooter([], []), 0)).toBe(`${SCOPE.join('\n')}\n`);
+  });
+
+  test('says them before the tables left out and the files written', () => {
+    const lines = render(reportFooter([OWN], [['Wrote the record to out.json.']]), 0).split('\n');
+
+    expect(lines.slice(0, 2)).toEqual(SCOPE);
+    expect(lines[2]).toStartWith('Not compared:');
+    expect(lines[3]).toBe('Wrote the record to out.json.');
+  });
+
+  test('shows both lines dim, with no other look', () => {
+    expect(render(reportFooter([], []), 16)).toBe(
+      SCOPE.map((line) => `\x1b[2m${line}\x1b[22m\n`).join('')
+    );
   });
 
   test('tells each table left out in short words, then the files', () => {
@@ -27,6 +48,7 @@ describe('reportFooter', () => {
 
     expect(render(lines, 0)).toBe(
       [
+        ...SCOPE,
         "Not compared: bfloo.runs (the Bfloo CLI's own table)",
         'Not compared: geo (created by the extension postgis)',
         "Not compared: drizzle.__drizzle_migrations (Drizzle's own table)",
@@ -48,7 +70,7 @@ describe('reportFooter', () => {
   });
 
   test('shows the lines dim and a table’s name as a path, in colour', () => {
-    expect(render(reportFooter([OWN], []), 16)).toBe(
+    expect(render(reportFooter([OWN], []).slice(2), 16)).toBe(
       "\x1b[2mNot compared: \x1b[22m\x1b[36mbfloo.runs\x1b[39m\x1b[2m (the Bfloo CLI's own table)\x1b[22m\n"
     );
   });

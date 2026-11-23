@@ -197,6 +197,8 @@ bfloo review · failed · 1 danger blocks this pull request
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: drizzle.__drizzle_migrations (Drizzle's own table)
 ```
 
@@ -412,6 +414,8 @@ bfloo gate · blocked · 1 danger is not accepted
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: drizzle.__drizzle_migrations (Drizzle's own table)
 ```
 
@@ -439,6 +443,8 @@ bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by --accep
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: drizzle.__drizzle_migrations (Drizzle's own table)
 ```
 

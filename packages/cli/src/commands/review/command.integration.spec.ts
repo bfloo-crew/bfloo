@@ -44,9 +44,12 @@ function flat(comment: string): string {
   return comment.replace(/\n {2}(?=\S)/g, ' ');
 }
 
-// What the footer says of the tables left out: every run here leaves out the migration tool's table
+// What the footer says before the files written: what was checked and what was not (as of
+// 2026-11-23), then the tables left out, as every run here leaves out the migration tool's table
 // the test migrator keeps
-const LEFT_OUT_LINES = [
+const FOOTER_LINES = [
+  '  Checked: tables, columns, constraints, indexes and enum types.',
+  '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.',
   "  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)"
 ];
 
@@ -260,7 +263,7 @@ describePostgres("the run's server", () => {
       expect(outcome).toEqual({
         exitCode: 0,
         stdout: linesOf(
-          'bfloo review · passed · no destructive or risky steps',
+          'bfloo review · passed · no destructive or risky steps found in what was checked',
           '',
           ...directionOf(repo),
           '',
@@ -268,7 +271,7 @@ describePostgres("the run's server", () => {
           '',
           '  + posts   table added',
           '',
-          ...LEFT_OUT_LINES,
+          ...FOOTER_LINES,
           `  Wrote the comment to ${comment}.`,
           `  Wrote the record to ${record}.`
         ),
@@ -276,7 +279,10 @@ describePostgres("the run's server", () => {
       });
       expect(readFileSync(comment, 'utf8')).toStartWith('<!-- bfloo:review -->\n');
       expect(readFileSync(comment, 'utf8')).toContain(
-        '## ✅ bfloo review: passed: no destructive or risky steps\n'
+        '## ✅ bfloo review: passed: no destructive or risky steps found in what was checked\n'
+      );
+      expect(readFileSync(comment, 'utf8')).toContain(
+        '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,\ntriggers, sequences, policies, roles, grants and rows._\n'
       );
       expect(readFileSync(comment, 'utf8')).toContain('### `posts`\n\n- `+` table added\n');
 
@@ -297,6 +303,17 @@ describePostgres("the run's server", () => {
             why: 'bookkeeping',
             tool: 'Rails, golang-migrate, dbmate and Ecto'
           }
+        ],
+        checked: ['tables', 'columns', 'constraints', 'indexes', 'enum_types'],
+        not_checked: [
+          'views',
+          'functions',
+          'triggers',
+          'sequences',
+          'policies',
+          'roles',
+          'grants',
+          'rows'
         ],
         counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
         outcome: 'passed'
@@ -336,7 +353,7 @@ describePostgres("the run's server", () => {
           '',
           `  What each finding means: ${FINDINGS_DOCS}`,
           '',
-          ...LEFT_OUT_LINES,
+          ...FOOTER_LINES,
           `  Wrote the record to ${record}.`
         )
       );
@@ -372,6 +389,17 @@ describePostgres("the run's server", () => {
         changes: printed.changes,
         findings: printed.findings,
         left_out: printed.left_out,
+        checked: ['tables', 'columns', 'constraints', 'indexes', 'enum_types'],
+        not_checked: [
+          'views',
+          'functions',
+          'triggers',
+          'sequences',
+          'policies',
+          'roles',
+          'grants',
+          'rows'
+        ],
         counts: { danger: 1, warning: 0, note: 0, accepted: 0 },
         outcome: 'failed'
       });
@@ -474,13 +502,13 @@ describePostgres("the run's server", () => {
       expect(outcome).toEqual({
         exitCode: 0,
         stdout: linesOf(
-          'bfloo review · passed · no schema changes',
+          'bfloo review · passed · no changes found in what was checked',
           '',
           ...directionOf(repo),
           '',
           '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
           '',
-          ...LEFT_OUT_LINES
+          ...FOOTER_LINES
         ),
         stderr: ''
       });
@@ -513,7 +541,7 @@ describePostgres("the run's server", () => {
           '',
           `  What each finding means: ${FINDINGS_DOCS}`,
           '',
-          ...LEFT_OUT_LINES
+          ...FOOTER_LINES
         ),
         stderr: ''
       });
@@ -666,6 +694,9 @@ describePostgres("the run's server", () => {
           '| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |',
           '| ------- | ---------- | ----------- | -------- |',
           '| 5       | 1          | 2           | 1        |',
+          '',
+          '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,',
+          'triggers, sequences, policies, roles, grants and rows._',
           '',
           '### type `staff_role`',
           '',
@@ -826,7 +857,7 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(0);
       expect(outcome.stdout).toEndWith(
         linesOf(
-          ...LEFT_OUT_LINES,
+          ...FOOTER_LINES,
           '  Wrote the comment to out.md.',
           '  Wrote the record to out.json.'
         )
@@ -848,7 +879,7 @@ describePostgres("the run's server", () => {
       );
 
       expect(outcome.stdout).toEndWith(
-        linesOf(...LEFT_OUT_LINES, `  Wrote the comment to ${comment}.`)
+        linesOf(...FOOTER_LINES, `  Wrote the comment to ${comment}.`)
       );
       expect(outcome.stdout).not.toContain('Wrote the record');
     });
@@ -897,9 +928,7 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toContain('bfloo review · passed');
-      expect(outcome.stdout).toEndWith(
-        linesOf(...LEFT_OUT_LINES, `  Wrote the comment to ${good}.`)
-      );
+      expect(outcome.stdout).toEndWith(linesOf(...FOOTER_LINES, `  Wrote the comment to ${good}.`));
       expect(outcome.stderr).toBe(couldNotWrite(missing));
       expect(existsSync(good)).toBe(true);
     });
@@ -919,7 +948,7 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toContain('✗ email');
       expect(outcome.stdout).toEndWith(
-        linesOf(...LEFT_OUT_LINES, `  Wrote the record to ${record}.`)
+        linesOf(...FOOTER_LINES, `  Wrote the record to ${record}.`)
       );
       expect(outcome.stderr).toBe(couldNotWrite(missing));
       expect(existsSync(record)).toBe(true);
@@ -1673,7 +1702,7 @@ describePostgres("the run's server, the dangers the file accepts", () => {
         '',
         `  What each finding means: ${FINDINGS_DOCS}`,
         '',
-        ...LEFT_OUT_LINES
+        ...FOOTER_LINES
       ),
       stderr: ''
     });
@@ -1736,7 +1765,7 @@ describePostgres("the run's server, the dangers the file accepts", () => {
         '',
         `  What each finding means: ${FINDINGS_DOCS}`,
         '',
-        ...LEFT_OUT_LINES
+        ...FOOTER_LINES
       ),
       stderr: ''
     });

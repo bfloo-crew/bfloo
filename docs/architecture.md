@@ -77,10 +77,12 @@ The user manual is not in this tree (`src/manual/` holds only the address its li
 is the folder `manual/` at the root of the repository,
 Markdown for now, apart from `docs/` (for people who work on the code). Its CLI pages are in
 `manual/cli/`, among them `manual/cli/findings.md`, one section for each finding code, which
-`review/findings-docs.unit.spec.ts` holds true to the code. Two more specs in the CLI hold a page
+`review/findings-docs.unit.spec.ts` holds true to the code. More specs in the CLI hold a page
 to the code they read (`commands/options-docs.unit.spec.ts`: a command page's options;
 `commands/exit-codes-help-docs.unit.spec.ts`: the exit codes each help lists, in its page and in
-`exit-codes.md`; `output/exit-codes-docs.unit.spec.ts`: `exit-codes.md`), and `packages/verify`
+`exit-codes.md`; `output/exit-codes-docs.unit.spec.ts`: `exit-codes.md`;
+`report/scope-docs.unit.spec.ts`: what `how-it-works.md` says a snapshot reads and does not read,
+as of 2026-11-23), and `packages/verify`
 holds every page to the rules that need no code (`manual.ts`, `manual.unit.spec.ts`,
 `manual.integration.spec.ts`: each
 relative link leads to a file, each anchor to a heading, one H1 a page, no dated note). What the
@@ -274,7 +276,10 @@ this list: a change that adds, moves or removes a file updates it.
   committed); the entries as the block under a next step, with no bars, two spaces in and a blank
   line each side, `entryBlock`, and the hint of changes not committed, `uncommittedNote`),
   `plural.ts` (a count and its word), `findings-link.ts` (the line to the page that tells each
-  finding), `footer.ts` (the tables left out and the files written, dim) and `assemble.ts` (the
+  finding), `footer.ts` (what was checked and what was not, the tables left out and the files
+  written, dim), `scope-words.ts` (the two sentences, `Checked: ...` and `Not checked: ...`, told
+  from the snapshot's two lists, for the footer and the comment's italic line, as of 2026-11-23)
+  and `assemble.ts` (the
   verdict, then each part under it, set apart by a blank line). Added on 2026-11-22: `review-words.ts`
   (what a review says, once, for both texts: the verdict's sentence, the next step after a
   failure, which for a danger says how to accept it, the note under the direction, and, as of
@@ -413,8 +418,11 @@ this list: a change that adds, moves or removes a file updates it.
   `catalog.ts` (the six set-based queries over the catalogs, and the rows they answer with),
   `constraints.ts` (a constraint row made into the snapshot's constraint), `indexes.ts` (an index
   row made into the snapshot's index), `enums.ts` (the enum rows, one per label, made into the
-  snapshot's enum types), `constants.ts` (bfloo's namespace, the
-  migration tools' bookkeeping tables and the session settings the read pins, `PRINT_SETTINGS`),
+  snapshot's enum types), `constants.ts` (what a snapshot reads and does not read, as two lists
+  each with the word a person reads and a stable machine name, `SNAPSHOT_CHECKED` and
+  `SNAPSHOT_NOT_CHECKED`, which the reports say and the records name, as of 2026-11-23; bfloo's
+  namespace, the migration tools' bookkeeping tables and the session settings the read pins,
+  `PRINT_SETTINGS`),
   `left-out.ts` (which table is left out and why),
   `read.ts` (the snapshot read in a session already open, read-only and at one moment, which it
   checks with the server first and refuses otherwise, with `search_path` and the settings of
@@ -570,8 +578,9 @@ this list: a change that adds, moves or removes a file updates it.
   plain data, JSON underneath: the pull request's base and head, the database checked, the
   changes, the findings, each with its `sentence` and `docs` and how it was accepted, or `null`
   (`RecordFinding`; `AcceptedWay`), what
-  the snapshots left out, the counts per severity and how many were accepted (`RecordCounts`) and
-  the outcome; the gate's input, record and outcome: `GateInput`, `GateRecord`, `GateOutcome`; its fields are camelCase), `record.ts`
+  the snapshots left out, what the snapshot checks and does not check (`checked` and `notChecked`,
+  the names of `SNAPSHOT_CHECKED` and `SNAPSHOT_NOT_CHECKED`, as of 2026-11-23), the counts per
+  severity and how many were accepted (`RecordCounts`) and the outcome; the gate's input, record and outcome: `GateInput`, `GateRecord`, `GateOutcome`; its fields are camelCase), `record.ts`
   (`reviewRecordOf`: the record built, both left-out lists merged, each finding given its sentence
   and link: the one place the words of a finding are made, which the comment and the terminal
   text read; and the dangers the file accepts, each finding saying so itself with its entry's

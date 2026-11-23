@@ -205,6 +205,17 @@ drops a column, from a real run (written over several lines here):
       "tool": "Rails, golang-migrate, dbmate and Ecto"
     }
   ],
+  "checked": ["tables", "columns", "constraints", "indexes", "enum_types"],
+  "not_checked": [
+    "views",
+    "functions",
+    "triggers",
+    "sequences",
+    "policies",
+    "roles",
+    "grants",
+    "rows"
+  ],
   "counts": {
     "danger": 1,
     "warning": 0,
@@ -227,6 +238,8 @@ The top-level fields:
 | `changes`        | list of objects | Every change between the two structures, in the diff's order                                                  |
 | `findings`       | list of objects | The risky steps among the changes, in the changes' order                                                      |
 | `left_out`       | list of objects | The tables not compared, ordered by schema and name                                                           |
+| `checked`        | list of strings | What the run looked at, by name: `tables`, `columns`, `constraints`, `indexes`, `enum_types`                  |
+| `not_checked`    | list of strings | What it did not look at: `views`, `functions`, `triggers`, `sequences`, `policies`, `roles`, `grants`, `rows` |
 | `counts`         | object          | How many findings have each severity: `danger`, `warning`, `note`, and how many were `accepted`; `0` for none |
 | `outcome`        | string          | `failed` when a finding is a `danger` that is not accepted, else `passed`                                     |
 
@@ -277,6 +290,12 @@ them yet, so read `sentence` for the words and `code` and `severity` for the log
 Each `left_out` entry has `namespace`, `name` and `why`: `bfloo` (a table of the Bfloo CLI's own),
 `extension` (a table an extension made, with its `extension` name) or `bookkeeping` (a migration
 tool's own table, with its `tool`).
+
+`checked` and `not_checked` are the same two lists in every record, a review's and a gate's, each
+item a name that does not change: what a snapshot reads (`tables`, `columns`, `constraints`,
+`indexes`, `enum_types`) and what it does not (`views`, `functions`, `triggers`, `sequences`,
+`policies`, `roles`, `grants`, `rows`). A `passed` outcome speaks only for what is in `checked`: a
+migration that changes only what is in `not_checked` produces no finding.
 
 ### The change kinds
 

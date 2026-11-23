@@ -55,10 +55,21 @@ review compares the base and the head on one database, so it can use them.
 A snapshot does not read:
 
 - Rows. The Bfloo CLI cannot tell how large a table is, or whether a column holds nulls.
-- Sequences, views, functions, triggers, schemas, roles and grants.
+- Views, functions, triggers, sequences, row-security policies, roles and grants.
+- Schemas.
 - Objects that an extension created.
 
-A migration that changes only what a snapshot does not read produces no finding.
+A migration that changes only what a snapshot does not read produces no finding, so a pass says
+nothing of it. A review that finds nothing says so only for what was checked
+(`no destructive or risky steps found in what was checked`), and every report of `bfloo review` and
+`bfloo gate`, whatever its outcome, states both lists. The text ends with two dim lines, the pull
+request comment has them in one line in italics under the counts, and the record holds them as
+`checked` and `not_checked`, each a list of names that do not change ([JSON output](json.md)):
+
+```text
+Checked: tables, columns, constraints, indexes and enum types.
+Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+```
 
 ### Tables it leaves out
 

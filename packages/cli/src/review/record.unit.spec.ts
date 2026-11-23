@@ -5,6 +5,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { FINDING_CODES } from '../findings/codes.fixtures.ts';
 import type { Finding } from '../findings/types.ts';
+import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { FINDINGS_DOCS } from './constants.ts';
 import { findingDocs } from './finding-docs.ts';
@@ -44,9 +45,27 @@ describe('reviewRecordOf', () => {
       changes: [],
       findings: [],
       leftOut: [],
+      checked: ['tables', 'columns', 'constraints', 'indexes', 'enum_types'],
+      notChecked: [
+        'views',
+        'functions',
+        'triggers',
+        'sequences',
+        'policies',
+        'roles',
+        'grants',
+        'rows'
+      ],
       counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
       outcome: 'passed'
     });
+  });
+
+  test('names what a snapshot reads and does not read, as its lists say', () => {
+    const record = recordOf({ findings: [FINDINGS['column-dropped']] });
+
+    expect(record.checked).toEqual(SNAPSHOT_CHECKED.map((item) => item.name));
+    expect(record.notChecked).toEqual(SNAPSHOT_NOT_CHECKED.map((item) => item.name));
   });
 
   test('holds the database the run checked, or null when it named none', () => {

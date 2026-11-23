@@ -6,7 +6,9 @@ table holds, makes a busy table wait, or breaks code that is still running. `bfl
 structure before and after, and report each risky step as one short sentence. This page says what
 each sentence means and the safe way to write the step. The Bfloo CLI ends each finding's line in
 the terminal with its code, and links the finding to its section here in the PR comment and in the
-review record.
+review record. A passed review speaks only for what was checked, the tables, columns, constraints,
+indexes and enum types: [what a snapshot reads and does not read](how-it-works.md#what-a-snapshot-reads)
+lists what it leaves unsaid.
 
 Every finding has a code, a stable kebab-case name, and one of three severities:
 

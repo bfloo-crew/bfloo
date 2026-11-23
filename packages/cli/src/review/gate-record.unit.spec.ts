@@ -36,6 +36,17 @@ describe('gateRecordOf', () => {
       changes: [],
       findings: [],
       leftOut: [],
+      checked: ['tables', 'columns', 'constraints', 'indexes', 'enum_types'],
+      notChecked: [
+        'views',
+        'functions',
+        'triggers',
+        'sequences',
+        'policies',
+        'roles',
+        'grants',
+        'rows'
+      ],
       counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
       environment: 'production',
       drift: [],

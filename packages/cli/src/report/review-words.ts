@@ -99,8 +99,8 @@ export function acceptedWords(record: Pick<ReviewRecord, 'findings'>, file: stri
  * bfloo runs; left out: the path the record holds.
  * @returns The sentence, without a stop: `1 danger blocks this pull request`, `nothing fails
  * this pull request; 1 danger accepted by bfloo/accepted-dangers.yaml` (`acceptedWords` tells
- * how), `no dangers; 1 warning and 2 notes to read`, `no destructive or risky steps` or `no
- * schema changes`.
+ * how), `no dangers; 1 warning and 2 notes to read`, `no destructive or risky steps found in what was
+ * checked` or `no changes found in what was checked` (as of 2026-11-23).
  */
 export function verdictSentence(record: ReviewFacts, file: string = acceptedFileOf(record)): Words {
   // 1. A failed review: the dangers no entry accepts, in the singular or the plural of the verb
@@ -124,8 +124,14 @@ export function verdictSentence(record: ReviewFacts, file: string = acceptedFile
     return [`no dangers; ${kinds.join(' and ')} to read`];
   }
 
-  // 4. A pass with none: changes that hold nothing risky, or no changes
-  return [record.changes.length === 0 ? 'no schema changes' : 'no destructive or risky steps'];
+  // 4. A pass with none: changes that hold nothing risky, or no changes; either way only in what
+  // was checked, as a snapshot reads tables, columns, constraints, indexes and enum types alone
+  // (as of 2026-11-23)
+  return [
+    record.changes.length === 0
+      ? 'no changes found in what was checked'
+      : 'no destructive or risky steps found in what was checked'
+  ];
 }
 
 /**
