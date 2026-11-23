@@ -18,10 +18,12 @@ import {
   tempFolder
 } from '@bfloo/test-harness';
 
+import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
 import { render } from '../../output/terminal.ts';
 import { run } from '../../program/run.ts';
 import { VERSION } from '../../program/version.ts';
 import { FINDINGS_DOCS } from '../../review/constants.ts';
+import { fakeDocker } from '../../test/docker.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
@@ -57,8 +59,61 @@ function directionOf(repo: string): string[] {
   ];
 }
 
+// The config of a project with two databases, in one environment
+const REVIEW_CONFIG = [
+  'databases:',
+  '  main: {}',
+  '  analytics: {}',
+  'environments:',
+  '  production:',
+  '    connections:',
+  '      main: { url: { env: PRODUCTION_DATABASE_URL } }',
+  '      analytics: { url: { env: ANALYTICS_DATABASE_URL } }',
+  ''
+].join('\n');
+
+// A sound file of accepted dangers, accepting one danger
+const SOUND_TEXT = [
+  'dangers:',
+  '  - code: column-dropped',
+  '    schema: public',
+  '    table: users',
+  '    column: nickname',
+  '    reason: Unused since March.',
+  ''
+].join('\n');
+
+// A file of accepted dangers with two problems: a reason left out and a code that is only a note
+const BAD_TEXT = [
+  'dangers:',
+  '  - code: column-dropped',
+  '    schema: public',
+  '    table: users',
+  '    column: nickname',
+  '  - code: index-added',
+  '    reason: Fine.',
+  ''
+].join('\n');
+
+// The sound file as the files of a repository, by its path
+const SOUND_FILE = { 'bfloo/accepted-dangers.yaml': SOUND_TEXT };
+
+// The bad file as the files of a repository, by its path
+const BAD_FILE = { 'bfloo/accepted-dangers.yaml': BAD_TEXT };
+
+// A file that accepts nothing, as the files of a repository, by its path
+const EMPTY_FILE = { 'bfloo/accepted-dangers.yaml': 'dangers: []\n' };
+
 // A project's files by path: migrations and the like
 type Files = Readonly<Record<string, string>>;
+
+// Writes files into a repository's working folder without committing them
+function writeFiles(repo: string, files: Files): void {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), text);
+  }
+}
 
 // Writes files into a repository and commits them
 function commitFiles(repo: string, files: Files): void {
@@ -1426,5 +1481,379 @@ describePostgres("the run's server", () => {
         problems: [{ kind: 'replay_failed', message: expect.stringContaining('***') }]
       });
     });
+  });
+
+  describe('bfloo review, the accepted dangers it reads and the database it checks', () => {
+    test('passes a pull request whose head holds a sound file of accepted dangers', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);', ...SOUND_FILE }
+      );
+
+      const outcome = await review(argsOf(), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stderr).toBe('');
+    });
+
+    test('does not read a bad file that is in the working folder but not committed at the head', async () => {
+      const { connection } = await freshDatabase();
+      const repo = addingATable();
+      writeFiles(repo, BAD_FILE);
+
+      const outcome = await review(argsOf(), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stderr).toBe('');
+    });
+
+    test('reads the file of the head commit, not the base’s: a bad one at the base alone is not read', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/001.sql': USERS, ...BAD_FILE },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);', ...EMPTY_FILE }
+      );
+
+      const outcome = await review(argsOf(), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(0);
+    });
+
+    test('reads the file of a project in a subfolder when run from inside it', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+      );
+      commitFiles(repo, { 'apps/api/bfloo/accepted-dangers.yaml': BAD_TEXT });
+
+      const outcome = await review(
+        ['--base', 'main~2', '--head', 'main', '--migrate', MIGRATE],
+        join(repo, 'apps/api'),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(4);
+      expect(outcome.stderr).toStartWith('✗ bfloo/accepted-dangers.yaml has 2 problems\n');
+    });
+
+    test('takes --db with no config, as the name it is', async () => {
+      const { connection } = await freshDatabase();
+
+      const outcome = await review(
+        argsOf('--db', 'analytics'),
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(0);
+    });
+
+    test('takes --db when the config has the database', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/001.sql': USERS, 'bfloo/config.yaml': REVIEW_CONFIG },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+      );
+
+      const outcome = await review(argsOf('--db', 'analytics'), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(0);
+    });
+
+    test('does not check --db against a config that has problems: a review needs no config', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/001.sql': USERS, 'bfloo/config.yaml': 'databases: {}\n' },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+      );
+
+      const outcome = await review(argsOf('--db', 'whatever'), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(0);
+    });
+
+    test('says the database an entry names is not in the config, with the nearest, and runs nothing', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/001.sql': USERS, 'bfloo/config.yaml': REVIEW_CONFIG },
+        {
+          'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);',
+          'bfloo/accepted-dangers.yaml': `${SOUND_TEXT}    database: analitics\n`
+        }
+      );
+
+      const outcome = await review(argsOf(), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(4);
+      expect(outcome.stderr).toContain(
+        "analitics isn't one of the databases in bfloo/config.yaml: did you mean analytics?"
+      );
+      expect(outcome.stderr).toContain('│ database: analytics');
+    });
+
+    test('takes an entry that names a database the config has', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/001.sql': USERS, 'bfloo/config.yaml': REVIEW_CONFIG },
+        {
+          'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);',
+          'bfloo/accepted-dangers.yaml': `${SOUND_TEXT}    database: analytics\n`
+        }
+      );
+
+      const outcome = await review(argsOf(), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(0);
+    });
+  });
+});
+
+describe('bfloo review, a file of accepted dangers that breaks a rule', () => {
+  // A review of a repository whose head holds a bad file, with a fake docker on the PATH and the
+  // migrator recording where it runs: what it ended with, whether any container was asked for and
+  // whether any migration ran
+  async function badFile(
+    files: Files,
+    args: string[] = [],
+    cwdIn = ''
+  ): Promise<{ exitCode: number; stdout: string; stderr: string; docker: string[]; ran: boolean }> {
+    const repo = repoWith({ 'migrations/001.sql': USERS }, files);
+    const docker = fakeDocker('exit 1');
+    const where = join(tempFolder(), 'where');
+    const shell = {
+      ...gitEnvironment(),
+      PATH: `${docker.folder}:${gitEnvironment().PATH}`,
+      WHERE: where
+    };
+
+    const outcome = await review(argsOf(...args), join(repo, cwdIn), shell);
+
+    return { ...outcome, docker: docker.calls(), ran: existsSync(where) };
+  }
+
+  test('ends with 4 before the throwaway database starts or any migration runs, listing every problem', async () => {
+    const outcome = await badFile({ 'migrations/002.sql': 'SELECT 1;', ...BAD_FILE });
+
+    expect(outcome).toEqual({
+      exitCode: 4,
+      stdout: '',
+      stderr: linesOf(
+        '✗ bfloo/accepted-dangers.yaml has 2 problems',
+        '',
+        '  1  bfloo/accepted-dangers.yaml:2:5  dangers[0].reason',
+        '     Every danger says why it is safe, under reason.',
+        '     Fix:',
+        '     │ reason: <why it is safe>',
+        '',
+        '  2  bfloo/accepted-dangers.yaml:6:11  dangers[1].code',
+        '     index-added is a note, not a danger: only dangers are accepted.',
+        '',
+        '  Next: put them right in bfloo/accepted-dangers.yaml.',
+        `  See every option: ${ACCEPTED_DANGERS_DOCS}`
+      ),
+      docker: [],
+      ran: false
+    });
+  });
+
+  test('says them as problems of the kind invalid_acceptances with --json, at the same exit code', async () => {
+    const outcome = await badFile({ 'migrations/002.sql': 'SELECT 1;', ...BAD_FILE }, ['--json']);
+
+    expect(outcome).toMatchObject({ exitCode: 4, stderr: '', docker: [], ran: false });
+    expect(JSON.parse(outcome.stdout)).toEqual({
+      problems: [
+        {
+          kind: 'invalid_acceptances',
+          file: 'bfloo/accepted-dangers.yaml',
+          line: 2,
+          column: 5,
+          path: 'dangers[0].reason',
+          message: 'Every danger says why it is safe, under reason.',
+          fix: ['reason: <why it is safe>']
+        },
+        {
+          kind: 'invalid_acceptances',
+          file: 'bfloo/accepted-dangers.yaml',
+          line: 6,
+          column: 11,
+          path: 'dangers[1].code',
+          message: 'index-added is a note, not a danger: only dangers are accepted.'
+        }
+      ]
+    });
+  });
+
+  test('writes no comment and no record', async () => {
+    const out = tempFolder();
+
+    const outcome = await badFile({ 'migrations/002.sql': 'SELECT 1;', ...BAD_FILE }, [
+      '--comment',
+      join(out, 'comment.md'),
+      '--record',
+      join(out, 'record.json')
+    ]);
+
+    expect(outcome.exitCode).toBe(4);
+    expect(existsSync(join(out, 'comment.md'))).toBe(false);
+    expect(existsSync(join(out, 'record.json'))).toBe(false);
+  });
+
+  test('says a file that is not even YAML as the one problem it is, nothing else read', async () => {
+    const outcome = await badFile({
+      'migrations/002.sql': 'SELECT 1;',
+      'bfloo/accepted-dangers.yaml': 'dangers: [\n'
+    });
+
+    expect(outcome.exitCode).toBe(4);
+    expect(outcome.stderr).toStartWith('✗ bfloo/accepted-dangers.yaml has 1 problem\n');
+    expect(outcome.docker).toEqual([]);
+  });
+
+  test('reads the file of the project the review runs in, shown from where it runs', async () => {
+    const files = { 'migrations/002.sql': 'SELECT 1;', 'apps/api/src/.keep': '' };
+    const inApi = { 'apps/api/bfloo/accepted-dangers.yaml': BAD_TEXT };
+
+    const fromProject = await badFile({ ...files, ...inApi }, [], 'apps/api');
+    const fromBelow = await badFile({ ...files, ...inApi }, [], 'apps/api/src');
+
+    expect(fromProject.stderr).toStartWith('✗ bfloo/accepted-dangers.yaml has 2 problems\n');
+    expect(fromBelow.stderr).toStartWith('✗ ../bfloo/accepted-dangers.yaml has 2 problems\n');
+    expect(fromBelow.docker).toEqual([]);
+  });
+
+  test('takes the nearest project’s file, not one in the repository’s root', async () => {
+    const outcome = await badFile(
+      {
+        'migrations/002.sql': 'SELECT 1;',
+        'bfloo/accepted-dangers.yaml': BAD_TEXT,
+        'apps/api/bfloo/accepted-dangers.yaml': 'dangers: []\n'
+      },
+      [],
+      'apps/api'
+    );
+
+    // The project's own file is sound, so the run goes on to start a database: the fake docker
+    // is asked, and refuses
+    expect(outcome.stderr).not.toContain('accepted-dangers');
+    expect(outcome.docker.length).toBeGreaterThan(0);
+  });
+
+  test('does not read a bad file that is in the working folder but not committed', async () => {
+    const repo = repoWith({ 'migrations/001.sql': USERS }, { 'migrations/002.sql': 'SELECT 1;' });
+    writeFiles(repo, BAD_FILE);
+    const docker = fakeDocker('exit 1');
+    const shell = { ...gitEnvironment(), PATH: `${docker.folder}:${gitEnvironment().PATH}` };
+
+    const outcome = await review(argsOf(), repo, shell);
+
+    expect(outcome.stderr).not.toContain('accepted-dangers');
+    expect(docker.calls().length).toBeGreaterThan(0);
+  });
+
+  test('says nothing of the file when there is none: the run goes on to its database', async () => {
+    const outcome = await badFile({ 'migrations/002.sql': 'SELECT 1;' });
+
+    expect(outcome.stderr).not.toContain('accepted-dangers');
+    expect(outcome.docker.length).toBeGreaterThan(0);
+  });
+});
+
+describe('bfloo review, --db', () => {
+  // A review that ends at once: the options or the config are wrong, so no database is asked for
+  async function refusedAtOnce(args: string[], files: Files = {}) {
+    const repo = repoWith(
+      { 'migrations/001.sql': USERS, ...files },
+      { 'migrations/002.sql': 'SELECT 1;' }
+    );
+    const docker = fakeDocker('exit 1');
+    const shell = { ...gitEnvironment(), PATH: `${docker.folder}:${gitEnvironment().PATH}` };
+
+    const outcome = await review(argsOf(...args), repo, shell);
+
+    return { ...outcome, docker: docker.calls() };
+  }
+
+  test('refuses a name that breaks the config’s rule, with exit code 2 and the rule', async () => {
+    expect(await refusedAtOnce(['--db', 'Analytics'])).toEqual({
+      exitCode: 2,
+      stdout: '',
+      stderr: linesOf(
+        "✗ --db Analytics isn't a name bfloo takes",
+        '',
+        "  rule   A name is lowercase letters, digits, '-' and '_', starting with a letter.",
+        '',
+        '  Next: bfloo review --help lists every option.'
+      ),
+      docker: []
+    });
+  });
+
+  test('refuses an empty name as an option that needs one, and says it as JSON too', async () => {
+    const text = await refusedAtOnce(['--db', '']);
+    const json = await refusedAtOnce(['--db', '', '--json']);
+
+    expect(text).toMatchObject({ exitCode: 2, docker: [] });
+    expect(text.stderr).toStartWith('✗ --db needs a name\n');
+    expect(JSON.parse(json.stdout)).toEqual({
+      problems: [{ kind: 'invalid_option', message: '--db needs a name.' }]
+    });
+  });
+
+  test('refuses a database the config does not have, with the nearest, with exit code 2', async () => {
+    expect(
+      await refusedAtOnce(['--db', 'analitics'], { 'bfloo/config.yaml': REVIEW_CONFIG })
+    ).toEqual({
+      exitCode: 2,
+      stdout: '',
+      stderr: linesOf(
+        '✗ bfloo/config.yaml has no database analitics. Did you mean analytics?',
+        '',
+        '  Next: bfloo env lists every database and what it reads.'
+      ),
+      docker: []
+    });
+  });
+
+  test('says it as an unknown_database problem with --json', async () => {
+    const outcome = await refusedAtOnce(['--db', 'analitics', '--json'], {
+      'bfloo/config.yaml': REVIEW_CONFIG
+    });
+
+    expect(outcome.exitCode).toBe(2);
+    expect(JSON.parse(outcome.stdout)).toEqual({
+      problems: [
+        {
+          kind: 'unknown_database',
+          message: 'bfloo/config.yaml has no database analitics. Did you mean analytics?'
+        }
+      ]
+    });
+  });
+
+  test('lists the databases there are for a name none is near to', async () => {
+    const outcome = await refusedAtOnce(['--db', 'warehouse'], {
+      'bfloo/config.yaml': REVIEW_CONFIG
+    });
+
+    expect(outcome.exitCode).toBe(2);
+    expect(outcome.stderr).toContain('databases   main and analytics');
+  });
+
+  test('does not check the name where the folder has no config', async () => {
+    const outcome = await refusedAtOnce(['--db', 'warehouse']);
+
+    expect(outcome.exitCode).toBe(4);
+    expect(outcome.docker.length).toBeGreaterThan(0);
+  });
+
+  test('lists --db in the help of the command, as the manual does', async () => {
+    const outcome = await run(['review', '--help'], COMMANDS, { cwd: tempFolder(), shell: {} });
+
+    expect(render(outcome.stdout, 0)).toContain('--db <name>');
+    expect(render(outcome.stdout, 0)).toContain(
+      'The database this run checks, by its name in the config'
+    );
   });
 });

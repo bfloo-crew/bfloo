@@ -6,11 +6,11 @@ import { relative } from 'node:path';
 
 import { asCommand, asPath, plain, say, type Words } from '@bfloo/words';
 
-import { CONFIG_DOCS } from '../config/constants.ts';
+import { CONFIG_PROBLEM_DOCS } from '../config/constants.ts';
 import { withFullStop } from '../lib/utils/english.ts';
 import type { COULD_NOT_BE_MADE } from '../output/constants.ts';
 import { errorBlock } from '../output/error-block.ts';
-import { type JsonProblem, problemsJson } from '../output/json.ts';
+import { fileProblemsJson, type JsonProblem, problemsJson } from '../output/json.ts';
 import { renderProblems } from '../output/problem-list.ts';
 import type { Outcome } from '../output/types.ts';
 import { CONFIG_FILE } from '../project/constants.ts';
@@ -73,7 +73,7 @@ export function withoutConfig(
       return {
         exitCode,
         stdout: [],
-        stderr: renderProblems(relative(cwd, loaded.file), loaded.problems, CONFIG_DOCS)
+        stderr: renderProblems(relative(cwd, loaded.file), loaded.problems, CONFIG_PROBLEM_DOCS)
       };
   }
 }
@@ -100,17 +100,7 @@ function jsonProblems(
       return [{ kind: 'no_project', message: withFullStop(plain(NO_PROJECT)) }];
     case 'unreadable':
       return [{ kind: 'unreadable', message: withFullStop(plain(unreadableWords(loaded, cwd))) }];
-    case 'problems': {
-      const file = relative(cwd, loaded.file);
-      return loaded.problems.map(({ line, column, path, message, fix }) => ({
-        kind: 'config',
-        file,
-        line,
-        column,
-        ...(path ? { path } : {}),
-        message: plain(message),
-        ...(fix === undefined ? {} : { fix })
-      }));
-    }
+    case 'problems':
+      return fileProblemsJson('config', relative(cwd, loaded.file), loaded.problems);
   }
 }

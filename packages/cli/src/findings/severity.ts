@@ -61,6 +61,34 @@ export function severityOf(code: FindingCode): FindingSeverity {
   return SEVERITY.get(code) ?? 'note';
 }
 
+// The codes whose severity depends on the facts and is never a danger: a constraint or an index
+// replaced, and a constraint made again (`replacedSeverity`, `madeAgainSeverity`), each a warning
+// or a note (as of 2026-11-23)
+const WARNING_OR_NOTE = new Set(['constraint-replaced', 'index-replaced', 'constraint-made-again']);
+
+/**
+ * What a code a person wrote is, for a file that names the codes of the findings it is about. A
+ * code that is never a danger says so, so a person who names one is told why it can't be accepted.
+ *
+ * @param name - A code, as written.
+ * @returns `danger` for a code of a danger, whatever the facts (`type-changed`, which is a danger
+ * or not by what PostgreSQL does, is one); `warning` or `note` for a code that is always that;
+ * `warning or note` for a code whose severity depends on the facts and is never a danger;
+ * `undefined` for text that is no finding's code.
+ */
+export function severityNamed(name: string): FindingSeverity | 'warning or note' | undefined {
+  // 1. A code with a severity of its own, a type change's apart, as its severity depends on facts
+  if (name === 'type-changed') {
+    return 'danger';
+  }
+  if (WARNING_OR_NOTE.has(name)) {
+    return 'warning or note';
+  }
+
+  // 2. Any other code in the table; text that isn't a key of it is no code
+  return [...SEVERITY].find(([code]) => code === name)?.[1];
+}
+
 /**
  * The severity of a `constraint-replaced` or `index-replaced` finding: the migration can fail on
  * a row when the new rule is enforced on the rows already there (a constraint that is validated,

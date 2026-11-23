@@ -1,0 +1,127 @@
+// What `bfloo review` and `bfloo gate` do with the project's accepted dangers before anything slow
+// runs: find the project's folder in the repository, read the file as the head commit holds it,
+// check it, and end the run as one that could not be made when it can't be had or breaks a rule
+
+import { realpathSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { asCommand, asName, asPath, say } from '@bfloo/words';
+
+import { ACCEPTED_DANGERS_PROBLEM_DOCS } from '../acceptance/constants.ts';
+import { loadAcceptances } from '../acceptance/load.ts';
+import type { AcceptedDanger } from '../acceptance/types.ts';
+import { shortCommit } from '../lib/git.ts';
+import { COULD_NOT_BE_MADE } from '../output/constants.ts';
+import { fileProblemsJson, problemsJson } from '../output/json.ts';
+import { renderProblems } from '../output/problem-list.ts';
+import type { Outcome } from '../output/types.ts';
+import type { Format } from '../program/types.ts';
+import { shownPath } from '../project/find.ts';
+import { folderInRepository, nearestProjectFolder } from '../project/in-repository.ts';
+import { refusal } from './refusal.ts';
+import { noGitProblem } from './repository.ts';
+import type { RunCommand } from './types.ts';
+
+/**
+ * Reads the project's accepted dangers as the head commit holds them and checks them, before the
+ * throwaway database starts or a migration runs, so a file with problems is told in seconds. The
+ * file is `bfloo/accepted-dangers.yaml` in the project's folder: the one that holds the config for
+ * `bfloo gate`, the nearest folder at or above where `bfloo review` runs that holds a `bfloo/`
+ * folder (else the repository's root), by real paths.
+ *
+ * A commit with no file accepts nothing and says nothing. A file with problems ends the run with
+ * `COULD_NOT_BE_MADE`: its problems numbered as the config's are (`renderProblems`), or, with
+ * `--json`, as `invalid_acceptances` problems. git missing, or unable to show the file, ends it as
+ * a run with no usable repository.
+ *
+ * @param input - What to read.
+ * @param input.root - The repository's root.
+ * @param input.cwd - The folder the run is in, which the file is shown from.
+ * @param input.project - The project's folder from its config (`bfloo gate`); left out for the
+ * search from `cwd` (`bfloo review`).
+ * @param input.commit - The head's full hash.
+ * @param input.databases - The names of the config's databases an entry's `database` is checked
+ * against; left out where no config is known.
+ * @param input.shell - The process's environment, which git runs with.
+ * @param input.format - `text` for a person, `json` when the command was given `--json`.
+ * @param input.command - The command that is running.
+ * @param input.afterChecklist - `true` when the run's checklist was shown on stderr before this.
+ * @returns The dangers the file accepts, in the order of the file (none when there is no file);
+ * or what the run ends with.
+ */
+export function acceptedDangersOf(input: {
+  root: string;
+  cwd: string;
+  project?: string;
+  commit: string;
+  databases?: readonly string[];
+  shell: Readonly<Record<string, string | undefined>>;
+  format: Format;
+  command: RunCommand;
+  afterChecklist?: boolean;
+}): { entries: AcceptedDanger[] } | { outcome: Outcome } {
+  // 1. The project's folder in the repository: a project outside it has no file to read
+  const { root, cwd, command, format, afterChecklist = false } = input;
+  const folder = folderInRepository(root, input.project ?? nearestProjectFolder(root, cwd));
+  if (folder === undefined) {
+    return { entries: [] };
+  }
+
+  // 2. The file as the head commit holds it
+  const loaded = loadAcceptances({
+    root,
+    folder,
+    commit: input.commit,
+    shell: input.shell,
+    ...(input.databases === undefined ? {} : { databases: input.databases })
+  });
+  switch (loaded.found) {
+    case 'none':
+      return { entries: [] };
+    case 'entries':
+      return { entries: loaded.entries };
+    case 'no_git':
+      return {
+        outcome: refusal('no_repository', [noGitProblem()], format, command, afterChecklist)
+      };
+    case 'unreadable':
+      return {
+        outcome: refusal(
+          'no_repository',
+          [
+            {
+              what: say`git could not read ${asPath(loaded.path)} at ${asName(shortCommit(input.commit))}`,
+              fields: [{ label: 'why', value: [loaded.message] }],
+              next: say`check that the repository is whole, then run ${asCommand(`bfloo ${command}`)} again.`
+            }
+          ],
+          format,
+          command,
+          afterChecklist
+        )
+      };
+    case 'problems': {
+      // 3. The file's problems, its path as a person is shown it from where bfloo runs
+      const shown = shownPath(realpathSync(cwd), join(realpathSync(root), loaded.path));
+      return {
+        outcome:
+          format === 'json'
+            ? {
+                exitCode: COULD_NOT_BE_MADE,
+                stdout: problemsJson(
+                  fileProblemsJson('invalid_acceptances', shown, loaded.problems)
+                ),
+                stderr: []
+              }
+            : {
+                exitCode: COULD_NOT_BE_MADE,
+                stdout: [],
+                stderr: [
+                  ...(afterChecklist ? [[]] : []),
+                  ...renderProblems(shown, loaded.problems, ACCEPTED_DANGERS_PROBLEM_DOCS)
+                ]
+              }
+      };
+    }
+  }
+}

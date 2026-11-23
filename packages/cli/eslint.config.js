@@ -41,10 +41,14 @@ export default [
       // 2026-11-22) shows beside each side's name
       report: ['output', 'review', 'findings', 'diff', 'snapshot', 'lib/git.ts'],
       // What `bfloo review` and `bfloo gate` share, as commands never import each other
+      // `project` and `acceptance` for the accepted dangers a run reads before it replays: the
+      // project's folder in the repository, and the file read and checked there (as of 2026-11-23)
       pipeline: [
         'program',
         'variables',
         'replay',
+        'project',
+        'acceptance',
         'output',
         'lib/docker.ts',
         'lib/git.ts',
@@ -66,6 +70,21 @@ export default [
       // `output` for `MANUAL_FOLDER`, the folder every link to the manual starts with (as of
       // 2026-11-21)
       config: ['output', 'lib/yaml', 'lib/problems.ts', 'lib/utils'],
+      // The file of dangers a project accepts (as of 2026-11-23), read and checked as the config
+      // is: `config` for the schema's helpers both files share (`strict`, `said`, the naming rule,
+      // the schema's issues as problems) and for the name of the config's file in a message, which
+      // `project` keeps; `findings` for the severity of a code that is no danger; `output` for the
+      // link to the manual and the problem list's shape; `lib/git.ts` for the file at a commit
+      acceptance: [
+        'config',
+        'findings',
+        'project',
+        'output',
+        'lib/git.ts',
+        'lib/yaml',
+        'lib/problems.ts',
+        'lib/utils'
+      ],
       output: ['lib/problems.ts'],
       'lib/yaml': ['lib/problems.ts', 'lib/utils'],
       'lib/git.ts': [],
@@ -93,6 +112,7 @@ export default [
       '@bfloo/error-code': ['lib/git.ts', 'main.ts', 'pipeline', 'program', 'project', 'variables'],
       // The workspace's own: a sentence whose paths, variables, commands and keys are marked
       '@bfloo/words': [
+        'acceptance',
         'commands',
         'config',
         'lib/yaml',
@@ -124,7 +144,7 @@ export default [
       'node:process': ['lib/command.ts', 'pipeline'],
       'node:util': ['program', 'variables'],
       yaml: ['lib/yaml'],
-      zod: ['config']
+      zod: ['config', 'acceptance']
     }
   }),
   // Only main.ts reads the process; `no-restricted-globals` is set nowhere else (as of 2026-10-19)

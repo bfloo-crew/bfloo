@@ -1,10 +1,10 @@
-// `severityOf`, `replacedSeverity` and `madeAgainSeverity`: the severity of every finding code, held in one table here
-// so a code added without a row in `severity.ts` is caught
+// `severityOf`, `replacedSeverity`, `madeAgainSeverity` and `severityNamed`: the severity of every
+// finding code, held in one table here so a code added without a row in `severity.ts` is caught
 
 import { describe, expect, test } from 'bun:test';
 
 import { FINDING_CODES } from './codes.fixtures.ts';
-import { madeAgainSeverity, replacedSeverity, severityOf } from './severity.ts';
+import { madeAgainSeverity, replacedSeverity, severityNamed, severityOf } from './severity.ts';
 import type { FindingCode, FindingSeverity } from './types.ts';
 
 // What each code's severity must be. A `Record` over every code, so a code added to the findings
@@ -70,6 +70,28 @@ describe('severityOf', () => {
   test.each(rowsOf())('tells the severity of %s', (code, expected) => {
     expect(severityOf(code)).toBe(expected);
   });
+});
+
+describe('severityNamed', () => {
+  // What a code written as text is: its severity, `type-changed` a danger whatever the facts, and
+  // the three other codes of their own rule a warning or a note
+  const named = Object.entries(EXPECTED).map(
+    ([code, expected]): [string, FindingSeverity | 'warning or note'] => [
+      code,
+      code === 'type-changed' ? 'danger' : expected === 'own-rule' ? 'warning or note' : expected
+    ]
+  );
+
+  test.each(named)('tells what %s is', (code, expected) => {
+    expect(severityNamed(code)).toBe(expected);
+  });
+
+  test.each(['', 'nonsense', 'column-droped', 'COLUMN-DROPPED', 'constructor', '__proto__'])(
+    'tells that %p is no code',
+    (text) => {
+      expect(severityNamed(text)).toBeUndefined();
+    }
+  );
 });
 
 describe('FINDING_CODES', () => {

@@ -25,6 +25,7 @@ import {
   testRole
 } from '@bfloo/test-harness';
 
+import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
 import { render } from '../../output/terminal.ts';
 import { run } from '../../program/run.ts';
 import { VERSION } from '../../program/version.ts';
@@ -59,6 +60,29 @@ const CONFIG = [
   '    connections:',
   '      main: { url: { env: PRODUCTION_DATABASE_URL } }',
   '      analytics: { url: { env: ANALYTICS_DATABASE_URL } }',
+  ''
+].join('\n');
+
+// A sound file of accepted dangers, accepting one danger
+const SOUND_TEXT = [
+  'dangers:',
+  '  - code: column-dropped',
+  '    schema: public',
+  '    table: users',
+  '    column: nickname',
+  '    reason: Unused since March.',
+  ''
+].join('\n');
+
+// A file of accepted dangers with two problems: a reason left out and a code that is only a note
+const BAD_TEXT = [
+  'dangers:',
+  '  - code: column-dropped',
+  '    schema: public',
+  '    table: users',
+  '    column: nickname',
+  '  - code: index-added',
+  '    reason: Fine.',
   ''
 ].join('\n');
 
@@ -1413,6 +1437,205 @@ describePostgres("the run's server", () => {
       });
 
       expect(shown.events).toEqual([]);
+    });
+  });
+
+  describe('bfloo gate, the accepted dangers it reads', () => {
+    // A migration that only adds a table, so a gate passes unless the file stops it
+    const POSTS = 'CREATE TABLE posts (id integer PRIMARY KEY);';
+
+    // What a gate of a deploy ends with when the file at the head is bad, and where the migrator
+    // ran: the file as `bfloo/accepted-dangers.yaml` in the project's folder
+    async function withFile(text: string | undefined, more: Files = {}) {
+      const deployed = await deploy(
+        { 'migrations/001.sql': USERS },
+        {
+          'migrations/002.sql': POSTS,
+          ...(text === undefined ? {} : { 'bfloo/accepted-dangers.yaml': text }),
+          ...more
+        }
+      );
+      const where = join(tempFolder(), 'where');
+      return { ...deployed, where, shell: { ...deployed.shell, WHERE: where } };
+    }
+
+    test('ends with 4 before the throwaway database is used or any migration runs, listing every problem', async () => {
+      const { repo, shell, where, throwaway } = await withFile(BAD_TEXT);
+
+      const outcome = await refusedGate(argsOf(), repo, shell);
+
+      expect(outcome).toEqual({
+        exitCode: 4,
+        stdout: '',
+        stderr: linesOf(
+          '✗ bfloo/accepted-dangers.yaml has 2 problems',
+          '',
+          '  1  bfloo/accepted-dangers.yaml:2:5  dangers[0].reason',
+          '     Every danger says why it is safe, under reason.',
+          '     Fix:',
+          '     │ reason: <why it is safe>',
+          '',
+          '  2  bfloo/accepted-dangers.yaml:6:11  dangers[1].code',
+          '     index-added is a note, not a danger: only dangers are accepted.',
+          '',
+          '  Next: put them right in bfloo/accepted-dangers.yaml.',
+          `  See every option: ${ACCEPTED_DANGERS_DOCS}`
+        ),
+        wrote: false
+      });
+      expect(existsSync(where)).toBe(false);
+
+      const tables = await throwaway.sql.query(
+        "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public'"
+      );
+
+      expect(tables.rowCount).toBe(0);
+    });
+
+    test('says them as problems of the kind invalid_acceptances with --json, at the same exit code', async () => {
+      const { repo, shell } = await withFile(BAD_TEXT);
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+
+      expect(outcome.exitCode).toBe(4);
+      expect(outcome.stderr).toBe('');
+      expect(JSON.parse(outcome.stdout).problems).toEqual([
+        {
+          kind: 'invalid_acceptances',
+          file: 'bfloo/accepted-dangers.yaml',
+          line: 2,
+          column: 5,
+          path: 'dangers[0].reason',
+          message: 'Every danger says why it is safe, under reason.',
+          fix: ['reason: <why it is safe>']
+        },
+        {
+          kind: 'invalid_acceptances',
+          file: 'bfloo/accepted-dangers.yaml',
+          line: 6,
+          column: 11,
+          path: 'dangers[1].code',
+          message: 'index-added is a note, not a danger: only dangers are accepted.'
+        }
+      ]);
+    });
+
+    test('checks the target first: a target that cannot be reached is what is said, not the file', async () => {
+      const { repo, shell } = await withFile(BAD_TEXT);
+
+      const outcome = await gate(argsOf('--json'), repo, {
+        ...shell,
+        PRODUCTION_DATABASE_URL: `postgresql://app:hunter2secret@127.0.0.1:${await closedPort()}/prod`
+      });
+
+      expect(JSON.parse(outcome.stdout).problems.map(({ kind }: { kind: string }) => kind)).toEqual(
+        ['target_failed']
+      );
+    });
+
+    test('finishes its checklist after the target’s step, before the file’s problems are said', async () => {
+      const { repo, shell } = await withFile(BAD_TEXT);
+      const shown = recordedProgress();
+
+      const outcome = await run(['gate', ...argsOf()], COMMANDS, {
+        cwd: repo,
+        shell,
+        progress: shown.start
+      });
+
+      expect(shown.events).toEqual([
+        'start transient checklist',
+        'task Checking production…',
+        'succeed Checked production',
+        'finish'
+      ]);
+      expect(outcome.exitCode).toBe(4);
+    });
+
+    test.each([
+      ['a sound file', SOUND_TEXT],
+      ['a file that accepts nothing', 'dangers: []\n'],
+      ['no file', undefined]
+    ])('passes with %s', async (_, text) => {
+      const { repo, shell } = await withFile(text);
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+    });
+
+    test('does not read a bad file that is in the working folder but not committed at the head', async () => {
+      const { repo, shell } = await withFile(undefined);
+      writeFiles(repo, { 'bfloo/accepted-dangers.yaml': BAD_TEXT });
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+    });
+
+    test('reads the file at the commit being deployed: a bad one at the deployed commit alone is not read', async () => {
+      const { repo, shell } = await deploy(
+        { 'migrations/001.sql': USERS, 'bfloo/accepted-dangers.yaml': BAD_TEXT },
+        { 'migrations/002.sql': POSTS, 'bfloo/accepted-dangers.yaml': 'dangers: []\n' }
+      );
+
+      expect((await gate(argsOf(), repo, shell)).exitCode).toBe(0);
+    });
+
+    test('reads the file of the project the config is in, when it is in a subfolder', async () => {
+      const { repo, shell } = await deploy(
+        { 'migrations/001.sql': USERS, 'apps/api/bfloo/config.yaml': CONFIG },
+        {
+          'migrations/002.sql': POSTS,
+          'bfloo/accepted-dangers.yaml': BAD_TEXT,
+          'apps/api/bfloo/accepted-dangers.yaml': 'dangers: []\n'
+        }
+      );
+
+      expect((await gate(argsOf(), join(repo, 'apps/api'), shell)).exitCode).toBe(0);
+
+      const fromRoot = await gate(argsOf(), repo, shell);
+
+      expect(fromRoot.exitCode).toBe(4);
+      expect(fromRoot.stderr).toStartWith('✗ bfloo/accepted-dangers.yaml has 2 problems\n');
+    });
+
+    test('reads the file of the project the config is in, not of a nearer folder with a bfloo folder', async () => {
+      const { repo, shell } = await deploy(
+        { 'migrations/001.sql': USERS },
+        {
+          'migrations/002.sql': POSTS,
+          'bfloo/accepted-dangers.yaml': 'dangers: []\n',
+          'web/bfloo/accepted-dangers.yaml': BAD_TEXT
+        }
+      );
+
+      expect((await gate(argsOf(), join(repo, 'web'), shell)).exitCode).toBe(0);
+    });
+
+    test('shows the file from where gate runs, for a project in a subfolder', async () => {
+      const { repo, shell } = await deploy(
+        { 'migrations/001.sql': USERS, 'apps/api/bfloo/config.yaml': CONFIG },
+        { 'migrations/002.sql': POSTS, 'apps/api/bfloo/accepted-dangers.yaml': BAD_TEXT }
+      );
+
+      const outcome = await gate(argsOf(), join(repo, 'apps/api'), shell);
+
+      expect(outcome.exitCode).toBe(4);
+      expect(outcome.stderr).toStartWith('✗ bfloo/accepted-dangers.yaml has 2 problems\n');
+    });
+
+    test('checks the database an entry names against the config’s, with the nearest', async () => {
+      const wrong = await withFile(`${SOUND_TEXT}    database: analitics\n`);
+      const right = await withFile(`${SOUND_TEXT}    database: analytics\n`);
+
+      const refused = await gate(argsOf(), wrong.repo, wrong.shell);
+
+      expect(refused.exitCode).toBe(4);
+      expect(refused.stderr).toContain(
+        "analitics isn't one of the databases in bfloo/config.yaml: did you mean analytics?"
+      );
+      expect((await gate(argsOf(), right.repo, right.shell)).exitCode).toBe(0);
     });
   });
 

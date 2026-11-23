@@ -12,6 +12,7 @@ import { findingsOf } from '../../findings/rules.ts';
 import { COULD_NOT_BE_MADE } from '../../output/constants.ts';
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
+import { acceptedDangersOf } from '../../pipeline/accepted-dangers.ts';
 import { checklistOf, stepped } from '../../pipeline/checklist.ts';
 import { refusal } from '../../pipeline/refusal.ts';
 import { replayShown } from '../../pipeline/replaying.ts';
@@ -41,8 +42,9 @@ import {
 } from './target.ts';
 
 // `GATE`'s run: the options, the config's target, the repository and the throwaway database, the
-// two commits found, the target checked, the migrations replayed from the base, the target read,
-// and the gate made and written, as a report, and the code the run ends with
+// two commits found, the target checked, the accepted dangers read, the migrations replayed from
+// the base, the target read, and the gate made and written, as a report, and the code the run ends
+// with
 async function run(values: OptionValues, { cwd, shell, progress }: Context): Promise<Outcome> {
   // 1. The options
   const format = formatOf(values);
@@ -126,7 +128,27 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     return refusal('target_failed', [problem], format, 'gate', shown?.shows() === true);
   }
 
-  // 7. The migrations replayed from the deployed commit, each step a line of the checklist.
+  // 7. The accepted dangers, read from the commit being deployed beside the target's check and
+  // checked before the throwaway database starts or a migration runs. Its entries are not used yet
+  // (as of 2026-11-23: no finding is matched to one). A file with problems ends the run, the
+  // checklist finished first
+  const accepted = acceptedDangersOf({
+    root,
+    cwd,
+    project,
+    commit: commits.headCommit,
+    databases: Object.keys(config.databases),
+    shell,
+    format,
+    command: 'gate',
+    afterChecklist: shown?.shows() === true
+  });
+  if ('outcome' in accepted) {
+    await shown?.finish();
+    return accepted.outcome;
+  }
+
+  // 8. The migrations replayed from the deployed commit, each step a line of the checklist.
   // The team's tool is given the shell without the variables the target's connection reads (the
   // address's own variable is overridden by the replay either way): a tool reading the target's
   // variables would otherwise run the migrations on it. The head is named as the report names it
@@ -156,7 +178,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     return refusal(replayed.kind, [replayed.problem], format, 'gate', shown?.shows() === true);
   }
 
-  // 8. The target's structure, read without writing, the last step of the checklist
+  // 9. The target's structure, read without writing, the last step of the checklist
   const read = await stepped(shown, readingStep(options.environment), () =>
     readTarget(target.settings)
   );
@@ -171,7 +193,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     );
   }
 
-  // 9. The drift, by name as two databases are told apart, and what the head's migrations do; the
+  // 10. The drift, by name as two databases are told apart, and what the head's migrations do; the
   // record's base is the commit deployed, as typed
   const { before, after } = replayed;
   const drift = diffSnapshots(before.snapshot, read.snapshot, { sameDatabase: false });
@@ -190,7 +212,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     environment: options.environment
   });
 
-  // 10. The record, if asked for, only now that there is something to write
+  // 11. The record, if asked for, only now that there is something to write
   const failures: RunProblem[] = [];
   let written: string | undefined;
   if (options.record !== undefined) {
@@ -202,7 +224,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     }
   }
 
-  // 11. A write that failed ends the run with 4, as a gate that could not be made, and is said
+  // 12. A write that failed ends the run with 4, as a gate that could not be made, and is said
   // (as a `--json` document, instead of the record, with --json); else the report or the record,
   // and the code: 1 when it blocked. The report shows the branch's name for a head given as
   // `HEAD`; the record keeps the ref as typed
@@ -262,8 +284,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * set up here, unusable, unreachable, refused or not PostgreSQL 16, no git repository, the
  * throwaway database's variable unusable (or naming the target), or unset with Docker not
  * installed or not running or an image that can't be started, a ref that names no commit, a
- * database that isn't empty, a command that failed or timed out, or a record that can't be
- * written (after the report is printed; with `--json`, the problem is printed instead of the
+ * `bfloo/accepted-dangers.yaml` in the project's folder at the commit being deployed that breaks a
+ * rule (read and checked after the target and before the throwaway database starts or a migration
+ * runs; as of 2026-11-23), a database that isn't empty, a command that failed or timed out, or a
+ * record that can't be written (after the report is printed; with `--json`, the problem is printed instead of the
  * record). A pipeline thus tells a deploy that is blocked (1) from a tool that could not check it
  * (4).
  *

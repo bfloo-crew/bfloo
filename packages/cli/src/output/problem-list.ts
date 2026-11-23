@@ -16,6 +16,14 @@ import type { Line, Text } from './types.ts';
 // The spaces between a problem's number and its place
 const NUMBER_GAP = 2;
 
+/** Where a file's every option is told, and how the last line of its problems says so. */
+export interface ProblemDocs {
+  /** The words before the link, ending with their colon: `See every config option:`. */
+  see: string;
+  /** The URL of the page that tells every option of the file. */
+  url: string;
+}
+
 // The word for a count of problems, `problem` for one: this area can't reach `report/plural`
 function problemWord(count: number): string {
   return count === 1 ? 'problem' : 'problems';
@@ -34,14 +42,20 @@ function problemWord(count: number): string {
  * - past the first {@link SHOWN_PROBLEMS}, the rest are counted on a line under the last shown:
  *   `And 7 more problems.`;
  * - the next step, `Next: put them right in <file>.`, and under it, at the same indent,
- *   `See every config option: <link>`, the link whole and drawn as a link (`errorBlock`'s `see`).
+ *   `<see> <link>` (`See every config option: <link>` for the config), the link whole and drawn
+ *   as a link (`errorBlock`'s `see`).
  *
  * @param file - The file, as the person should see it: relative to the folder they are in.
  * @param problems - The problems, in the order to show them.
- * @param docs - The URL of the page that tells every option of the file.
+ * @param docs - The words and the URL of the page that tells every option of the file
+ * ({@link ProblemDocs}), each file's reader giving its own.
  * @returns The lines to print. None for no problems.
  */
-export function renderProblems(file: string, problems: readonly Problem[], docs: string): Text {
+export function renderProblems(
+  file: string,
+  problems: readonly Problem[],
+  docs: ProblemDocs
+): Text {
   // 1. Nothing to say for no problems
   if (problems.length === 0) {
     return [];
@@ -51,7 +65,7 @@ export function renderProblems(file: string, problems: readonly Problem[], docs:
   const [heading, ...next] = errorBlock({
     summary: [asPath(file), ` has ${problems.length} ${problemWord(problems.length)}`],
     next: [`put ${problems.length === 1 ? 'it' : 'them'} right in `, asPath(file), '.'],
-    see: ['See every config option: ', urlLink(docs)]
+    see: [`${docs.see} `, urlLink(docs.url)]
   });
 
   // 3. The columns: the widest number padded to, and where the place and message start

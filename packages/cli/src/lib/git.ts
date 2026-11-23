@@ -1,8 +1,9 @@
 // What git says of a file: whether its folder is in a repository, whether the file is tracked, and
 // which rule ignores it, if any; and of commits: the one a ref names, and where two branched
-// apart, and how a commit is shown to a person (`shortCommit`). git is run as a program, as the
-// person has it installed, through `runGit`, which `lib/worktree.ts` uses too; with
-// `lib/command.ts` it is a home of `node:child_process`
+// apart, a file's text at a commit (`showFile`, as of 2026-11-23), and how a commit is shown to a
+// person (`shortCommit`). git is run as a program, as the person has it installed, through
+// `runGit`, which `lib/worktree.ts` uses too; with `lib/command.ts` it is a home of
+// `node:child_process`
 
 import { spawnSync } from 'node:child_process';
 import { basename, isAbsolute } from 'node:path';
@@ -215,6 +216,106 @@ export function commitOf(
 
   // 2. The hash git printed
   return found !== undefined && found.status === 0 ? found.stdout.trim() : undefined;
+}
+
+/**
+ * What git says of a file at a commit, by `found`.
+ *
+ * | `found`      | When                                                         |
+ * | ------------ | ------------------------------------------------------------ |
+ * | `file`       | The commit holds the file: its text                          |
+ * | `none`       | The commit holds no file at that path                        |
+ * | `no_git`     | No `git` on the `PATH`                                       |
+ * | `unreadable` | git couldn't answer, with what it said                       |
+ */
+export type ShownFile =
+  | {
+      /** The commit holds the file. */
+      found: 'file';
+      /** The file's text, as the commit holds it. */
+      text: string;
+    }
+  | {
+      /** The commit holds nothing at the path: the file is simply absent there. */
+      found: 'none';
+    }
+  | {
+      /** git isn't installed: no `git` on the `PATH`. */
+      found: 'no_git';
+    }
+  | {
+      /** git couldn't answer: a commit it doesn't hold, a repository it can't read. */
+      found: 'unreadable';
+      /** What git said, its first line. */
+      message: string;
+    };
+
+/**
+ * Reads a file's text as a commit holds it (`git cat-file`), whatever the working folder holds
+ * now: the thing a run accepts is the thing it replays. The object's type is asked first, so a
+ * file is told from a folder and from nothing by git's answer, never by its words; and the text is
+ * the blob's own, with no filter of the repository's applied to it.
+ *
+ * @param folder - A folder of the repository, which exists.
+ * @param commit - The commit's full hash, or a ref git reads as a commit. One that starts with `-`
+ * is read as no commit, as git would read it as an option.
+ * @param path - The file's path from the repository's root, written with `/` as git does, on every
+ * system.
+ * @param env - The environment git runs with: the person's own.
+ * @returns The file's text, `none` when the commit holds nothing at the path, or why git couldn't
+ * say ({@link ShownFile}).
+ * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.
+ */
+export function showFile(
+  folder: string,
+  commit: string,
+  path: string,
+  env: Readonly<Record<string, string | undefined>>
+): ShownFile {
+  // 1. A commit read as an option names nothing git could show
+  if (commit.startsWith('-')) {
+    return { found: 'unreadable', message: `${commit} is not a commit` };
+  }
+
+  // 2. The type of what the commit holds at the path, which the path after the colon names from
+  // the repository's root. git fails alike for a path the commit lacks and for a commit it lacks,
+  // so the commit is asked after: a commit that is there holds nothing at the path; else git's
+  // own words, or ours where git can't say more than that the name is no commit
+  const kind = runGit(folder, ['cat-file', '-t', `${commit}:${path}`], env);
+  if (kind === undefined) {
+    return { found: 'no_git' };
+  }
+  if (kind.status !== 0) {
+    if (commitOf(folder, commit, env) !== undefined) {
+      return { found: 'none' };
+    }
+    const inRepository = runGit(folder, ['rev-parse', '--git-dir'], env)?.status === 0;
+    return {
+      found: 'unreadable',
+      message: inRepository ? `${commit} names no commit` : firstLine(kind.stderr)
+    };
+  }
+
+  // 3. A folder at the path, or a submodule's commit, is no file to read
+  const type = kind.stdout.trim();
+  if (type !== 'blob') {
+    return {
+      found: 'unreadable',
+      message:
+        type === 'tree'
+          ? `${path} is a folder at ${commit}, not a file`
+          : `${path} is not a file at ${commit}`
+    };
+  }
+
+  // 4. The file's text, as the commit holds it
+  const shown = runGit(folder, ['cat-file', 'blob', `${commit}:${path}`], env);
+  if (shown === undefined) {
+    return { found: 'no_git' };
+  }
+  return shown.status === 0
+    ? { found: 'file', text: shown.stdout }
+    : { found: 'unreadable', message: firstLine(shown.stderr) };
 }
 
 /**

@@ -4,16 +4,11 @@
 
 import type { z } from 'zod';
 
-import { keyPath, type Problem } from '../lib/problems.ts';
-import { nearest } from '../lib/utils/nearest.ts';
-import { readYaml, type YamlFile } from '../lib/yaml/read.ts';
+import type { Problem } from '../lib/problems.ts';
+import { readYaml } from '../lib/yaml/read.ts';
 import { addressesWithPasswords, reservedKeys, unlistedDatabases } from './rules.ts';
-import { issueOf } from './schema/connection.ts';
 import { Config_Schema } from './schema/file.ts';
-import { fixFor, wordsFor } from './schema/said.ts';
-
-// The issues that are about a key: the problem points at the key, not at its value
-const ABOUT_THE_KEY = new Set(['unrecognized_keys', 'invalid_key', 'custom']);
+import { inFileOrder, problemsOfIssues } from './schema/issues.ts';
 
 /**
  * Reads a config from its text, and checks every rule of {@link Config_Schema} and those across
@@ -47,10 +42,7 @@ export function readConfig(
   // 2. The schema's issues as problems, less each missing key that an unknown one beside it was
   // meant as
   const parsed = Config_Schema.safeParse(file.value, { reportInput: true });
-  const issues = parsed.success ? [] : parsed.error.issues;
-  const found = issues
-    .filter((issue) => !mistyped(issue, issues))
-    .map((issue) => fromIssue(issue, file));
+  const found = problemsOfIssues(parsed.success ? [] : parsed.error.issues, file);
 
   // 3. The rules across the file beside them, in the order of the text. A rule about a value says
   // nothing where the schema already spoke of that value: a URL written as `url` is one problem,
@@ -62,61 +54,11 @@ export function readConfig(
     ...[...reservedKeys(file), ...addressesWithPasswords(file)].filter(
       ({ path }) => !spoken.has(path)
     )
-  ].sort((a, b) => a.line - b.line || a.column - b.column || byPath(a, b));
+  ].sort(inFileOrder);
 
   // 4. The config only when neither the schema nor a rule found a problem
   if (parsed.success && problems.length === 0) {
     return { config: parsed.data };
   }
   return { problems };
-}
-
-// Problems at one place in the order of their paths, so one about a block comes before those about
-// what it holds: a connection to a database not listed, then the parts it lacks
-function byPath(a: Problem, b: Problem): number {
-  const [first, second] = [a.path ?? '', b.path ?? ''];
-  return first < second ? -1 : first > second ? 1 : 0;
-}
-
-// Whether a missing key is one an unknown key beside it was most likely meant as: `conections`
-// written for `connections` is one problem, the unknown key's "did you mean", not two
-function mistyped(issue: z.core.$ZodIssue, issues: readonly z.core.$ZodIssue[]): boolean {
-  // Only a key not written at all can be one a typo was meant as
-  const key = issue.path.at(-1);
-  if (issue.input !== undefined || typeof key !== 'string') {
-    return false;
-  }
-
-  // The typo: an unknown key in the same block close enough to this one to have been meant as it
-  const block = keyPath(issue.path.slice(0, -1));
-  return issues.some((other) => {
-    const { code, keys } = issueOf(other);
-    return (
-      code === 'unrecognized_keys' &&
-      keyPath(other.path) === block &&
-      keys.some((written) => nearest(written, [key]) === key)
-    );
-  });
-}
-
-// One of the schema's issues as a problem: placed at its key or its value, with the words and the
-// fix its message has
-function fromIssue(issue: z.core.$ZodIssue, { at }: YamlFile): Problem {
-  // 1. The path it is about; for unknown keys, the first of them, where it points
-  const { code, keys } = issueOf(issue);
-  const path = code === 'unrecognized_keys' ? [...issue.path, ...keys.slice(0, 1)] : issue.path;
-
-  // 2. A value not written at all, whatever the rule it breaks: a missing choice comes as a wrong
-  // choice, so the issue's code can't say
-  const missing = issue.input === undefined;
-
-  // 3. At the key for an issue about the key or a value not written, at the value otherwise
-  const place = at(path);
-  const fix = fixFor(issue.message, issue.input);
-  return {
-    ...(ABOUT_THE_KEY.has(code) || missing ? place.key : place.value),
-    ...(path.length > 0 ? { path: keyPath(path) } : {}),
-    message: wordsFor(issue.message),
-    ...(fix === undefined ? {} : { fix })
-  };
 }

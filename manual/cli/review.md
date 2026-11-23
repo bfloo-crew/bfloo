@@ -25,13 +25,20 @@ bfloo review --base <ref> --migrate <command> [options]
 | `--url-variable`   | `<name>`    | `DATABASE_URL`                           | The variable your tool reads the database address from.                                                                                 |
 | `--time-limit`     | `<minutes>` | `10`                                     | Minutes each command may run, 1 to 35791.                                                                                               |
 | `--postgres-image` | `<image>`   | `postgres:16-alpine`, pinned by a digest | The Docker image of the throwaway PostgreSQL, used when the Bfloo CLI starts the database itself (`BFLOO_REPLAY_DATABASE_URL` not set). |
+| `--db`             | `<name>`    |                                          | The database this run checks, by its name in the config; only accepted dangers naming it, or no database, apply.                        |
 | `--comment`        | `<file>`    |                                          | Writes the pull request comment's Markdown to this file.                                                                                |
 | `--record`         | `<file>`    |                                          | Writes the review record's JSON to this file.                                                                                           |
 | `--json`           |             |                                          | Prints the review record as JSON, for scripts and agents.                                                                               |
 | `-h`, `--help`     |             |                                          | Shows the help.                                                                                                                         |
 
 `--comment` and `--record` must name two different files. An empty text counts as left out for
-every option except `--time-limit`, which refuses it.
+every option except `--time-limit` and `--db`, which refuse it.
+
+`--db` is a name by the rule the config's names keep to: lowercase letters, digits, `-` and `_`,
+starting with a letter. The review needs no config, but where the folder you run in (or one above
+it) has a sound `bfloo/config.yaml`, the name must be one of its databases, or the call is wrong
+(exit code `2`, with the nearest name). Without a config, or with one that has problems, the name
+is not checked.
 
 ## What it reads and writes
 
@@ -211,13 +218,13 @@ checking the server is refused. Use `sslmode=verify-full`, or a database on `loc
 
 ## Exit codes
 
-| Code | When                                                                                                                                                                  |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | The review was made and the check passes.                                                                                                                             |
-| `1`  | The review was made and the check fails: a `danger` finding. This code is for that alone.                                                                             |
-| `2`  | The call is wrong: `--base` or `--migrate` is left out, `--time-limit` is not a whole number of minutes from 1 to 35791, or `--comment` and `--record` name one file. |
-| `3`  | The Bfloo CLI crashed: a bug, said on stderr with its stack.                                                                                                          |
-| `4`  | The review could not be made. The reason is said on stderr.                                                                                                           |
+| Code | When                                                                                                                                                                                                                                     |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | The review was made and the check passes.                                                                                                                                                                                                |
+| `1`  | The review was made and the check fails: a `danger` finding. This code is for that alone.                                                                                                                                                |
+| `2`  | The call is wrong: `--base` or `--migrate` is left out, `--time-limit` is not a whole number of minutes from 1 to 35791, `--db` is not a name or names a database the config does not have, or `--comment` and `--record` name one file. |
+| `3`  | The Bfloo CLI crashed: a bug, said on stderr with its stack.                                                                                                                                                                             |
+| `4`  | The review could not be made. The reason is said on stderr.                                                                                                                                                                              |
 
 The review could not be made (`4`) when:
 
@@ -226,6 +233,10 @@ The review could not be made (`4`) when:
 - it is not set, and Docker is not installed, is not running, or cannot start the image;
 - `--base` or `--head` names no commit (in CI, a shallow clone lacks the history: fetch all of
   it), or the two share no commit;
+- the project's `bfloo/accepted-dangers.yaml`, as the head commit holds it, has problems. It is
+  checked before the throwaway database starts or any migration runs, and every problem is listed
+  at once with its line, its place and the text that puts it right (`invalid_acceptances` with
+  `--json`), or git cannot show that file at the head commit;
 - the throwaway database is not empty or cannot be reached;
 - your install or migrate command exits with any code but 0, runs past `--time-limit`, or is ended
   by a signal. The error names the command, the commit and the last 20 lines of its output;

@@ -384,6 +384,10 @@ The gate could not be made (`4`) when:
 - the folder is in no git repository, or `--base` or `--head` names no commit;
 - `BFLOO_REPLAY_DATABASE_URL` is unusable or names the target, or it is not set and Docker is not
   installed, not running or cannot start the image;
+- the project's `bfloo/accepted-dangers.yaml`, as the commit being deployed holds it, has problems.
+  It is checked after the target and before the throwaway database starts or any migration runs,
+  and every problem is listed at once with its line, its place and the text that puts it right
+  (`invalid_acceptances` with `--json`), or git cannot show that file at that commit;
 - the throwaway database is not empty;
 - your install or migrate command fails, runs past `--time-limit` or is ended by a signal;
 - the file asked for with `--record` cannot be written. The gate is still printed.

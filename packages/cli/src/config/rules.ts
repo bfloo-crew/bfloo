@@ -5,6 +5,7 @@
 import { asKey, listedKeys, say } from '@bfloo/words';
 
 import { keyPath, type Problem } from '../lib/problems.ts';
+import { isMapping } from '../lib/utils/mapping.ts';
 import { nearest } from '../lib/utils/nearest.ts';
 import type { YamlFile } from '../lib/yaml/read.ts';
 
@@ -141,9 +142,4 @@ function nodes(
     }
   }
   return found;
-}
-
-// Whether a value read from YAML is a mapping: an object, neither a list nor `null`
-function isMapping(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

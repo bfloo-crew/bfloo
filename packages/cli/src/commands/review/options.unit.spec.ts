@@ -148,6 +148,51 @@ describe('optionsOf', () => {
     expect(checked({ ...NEEDED, 'time-limit': limit })).toEqual(LIMIT_PROBLEM);
   });
 
+  test.each(['main', 'analytics', 'my-db_2'])('takes the database %p as the name it is', (name) => {
+    expect(checked({ ...NEEDED, db: name })).toMatchObject({ database: name });
+  });
+
+  test('leaves the database out when --db is not given, and reads it so when it is a switch', () => {
+    expect(checked(NEEDED)).not.toHaveProperty('database');
+    expect(checked({ ...NEEDED, db: true })).not.toHaveProperty('database');
+  });
+
+  test.each(['Main', '1db', 'my db', '-x', 'a.b', 'ü'])(
+    'refuses the database %p, which the config’s rule for a name refuses, with the rule',
+    (name) => {
+      expect(shown({ ...NEEDED, db: name })).toEqual([
+        {
+          summary: `--db ${name} isn't a name bfloo takes`,
+          fields: [
+            ['rule', "A name is lowercase letters, digits, '-' and '_', starting with a letter."]
+          ]
+        }
+      ]);
+    }
+  );
+
+  test('refuses an empty database as an option that needs a name, never as left out', () => {
+    expect(shown({ ...NEEDED, db: '' })).toEqual([
+      {
+        summary: '--db needs a name',
+        fields: [
+          ['rule', "A name is lowercase letters, digits, '-' and '_', starting with a letter."]
+        ]
+      }
+    ]);
+    expect(checked({ ...NEEDED, db: '' })).toEqual(['--db needs a name']);
+  });
+
+  test('says a bad database beside the other problems of the call, in the order of the call', () => {
+    expect(checked({ 'time-limit': 'x', db: 'Main' })).toEqual([
+      TWO_NEEDED,
+      BASE_NEEDED,
+      MIGRATE_NEEDED,
+      ...LIMIT_PROBLEM,
+      "--db Main isn't a name bfloo takes"
+    ]);
+  });
+
   test('refuses one file named for both the comment and the record, however it is written', () => {
     const problem = [
       '--comment and --record name the same file: the second would replace the first'

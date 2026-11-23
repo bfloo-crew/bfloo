@@ -24,7 +24,12 @@ the drift and the findings as trees by table (as of 2026-11-20), and on a termin
 show their steps as a checklist on stderr (`packages/cli/src/commands/gate`, sharing
 `packages/cli/src/pipeline`
 with `review`, which starts the throwaway database in `pipeline/throwaway.ts` through
-`src/lib/docker.ts`). `packages/cli/src/snapshot` reads a database's tables, columns,
+`src/lib/docker.ts`). `packages/cli/src/acceptance` reads and checks a project's
+`bfloo/accepted-dangers.yaml` as the head commit holds it (`lib/git.ts`'s `showFile`), as the
+config is checked, every problem with its place and the text that puts it right, and `review` and
+`gate` do it before the throwaway database starts or a migration runs, ending with exit code 4 when
+the file has problems (as of 2026-11-23); `bfloo review --db` names the database a run checks.
+`packages/cli/src/snapshot` reads a database's tables, columns,
 constraints, indexes and enum types, with PostgreSQL's ids, for the gate, leaving out the built-in
 list every comparison leaves out (bfloo's namespace, extensions' tables and enum types, the
 migration tools' bookkeeping tables) and recording the tables; it reads at one moment (repeatable

@@ -9,10 +9,11 @@ import { describe, expect, test } from 'bun:test';
 
 import { asCommand, asKey, asName, asPath, asVariable, say } from '@bfloo/words';
 
+import { ACCEPTED_DANGERS_DOCS, ACCEPTED_DANGERS_PROBLEM_DOCS } from '../acceptance/constants.ts';
 import { GATE_OPTIONS } from '../commands/gate/options.ts';
 import { REVIEW as REVIEW_COMMAND } from '../commands/review/command.ts';
 import { REVIEW_OPTIONS } from '../commands/review/options.ts';
-import { CONFIG_DOCS } from '../config/constants.ts';
+import { CONFIG_DOCS, CONFIG_PROBLEM_DOCS } from '../config/constants.ts';
 import type { Problem } from '../lib/problems.ts';
 import { missingOptions } from '../pipeline/options.ts';
 import { exitCodesLine } from '../program/help.fixtures.ts';
@@ -248,6 +249,7 @@ describe('the gallery of help', () => {
         '      --url-variable <name>      The variable your tool reads the database address from; DATABASE_URL when left out',
         '      --time-limit <minutes>     Minutes each command may run; 10 when left out',
         "      --postgres-image <image>   The throwaway PostgreSQL's image; a pinned postgres:16-alpine when left out",
+        '      --db <name>                The database this run checks, by its name in the config; only accepted dangers naming it, or no database, apply',
         "      --comment <file>           Write the pull request comment's Markdown to this file",
         "      --record <file>            Write the review record's JSON to this file",
         '      --json                     Print it as JSON, for scripts and agents',
@@ -387,7 +389,9 @@ describe('the gallery of ping, env and init', () => {
 
 describe('the gallery of a config with problems', () => {
   test('draws the problems as the design says in a pipe: numbered, with a fix, and the next step', () => {
-    expect(render(renderProblems('bfloo/config.yaml', CONFIG_PROBLEMS, CONFIG_DOCS), 0)).toBe(
+    expect(
+      render(renderProblems('bfloo/config.yaml', CONFIG_PROBLEMS, CONFIG_PROBLEM_DOCS), 0)
+    ).toBe(
       [
         '✗ bfloo/config.yaml has 2 problems',
         '',
@@ -407,9 +411,43 @@ describe('the gallery of a config with problems', () => {
     );
   });
 
+  test('draws the problems of the accepted dangers the same way, with the words of its own reader', () => {
+    expect(
+      render(
+        renderProblems(
+          'bfloo/accepted-dangers.yaml',
+          [
+            {
+              line: 3,
+              column: 5,
+              path: 'dangers[0].reason',
+              message: say`Every danger says why it is safe, under ${asKey('reason')}.`,
+              fix: ['reason: <why it is safe>']
+            }
+          ],
+          ACCEPTED_DANGERS_PROBLEM_DOCS
+        ),
+        0
+      )
+    ).toBe(
+      [
+        '✗ bfloo/accepted-dangers.yaml has 1 problem',
+        '',
+        '  1  bfloo/accepted-dangers.yaml:3:5  dangers[0].reason',
+        '     Every danger says why it is safe, under reason.',
+        '     Fix:',
+        '     │ reason: <why it is safe>',
+        '',
+        '  Next: put it right in bfloo/accepted-dangers.yaml.',
+        `  See every option: ${ACCEPTED_DANGERS_DOCS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
   test('paints it on a terminal 100 columns wide in 16 colours: a bold heading, paths, keys, a dim edge, a link', () => {
     const lines = render(
-      renderProblems('bfloo/config.yaml', CONFIG_PROBLEMS, CONFIG_DOCS),
+      renderProblems('bfloo/config.yaml', CONFIG_PROBLEMS, CONFIG_PROBLEM_DOCS),
       16,
       100,
       true

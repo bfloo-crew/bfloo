@@ -1,7 +1,8 @@
 // `gitPath`: what git says of a file in throwaway repositories: outside one, tracked or not, and
 // which rule ignores it, shared or only on this machine; `gitRoot`: a folder's repository; and
 // `commitOf`: the commit a ref names; `mergeBaseOf`: where one commit branched off another;
-// `isShallow`: whether a clone lacks history; and `currentBranchOf`: the branch `HEAD` is on
+// `isShallow`: whether a clone lacks history; `currentBranchOf`: the branch `HEAD` is on; and
+// `showFile`: a file's text at a commit, and its absence told from a failure
 
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -9,7 +10,15 @@ import { join } from 'node:path';
 
 import { createRepo, git, gitEnvironment, tempFolder } from '@bfloo/test-harness';
 
-import { commitOf, currentBranchOf, gitPath, gitRoot, isShallow, mergeBaseOf } from './git.ts';
+import {
+  commitOf,
+  currentBranchOf,
+  gitPath,
+  gitRoot,
+  isShallow,
+  mergeBaseOf,
+  showFile
+} from './git.ts';
 
 // A repository whose files hold these texts, by their paths from its root
 function repoWith(files: Readonly<Record<string, string>>): string {
@@ -272,5 +281,104 @@ describe('commitOf', () => {
 
   test('gives nothing outside a repository', () => {
     expect(commitOf(tempFolder(), 'main', gitEnvironment())).toBeUndefined();
+  });
+});
+
+describe('showFile', () => {
+  // A repository whose one commit holds these files, and that commit's full hash
+  function committed(files: Readonly<Record<string, string>>): { repo: string; commit: string } {
+    const repo = repoWith(files);
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'files');
+    return { repo, commit: git(repo, 'rev-parse', 'HEAD').trim() };
+  }
+
+  test("gives a file's text as the commit holds it, whatever the working folder holds now", () => {
+    const { repo, commit } = committed({ 'bfloo/accepted-dangers.yaml': 'dangers: []\n' });
+    writeFileSync(join(repo, 'bfloo/accepted-dangers.yaml'), 'changed after the commit\n');
+
+    expect(showFile(repo, commit, 'bfloo/accepted-dangers.yaml', gitEnvironment())).toEqual({
+      found: 'file',
+      text: 'dangers: []\n'
+    });
+  });
+
+  test('gives the text of a file in a subfolder, its path from the root of the repository', () => {
+    const { repo, commit } = committed({ 'apps/api/bfloo/accepted-dangers.yaml': 'a: 1\n' });
+
+    // Run from the subfolder, the path still starts at the root: that is what git reads
+    expect(
+      showFile(
+        join(repo, 'apps/api'),
+        commit,
+        'apps/api/bfloo/accepted-dangers.yaml',
+        gitEnvironment()
+      )
+    ).toEqual({ found: 'file', text: 'a: 1\n' });
+  });
+
+  test('says a file the commit does not hold is none, also when it is on disk or in a later commit', () => {
+    const { repo, commit } = committed({ 'README.md': 'hello\n' });
+    writeFileSync(join(repo, 'new.yaml'), 'on disk only\n');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'later');
+
+    expect(showFile(repo, commit, 'new.yaml', gitEnvironment())).toEqual({ found: 'none' });
+    expect(showFile(repo, commit, 'nowhere/at-all.yaml', gitEnvironment())).toEqual({
+      found: 'none'
+    });
+  });
+
+  test('says a file only on disk, never added, is none too', () => {
+    const { repo, commit } = committed({ 'README.md': 'hello\n' });
+    mkdirSync(join(repo, 'bfloo'));
+    writeFileSync(join(repo, 'bfloo/accepted-dangers.yaml'), 'dangers: []\n');
+
+    expect(showFile(repo, commit, 'bfloo/accepted-dangers.yaml', gitEnvironment())).toEqual({
+      found: 'none'
+    });
+  });
+
+  test("says a commit that doesn't exist is unreadable, not that the file is absent, whatever git says", () => {
+    const { repo } = committed({ 'README.md': 'hello\n' });
+    const missing = 'f'.repeat(40);
+
+    // git fails alike for a full hash that names nothing and for an absent file
+    expect(showFile(repo, missing, 'README.md', gitEnvironment())).toEqual({
+      found: 'unreadable',
+      message: `${missing} names no commit`
+    });
+    expect(showFile(repo, 'nowhere', 'README.md', gitEnvironment())).toEqual({
+      found: 'unreadable',
+      message: 'nowhere names no commit'
+    });
+  });
+
+  test('says a folder at the path is unreadable, never its listing as the lines of a file', () => {
+    const { repo, commit } = committed({ 'bfloo/accepted-dangers.yaml/inner.txt': 'x\n' });
+
+    expect(showFile(repo, commit, 'bfloo/accepted-dangers.yaml', gitEnvironment())).toEqual({
+      found: 'unreadable',
+      message: `bfloo/accepted-dangers.yaml is a folder at ${commit}, not a file`
+    });
+  });
+
+  test('says a commit read as an option is unreadable, never passing it to git', () => {
+    const { repo } = committed({ 'README.md': 'hello\n' });
+
+    expect(showFile(repo, '--all', 'README.md', gitEnvironment())).toEqual({
+      found: 'unreadable',
+      message: '--all is not a commit'
+    });
+  });
+
+  test("says what git said outside a repository, and that git is missing when it isn't on the PATH", () => {
+    expect(showFile(tempFolder(), 'a'.repeat(40), 'README.md', gitEnvironment())).toMatchObject({
+      found: 'unreadable'
+    });
+    // An empty folder as the whole PATH: no git to find
+    expect(showFile(tempFolder(), 'a'.repeat(40), 'README.md', { PATH: tempFolder() })).toEqual({
+      found: 'no_git'
+    });
   });
 });

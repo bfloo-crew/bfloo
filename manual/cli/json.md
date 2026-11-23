@@ -76,8 +76,10 @@ A problem has these fields:
 | `path`    | string          | The key path of the value, such as `environments.local.env_file` |
 | `fix`     | list of strings | The text to write in the file to put it right, a line each       |
 
-Only `kind` and `message` are always there. A `config` problem has its place (`file`, `line`,
-`column`, `path`) and, when there is one, its `fix`. `project_exists` and `inside_project` carry
+Only `kind` and `message` are always there. A `config` or `invalid_acceptances` problem has its
+place (`file`, `line`, `column`, `path`) and, when there is one, its `fix`; for
+`invalid_acceptances` the file is `bfloo/accepted-dangers.yaml`, shown from the folder you ran in,
+and there is one problem for each fault in it. `project_exists` and `inside_project` carry
 the config's `file`. The other kinds carry the message alone. Read `message` as text for a person;
 do not parse it. For a `review` or `gate` that could not be made, the message is the whole error
 of the text output in one string: what failed, each labelled line as `label: value.`, the end of a
@@ -92,6 +94,7 @@ Every `kind`:
 | `no_project`          | No `bfloo/config.yaml` in the folder or any folder above it                                                     |
 | `unreadable`          | The config, or a folder on the way to it, can't be read                                                         |
 | `config`              | The config breaks a rule                                                                                        |
+| `invalid_acceptances` | `review` or `gate` found `bfloo/accepted-dangers.yaml` at the head commit breaking a rule                       |
 | `unknown_environment` | `--env` names an environment the config doesn't have                                                            |
 | `unknown_database`    | `--db` names a database no environment covered lists                                                            |
 | `invalid_option`      | An option's value breaks its rule, as a name or a folder, or a required option is left out                      |
@@ -105,7 +108,8 @@ Every `kind`:
 | `target_failed`       | `gate` couldn't read its target: not set up here, unusable settings, unreachable, or another PostgreSQL than 16 |
 
 The exit code goes with the problem. A wrong call (`unknown_environment`, `unknown_database`,
-`invalid_option`) ends with `2`. Any other problem of `review` or `gate` ends with `4`, and of the
+`invalid_option`) ends with `2`. Any other problem of `review` or `gate`, `invalid_acceptances`
+included, ends with `4`, and of the
 other commands with `1`. A script should treat a `kind` it doesn't know as a problem, not as a
 crash: more kinds may be added.
 
