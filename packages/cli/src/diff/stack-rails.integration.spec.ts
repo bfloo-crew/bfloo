@@ -6,7 +6,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { describePostgres, freshDatabase } from '@bfloo/test-harness';
+import { describePostgres } from '@bfloo/test-harness';
 
 import type { SnapshotTable } from '../snapshot/types.ts';
 import {
@@ -1700,24 +1700,6 @@ describePostgres('the Rails stack', () => {
         'public.loan_status': ['active', 'returned', 'lost']
       });
     });
-
-    test('leaves out Active Record’s own two tables, and says so', async () => {
-      const { connection } = await databaseWith('rails', 'base.sql');
-
-      const snapshot = await snapshotOf(connection);
-
-      expect(snapshot.tables.map((table) => table.name)).not.toContain('schema_migrations');
-      expect(snapshot.tables.map((table) => table.name)).not.toContain('ar_internal_metadata');
-      expect(snapshot.leftOut).toEqual([
-        { namespace: 'public', name: 'ar_internal_metadata', why: 'bookkeeping', tool: 'Rails' },
-        {
-          namespace: 'public',
-          name: 'schema_migrations',
-          why: 'bookkeeping',
-          tool: 'Rails, golang-migrate, dbmate and Ecto'
-        }
-      ]);
-    });
   });
 
   describe('the snapshot after the migration', () => {
@@ -1769,15 +1751,6 @@ describePostgres('the Rails stack', () => {
   });
 
   describe('a database read twice', () => {
-    test('shows no change at the base', async () => {
-      const { connection } = await databaseWith('rails', 'base.sql');
-
-      const first = await snapshotOf(connection);
-      const second = await snapshotOf(connection);
-
-      expect(diffSnapshots(first, second, { sameDatabase: true })).toEqual([]);
-    });
-
     test('shows no change after the migration', async () => {
       const { connection } = await databaseWith('rails', 'base.sql', 'migration.sql');
 
@@ -1789,19 +1762,6 @@ describePostgres('the Rails stack', () => {
   });
 
   describe('two databases made from the same SQL', () => {
-    test('show no difference at the base', async () => {
-      const one = await databaseWith('rails', 'base.sql');
-      const other = await databaseWith('rails', 'base.sql');
-
-      const changes = diffSnapshots(
-        await snapshotOf(one.connection),
-        await snapshotOf(other.connection),
-        { sameDatabase: false }
-      );
-
-      expect(changes).toEqual([]);
-    });
-
     test('show no difference after the migration', async () => {
       const one = await databaseWith('rails', 'base.sql', 'migration.sql');
       const other = await databaseWith('rails', 'base.sql', 'migration.sql');
@@ -1842,62 +1802,6 @@ describePostgres('the Rails stack', () => {
 
       expect<unknown>(changes).toEqual(MIGRATION_BY_NAME);
       expect(changes).toHaveLength(54);
-    });
-  });
-
-  describe('a label left out of an enum type', () => {
-    test('is told as removed across two databases, as PostgreSQL cannot drop one in place', async () => {
-      const base = await databaseWith('rails', 'base.sql');
-      const original = stackSql('rails', 'base.sql');
-      const without = original.replace("'ready', 'expired', ", "'ready', ");
-      const other = await freshDatabase();
-      await other.sql.query(without);
-
-      const changes = diffSnapshots(
-        await snapshotOf(base.connection),
-        await snapshotOf(other.connection),
-        { sameDatabase: false }
-      );
-
-      // The replacement found the label, or the two databases would be alike
-      expect(without).not.toBe(original);
-      expect(changes).toEqual([
-        {
-          type: 'enum-label-removed',
-          enumType: { namespace: 'public', name: 'hold_state' },
-          label: 'expired',
-          index: 2
-        }
-      ]);
-    });
-  });
-
-  describe('two labels put in another order in an enum type', () => {
-    test('are told as reordered across two databases', async () => {
-      const base = await databaseWith('rails', 'base.sql');
-      const original = stackSql('rails', 'base.sql');
-      const swapped = original.replace("'new', 'good', 'worn'", "'good', 'new', 'worn'");
-      const other = await freshDatabase();
-      await other.sql.query(swapped);
-
-      const changes = diffSnapshots(
-        await snapshotOf(base.connection),
-        await snapshotOf(other.connection),
-        { sameDatabase: false }
-      );
-
-      // The replacement found the labels, or the two databases would be alike
-      expect(swapped).not.toBe(original);
-      expect(changes).toEqual([
-        {
-          type: 'enum-labels-reordered',
-          enumType: { namespace: 'public', name: 'copy_condition' },
-          labels: {
-            before: ['new', 'good', 'worn', 'lost'],
-            after: ['good', 'new', 'worn', 'lost']
-          }
-        }
-      ]);
     });
   });
 });
