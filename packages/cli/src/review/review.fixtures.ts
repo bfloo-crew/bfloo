@@ -469,6 +469,9 @@ export const CHANGES: Record<Change['type'], Change> = {
   }
 };
 
+/** The PostgreSQL version the fixture records were replayed on (as of 2026-11-23). */
+export const POSTGRES_VERSION = '16.11';
+
 /** Makes a revision of a pull request. */
 export function revision(ref: string, commit: string): ReviewRevision {
   return { ref, commit };
@@ -480,6 +483,7 @@ export function gateRecordWith(parts: Partial<GateInput> = {}): GateRecord {
     version: '0.0.0-dev',
     base: revision('main', 'a'.repeat(40)),
     head: revision('feat/x', 'b'.repeat(40)),
+    postgresVersion: POSTGRES_VERSION,
     changes: [],
     findings: [],
     baseLeftOut: [],
@@ -498,6 +502,7 @@ export function recordOf(parts: Partial<ReviewInput> = {}): ReviewRecord {
     version: '0.0.0-dev',
     base: revision('main', 'a'.repeat(40)),
     head: revision('feat/x', 'b'.repeat(40)),
+    postgresVersion: POSTGRES_VERSION,
     changes: [],
     findings: [],
     baseLeftOut: [],

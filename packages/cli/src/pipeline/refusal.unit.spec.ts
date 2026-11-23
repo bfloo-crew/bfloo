@@ -322,3 +322,41 @@ describe('refusal as JSON', () => {
     expect(render(outcome.stdout, 0)).toContain('variable: BFLOO_REPLAY_DATABASE_URL.');
   });
 });
+
+// A problem that ends with a page that tells more (as of 2026-11-23)
+const WITH_PAGE: RunProblem = {
+  ...SIMPLE,
+  see: { see: 'See what it must do:', url: 'https://example.test/page.md' }
+};
+
+describe('refusal, a problem with a page that tells more', () => {
+  test('draws the page on the line under the next step, at its indent, no blank line between', () => {
+    const outcome = refusal('replay_failed', [WITH_PAGE], 'text', 'review');
+
+    expect(render(outcome.stderr, 0)).toBe(
+      [
+        '✗ bfloo review could not be made: this folder is in no git repository',
+        '',
+        '  folder   .',
+        '',
+        '  Next: run it inside the repository of the migrations.',
+        '  See what it must do: https://example.test/page.md',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('says it in a --json message after the next step', () => {
+    const outcome = refusal('replay_failed', [WITH_PAGE], 'json', 'review');
+
+    expect(render(outcome.stdout, 0)).toContain(
+      'Run it inside the repository of the migrations. See what it must do: https://example.test/page.md'
+    );
+  });
+
+  test('draws nothing more for a problem without one', () => {
+    const outcome = refusal('replay_failed', [SIMPLE], 'text', 'review');
+
+    expect(render(outcome.stderr, 0)).not.toContain('See');
+  });
+});

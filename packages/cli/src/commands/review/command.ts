@@ -216,10 +216,13 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * installed or not running or an image that can't be started, a ref that names no commit or two
  * with no commit in common, a `bfloo/accepted-dangers.yaml` at the head commit that breaks a rule
  * (read and checked before the throwaway database starts or a migration runs; as of 2026-11-23),
- * a database that isn't empty, a command that failed or timed out, or a file that can't be
- * written (after the review is printed and the other file written; with `--json`, the problem is
- * printed instead of the record). A pipeline thus tells a migration that is dangerous (1) from a
- * tool that could not check it (4).
+ * a database that isn't empty, a throwaway on a PostgreSQL other than 16 (its version is read once
+ * it answers, before any command runs, and kept in the record as `postgres_version`; as of
+ * 2026-11-23), a command that failed or timed out, a migrate command that ended with exit code 0
+ * and made no tables at either commit (`replay_failed`, so a command that does nothing is no pass;
+ * as of 2026-11-23), or a file that can't be written (after the review is printed and the other
+ * file written; with `--json`, the problem is printed instead of the record). A pipeline thus
+ * tells a migration that is dangerous (1) from a tool that could not check it (4).
  *
  * The project's config is not needed: where the folder has a sound one, `--db` and the `database`
  * of each accepted danger are checked against its databases; where it has none, or one with

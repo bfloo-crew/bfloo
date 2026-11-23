@@ -28,9 +28,10 @@ import { exitCodeOf, renderGate } from './report.ts';
 // The line saying where each finding is told, as the report indents it
 const DOCS_LINE = `  What each finding means: ${FINDINGS_DOCS}`;
 
-// The two lines that end every gate, after a blank line (as of 2026-11-23): what was checked and
-// what was not
+// The three lines that end every gate, after a blank line (as of 2026-11-23): which PostgreSQL it
+// ran on (the fixtures' `16.11`), what was checked and what was not
 const SCOPE = [
+  '  Replayed on PostgreSQL 16.11.',
   '  Checked: tables, columns, constraints, indexes and enum types.',
   '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
 ];
@@ -830,12 +831,20 @@ describe('renderGate: the footer', () => {
       shown(gateRecordWith({ findings: [FINDINGS['column-dropped']], acceptDanger: true }))
     ];
 
-    expect(texts.map((text) => text.split('\n').slice(-3))).toEqual(
+    expect(texts.map((text) => text.split('\n').slice(-4))).toEqual(
       texts.map(() => [...SCOPE, ''])
     );
   });
 
-  test('puts the two lines after a blank line, below the link and above the tables left out', () => {
+  test('says the version the record holds, directly before the Checked line', () => {
+    const lines = shown(gateRecordWith({ postgresVersion: '16.4' })).split('\n');
+    const replayed = lines.indexOf('  Replayed on PostgreSQL 16.4.');
+
+    expect(replayed).toBeGreaterThan(0);
+    expect(lines[replayed + 1]).toStartWith('  Checked:');
+  });
+
+  test('puts the three lines after a blank line, below the link and above the tables left out', () => {
     const record = gateRecordWith({
       findings: [FINDINGS['column-dropped']],
       baseLeftOut: [{ namespace: 'bfloo', name: 'runs', why: 'bfloo' }]
@@ -845,14 +854,15 @@ describe('renderGate: the footer', () => {
 
     expect(lines[checked - 2]).toBe(DOCS_LINE);
     expect(lines[checked - 1]).toBe('');
-    expect(lines[checked + 2]).toStartWith('  Not compared:');
+    expect(lines[checked + 3]).toStartWith('  Not compared:');
   });
 
-  test('wraps the two lines under themselves on a terminal 40 columns wide, and shows them dim in colour', () => {
+  test('wraps the lines under themselves on a terminal 40 columns wide, and shows them dim in colour', () => {
     const lines = render(renderGate(gateRecordWith()), 0, 40).split('\n');
 
-    expect(lines.slice(-7)).toEqual([
+    expect(lines.slice(-8)).toEqual([
       '',
+      '  Replayed on PostgreSQL 16.11.',
       '  Checked: tables, columns, constraints,',
       '  indexes and enum types.',
       '  Not checked: views, functions,',

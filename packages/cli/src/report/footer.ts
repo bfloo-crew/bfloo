@@ -1,5 +1,5 @@
-// The facts a report ends with, dim: what was checked and what was not, the tables left out and the
-// files written
+// The facts a report ends with, dim: which PostgreSQL it ran on, what was checked and what was not,
+// the tables left out and the files written
 
 import { asPath, say } from '@bfloo/words';
 
@@ -8,21 +8,27 @@ import type { Line } from '../output/types.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { SHOWN_LEFT_OUT } from './constants.ts';
 import { leftOutName, leftOutReason } from './report-words.ts';
-import { checkedWords, notCheckedWords } from './scope-words.ts';
+import { checkedWords, notCheckedWords, replayedWords } from './scope-words.ts';
 
 /**
- * The footer of a report: the two lines that say what was checked and what was not (as of
- * 2026-11-23), a line for each table left out (the first {@link SHOWN_LEFT_OUT}, the rest
- * counted), then a line for each file written, all dim.
+ * The footer of a report: the line that says which PostgreSQL it was replayed on, the two that say
+ * what was checked and what was not (as of 2026-11-23), a line for each table left out (the first
+ * {@link SHOWN_LEFT_OUT}, the rest counted), then a line for each file written, all dim.
  *
  * @param leftOut - The tables a record left out, with why.
  * @param files - What was written, as `Wrote the record to <path>.` lines.
- * @returns The lines: always the two of what was checked, as a report that was made says them
- * whatever its verdict.
+ * @param postgresVersion - The version the replay ran on, as the server names it (`16.11`).
+ * @returns The lines: always the three of the replay and what was checked, as a report that was
+ * made says them whatever its verdict.
  */
-export function reportFooter(leftOut: readonly SnapshotLeftOut[], files: readonly Line[]): Line[] {
-  // 1. What was checked and what was not, first: they hold for the whole report
-  const scope = [checkedWords(), notCheckedWords()];
+export function reportFooter(
+  leftOut: readonly SnapshotLeftOut[],
+  files: readonly Line[],
+  postgresVersion: string
+): Line[] {
+  // 1. Which PostgreSQL it ran on, and what was checked and what was not, first: they hold for the
+  // whole report
+  const scope = [replayedWords(postgresVersion), checkedWords(), notCheckedWords()];
 
   // 2. A line for each table left out, and the rest counted
   const lines = leftOut

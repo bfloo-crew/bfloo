@@ -1,8 +1,9 @@
 // What `bfloo review` and `bfloo gate` both do between finding the commits and building their
 // record, in the two halves the gate's target read separates (as of 2026-11-23): the migrations
-// replayed, or the run ended as one that could not be made; and what the head's migrations did
-// judged. Each command's own steps (the gate reaching its target first and reading it after, the
-// review's merge base, files and comment) stay in the command, around these
+// replayed, or the run ended as one that could not be made (a replay that stopped, or one that made
+// no tables, as of 2026-11-23); and what the head's migrations did judged. Each command's own
+// steps (the gate reaching its target first and reading it after, the review's merge base, files
+// and comment) stay in the command, around these
 
 import { type Acceptance, acceptingOf } from '../acceptance/accepting.ts';
 import { diffSnapshots } from '../diff/compare.ts';
@@ -16,11 +17,14 @@ import type { AcceptedFile } from './accepted-dangers.ts';
 import type { Checklist } from './checklist.ts';
 import type { PipelineOptions } from './options.ts';
 import { refusal } from './refusal.ts';
-import { replayShown } from './replaying.ts';
+import { noTablesProblem } from './replay-problem.ts';
+import { type ReplayedOn, replayShown, type ServerReader } from './replaying.ts';
 import type { ReplayNames, RunCommand } from './types.ts';
 
 /** What judging the replay gives: the parts of a record that come from it, and the texts' own. */
 export interface Judged extends Acceptance {
+  /** The throwaway server's version as it names it, such as `16.11`, which the record holds. */
+  postgresVersion: string;
   /** What the head's migrations changed, from the database after the base to after the head. */
   changes: Change[];
   /** The destructive and risky steps among them. */
@@ -29,6 +33,26 @@ export interface Judged extends Acceptance {
   baseLeftOut: Replayed['before']['snapshot']['leftOut'];
   /** The tables the snapshot at the head leaves out. */
   headLeftOut: Replayed['after']['snapshot']['leftOut'];
+}
+
+/**
+ * Tells a replay that made nothing to compare: neither snapshot, the base's or the head's, holds a
+ * table or a table left out (a migration tool's own bookkeeping table is one, so a project whose
+ * tool made only that is not this). A migrate command that does nothing, or one that migrates a
+ * database other than the one it was given, ends like this at both commits with exit code 0 and
+ * would pass for ever. A first migration (tables at the head alone) and tables dropped (at the
+ * base alone) are not this. Enum types are not looked at: a migrate command whose only work is
+ * `CREATE TYPE` is refused too (a choice, as of 2026-11-23: a project's migrations make tables).
+ * Pure.
+ *
+ * @param replayed - The database after each commit (`replayShown`).
+ * @returns `true` when the four lists, the tables and the left-out tables at each commit, are all
+ * empty.
+ */
+export function madeNoTables(replayed: Replayed): boolean {
+  return [replayed.before, replayed.after].every(
+    ({ snapshot }) => snapshot.tables.length === 0 && snapshot.leftOut.length === 0
+  );
 }
 
 /**
@@ -51,8 +75,12 @@ export interface Judged extends Acceptance {
  * @param input.shown - The run's checklist; none shows nothing.
  * @param input.format - `text` for a person, `json` when the command was given `--json`.
  * @param input.command - The command that is running.
- * @returns The database after each commit; or what the run ends with: a run that could not be
- * made, said in the form asked for.
+ * @param input.readVersion - What reads the throwaway server's version (`readServer` when left
+ * out); a spec gives a fake.
+ * @returns The database after each commit and the PostgreSQL version it ran on; or what the run
+ * ends with: a run that could not be made, said in the form asked for, as a replay that stopped,
+ * a throwaway on a version bfloo does not work with, or a migrate command that made no tables
+ * (`madeNoTables`: exit 4, `replay_failed`).
  */
 export async function replayOrRefuse(input: {
   options: Pick<
@@ -68,7 +96,8 @@ export async function replayOrRefuse(input: {
   shown: Checklist | undefined;
   format: Format;
   command: RunCommand;
-}): Promise<Replayed | { outcome: Outcome }> {
+  readVersion?: ServerReader;
+}): Promise<ReplayedOn | { outcome: Outcome }> {
   // 1. The migrations replayed from the base commit, each step a line of the checklist
   const { options, shown } = input;
   const names: ReplayNames = { base: options.base, head: input.headName };
@@ -86,7 +115,8 @@ export async function replayOrRefuse(input: {
     input.throwaway,
     options.postgresImage,
     shown,
-    names
+    names,
+    input.readVersion
   );
 
   // 2. A replay that stopped ends the run, the checklist finished first
@@ -96,6 +126,27 @@ export async function replayOrRefuse(input: {
       outcome: refusal(
         replayed.kind,
         [replayed.problem],
+        input.format,
+        input.command,
+        shown?.shows() === true
+      )
+    };
+  }
+
+  // 3. A replay that made no tables at either commit ends the run the same way: a command that
+  // does nothing is no pass, and there is nothing to compare
+  if (madeNoTables(replayed)) {
+    await shown?.finish();
+    const problem = noTablesProblem({
+      command: options.migrate,
+      base: { name: options.base, commit: input.baseCommit },
+      head: { name: input.headName, commit: input.headCommit },
+      ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
+    });
+    return {
+      outcome: refusal(
+        'replay_failed',
+        [problem],
         input.format,
         input.command,
         shown?.shows() === true
@@ -116,11 +167,11 @@ export async function replayOrRefuse(input: {
  * @param input.database - The run's database by its name in the config, which an entry's
  * `database` is matched to; left out for none.
  * @param input.entryDatabase - The database the entries to paste name; left out for none.
- * @returns The changes, the findings, what was accepted, the tables each snapshot leaves out and
- * what the texts add (`acceptingOf`).
+ * @returns The PostgreSQL version the replay ran on, the changes, the findings, what was accepted,
+ * the tables each snapshot leaves out and what the texts add (`acceptingOf`).
  */
 export function judge(input: {
-  replayed: Replayed;
+  replayed: ReplayedOn;
   file: AcceptedFile;
   database?: string;
   entryDatabase?: string;
@@ -138,6 +189,7 @@ export function judge(input: {
     ...(input.entryDatabase === undefined ? {} : { entryDatabase: input.entryDatabase })
   });
   return {
+    postgresVersion: input.replayed.postgresVersion,
     changes,
     findings,
     ...acceptance,

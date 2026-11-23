@@ -4,6 +4,7 @@
 import type { Words } from '@bfloo/words';
 
 import type { ToolOutput } from '../output/error-block.ts';
+import type { ProblemDocs } from '../output/problem-list.ts';
 
 /** The command a run belongs to, as typed after `bfloo`: what a problem's summary names. */
 export type RunCommand = 'review' | 'gate';
@@ -36,6 +37,7 @@ export interface ReplayNames {
  * | `fields`     | Where and why, each a label and a value: `command`, `commit`, `ended`, `why`  |
  * | `output`     | A tool's own output, its last lines shown; left out: none                     |
  * | `next`       | What to do, one sentence, lowercase, which `Next: ` is put before             |
+ * | `see`        | A page that tells more, as words and a link; left out: none                   |
  */
 export interface RunProblem {
   /** What failed, short, lowercase and without a full stop. */
@@ -54,4 +56,9 @@ export interface RunProblem {
   fix?: readonly string[];
   /** What to do, in lowercase and with a full stop: the words after `Next: `. */
   next: Words;
+  /**
+   * A closing line under the next step: the words and the link of a page that tells more, such as
+   * `See what a migrate command must do: <link>` (as of 2026-11-23); left out: none.
+   */
+  see?: ProblemDocs;
 }

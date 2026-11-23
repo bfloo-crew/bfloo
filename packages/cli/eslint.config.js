@@ -48,9 +48,11 @@ export default [
       // project's folder in the repository, and the file read and checked there (as of 2026-11-23);
       // `diff` and `findings` for the step both commands take after the replay, comparing the two
       // snapshots and judging the changes (`judge.ts`, as of 2026-11-23); `acceptance` also for
-      // the entries it matches to those findings
+      // the entries it matches to those findings; `manual` for the link of the error a migrate
+      // command that made no tables ends with (as of 2026-11-23)
       pipeline: [
         'program',
+        'manual',
         'variables',
         'replay',
         'diff',

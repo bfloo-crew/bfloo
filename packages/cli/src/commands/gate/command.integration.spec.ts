@@ -26,11 +26,13 @@ import {
 } from '@bfloo/test-harness';
 
 import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
+import { MANUAL_FOLDER } from '../../manual/constants.ts';
 import { render } from '../../output/terminal.ts';
 import { run } from '../../program/run.ts';
 import { VERSION } from '../../program/version.ts';
 import { FINDINGS_DOCS } from '../../review/constants.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
+import { MASKED_VERSION, maskedVersion, versionOf } from '../../test/server-version.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
 // The test migrator's file, by its absolute path
@@ -39,9 +41,10 @@ const MIGRATOR = join(import.meta.dirname, '../../test/migrator.fixtures.ts');
 // The command that runs the test migrator, with the bun that runs the tests
 const MIGRATE = `"${process.execPath}" "${MIGRATOR}"`;
 
-// What the text's footer says first, after a blank line: what was checked and what was not, in
-// every report that was made (as of 2026-11-23)
+// What the text's footer says first, after a blank line: which PostgreSQL it ran on (masked), what
+// was checked and what was not, in every report that was made (as of 2026-11-23)
 const SCOPE_LINES = [
+  `  Replayed on PostgreSQL ${MASKED_VERSION}.`,
   '  Checked: tables, columns, constraints, indexes and enum types.',
   '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
 ];
@@ -165,12 +168,13 @@ function droppingAColumn() {
   );
 }
 
-// `bfloo gate` with its arguments in a folder, with the shell given, as a person reads its outcome
+// `bfloo gate` with its arguments in a folder, with the shell given, as a person reads its outcome,
+// the run's server version masked (`maskedVersion`) so no expected text knows its minor
 async function gate(args: string[], cwd: string, shell: Record<string, string>) {
   const outcome = await run(['gate', ...args], COMMANDS, { cwd, shell });
   return {
     exitCode: outcome.exitCode,
-    stdout: render(outcome.stdout, 0),
+    stdout: maskedVersion(render(outcome.stdout, 0)),
     stderr: render(outcome.stderr, 0)
   };
 }
@@ -267,7 +271,7 @@ async function readOnlyRole(connection: DatabaseConnection, sql: Client) {
 describePostgres("the run's server", () => {
   describe('bfloo gate, a deploy that goes through', () => {
     test('passes safe changes on a target that is what the base deploys, writing the record', async () => {
-      const { repo, shell } = await addingATable();
+      const { repo, shell, throwaway } = await addingATable();
       const record = join(tempFolder(), 'record.json');
 
       const outcome = await gate(argsOf('--record', record), repo, shell);
@@ -300,6 +304,7 @@ describePostgres("the run's server", () => {
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         environment: 'production',
         database: 'main',
+        postgres_version: await versionOf(throwaway.connection),
         changes: written.changes,
         findings: [],
         left_out: [
@@ -629,6 +634,7 @@ describePostgres("the run's server", () => {
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         environment: 'production',
         database: 'main',
+        postgres_version: MASKED_VERSION,
         changes: printed.changes,
         findings: printed.findings,
         left_out: printed.left_out,
@@ -1190,6 +1196,88 @@ describePostgres("the run's server", () => {
       expectNoAddress(text.stderr + asJson.stdout, next.connection);
     });
 
+    test('refuses a migrate command that made no tables, before it reads the target, writing no record', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await refusedGate(argsWith('true'), repo, shell);
+
+      expect(outcome).toEqual({
+        exitCode: 4,
+        stdout: '',
+        stderr: linesOf(
+          '✗ bfloo gate could not be made: the migrate command made no tables',
+          '',
+          '  command   true',
+          `  commits   main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}`,
+          '  ended     exit code 0 at both',
+          '',
+          '  Next: check that the command runs your migrations on the database in DATABASE_URL.',
+          `  See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`
+        ),
+        wrote: false
+      });
+    });
+
+    test('finishes the checklist after the two replays and never starts the step that reads the target', async () => {
+      const { repo, shell } = await addingATable();
+      const shown = recordedProgress();
+
+      await run(['gate', ...argsWith('true')], COMMANDS, {
+        cwd: repo,
+        shell,
+        progress: shown.start
+      });
+
+      expect(shown.events).toEqual([
+        'start transient checklist',
+        'task Checking production…',
+        'succeed Checked production',
+        'task Using the database…',
+        'succeed Used the database in BFLOO_REPLAY_DATABASE_URL',
+        'task Running the migrations at main~1…',
+        'succeed Ran the migrations at main~1',
+        'task Running the migrations at main…',
+        'succeed Ran the migrations at main',
+        'finish'
+      ]);
+    });
+
+    test('says a migrate command that made no tables as a replay_failed problem with --json, the variable it was given', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await gate(
+        argsWith('true', '--url-variable', 'MIGRATIONS_URL', '--json'),
+        repo,
+        shell
+      );
+
+      expect(outcome.exitCode).toBe(4);
+      expect(outcome.stderr).toBe('');
+      expect(JSON.parse(outcome.stdout)).toEqual({
+        problems: [
+          {
+            kind: 'replay_failed',
+            message: `bfloo gate could not be made: the migrate command made no tables. command: true. commits: main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}. ended: exit code 0 at both. Check that the command runs your migrations on the database in MIGRATIONS_URL. See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`
+          }
+        ]
+      });
+    });
+
+    test('passes a first migration: nothing at the deployed commit, tables at the head', async () => {
+      const { repo, shell } = await deploy(
+        { 'migrations/.keep': '' },
+        { 'marker.txt': '', 'migrations/001.sql': USERS }
+      );
+      // The migrator runs only where the marker file is, which only the head holds
+      const migrate = `if [ -f marker.txt ]; then ${MIGRATE}; fi`;
+
+      const outcome = await gate(argsWith(migrate), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout).toContain('table added');
+    });
+
     test('says a migrate command that fails as a replay_failed problem, writing no record', async () => {
       const { repo, shell } = await addingATable();
 
@@ -1222,6 +1310,25 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).not.toContain('hunter2secret');
       expect(outcome.stderr).not.toContain('secret-pw');
       expect(outcome.wrote).toBe(false);
+    });
+  });
+
+  describe('bfloo gate, the PostgreSQL it replayed on', () => {
+    test('says the throwaway server’s own version in full in the footer and the record', async () => {
+      const { repo, shell, throwaway } = await addingATable();
+      const record = join(tempFolder(), 'record.json');
+
+      const outcome = await run(['gate', ...argsOf('--record', record)], COMMANDS, {
+        cwd: repo,
+        shell
+      });
+      const version = await versionOf(throwaway.connection);
+
+      expect(version).toMatch(/^16\.\d+$/);
+      expect(render(outcome.stdout, 0)).toContain(
+        `\n  Replayed on PostgreSQL ${version}.\n  Checked:`
+      );
+      expect(JSON.parse(readFileSync(record, 'utf8')).postgres_version).toBe(version);
     });
   });
 

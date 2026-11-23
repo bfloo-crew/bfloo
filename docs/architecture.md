@@ -205,13 +205,20 @@ this list: a change that adds, moves or removes a file updates it.
   ways out),
   `checklist.ts` (the checklist a person watches on stderr: started for the text format only, as
   a transient progress kept as a checklist, and `stepped`, one step of it ended as done or failed),
-  `replaying.ts` (the database given or started, and `replayMigrations` with a step of the
-  checklist for each: the database, the migrations at the base, the migrations at the head; the
-  started container removed after on every path), `types.ts` (`RunProblem`: a run that could not
-  be made as a short summary, labelled fields, a tool's output and one next step, built where the
-  cause is found, as of 2026-11-21; `RunCommand`, and `ReplayNames`), `replay-problem.ts` (says why a replay
+  `replaying.ts` (the database given or started, its PostgreSQL version read through
+  `@bfloo/database`'s `readServer` once it answers and before any command runs, and
+  `replayMigrations` with a step of the checklist for each: the database, the migrations at the
+  base, the migrations at the head; the started container removed after on every path, a refused
+  version included; it gives the version beside the two snapshots, as of 2026-11-23),
+  `throwaway-version.ts` (pure: the throwaway on a version outside `SUPPORTED_VERSIONS`, by
+  `versionProblem`'s own check, said as a `RunProblem` naming the image bfloo started it from or
+  the address it was given, never its password; as of 2026-11-23), `types.ts` (`RunProblem`: a run
+  that could not be made as a short summary, labelled fields, a tool's output, one next step and
+  a closing `see` link, built where the cause is found, as of 2026-11-21; `RunCommand`, and
+  `ReplayNames`), `replay-problem.ts` (says why a replay
   stopped, which `replay` gives as data, as a `RunProblem`: the failed command, the commit as
-  `<hash> (<name>)`, how it ended, the end of its output; and `limitWords`, a time limit in
+  `<hash> (<name>)`, how it ended, the end of its output; `noTablesProblem`, a migrate command
+  that made no tables, as of 2026-11-23; and `limitWords`, a time limit in
   minutes), `refusal.ts` (a run that could not be made, each problem drawn with the error block or
   written as a `--json` message, exit code 4; a blank line first when a checklist was shown),
   `write.ts` (a file written, or why not, as a problem of its own), `accepted-dangers.ts` (the
@@ -225,10 +232,12 @@ this list: a change that adds, moves or removes a file updates it.
   commit's, through `lib/git.ts`'s `differsFromCommit`; as of 2026-11-23)), and `judge.ts`, the
   steps both commands take after they have found the commits, in the two halves the gate's target
   read separates (as of 2026-11-23): `replayOrRefuse`, the migrations replayed through
-  `replaying.ts` or the run ended as one that could not be made, with the checklist finished; and
-  `judge`, pure, the two snapshots compared as one database, the findings, the accepted dangers
-  matched to them through `acceptance`, and each snapshot's left-out tables, which each command
-  builds its record from. What differs stays in the command: the gate reaching its target first
+  `replaying.ts` or the run ended as one that could not be made (a replay that stopped, a
+  throwaway on another PostgreSQL, or one that made no tables at either commit, `madeNoTables`:
+  neither snapshot holds a table or a left-out table; as of 2026-11-23), with the checklist
+  finished; and `judge`, pure, the two snapshots compared as one database, the findings, the
+  accepted dangers matched to them through `acceptance`, each snapshot's left-out tables and the
+  server's version, which each command builds its record from. What differs stays in the command: the gate reaching its target first
   and reading it after the replay, and its drift; the review's merge base, comment and files; the
   accepted dangers are read in the command, as each reads them at another moment of its checklist.
   Docker's and git's problems are built in `throwaway.ts` and `repository.ts`, the gate's target's
@@ -276,11 +285,11 @@ this list: a change that adds, moves or removes a file updates it.
   committed); the entries as the block under a next step, with no bars, two spaces in and a blank
   line each side, `entryBlock`, and the hint of changes not committed, `uncommittedNote`),
   `plural.ts` (a count and its word), `findings-link.ts` (the line to the page that tells each
-  finding), `footer.ts` (what was checked and what was not, the tables left out and the files
-  written, dim), `scope-words.ts` (the two sentences, `Checked: ...` and `Not checked: ...`, told
-  from the snapshot's two lists, for the footer and the comment's italic line, as of 2026-11-23)
-  and `assemble.ts` (the
-  verdict, then each part under it, set apart by a blank line). Added on 2026-11-22: `review-words.ts`
+  finding), `footer.ts` (which PostgreSQL the replay ran on, what was checked and what was not, the
+  tables left out and the files written, dim), `scope-words.ts` (the sentences
+  `Replayed on PostgreSQL 16.11.`, `Checked: ...` and `Not checked: ...`, the last two told from
+  the snapshot's two lists, for the footer and the comment's italic line, as of 2026-11-23) and
+  `assemble.ts` (the verdict, then each part under it, set apart by a blank line). Added on 2026-11-22: `review-words.ts`
   (what a review says, once, for both texts: the verdict's sentence, the next step after a
   failure, which for a danger says how to accept it, the note under the direction, and, as of
   2026-11-23, what a pass says it accepted: `acceptedWords`, with the dangers an earlier entry
@@ -409,7 +418,9 @@ this list: a change that adds, moves or removes a file updates it.
   already sets, by name only),
   `connection-settings.ts` (a config's connection made into the settings a database is reached
   with, its variables filled in, as of 2026-11-18; and `passwordVariable`, the variable a
-  connection's password is read from).
+  connection's password is read from), and `version-range.ts` (the PostgreSQL versions bfloo works
+  with as a person reads them, `16` or `15 to 18`, as of 2026-11-23, for the gate's target and the
+  throwaway's version).
 - **`snapshot`**: `types.ts` (the snapshot's shape: tables, columns, constraints, indexes and enum
   types as plain data, each with the ids PostgreSQL gives it, which tell a rename from a drop, and
   each column's type, collation, default and expression, each constraint's columns, reference and
@@ -668,7 +679,7 @@ keeps to the areas, but is free of the modules column.
 | `review`          | diff, findings, snapshot, manual                                                                                               |                                                                                                                                  |
 | `report`          | output, review, findings, diff, snapshot, acceptance, lib/git.ts                                                               | `@bfloo/terminal`, `@bfloo/words`                                                                                                |
 | `program`         | project, config, manual, output, lib/utils                                                                                     | `@bfloo/error-code`, `@bfloo/words`, `node:util`, `node:path`                                                                    |
-| `pipeline`        | program, variables, replay, diff, findings, project, acceptance, output, lib/docker.ts, lib/git.ts, lib/utils                  | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/terminal`, `@bfloo/words`, `node:crypto`, `node:fs`, `node:path`, `node:process` |
+| `pipeline`        | program, manual, variables, replay, diff, findings, project, acceptance, output, lib/docker.ts, lib/git.ts, lib/utils          | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/terminal`, `@bfloo/words`, `node:crypto`, `node:fs`, `node:path`, `node:process` |
 | `commands`        | program, project, variables, config, snapshot, replay, diff, findings, review, report, pipeline, output, lib/git.ts, lib/utils | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`, `node:fs`, `node:path`                                                     |
 | `main.ts`         | program, commands, output                                                                                                      | the `process` global, `@bfloo/error-code`, `@bfloo/terminal`                                                                     |
 
@@ -716,6 +727,7 @@ keeps to the areas, but is free of the modules column.
 | A connection's name, local hosts, neutral words | `@bfloo/database` (`connection/constants.ts`)                  |
 | A connection's time limit, config key words     | `variables/constants.ts` (`CONNECTION_LIMITS`, `CONFIG_NAMES`) |
 | The PostgreSQL version bfloo works with         | `variables/constants.ts`, checked by `versionProblem`          |
+| Those versions in words, `16` or `15 to 18`     | `variables/version-range.ts`                                   |
 | What `--env` and `--db` cover                   | `project/targets.ts`                                           |
 | Where the config is found, read, and checked    | `project/find.ts`, `project/load.ts`, then `config/read.ts`    |
 | A config message                                | beside its rule: `config/schema/`, or `config/rules.ts`        |

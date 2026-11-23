@@ -19,12 +19,14 @@ import {
 } from '@bfloo/test-harness';
 
 import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
+import { MANUAL_FOLDER } from '../../manual/constants.ts';
 import { render } from '../../output/terminal.ts';
 import { run } from '../../program/run.ts';
 import { VERSION } from '../../program/version.ts';
 import { FINDINGS_DOCS } from '../../review/constants.ts';
 import { fakeDocker } from '../../test/docker.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
+import { MASKED_VERSION, maskedVersion, versionOf } from '../../test/server-version.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
 // The test migrator, run with the bun that runs the tests, by absolute paths
@@ -44,10 +46,11 @@ function flat(comment: string): string {
   return comment.replace(/\n {2}(?=\S)/g, ' ');
 }
 
-// What the footer says before the files written: what was checked and what was not (as of
-// 2026-11-23), then the tables left out, as every run here leaves out the migration tool's table
-// the test migrator keeps
+// What the footer says before the files written: which PostgreSQL it ran on (masked), what was
+// checked and what was not (as of 2026-11-23), then the tables left out, as every run here leaves
+// out the migration tool's table the test migrator keeps
 const FOOTER_LINES = [
+  `  Replayed on PostgreSQL ${MASKED_VERSION}.`,
   '  Checked: tables, columns, constraints, indexes and enum types.',
   '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.',
   "  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)"
@@ -176,12 +179,13 @@ function urlOf(connection: DatabaseConnection): string {
 }
 
 // `bfloo review` with its arguments in a folder, with the shell given, as a person reads its
-// outcome
+// outcome, the run's server version masked (`maskedVersion`) so no expected text knows its minor;
+// the specs of the version itself read the outcome unmasked
 async function review(args: string[], cwd: string, shell: Record<string, string>) {
   const outcome = await run(['review', ...args], COMMANDS, { cwd, shell });
   return {
     exitCode: outcome.exitCode,
-    stdout: render(outcome.stdout, 0),
+    stdout: maskedVersion(render(outcome.stdout, 0)),
     stderr: render(outcome.stderr, 0)
   };
 }
@@ -281,8 +285,8 @@ describePostgres("the run's server", () => {
       expect(readFileSync(comment, 'utf8')).toContain(
         '## ✅ bfloo review: passed: no destructive or risky steps found in what was checked\n'
       );
-      expect(readFileSync(comment, 'utf8')).toContain(
-        '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,\ntriggers, sequences, policies, roles, grants and rows._\n'
+      expect(maskedVersion(readFileSync(comment, 'utf8'))).toContain(
+        `_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,\ntriggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL ${MASKED_VERSION}._\n`
       );
       expect(readFileSync(comment, 'utf8')).toContain('### `posts`\n\n- `+` table added\n');
 
@@ -294,6 +298,7 @@ describePostgres("the run's server", () => {
         base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         database: null,
+        postgres_version: await versionOf(connection),
         changes: written.changes,
         findings: [],
         left_out: [
@@ -386,6 +391,7 @@ describePostgres("the run's server", () => {
         base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         database: null,
+        postgres_version: MASKED_VERSION,
         changes: printed.changes,
         findings: printed.findings,
         left_out: printed.left_out,
@@ -682,7 +688,7 @@ describePostgres("the run's server", () => {
       const outcome = await review(argsOf('--comment', comment), repo, shellOf(connection));
 
       expect(outcome.exitCode).toBe(1);
-      expect(readFileSync(comment, 'utf8')).toBe(
+      expect(maskedVersion(readFileSync(comment, 'utf8'))).toBe(
         linesOf(
           '<!-- bfloo:review -->',
           '## ❌ bfloo review: failed: 1 danger blocks this pull request',
@@ -696,7 +702,7 @@ describePostgres("the run's server", () => {
           '| 5       | 1          | 2           | 1        |',
           '',
           '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,',
-          'triggers, sequences, policies, roles, grants and rows._',
+          `triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL ${MASKED_VERSION}._`,
           '',
           '### type `staff_role`',
           '',
@@ -910,7 +916,9 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).toBe('');
       expect(outcome.stdout).not.toContain('Wrote');
       expect(outcome.stdout.trimEnd()).toBe(JSON.stringify(JSON.parse(outcome.stdout)));
-      expect(JSON.parse(outcome.stdout)).toEqual(JSON.parse(readFileSync(record, 'utf8')));
+      expect(JSON.parse(outcome.stdout)).toEqual(
+        JSON.parse(maskedVersion(readFileSync(record, 'utf8')))
+      );
       expect(existsSync(comment)).toBe(true);
     });
 
@@ -1022,6 +1030,29 @@ describePostgres("the run's server", () => {
         'fail The migrations at main~1 failed',
         'finish'
       ]);
+    });
+  });
+
+  describe('bfloo review, the PostgreSQL it replayed on', () => {
+    test('says the server’s own version in full in the footer, the comment and the record', async () => {
+      const { connection } = await freshDatabase();
+      const out = tempFolder();
+      const comment = join(out, 'comment.md');
+      const record = join(out, 'record.json');
+
+      const outcome = await run(
+        ['review', ...argsOf('--comment', comment, '--record', record)],
+        COMMANDS,
+        { cwd: addingATable(), shell: shellOf(connection) }
+      );
+      const version = await versionOf(connection);
+
+      expect(version).toMatch(/^16\.\d+$/);
+      expect(render(outcome.stdout, 0)).toContain(
+        `\n  Replayed on PostgreSQL ${version}.\n  Checked:`
+      );
+      expect(readFileSync(comment, 'utf8')).toContain(` Replayed on PostgreSQL ${version}._\n`);
+      expect(JSON.parse(readFileSync(record, 'utf8')).postgres_version).toBe(version);
     });
   });
 
@@ -1365,6 +1396,128 @@ describePostgres("the run's server", () => {
           }
         ]
       });
+    });
+
+    // A repository whose two commits hold nothing a migrate command could read
+    function withoutMigrations(): string {
+      return repoWith({ 'notes.txt': 'one' }, { 'notes.txt': 'two' });
+    }
+
+    test('refuses a migrate command that made no tables, with exit code 4 and the owner’s words', async () => {
+      const { connection } = await freshDatabase();
+      const repo = withoutMigrations();
+
+      const outcome = await review(argsWith('true'), repo, shellOf(connection));
+
+      expect(outcome).toEqual({
+        exitCode: 4,
+        stdout: '',
+        stderr: linesOf(
+          '✗ bfloo review could not be made: the migrate command made no tables',
+          '',
+          '  command   true',
+          `  commits   main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}`,
+          '  ended     exit code 0 at both',
+          '',
+          '  Next: check that the command runs your migrations on the database in DATABASE_URL.',
+          `  See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`
+        )
+      });
+    });
+
+    test('finishes the checklist after the two replays, before the error is shown', async () => {
+      const { connection } = await freshDatabase();
+      const shown = recordedProgress();
+
+      await run(['review', ...argsWith('true')], COMMANDS, {
+        cwd: withoutMigrations(),
+        shell: shellOf(connection),
+        progress: shown.start
+      });
+
+      expect(shown.events.slice(-3)).toEqual([
+        'task Running the migrations at main…',
+        'succeed Ran the migrations at main',
+        'finish'
+      ]);
+    });
+
+    test('names the variable --url-variable gave, and says the refusal as a replay_failed problem with --json', async () => {
+      const { connection } = await freshDatabase();
+      const repo = withoutMigrations();
+
+      const outcome = await review(
+        argsWith('true', '--url-variable', 'MIGRATIONS_URL', '--json'),
+        repo,
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(4);
+      expect(outcome.stderr).toBe('');
+      expect(JSON.parse(outcome.stdout)).toEqual({
+        problems: [
+          {
+            kind: 'replay_failed',
+            message: `bfloo review could not be made: the migrate command made no tables. command: true. commits: main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}. ended: exit code 0 at both. Check that the command runs your migrations on the database in MIGRATIONS_URL. See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`
+          }
+        ]
+      });
+    });
+
+    test('writes no file for a migrate command that made no tables', async () => {
+      const { connection } = await freshDatabase();
+      const out = tempFolder();
+
+      const outcome = await review(
+        argsWith(
+          'true',
+          '--comment',
+          join(out, 'comment.md'),
+          '--record',
+          join(out, 'record.json')
+        ),
+        withoutMigrations(),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(4);
+      expect(existsSync(join(out, 'comment.md')) || existsSync(join(out, 'record.json'))).toBe(
+        false
+      );
+    });
+
+    test('passes a first migration: nothing at the base, tables at the head', async () => {
+      const { connection } = await freshDatabase();
+      // The migrator runs only where the marker file is, which only the head holds
+      const migrate = `if [ -f marker.txt ]; then ${MIGRATE}; fi`;
+      const repo = repoWith(
+        { 'notes.txt': 'one' },
+        { 'marker.txt': '', 'migrations/001.sql': USERS }
+      );
+
+      const outcome = await review(argsWith(migrate), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout).toContain('users');
+      expect(outcome.stdout).toContain('table added');
+    });
+
+    test('passes a project whose tool made only its own bookkeeping table', async () => {
+      const { connection } = await freshDatabase();
+
+      const outcome = await review(
+        argsOf(),
+        repoWith({ 'migrations/.keep': '' }, { 'migrations/.keep': 'x' }),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout).toStartWith(
+        'bfloo review · passed · no changes found in what was checked\n'
+      );
+      expect(outcome.stdout).toContain('Not compared: schema_migrations');
     });
 
     test('says a folder outside a git repository as a no_repository problem', async () => {

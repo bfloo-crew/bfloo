@@ -33,6 +33,7 @@ describe('gateRecordOf', () => {
       base: { ref: 'main', commit: 'a'.repeat(40) },
       head: { ref: 'feat/x', commit: 'b'.repeat(40) },
       database: null,
+      postgresVersion: '16.11',
       changes: [],
       findings: [],
       leftOut: [],

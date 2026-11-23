@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { plain } from '@bfloo/words';
 
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
-import { checkedWords, notCheckedWords } from './scope-words.ts';
+import { checkedWords, notCheckedWords, replayedWords } from './scope-words.ts';
 
 // The page's path in the repository
 const PAGE_PATH = join(import.meta.dirname, '../../../../manual/cli/how-it-works.md');
@@ -110,6 +110,13 @@ describe('manual/cli/how-it-works.md', () => {
   test('holds the two lines every report ends with, as the code words them', () => {
     expect(page).toContain(`\n${plain(checkedWords())}\n`);
     expect(page).toContain(`\n${plain(notCheckedWords())}\n`);
+  });
+
+  test('shows the line that names the PostgreSQL the migrations were replayed on, as the code words it, before them', () => {
+    const replayed = plain(replayedWords('16.15'));
+
+    expect(page).toContain(`\n${replayed}\n${plain(checkedWords())}\n`);
+    expect(page).toMatch(/`postgres_version`/);
   });
 
   test('says the report states both lists, and where the record holds them', () => {

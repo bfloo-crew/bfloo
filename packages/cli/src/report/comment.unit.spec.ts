@@ -104,11 +104,12 @@ const DESIGNED = recordOf({
   baseLeftOut: [{ namespace: 'bfloo', name: 'runs', why: 'bfloo' }]
 });
 
-// The italic line under the counts (as of 2026-11-23): what was checked and what was not, wrapped
-// at `COMMENT_WRAP_WIDTH`, the second line under the first with no indent
+// The italic line under the counts (as of 2026-11-23): what was checked and what was not, and last
+// which PostgreSQL the replay ran on (the fixtures' `16.11`), wrapped at `COMMENT_WRAP_WIDTH`, the
+// second line under the first with no indent
 const SCOPE = [
   '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,',
-  'triggers, sequences, policies, roles, grants and rows._'
+  'triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.11._'
 ];
 
 describe('commentOf', () => {
@@ -300,8 +301,15 @@ describe('commentOf', () => {
       const joined = SCOPE.join(' ');
 
       expect(joined).toBe(
-        '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions, triggers, sequences, policies, roles, grants and rows._'
+        '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions, triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.11._'
       );
+    });
+
+    test('ends with the PostgreSQL version as the server named it, the record’s own', () => {
+      const comment = commentOf(recordOf({ postgresVersion: '16.4' }));
+
+      expect(comment).toContain(' Replayed on PostgreSQL 16.4._\n');
+      expect(comment).not.toContain('16.11');
     });
 
     test.each([

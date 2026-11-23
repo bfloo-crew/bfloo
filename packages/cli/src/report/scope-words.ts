@@ -1,7 +1,7 @@
 // What a report says about what the run checked and what it did not, once, for both of its texts:
-// the two sentences, told from the snapshot's two lists (`snapshot/constants.ts`). The terminal's
-// footer (`report/footer.ts`) and the pull request comment (`report/comment.ts`) both take them
-// from here (as of 2026-11-23)
+// the two sentences, told from the snapshot's two lists (`snapshot/constants.ts`), and the sentence
+// that says which PostgreSQL the replay ran on. The terminal's footer (`report/footer.ts`) and the
+// pull request comment (`report/comment.ts`) both take them from here (as of 2026-11-23)
 
 import { joinedWords, say, type Words } from '@bfloo/words';
 
@@ -32,4 +32,15 @@ export function checkedWords(): Words {
  */
 export function notCheckedWords(): Words {
   return say`Not checked: ${wordsOf(SNAPSHOT_NOT_CHECKED)}.`;
+}
+
+/**
+ * Which PostgreSQL the replay ran on, said before what was checked: the version the throwaway
+ * server named, in full, so a reader knows which server judged the change.
+ *
+ * @param postgresVersion - The server's version as it names it, such as `16.11`.
+ * @returns The words, ended with a stop: `Replayed on PostgreSQL 16.11.`
+ */
+export function replayedWords(postgresVersion: string): Words {
+  return say`Replayed on PostgreSQL ${postgresVersion}.`;
 }

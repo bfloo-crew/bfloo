@@ -31,9 +31,10 @@ import { exitCodeOf, renderReview, type WrittenFiles } from './report.ts';
 // The direction lines every review of the fixtures' record shows
 const DIRECTION = ['  main aaaaaaa ──▶ feat/x bbbbbbb', '  from where feat/x branched off main'];
 
-// The two lines that end every review, after a blank line (as of 2026-11-23): what was checked and
-// what was not
+// The three lines that end every review, after a blank line (as of 2026-11-23): which PostgreSQL it
+// ran on (the fixtures' `16.11`), what was checked and what was not
 const SCOPE = [
+  '  Replayed on PostgreSQL 16.11.',
   '  Checked: tables, columns, constraints, indexes and enum types.',
   '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
 ];
@@ -82,7 +83,7 @@ function linesOf(record: ReturnType<typeof recordOf>, written: WrittenFiles = {}
 function treeOf(record: ReturnType<typeof recordOf>): string[] {
   const lines = linesOf(record);
   const counts = lines.findIndex((line) => / changes?\s+✗ \d+ dangers?/.test(line));
-  const footer = lines.findIndex((line) => line.startsWith('  Checked:'));
+  const footer = lines.findIndex((line) => line.startsWith('  Replayed on'));
   return lines.slice(counts + 2, footer - 1);
 }
 
@@ -712,7 +713,7 @@ describe('renderReview: the footer', () => {
       ]
     });
 
-    expect(shown(record).split('\n').slice(-8)).toEqual([
+    expect(shown(record).split('\n').slice(-9)).toEqual([
       DOCS_LINE,
       '',
       ...SCOPE,
@@ -753,12 +754,20 @@ describe('renderReview: the footer', () => {
       shown(failed, {}, undefined, acceptingFor(failed.findings).accepting)
     ];
 
-    expect(texts.map((text) => text.split('\n').slice(-3))).toEqual(
+    expect(texts.map((text) => text.split('\n').slice(-4))).toEqual(
       texts.map(() => [...SCOPE, ''])
     );
   });
 
-  test('puts the two lines after a blank line, below the link and above the tables left out', () => {
+  test('says the version the record holds, directly before the Checked line', () => {
+    const lines = shown(recordOf({ postgresVersion: '16.4' })).split('\n');
+    const replayed = lines.indexOf('  Replayed on PostgreSQL 16.4.');
+
+    expect(replayed).toBeGreaterThan(0);
+    expect(lines[replayed + 1]).toStartWith('  Checked:');
+  });
+
+  test('puts the three lines after a blank line, below the link and above the tables left out', () => {
     const record = recordOf({
       changes: [CHANGES['column-removed']],
       findings: [FINDINGS['column-dropped']],
@@ -769,14 +778,15 @@ describe('renderReview: the footer', () => {
 
     expect(lines[checked - 2]).toBe(DOCS_LINE);
     expect(lines[checked - 1]).toBe('');
-    expect(lines[checked + 2]).toStartWith('  Not compared:');
+    expect(lines[checked + 3]).toStartWith('  Not compared:');
   });
 
-  test('wraps the two lines under themselves on a terminal 40 columns wide', () => {
+  test('wraps the lines under themselves on a terminal 40 columns wide', () => {
     const lines = render(renderReview(recordOf(), {}), 0, 40).split('\n');
 
-    expect(lines.slice(-7)).toEqual([
+    expect(lines.slice(-8)).toEqual([
       '',
+      '  Replayed on PostgreSQL 16.11.',
       '  Checked: tables, columns, constraints,',
       '  indexes and enum types.',
       '  Not checked: views, functions,',
@@ -792,7 +802,7 @@ describe('renderReview: the footer', () => {
     });
 
     expect(
-      shown(record, { comment: 'out/comment.md', record: 'record.json' }).split('\n').slice(-7)
+      shown(record, { comment: 'out/comment.md', record: 'record.json' }).split('\n').slice(-8)
     ).toEqual([
       '',
       ...SCOPE,

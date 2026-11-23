@@ -34,7 +34,7 @@ On each run, in your job:
 
 The comment is the one [`bfloo review --comment`](review.md#the-pull-request-comment) writes: the
 verdict as a heading, the two sides compared, the counts as a table, a line in italics saying
-what was checked and what was not, the findings under the table each is about, and what to do
+what was checked and what was not and which PostgreSQL the migrations were replayed on, the findings under the table each is about, and what to do
 next, with the entry to paste. For a pull request that drops a column:
 
 ````text
@@ -50,7 +50,7 @@ _from where `drop-nickname` branched off `main`_
 | 1       | 1          | 0           | 0        |
 
 _Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
-triggers, sequences, policies, roles, grants and rows._
+triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.15._
 
 ### `users`
 
@@ -113,7 +113,7 @@ _from where `drop-nickname` branched off `main`_
 | 1       | 1 (1 accepted) | 0           | 0        |
 
 _Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
-triggers, sequences, policies, roles, grants and rows._
+triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.15._
 
 ### `users`
 
@@ -258,6 +258,10 @@ changes, but note that the fork's migrations are code that runs in your job (see
 
 The default of `postgres-image` is also the image `bfloo review` and `bfloo gate` start when run by
 hand with no `--postgres-image`, so a review on your machine and one in CI use the same database.
+The Action starts that database itself and gives its address to the review in
+`BFLOO_REPLAY_DATABASE_URL`, so when the review says the throwaway database is another PostgreSQL
+version than the one bfloo reads and tells you to give a database in that variable, change the
+`postgres-image` input instead (or the service container, if you set the variable yourself).
 The base's history must be fetched: set `fetch-depth: 0` on the checkout, as the example does.
 
 ## Outputs

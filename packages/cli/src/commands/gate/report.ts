@@ -183,8 +183,8 @@ function advice(record: GateRecord, accepting: Accepting): Line[] {
  *   accept them at deploy, then, after a blank line, the entries to paste as the file holds an
  *   entry: two spaces in, no bars, never wrapped, and a blank line), and when there is a finding,
  *   the link to the page that tells each;
- * - the footer, dim: what was checked and what was not (as a review's, as of 2026-11-23), the tables
- *   left out, and where the record was written.
+ * - the footer, dim: which PostgreSQL the replay ran on, what was checked and what was not (as a
+ *   review's, as of 2026-11-23), the tables left out, and where the record was written.
  *
  * No Markdown shows: a name is bold. A finding's words for the tree are `findingParts`'s, and a
  * difference's `driftParts`'s.
@@ -221,7 +221,8 @@ export function renderGate(
     advice(record, accepting),
     reportFooter(
       record.leftOut,
-      written === undefined ? [] : [say`Wrote the record to ${asPath(written)}.`]
+      written === undefined ? [] : [say`Wrote the record to ${asPath(written)}.`],
+      record.postgresVersion
     )
   ]);
 }

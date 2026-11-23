@@ -42,6 +42,7 @@ describe('reviewRecordOf', () => {
       base: { ref: 'main', commit: 'a'.repeat(40) },
       head: { ref: 'feat/x', commit: 'b'.repeat(40) },
       database: null,
+      postgresVersion: '16.11',
       changes: [],
       findings: [],
       leftOut: [],
@@ -66,6 +67,11 @@ describe('reviewRecordOf', () => {
 
     expect(record.checked).toEqual(SNAPSHOT_CHECKED.map((item) => item.name));
     expect(record.notChecked).toEqual(SNAPSHOT_NOT_CHECKED.map((item) => item.name));
+  });
+
+  test('holds the PostgreSQL version the replay ran on, in full as the server named it', () => {
+    expect(recordOf({ postgresVersion: '16.4' }).postgresVersion).toBe('16.4');
+    expect(recordOf().postgresVersion).toBe('16.11');
   });
 
   test('holds the database the run checked, or null when it named none', () => {

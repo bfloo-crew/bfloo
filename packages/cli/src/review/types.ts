@@ -112,6 +112,8 @@ export interface ReviewInput {
   base: ReviewRevision;
   /** The pull request's head. */
   head: ReviewRevision;
+  /** The throwaway server's version as it names it, such as `16.11` (as of 2026-11-23). */
+  postgresVersion: string;
   /** The diff's changes, from `diffSnapshots`. */
   changes: Change[];
   /** The findings of those changes, from `findingsOf`. */
@@ -190,6 +192,11 @@ export interface ReviewRecord {
    * a gate; `null` for a review that named none (as of 2026-11-23).
    */
   database: string | null;
+  /**
+   * The PostgreSQL version the replay ran on, in full as the server names it (`16.11`; `16.4` on
+   * an older minor), so a record says which version judged the change (as of 2026-11-23).
+   */
+  postgresVersion: string;
   /** Every change between the two snapshots, in the diff's order. */
   changes: Change[];
   /**

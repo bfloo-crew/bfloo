@@ -1,15 +1,16 @@
 // `replayProblemOf`: every way a replay can stop, said as a problem of the run: which command
 // failed and how it ended, at which commit and by which name, the end of its output or that it
 // printed nothing, and what to do; a database that isn't empty or can't be read; a commit git can't
-// check out; `limitWords`: a time limit said in the unit `--time-limit` takes, minutes, and in
-// seconds when it is not a whole number of minutes
+// check out; `noTablesProblem`: a migrate command that made no tables, with the commits, the
+// variable and the page; `limitWords`: a time limit said in the unit `--time-limit` takes, minutes,
+// and in seconds when it is not a whole number of minutes
 
 import { describe, expect, test } from 'bun:test';
 
 import { plain, say } from '@bfloo/words';
 
 import type { ReplayProblem } from '../replay/types.ts';
-import { limitWords, replayProblemOf } from './replay-problem.ts';
+import { limitWords, noTablesProblem, replayProblemOf } from './replay-problem.ts';
 import type { ReplayNames } from './types.ts';
 
 // What the base and the head are called in these specs
@@ -209,5 +210,62 @@ describe('limitWords', () => {
     [1500, '1.5 s']
   ])('falls back to seconds, never a fraction of a minute, for %p milliseconds', (limit, words) => {
     expect(limitWords(limit)).toBe(words);
+  });
+});
+
+// The input of a run whose migrate command made no tables, as the shared step has it
+const NO_TABLES = {
+  command: 'true',
+  base: { name: 'main', commit: '8db28d1aabbccddeeff00112233445566778899a' },
+  head: { name: 'change', commit: '8d71a90aabbccddeeff00112233445566778899a' }
+};
+
+describe('noTablesProblem', () => {
+  test('says the approved words: the command, both commits as the report names them, how it ended', () => {
+    const problem = noTablesProblem(NO_TABLES);
+
+    expect(plain(problem.what)).toBe('the migrate command made no tables');
+    expect(fieldsOf(problem)).toEqual([
+      ['command', 'true'],
+      ['commits', 'main 8db28d1 and change 8d71a90'],
+      ['ended', 'exit code 0 at both']
+    ]);
+  });
+
+  test('marks the command as a command', () => {
+    expect(noTablesProblem(NO_TABLES).fields?.[0]?.value).toEqual([
+      { text: 'true', style: 'command' }
+    ]);
+  });
+
+  test('names DATABASE_URL in the next step when no variable was given, marked as a variable', () => {
+    const problem = noTablesProblem(NO_TABLES);
+
+    expect(plain(problem.next)).toBe(
+      'check that the command runs your migrations on the database in DATABASE_URL.'
+    );
+    expect(problem.next).toContainEqual({ text: 'DATABASE_URL', style: 'variable' });
+  });
+
+  test('names the variable the run used, as --url-variable gave it', () => {
+    const problem = noTablesProblem({ ...NO_TABLES, urlVariable: 'MIGRATIONS_URL' });
+
+    expect(plain(problem.next)).toContain('the database in MIGRATIONS_URL.');
+  });
+
+  test('links the page that tells what a migrate command must do', () => {
+    expect(noTablesProblem(NO_TABLES).see).toEqual({
+      see: 'See what a migrate command must do:',
+      url: 'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/migrate-command.md'
+    });
+  });
+
+  test('shows a commit by its hash alone when that is the name it was given', () => {
+    const problem = noTablesProblem({
+      ...NO_TABLES,
+      base: { name: '8db28d1', commit: '8db28d1aabbccddeeff00112233445566778899a' }
+    });
+
+    expect(fieldsOf(problem)[1]).toEqual(['commits', '8db28d1 and change 8d71a90']);
   });
 });

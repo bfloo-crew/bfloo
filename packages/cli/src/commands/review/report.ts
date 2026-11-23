@@ -68,7 +68,8 @@ function verdictLabel(record: ReviewRecord): Label {
   return { label: 'passed', tone: record.counts.accepted > 0 ? 'yellow' : 'green' };
 }
 
-// The footer's facts: what was checked, the tables left out, then the files written
+// The footer's facts: the PostgreSQL it ran on, what was checked, the tables left out, then the
+// files written
 function footer(record: ReviewRecord, written: WrittenFiles): Line[] {
   const files = [
     ...(written.comment === undefined
@@ -76,7 +77,7 @@ function footer(record: ReviewRecord, written: WrittenFiles): Line[] {
       : [say`Wrote the comment to ${asPath(written.comment)}.`]),
     ...(written.record === undefined ? [] : [say`Wrote the record to ${asPath(written.record)}.`])
   ];
-  return reportFooter(record.leftOut, files);
+  return reportFooter(record.leftOut, files, record.postgresVersion);
 }
 
 /**
@@ -104,10 +105,11 @@ function footer(record: ReviewRecord, written: WrittenFiles): Line[] {
  *   new file: start it with the line dangers:)` when the head commit has none), then, after a blank
  *   line, the entries to paste exactly as the file holds an entry (two spaces in, no bars, never
  *   wrapped) and a blank line, and when there is a finding, the link to the page that tells each;
- * - the footer, dim: what was checked and what was not (`Checked: tables, columns, constraints,
- *   indexes and enum types.` and `Not checked: views, functions, triggers, sequences, policies,
- *   roles, grants and rows.`, as of 2026-11-23), the tables left out (the first `SHOWN_LEFT_OUT`,
- *   the rest counted), and where the files were written.
+ * - the footer, dim: which PostgreSQL the replay ran on (`Replayed on PostgreSQL 16.11.`), what was
+ *   checked and what was not (`Checked: tables, columns, constraints, indexes and enum types.` and
+ *   `Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.`, as of
+ *   2026-11-23), the tables left out (the first `SHOWN_LEFT_OUT`, the rest counted), and where the
+ *   files were written.
  *
  * A review that passed by accepting dangers is a yellow `passed`, as a pass someone should know
  * the cost of; one that failed is red, whatever else was accepted.
