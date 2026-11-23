@@ -334,9 +334,12 @@ this list: a change that adds, moves or removes a file updates it.
   from its names and connection), `write.ts` (a config as the file's text, with its comments).
 - **`acceptance`** (as of 2026-11-23), the file of dangers a project accepts,
   `bfloo/accepted-dangers.yaml`, read and checked as the config is, text in and its entries or
-  every problem out: `types.ts` (a danger's code and an entry as checked), `constants.ts` (where
+  every problem out: `types.ts` (the keys an entry names an object by (`EntryKey`, `EntryField`) and an
+  entry as checked; the codes come from `findings/types.ts`), `constants.ts` (where
   the file sits, where its options are told and the words that lead to it, the longest reason, the
-  keys each of the seven dangers' entries takes, built once as data, and the words for each key),
+  keys each of the seven dangers' entries takes, built once as data, and the words for each key;
+  `DANGER_KEYS` typed by `DangerCode`, `KEY_TEXT` by `EntryField`, so a missing row does not
+  compile),
   `schema.ts` (the file's shape: a mapping with `dangers`, a list of mappings), `rules.ts` (what
   the schema can't see: each entry by its code's keys, its values, its database against the
   config's, its reason, and the same danger written twice), `read.ts` (YAML, then the schema, then the rules) and
@@ -477,17 +480,25 @@ this list: a change that adds, moves or removes a file updates it.
   `stack-plain-sql.integration.spec.ts` each hold the snapshot and the diff to a schema written the
   way one tool writes it (Prisma Migrate, Drizzle Kit, Active Record, Django's `sqlmigrate`, plain
   SQL migration files; a stack test, `docs/testing/integration.md`).
-- **`findings`**: `types.ts` (a finding as plain data: a stable code, a severity of danger,
-  warning or note, the changes it comes from, the facts behind it; a `TableFinding` has the table
-  and column, an `EnumFinding` the enum type and neither of those, a `ConstraintFinding` the
-  table and the constraint, an `IndexFinding` the table and the index),
-  `codes.fixtures.ts` (test only: every code as a list at run time, for the check that the
-  severity table has a row for each, and the specs that hold a section of the findings page and
-  a link for each: `review/findings-docs.unit.spec.ts` and `review/finding-docs.unit.spec.ts`),
+- **`findings`** (the table of codes, as of 2026-11-23): `registry.ts` (`FINDINGS`, the one
+  table of every finding code, in the order of the findings page: what each is about (a table or
+  column, an enum type, a constraint, an index), its severity or that the facts decide it
+  (`depends`), and whether it is or can be a danger; written `as const`, so the types are read
+  from it and no list of codes is written by hand), `types.ts` (a finding as plain data: a stable
+  code, a severity of danger, warning or note, the changes it comes from, the facts behind it; a
+  `TableFinding` has the table and column, an `EnumFinding` the enum type and neither of those, a
+  `ConstraintFinding` the table and the constraint, an `IndexFinding` the table and the index; and
+  the types read from the table: `FindingCode`, the four groups of codes, `DangerCode`,
+  `DependentCode`),
+  `codes.fixtures.ts` (test only: every code as a list at run time, read from the table, for the
+  specs that hold a section of the findings page and a link for each:
+  `review/findings-docs.unit.spec.ts` and `review/finding-docs.unit.spec.ts`),
   `danger-changes.fixtures.ts` (test only: real changes that give a danger of each of the seven
   codes a file of accepted dangers can name, for `rules.unit.spec.ts` and the acceptance specs),
-  `severity.ts` (the one table of every code's severity, and the two that depend on a fact: a
-  constraint replaced by a validated one, an index replaced by a unique one),
+  `severity.ts` (a code's severity read from the table, `isFindingCode`, and the rules of the
+  codes whose severity depends on a fact: a type change by what PostgreSQL does, a constraint or
+  an index replaced by whether a rule is enforced, a constraint made again by whether its name
+  changed),
   `type-changes.ts` (what PostgreSQL 16 does when a column's type changes: whether it rewrites the
   table and whether it can fail on a row, for the pairs measured, else unknown), `new-columns.ts`
   (the columns a diff adds with nothing to fill them, which a new foreign key or unique key over
@@ -511,6 +522,25 @@ this list: a change that adds, moves or removes a file updates it.
   in the flow: replay
   the migrations, read a snapshot, compare, then tell the destructive and risky steps (as of
   2026-11-12).
+  **Adding a finding: the files to touch** (as of 2026-11-23; found by adding a pretend danger to
+  the table and listing what the compiler and the specs refused, then undoing it). The compiler
+  names the first group and the specs the second; a danger adds the third.
+  1. A row in `findings/registry.ts`; the rule that makes the finding (`rules.ts`,
+     `constraint-rules.ts` or `index-rules.ts`), and where its severity depends on a fact, its
+     rule in `findings/severity.ts` and its words in `findings-docs.unit.spec.ts`.
+  2. By the compiler, a `Record` over every code: its sentence in `review/finding-words.ts` (or
+     `constraint-finding-words.ts`, `index-finding-words.ts`), its parts in `report/finding-parts.ts`
+     (or `constraint-finding-parts.ts`, `index-finding-parts.ts`), its finding in
+     `review/review.fixtures.ts`, its row in `findings/severity.unit.spec.ts` and its parts in
+     `report/finding-parts.unit.spec.ts`.
+  3. By the specs: its section of `manual/cli/findings.md` (with its `- Severity:` line), the
+     counts in `findings/registry.unit.spec.ts` (the total and each group's). The specs that run over every code
+     (`FINDING_CODES`) read the table, so they need no edit.
+  4. A danger only: its keys in `acceptance/constants.ts` (`DANGER_KEYS`, the compiler), its
+     finding and values in `acceptance/match.fixtures.ts` (the compiler), its row of the table in
+     `manual/cli/accepted-dangers.md` (`accepted-dangers-docs.unit.spec.ts`) and a real change in
+     `findings/danger-changes.fixtures.ts` (`acceptance/real-findings.unit.spec.ts`); a key an
+     entry never had adds to `EntryKey` and `KEY_TEXT`, which the compiler holds to each other.
 - **`review`**: what a record and its JSON are built from, and nothing that shows one (as of
   2026-11-23: it draws no text, imports no `output`, `report` or `@bfloo/terminal`, so a program
   that only builds and reads records, such as the delivery worker later, can take it whole), in

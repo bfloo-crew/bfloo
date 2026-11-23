@@ -63,7 +63,9 @@ read, read only) and pins the session settings that change how PostgreSQL prints
 snapshots, telling a rename from a drop by PostgreSQL's ids. `packages/cli/src/findings` tells a pull request's
 destructive and risky steps from the diff's changes (about a table or column, an enum type, a
 constraint or an index; a constraint, index or partition change is a warning or a note, never a
-danger, as of 2026-11-13). `packages/cli/src/review` builds the
+danger, as of 2026-11-13); every finding code is one row of one table (`findings/registry.ts`, as
+of 2026-11-23: its severity, or that the facts decide it, and whether it can be a danger), and the
+types of the codes, the dangers included, are read from it. `packages/cli/src/review` builds the
 review record and the gate's record from the changes and findings, each finding with its sentence
 and its link to the findings page, and the records' JSON (`record-json.ts`); it holds only what a
 record and its JSON are built from, and imports nothing that shows text (no `output`, `report` or

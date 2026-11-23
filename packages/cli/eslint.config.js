@@ -88,7 +88,7 @@ export default [
       // The file of dangers a project accepts (as of 2026-11-23), read and checked as the config
       // is: `config` for the schema's helpers both files share (`strict`, `said`, the naming rule,
       // the schema's issues as problems) and for the name of the config's file in a message, which
-      // `project` keeps; `findings` for the severity of a code that is no danger; `manual` for the
+      // `project` keeps; `findings` for the severity of a code that is no danger and for `DangerCode`, the dangers of the findings' table (as of 2026-11-23); `manual` for the
       // link to the manual and `output` for the problem list's shape; `lib/git.ts` for the file at
       // a commit; `review` for the type of an accepted danger in a record (`FileAcceptance`, a type
       // only: the record's shape lives in `review`), which `accepting.ts` makes from the entries

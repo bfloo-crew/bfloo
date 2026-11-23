@@ -541,6 +541,23 @@ describe('the keys of an entry', () => {
     ]);
   });
 
+  test('says the enum type and the label an enum label removal needs', () => {
+    const problems = problemsOf(
+      file('dangers:', ...entry('code: enum-label-removed', 'schema: s', 'reason: a'))
+    );
+
+    expect(problems.map(({ message, fix }) => ({ message, fix }))).toEqual([
+      {
+        message: "enum-label-removed needs enum: the enum type's name.",
+        fix: ['enum: <the enum type>']
+      },
+      {
+        message: 'enum-label-removed needs label: the label removed.',
+        fix: ['label: <the label>']
+      }
+    ]);
+  });
+
   test('does not also say a key is left out when an unknown key beside it was meant as it', () => {
     const text = file(
       'dangers:',

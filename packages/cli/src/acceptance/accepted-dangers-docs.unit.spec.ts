@@ -84,7 +84,7 @@ describe('manual/cli/accepted-dangers.md', () => {
 
   test('names the file by the constant, the placeholder an entry to paste carries and exit code 4', () => {
     expect(PAGE).toContain(`\`${ACCEPTED_DANGERS_FILE}\``);
-    expect(PAGE).toContain(KEY_TEXT['reason']?.placeholder ?? 'no placeholder');
+    expect(PAGE).toContain(KEY_TEXT.reason.placeholder);
     expect(PAGE).toContain('exit code `4`');
   });
 

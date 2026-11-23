@@ -2,10 +2,10 @@
 // specs match to each other (`match.unit.spec.ts`, `entry-text.unit.spec.ts`,
 // `accepting.unit.spec.ts`)
 
-import type { Finding } from '../findings/types.ts';
+import type { DangerCode, Finding } from '../findings/types.ts';
 import { found, foundEnum } from '../review/review.fixtures.ts';
 import { DANGER_KEYS } from './constants.ts';
-import type { AcceptedDanger, DangerCode } from './types.ts';
+import type { AcceptedDanger } from './types.ts';
 
 /**
  * One danger finding of every code a file can name, about `public.users`, with the facts the

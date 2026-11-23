@@ -16,7 +16,7 @@ import { constraintFindingsOf } from './constraint-rules.ts';
 import { droppedIn, isDroppedWith } from './dropped-with.ts';
 import { indexFindingsOf } from './index-rules.ts';
 import { newUnfilledColumns } from './new-columns.ts';
-import { severityOf } from './severity.ts';
+import { severityOf, typeChangedSeverity } from './severity.ts';
 import { typeChangeFacts } from './type-changes.ts';
 import type {
   EnumFinding,
@@ -56,10 +56,9 @@ function typeFinding(change: ColumnChanged, before: string, after: string): Tabl
   if (rewrites === null || canLoseData === null) {
     return finding('type-changed-unknown', change.table, change.column, [change], facts);
   }
-  const severity = canLoseData ? 'danger' : rewrites ? 'warning' : 'note';
   return {
     code: 'type-changed',
-    severity,
+    severity: typeChangedSeverity(rewrites, canLoseData),
     table: change.table,
     column: change.column,
     changes: [change],
@@ -254,7 +253,7 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * column's are told with it; `isDroppedWith` says what is missed).
  *
  * **Findings** (no constraint, index or partition finding is a `danger` yet, as of 2026-11-13; the
- * severities are in `severity.ts`):
+ * severities are in `registry.ts`, and the rules of those that depend on a fact in `severity.ts`):
  *
  * | Code | Severity | Facts |
  * | --- | --- | --- |

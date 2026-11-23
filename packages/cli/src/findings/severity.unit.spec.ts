@@ -1,10 +1,18 @@
-// `severityOf`, `replacedSeverity`, `madeAgainSeverity` and `severityNamed`: the severity of every
-// finding code, held in one table here so a code added without a row in `severity.ts` is caught
+// `severityOf`, `severityNamed`, `isFindingCode` and the three rules of the severities that depend
+// on a fact: the severity of every finding code, written out here once more apart from the table
+// of `registry.ts`, so a row of the table changed by mistake is caught
 
 import { describe, expect, test } from 'bun:test';
 
 import { FINDING_CODES } from './codes.fixtures.ts';
-import { madeAgainSeverity, replacedSeverity, severityNamed, severityOf } from './severity.ts';
+import {
+  isFindingCode,
+  madeAgainSeverity,
+  replacedSeverity,
+  severityNamed,
+  severityOf,
+  typeChangedSeverity
+} from './severity.ts';
 import type { FindingCode, FindingSeverity } from './types.ts';
 
 // What each code's severity must be. A `Record` over every code, so a code added to the findings
@@ -100,6 +108,33 @@ describe('FINDING_CODES', () => {
 
     expect(codes.sort()).toEqual(Object.keys(EXPECTED).sort());
   });
+});
+
+describe('isFindingCode', () => {
+  test.each(FINDING_CODES.map((code) => ({ code })))('is true for $code', ({ code }) => {
+    expect(isFindingCode(code)).toBe(true);
+  });
+
+  test.each(['', 'nonsense', 'COLUMN-DROPPED', 'constructor', '__proto__', 'toString'])(
+    'is false for %p',
+    (text) => {
+      expect(isFindingCode(text)).toBe(false);
+    }
+  );
+});
+
+describe('typeChangedSeverity', () => {
+  test.each([
+    { rewrites: true, canLoseData: true, expected: 'danger' },
+    { rewrites: false, canLoseData: true, expected: 'danger' },
+    { rewrites: true, canLoseData: false, expected: 'warning' },
+    { rewrites: false, canLoseData: false, expected: 'note' }
+  ])(
+    'is a $expected when it rewrites: $rewrites and can lose data: $canLoseData',
+    ({ rewrites, canLoseData, expected }) => {
+      expect(typeChangedSeverity(rewrites, canLoseData)).toBe(expected);
+    }
+  );
 });
 
 describe('replacedSeverity', () => {

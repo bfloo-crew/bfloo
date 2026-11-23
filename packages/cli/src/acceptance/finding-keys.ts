@@ -2,9 +2,8 @@
 // names it by: the one place a finding's namespace, table, column, enum type, label and types are
 // turned into the entry's values, for matching a finding to an entry and for writing the entry
 
-import type { Finding } from '../findings/types.ts';
+import type { DangerCode, Finding } from '../findings/types.ts';
 import { DANGER_KEYS } from './constants.ts';
-import type { DangerCode } from './types.ts';
 
 /** A danger finding as the file names it: its code and the value of each key its code takes. */
 export interface DangerKeys {
