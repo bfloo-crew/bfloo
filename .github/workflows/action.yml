@@ -1,8 +1,11 @@
 # Tries the Action (action.yml at the root) on a small repository built in the run: a base commit
 # with a users table, and a head commit that renames one column and drops another. The Action must
-# fail on the dropped column, and its record must hold both findings. Runs when the Action, this
-# file, the review command or the packages the binary bundles for it (database, error-code,
-# words) change, and on demand. It posts no comment (`comment: 'false'`), so
+# fail on the dropped column, and its record must hold both findings; a head that accepts its
+# dropped column in bfloo/accepted-dangers.yaml, for the database the `database` input names, must
+# pass (as of 2026-11-23). Runs when the Action, this
+# file, the code the review runs through (the review command and the acceptance, pipeline, report,
+# review and test areas of the CLI) or the packages the binary bundles for it (database,
+# error-code, words) change, and on demand. It posts no comment (`comment: 'false'`), so
 # it needs no write permission. One job, no matrix, to stay cheap while the repository is private (as of 2026-11-12).
 name: Action
 
@@ -13,6 +16,11 @@ on:
       - action.yml
       - .github/workflows/action.yml
       - packages/cli/src/commands/review/**
+      - packages/cli/src/acceptance/**
+      - packages/cli/src/pipeline/**
+      - packages/cli/src/report/**
+      - packages/cli/src/review/**
+      - packages/cli/src/test/**
       - packages/database/**
       - packages/error-code/**
       - packages/words/**
@@ -86,7 +94,25 @@ jobs:
           git commit --quiet --message broken
           git tag broken
 
-          # 6. Where it is, for the next steps
+          # 6. A head that drops the column and accepts that danger for the database `analytics` in
+          # its own pull request, tagged `accepted`
+          git checkout --quiet -b accepted base
+          echo 'ALTER TABLE users DROP COLUMN nickname;' > migrations/002.sql
+          mkdir bfloo
+          cat > bfloo/accepted-dangers.yaml <<'YAML'
+          dangers:
+            - code: column-dropped
+              schema: public
+              table: users
+              column: nickname
+              database: analytics
+              reason: Unused since the March release.
+          YAML
+          git add -A
+          git commit --quiet --message accepted
+          git tag accepted
+
+          # 7. Where it is, for the next steps
           echo "path=$fixture" >> "$GITHUB_OUTPUT"
 
       # continue-on-error: the Action is meant to fail here, and the next step checks that it did
@@ -139,6 +165,29 @@ jobs:
           test "$STEP_OUTCOME" = success
           test "$OUTCOME" = passed
           jq -e '.outcome == "passed"' "$RECORD"
+
+      # No continue-on-error: the Action must succeed, as its entry accepts the dropped column for
+      # the database the `database` input names
+      - name: Review a head that accepts its dangerous drop
+        id: accepting
+        uses: ./
+        with:
+          migrate: bun ${{ github.workspace }}/packages/cli/src/test/migrator.fixtures.ts
+          working-directory: ${{ steps.fixture.outputs.path }}
+          base: base
+          head: accepted
+          database: analytics
+          comment: 'false'
+
+      - name: The Action passed, and the record holds the accepted danger
+        env:
+          OUTCOME: ${{ steps.accepting.outputs.outcome }}
+          RECORD: ${{ steps.accepting.outputs.record }}
+        run: |
+          set -euo pipefail
+          test "$OUTCOME" = passed
+          jq -e '.outcome == "passed" and .counts.danger == 1 and .database == "analytics"' "$RECORD"
+          jq -e '.accepted | length == 1 and .[0].by == "file" and .[0].entry.line == 2' "$RECORD"
 
       - name: Review a head whose migration fails
         id: broken

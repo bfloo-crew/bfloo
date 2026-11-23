@@ -16,7 +16,8 @@ import type { FileAcceptance } from '../review/types.ts';
 export interface Accepting {
   /**
    * The project's file of accepted dangers as a person is shown its path, from where bfloo runs:
-   * what the rows, the verdict and the next step name, with the line of an entry.
+   * what the rows, the verdict and the next step name, with the line of an entry. The PR comment
+   * replaces it with the path from the repository's root (`commands/review/command.ts`).
    */
   file: string;
   /**

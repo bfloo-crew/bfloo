@@ -1,7 +1,7 @@
 // The rows of a report's tree: each finding, change or difference with where it sits, its mark or
 // sign and its words, in the order the terminal shows them
 
-import { asKey, asName, asPath } from '@bfloo/words';
+import { asKey, asPath } from '@bfloo/words';
 
 import { ACCEPTED_DANGERS_FILE } from '../acceptance/constants.ts';
 import type { NearMiss } from '../acceptance/match.ts';
@@ -17,6 +17,7 @@ import { findingParts } from '../review/finding-parts.ts';
 import type { AcceptedFinding } from '../review/types.ts';
 import { ACCEPT_DANGER_FLAG } from './constants.ts';
 import type { TreeEntry } from './grouped-tree.ts';
+import { nearMissWords } from './review-words.ts';
 
 // The mark of each severity: a danger fails, a warning warns, a note is information
 const MARK_OF: Record<FindingSeverity, MarkName> = {
@@ -79,14 +80,7 @@ function acceptedWords(accepted: AcceptedFinding, file: string | undefined): Lin
 // The note under a row whose danger an entry nearly names: where the entry is, what it wrote and
 // what the finding has
 function nearMissNote({ entry, written, found }: NearMiss, file: string): Line {
-  return [
-    asPath(`${file}:${entry.line}`),
-    ' names ',
-    asName(written),
-    ': did you mean ',
-    asName(found),
-    '?'
-  ];
+  return nearMissWords(`${file}:${entry.line}`, written, found);
 }
 
 /**
@@ -118,6 +112,7 @@ export function findingEntries(
       mark: MARK_OF[finding.severity],
       text: way === undefined ? [predicate] : [predicate, ...acceptedWords(way, file)],
       code: finding.code,
+      finding,
       ...(miss === undefined ? {} : { after: [nearMissNote(miss, file ?? ACCEPTED_DANGERS_FILE)] })
     };
     const ranked: RankedEntry = { entry, rank: rankOf(finding.severity), at };

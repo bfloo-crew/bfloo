@@ -225,7 +225,7 @@ bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate" 
 
 `comment.md` is what the GitHub Action posts on the pull request:
 
-```text
+````text
 <!-- bfloo:review -->
 ## ❌ bfloo review: failed: 1 danger blocks this pull request
 
@@ -242,10 +242,18 @@ _from where `drop-nickname` branched off `main`_
 - ❌ **`nickname`**: dropped: its data is lost
   ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))
 
-**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request.
+**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request:
+
+```yaml
+- code: column-dropped
+  schema: public
+  table: users
+  column: nickname
+  reason: <why it is safe>
+```
 
 ...
-```
+````
 
 On GitHub it shows as a heading, a table of counts and one list of findings under each table, so
 the dangers are the first thing a reviewer sees. Below them, two folded sections list every change

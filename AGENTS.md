@@ -53,9 +53,12 @@ tree's short parts (`drift-parts.ts`; as of 2026-11-20). `packages/cli/src/repor
 texts of `bfloo review` and `bfloo gate` share, which commands may not share between them: the
 tree of findings, changes or drift by table, its cut, the counts line, the footer (as of
 2026-11-20), and, as of 2026-11-22, the PR comment (`comment.ts`) in the design of the terminal's
-report: a heading with the verdict (`❌`/`✅`), the direction, the counts as a table, the findings
-or changes by table with their marks (`❌` `⚠️` `ℹ️`), `**Next:**`, and the rest in collapsed blocks,
-every name in a code span (`inlineCode`) and every bullet wrapped (`markdown-wrap.ts`); its words
+report: a heading with the verdict (`❌`/`✅`, `⚠️` for a pass that accepted dangers), the
+direction, the counts as a table, the findings or changes by table with their marks (`❌` `⚠️`
+`ℹ️`) and, as of 2026-11-23, each accepted danger's entry with its reason made safe for Markdown
+(`markdownText`), a line for the reviewer, `**Next:**` with the entries to paste in a `yaml` block,
+and the rest in collapsed blocks, every name in a code span (`inlineCode`) and every bullet
+wrapped (`markdown-wrap.ts`); its words
 (the verdict's sentence, the next step, the note under the direction) are the terminal's, from
 `review-words.ts`, and a finding's or a change's parts are the terminal tree's (`findingParts`,
 `changeParts`) told with the code-span `Marks`. The GitHub Action's comment for a review that could
@@ -124,7 +127,8 @@ workflow-safety rules (pinned third-party actions, no script injection) that eve
 file passes. The GitHub Action (as of 2026-11-12) is the root
 `action.yml`, self-tested by `.github/workflows/action.yml` and documented in
 `manual/cli/github-action.md`: it runs `bfloo review` on a pull request on a throwaway PostgreSQL,
-writes the job summary and one PR comment kept up to date, and fails the check on danger.
+writes the job summary and one PR comment kept up to date, and fails the check on a danger no entry of `bfloo/accepted-dangers.yaml` accepts, and takes `--db`
+from its `database` input.
 `CONTRIBUTING.md` covers setup, the checks and the sign-off.
 
 ## Commands

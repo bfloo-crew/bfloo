@@ -687,7 +687,15 @@ describePostgres("the run's server", () => {
           '  CONCURRENTLY',
           `  ${codeLink('index-added')}`,
           '',
-          '**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request.',
+          '**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request:',
+          '',
+          '```yaml',
+          '- code: enum-label-removed',
+          '  schema: public',
+          '  enum: staff_role',
+          '  label: INTERN',
+          '  reason: <why it is safe>',
+          '```',
           '',
           '<details>',
           '<summary>All changes (5)</summary>',
@@ -1711,6 +1719,83 @@ describePostgres("the run's server, the dangers the file accepts", () => {
     expect(outcome.exitCode).toBe(1);
     expect(outcome.stdout).not.toContain('  │   database:');
     expect(outcome.stdout).not.toContain('did you mean');
+  });
+
+  test('writes a comment for the reviewer: yellow, the entry’s line and reason, what is accepted', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('email'));
+    const comment = join(tempFolder(), 'comment.md');
+
+    const outcome = await review(argsOf('--comment', comment), repo, shellOf(connection));
+    const written = flat(readFileSync(comment, 'utf8'));
+
+    expect(outcome.exitCode).toBe(0);
+    expect(written).toContain(
+      '## ⚠️ bfloo review: passed: nothing fails this pull request; 1 danger accepted by `bfloo/accepted-dangers.yaml`\n'
+    );
+    expect(written).toContain('| 1       | 1 (1 accepted) | 0           | 0        |');
+    expect(written).toContain(
+      `- ❌ **\`email\`**: dropped: its data is lost ${codeLink('column-dropped')}, accepted in \`bfloo/accepted-dangers.yaml\` line 2: “Unused since March.”\n`
+    );
+    expect(written).toContain(
+      '**This pull request accepts 1 danger.** Approve it only if each reason holds.\n'
+    );
+    expect(written).not.toContain('**Next:**');
+  });
+
+  test('names the file in the comment from the repository’s root when the project is in a subfolder', async () => {
+    const { connection } = await freshDatabase();
+    const repo = repoWith(
+      { 'migrations/001.sql': USERS },
+      {
+        'migrations/002.sql': 'ALTER TABLE users DROP COLUMN email;',
+        'apps/api/bfloo/accepted-dangers.yaml': entryFor('email')
+      }
+    );
+    const comment = join(tempFolder(), 'comment.md');
+
+    const outcome = await review(
+      argsOf('--comment', comment),
+      join(repo, 'apps/api'),
+      shellOf(connection)
+    );
+    const written = flat(readFileSync(comment, 'utf8'));
+
+    expect(outcome.exitCode).toBe(0);
+    expect(written).toContain('accepted in `apps/api/bfloo/accepted-dangers.yaml` line 2: ');
+    expect(written).toContain('1 danger accepted by `apps/api/bfloo/accepted-dangers.yaml`');
+  });
+
+  test('writes the entry to paste in the comment of a failed review, with the database --db named', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('emial'));
+    const comment = join(tempFolder(), 'comment.md');
+
+    const outcome = await review(
+      argsOf('--db', 'orders', '--comment', comment),
+      repo,
+      shellOf(connection)
+    );
+
+    expect(outcome.exitCode).toBe(1);
+    expect(readFileSync(comment, 'utf8')).toContain(
+      [
+        '**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request:',
+        '',
+        '```yaml',
+        '- code: column-dropped',
+        '  schema: public',
+        '  table: users',
+        '  column: email',
+        '  database: orders',
+        '  reason: <why it is safe>',
+        '```',
+        ''
+      ].join('\n')
+    );
+    expect(readFileSync(comment, 'utf8')).toContain(
+      '  - `bfloo/accepted-dangers.yaml:2` names `emial`: did you mean `email`?\n'
+    );
   });
 
   test('fails a danger an entry for a database leaves when --db names another', async () => {

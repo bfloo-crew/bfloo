@@ -31,16 +31,27 @@ describe('findingEntries', () => {
         object: 'email',
         mark: 'fail',
         text: ['dropped: its data is lost'],
-        code: 'column-dropped'
+        code: 'column-dropped',
+        finding: FINDINGS['column-dropped']
       },
       {
         group: { kind: 'table', name: 'users' },
         object: 'name',
         mark: 'warn',
         text: ['renamed from full_name: code that still uses the old name fails'],
-        code: 'column-renamed'
+        code: 'column-renamed',
+        finding: FINDINGS['column-renamed']
       }
     ]);
+  });
+
+  test('gives each row the finding it is about, the same object, and a change’s row none', () => {
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
+
+    const entries = findingEntries(findings);
+
+    expect(findings.every((finding) => entries.some((row) => row.finding === finding))).toBe(true);
+    expect(changeEntries([CHANGES['table-added']])[0]?.finding).toBeUndefined();
   });
 
   test('ends the text of a finding the file accepted with where its entry is, and no other', () => {

@@ -3,7 +3,7 @@
 // (`commands/review/report.ts`) and the pull request comment (`report/comment.ts`) both take them
 // from here, so the two never word the same thing twice (as of 2026-11-22)
 
-import { asCommand, asPath, say, type Words } from '@bfloo/words';
+import { asCommand, asName, asPath, say, type Words } from '@bfloo/words';
 
 import { ACCEPTED_DANGERS_FILE } from '../acceptance/constants.ts';
 import type { ReviewRecord } from '../review/types.ts';
@@ -126,6 +126,20 @@ export function nextWords(
     file,
     entriesFollow
   );
+}
+
+/**
+ * The note under the row of a danger that an entry of the file nearly names (as of 2026-11-23),
+ * said once for the terminal's tree and the pull request comment.
+ *
+ * @param entryAt - Where the entry is, as a person is shown it: the file's path, a colon and the
+ * entry's line.
+ * @param written - What the entry wrote for the key that differs.
+ * @param found - What the finding has for it.
+ * @returns The words: `bfloo/accepted-dangers.yaml:5 names nikname: did you mean nickname?`.
+ */
+export function nearMissWords(entryAt: string, written: string, found: string): Words {
+  return say`${asPath(entryAt)} names ${asName(written)}: did you mean ${asName(found)}?`;
 }
 
 /**

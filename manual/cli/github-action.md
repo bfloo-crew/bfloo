@@ -34,13 +34,13 @@ On each run, in your job:
 
 The comment is the one [`bfloo review --comment`](review.md#the-pull-request-comment) writes: the
 verdict as a heading, the two sides compared, the counts as a table, the findings under the table
-each is about, and what to do next. For a pull request that drops a column:
+each is about, and what to do next, with the entry to paste. For a pull request that drops a column:
 
-```text
+````text
 <!-- bfloo:review -->
 ## ❌ bfloo review: failed: 1 danger blocks this pull request
 
-`main` 32b96d3 → `drop-nickname` 4e4ab54
+`main` c0606e7 → `drop-nickname` a07a26e
 
 _from where `drop-nickname` branched off `main`_
 
@@ -53,7 +53,64 @@ _from where `drop-nickname` branched off `main`_
 - ❌ **`nickname`**: dropped: its data is lost
   ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))
 
-**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request.
+**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request:
+
+```yaml
+- code: column-dropped
+  schema: public
+  table: users
+  column: nickname
+  reason: <why it is safe>
+```
+
+<details>
+<summary>All changes (1)</summary>
+
+### `users`
+
+- `-` **`nickname`**: column removed
+
+</details>
+
+<details>
+<summary>Not compared (1)</summary>
+
+bfloo did not compare these tables.
+
+- `drizzle.__drizzle_migrations`: named as a migration tool's own table (`Drizzle`).
+
+</details>
+````
+
+The first line is a marker GitHub does not show, which the Action finds its comment by, so each
+push edits the one comment. The job summary holds the same text.
+
+A pull request can accept a danger itself, by adding an entry to `bfloo/accepted-dangers.yaml`, and
+the entry above is what to add. The Action reads the file as the pull request's head commit holds
+it, so a pull request that adds the entry passes, the check green and the `outcome` output
+`passed`, and the comment shows each accepted danger with the entry's file, its line and its
+reason, for whoever reviews the pull request to approve:
+
+```text
+<!-- bfloo:review -->
+## ⚠️ bfloo review: passed: nothing fails this pull request; 1 danger accepted by `bfloo/accepted-dangers.yaml`
+
+`main` c0606e7 → `drop-nickname` 84f4dfd
+
+_from where `drop-nickname` branched off `main`_
+
+| Changes | ❌ Dangers     | ⚠️ Warnings | ℹ️ Notes |
+| ------- | -------------- | ----------- | -------- |
+| 1       | 1 (1 accepted) | 0           | 0        |
+
+### `users`
+
+- ❌ **`nickname`**: dropped: its data is lost
+  ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)),
+  accepted in `bfloo/accepted-dangers.yaml` line 2: “Unused since the March release; copied to the
+  archive first.”
+
+**This pull request accepts 1 danger.** Approve it only if each reason holds.
 
 <details>
 <summary>All changes (1)</summary>
@@ -74,8 +131,12 @@ bfloo did not compare these tables.
 </details>
 ```
 
-The first line is a marker GitHub does not show, which the Action finds its comment by, so each
-push edits the one comment. The job summary holds the same text.
+The heading's mark is `⚠️`, not `✅`, as a pass someone should know the cost of. A reason is text a
+person wrote, so the comment shows it literally: it can't add a heading, a link or a mention (an
+`@name` is kept in a code span, so it pings no one). A danger that no entry accepts still fails the
+check, and the comment gives its entry to paste. For a project with several databases, the
+`database` input says which one the run checks, so only the entries that name it, or no database,
+accept a danger.
 
 When the review could not be made, the comment is this instead, with what the Bfloo CLI printed in
 a block (here a `--base` that names no commit):
@@ -179,6 +240,7 @@ changes, but note that the fork's migrations are code that runs in your job (see
 | `working-directory` | the workspace                       | The folder holding your repository                                         |
 | `comment`           | `true`                              | `true` posts or updates the pull request comment; anything else posts none |
 | `postgres-image`    | `postgres:16-alpine`, by its digest | The image of the throwaway database; it must be PostgreSQL 16              |
+| `database`          | none                                | The database this run checks, by its name in the config (`--db`)           |
 | `github-token`      | the job's token                     | The token that posts the comment; it needs `pull-requests: write`          |
 
 The default of `postgres-image` is also the image `bfloo review` and `bfloo gate` start when run by

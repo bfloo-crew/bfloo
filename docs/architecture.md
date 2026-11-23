@@ -213,13 +213,19 @@ this list: a change that adds, moves or removes a file updates it.
   (what a review says, once, for both texts: the verdict's sentence, the next step after a
   failure, which for a danger says how to accept it, the note under the direction), and the pull
   request comment: `comment.ts`
-  (`commentOf`: the comment's Markdown, its marker first, then the verdict heading with `❌` or
-  `✅`, the direction, the counts as a table, the findings (or the changes, with no findings) by
-  table in the terminal tree's order with the marks `COMMENT_MARKS`, each bullet ending with its
-  code as a link to the findings page, `**Next:**`, every change in a collapsed block and the
-  tables left out in another, cut to `COMMENT_MAX_CHARS`), `markdown-words.ts` (marked words as
-  Markdown, every marked word in a code span) and `markdown-wrap.ts` (a line of source wrapped
-  only where it changes nothing on the page). It may import `output`, `review`, `findings`,
+  (`commentOf`: the comment's Markdown, its marker first, then the verdict heading with `❌`,
+  `✅` or, for a pass that accepted dangers, `⚠️`, the direction, the counts as a table (the
+  dangers with `(N accepted)`), the findings (or the changes, with no findings) by table in the
+  terminal tree's order with the marks `COMMENT_MARKS`, each bullet ending with its code as a link
+  to the findings page and, for an accepted danger, `accepted in` its entry's file, line and
+  reason, a near miss as a bullet under it (as of 2026-11-23), the line that tells the reviewer
+  what the pull request accepts, `**Next:**` with the entries to paste in a fenced `yaml` block,
+  every change in a collapsed block and the tables left out in another, cut to
+  `COMMENT_MAX_CHARS`), `markdown-words.ts` (marked words as Markdown, every marked word in a
+  code span; a person's text made inert, `markdownText`; lines as a fenced block, `codeFence`)
+  and `markdown-wrap.ts` (a line of source wrapped only where it changes nothing on the page). A
+  `TreeEntry` carries the finding it is about, so the comment tells what the terminal's rows say
+  in other words. It may import `output`, `review`, `findings`,
   `diff`, `snapshot` and `lib/git.ts` (a commit's short form): the rows are told in `review`'s
   words and drawn with `output`'s pieces, or written as Markdown.
 - **`output`**: `types.ts` (the text, each span a piece of plain text, a styled word marked by
@@ -489,7 +495,8 @@ this list: a change that adds, moves or removes a file updates it.
   an input, as `program` is not imported.
 - **The GitHub Action** (as of 2026-11-12), outside `packages/cli/src`: `action.yml` at the root
   (a composite action: build bfloo, start a throwaway PostgreSQL, run `bfloo review`, write the
-  job summary, keep one PR comment up to date, remove the database, fail the job on danger),
+  job summary, keep one PR comment up to date, remove the database, fail the job on a danger nothing accepts, `--db` from its `database`
+  input),
   self-tested by `.github/workflows/action.yml` and documented in `manual/cli/github-action.md`.
   `packages/verify` holds it to the workflow-safety rules (`workflow-safety.ts`: pinned actions,
   no script injection; every GitHub Actions file passes them) and runs its shell steps under

@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asCommand, asPath, plain } from '@bfloo/words';
+import { asCommand, asName, asPath, plain } from '@bfloo/words';
 
 import type { Finding } from '../findings/types.ts';
 import { inlineCode } from '../review/inline-code.ts';
@@ -13,6 +13,7 @@ import {
   acceptDangerWords,
   acceptedFileOf,
   branchNote,
+  nearMissWords,
   nextWords,
   verdictSentence
 } from './review-words.ts';
@@ -228,6 +229,29 @@ describe('nextWords', () => {
   test('has nothing to say after a pass', () => {
     expect(nextWords(recordOf({ findings: [FINDINGS['table-renamed']] }))).toBeUndefined();
     expect(nextWords(recordOf())).toBeUndefined();
+  });
+});
+
+describe('nearMissWords', () => {
+  test('says where the entry is, what it wrote and what the finding has', () => {
+    const words = nearMissWords('bfloo/accepted-dangers.yaml:5', 'nikname', 'nickname');
+
+    expect(plain(words)).toBe(
+      'bfloo/accepted-dangers.yaml:5 names nikname: did you mean nickname?'
+    );
+  });
+
+  test('marks the entry’s place as a path and both names as names', () => {
+    const words = nearMissWords('a.yaml:5', 'x', 'y');
+
+    expect(words).toEqual([
+      asPath('a.yaml:5'),
+      ' names ',
+      asName('x'),
+      ': did you mean ',
+      asName('y'),
+      '?'
+    ]);
   });
 });
 

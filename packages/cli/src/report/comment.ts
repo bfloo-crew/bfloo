@@ -7,6 +7,7 @@
 import { displayWidth } from '@bfloo/terminal';
 
 import { shortCommit } from '../lib/git.ts';
+import { acceptedFinding, isSameFinding } from '../review/accepted.ts';
 import {
   BLOCK_RESERVE_CHARS,
   COMMENT_MARKER,
@@ -17,12 +18,19 @@ import { CODE_MARKS } from '../review/finding-marks.ts';
 import type { FindingGroup } from '../review/finding-parts.ts';
 import { inlineCode } from '../review/inline-code.ts';
 import { LEFT_OUT_INTRO, leftOutSentence } from '../review/report-words.ts';
-import type { ReviewRecord } from '../review/types.ts';
-import { COMMENT_CONTINUATION, COMMENT_MARKS, COMMENT_WRAP_WIDTH } from './constants.ts';
+import type { AcceptedFinding, ReviewRecord } from '../review/types.ts';
+import { type Accepting, NO_ACCEPTING } from './accepting.ts';
+import {
+  ACCEPT_DANGER_FLAG,
+  COMMENT_CONTINUATION,
+  COMMENT_MARKS,
+  COMMENT_WRAP_WIDTH
+} from './constants.ts';
 import type { TreeEntry } from './grouped-tree.ts';
-import { markdownWords } from './markdown-words.ts';
+import { codeFence, markdownText, markdownWords } from './markdown-words.ts';
 import { wrappedMarkdown } from './markdown-wrap.ts';
-import { branchNote, nextWords, verdictSentence } from './review-words.ts';
+import { howMany } from './plural.ts';
+import { branchNote, nearMissWords, nextWords, verdictSentence } from './review-words.ts';
 import { changeEntries, findingEntries } from './tree-entries.ts';
 
 // One bullet of a list, wrapped, with the table it is under. Its fields: `key`, which table or enum
@@ -98,14 +106,68 @@ function aboutOf(entry: TreeEntry): string {
   return entry.object === null ? '' : `**${inlineCode(entry.object)}**: `;
 }
 
-// A finding as a row: its mark, what it is about, its words, and its code as a link to its section
-// of the findings page (`docs`, from the record's findings)
-function findingRow(entry: TreeEntry, docs: ReadonlyMap<string, string>): Row {
+// How a finding was accepted, said after its words: the file and the line of the entry with the
+// reason it gives, which is a person's text made safe, or the option that accepted it
+function acceptedText(way: AcceptedFinding): string {
+  if (way.by === 'flag') return `, accepted by ${inlineCode(ACCEPT_DANGER_FLAG)}`;
+  const { path, line, reason } = way.entry;
+  return `, accepted in ${inlineCode(path)} line ${line}: “${markdownText(reason)}”`;
+}
+
+// A finding as a row: its mark, what it is about, its words, its code as a link to its section of
+// the findings page (`docs`, from the record's findings), and how it was accepted when it was. A
+// danger an entry nearly names has a note under its bullet, as a bullet of its own
+function findingRow(
+  entry: TreeEntry,
+  docs: ReadonlyMap<string, string>,
+  accepted: readonly AcceptedFinding[],
+  accepting: Accepting
+): Row {
+  // 1. The bullet
   const mark = COMMENT_MARKS[entry.mark ?? 'note'];
   const code = entry.code;
   const link =
     code === undefined ? '' : ` ([${code}](${docs.get(code) ?? `${FINDINGS_DOCS}#${code}`}))`;
-  return rowOf(entry, `- ${mark} ${aboutOf(entry)}${textOf(entry)}${link}`);
+  const way = entry.finding === undefined ? undefined : acceptedFinding(accepted, entry.finding);
+  const row = rowOf(
+    entry,
+    `- ${mark} ${aboutOf(entry)}${textOf(entry)}${link}${way === undefined ? '' : acceptedText(way)}`
+  );
+
+  // 2. The note of a near miss, under it
+  const finding = entry.finding;
+  const miss =
+    way !== undefined || finding === undefined
+      ? undefined
+      : accepting.nearMisses.find((near) => isSameFinding(near.finding, finding));
+  if (miss === undefined) return row;
+  const note = markdownWords(
+    nearMissWords(`${accepting.file}:${miss.entry.line}`, miss.written, miss.found)
+  );
+  const nested = wrappedMarkdown(`- ${note}`, COMMENT_WRAP_WIDTH - 2, COMMENT_CONTINUATION);
+  return { ...row, lines: [...row.lines, ...nested.map((line) => `  ${line}`)] };
+}
+
+// The line that tells the reviewer what the pull request accepts, when it accepts anything
+function reviewerLines(record: ReviewRecord): string[] {
+  const count = record.accepted.length;
+  if (count === 0) return [];
+  return [
+    `**This pull request accepts ${howMany(count, 'danger')}.** Approve it only if each reason holds.`,
+    ''
+  ];
+}
+
+// The next step of a failed review, wrapped, and under it the entries to paste as a code block
+function nextLinesOf(record: ReviewRecord, accepting: Accepting): string[] {
+  // 1. Nothing to do after a pass
+  const entries = accepting.entries;
+  const next = nextWords(record, accepting.file, entries.length > 0);
+  if (next === undefined) return [];
+
+  // 2. The words, then the entries a person pastes, each line kept whole
+  const words = wrappedMarkdown(`**Next:** ${markdownWords(next)}`, COMMENT_WRAP_WIDTH, '');
+  return entries.length === 0 ? [...words, ''] : [...words, '', ...codeFence(entries, 'yaml'), ''];
 }
 
 // A change as a row: its sign in a code span, what it is about, and its words
@@ -155,10 +217,12 @@ function details(summary: string, lines: string[]): string[] {
   return ['<details>', `<summary>${summary}</summary>`, '', ...lines, '</details>', ''];
 }
 
-// The first line of the comment after its marker: the mark of the outcome, the command, the
-// outcome, and the verdict's sentence, which the terminal's verdict line says too
+// The first line of the comment after its marker: the mark of the outcome (a warning for a pass
+// that accepted dangers, the terminal's yellow), the command, the outcome, and the verdict's
+// sentence, which the terminal's verdict line says too
 function headingLine(record: ReviewRecord): string {
-  const mark = record.outcome === 'failed' ? COMMENT_MARKS.fail : COMMENT_MARKS.ok;
+  const passMark = record.accepted.length > 0 ? COMMENT_MARKS.warn : COMMENT_MARKS.ok;
+  const mark = record.outcome === 'failed' ? COMMENT_MARKS.fail : passMark;
   return `## ${mark} bfloo review: ${record.outcome}: ${markdownWords(verdictSentence(record))}`;
 }
 
@@ -177,27 +241,32 @@ function directionMarkdown(record: ReviewRecord, headName: string): string[] {
   return [`${from} → ${to}`, '', `_${branchNote(headName, record.base.ref, inlineCode)}_`];
 }
 
-// The counts as a one-row table, a zero shown as 0, its cells padded so the source lines up
+// The counts as a one-row table, a zero shown as 0 and the dangers followed by how many were
+// accepted when any were, its cells padded so the source lines up
 function countsTable(record: ReviewRecord): string[] {
   const { danger, warning, note } = record.counts;
+  const accepted = record.accepted.length;
   const columns = [
-    ['Changes', record.changes.length],
-    [`${COMMENT_MARKS.fail} Dangers`, danger],
-    [`${COMMENT_MARKS.warn} Warnings`, warning],
-    [`${COMMENT_MARKS.note} Notes`, note]
+    ['Changes', `${record.changes.length}`],
+    [
+      `${COMMENT_MARKS.fail} Dangers`,
+      accepted > 0 ? `${danger} (${accepted} accepted)` : `${danger}`
+    ],
+    [`${COMMENT_MARKS.warn} Warnings`, `${warning}`],
+    [`${COMMENT_MARKS.note} Notes`, `${note}`]
   ] as const;
 
   // Each column as wide as the wider of its heading and its count, as the emoji in a heading are
   // drawn (a cross is two columns wide)
   const widths = columns.map(([title, count]) =>
-    Math.max(displayWidth(title), displayWidth(`${count}`))
+    Math.max(displayWidth(title), displayWidth(count))
   );
   const row = (cells: string[]) =>
     `| ${cells.map((cell, at) => cell + ' '.repeat((widths[at] ?? 0) - displayWidth(cell))).join(' | ')} |`;
   return [
     row(columns.map(([title]) => title)),
     `| ${widths.map((width) => '-'.repeat(width)).join(' | ')} |`,
-    row(columns.map(([, count]) => `${count}`))
+    row(columns.map(([, count]) => count))
   ];
 }
 
@@ -216,9 +285,21 @@ function countsTable(record: ReviewRecord): string[] {
  *   them; each a bullet with its mark, what it is about in bold, the terminal's words for it, and
  *   its code linked to its section of the findings page. With no findings, the changes the same
  *   way, with their signs; with neither, `No schema changes.`;
- * - on a failed review, `**Next:**` and the terminal's next step;
+ * - when anything was accepted, `**This pull request accepts 1 danger.** Approve it only if each
+ *   reason holds.`;
+ * - on a failed review, `**Next:**` and the terminal's next step, which ends with a colon and is
+ *   followed by the entries to paste as a fenced `yaml` block when there are any;
  * - every change, by table, collapsed, when there are findings above it; and the tables left out,
  *   collapsed.
+ *
+ * A danger the project's file accepts (as of 2026-11-23) changes the rest: the heading has the
+ * mark `⚠️` and says `passed: nothing fails this pull request; 1 danger accepted by
+ * `bfloo/accepted-dangers.yaml`` (a failed review keeps its `❌`); the dangers count reads `1 (1
+ * accepted)`; the danger's bullet ends with `, accepted in `<path>` line N: “<reason>”`, the reason
+ * made safe for Markdown (`markdownText`: one line, nothing in it opens a span, a tag or a link,
+ * and a mention is in a code span so it pings no one); and a danger an entry nearly names has the
+ * terminal's note as a bullet under its own. The reviewer line counts every accepted danger,
+ * including any whose bullet was cut for room; the review record holds them all.
  *
  * Every name and type a team wrote is in a code span, so none can break the comment or add HTML.
  * A bullet is wrapped at `COMMENT_WRAP_WIDTH` with two spaces under its text.
@@ -231,15 +312,16 @@ function countsTable(record: ReviewRecord): string[] {
  * @param record - The review record.
  * @param headName - The name to show for the head: the current branch for a head given as `HEAD`,
  * as the terminal shows it; left out: the head's ref as typed.
- * @param file - The file to accept the dangers in, as a path from the repository's root, which a
- * project in a subfolder has (`apps/api/bfloo/accepted-dangers.yaml`); left out: the usual
- * `bfloo/accepted-dangers.yaml`.
+ * @param accepting - What is told of the project's accepted dangers beyond the record
+ * ({@link Accepting}): the file to accept dangers in, as a path from the repository's root, which
+ * a project in a subfolder has (`apps/api/bfloo/accepted-dangers.yaml`), the entries to paste and
+ * the near misses; left out: the usual file and nothing more.
  * @returns The comment's Markdown, ending with a newline.
  */
 export function commentOf(
   record: ReviewRecord,
   headName: string = record.head.ref,
-  file?: string
+  accepting: Accepting = NO_ACCEPTING
 ): string {
   // 1. The marker, the heading, the direction and the counts
   const lines = [
@@ -252,13 +334,10 @@ export function commentOf(
     ''
   ];
 
-  // 2. What is left to say after the list: the next step, then the collapsed blocks. With findings
-  // the changes are collapsed; with none they are the list, so no block repeats them
-  const next = nextWords(record, file);
-  const nextLines =
-    next === undefined
-      ? []
-      : [...wrappedMarkdown(`**Next:** ${markdownWords(next)}`, COMMENT_WRAP_WIDTH, ''), ''];
+  // 2. What is left to say after the list: what the pull request accepts, the next step with the
+  // entries to paste, then the collapsed blocks. With findings the changes are collapsed; with
+  // none they are the list, so no block repeats them
+  const nextLines = [...reviewerLines(record), ...nextLinesOf(record, accepting)];
   const findings = record.findings.length > 0;
   const blocks = [findings && record.changes.length > 0, record.leftOut.length > 0].filter(
     Boolean
@@ -271,7 +350,7 @@ export function commentOf(
     const docs = new Map(record.findings.map((found) => [found.code, found.docs]));
     const rows = findings
       ? findingEntries(record.findings, { marks: CODE_MARKS }).map((entry) =>
-          findingRow(entry, docs)
+          findingRow(entry, docs, record.accepted, accepting)
         )
       : changeEntries(record.changes, CODE_MARKS).map(changeRow);
     const room = roomLeft(lines, blocks) - nextLines.join('\n').length - 1;

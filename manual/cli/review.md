@@ -141,11 +141,11 @@ danger's row. An entry that matches nothing is not mentioned.
 command writes it (your commit ids differ), for a pull request that drops a column, adds an index
 and adds a table:
 
-```text
+````text
 <!-- bfloo:review -->
 ## ❌ bfloo review: failed: 1 danger blocks this pull request
 
-`main` 5c7c1ac → `drop-nickname` abc2d9b
+`main` dbc2024 → `drop-nickname` dd2d38c
 
 _from where `drop-nickname` branched off `main`_
 
@@ -161,7 +161,15 @@ _from where `drop-nickname` branched off `main`_
   built CONCURRENTLY
   ([index-added](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#index-added))
 
-**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request.
+**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request:
+
+```yaml
+- code: column-dropped
+  schema: public
+  table: users
+  column: nickname
+  reason: <why it is safe>
+```
 
 <details>
 <summary>All changes (3)</summary>
@@ -186,22 +194,30 @@ bfloo did not compare these tables.
   (`Rails, golang-migrate, dbmate and Ecto`).
 
 </details>
-```
+````
 
 Its parts, in order:
 
 - The first line is the marker the Bfloo CLI and the [GitHub Action](github-action.md) find the
-  comment by, which GitHub does not show. The heading is the mark of the outcome (`✅` passed, `❌`
-  failed), the outcome and the same sentence the text's first line has.
+  comment by, which GitHub does not show. The heading is the mark of the outcome (`✅` passed, `⚠️`
+  passed by accepting dangers, `❌` failed), the outcome and the same sentence the text's first
+  line has.
 - The two sides compared: the base as the merge base's commit, then the head, each name in a code
   span, and where the head branched off.
-- The counts as a table, a zero shown as `0`.
+- The counts as a table, a zero shown as `0`. The dangers add how many were accepted, as in
+  `1 (1 accepted)`.
 - The findings by table, the tables holding a danger first, then a warning, then only notes, and
   within a table the gravest first. Each has its mark (`❌` danger, `⚠️` warning, `ℹ️` note), what it
   is about in bold, what happens to it, and its code, a link to its section of
   [Findings](findings.md). A finding about a table itself has no name in bold. With no findings,
   the changes are listed the same way, each with a sign: `+` added, `-` removed, `~` changed.
-- `Next:` after a failed review, the same step the text gives.
+- A danger the file accepts ends its bullet with `accepted in`, the file, the line of the entry and
+  its reason in quotation marks, shown literally (an `@name` is kept in a code span, so it pings no one): a reason can't add a
+  heading, a link or a mention.
+  Below the findings, `This pull request accepts 1 danger.` tells the reviewer to approve it only
+  if each reason holds. A danger an entry nearly names has the text's note as a bullet under it.
+- `Next:` after a failed review, the same step the text gives, then the entries to paste as a
+  block of YAML.
 - Every change by table, and the tables left out, each folded away until opened. A long list is
   cut to what GitHub allows in one comment (65,536 characters) and ends with
   `- and N more, see the review record`.

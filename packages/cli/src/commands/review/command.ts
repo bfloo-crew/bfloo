@@ -157,7 +157,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     wanted.push({
       kind: 'comment',
       path: options.comment,
-      text: commentOf(record, headName, acceptedFile.path)
+      text: commentOf(record, headName, { ...accepting, file: acceptedFile.path })
     });
   }
   if (options.record !== undefined) {
