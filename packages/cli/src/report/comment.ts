@@ -5,6 +5,7 @@
 // here every name is in a code span and the marks are emoji
 
 import { displayWidth } from '@bfloo/terminal';
+import { plain } from '@bfloo/words';
 
 import { type Accepting, NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS } from '../acceptance/constants.ts';
@@ -30,6 +31,7 @@ import { wrappedMarkdown } from './markdown-wrap.ts';
 import { howMany } from './plural.ts';
 import { LEFT_OUT_INTRO, leftOutSentence } from './report-words.ts';
 import { acceptedTally, branchNote, nextWords, verdictSentence } from './review-words.ts';
+import { checkedWords, notCheckedWords, replayedWords, submodulesWords } from './scope-words.ts';
 import { changeEntries, findingEntries } from './tree-entries.ts';
 
 // One bullet of a list, wrapped, with the table it is under. Its fields: `key`, which table or enum
@@ -182,6 +184,21 @@ function changeRow(entry: TreeEntry): Row {
   return rowOf(entry, `- ${sign}${aboutOf(entry)}${textOf(entry)}`);
 }
 
+// What the run checked and what it did not, as one italic line under the counts, wrapped as the
+// comment's lines are (as of 2026-11-23): the terminal's two sentences, which the footer says too,
+// and last the one that says which PostgreSQL the replay ran on. A repository with git submodules
+// has the footer's warning under them, as an italic line of its own after a blank line, its mark
+// the comment's (as of 2026-11-23)
+function scopeLines(record: ReviewRecord): string[] {
+  const text = `_${plain(checkedWords())} ${plain(notCheckedWords())} ${plain(replayedWords(record.postgresVersion))}_`;
+  const scope = wrappedMarkdown(text, COMMENT_WRAP_WIDTH, '');
+  if (!record.submodules) {
+    return scope;
+  }
+  const warning = `_${COMMENT_MARKS.warn} ${plain(submodulesWords())}_`;
+  return [...scope, '', ...wrappedMarkdown(warning, COMMENT_WRAP_WIDTH, '')];
+}
+
 // The rows as lines: each table's heading, a blank line, its bullets, a blank line after the last.
 // Only the leading rows that fit the room are kept, and a "more" line counts the rest
 function listLines(rows: Row[], room: number): string[] {
@@ -284,7 +301,12 @@ function countsTable(record: ReviewRecord): string[] {
  *   mark, `bfloo review`, the outcome and the terminal's verdict sentence (`verdictSentence`);
  * - the direction, `` `main` 6d062a8 → `drop-nickname` 751f309 ``, and the note that the head
  *   branched off the base;
- * - the counts as a one-row table, a zero shown as 0;
+ * - the counts as a one-row table, a zero shown as 0, and under it one italic line saying what was
+ *   checked and what was not (`_Checked: tables, columns, constraints, indexes and enum types. Not
+ *   checked: views, functions, triggers, sequences, policies, roles, grants and rows. Replayed on
+ *   PostgreSQL 16.11._`, wrapped, as of 2026-11-23), and for a repository with git submodules, a
+ *   blank line and a second italic line, `_⚠️ this repository has git submodules; the replay does
+ *   not check them out, so migrations inside one are not run_` (as of 2026-11-23);
  * - the findings grouped by table (`### `users``), the tables holding a danger first, then a
  *   warning, then only notes, and within a table the gravest first, as the terminal's tree orders
  *   them; each a bullet with its mark, what it is about in bold, the terminal's words for it, and
@@ -344,6 +366,8 @@ export function commentOf(
     ...directionMarkdown(record, headName),
     '',
     ...countsTable(record),
+    '',
+    ...scopeLines(record),
     ''
   ];
 

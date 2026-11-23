@@ -57,11 +57,14 @@ function authorityOf(settings: Settings): { ca?: string } | { problem: Failure }
  * that ends the session can't end bfloo's process; what it does then fails.
  *
  * @param settings - How the database is reached ({@link Settings}).
+ * @param options - `keepAlive`: the connection sits idle for long and must not be dropped
+ * silently by the network (see `clientConfig`); left out: no probe.
  * @returns The connection, open, for the caller to end; or why it couldn't be opened, in a
  * person's words (`explain`: a {@link Failure}), with nothing left open.
  */
 export async function openConnection(
-  settings: Settings
+  settings: Settings,
+  options: { keepAlive?: boolean } = {}
 ): Promise<{ client: Client } | { problem: Failure }> {
   // 1. The authority to check the server against
   const authority = authorityOf(settings);
@@ -70,7 +73,7 @@ export async function openConnection(
   }
 
   // 2. The client, its `error` events heard
-  const client = new Client(clientConfig(settings, authority.ca));
+  const client = new Client(clientConfig(settings, authority.ca, options));
   client.on('error', () => {});
 
   // 3. Connected, or ended and the failure said in words

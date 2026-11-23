@@ -142,6 +142,9 @@ bfloo review · failed · 1 danger blocks this pull request
   How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -173,6 +176,9 @@ bfloo review · passed · 1 danger accepted
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -193,6 +199,9 @@ bfloo gate · passed · 1 danger accepted
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -262,6 +271,9 @@ dangers:
   How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -307,6 +319,9 @@ bfloo review · failed · 1 danger blocks this pull request
   How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -368,6 +383,9 @@ bfloo review · passed · 1 danger accepted earlier
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -435,6 +453,27 @@ there is one, the text that puts it right:
   Next: put them right in bfloo/accepted-dangers.yaml.
   See every option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
 ```
+
+The text lists the first 20 problems and then counts the rest on one line (`And 14 more
+problems.`), while the heading still counts all of them (`has 34 problems`); `--json` carries every
+problem.
+
+The file is at most 1 MiB at the commit. A larger one is refused before it is read as YAML, as one
+problem at the top of the file, and ends the run with the same exit code `4`:
+
+```text
+✗ bfloo/accepted-dangers.yaml has 1 problem
+
+  1  bfloo/accepted-dangers.yaml:1:1
+     bfloo/accepted-dangers.yaml is 3.2 MiB; the limit is 1 MiB.
+
+  Next: put it right in bfloo/accepted-dangers.yaml.
+  See every option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
+```
+
+The size is that of the file the commit holds, in MiB rounded up to a tenth. A file of accepted
+dangers is a few lines for each danger, so a file this large is a mistake, not a project's
+dangers.
 
 Every message the file's own rules give is below, with the YAML reader's most common, each with an
 example of what is written in it. A name in a message is the one in your file.

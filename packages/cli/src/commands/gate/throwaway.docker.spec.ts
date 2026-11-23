@@ -211,7 +211,7 @@ describePostgres('bfloo gate with no throwaway database address', () => {
   describe('its progress', () => {
     // The task a start shows after the target is checked, which may be pulling the image
     const STARTING =
-      'task Starting a throwaway PostgreSQL 16 with Docker (the first time, this may be pulling the image)…';
+      'task Starting a throwaway PostgreSQL with Docker (the first time, this may be pulling the image)…';
 
     test(
       'shows the target checked, the start, the migrations at each commit, and the target read, as a checklist',
@@ -231,7 +231,7 @@ describePostgres('bfloo gate with no throwaway database address', () => {
           'task Checking production…',
           'succeed Checked production',
           STARTING,
-          'succeed Started a throwaway PostgreSQL 16',
+          'succeed Started a throwaway PostgreSQL',
           'task Running the migrations at main~1…',
           'succeed Ran the migrations at main~1',
           'task Running the migrations at main…',
@@ -273,7 +273,7 @@ describePostgres('bfloo gate with no throwaway database address', () => {
         'task Checking production…',
         'succeed Checked production',
         STARTING,
-        'fail Could not start a throwaway PostgreSQL 16',
+        'fail Could not start a throwaway PostgreSQL',
         'finish'
       ]);
     });

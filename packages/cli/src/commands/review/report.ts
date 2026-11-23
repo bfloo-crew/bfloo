@@ -68,7 +68,8 @@ function verdictLabel(record: ReviewRecord): Label {
   return { label: 'passed', tone: record.counts.accepted > 0 ? 'yellow' : 'green' };
 }
 
-// The footer's facts: the tables left out, then the files written
+// The footer's facts: the warning of git submodules when there are any, the PostgreSQL it ran on,
+// what was checked, the tables left out, then the files written
 function footer(record: ReviewRecord, written: WrittenFiles): Line[] {
   const files = [
     ...(written.comment === undefined
@@ -76,7 +77,7 @@ function footer(record: ReviewRecord, written: WrittenFiles): Line[] {
       : [say`Wrote the comment to ${asPath(written.comment)}.`]),
     ...(written.record === undefined ? [] : [say`Wrote the record to ${asPath(written.record)}.`])
   ];
-  return reportFooter(record.leftOut, files);
+  return reportFooter(record.leftOut, files, record.postgresVersion, record.submodules);
 }
 
 /**
@@ -106,7 +107,12 @@ function footer(record: ReviewRecord, written: WrittenFiles): Line[] {
  *   spaces in, no bars, never wrapped, and `dangers:` first at column 0 for a new file), a blank
  *   line, the link to how to accept a danger, and when there is a finding, the link to the page
  *   that tells each. A review never names `--accept-danger`;
- * - the footer, dim: the tables left out (the first `SHOWN_LEFT_OUT`, the rest counted), and
+ * - the footer, dim: for a repository with git submodules, once, the warning `⚠ this repository
+ *   has git submodules; the replay does not check them out, so migrations inside one are not run`
+ *   (as of 2026-11-23); which PostgreSQL the replay ran on (`Replayed on PostgreSQL 16.11.`), what
+ *   was checked and what was not (`Checked: tables, columns, constraints, indexes and enum types.`
+ *   and `Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.`,
+ *   as of 2026-11-23), the tables left out (the first `SHOWN_LEFT_OUT`, the rest counted), and
  *   where the files were written.
  *
  * A review that passed by accepting dangers is a yellow `passed`, as a pass someone should know

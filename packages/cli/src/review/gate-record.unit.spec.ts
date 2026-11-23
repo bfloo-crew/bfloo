@@ -26,6 +26,11 @@ function withWords(finding: Finding, accepted: RecordFinding['accepted'] = null)
 }
 
 describe('gateRecordOf', () => {
+  test('holds whether the repository has git submodules, as the review record does', () => {
+    expect(gateRecordWith({ submodules: true }).submodules).toBe(true);
+    expect(gateRecordWith().submodules).toBe(false);
+  });
+
   test('passes a run with no drift and no findings, with the review record fields', () => {
     expect(gateRecordWith()).toEqual({
       formatVersion: 1,
@@ -33,9 +38,22 @@ describe('gateRecordOf', () => {
       base: { ref: 'main', commit: 'a'.repeat(40) },
       head: { ref: 'feat/x', commit: 'b'.repeat(40) },
       database: null,
+      postgresVersion: '16.11',
+      submodules: false,
       changes: [],
       findings: [],
       leftOut: [],
+      checked: ['tables', 'columns', 'constraints', 'indexes', 'enum_types'],
+      notChecked: [
+        'views',
+        'functions',
+        'triggers',
+        'sequences',
+        'policies',
+        'roles',
+        'grants',
+        'rows'
+      ],
       counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
       environment: 'production',
       drift: [],

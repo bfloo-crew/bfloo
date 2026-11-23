@@ -16,6 +16,7 @@ import { checklistOf, stepped } from '../../pipeline/checklist.ts';
 import { judge, replayOrRefuse } from '../../pipeline/judge.ts';
 import { refusal } from '../../pipeline/refusal.ts';
 import { commitsOf, headNameOf, repositoryOf, throwawayOf } from '../../pipeline/repository.ts';
+import { hasSubmodules } from '../../pipeline/submodules.ts';
 import type { RunProblem } from '../../pipeline/types.ts';
 import { writeOutput } from '../../pipeline/write.ts';
 import { formatOf } from '../../program/options.ts';
@@ -200,6 +201,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     base: { ref: options.base, commit: commits.baseCommit },
     head: { ref: options.head, commit: commits.headCommit },
     ...judged,
+    submodules: hasSubmodules(root, [commits.baseCommit, commits.headCommit], shell),
     database: target.database,
     targetLeftOut: read.snapshot.leftOut,
     drift,
@@ -289,10 +291,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * installed or not running or an image that can't be started, a ref that names no commit, a
  * `bfloo/accepted-dangers.yaml` in the project's folder at the commit being deployed that breaks a
  * rule (read and checked after the target and before the throwaway database starts or a migration
- * runs; as of 2026-11-23), a database that isn't empty, a command that failed or timed out, or a
- * record that can't be written (after the report is printed; with `--json`, the problem is
- * printed instead of the record). A pipeline thus tells a deploy that is blocked (1) from a tool that could not check it
- * (4).
+ * runs; as of 2026-11-23; a file of more than 1 MiB is such a problem), a database that isn't
+ * empty, a given database another bfloo run holds the lock of (`no_database`; as of 2026-11-23), a
+ * throwaway on a PostgreSQL other than 16 (read once it answers, before any command runs, and kept
+ * in the record as `postgres_version`; as of 2026-11-23), a command that failed or timed out, a
+ * migrate command that ended with exit code 0 and made no tables at either commit (before the
+ * target is read; as of 2026-11-23), or a record that can't be written (after the report is
+ * printed; with `--json`, the problem is printed instead of the record). A pipeline thus tells a
+ * deploy that is blocked (1) from a tool that could not check it (4).
  *
  * `--json` prints the gate record as one line of JSON instead of the text, with the same exit
  * codes, and `--record` writes the same document: every key in snake_case (`recordJson`); a

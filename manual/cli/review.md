@@ -16,20 +16,20 @@ bfloo review --base <ref> --migrate <command> [options]
 
 ## Options
 
-| Option             | Value       | Default                                  | What it does                                                                                                                            |
-| ------------------ | ----------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `--base`           | `<ref>`     | required                                 | The pull request's base, a branch or a commit. The review starts where the head branched off it.                                        |
-| `--head`           | `<ref>`     | `HEAD`                                   | The pull request's head.                                                                                                                |
-| `--migrate`        | `<command>` | required                                 | The command that runs your migrations, run in a shell in each checkout.                                                                 |
-| `--install`        | `<command>` |                                          | A command to run first in each checkout, such as `npm ci`.                                                                              |
-| `--url-variable`   | `<name>`    | `DATABASE_URL`                           | The variable your tool reads the database address from.                                                                                 |
-| `--time-limit`     | `<minutes>` | `10`                                     | Minutes each command may run, 1 to 35791.                                                                                               |
-| `--postgres-image` | `<image>`   | `postgres:16-alpine`, pinned by a digest | The Docker image of the throwaway PostgreSQL, used when the Bfloo CLI starts the database itself (`BFLOO_REPLAY_DATABASE_URL` not set). |
-| `--db`             | `<name>`    |                                          | The database this run checks, by its name in the config; only accepted dangers naming it, or no database, apply.                        |
-| `--comment`        | `<file>`    |                                          | Writes the pull request comment's Markdown to this file.                                                                                |
-| `--record`         | `<file>`    |                                          | Writes the review record's JSON to this file.                                                                                           |
-| `--json`           |             |                                          | Prints the review record as JSON, for scripts and agents.                                                                               |
-| `-h`, `--help`     |             |                                          | Shows the help.                                                                                                                         |
+| Option             | Value       | Default                                  | What it does                                                                                                                                                                            |
+| ------------------ | ----------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--base`           | `<ref>`     | required                                 | The pull request's base, a branch or a commit. The review starts where the head branched off it.                                                                                        |
+| `--head`           | `<ref>`     | `HEAD`                                   | The pull request's head.                                                                                                                                                                |
+| `--migrate`        | `<command>` | required                                 | The command that runs your migrations, run in a shell in each checkout.                                                                                                                 |
+| `--install`        | `<command>` |                                          | A command to run first in each checkout, such as `npm ci`.                                                                                                                              |
+| `--url-variable`   | `<name>`    | `DATABASE_URL`                           | The variable your tool reads the database address from.                                                                                                                                 |
+| `--time-limit`     | `<minutes>` | `10`                                     | Minutes each command may run, 1 to 35791.                                                                                                                                               |
+| `--postgres-image` | `<image>`   | `postgres:16-alpine`, pinned by a digest | The Docker image of the throwaway PostgreSQL, used when the Bfloo CLI starts the database itself (`BFLOO_REPLAY_DATABASE_URL` not set). It must run a supported version, PostgreSQL 16. |
+| `--db`             | `<name>`    |                                          | The database this run checks, by its name in the config; only accepted dangers naming it, or no database, apply.                                                                        |
+| `--comment`        | `<file>`    |                                          | Writes the pull request comment's Markdown to this file.                                                                                                                                |
+| `--record`         | `<file>`    |                                          | Writes the review record's JSON to this file.                                                                                                                                           |
+| `--json`           |             |                                          | Prints the review record as JSON, for scripts and agents.                                                                                                                               |
+| `-h`, `--help`     |             |                                          | Shows the help.                                                                                                                                                                         |
 
 `--comment` and `--record` must name two different files. An empty text counts as left out for
 every option except `--time-limit` and `--db`, which refuse it.
@@ -67,14 +67,35 @@ pull request added. The comparison of the two structures is what the pull reques
 - The one at the address in `BFLOO_REPLAY_DATABASE_URL`, if the variable is set. The database must
   hold no tables, or the run stops: it will not run your migrations on someone's data. The Bfloo
   CLI leaves the tables your migrations made in it, so the next run needs it emptied or replaced.
+  While a run uses it, the Bfloo CLI holds a PostgreSQL advisory lock on it, on a connection of its
+  own that it closes when the run ends, however it ends. A second run on the same address is
+  [refused](#another-run-is-using-the-throwaway-database), so two runs never replay on one
+  database at once. Give each run its own database. The session stays open on that database for the
+  whole run, so a migrate command that drops it fails with "being accessed by other users". A
+  transaction pooler (PgBouncer in transaction
+  mode, for one) does not keep a session, so the lock may not hold there: use a direct address.
 - Otherwise, a PostgreSQL the Bfloo CLI starts with Docker, from `--postgres-image`. The default is
   PostgreSQL 16 on Alpine, pinned by a digest, the image the [GitHub Action](github-action.md) uses
   too. The container listens on `127.0.0.1` only, with a password made for the run, and is removed
   when the run ends, however it ends. A container left by an earlier run that was interrupted is
   removed first. The first run pulls the image, which can take a while.
 
-Only PostgreSQL 16 is supported. A team whose migrations need extensions names an image that has
-them with `--postgres-image`.
+The two checkouts the commands run in are git worktrees in a temporary folder named for the
+process (`worktrees-<process id>-…`), removed when the run ends. A run that is killed cannot remove
+them, so the next run removes the ones whose process is gone, from this repository only, before it
+starts; another worktree of yours is never touched.
+
+**Git submodules are not checked out.** The checkouts hold the repository's own files only: a
+submodule's folder is empty, so a migration that lives inside one is not run, and the review would
+pass without it. When the base or the head holds a `.gitmodules` file, the review says so once, in
+the footer of the text and under the checks in the comment, and the record has `submodules: true`.
+Nothing else changes: the exit code is the same.
+
+Only PostgreSQL 16 is supported, for the address in `BFLOO_REPLAY_DATABASE_URL` and for the image
+of `--postgres-image` alike: the Bfloo CLI reads the server's version once it answers, before any
+of your commands runs, and stops when it is another major version, as the rules that judge a change
+were measured on PostgreSQL 16. A team whose migrations need extensions names an image that has
+them with `--postgres-image`, a PostgreSQL 16 one.
 
 **What it compares.** Tables, columns, constraints, indexes and enum types. It leaves out the
 tables it cannot judge as your schema, and lists them at the end of its report:
@@ -90,7 +111,9 @@ tables it cannot judge as your schema, and lists them at the end of its report:
   uses to find its comment again. The Bfloo CLI does not post the comment: your CI does, or the
   [GitHub Action](github-action.md) does for you.
 - `--record` writes the review record as JSON, the same document `--json` prints, formatted with
-  two spaces.
+  two spaces. It holds the PostgreSQL version the migrations were replayed on, as
+  `postgres_version` (`16.15`), so a record says which server judged the change, and whether the
+  repository has git submodules the replay did not check out, as `submodules` (`true` or `false`).
 
 ### What the text shows
 
@@ -108,8 +131,12 @@ Under it:
   `~` changed.
 - After a failed review, `Next:` and the step to take. When there are findings, a line points to
   [Findings](findings.md), which tells what each code means and the safe way to write the step.
-- The tables left out (`Not compared`), the first 20 listed and the rest counted, then the files
-  written.
+- Three dim lines: which PostgreSQL the migrations were replayed on, in full as the server names it
+  (`Replayed on PostgreSQL 16.15.`), and what the review checked and what it did not (`Checked:`
+  and `Not checked:`, the same in every review). Above them, in a repository with git submodules,
+  one more: `⚠ this repository has git submodules; the replay does not check them out, so
+migrations inside one are not run`. Then the tables left out (`Not compared`), the first 20
+  listed and the rest counted, then the files written.
 
 On a terminal, the steps that ran are shown as a checklist on stderr while the command works, and
 the colours mark what a word is: paths, commands, names. In a pipe, or with `NO_COLOR` set, the
@@ -178,6 +205,9 @@ _from where `drop-nickname` branched off `main`_
 | ------- | ---------- | ----------- | -------- |
 | 3       | 1          | 0           | 1        |
 
+_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,
+triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.15._
+
 ### `users`
 
 - ❌ **`nickname`**: dropped: its data is lost
@@ -234,6 +264,11 @@ Its parts, in order:
   span, and where the head branched off.
 - The counts as a table, a zero shown as `0`. The dangers add how many were accepted, as in
   `1 (1 accepted)`.
+- One line in italics under the counts, saying what the review checked and what it did not, as the
+  text's two footer lines do, and last which PostgreSQL the migrations were replayed on
+  (`Replayed on PostgreSQL 16.15.`). In a repository with git submodules, a second line in
+  italics under it: `_⚠️ this repository has git submodules; the replay does not check them out,
+so migrations inside one are not run_`.
 - The findings by table, the tables holding a danger first, then a warning, then only notes, and
   within a table the gravest first. Each has its mark (`❌` danger, `⚠️` warning, `ℹ️` note), what it
   is about in bold, what happens to it, and its code, a link to its section of
@@ -301,10 +336,21 @@ The review could not be made (`4`) when:
 - the project's `bfloo/accepted-dangers.yaml`, as the head commit holds it, has problems. It is
   checked before the throwaway database starts or any migration runs, and every problem is listed
   at once with its line, its place and the text that puts it right (`invalid_acceptances` with
-  `--json`), or git cannot show that file at the head commit;
+  `--json`), or git cannot show that file at the head commit. A file of more than 1 MiB is such a
+  problem (`bfloo/accepted-dangers.yaml is 3.2 MiB; the limit is 1 MiB.`), and the list shows its
+  first 20 problems and counts the rest;
 - the throwaway database is not empty or cannot be reached;
+- another run of the Bfloo CLI is using the throwaway database at the address in
+  `BFLOO_REPLAY_DATABASE_URL` (the error names the address and says to give each run its own);
+- the throwaway database runs another major version than PostgreSQL 16, whether it is the address in
+  `BFLOO_REPLAY_DATABASE_URL` or the container started from `--postgres-image` (the error says
+  which version it runs, and the image or the address, never its password);
 - your install or migrate command exits with any code but 0, runs past `--time-limit`, or is ended
   by a signal. The error names the command, the commit and the last 20 lines of its output;
+- your migrate command ends with exit code 0 at both commits and made no tables: neither commit
+  has a table, nor a migration tool's own table (`schema_migrations`, `_prisma_migrations`). A
+  command that does nothing would otherwise pass for ever. A first migration (no tables at the base,
+  tables at the head) and a project whose tool made only its own table are not this;
 - a file asked for with `--comment` or `--record` cannot be written. The review is still printed,
   and the other file is still written.
 
@@ -331,6 +377,8 @@ that drops one column, formatted here for reading:
     "commit": "8bedb7f437315ebc55041b6c350643cd2c66bf91"
   },
   "database": null,
+  "postgres_version": "16.15",
+  "submodules": false,
   "changes": [
     {
       "type": "column-removed",
@@ -393,6 +441,17 @@ that drops one column, formatted here for reading:
       "tool": "Rails, golang-migrate, dbmate and Ecto"
     }
   ],
+  "checked": ["tables", "columns", "constraints", "indexes", "enum_types"],
+  "not_checked": [
+    "views",
+    "functions",
+    "triggers",
+    "sequences",
+    "policies",
+    "roles",
+    "grants",
+    "rows"
+  ],
   "counts": { "danger": 1, "warning": 0, "note": 0, "accepted": 0 },
   "outcome": "failed"
 }
@@ -408,6 +467,8 @@ that drops one column, formatted here for reading:
 | `changes`        | Every change between the two structures, each with a `type` and what it is about.                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `findings`       | The destructive and risky steps among the changes, each with its `code`, `severity`, the `changes` it is made of, its `facts`, its `sentence` (the line the text shows), its `docs` link to [Findings](findings.md) and `accepted`: `null`, or, for a danger the project's `bfloo/accepted-dangers.yaml` accepts, `by`: `"file"` and `entry`, the file's `path` from the repository's root, the `line` the entry starts on, its `reason` and `new`, `false` when the merge base's file already holds the entry. |
 | `left_out`       | The tables left out, with `why`: `bfloo`, `extension` or `bookkeeping`.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `checked`        | What the review looked at, by name: `tables`, `columns`, `constraints`, `indexes` and `enum_types`.                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `not_checked`    | What it did not look at, by name: `views`, `functions`, `triggers`, `sequences`, `policies`, `roles`, `grants` and `rows`.                                                                                                                                                                                                                                                                                                                                                                                      |
 | `counts`         | How many findings each severity has: `danger`, `warning` and `note`; and `accepted`, how many findings the project's file accepted.                                                                                                                                                                                                                                                                                                                                                                             |
 | `outcome`        | `passed`, or `failed` when there is a `danger` finding that is not accepted.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
@@ -448,6 +509,9 @@ dangers:
   How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
   Wrote the comment to comment.md.
   Wrote the record to record.json.
@@ -491,6 +555,9 @@ dangers:
   How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -528,6 +595,9 @@ bfloo review · passed · 1 danger accepted
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -555,6 +625,9 @@ bfloo review · passed · 1 danger accepted earlier
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -567,18 +640,41 @@ bfloo review --base HEAD --migrate 'bun run scripts/migrate.ts'
 ```
 
 ```text
-bfloo review · passed · no schema changes
+bfloo review · passed · no changes found in what was checked
 
   HEAD 5c7c1ac ──▶ main 5c7c1ac
   from where main branched off HEAD
 
   0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes
 
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
-The exit code is `0`. When there are changes but no findings, the first line says that no
-destructive or risky steps were found, and the changes are listed.
+The exit code is `0`. A pass speaks only for what was checked: a migration that changes a view, a
+function, a trigger, a sequence, a row-security policy, a role, a grant or rows is not looked at,
+which is why the sentence says `in what was checked`
+([what a snapshot reads and does not read](how-it-works.md#what-a-snapshot-reads)). When there are changes
+but no findings, the first line says that no destructive or risky steps were found in what was
+checked, and the changes are listed:
+
+```text
+bfloo review · passed · no destructive or risky steps found in what was checked
+
+  main 66fa02b ──▶ add-posts 4f00ccd
+  from where add-posts branched off main
+
+  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes
+
+  + posts   table added
+
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+```
 
 ### Use a database you started yourself
 
@@ -634,6 +730,67 @@ is from a migrate command that printed `oops` and exited with code 3:
   ]
 }
 ```
+
+### A migrate command that made no tables
+
+```bash
+bfloo review --base main --migrate 'true'
+```
+
+```text
+✗ bfloo review could not be made: the migrate command made no tables
+
+  command   true
+  commits   main bd31f06 and change cd1e642
+  ended     exit code 0 at both
+
+  Next: check that the command runs your migrations on the database in DATABASE_URL.
+  See what a migrate command must do: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/migrate-command.md
+```
+
+The command ran at both commits and ended with exit code 0, but left the database with no table
+(and none of a migration tool's own): there is nothing to compare, and a review that passed would
+say nothing. The usual causes are a command that reads another variable than the one the Bfloo CLI
+gives the address in (the `DATABASE_URL` in the step is the variable `--url-variable` names), and
+one that only generates files. [Writing a migrate command](migrate-command.md#a-migrate-command-that-made-no-tables)
+lists them. The exit code is `4`, and with `--json` the problem has the kind `replay_failed`.
+
+### A throwaway on another PostgreSQL
+
+```bash
+bfloo review --base main --migrate 'bun run scripts/migrate.ts' --postgres-image postgres:18
+```
+
+```text
+✗ bfloo review could not be made: the throwaway database is PostgreSQL 18, and bfloo reads 16
+
+  image   postgres:18
+
+  Next: use a PostgreSQL 16 image with --postgres-image, or leave the option out.
+```
+
+The Bfloo CLI reads the server's version as soon as it answers, before your commands run, and the
+container it started is removed as on every exit. For an address in `BFLOO_REPLAY_DATABASE_URL` the
+field is `address` (`127.0.0.1:55440/replay`, the host, the port and the database, never a user or
+a password) and the step is `give a PostgreSQL 16 database in BFLOO_REPLAY_DATABASE_URL, or leave
+it unset so bfloo starts one.` The exit code is `4`, and with `--json` the problem has the kind
+`no_database`.
+
+### Another run is using the throwaway database
+
+```text
+✗ bfloo review could not be made: another bfloo run is using the throwaway database
+
+  address   127.0.0.1:55440/replay
+
+  Next: give each run its own database in BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.
+```
+
+Two runs given one address would see each other's tables and migrations. The second is refused
+before it reads or runs anything, and the first is not disturbed; once the first ends, the address
+is free again. The field is the host, the port and the database, never a user or a password. A
+database the Bfloo CLI starts itself is its own to the run, so this never happens to one. The exit
+code is `4`, and with `--json` the problem has the kind `no_database`.
 
 ### A command that runs too long
 

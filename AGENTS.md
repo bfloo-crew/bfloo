@@ -8,7 +8,7 @@ A Bun workspace for the `bfloo` CLI, compiled into one `bfloo` binary. Its packa
 - `words` (`@bfloo/words`): marks a word in a sentence as a path, a variable, a command, a key or
   a name.
 - `error-code` (`@bfloo/error-code`): reads the code an error carries and says it in words.
-- `database` (`@bfloo/database`, private): the connecting code, TLS and read-only sessions included.
+- `database` (`@bfloo/database`, private): the connecting code, TLS and read-only sessions included, and `connection/lock.ts`, an advisory lock on a session of its own.
 - `eslint-config` and `typescript-config`: the lint rules and the tsconfig bases every package uses.
 - `test-harness`: what every package's tests run with, and the playground script.
 - `verify`: runs every check, and holds the specs of the credential and sign-off checks
@@ -116,8 +116,9 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   `findings.md`. Specs hold the manual to the code: a command page's options against its help
   (`commands/options-docs.unit.spec.ts`), `exit-codes.md` against the exit codes
   (`output/exit-codes-docs.unit.spec.ts`), the findings page against the finding codes
-  (`review/findings-docs.unit.spec.ts`), and every page's links, anchors and headings
-  (`packages/verify`, `manual.integration.spec.ts`).
+  (`review/findings-docs.unit.spec.ts`), what a snapshot reads and does not read against the
+  snapshot's two lists (`report/scope-docs.unit.spec.ts`), and every page's links, anchors and
+  headings (`packages/verify`, `manual.integration.spec.ts`).
 - Names under a package's `src/` are kebab-case, folders and files alike (`client-config.ts`),
   each named for its one topic or operation: never `helpers`, `misc`, `common`, `shared` or
   `core`. `lib` is only `src/lib`, the code that knows nothing of the product, and `utils` only

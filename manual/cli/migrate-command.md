@@ -36,7 +36,15 @@ each common tool. If your command meets every rule below, the Bfloo CLI can use 
    are killed, and the run stops.
 9. **It runs on PostgreSQL 16.** The default throwaway database is PostgreSQL 16 without
    extensions. If your migrations need extensions, name an image that has them with
-   `--postgres-image`, or give your own database in `BFLOO_REPLAY_DATABASE_URL`.
+   `--postgres-image`, or give your own database in `BFLOO_REPLAY_DATABASE_URL`, either of them
+   PostgreSQL 16: the Bfloo CLI reads the server's version before your command runs and stops on
+   another major version (`the throwaway database is PostgreSQL 18, and bfloo reads 16`). While
+   `BFLOO_REPLAY_DATABASE_URL` is given, the Bfloo CLI keeps one session open on that database, so a
+   migrate command that drops it fails with "being accessed by other users".
+10. **It makes tables.** Run at the base commit and at the head commit, it must leave at least one
+    table in the database, a migration tool's own table included. A command that ends with exit
+    code 0 and made none is not a pass, as there is nothing to compare: see
+    [A migrate command that made no tables](#a-migrate-command-that-made-no-tables).
 
 ## What you see when it fails
 
@@ -62,6 +70,48 @@ ends `a signal (SIGKILL)`; for the time limit, the step says how to raise `--tim
 that printed nothing has the line `printed   nothing` and no output block.
 The Bfloo CLI keeps the last 64 KB of the output. The throwaway database's address and password
 are replaced by `***` wherever they appear in it.
+
+## A migrate command that made no tables
+
+A command that ends with exit code 0 but leaves the throwaway database with no table, at the base
+commit and at the head commit alike (a migration tool's own table, such as `schema_migrations` or
+`_prisma_migrations`, counts as a table), stops the run with exit code 4:
+
+```text
+✗ bfloo review could not be made: the migrate command made no tables
+
+  command   true
+  commits   main bd31f06 and change cd1e642
+  ended     exit code 0 at both
+
+  Next: check that the command runs your migrations on the database in DATABASE_URL.
+  See what a migrate command must do: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/migrate-command.md
+```
+
+`bfloo gate` says the same, as `bfloo gate could not be made`, before it reads your target. The
+variable in the step is the one the run gave the address in: `DATABASE_URL`, or the name
+`--url-variable` gave. With `--json` the problem has the kind `replay_failed`.
+
+Without this, a command that does nothing would end the review as `passed`, and so would every
+later one. The usual causes:
+
+- **The command reads another variable.** Your tool takes its address from `POSTGRES_URL` or
+  `DB_URL`, and the Bfloo CLI gave the address in `DATABASE_URL`: the tool migrated whatever that
+  other variable named, or nothing. Give `--url-variable` the name your tool reads, or set the
+  tool's own variable from `DATABASE_URL` in the command:
+  `--migrate 'POSTGRES_URL="$DATABASE_URL" npm run migrate'`.
+- **The command only generates files.** `prisma migrate dev`, `drizzle-kit generate` and
+  `rails generate migration` write migration files and apply none. Use the command that applies
+  them (`prisma migrate deploy`, `drizzle-kit migrate`, `rails db:migrate`).
+- **The command runs where there are no migrations.** A monorepo project in a subfolder needs a
+  `cd` first (rule 1), and a command that reads a folder that is not committed finds it empty.
+- **The migrations make no tables at all.** A project whose migrations only create views or
+  functions has nothing the Bfloo CLI reads, and its tool still makes its own table, which passes:
+  this error means not even that table was made.
+
+A first migration is not this error: nothing at the base commit and tables at the head commit
+passes. Neither is tables at the base and none at the head, which is a change like any other, with
+its findings (`table-dropped`).
 
 ## One command for each tool
 

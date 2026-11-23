@@ -13,15 +13,22 @@ The Bfloo CLI does not read your migration files. It runs your own migrate comma
    `--base` (`git merge-base`), so the review shows what the pull request adds, not what the base
    branch gained meanwhile.
 2. It checks that the throwaway database holds no tables. It refuses to replay on a database that
-   does, because your migrations would run on someone's data.
+   does, because your migrations would run on someone's data. It also reads the server's version,
+   in full (`16.15`), before any of your commands runs, and refuses a major version other than 16:
+   the rules that judge a change were measured on PostgreSQL 16. The version is shown in the
+   report (`Replayed on PostgreSQL 16.15.`) and kept in the record as `postgres_version`.
 3. It checks out the base and the head in two temporary git worktrees, so your working folder is
-   not touched.
+   not touched. The worktrees hold the repository's own files only: git submodules are not checked
+   out, so a migration inside one is not run, and the report says so when a commit has any
+   (`submodules` in the record). The worktrees of an earlier run that was killed are removed first.
 4. In the base checkout it runs your `--install` command, if you gave one, then your `--migrate`
    command. It reads a snapshot of the database.
 5. In the head checkout it runs the same commands on the same database. Your migration tool sees
    what the base left, so it applies only the migrations the pull request added. It reads a second
    snapshot.
-6. It compares the two snapshots, and judges the difference.
+6. It compares the two snapshots, and judges the difference. If neither snapshot holds a table, nor
+   a migration tool's own table, your migrate command made nothing to compare, and the run could not
+   be made ([why](migrate-command.md#a-migrate-command-that-made-no-tables)).
 
 Your commands run with your shell's environment, less every variable that starts with `PG` and a
 capital letter (`PGHOST`, `PGPASSWORD`, and the rest), so a tool that connects through libpq
@@ -55,10 +62,24 @@ review compares the base and the head on one database, so it can use them.
 A snapshot does not read:
 
 - Rows. The Bfloo CLI cannot tell how large a table is, or whether a column holds nulls.
-- Sequences, views, functions, triggers, schemas, roles and grants.
+- Views, functions, triggers, sequences, row-security policies, roles and grants.
+- Schemas.
 - Objects that an extension created.
 
-A migration that changes only what a snapshot does not read produces no finding.
+A migration that changes only what a snapshot does not read produces no finding, so a pass says
+nothing of it. A review that finds nothing says so only for what was checked
+(`no destructive or risky steps found in what was checked`), and every report of `bfloo review` and
+`bfloo gate`, whatever its outcome, states both lists. The text ends with two dim lines, after a
+third that names the PostgreSQL the migrations were replayed on; the pull request comment has them
+in one line in italics under the counts, the version as its last sentence; and the record holds
+them as `checked` and `not_checked`, each a list of names that do not change
+([JSON output](json.md)), with the version as `postgres_version`:
+
+```text
+Replayed on PostgreSQL 16.15.
+Checked: tables, columns, constraints, indexes and enum types.
+Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+```
 
 ### Tables it leaves out
 

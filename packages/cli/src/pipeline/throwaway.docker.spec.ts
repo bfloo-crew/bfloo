@@ -1,7 +1,9 @@
 // `startThrowaway` against the real docker: a PostgreSQL that answers on localhost and is removed,
 // the password given through the environment and never in the command, the image reaching docker,
 // the containers of runs that ended swept and those of live ones left, and the problems when
-// Docker is missing or the image can't be started. Each test removes the containers it started.
+// Docker is missing or the image can't be started, and `replayShown` refusing a started throwaway
+// whose version is one bfloo does not read, with the image named and the container removed (a
+// fake reader says the version, as no spec starts another PostgreSQL). Each test removes the containers it started.
 // A second part runs with a fake docker program and no daemon, for the failures a real docker
 // does not give on demand: a start that prints nothing or times out, a port never named, a server
 // that never answers, a list that fails, and the cleanup after each. A start that timed out is
@@ -26,6 +28,7 @@ import {
   throwawayContainers
 } from '../test/docker.fixtures.ts';
 import { DEFAULT_POSTGRES_IMAGE } from './constants.ts';
+import { replayShown } from './replaying.ts';
 import { type StartedThrowaway, startThrowaway } from './throwaway.ts';
 import type { RunProblem } from './types.ts';
 
@@ -115,6 +118,40 @@ async function problemOf(
 function endedProcess(): number {
   return spawnSync(process.execPath, ['-e', '']).pid;
 }
+
+describePostgres('replayShown, a started throwaway on a version bfloo does not read', () => {
+  test(
+    'names the image it started and removes the container, with no command run',
+    async () => {
+      const replayed = await replayShown(
+        { repo: '/', base: 'a', head: 'b', command: 'true', shell: dockerShell(), timeLimit: 5000 },
+        { start: true },
+        PINNED_IMAGE,
+        undefined,
+        { base: 'main', head: 'feature' },
+        () =>
+          Promise.resolve({
+            server: {
+              versionNumber: 180_001,
+              version: '18.1',
+              role: 'postgres',
+              database: 'postgres',
+              superuser: true,
+              tls: null
+            }
+          })
+      );
+      const left = await throwawayContainers();
+
+      expect('problem' in replayed && replayed.kind).toBe('no_database');
+      expect('problem' in replayed && replayed.problem.fields).toEqual([
+        { label: 'image', value: [PINNED_IMAGE] }
+      ]);
+      expect(left).toEqual([]);
+    },
+    START
+  );
+});
 
 describePostgres('startThrowaway', () => {
   test(

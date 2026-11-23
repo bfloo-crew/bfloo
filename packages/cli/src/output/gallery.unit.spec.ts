@@ -3,11 +3,14 @@
 // what they look like together: the review's verdict, direction, counts and a two-item tree, then
 // the next step and a footer, under a verdict that wraps like a terminal's; a review that
 // accepts a danger (as of 2026-11-23), and a failed one with its entry to paste; the mockups of
-// `ping`, `env` and `init`, each as its command's report puts it together; and the help of
+// `ping`, `env` and `init`, each as its command's report puts it together; the errors of a run
+// that made no tables and of a throwaway on another PostgreSQL (as of 2026-11-23); and the help of
 // `review`
 
 import { describe, expect, test } from 'bun:test';
 
+import type { ServerFacts } from '@bfloo/database/connection/session';
+import type { Settings } from '@bfloo/database/connection/settings';
 import { asCommand, asKey, asName, asPath, asVariable, say } from '@bfloo/words';
 
 import { NO_ACCEPTING } from '../acceptance/accepting.ts';
@@ -19,12 +22,16 @@ import { CONFIG_DOCS, CONFIG_PROBLEM_DOCS } from '../config/constants.ts';
 import type { Problem } from '../lib/problems.ts';
 import { MANUAL_FOLDER } from '../manual/constants.ts';
 import { missingOptions } from '../pipeline/options.ts';
+import { refusal } from '../pipeline/refusal.ts';
+import { noTablesProblem } from '../pipeline/replay-problem.ts';
+import { type ThrowawaySource, throwawayVersionProblem } from '../pipeline/throwaway-version.ts';
 import { exitCodesLine } from '../program/help.fixtures.ts';
 import { commandHelp } from '../program/help.ts';
 import { parse } from '../program/parse.ts';
 import { optionsHelp } from '../program/wrong-call.ts';
 import { acceptingAdvice, uncommittedNote } from '../report/accepting.ts';
 import { skippedWords } from '../report/review-words.ts';
+import { checkedWords, notCheckedWords, replayedWords } from '../report/scope-words.ts';
 import { countsLine } from './counts.ts';
 import { directionLines } from './direction.ts';
 import { errorBlock } from './error-block.ts';
@@ -36,7 +43,7 @@ import { renderProblems } from './problem-list.ts';
 import { mark } from './spans.ts';
 import { render } from './terminal.ts';
 import { tree } from './tree.ts';
-import type { Text } from './types.ts';
+import type { Outcome, Text } from './types.ts';
 import { verdictLine } from './verdict.ts';
 
 // The manual's page for the findings
@@ -93,6 +100,9 @@ const REVIEW: Text = [
   indented(['What each finding means: ', urlLink(FINDINGS)], 2),
   [],
   ...footerLines([
+    replayedWords('16.11'),
+    checkedWords(),
+    notCheckedWords(),
     ['Not compared: ', asPath('drizzle.__drizzle_migrations'), " (Drizzle's own table)"]
   ]).map((line) => indented(line, 2))
 ];
@@ -557,6 +567,103 @@ describe('the gallery of ping, env and init', () => {
   });
 });
 
+// The settings of a throwaway somebody gave by address, whose password a message never shows
+const GIVEN_THROWAWAY: Settings = {
+  host: '127.0.0.1',
+  port: 55_440,
+  database: 'replay',
+  user: 'owner',
+  password: 'hunter2',
+  tls: { mode: 'disable', chosen: true },
+  channelBinding: 'prefer',
+  ignored: [],
+  limits: { connect: 1, query: 1 }
+};
+
+// What PostgreSQL 18.1 says of itself, which bfloo, reading 16, refuses
+const SERVER_18: ServerFacts = {
+  versionNumber: 180_001,
+  version: '18.1',
+  role: 'postgres',
+  database: 'replay',
+  superuser: true,
+  tls: null
+};
+
+// What a run ends with when its throwaway runs PostgreSQL 18 and bfloo reads 16, as a text for the
+// command given; a version bfloo reads is a bug of the spec
+function versionRefusal(source: ThrowawaySource, command: 'review' | 'gate'): Outcome {
+  const problem = throwawayVersionProblem(SERVER_18, GIVEN_THROWAWAY, source, {
+    from: 16,
+    to: 16
+  });
+  if (problem === undefined) throw new Error('the version should be refused');
+  return refusal('no_database', [problem], 'text', command);
+}
+
+describe('the gallery of a run that could not be made', () => {
+  test('draws a migrate command that made no tables as the design says in a pipe: the command, both commits, how it ended, the next step and the page', () => {
+    const problem = noTablesProblem({
+      command: 'true',
+      base: { name: 'main', commit: '8db28d1aabbccddeeff00112233445566778899a' },
+      head: { name: 'change', commit: '8d71a90aabbccddeeff00112233445566778899a' }
+    });
+
+    expect(render(refusal('replay_failed', [problem], 'text', 'review').stderr, 0)).toBe(
+      [
+        '✗ bfloo review could not be made: the migrate command made no tables',
+        '',
+        '  command   true',
+        '  commits   main 8db28d1 and change 8d71a90',
+        '  ended     exit code 0 at both',
+        '',
+        '  Next: check that the command runs your migrations on the database in DATABASE_URL.',
+        `  See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('draws a throwaway on another PostgreSQL as the design says in a pipe, naming the image bfloo started it from', () => {
+    expect(
+      render(versionRefusal({ found: 'started', image: 'postgres:18' }, 'review').stderr, 0)
+    ).toBe(
+      [
+        '✗ bfloo review could not be made: the throwaway database is PostgreSQL 18, and bfloo reads 16',
+        '',
+        '  image   postgres:18',
+        '',
+        '  Next: use a PostgreSQL 16 image with --postgres-image, or leave the option out.',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('draws it with the address when the throwaway was given, never its password', () => {
+    const text = render(versionRefusal({ found: 'given' }, 'gate').stderr, 0);
+
+    expect(text).toContain('  address   127.0.0.1:55440/replay');
+    expect(text).toContain(
+      '  Next: give a PostgreSQL 16 database in BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.'
+    );
+    expect(text).not.toContain('hunter2');
+  });
+
+  test('paints the summary bold after a red mark, the command bold and whole, the labels dim, a link', () => {
+    const problem = noTablesProblem({
+      command: 'true',
+      base: { name: 'main', commit: '8db28d1aabbccddeeff00112233445566778899a' },
+      head: { name: 'change', commit: '8d71a90aabbccddeeff00112233445566778899a' }
+    });
+
+    const text = render(refusal('replay_failed', [problem], 'text', 'review').stderr, 16);
+
+    expect(text).toContain('\x1b[2mcommand\x1b[22m');
+    expect(text).toContain('\x1b[1mtrue\x1b[22m');
+    expect(text).toContain(`\x1b[4m\x1b[34m${MANUAL_FOLDER}migrate-command.md\x1b[39m\x1b[24m`);
+  });
+});
+
 describe('the gallery of a config with problems', () => {
   test('draws the problems as the design says in a pipe: numbered, with a fix, and the next step', () => {
     expect(
@@ -649,6 +756,9 @@ describe('the gallery', () => {
         '  Next: fix the danger, or accept it: add this entry to bfloo/accepted-dangers.yaml.',
         `  What each finding means: ${FINDINGS}`,
         '',
+        '  Replayed on PostgreSQL 16.11.',
+        '  Checked: tables, columns, constraints, indexes and enum types.',
+        '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.',
         "  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)",
         ''
       ].join('\n')
@@ -766,6 +876,10 @@ describe('the gallery', () => {
         '  What each finding means:',
         `  ${FINDINGS}`,
         '',
+        '  Replayed on PostgreSQL 16.11.',
+        '  Checked: tables, columns, constraints, indexes and enum types.',
+        '  Not checked: views, functions, triggers, sequences, policies, roles, grants',
+        '  and rows.',
         "  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)",
         ''
       ].join('\n')
@@ -792,6 +906,10 @@ describe('the gallery', () => {
         '  What each finding means:',
         `  \x1b]8;;${FINDINGS}\x1b\\\x1b[4m\x1b[34m${FINDINGS}\x1b[39m\x1b[24m\x1b]8;;\x1b\\`,
         '',
+        '  \x1b[2mReplayed on PostgreSQL 16.11.\x1b[22m',
+        '  \x1b[2mChecked: tables, columns, constraints, indexes and enum types.\x1b[22m',
+        '  \x1b[2mNot checked: views, functions, triggers, sequences, policies, roles, grants\x1b[22m',
+        '  \x1b[2mand rows.\x1b[22m',
         "  \x1b[2mNot compared: \x1b[22m\x1b[36mdrizzle.__drizzle_migrations\x1b[39m\x1b[2m (Drizzle's own table)\x1b[22m",
         ''
       ].join('\n')

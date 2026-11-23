@@ -112,6 +112,13 @@ export interface ReviewInput {
   base: ReviewRevision;
   /** The pull request's head. */
   head: ReviewRevision;
+  /** The throwaway server's version as it names it, such as `16.11` (as of 2026-11-23). */
+  postgresVersion: string;
+  /**
+   * Whether the base or the head holds a `.gitmodules` file, so that the replay, which does not
+   * check submodules out, ran no migration inside one (as of 2026-11-23).
+   */
+  submodules: boolean;
   /** The diff's changes, from `diffSnapshots`. */
   changes: Change[];
   /** The findings of those changes, from `findingsOf`. */
@@ -190,6 +197,17 @@ export interface ReviewRecord {
    * a gate; `null` for a review that named none (as of 2026-11-23).
    */
   database: string | null;
+  /**
+   * The PostgreSQL version the replay ran on, in full as the server names it (`16.11`; `16.4` on
+   * an older minor), so a record says which version judged the change (as of 2026-11-23).
+   */
+  postgresVersion: string;
+  /**
+   * Whether the base or the head holds a `.gitmodules` file: the replay does not check
+   * submodules out, so a migration inside one was not run, and the report says so (as of
+   * 2026-11-23). `false` when neither commit holds one.
+   */
+  submodules: boolean;
   /** Every change between the two snapshots, in the diff's order. */
   changes: Change[];
   /**
@@ -202,6 +220,18 @@ export interface ReviewRecord {
   findings: RecordFinding[];
   /** The tables either snapshot left out, de-duplicated and ordered by schema and name. */
   leftOut: SnapshotLeftOut[];
+  /**
+   * What the run checked, by the stable names of `SNAPSHOT_CHECKED` (`tables`, `columns`,
+   * `constraints`, `indexes`, `enum_types`): what a snapshot reads. A pass speaks only for these
+   * (as of 2026-11-23).
+   */
+  checked: string[];
+  /**
+   * What the run did not check, by the names of `SNAPSHOT_NOT_CHECKED` (`views`, `functions`,
+   * `triggers`, `sequences`, `policies`, `roles`, `grants`, `rows`): what a snapshot does not read
+   * (as of 2026-11-23).
+   */
+  notChecked: string[];
   /**
    * How many findings have each severity and how many were accepted; a count with none is `0`.
    */

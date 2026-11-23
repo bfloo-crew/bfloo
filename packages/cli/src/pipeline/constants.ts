@@ -1,8 +1,10 @@
 // The settings of the pipeline `bfloo review` and `bfloo gate` share: where the throwaway
 // database's address is read from, the defaults of the options left out, the time limit's bounds,
-// the throwaway PostgreSQL bfloo starts with Docker when no address is given, and how many lines
-// of a tool's output an error shows, under which heading
+// the throwaway PostgreSQL bfloo starts with Docker when no address is given, how many lines
+// of a tool's output an error shows, under which heading, and the page a migrate command's job is
+// told on
 
+import { MANUAL_FOLDER } from '../manual/constants.ts';
 import { MS_PER_MINUTE } from '../replay/constants.ts';
 
 /**
@@ -32,6 +34,15 @@ export const MAX_TIME_LIMIT_MINUTES = Math.floor((2 ** 31 - 1) / MS_PER_MINUTE);
  */
 export const DEFAULT_POSTGRES_IMAGE =
   'postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea';
+
+/**
+ * Where a migrate command's job is told: the manual's `migrate-command.md` (as of 2026-11-23,
+ * built from `MANUAL_FOLDER`), which a run that made no tables links to.
+ */
+export const MIGRATE_COMMAND_DOCS = `${MANUAL_FOLDER}migrate-command.md`;
+
+/** The words before that link in the error of a migrate command that made no tables. */
+export const MIGRATE_COMMAND_SEE = 'See what a migrate command must do:';
 
 /**
  * The label every container bfloo starts carries, its value the id of the bfloo process that
@@ -67,6 +78,20 @@ export const READY_TIME_LIMIT = 60_000;
 
 /** The milliseconds between two tries to reach the server. */
 export const READY_RETRY = 100;
+
+/**
+ * The file git keeps a repository's submodules in, at the root of a commit (as of 2026-11-23): a
+ * commit that holds it has submodules, which the replay's worktrees do not check out.
+ */
+export const SUBMODULES_FILE = '.gitmodules';
+
+/**
+ * The key of the advisory lock a run takes on a throwaway database it was given (as of
+ * 2026-11-23), so that two runs of bfloo on one address do not replay on it at once. PostgreSQL
+ * takes one number for a lock's key; this is `bflo` as four bytes, `0x62666c6f`. A lock is
+ * per database, so it never meets a lock another program takes in another one.
+ */
+export const REPLAY_LOCK_KEY = 0x62_66_6c_6f;
 
 /** The bytes of random in the generated password, written as twice as many hex digits. */
 export const PASSWORD_BYTES = 24;

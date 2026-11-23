@@ -13,6 +13,17 @@ import type { EntryField, EntryKey } from './types.ts';
  */
 export const ACCEPTED_DANGERS_FILE = `${BFLOO_FOLDER}/accepted-dangers.yaml`;
 
+/** The bytes in one MiB, which a size is told in. */
+export const BYTES_PER_MIB = 1024 * 1024;
+
+/**
+ * The most bytes a commit's `bfloo/accepted-dangers.yaml` may hold, 1 MiB (as of 2026-11-23): a
+ * larger file is refused as a problem of the file before it is parsed (`loadAcceptances`), so a
+ * mangled one can't make the parse run on without end; the blob itself is read whole first. The
+ * file's manual page (`manual/cli/accepted-dangers.md`) says the limit, and a spec holds it.
+ */
+export const ACCEPTED_DANGERS_MAX_BYTES = BYTES_PER_MIB;
+
 /**
  * Where every option of `bfloo/accepted-dangers.yaml` is told, for a person reading the file: the
  * repository's `manual/cli/accepted-dangers.md` on GitHub, until the manual has a site (as of

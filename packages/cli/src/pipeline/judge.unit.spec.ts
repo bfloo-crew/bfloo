@@ -1,18 +1,24 @@
-// `judge` and `replayOrRefuse`: what both commands do between finding the commits and building
-// their record: the snapshots compared as one database, the findings, the accepted dangers matched
-// to them and each snapshot's left-out tables carried along; and a replay that can't be made ends
-// the run as a refusal, in the form asked for, the checklist finished first
+// `judge`, `madeNoTables` and `replayOrRefuse`: what both commands do between finding the commits
+// and building their record: the snapshots compared as one database, the findings, the accepted
+// dangers matched to them and each snapshot's left-out tables and the server's version carried
+// along; a replay that made no tables, in all the combinations of tables and left-out tables at
+// the two commits; and a replay that can't be made, or a throwaway on a version bfloo does not
+// read, ends the run as a refusal, in the form asked for, the checklist finished first
 
 import { describe, expect, test } from 'bun:test';
 
+import type { ServerFacts } from '@bfloo/database/connection/session';
+
 import { entryFor } from '../acceptance/match.fixtures.ts';
+import { render } from '../output/terminal.ts';
 import type { Outcome } from '../output/types.ts';
 import type { Replayed, ReplayedCommit } from '../replay/types.ts';
 import type { Snapshot, SnapshotLeftOut, SnapshotTable } from '../snapshot/types.ts';
 import { recordedProgress } from '../test/progress.fixtures.ts';
 import type { AcceptedFile } from './accepted-dangers.ts';
 import { checklistOf } from './checklist.ts';
-import { judge, replayOrRefuse } from './judge.ts';
+import { judge, madeNoTables, replayOrRefuse } from './judge.ts';
+import type { ReplayedOn, ServerReader } from './replaying.ts';
 import { throwawayOf } from './repository.ts';
 
 // The table `public.users`, with one column, as the database holds it before the head's migrations
@@ -57,10 +63,16 @@ function ranWith(snapshot: Snapshot): ReplayedCommit {
 
 // A replay whose head's migrations dropped `public.users`, each snapshot leaving out a table of its
 // own name
-const DROPPED: Replayed = {
+const DROPPED: ReplayedOn = {
+  postgresVersion: '16.11',
   before: ranWith({ tables: [USERS], enums: [], leftOut: [leftOutNamed('_before')] }),
   after: ranWith({ tables: [], enums: [], leftOut: [leftOutNamed('_after')] })
 };
+
+// A snapshot that holds the given tables and left-out tables, and no enum type
+function snapshotOf(tables: SnapshotTable[], leftOut: SnapshotLeftOut[]): Snapshot {
+  return { tables, enums: [], leftOut };
+}
 
 // An accepted-dangers file with the entries given, at the repository's root
 function fileWith(entries: AcceptedFile['entries']): AcceptedFile {
@@ -86,7 +98,8 @@ describe('judge', () => {
 
   test('tells a rename from a drop by the ids, as the snapshots are of one database', () => {
     // The same table (same id) under another name
-    const renamed: Replayed = {
+    const renamed: ReplayedOn = {
+      postgresVersion: '16.11',
       before: DROPPED.before,
       after: ranWith({ tables: [{ ...USERS, name: 'people' }], enums: [], leftOut: [] })
     };
@@ -191,5 +204,141 @@ describe('replayOrRefuse', () => {
     await refused('text', checklist);
 
     expect(shown.events.at(-1)).toBe('finish');
+  });
+});
+
+// What a server of the given version says of itself, as the fake reader answers: only the version
+// matters to the check
+function serverOf(version: string): ServerFacts {
+  const [major = '0', minor = '0'] = version.split('.');
+  return {
+    versionNumber: Number(major) * 10_000 + Number(minor),
+    version,
+    role: 'postgres',
+    database: 'throwaway',
+    superuser: true,
+    tls: null
+  };
+}
+
+describe('replayOrRefuse, the version of the throwaway', () => {
+  test('ends the run as one that could not be made when the throwaway runs another PostgreSQL', async () => {
+    const outcome = await refusedOnVersion('18.1', 'text', undefined);
+
+    expect(outcome.exitCode).toBe(4);
+
+    const text = render(outcome.stderr, 0);
+
+    expect(text).toContain('the throwaway database is PostgreSQL 18, and bfloo reads 16');
+    expect(text).toContain('127.0.0.1:1/throwaway');
+    expect(text).not.toContain('secret');
+  });
+
+  test('says it as a no_database problem for --json, with no password in it', async () => {
+    const outcome = await refusedOnVersion('17.2', 'json', undefined);
+
+    const document = outcome.stdout.join('\n');
+
+    expect(outcome.exitCode).toBe(4);
+    expect(document).toContain('"kind":"no_database"');
+    expect(document).toContain('PostgreSQL 17, and bfloo reads 16');
+    expect(document).toContain('Give a PostgreSQL 16 database in BFLOO_REPLAY_DATABASE_URL');
+    expect(document).not.toContain('secret');
+  });
+
+  test('finishes the checklist, with a line of its own as failed, before the error', async () => {
+    const shown = recordedProgress();
+
+    await refusedOnVersion('15.4', 'text', checklistOf('text', shown.start));
+
+    expect(shown.events).toContain('fail Could not prepare the replay');
+    expect(shown.events.at(-1)).toBe('finish');
+  });
+
+  test('says a database that cannot be asked its version as one that cannot be read', async () => {
+    const outcome = await refusedRead(
+      () => Promise.resolve({ problem: { what: ['it refused the connection'] } }),
+      'text',
+      undefined
+    );
+
+    expect(outcome.exitCode).toBe(4);
+    expect(JSON.stringify(outcome.stderr)).toContain('could not be read');
+  });
+});
+
+// What `replayOrRefuse` ends with when the fake reader answers as given, so no server of another
+// version is started; an answer that lets the replay start is a bug of the spec
+async function refusedRead(
+  readVersion: ServerReader,
+  format: 'text' | 'json',
+  shown: ReturnType<typeof checklistOf>
+): Promise<Outcome> {
+  const result = await replayOrRefuse({ ...input(format, shown), readVersion });
+  if (!('outcome' in result)) throw new Error('the replay should have stopped');
+  return result.outcome;
+}
+
+// What `replayOrRefuse` ends with when the throwaway answers with a version bfloo does not read
+function refusedOnVersion(
+  version: string,
+  format: 'text' | 'json',
+  shown: ReturnType<typeof checklistOf>
+): Promise<Outcome> {
+  return refusedRead(() => Promise.resolve({ server: serverOf(version) }), format, shown);
+}
+
+describe('madeNoTables', () => {
+  // A replay with the tables and the left-out tables given at each commit
+  function replayWith(
+    base: { tables?: SnapshotTable[]; leftOut?: SnapshotLeftOut[] },
+    head: { tables?: SnapshotTable[]; leftOut?: SnapshotLeftOut[] }
+  ): Replayed {
+    return {
+      before: ranWith(snapshotOf(base.tables ?? [], base.leftOut ?? [])),
+      after: ranWith(snapshotOf(head.tables ?? [], head.leftOut ?? []))
+    };
+  }
+
+  test('is true when neither commit holds a table or a left-out table', () => {
+    expect(madeNoTables(replayWith({}, {}))).toBe(true);
+  });
+
+  test('is false for a first migration: nothing at the base, a table at the head', () => {
+    expect(madeNoTables(replayWith({}, { tables: [USERS] }))).toBe(false);
+  });
+
+  test('is false for tables at the base and none at the head, which is a real change', () => {
+    expect(madeNoTables(replayWith({ tables: [USERS] }, {}))).toBe(false);
+  });
+
+  test('is false for tables at both commits', () => {
+    expect(madeNoTables(replayWith({ tables: [USERS] }, { tables: [USERS] }))).toBe(false);
+  });
+
+  test('is false for a project whose tool made only its own bookkeeping table, at the head', () => {
+    expect(madeNoTables(replayWith({}, { leftOut: [leftOutNamed('_prisma_migrations')] }))).toBe(
+      false
+    );
+  });
+
+  test('is false for a left-out table at the base alone', () => {
+    expect(madeNoTables(replayWith({ leftOut: [leftOutNamed('_prisma_migrations')] }, {}))).toBe(
+      false
+    );
+  });
+
+  test('is false for a left-out table at both commits and no table at either', () => {
+    const left = [leftOutNamed('_prisma_migrations')];
+
+    expect(madeNoTables(replayWith({ leftOut: left }, { leftOut: left }))).toBe(false);
+  });
+});
+
+describe('judge, the version', () => {
+  test('carries the PostgreSQL version the replay ran on, as the server named it', () => {
+    const judged = judge({ replayed: { ...DROPPED, postgresVersion: '16.4' }, file: fileWith([]) });
+
+    expect(judged.postgresVersion).toBe('16.4');
   });
 });

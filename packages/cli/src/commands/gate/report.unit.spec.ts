@@ -29,6 +29,14 @@ import { exitCodeOf, renderGate } from './report.ts';
 // The line saying where each finding is told, as the report indents it
 const DOCS_LINE = `  What each finding means: ${FINDINGS_DOCS}`;
 
+// The three lines that end every gate, after a blank line (as of 2026-11-23): which PostgreSQL it
+// ran on (the fixtures' `16.11`), what was checked and what was not
+const SCOPE = [
+  '  Replayed on PostgreSQL 16.11.',
+  '  Checked: tables, columns, constraints, indexes and enum types.',
+  '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
+];
+
 // The line that says where accepting a danger is told, above the line of the findings' page
 const ACCEPT_LINE = `  How to accept a danger: ${ACCEPTED_DANGERS_DOCS}`;
 
@@ -82,6 +90,8 @@ describe('renderGate: the verdict', () => {
         ...MATCHING,
         '',
         '  0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
+        '',
+        ...SCOPE,
         ''
       ].join('\n')
     );
@@ -335,6 +345,8 @@ describe('renderGate: the drift', () => {
         '  └─ ✗ age     column only on production (integer, NOT NULL, default 0)',
         '',
         '  Next: put production right, or deploy what it holds. Nothing lets drift through.',
+        '',
+        ...SCOPE,
         ''
       ].join('\n')
     );
@@ -497,6 +509,8 @@ describe('renderGate: the findings and the changes', () => {
         DEPLOY_LINE,
         ACCEPT_LINE,
         DOCS_LINE,
+        '',
+        ...SCOPE,
         ''
       ].join('\n')
     );
@@ -898,7 +912,59 @@ describe('renderGate: the footer', () => {
 
   test('says where the record was written, last', () => {
     expect(shown(gateRecordWith(), 'out/record.json')).toEndWith(
-      ['', '  Wrote the record to out/record.json.', ''].join('\n')
+      [...SCOPE, '  Wrote the record to out/record.json.', ''].join('\n')
+    );
+  });
+
+  test('says what was checked and what was not in a gate that passed, was blocked or accepted', () => {
+    const texts = [
+      shown(gateRecordWith()),
+      shown(gateRecordWith({ drift: [CHANGES['table-removed']] })),
+      shown(gateRecordWith({ findings: [FINDINGS['column-dropped']] })),
+      shown(gateRecordWith({ findings: [FINDINGS['column-dropped']], acceptDanger: true }))
+    ];
+
+    expect(texts.map((text) => text.split('\n').slice(-4))).toEqual(
+      texts.map(() => [...SCOPE, ''])
+    );
+  });
+
+  test('says the version the record holds, directly before the Checked line', () => {
+    const lines = shown(gateRecordWith({ postgresVersion: '16.4' })).split('\n');
+    const replayed = lines.indexOf('  Replayed on PostgreSQL 16.4.');
+
+    expect(replayed).toBeGreaterThan(0);
+    expect(lines[replayed + 1]).toStartWith('  Checked:');
+  });
+
+  test('puts the three lines after a blank line, below the link and above the tables left out', () => {
+    const record = gateRecordWith({
+      findings: [FINDINGS['column-dropped']],
+      baseLeftOut: [{ namespace: 'bfloo', name: 'runs', why: 'bfloo' }]
+    });
+    const lines = shown(record).split('\n');
+    const checked = lines.indexOf(SCOPE[0] ?? '');
+
+    expect(lines[checked - 2]).toBe(DOCS_LINE);
+    expect(lines[checked - 1]).toBe('');
+    expect(lines[checked + 3]).toStartWith('  Not compared:');
+  });
+
+  test('wraps the lines under themselves on a terminal 40 columns wide, and shows them dim in colour', () => {
+    const lines = render(renderGate(gateRecordWith()), 0, 40).split('\n');
+
+    expect(lines.slice(-8)).toEqual([
+      '',
+      '  Replayed on PostgreSQL 16.11.',
+      '  Checked: tables, columns, constraints,',
+      '  indexes and enum types.',
+      '  Not checked: views, functions,',
+      '  triggers, sequences, policies, roles,',
+      '  grants and rows.',
+      ''
+    ]);
+    expect(render(renderGate(gateRecordWith()), 16)).toContain(
+      `  \x1b[2m${SCOPE[0]?.trim()}\x1b[22m\n`
     );
   });
 

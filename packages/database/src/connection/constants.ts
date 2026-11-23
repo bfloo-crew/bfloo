@@ -9,6 +9,12 @@ import type { Names } from './settings.ts';
 /** The name a connection gives itself to the server, as `application_name`. */
 export const APPLICATION_NAME = 'bfloo';
 
+/**
+ * How long a connection that asked for keep-alive is idle before the first probe is sent, 30
+ * seconds (as of 2026-11-23): short enough for a NAT or load balancer with a minute's idle limit.
+ */
+export const KEEP_ALIVE_DELAY_MILLIS = 30_000;
+
 /** The code of the error a connection gives when the server wants a password it doesn't have. */
 export const NO_PASSWORD = 'BFLOO_NO_PASSWORD';
 

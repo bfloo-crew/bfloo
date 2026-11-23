@@ -1,14 +1,20 @@
 // A replay that stopped, said in a person's words as a problem of the run (`RunProblem`): which of
 // the team's commands failed and how it ended, a database that isn't empty or can't be read, a
-// commit git can't check out
+// commit git can't check out; and a replay that ran and made no tables (as of 2026-11-23)
 
 import { withoutEscapes } from '@bfloo/terminal';
 import { asCommand, asName, asVariable, say, type Words } from '@bfloo/words';
 
 import { shortCommit } from '../lib/git.ts';
-import { MS_PER_MINUTE, MS_PER_SECOND } from '../replay/constants.ts';
+import { DEFAULT_URL_VARIABLE, MS_PER_MINUTE, MS_PER_SECOND } from '../replay/constants.ts';
 import type { Ended, ReplayProblem } from '../replay/types.ts';
-import { COMMAND_OUTPUT_HEADING, DATABASE_VARIABLE, LINES_SHOWN } from './constants.ts';
+import {
+  COMMAND_OUTPUT_HEADING,
+  DATABASE_VARIABLE,
+  LINES_SHOWN,
+  MIGRATE_COMMAND_DOCS,
+  MIGRATE_COMMAND_SEE
+} from './constants.ts';
 import { noGitProblem, unknownRefProblem } from './repository.ts';
 import type { ReplayNames, RunProblem } from './types.ts';
 
@@ -53,6 +59,50 @@ function commandNext(ended: Ended, name: string): Words {
     default:
       return say`run the command in a clean checkout of ${asName(name)} to see why.`;
   }
+}
+
+// A commit as the report names it: its name and its short hash, `main 8db28d1`; the hash alone when
+// it is the name
+function commitWords(name: string, commit: string): string {
+  const short = shortCommit(commit);
+  return short === name ? short : `${name} ${short}`;
+}
+
+/**
+ * Says that the migrate command ran at both commits and made no tables, as a problem of the run
+ * (as of 2026-11-23): a command that does nothing, or reads another variable than the address it
+ * was given, passes at both commits and leaves nothing to compare, so the run is no pass.
+ *
+ * @param input - What the run knows.
+ * @param input.command - The migrate command, as given.
+ * @param input.urlVariable - The variable the address was passed in; left out: `DATABASE_URL`.
+ * @param input.base - The base: the name the report gives it and the commit the replay started from.
+ * @param input.head - The head: the name the report gives it and its commit.
+ * @returns The problem: the command, both commits, how it ended (`exit code 0 at both`, as a
+ * command that failed is a problem of its own), to check that it runs the migrations on the
+ * database in the variable, and the page that tells what a migrate command must do.
+ */
+export function noTablesProblem(input: {
+  command: string;
+  urlVariable?: string;
+  base: { name: string; commit: string };
+  head: { name: string; commit: string };
+}): RunProblem {
+  return {
+    what: say`the migrate command made no tables`,
+    fields: [
+      { label: 'command', value: [asCommand(input.command)] },
+      {
+        label: 'commits',
+        value: [
+          `${commitWords(input.base.name, input.base.commit)} and ${commitWords(input.head.name, input.head.commit)}`
+        ]
+      },
+      { label: 'ended', value: say`exit code 0 at both` }
+    ],
+    next: say`check that the command runs your migrations on the database in ${asVariable(input.urlVariable ?? DEFAULT_URL_VARIABLE)}.`,
+    see: { see: MIGRATE_COMMAND_SEE, url: MIGRATE_COMMAND_DOCS }
+  };
 }
 
 /**

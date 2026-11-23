@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { clientConfig } from './client-config.ts';
-import { NO_PASSWORD } from './constants.ts';
+import { KEEP_ALIVE_DELAY_MILLIS, NO_PASSWORD } from './constants.ts';
 import type { Settings } from './settings.ts';
 
 // A connection to db.example.com with a password, its TLS chosen as verify-full
@@ -39,6 +39,18 @@ describe('clientConfig', () => {
       query_timeout: 5000,
       enableChannelBinding: true,
       ssl: { rejectUnauthorized: true }
+    });
+  });
+
+  // A session that sits idle (the lock's) must not be dropped silently by a NAT or a balancer
+  test('asks for keep-alive probes only when told to', () => {
+    const plain = clientConfig(SETTINGS);
+    const kept = clientConfig(SETTINGS, undefined, { keepAlive: true });
+
+    expect(plain.keepAlive).toBeUndefined();
+    expect({ on: kept.keepAlive, delay: kept.keepAliveInitialDelayMillis }).toEqual({
+      on: true,
+      delay: KEEP_ALIVE_DELAY_MILLIS
     });
   });
 

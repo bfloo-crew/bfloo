@@ -7,6 +7,7 @@ import { withFullStop } from '../lib/utils/english.ts';
 import { COULD_NOT_BE_MADE } from '../output/constants.ts';
 import { errorBlock, keptLines } from '../output/error-block.ts';
 import { type JsonProblem, problemsJson } from '../output/json.ts';
+import { urlLink } from '../output/links.ts';
 import type { Line, Outcome } from '../output/types.ts';
 import type { Format } from '../program/types.ts';
 import type { RunCommand, RunProblem } from './types.ts';
@@ -46,9 +47,13 @@ function messageOf(problem: RunProblem, command: RunCommand): string {
   const fix = problem.fix ?? [];
   const fixed = fix.length === 0 ? '' : `\nFix:\n${fix.join('\n')}\n`;
 
-  // 4. The next step, after the output and the fix on a line of its own, else after the sentences
+  // 4. The next step, after the output and the fix on a line of its own, else after the sentences;
+  // the page that tells more follows it (step 5)
   const apart = `${shown}${fixed}`;
-  return `${sentences}${apart === '' ? ' ' : apart}${capitalised(problem.next)}`;
+
+  // 5. The page that tells more, after the next step as the text shows it (as of 2026-11-23)
+  const see = problem.see === undefined ? '' : ` ${problem.see.see} ${problem.see.url}`;
+  return `${sentences}${apart === '' ? ' ' : apart}${capitalised(problem.next)}${see}`;
 }
 
 // A problem as the lines of an error: its summary, fields, output and next step
@@ -58,7 +63,8 @@ function blockOf(problem: RunProblem, command: RunCommand): Line[] {
     ...(problem.fields === undefined ? {} : { fields: problem.fields }),
     ...(problem.output === undefined ? {} : { output: problem.output }),
     ...(problem.fix === undefined ? {} : { fix: problem.fix }),
-    next: problem.next
+    next: problem.next,
+    ...(problem.see === undefined ? {} : { see: [`${problem.see.see} `, urlLink(problem.see.url)] })
   });
 }
 
@@ -67,7 +73,8 @@ function blockOf(problem: RunProblem, command: RunCommand): Line[] {
  * each problem (`errorBlock`: a summary, labelled fields, the end of a tool's output, one
  * `Next:`), a blank line between them, or on stdout as a `--json` document's `problems`, one per
  * problem, its message the same in one string: the summary and each `label: value` as sentences,
- * the heading and the last lines of the tool's output on lines of their own, then the next step. A
+ * the heading and the last lines of the tool's output on lines of their own, then the next step
+ * and, when the problem has one, the page that tells more (`see`, as of 2026-11-23). A
  * run that could not be made writes no file; only `write_failed` comes after a run that was made,
  * and after the files that could be written were.
  *

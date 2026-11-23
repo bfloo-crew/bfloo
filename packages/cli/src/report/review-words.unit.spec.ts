@@ -140,14 +140,22 @@ describe('verdictSentence', () => {
     expect(plain(verdictSentence(record))).toBe('1 danger blocks this pull request');
   });
 
-  test('says there is nothing risky when there are changes and no findings', () => {
+  test('says nothing risky was found in what was checked when there are changes and no findings', () => {
     expect(plain(verdictSentence(recordOf({ changes: [CHANGES['table-added']] })))).toBe(
-      'no destructive or risky steps'
+      'no destructive or risky steps found in what was checked'
     );
   });
 
-  test('says there are no schema changes when there is nothing', () => {
-    expect(plain(verdictSentence(recordOf()))).toBe('no schema changes');
+  test('says no changes were found in what was checked when there is nothing', () => {
+    expect(plain(verdictSentence(recordOf()))).toBe('no changes found in what was checked');
+  });
+
+  test('leaves the sentences of the other verdicts as they were', () => {
+    const warned = recordOf({ findings: [FINDINGS['table-renamed']] });
+    const failed = recordOf({ findings: [FINDINGS['column-dropped']] });
+
+    expect(plain(verdictSentence(warned))).toBe('no dangers; 1 warning to read');
+    expect(plain(verdictSentence(failed))).toBe('1 danger blocks this pull request');
   });
 });
 

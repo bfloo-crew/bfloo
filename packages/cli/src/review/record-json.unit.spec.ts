@@ -38,6 +38,7 @@ const KEYS = [
   'can_lose_data',
   'changes',
   'check_stored',
+  'checked',
   'code',
   'collation',
   'collation_oid',
@@ -84,6 +85,7 @@ const KEYS = [
   'namespace',
   'new',
   'no_inherit',
+  'not_checked',
   'not_null',
   'note',
   'nulls_not_distinct',
@@ -97,6 +99,7 @@ const KEYS = [
   'parent_name',
   'parent_namespace',
   'path',
+  'postgres_version',
   'preceded_by',
   'predicate_stored',
   'reason',
@@ -108,6 +111,7 @@ const KEYS = [
   'rewrites',
   'sentence',
   'severity',
+  'submodules',
   'table',
   'table_kind',
   'table_oid',
@@ -226,6 +230,8 @@ describe('snakeCase', () => {
     { name: 'formatVersion', snake: 'format_version' },
     { name: 'bflooVersion', snake: 'bfloo_version' },
     { name: 'leftOut', snake: 'left_out' },
+    { name: 'notChecked', snake: 'not_checked' },
+    { name: 'postgresVersion', snake: 'postgres_version' },
     { name: 'notNull', snake: 'not_null' },
     { name: 'typeOid', snake: 'type_oid' },
     { name: 'onDeleteColumns', snake: 'on_delete_columns' },
@@ -320,6 +326,12 @@ describe('snakeKeys', () => {
 });
 
 describe('recordJson', () => {
+  test('writes whether the repository has git submodules as `submodules`, true or false', () => {
+    expect(recordJson(recordOf({ submodules: true }))).toMatchObject({ submodules: true });
+    expect(recordJson(gateRecordWith({ submodules: true }))).toMatchObject({ submodules: true });
+    expect(recordJson(recordOf())).toMatchObject({ submodules: false });
+  });
+
   test('writes the review record with its top-level keys in snake_case', () => {
     expect(recordJson(recordOf())).toEqual({
       format_version: 1,
@@ -327,9 +339,22 @@ describe('recordJson', () => {
       base: { ref: 'main', commit: 'a'.repeat(40) },
       head: { ref: 'feat/x', commit: 'b'.repeat(40) },
       database: null,
+      postgres_version: '16.11',
+      submodules: false,
       changes: [],
       findings: [],
       left_out: [],
+      checked: ['tables', 'columns', 'constraints', 'indexes', 'enum_types'],
+      not_checked: [
+        'views',
+        'functions',
+        'triggers',
+        'sequences',
+        'policies',
+        'roles',
+        'grants',
+        'rows'
+      ],
       counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
       outcome: 'passed'
     });
@@ -384,9 +409,22 @@ describe('recordJson', () => {
       base: { ref: 'main', commit: 'a'.repeat(40) },
       head: { ref: 'feat/x', commit: 'b'.repeat(40) },
       database: null,
+      postgres_version: '16.11',
+      submodules: false,
       changes: [],
       findings: [],
       left_out: [],
+      checked: ['tables', 'columns', 'constraints', 'indexes', 'enum_types'],
+      not_checked: [
+        'views',
+        'functions',
+        'triggers',
+        'sequences',
+        'policies',
+        'roles',
+        'grants',
+        'rows'
+      ],
       counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
       environment: 'production',
       drift: [],

@@ -16,6 +16,7 @@ import {
   repositoryOf,
   throwawayOf
 } from '../../pipeline/repository.ts';
+import { hasSubmodules } from '../../pipeline/submodules.ts';
 import type { RunProblem } from '../../pipeline/types.ts';
 import { writeOutput } from '../../pipeline/write.ts';
 import { formatOf } from '../../program/options.ts';
@@ -118,8 +119,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   await shown?.finish();
 
   // 8. What the head's migrations did, judged, the dangers the file accepts among them, and the
-  // record made of it. The record's base keeps the ref as typed and holds the merge base's commit.
-  // The entries to paste name the database only when `--db` did
+  // record made of it. The record's base keeps the ref as typed and holds the merge base's commit,
+  // and says whether either commit has git submodules, which the replay did not check out. The
+  // entries to paste name the database only when `--db` did
   const { accepting, ...judged } = judge({
     replayed,
     file: acceptedFile,
@@ -132,6 +134,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     base: { ref: options.base, commit: mergeBase },
     head: { ref: options.head, commit: commits.headCommit },
     ...judged,
+    submodules: hasSubmodules(root, [mergeBase, commits.headCommit], shell),
     ...(options.database === undefined ? {} : { database: options.database })
   });
 
@@ -210,16 +213,21 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  *
  * Exit code 0 when the check passes; 1 when it fails (a danger finding no entry accepts), and for
  * that alone; 2 when `--base` or `--migrate` is left out, `--time-limit` is no whole number of
- * minutes from 1 to 35791, `--db` is no name by the config's rule or (where the folder's config is sound) names a
- * database it doesn't cover, or `--comment` and `--record` are one file; 4 when the review could
- * not be made: no git repository, the database's variable unusable, or unset with Docker not
- * installed or not running or an image that can't be started, a ref that names no commit or two
- * with no commit in common, a `bfloo/accepted-dangers.yaml` at the head commit that breaks a rule
- * (read and checked before the throwaway database starts or a migration runs; as of 2026-11-23),
- * a database that isn't empty, a command that failed or timed out, or a file that can't be
- * written (after the review is printed and the other file written; with `--json`, the problem is
- * printed instead of the record). A pipeline thus tells a migration that is dangerous (1) from a
- * tool that could not check it (4).
+ * minutes from 1 to 35791, `--db` is no name by the config's rule or (where the folder's config is
+ * sound) names a database it doesn't cover, or `--comment` and `--record` are one file; 4 when the
+ * review could not be made: no git repository, the database's variable unusable, or unset with
+ * Docker not installed or not running or an image that can't be started, a ref that names no
+ * commit or two with no commit in common, a `bfloo/accepted-dangers.yaml` at the head commit that
+ * breaks a rule (read and checked before the throwaway database starts or a migration runs; as of
+ * 2026-11-23; a file of more than 1 MiB is such a problem), a database that isn't empty, a given
+ * database another bfloo run holds the lock of (`no_database`; as of 2026-11-23), a throwaway on a
+ * PostgreSQL other than 16 (its version is read once it answers, before any command runs, and kept
+ * in the record as `postgres_version`; as of 2026-11-23), a command that failed or timed out, a
+ * migrate command that ended with exit code 0 and made no tables at either commit
+ * (`replay_failed`, so a command that does nothing is no pass; as of 2026-11-23), or a file that
+ * can't be written (after the review is printed and the other file written; with `--json`, the
+ * problem is printed instead of the record). A pipeline thus tells a migration that is dangerous
+ * (1) from a tool that could not check it (4).
  *
  * The project's config is not needed: where the folder has a sound one, `--db` and the `database`
  * of each accepted danger are checked against its databases; where it has none, or one with

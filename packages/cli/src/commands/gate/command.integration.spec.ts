@@ -10,7 +10,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path';
 import { Client } from 'pg';
 
-import { closedPort } from '@bfloo/database/test/postgres.fixtures';
+import { type HeldLock, takeLock } from '@bfloo/database/connection/lock';
+import { closedPort, settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import {
   createRepo,
   type DatabaseConnection,
@@ -26,11 +27,14 @@ import {
 } from '@bfloo/test-harness';
 
 import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
+import { MANUAL_FOLDER } from '../../manual/constants.ts';
 import { render } from '../../output/terminal.ts';
+import { REPLAY_LOCK_KEY } from '../../pipeline/constants.ts';
 import { run } from '../../program/run.ts';
 import { VERSION } from '../../program/version.ts';
 import { FINDINGS_DOCS } from '../../review/constants.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
+import { MASKED_VERSION, maskedVersion, versionOf } from '../../test/server-version.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
 // The rule above and below the entries to paste, as a pipe shows it: 30 columns, two spaces in
@@ -41,6 +45,14 @@ const MIGRATOR = join(import.meta.dirname, '../../test/migrator.fixtures.ts');
 
 // The command that runs the test migrator, with the bun that runs the tests
 const MIGRATE = `"${process.execPath}" "${MIGRATOR}"`;
+
+// What the text's footer says first, after a blank line: which PostgreSQL it ran on (masked), what
+// was checked and what was not, in every report that was made (as of 2026-11-23)
+const SCOPE_LINES = [
+  `  Replayed on PostgreSQL ${MASKED_VERSION}.`,
+  '  Checked: tables, columns, constraints, indexes and enum types.',
+  '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
+];
 
 // What the text says of the tables left out, in its footer: every run here leaves out the
 // migration tool's table the test migrator keeps
@@ -161,12 +173,13 @@ function droppingAColumn() {
   );
 }
 
-// `bfloo gate` with its arguments in a folder, with the shell given, as a person reads its outcome
+// `bfloo gate` with its arguments in a folder, with the shell given, as a person reads its outcome,
+// the run's server version masked (`maskedVersion`) so no expected text knows its minor
 async function gate(args: string[], cwd: string, shell: Record<string, string>) {
   const outcome = await run(['gate', ...args], COMMANDS, { cwd, shell });
   return {
     exitCode: outcome.exitCode,
-    stdout: render(outcome.stdout, 0),
+    stdout: maskedVersion(render(outcome.stdout, 0)),
     stderr: render(outcome.stderr, 0)
   };
 }
@@ -208,6 +221,14 @@ async function withEmptyThrowaway(shell: Record<string, string>) {
     connection: next.connection,
     shell: { ...shell, BFLOO_REPLAY_DATABASE_URL: urlOf(next.connection) }
   };
+}
+
+// The lock another run of bfloo holds on a throwaway database while it replays, taken by the test;
+// the test releases it. Fails when it can't be taken
+async function holdingThrowaway(connection: DatabaseConnection): Promise<HeldLock> {
+  const held = await takeLock(settingsOf(connection), REPLAY_LOCK_KEY);
+  if (!('lock' in held)) throw new Error('The test could not take the lock.');
+  return held.lock;
 }
 
 // The first seven characters of the commit a ref names in a repository, as the text shows it
@@ -263,7 +284,7 @@ async function readOnlyRole(connection: DatabaseConnection, sql: Client) {
 describePostgres("the run's server", () => {
   describe('bfloo gate, a deploy that goes through', () => {
     test('passes safe changes on a target that is what the base deploys, writing the record', async () => {
-      const { repo, shell } = await addingATable();
+      const { repo, shell, throwaway } = await addingATable();
       const record = join(tempFolder(), 'record.json');
 
       const outcome = await gate(argsOf('--record', record), repo, shell);
@@ -280,6 +301,7 @@ describePostgres("the run's server", () => {
           '',
           '  + posts   table added',
           '',
+          ...SCOPE_LINES,
           LEFT_OUT_LINE,
           `  Wrote the record to ${record}.`
         ),
@@ -295,6 +317,8 @@ describePostgres("the run's server", () => {
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         environment: 'production',
         database: 'main',
+        postgres_version: await versionOf(throwaway.connection),
+        submodules: false,
         changes: written.changes,
         findings: [],
         left_out: [
@@ -304,6 +328,17 @@ describePostgres("the run's server", () => {
             why: 'bookkeeping',
             tool: 'Rails, golang-migrate, dbmate and Ecto'
           }
+        ],
+        checked: ['tables', 'columns', 'constraints', 'indexes', 'enum_types'],
+        not_checked: [
+          'views',
+          'functions',
+          'triggers',
+          'sequences',
+          'policies',
+          'roles',
+          'grants',
+          'rows'
         ],
         counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
         drift: [],
@@ -342,6 +377,7 @@ describePostgres("the run's server", () => {
           '',
           '  + posts   table added',
           '',
+          ...SCOPE_LINES,
           LEFT_OUT_LINE
         ),
         stderr: ''
@@ -470,6 +506,7 @@ describePostgres("the run's server", () => {
           '',
           '  Next: put production right, or deploy what it holds. Nothing lets drift through.',
           '',
+          ...SCOPE_LINES,
           LEFT_OUT_LINE
         )
       );
@@ -614,9 +651,22 @@ describePostgres("the run's server", () => {
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         environment: 'production',
         database: 'main',
+        postgres_version: MASKED_VERSION,
+        submodules: false,
         changes: printed.changes,
         findings: printed.findings,
         left_out: printed.left_out,
+        checked: ['tables', 'columns', 'constraints', 'indexes', 'enum_types'],
+        not_checked: [
+          'views',
+          'functions',
+          'triggers',
+          'sequences',
+          'policies',
+          'roles',
+          'grants',
+          'rows'
+        ],
         counts: { danger: 1, warning: 0, note: 0, accepted: 0 },
         drift: [],
         outcome: 'blocked'
@@ -1025,6 +1075,7 @@ describePostgres("the run's server", () => {
         '',
         '  Next: put production right, or deploy what it holds. Nothing lets drift through.',
         '',
+        ...SCOPE_LINES,
         LEFT_OUT_LINE
       );
     }
@@ -1163,6 +1214,88 @@ describePostgres("the run's server", () => {
       expectNoAddress(text.stderr + asJson.stdout, next.connection);
     });
 
+    test('refuses a migrate command that made no tables, before it reads the target, writing no record', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await refusedGate(argsWith('true'), repo, shell);
+
+      expect(outcome).toEqual({
+        exitCode: 4,
+        stdout: '',
+        stderr: linesOf(
+          '✗ bfloo gate could not be made: the migrate command made no tables',
+          '',
+          '  command   true',
+          `  commits   main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}`,
+          '  ended     exit code 0 at both',
+          '',
+          '  Next: check that the command runs your migrations on the database in DATABASE_URL.',
+          `  See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`
+        ),
+        wrote: false
+      });
+    });
+
+    test('finishes the checklist after the two replays and never starts the step that reads the target', async () => {
+      const { repo, shell } = await addingATable();
+      const shown = recordedProgress();
+
+      await run(['gate', ...argsWith('true')], COMMANDS, {
+        cwd: repo,
+        shell,
+        progress: shown.start
+      });
+
+      expect(shown.events).toEqual([
+        'start transient checklist',
+        'task Checking production…',
+        'succeed Checked production',
+        'task Using the database…',
+        'succeed Used the database in BFLOO_REPLAY_DATABASE_URL',
+        'task Running the migrations at main~1…',
+        'succeed Ran the migrations at main~1',
+        'task Running the migrations at main…',
+        'succeed Ran the migrations at main',
+        'finish'
+      ]);
+    });
+
+    test('says a migrate command that made no tables as a replay_failed problem with --json, the variable it was given', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await gate(
+        argsWith('true', '--url-variable', 'MIGRATIONS_URL', '--json'),
+        repo,
+        shell
+      );
+
+      expect(outcome.exitCode).toBe(4);
+      expect(outcome.stderr).toBe('');
+      expect(JSON.parse(outcome.stdout)).toEqual({
+        problems: [
+          {
+            kind: 'replay_failed',
+            message: `bfloo gate could not be made: the migrate command made no tables. command: true. commits: main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}. ended: exit code 0 at both. Check that the command runs your migrations on the database in MIGRATIONS_URL. See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`
+          }
+        ]
+      });
+    });
+
+    test('passes a first migration: nothing at the deployed commit, tables at the head', async () => {
+      const { repo, shell } = await deploy(
+        { 'migrations/.keep': '' },
+        { 'marker.txt': '', 'migrations/001.sql': USERS }
+      );
+      // The migrator runs only where the marker file is, which only the head holds
+      const migrate = `if [ -f marker.txt ]; then ${MIGRATE}; fi`;
+
+      const outcome = await gate(argsWith(migrate), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout).toContain('table added');
+    });
+
     test('says a migrate command that fails as a replay_failed problem, writing no record', async () => {
       const { repo, shell } = await addingATable();
 
@@ -1195,6 +1328,82 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).not.toContain('hunter2secret');
       expect(outcome.stderr).not.toContain('secret-pw');
       expect(outcome.wrote).toBe(false);
+    });
+  });
+
+  describe('bfloo gate, the PostgreSQL it replayed on', () => {
+    test('says the throwaway server’s own version in full in the footer and the record', async () => {
+      const { repo, shell, throwaway } = await addingATable();
+      const record = join(tempFolder(), 'record.json');
+
+      const outcome = await run(['gate', ...argsOf('--record', record)], COMMANDS, {
+        cwd: repo,
+        shell
+      });
+      const version = await versionOf(throwaway.connection);
+
+      expect(version).toMatch(/^16\.\d+$/);
+      expect(render(outcome.stdout, 0)).toContain(
+        `\n  Replayed on PostgreSQL ${version}.\n  Checked:`
+      );
+      expect(JSON.parse(readFileSync(record, 'utf8')).postgres_version).toBe(version);
+    });
+  });
+
+  describe('bfloo gate, a repository with git submodules', () => {
+    test('says it once above the version in the footer, and in the record, and still passes', async () => {
+      const { repo, shell } = await deploy(
+        { 'migrations/001.sql': USERS },
+        {
+          'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);',
+          '.gitmodules': '[submodule "lib"]\n\tpath = lib\n\turl = https://example.test/lib.git\n'
+        }
+      );
+      const record = join(tempFolder(), 'record.json');
+
+      const outcome = await gate(argsOf('--record', record), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toContain(
+        `\n  ⚠ this repository has git submodules; the replay does not check them out, so migrations inside one are not run\n  Replayed on PostgreSQL ${MASKED_VERSION}.\n  Checked:`
+      );
+      expect(outcome.stdout.split('git submodules')).toHaveLength(2);
+      expect(JSON.parse(readFileSync(record, 'utf8')).submodules).toBe(true);
+    });
+
+    test('says nothing of submodules for a repository with none, and records false', async () => {
+      const { repo, shell } = await addingATable();
+      const record = join(tempFolder(), 'record.json');
+
+      const outcome = await gate(argsOf('--record', record), repo, shell);
+
+      expect(outcome.stdout).not.toContain('submodules');
+      expect(JSON.parse(readFileSync(record, 'utf8')).submodules).toBe(false);
+    });
+  });
+
+  describe('bfloo gate, two runs on one throwaway address', () => {
+    test('refuses the second while the first holds the database, and runs again once it ends', async () => {
+      const { repo, shell, throwaway } = await addingATable();
+      const held = await holdingThrowaway(throwaway.connection);
+
+      const refused = await refusedGate(argsOf(), repo, shell);
+      await held.release();
+      const freed = await gate(argsOf(), repo, shell);
+
+      expect(refused.exitCode).toBe(4);
+      expect(refused.stdout).toBe('');
+      expect(refused.stderr).toBe(
+        linesOf(
+          '✗ bfloo gate could not be made: another bfloo run is using the throwaway database',
+          '',
+          `  address   ${throwaway.connection.host}:${throwaway.connection.port}/${throwaway.connection.database}`,
+          '',
+          '  Next: give each run its own database in BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.'
+        )
+      );
+      expect(refused.wrote).toBe(false);
+      expect(freed.exitCode).toBe(0);
     });
   });
 

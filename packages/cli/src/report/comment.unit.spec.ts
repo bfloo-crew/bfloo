@@ -105,6 +105,14 @@ const DESIGNED = recordOf({
   baseLeftOut: [{ namespace: 'bfloo', name: 'runs', why: 'bfloo' }]
 });
 
+// The italic line under the counts (as of 2026-11-23): what was checked and what was not, and last
+// which PostgreSQL the replay ran on (the fixtures' `16.11`), wrapped at `COMMENT_WRAP_WIDTH`, the
+// second line under the first with no indent
+const SCOPE = [
+  '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,',
+  'triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.11._'
+];
+
 describe('commentOf', () => {
   test('starts with the marker on its own first line and ends with one newline', () => {
     const comment = commentOf(recordOf());
@@ -127,6 +135,8 @@ describe('commentOf', () => {
         '| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |',
         '| ------- | ---------- | ----------- | -------- |',
         '| 2       | 1          | 0           | 1        |',
+        '',
+        ...SCOPE,
         '',
         '### `users`',
         '',
@@ -216,17 +226,17 @@ describe('commentOf', () => {
       expect(comment).toContain('**Next:** fix the danger.');
     });
 
-    test('marks a passed review with a tick, and says there are no schema changes', () => {
+    test('marks a passed review with a tick, and says no changes were found in what was checked', () => {
       expect(commentOf(recordOf()).split('\n')[1]).toBe(
-        '## ✅ bfloo review: passed: no schema changes'
+        '## ✅ bfloo review: passed: no changes found in what was checked'
       );
     });
 
-    test('says a pass with changes and no findings found no destructive or risky steps', () => {
+    test('says a pass with changes and no findings found no risky steps in what was checked', () => {
       const comment = commentOf(recordOf({ changes: [CHANGES['table-added']] }));
 
       expect(comment.split('\n')[1]).toBe(
-        '## ✅ bfloo review: passed: no destructive or risky steps'
+        '## ✅ bfloo review: passed: no destructive or risky steps found in what was checked'
       );
     });
 
@@ -272,6 +282,85 @@ describe('commentOf', () => {
       expect(commentOf(recordOf({ head: revision('HEAD', 'b'.repeat(40)) }))).toContain(
         '→ `HEAD` bbbbbbb\n'
       );
+    });
+  });
+
+  describe('what was checked', () => {
+    test('is one italic line under the counts table, a blank line between, wrapped as the comment is', () => {
+      const lines = commentOf(recordOf({ changes: [CHANGES['table-added']] })).split('\n');
+      const table = lines.findIndex((line) => line.startsWith('| 1 '));
+
+      expect(lines.slice(table + 1, table + 5)).toEqual(['', ...SCOPE, '']);
+      expect(SCOPE.every((line) => line.length <= COMMENT_WRAP_WIDTH)).toBe(true);
+    });
+
+    test('reads as the one line the page draws, joined as Markdown joins a wrapped paragraph', () => {
+      const joined = SCOPE.join(' ');
+
+      expect(joined).toBe(
+        '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions, triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16.11._'
+      );
+    });
+
+    test('ends with the PostgreSQL version as the server named it, the record’s own', () => {
+      const comment = commentOf(recordOf({ postgresVersion: '16.4' }));
+
+      expect(comment).toContain(' Replayed on PostgreSQL 16.4._\n');
+      expect(comment).not.toContain('16.11');
+    });
+
+    test('has no word of submodules for a repository with none', () => {
+      expect(commentOf(recordOf())).not.toContain('submodules');
+    });
+
+    test('says under it, in italics, that git submodules are not checked out, once', () => {
+      const comment = commentOf(recordOf({ submodules: true }));
+      const lines = comment.split('\n');
+      const scope = lines.indexOf(SCOPE[0] ?? '');
+      const warning = lines.slice(scope + SCOPE.length + 1, scope + SCOPE.length + 3);
+
+      expect(lines.slice(scope, scope + SCOPE.length + 1)).toEqual([...SCOPE, '']);
+      expect(warning.join(' ')).toBe(
+        '_⚠️ this repository has git submodules; the replay does not check them out, so migrations inside one are not run_'
+      );
+      expect(warning.every((line) => line.length <= COMMENT_WRAP_WIDTH)).toBe(true);
+      expect(lines[scope + SCOPE.length + 3]).toBe('');
+      expect(comment.split('git submodules')).toHaveLength(2);
+    });
+
+    test.each([
+      { name: 'a pass with no changes', record: recordOf({ submodules: true }) },
+      {
+        name: 'a failure',
+        record: recordOf({ submodules: true, findings: [FINDINGS['column-dropped']] })
+      }
+    ])('says it in $name too', ({ record }) => {
+      expect(commentOf(record)).toContain('does not check them out');
+    });
+
+    test.each([
+      { name: 'a pass with no changes', record: recordOf() },
+      { name: 'a pass with findings', record: recordOf({ findings: [FINDINGS['table-renamed']] }) },
+      { name: 'a failure', record: recordOf({ findings: [FINDINGS['column-dropped']] }) }
+    ])('is in $name, once', ({ record }) => {
+      const comment = commentOf(record);
+
+      expect(comment).toContain(`\n\n${SCOPE.join('\n')}\n\n`);
+      expect(comment.split('Not checked:')).toHaveLength(2);
+    });
+
+    test('comes before the findings and the changes, after the note under the direction', () => {
+      const comment = commentOf(DESIGNED, 'drop-nickname');
+
+      expect(comment.indexOf('_from where')).toBeLessThan(comment.indexOf('| Changes'));
+      expect(comment.indexOf('| 2 ')).toBeLessThan(comment.indexOf(SCOPE[0] ?? ''));
+      expect(comment.indexOf(SCOPE[0] ?? '')).toBeLessThan(comment.indexOf('### `users`'));
+    });
+
+    test('is above the line that says there are no schema changes', () => {
+      const comment = commentOf(recordOf());
+
+      expect(comment.indexOf(SCOPE[0] ?? '')).toBeLessThan(comment.indexOf('No schema changes.'));
     });
   });
 
@@ -1123,6 +1212,8 @@ describe('commentOf', () => {
           '| ------- | -------------- | ----------- | -------- |',
           '| 0       | 1 (1 accepted) | 0           | 0        |',
           '',
+          ...SCOPE,
+          '',
           '### `users`',
           '',
           '- ❌ **`nickname`**: dropped: its data is lost',
@@ -1501,6 +1592,8 @@ describe('commentOf', () => {
           '| Changes | ❌ Dangers     | ⚠️ Warnings | ℹ️ Notes |',
           '| ------- | -------------- | ----------- | -------- |',
           '| 0       | 1 (1 accepted) | 0           | 0        |',
+          '',
+          ...SCOPE,
           '',
           '### `users`',
           '',

@@ -28,6 +28,7 @@ import { connectionSettings, unsetVariables } from '../../variables/connection-s
 import { SUPPORTED_VERSIONS } from '../../variables/constants.ts';
 import { readEnvFiles } from '../../variables/env-files.ts';
 import { envFilesOf, resolveEnvironment } from '../../variables/resolve.ts';
+import { versionRangeWords } from '../../variables/version-range.ts';
 
 // What to do about a target that can't be reached or read: the two commands that check the
 // connection and show where its variables come from
@@ -88,10 +89,7 @@ export function unsupportedVersionProblem(
   supported: VersionRange = SUPPORTED_VERSIONS
 ): RunProblem {
   // The versions as a person reads them: `16`, or `15 to 18` for a range
-  const works =
-    supported.from === supported.to
-      ? String(supported.from)
-      : `${supported.from} to ${supported.to}`;
+  const works = versionRangeWords(supported);
   return {
     what: say`${asName(environment)} runs a PostgreSQL version bfloo does not support`,
     fields: [

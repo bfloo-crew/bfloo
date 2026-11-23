@@ -1,14 +1,25 @@
-// `withCheckouts`: commits of a real repository checked out in a temporary folder, and everything
-// removed afterwards: when the work ends, when it throws, when a ref names no commit, when git is
-// missing or the folder is no repository, and when a checkout fails halfway
+// `withCheckouts`: commits of a real repository checked out in a temporary folder named for the
+// process, and everything removed afterwards: when the work ends, when it throws, when a ref names
+// no commit, when git is missing or the folder is no repository, and when a checkout fails
+// halfway; and `sweepCheckouts`: the checkouts of a run that is gone removed from a real
+// repository, those of a run still going, another worktree and another repository's kept (as of
+// 2026-11-23)
 
 import { describe, expect, test } from 'bun:test';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 
 import { createRepo, git, gitEnvironment, tempFolder } from '@bfloo/test-harness';
 
-import { withCheckouts } from './worktree.ts';
+import { sweepCheckouts, withCheckouts } from './worktree.ts';
 
 // A repository with two commits, `one` holding "1" in file.txt and `main` holding "2"
 function twoCommits(): string {
@@ -152,5 +163,191 @@ describe('withCheckouts', () => {
     expect(ran).toBe(false);
     expect(listed(repo)).toEqual([`worktree ${repo}`]);
     expect(readdirSync(temporary)).toEqual([]);
+  });
+
+  test('names the temporary folder after the process, so a later run can tell whose it is', async () => {
+    const repo = twoCommits();
+    const seen: string[] = [];
+
+    await withCheckouts(repo, ['one', 'main'], gitEnvironment(), async (folders) => {
+      seen.push(...folders);
+    });
+
+    expect(basename(dirname(seen[0] ?? ''))).toStartWith(`worktrees-${process.pid}-`);
+    expect(basename(seen[0] ?? '')).toBe('checkout-0');
+    expect(basename(seen[1] ?? '')).toBe('checkout-1');
+    expect(dirname(seen[1] ?? '')).toBe(dirname(seen[0] ?? ''));
+  });
+});
+
+// The id a process had that has ended, which no process has now
+function deadProcess(): number {
+  return Bun.spawnSync([process.execPath, '-e', '']).pid;
+}
+
+// A checkout of `main` as a run that was killed leaves it: registered with the repository, in a
+// `worktrees-<id>-…` folder of `root`, with its folder on disk. `name` is what follows the id
+function leftBehind(
+  repo: string,
+  root: string,
+  processId: number | string,
+  name = 'abc123'
+): string {
+  const folder = join(root, `worktrees-${processId}-${name}`, 'checkout-0');
+  mkdirSync(dirname(folder), { recursive: true });
+  git(repo, 'worktree', 'add', '--detach', '--quiet', folder, 'main');
+  return folder;
+}
+
+describe('sweepCheckouts', () => {
+  test('removes the checkout of a process that is gone from the repository and the disk', () => {
+    const repo = twoCommits();
+    const root = tempFolder();
+    const folder = leftBehind(repo, root, deadProcess());
+
+    expect(listed(repo)).toHaveLength(2);
+
+    const swept = sweepCheckouts(repo, gitEnvironment(), root);
+
+    expect(swept).toEqual([folder]);
+    expect(existsSync(folder)).toBe(false);
+    expect(existsSync(dirname(folder))).toBe(false);
+    expect(listed(repo)).toEqual([`worktree ${repo}`]);
+    expect(git(repo, 'worktree', 'list', '--porcelain')).not.toContain('prunable');
+  });
+
+  test('removes every checkout of every dead run, and keeps the folder of a live one', () => {
+    const repo = twoCommits();
+    const root = tempFolder();
+    const first = leftBehind(repo, root, deadProcess(), 'one');
+    const second = leftBehind(repo, root, deadProcess(), 'two');
+    const live = leftBehind(repo, root, process.pid, 'three');
+
+    const swept = sweepCheckouts(repo, gitEnvironment(), root);
+
+    expect(swept.toSorted()).toEqual([first, second].toSorted());
+    expect(existsSync(live)).toBe(true);
+    expect(listed(repo)).toEqual([`worktree ${repo}`, `worktree ${live}`]);
+  });
+
+  test('keeps the checkout of a process that still runs, by the check it is given', () => {
+    const repo = twoCommits();
+    const root = tempFolder();
+    const folder = leftBehind(repo, root, 4242);
+    const asked: number[] = [];
+
+    const kept = sweepCheckouts(repo, gitEnvironment(), root, (id) => {
+      asked.push(id);
+      return true;
+    });
+    const gone = sweepCheckouts(repo, gitEnvironment(), root, () => false);
+
+    expect(kept).toEqual([]);
+    expect(asked).toEqual([4242]);
+    expect(gone).toEqual([folder]);
+    expect(existsSync(folder)).toBe(false);
+  });
+
+  test('keeps a worktree of a dead run whose name is not bfloo checkout-<n>', () => {
+    const repo = twoCommits();
+    const root = tempFolder();
+    const other = join(root, `worktrees-${deadProcess()}-x`, 'other');
+    mkdirSync(dirname(other), { recursive: true });
+    git(repo, 'worktree', 'add', '--detach', '--quiet', other, 'main');
+
+    const swept = sweepCheckouts(repo, gitEnvironment(), root);
+
+    expect(swept).toEqual([]);
+    expect(existsSync(other)).toBe(true);
+    expect(listed(repo)).toHaveLength(2);
+  });
+
+  test("keeps the repository's own worktrees, whatever they are called", () => {
+    const repo = twoCommits();
+    const root = tempFolder();
+    const outside = join(tempFolder(), 'checkout-0');
+    git(repo, 'worktree', 'add', '--detach', '--quiet', outside, 'main');
+    const named = join(root, 'elsewhere', `worktrees-${deadProcess()}-abc123`, 'checkout-0');
+    mkdirSync(dirname(named), { recursive: true });
+    git(repo, 'worktree', 'add', '--detach', '--quiet', named, 'main');
+    const plain = join(root, 'worktrees-feature');
+    git(repo, 'worktree', 'add', '--detach', '--quiet', plain, 'main');
+    const old = join(root, 'worktrees-abc123', 'checkout-0');
+    mkdirSync(dirname(old), { recursive: true });
+    git(repo, 'worktree', 'add', '--detach', '--quiet', old, 'main');
+
+    const swept = sweepCheckouts(repo, gitEnvironment(), root);
+
+    expect(swept).toEqual([]);
+    expect(listed(repo)).toHaveLength(5);
+    expect([outside, named, plain, old].map((folder) => existsSync(folder))).toEqual([
+      true,
+      true,
+      true,
+      true
+    ]);
+  });
+
+  test("keeps another repository's checkouts, though their names and process are bfloo's", () => {
+    const repo = twoCommits();
+    const other = twoCommits();
+    const root = tempFolder();
+    const foreign = leftBehind(other, root, deadProcess());
+
+    const swept = sweepCheckouts(repo, gitEnvironment(), root);
+
+    expect(swept).toEqual([]);
+    expect(existsSync(foreign)).toBe(true);
+    expect(listed(other)).toHaveLength(2);
+  });
+
+  test('keeps what else a temporary folder holds, and removes the checkout beside it', () => {
+    const repo = twoCommits();
+    const root = tempFolder();
+    const folder = leftBehind(repo, root, deadProcess());
+    writeFileSync(join(dirname(folder), 'notes.txt'), 'not ours');
+
+    sweepCheckouts(repo, gitEnvironment(), root);
+
+    expect(existsSync(folder)).toBe(false);
+    expect(readFileSync(join(dirname(folder), 'notes.txt'), 'utf8')).toBe('not ours');
+    expect(listed(repo)).toEqual([`worktree ${repo}`]);
+  });
+
+  test('finds a checkout when the temporary folder is reached through a link', () => {
+    const repo = twoCommits();
+    const root = tempFolder();
+    const link = join(tempFolder(), 'link');
+    symlinkSync(root, link);
+    const folder = leftBehind(repo, root, deadProcess());
+
+    const swept = sweepCheckouts(repo, gitEnvironment(), link);
+
+    expect(swept).toEqual([folder]);
+    expect(existsSync(folder)).toBe(false);
+  });
+
+  test('sweeps nothing, and says nothing, for a folder that is no repository, or with no git', () => {
+    const repo = twoCommits();
+    const root = tempFolder();
+    const folder = leftBehind(repo, root, deadProcess());
+
+    expect(sweepCheckouts(tempFolder(), gitEnvironment(), root)).toEqual([]);
+    expect(sweepCheckouts(repo, { ...gitEnvironment(), PATH: tempFolder() }, root)).toEqual([]);
+    expect(sweepCheckouts(repo, gitEnvironment(), join(root, 'missing'))).toEqual([]);
+    expect(existsSync(folder)).toBe(true);
+  });
+
+  test('prunes a registration whose folder was already deleted, when a dead run left others', () => {
+    const repo = twoCommits();
+    const root = tempFolder();
+    const gone = leftBehind(repo, root, deadProcess(), 'gone');
+    const there = leftBehind(repo, root, deadProcess(), 'there');
+    rmSync(dirname(gone), { recursive: true });
+
+    sweepCheckouts(repo, gitEnvironment(), root);
+
+    expect(existsSync(there)).toBe(false);
+    expect(listed(repo)).toEqual([`worktree ${repo}`]);
   });
 });

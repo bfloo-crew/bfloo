@@ -13,20 +13,20 @@ bfloo gate --env <name> --base <ref> --migrate <command> [options]
 
 ## Options
 
-| Option             | Value       | Default                                  | What it does                                                                                                                            |
-| ------------------ | ----------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `--env`            | `<name>`    | required                                 | The environment in the config whose database is the target.                                                                             |
-| `--base`           | `<ref>`     | required                                 | The commit already deployed to the target, whose migrations the target should hold.                                                     |
-| `--head`           | `<ref>`     | `HEAD`                                   | The commit to deploy.                                                                                                                   |
-| `--migrate`        | `<command>` | required                                 | The command that runs your migrations, run in a shell in each checkout.                                                                 |
-| `--install`        | `<command>` |                                          | A command to run first in each checkout, such as `npm ci`.                                                                              |
-| `--url-variable`   | `<name>`    | `DATABASE_URL`                           | The variable your tool reads the database address from.                                                                                 |
-| `--time-limit`     | `<minutes>` | `10`                                     | Minutes each command may run, 1 to 35791.                                                                                               |
-| `--postgres-image` | `<image>`   | `postgres:16-alpine`, pinned by a digest | The Docker image of the throwaway PostgreSQL, used when the Bfloo CLI starts the database itself (`BFLOO_REPLAY_DATABASE_URL` not set). |
-| `--accept-danger`  |             |                                          | Lets through the dangers the project's file does not accept. Set it only in a job a person approved. Drift is never let through.        |
-| `--record`         | `<file>`    |                                          | Writes the gate record's JSON to this file.                                                                                             |
-| `--json`           |             |                                          | Prints the gate record as JSON, for scripts and agents.                                                                                 |
-| `-h`, `--help`     |             |                                          | Shows the help.                                                                                                                         |
+| Option             | Value       | Default                                  | What it does                                                                                                                                                                            |
+| ------------------ | ----------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--env`            | `<name>`    | required                                 | The environment in the config whose database is the target.                                                                                                                             |
+| `--base`           | `<ref>`     | required                                 | The commit already deployed to the target, whose migrations the target should hold.                                                                                                     |
+| `--head`           | `<ref>`     | `HEAD`                                   | The commit to deploy.                                                                                                                                                                   |
+| `--migrate`        | `<command>` | required                                 | The command that runs your migrations, run in a shell in each checkout.                                                                                                                 |
+| `--install`        | `<command>` |                                          | A command to run first in each checkout, such as `npm ci`.                                                                                                                              |
+| `--url-variable`   | `<name>`    | `DATABASE_URL`                           | The variable your tool reads the database address from.                                                                                                                                 |
+| `--time-limit`     | `<minutes>` | `10`                                     | Minutes each command may run, 1 to 35791.                                                                                                                                               |
+| `--postgres-image` | `<image>`   | `postgres:16-alpine`, pinned by a digest | The Docker image of the throwaway PostgreSQL, used when the Bfloo CLI starts the database itself (`BFLOO_REPLAY_DATABASE_URL` not set). It must run a supported version, PostgreSQL 16. |
+| `--accept-danger`  |             |                                          | Lets through the dangers the project's file does not accept. Set it only in a job a person approved. Drift is never let through.                                                        |
+| `--record`         | `<file>`    |                                          | Writes the gate record's JSON to this file.                                                                                                                                             |
+| `--json`           |             |                                          | Prints the gate record as JSON, for scripts and agents.                                                                                                                                 |
+| `-h`, `--help`     |             |                                          | Shows the help.                                                                                                                                                                         |
 
 An empty text counts as left out for every option except `--time-limit`, which refuses it.
 
@@ -49,8 +49,14 @@ checkouts of committed files only, runs `--install` (if given) and `--migrate` a
 the structure, then runs them again at `--head` on the same empty database and reads it again.
 The replay works exactly as in [`bfloo review`](review.md#what-it-reads-and-writes): the same
 `BFLOO_REPLAY_DATABASE_URL` or a PostgreSQL started with Docker and removed after, the same
-variables, the same time limit. One difference: `--base` is used as it is, not the merge base. It
-is the commit the target is at.
+variables, the same time limit, the same [lock on the address](review.md#what-it-reads-and-writes)
+(a second run on one `BFLOO_REPLAY_DATABASE_URL` is refused), the same sweep of the checkouts a
+killed run left, and the same
+[warning for a repository with git submodules](review.md#what-it-reads-and-writes), which the
+replay does not check out: a migration inside one is not run, and the gate says so once, as a
+warning line above `Replayed on …` in the footer, with `submodules: true` in the record. One
+difference: `--base` is used as it is, not the merge base. It is the commit the target is at. As in
+review, a transaction pooler does not keep the lock's session: give a direct address.
 
 If `BFLOO_REPLAY_DATABASE_URL` is set, it must name another database than the target (the same host,
 port and database is refused before anything runs). The Bfloo CLI compares the names as written,
@@ -75,6 +81,17 @@ The gate is `blocked` when:
   `bfloo/accepted-dangers.yaml` nor `--accept-danger` accepts.
 
 Otherwise it is `passed`. Warnings and notes are shown and never block.
+
+A `passed` gate speaks only for what was checked: the tables, columns, constraints, indexes and
+enum types of the structures it read. Every gate report says so in two lines in its footer, after
+a third that says which PostgreSQL the migrations were replayed on (`Replayed on PostgreSQL
+16.15.`, in full as the server names it, which the record holds as `postgres_version`), and its
+record holds both lists as `checked` and `not_checked`, whatever its outcome:
+`Checked: tables, columns, constraints, indexes and enum types.` and
+`Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.` A change to
+a view, a function, a trigger, a sequence, a row-security policy, a role, a grant or a row is
+neither drift nor a finding
+([what a snapshot reads and does not read](how-it-works.md#what-a-snapshot-reads)).
 
 **Drift is never accepted.** Your head's migrations and their findings are judged against the
 structure the base makes. If the target is not that structure, the findings say nothing reliable
@@ -417,9 +434,21 @@ The gate could not be made (`4`) when:
 - the project's `bfloo/accepted-dangers.yaml`, as the commit being deployed holds it, has problems.
   It is checked after the target and before the throwaway database starts or any migration runs,
   and every problem is listed at once with its line, its place and the text that puts it right
-  (`invalid_acceptances` with `--json`), or git cannot show that file at that commit;
+  (`invalid_acceptances` with `--json`), or git cannot show that file at that commit. A file of
+  more than 1 MiB is such a problem (`bfloo/accepted-dangers.yaml is 3.2 MiB; the limit is
+1 MiB.`), and the list shows its first 20 problems and counts the rest;
 - the throwaway database is not empty;
+- another run of the Bfloo CLI is using the throwaway database at the address in
+  `BFLOO_REPLAY_DATABASE_URL` (the error names the address and says to give each run its own);
+- the throwaway database runs another major version than PostgreSQL 16, whether it is the address
+  in `BFLOO_REPLAY_DATABASE_URL` or the container started from `--postgres-image` (read before
+  your commands run);
 - your install or migrate command fails, runs past `--time-limit` or is ended by a signal;
+- your migrate command ends with exit code 0 at both commits and made no tables, not even a
+  migration tool's own: there is nothing to compare, and the gate would pass for ever. It is said
+  before the target is read. A first migration and a project whose tool made only its own table
+  are not this; see
+  [A migrate command that made no tables](migrate-command.md#a-migrate-command-that-made-no-tables);
 - the file asked for with `--record` cannot be written. The gate is still printed.
 
 A pipeline can therefore tell a deploy that is blocked (`1`) from a tool that could not check it
@@ -448,6 +477,8 @@ a deploy that adds an index to a target with no drift, formatted here for readin
     "commit": "cf11e7082c8b9fb65b639f0339ed95d1a4d4e6e1"
   },
   "database": "main",
+  "postgres_version": "16.15",
+  "submodules": false,
   "changes": [
     {
       "type": "index-added",
@@ -511,6 +542,17 @@ a deploy that adds an index to a target with no drift, formatted here for readin
       "tool": "Rails, golang-migrate, dbmate and Ecto"
     }
   ],
+  "checked": ["tables", "columns", "constraints", "indexes", "enum_types"],
+  "not_checked": [
+    "views",
+    "functions",
+    "triggers",
+    "sequences",
+    "policies",
+    "roles",
+    "grants",
+    "rows"
+  ],
   "counts": { "danger": 0, "warning": 0, "note": 1, "accepted": 0 },
   "environment": "production",
   "drift": [],
@@ -529,8 +571,11 @@ a deploy that adds an index to a target with no drift, formatted here for readin
 | `outcome`             | `passed`, or `blocked` when there is drift or a danger finding that was not accepted.                                                                                                                                                     |
 
 The other fields are those of the review record: `format_version`, `bfloo_version`, `head`,
-`changes`, `findings`, `left_out` and `counts`. The target's left-out tables are in `left_out`
-with the others. The full shape is in [JSON output](json.md).
+`postgres_version` (the version the migrations were replayed on, as `16.15`), `submodules`
+(whether the repository has git submodules the replay did not check out), `changes`,
+`findings`, `left_out`, `checked`, `not_checked` and `counts`. The target's left-out
+tables are in `left_out` with the others. `checked` and `not_checked` name what the gate looked at
+and what it did not, as in the review record. The full shape is in [JSON output](json.md).
 
 ## Examples
 
@@ -570,6 +615,9 @@ dangers:
   How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
   Wrote the record to gate.json.
 ```
@@ -630,6 +678,9 @@ dangers:
   How to accept a danger: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -656,6 +707,9 @@ bfloo gate · passed · 1 danger accepted
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -681,6 +735,9 @@ bfloo gate · passed · 1 danger accepted
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -706,6 +763,9 @@ bfloo gate · passed · 1 danger accepted earlier
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -738,6 +798,9 @@ bfloo gate · blocked · production has drifted from what main deploys
   Next: put production right, or deploy what it holds. Nothing lets drift through.
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
+  Replayed on PostgreSQL 16.15.
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
@@ -822,6 +885,18 @@ The throwaway database is the target:
   target     main of production
 
   Next: the replay runs migrations: set BFLOO_REPLAY_DATABASE_URL to a separate empty PostgreSQL database.
+```
+
+Another run is using the throwaway database (the first run holds a lock on it until it ends; the
+field is the host, the port and the database, never a user or a password, and with `--json` the
+problem has the kind `no_database`):
+
+```text
+✗ bfloo gate could not be made: another bfloo run is using the throwaway database
+
+  address   127.0.0.1:55440/replay
+
+  Next: give each run its own database in BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.
 ```
 
 A failed migrate command, a folder in no git repository, a ref that names no commit and Docker

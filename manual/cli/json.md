@@ -85,27 +85,28 @@ do not parse it. For a `review` or `gate` that could not be made, the message is
 of the text output in one string: what failed, each labelled line as `label: value.`, the end of a
 failed command's output on lines of its own after `The end of its output:`, the text to write, when
 there is one (a gate refused for TLS that checks nothing), after `Fix:` the same way, then the step
-to take.
+to take and, when the text ends with a link to a page that tells more, that line (a migrate command
+that made no tables ends with `See what a migrate command must do:` and the link).
 
 Every `kind`:
 
-| `kind`                | When                                                                                                            |
-| --------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `no_project`          | No `bfloo/config.yaml` in the folder or any folder above it                                                     |
-| `unreadable`          | The config, or a folder on the way to it, can't be read                                                         |
-| `config`              | The config breaks a rule                                                                                        |
-| `invalid_acceptances` | `review` or `gate` found `bfloo/accepted-dangers.yaml` at the head commit breaking a rule                       |
-| `unknown_environment` | `--env` names an environment the config doesn't have                                                            |
-| `unknown_database`    | `--db` names a database no environment covered lists                                                            |
-| `invalid_option`      | An option's value breaks its rule, as a name or a folder, or a required option is left out                      |
-| `project_exists`      | `bfloo init` where a project is already                                                                         |
-| `inside_project`      | `bfloo init` in a folder of another project, above                                                              |
-| `write_failed`        | `bfloo init` couldn't write the config; `review` or `gate` a file                                               |
-| `no_repository`       | `review` or `gate` where no git repository is, or git can't say                                                 |
-| `no_database`         | `review` or `gate` where the throwaway database's address is unusable, or unset and Docker can't start one      |
-| `unknown_ref`         | `review` or `gate` where `--base` or `--head` names no commit                                                   |
-| `replay_failed`       | The replay stopped: a database that isn't empty, a command that failed                                          |
-| `target_failed`       | `gate` couldn't read its target: not set up here, unusable settings, unreachable, or another PostgreSQL than 16 |
+| `kind`                | When                                                                                                                                                                                  |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `no_project`          | No `bfloo/config.yaml` in the folder or any folder above it                                                                                                                           |
+| `unreadable`          | The config, or a folder on the way to it, can't be read                                                                                                                               |
+| `config`              | The config breaks a rule                                                                                                                                                              |
+| `invalid_acceptances` | `review` or `gate` found `bfloo/accepted-dangers.yaml` at the head commit breaking a rule                                                                                             |
+| `unknown_environment` | `--env` names an environment the config doesn't have                                                                                                                                  |
+| `unknown_database`    | `--db` names a database no environment covered lists                                                                                                                                  |
+| `invalid_option`      | An option's value breaks its rule, as a name or a folder, or a required option is left out                                                                                            |
+| `project_exists`      | `bfloo init` where a project is already                                                                                                                                               |
+| `inside_project`      | `bfloo init` in a folder of another project, above                                                                                                                                    |
+| `write_failed`        | `bfloo init` couldn't write the config; `review` or `gate` a file                                                                                                                     |
+| `no_repository`       | `review` or `gate` where no git repository is, or git can't say                                                                                                                       |
+| `no_database`         | `review` or `gate` where the throwaway database's address is unusable or in use by another run, or unset and Docker can't start one, or the throwaway runs another PostgreSQL than 16 |
+| `unknown_ref`         | `review` or `gate` where `--base` or `--head` names no commit                                                                                                                         |
+| `replay_failed`       | The replay stopped: a database that isn't empty, a command that failed, or a migrate command that made no tables                                                                      |
+| `target_failed`       | `gate` couldn't read its target: not set up here, unusable settings, unreachable, or another PostgreSQL than 16                                                                       |
 
 The exit code goes with the problem. A wrong call (`unknown_environment`, `unknown_database`,
 `invalid_option`) ends with `2`. Any other problem of `review` or `gate`, `invalid_acceptances`
@@ -132,6 +133,8 @@ drops a column, from a real run (written over several lines here):
     "commit": "8bedb7f437315ebc55041b6c350643cd2c66bf91"
   },
   "database": null,
+  "postgres_version": "16.15",
+  "submodules": false,
   "changes": [
     {
       "type": "column-removed",
@@ -205,6 +208,17 @@ drops a column, from a real run (written over several lines here):
       "tool": "Rails, golang-migrate, dbmate and Ecto"
     }
   ],
+  "checked": ["tables", "columns", "constraints", "indexes", "enum_types"],
+  "not_checked": [
+    "views",
+    "functions",
+    "triggers",
+    "sequences",
+    "policies",
+    "roles",
+    "grants",
+    "rows"
+  ],
   "counts": {
     "danger": 1,
     "warning": 0,
@@ -217,18 +231,22 @@ drops a column, from a real run (written over several lines here):
 
 The top-level fields:
 
-| Field            | Type            | Holds                                                                                                         |
-| ---------------- | --------------- | ------------------------------------------------------------------------------------------------------------- |
-| `format_version` | number          | The version of the record's format ([below](#format-version))                                                 |
-| `bfloo_version`  | string          | The version of the Bfloo CLI that wrote the record                                                            |
-| `base`           | object          | `ref`, the base as you gave it, and `commit`, its full hash                                                   |
-| `head`           | object          | `ref` and `commit` of the head                                                                                |
-| `database`       | string or null  | The database the run checked: the name `--db` gave, `null` when it gave none                                  |
-| `changes`        | list of objects | Every change between the two structures, in the diff's order                                                  |
-| `findings`       | list of objects | The risky steps among the changes, in the changes' order                                                      |
-| `left_out`       | list of objects | The tables not compared, ordered by schema and name                                                           |
-| `counts`         | object          | How many findings have each severity: `danger`, `warning`, `note`, and how many were `accepted`; `0` for none |
-| `outcome`        | string          | `failed` when a finding is a `danger` that is not accepted, else `passed`                                     |
+| Field              | Type            | Holds                                                                                                         |
+| ------------------ | --------------- | ------------------------------------------------------------------------------------------------------------- |
+| `format_version`   | number          | The version of the record's format ([below](#format-version))                                                 |
+| `bfloo_version`    | string          | The version of the Bfloo CLI that wrote the record                                                            |
+| `base`             | object          | `ref`, the base as you gave it, and `commit`, its full hash                                                   |
+| `head`             | object          | `ref` and `commit` of the head                                                                                |
+| `database`         | string or null  | The database the run checked: the name `--db` gave, `null` when it gave none                                  |
+| `postgres_version` | string          | The PostgreSQL version the migrations were replayed on, in full as the server names it: `16.15`               |
+| `submodules`       | boolean         | Whether the base or the head holds a `.gitmodules` file: the replay does not check submodules out             |
+| `changes`          | list of objects | Every change between the two structures, in the diff's order                                                  |
+| `findings`         | list of objects | The risky steps among the changes, in the changes' order                                                      |
+| `left_out`         | list of objects | The tables not compared, ordered by schema and name                                                           |
+| `checked`          | list of strings | What the run looked at, by name: `tables`, `columns`, `constraints`, `indexes`, `enum_types`                  |
+| `not_checked`      | list of strings | What it did not look at: `views`, `functions`, `triggers`, `sequences`, `policies`, `roles`, `grants`, `rows` |
+| `counts`           | object          | How many findings have each severity: `danger`, `warning`, `note`, and how many were `accepted`; `0` for none |
+| `outcome`          | string          | `failed` when a finding is a `danger` that is not accepted, else `passed`                                     |
 
 For a review, `base.commit` is the merge base: the point where the head branched off the base you
 named, not that base's tip. `ref` is what you typed.
@@ -277,6 +295,22 @@ them yet, so read `sentence` for the words and `code` and `severity` for the log
 Each `left_out` entry has `namespace`, `name` and `why`: `bfloo` (a table of the Bfloo CLI's own),
 `extension` (a table an extension made, with its `extension` name) or `bookkeeping` (a migration
 tool's own table, with its `tool`).
+
+`postgres_version` is the full version of the throwaway server the migrations were replayed on, as
+the server names it (`16.15`, a string), read before the team's commands ran, so a record says which
+PostgreSQL judged the change. The Bfloo CLI refuses a major version other than 16 (a run that could
+not be made, `no_database`), so the major is 16 for now.
+
+`submodules` is `true` when the base commit or the head commit holds a `.gitmodules` file at the
+repository's root, read as the commit holds it. The replay checks the two commits out as git
+worktrees, which leave a submodule's folder empty, so a migration inside a submodule was not run;
+the text and the comment say so once, and this field says it to a program. It changes no exit code.
+
+`checked` and `not_checked` are the same two lists in every record, a review's and a gate's, each
+item a name that does not change: what a snapshot reads (`tables`, `columns`, `constraints`,
+`indexes`, `enum_types`) and what it does not (`views`, `functions`, `triggers`, `sequences`,
+`policies`, `roles`, `grants`, `rows`). A `passed` outcome speaks only for what is in `checked`: a
+migration that changes only what is in `not_checked` produces no finding.
 
 ### The change kinds
 

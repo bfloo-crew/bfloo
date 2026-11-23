@@ -2,9 +2,11 @@
 // holds it, never as the working folder does, and checked, or the reason it can't be, so `review`
 // and `gate` answer the same way
 
+import { asPath, say } from '@bfloo/words';
+
 import { showFile } from '../lib/git.ts';
 import type { Problem } from '../lib/problems.ts';
-import { ACCEPTED_DANGERS_FILE } from './constants.ts';
+import { ACCEPTED_DANGERS_FILE, ACCEPTED_DANGERS_MAX_BYTES, BYTES_PER_MIB } from './constants.ts';
 import { readAcceptances } from './read.ts';
 import type { AcceptedDanger } from './types.ts';
 
@@ -64,11 +66,25 @@ export function acceptedDangersPath(folder: string): string {
   return folder === '' ? ACCEPTED_DANGERS_FILE : `${folder}/${ACCEPTED_DANGERS_FILE}`;
 }
 
+// The problem of a file over the size limit, at the top of the file: its path, its size in MiB
+// (rounded up to a tenth, so a file just over the limit never reads as the limit) and the limit
+function tooLarge(path: string, bytes: number): Problem {
+  const size = Math.ceil((bytes / BYTES_PER_MIB) * 10) / 10;
+  const limit = ACCEPTED_DANGERS_MAX_BYTES / BYTES_PER_MIB;
+  return {
+    line: 1,
+    column: 1,
+    message: say`${asPath(path)} is ${size.toFixed(1)} MiB; the limit is ${String(limit)} MiB.`
+  };
+}
+
 /**
  * Reads and checks the accepted dangers of the project in a folder of the repository, as one
  * commit holds them (`git show`): the thing accepted is the thing replayed, whatever the working
- * folder holds. A commit with no file accepts nothing. Never throws for what a person can put
- * right: each case is a value.
+ * folder holds. A commit with no file accepts nothing. A file of more than
+ * {@link ACCEPTED_DANGERS_MAX_BYTES} (1 MiB) is refused before it is parsed, as one problem at its
+ * top (`bfloo/accepted-dangers.yaml is 3.2 MiB; the limit is 1 MiB.`, as of 2026-11-23). Never
+ * throws for what a person can put right: each case is a value.
  *
  * @param input - What to read.
  * @param input.root - The repository's root, where git runs.
@@ -99,7 +115,13 @@ export function loadAcceptances(input: {
     return shown;
   }
 
-  // 2. Its entries, or every problem in it
+  // 2. A file over the limit is refused before it is parsed, as a problem of the file
+  const bytes = Buffer.byteLength(shown.text);
+  if (bytes > ACCEPTED_DANGERS_MAX_BYTES) {
+    return { found: 'problems', path, problems: [tooLarge(path, bytes)] };
+  }
+
+  // 3. Its entries, or every problem in it
   const read = readAcceptances(shown.text, input.databases);
   return 'problems' in read
     ? { found: 'problems', path, problems: read.problems }

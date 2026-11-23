@@ -1,8 +1,40 @@
-// The settings of a snapshot: the session settings its read pins so definitions print the same
-// everywhere, the namespace bfloo keeps its own tables in, and the migration tools' bookkeeping
-// tables that every comparison leaves out (as of 2026-11-13)
+// The settings of a snapshot: what its read covers and what it does not, the session settings it
+// pins so definitions print the same everywhere, the namespace bfloo keeps its own tables in, and
+// the migration tools' bookkeeping tables that every comparison leaves out (as of 2026-11-23)
 
-import type { BookkeepingTable, PrintSetting } from './types.ts';
+import type { BookkeepingTable, PrintSetting, SnapshotScopeItem } from './types.ts';
+
+/**
+ * What a snapshot reads (as of 2026-11-23), in the order a report says it: tables, with the
+ * partitions they are made of, their columns, constraints and indexes, and enum types. Each is a
+ * query of `read.ts` (`TABLES`, `COLUMNS`, `CONSTRAINTS`, `INDEXES` and `ENUMS`, in
+ * `catalog.ts`); the review and gate records name these and the reports say them, and
+ * `how-it-works.md`'s section on the snapshot holds the same list (held by a spec).
+ */
+export const SNAPSHOT_CHECKED: readonly SnapshotScopeItem[] = [
+  { word: 'tables', name: 'tables' },
+  { word: 'columns', name: 'columns' },
+  { word: 'constraints', name: 'constraints' },
+  { word: 'indexes', name: 'indexes' },
+  { word: 'enum types', name: 'enum_types' }
+];
+
+/**
+ * What a snapshot does not read (as of 2026-11-23), in the order a report says it: no query of
+ * the snapshot touches a view, a function, a trigger, a sequence, a row-security policy, a role,
+ * a grant or a row. A migration that changes only these produces no finding, so a pass says
+ * nothing of them. Shaped as `SNAPSHOT_CHECKED`, for what is not covered.
+ */
+export const SNAPSHOT_NOT_CHECKED: readonly SnapshotScopeItem[] = [
+  { word: 'views', name: 'views' },
+  { word: 'functions', name: 'functions' },
+  { word: 'triggers', name: 'triggers' },
+  { word: 'sequences', name: 'sequences' },
+  { word: 'policies', name: 'policies' },
+  { word: 'roles', name: 'roles' },
+  { word: 'grants', name: 'grants' },
+  { word: 'rows', name: 'rows' }
+];
 
 /**
  * The session settings the snapshot read pins, so a definition prints the same whoever reads it

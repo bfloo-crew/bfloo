@@ -1,20 +1,39 @@
-// The replay as `bfloo review` and `bfloo gate` run it: the throwaway database found or started, the
-// migrations replayed on it, each step shown on the run's checklist while it runs, and the database
-// removed after when bfloo started it
+// The replay as `bfloo review` and `bfloo gate` run it: the throwaway database found (and locked
+// against another run's use) or started, its PostgreSQL version read and held to the versions
+// bfloo works with, the migrations replayed on it, each step shown on the run's checklist while it
+// runs, and the database removed after when bfloo started it
 
+import { type HeldLock, takeLock } from '@bfloo/database/connection/lock';
+import { readServer } from '@bfloo/database/connection/session';
 import type { Settings } from '@bfloo/database/connection/settings';
 
 import { replayMigrations } from '../replay/replay.ts';
 import type { Replayed, ReplayInput, ReplayProblem, Side } from '../replay/types.ts';
+import { SUPPORTED_VERSIONS } from '../variables/constants.ts';
 import { type Checklist, stepped, type StepWords } from './checklist.ts';
-import { DATABASE_VARIABLE } from './constants.ts';
+import { DATABASE_VARIABLE, REPLAY_LOCK_KEY } from './constants.ts';
 import { replayProblemOf } from './replay-problem.ts';
+import { lockedProblem } from './throwaway-lock.ts';
+import { throwawayVersionProblem } from './throwaway-version.ts';
 import { type StartedThrowaway, startThrowaway } from './throwaway.ts';
 import type { ReplayNames, RunProblem } from './types.ts';
 
+/** What reads the server's facts, as `@bfloo/database`'s `readServer` does; a spec gives a fake. */
+export type ServerReader = typeof readServer;
+
+/** What a replay gives: the database after each commit, and the PostgreSQL version it ran on. */
+export interface ReplayedOn extends Replayed {
+  /**
+   * The throwaway server's version as it names it, such as `16.11` (`ServerFacts.version`), read
+   * before the team's commands ran (as of 2026-11-23).
+   */
+  postgresVersion: string;
+}
+
 /**
  * Why a replay could not be made: `no_database` when there was no throwaway database to replay on,
- * `replay_failed` when the replay itself stopped (the `--json` kinds of `JsonProblem`).
+ * one on a PostgreSQL bfloo does not work with or one another bfloo run is using, `replay_failed`
+ * when the replay itself stopped (the `--json` kinds of `JsonProblem`).
  */
 export interface ReplayFailure {
   /** What kind of problem it is. */
@@ -27,9 +46,9 @@ export interface ReplayFailure {
 // the running words say so
 const STARTING: StepWords = {
   running:
-    'Starting a throwaway PostgreSQL 16 with Docker (the first time, this may be pulling the image)…',
-  done: 'Started a throwaway PostgreSQL 16',
-  failed: 'Could not start a throwaway PostgreSQL 16'
+    'Starting a throwaway PostgreSQL with Docker (the first time, this may be pulling the image)…',
+  done: 'Started a throwaway PostgreSQL',
+  failed: 'Could not start a throwaway PostgreSQL'
 };
 
 // The words of the line that ends as failed when the replay stops before its first run (its
@@ -52,13 +71,22 @@ function migratingAt(name: string): StepWords {
  * Replays the team's migrations at a base and a head commit on the throwaway database, each step a
  * line on the checklist while it runs (`checklistOf`): the database started (or the one given
  * said), the migrations at the base, the migrations at the head. A step that fails ends as failed
- * and the replay stops; one that stops before its first run (the database holds a table, or a ref
- * names no commit) ends a line of its own as failed. It does not finish the checklist: the command
- * does, after its own steps, and prints the replay's problem, which this only returns.
+ * and the replay stops; one that stops before its first run (the database runs a PostgreSQL bfloo
+ * does not work with, holds a table, or a ref names no commit) ends a line of its own as failed.
+ * The server's version is read once it answers and before any command runs (as of 2026-11-23).
+ * It does not finish the checklist: the command does, after its own steps, and prints the
+ * replay's problem, which this only returns.
  *
- * Given an address, the replay runs on that database. Given none (`start`), bfloo starts a
- * throwaway PostgreSQL with Docker first (`startThrowaway`), which may pull the image, and removes
- * it when the replay ends, whatever way it ends.
+ * Given an address, the replay runs on that database, after a session-level advisory lock on it
+ * (`takeLock` with `REPLAY_LOCK_KEY`) is taken on a session of its own, kept open until the replay
+ * ends, whatever way it ends (as of 2026-11-23): another bfloo run holding it refuses this one as
+ * `no_database` (`lockedProblem`), before the database is read. The lock is no refusal when it
+ * can't be tried, as the address can't be reached: the version read next says why. Behind a
+ * transaction pooler the lock may keep nobody out (`takeLock` says how).
+ *
+ * Given none (`start`), bfloo starts a throwaway PostgreSQL with Docker first (`startThrowaway`),
+ * which may pull the image, and removes it when the replay ends, whatever way it ends; it needs no
+ * lock, as no other run has its address.
  *
  * @param input - What the replay is given (`replayMigrations`), less the database and the
  * progress hook.
@@ -67,17 +95,25 @@ function migratingAt(name: string): StepWords {
  * @param image - The Docker image to start the database from, used with `start`.
  * @param shown - The run's checklist; left out, as for `--json` or in a spec: none is shown.
  * @param names - What the base's and the head's steps are called.
- * @returns The database after each commit; or why the replay stopped.
+ * @param readVersion - What reads the server's version, `readServer`; a spec gives a fake, as no
+ * spec starts a PostgreSQL of another version.
+ * @returns The database after each commit and the PostgreSQL version it ran on; or why the replay
+ * stopped, a throwaway on a version bfloo does not work with (`throwawayVersionProblem`), or a
+ * given one another run holds the lock of (`lockedProblem`), said as `no_database`.
  */
 export async function replayShown(
   input: Omit<ReplayInput, 'settings' | 'url' | 'onStart'>,
   throwaway: { url: string; settings: Settings } | { start: true },
   image: string,
   shown: Checklist | undefined,
-  names: ReplayNames
-): Promise<Replayed | ReplayFailure> {
-  // 1. The database: the one given, said as used, or one started
+  names: ReplayNames,
+  readVersion: ServerReader = readServer
+): Promise<ReplayedOn | ReplayFailure> {
+  // 1. The database: the one given, locked against another run's use and said as used, or one
+  // started. A lock that can't be tried (the address can't be reached) is no refusal: the server's
+  // version read next says why, in its own words
   let started: StartedThrowaway | undefined;
+  let lock: HeldLock | undefined;
   let database: { url: string; settings: Settings };
   if ('start' in throwaway) {
     const made = await stepped(shown, STARTING, () => startThrowaway(input.shell, image));
@@ -87,12 +123,20 @@ export async function replayShown(
     started = made;
     database = made;
   } else {
-    shown?.task('Using the database…').succeed(`Used the database in ${DATABASE_VARIABLE}`);
+    const using = shown?.task('Using the database…');
+    const locked = await takeLock(throwaway.settings, REPLAY_LOCK_KEY);
+    if ('taken' in locked) {
+      using?.fail(`Could not use the database in ${DATABASE_VARIABLE}`);
+      return { kind: 'no_database', problem: lockedProblem(throwaway.settings) };
+    }
+    lock = 'lock' in locked ? locked.lock : undefined;
+    using?.succeed(`Used the database in ${DATABASE_VARIABLE}`);
     database = throwaway;
   }
 
-  // 2. The migrations replayed, the step of each commit started as its run begins, and a database
-  // bfloo started removed after, on every path
+  // 2. The version the server runs and the migrations replayed, the step of each commit started as
+  // its run begins, and a database bfloo started removed and the lock on one given released after,
+  // on every path
   // TODO(review): wire a signal from main.ts through Context to replayMigrations, so an interrupt
   // stops the running command and removes the checkouts (as of 2026-11-12)
   const running: { end?: (failed: boolean) => void } = {};
@@ -103,7 +147,32 @@ export async function replayShown(
     running.end = (failed) => (failed ? task?.fail(words.failed) : task?.succeed(words.done));
   };
   let replayed: Replayed | { problem: ReplayProblem };
+  let postgresVersion: string;
   try {
+    // 2a. The server asked what it is before a team's command runs, and held to the versions bfloo
+    // works with, as a target is; a server that can't be asked is a database that can't be read,
+    // and a line of its own ends as failed for either, as no run began
+    const asked = await readVersion(database.settings);
+    if ('problem' in asked) {
+      shown?.task(PREPARING.running).fail(PREPARING.failed);
+      return {
+        kind: 'replay_failed',
+        problem: replayProblemOf({ found: 'unreadable', why: asked.problem.what }, names)
+      };
+    }
+    const unsupported = throwawayVersionProblem(
+      asked.server,
+      database.settings,
+      started === undefined ? { found: 'given' } : { found: 'started', image },
+      SUPPORTED_VERSIONS
+    );
+    if (unsupported !== undefined) {
+      shown?.task(PREPARING.running).fail(PREPARING.failed);
+      return { kind: 'no_database', problem: unsupported };
+    }
+    postgresVersion = asked.server.version;
+
+    // 2b. The migrations replayed
     replayed = await replayMigrations({
       ...input,
       url: database.url,
@@ -121,10 +190,11 @@ export async function replayShown(
     running.end?.('problem' in replayed);
   } finally {
     await started?.remove();
+    await lock?.release();
   }
 
   // 3. A replay that stopped is said by its caller, after the failed step, in words
   return 'problem' in replayed
     ? { kind: 'replay_failed', problem: replayProblemOf(replayed.problem, names) }
-    : replayed;
+    : { ...replayed, postgresVersion };
 }

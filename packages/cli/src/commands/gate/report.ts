@@ -173,7 +173,9 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  *   holds them (two spaces in, no bars, never wrapped, `dangers:` first at column 0 for a new
  *   file), a blank line, the way at deploy (`bfloo gate --accept-danger`) and the link to how to
  *   accept a danger), and when there is a finding, the link to the page that tells each;
- * - the footer, dim: the tables left out, and where the record was written.
+ * - the footer, dim: the warning of git submodules when the repository has any (as a review's, as
+ *   of 2026-11-23), which PostgreSQL the replay ran on, what was checked and what was not (as a
+ *   review's, as of 2026-11-23), the tables left out, and where the record was written.
  *
  * No Markdown shows: a name is bold. A finding's words for the tree are `findingParts`'s, and a
  * difference's `driftParts`'s.
@@ -205,7 +207,9 @@ export function renderGate(
     advice(record, accepting),
     reportFooter(
       record.leftOut,
-      written === undefined ? [] : [say`Wrote the record to ${asPath(written)}.`]
+      written === undefined ? [] : [say`Wrote the record to ${asPath(written)}.`],
+      record.postgresVersion,
+      record.submodules
     )
   ]);
 }

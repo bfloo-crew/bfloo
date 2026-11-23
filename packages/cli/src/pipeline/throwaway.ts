@@ -3,13 +3,14 @@
 // alone, waited for until it answers, and removed when the run is over
 
 import { randomBytes } from 'node:crypto';
-import { kill, pid } from 'node:process';
+import { pid } from 'node:process';
 
 import { readServer } from '@bfloo/database/connection/session';
 import type { Settings } from '@bfloo/database/connection/settings';
 import { asCommand, asVariable, say, type Words } from '@bfloo/words';
 
 import { type DockerRun, runDocker } from '../lib/docker.ts';
+import { isRunning } from '../lib/process.ts';
 import { MS_PER_MINUTE } from '../replay/constants.ts';
 import { CONNECTION_LIMITS } from '../variables/constants.ts';
 import {
@@ -45,17 +46,6 @@ type Shell = Readonly<Record<string, string | undefined>>;
 // How long a pause lasts, in milliseconds
 function pause(milliseconds: number): Promise<void> {
   return new Promise((done) => setTimeout(done, milliseconds));
-}
-
-// Whether a process runs on this machine. `kill` with signal 0 checks without sending anything; a
-// process of another user's answers EPERM, and is running all the same
-function isRunning(processId: number): boolean {
-  try {
-    kill(processId, 0);
-    return true;
-  } catch (error) {
-    return error instanceof Error && 'code' in error && error.code === 'EPERM';
-  }
 }
 
 // The two ways out of having no usable Docker: start it, or give an address

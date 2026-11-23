@@ -2,6 +2,7 @@
 
 import { byBytes } from '../diff/order.ts';
 import type { Finding } from '../findings/types.ts';
+import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { FAILING_SEVERITIES, FORMAT_VERSION } from './constants.ts';
 import { findingDocs } from './finding-docs.ts';
@@ -67,9 +68,12 @@ export function countsOf(findings: readonly RecordFinding[]): RecordCounts {
 }
 
 /**
- * Builds the record of one run: the pull request's two sides, the database it checked, every
- * change as given, every finding with its sentence, its link and how it was accepted (the entry of
- * the file that accepts it, with whether the entry is new), what the snapshots left out, the
+ * Builds the record of one run: the pull request's two sides, the database it checked and the
+ * PostgreSQL version it was replayed on (`postgresVersion`, as of 2026-11-23), whether the
+ * repository has git submodules the replay did not check out (`submodules`, as of 2026-11-23),
+ * every change as given, every finding with its sentence, its link and how it was accepted (the entry of
+ * the file that accepts it, with whether the entry is new), what the snapshots left out, what a
+ * snapshot checks and does not check (`checked` and `notChecked`, as of 2026-11-23), the
  * findings counted by severity and the accepted ones counted, and the outcome. The counts hold
  * every finding, accepted or not; the outcome is `failed` only for a finding that fails the check
  * and is not accepted.
@@ -94,9 +98,13 @@ export function reviewRecordOf(input: ReviewInput): ReviewRecord {
     base: input.base,
     head: input.head,
     database: input.database ?? null,
+    postgresVersion: input.postgresVersion,
+    submodules: input.submodules,
     changes: input.changes,
     findings,
     leftOut: mergedLeftOut(input.baseLeftOut, input.headLeftOut),
+    checked: SNAPSHOT_CHECKED.map((item) => item.name),
+    notChecked: SNAPSHOT_NOT_CHECKED.map((item) => item.name),
     counts: countsOf(findings),
     outcome: failed ? 'failed' : 'passed'
   };
