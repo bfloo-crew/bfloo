@@ -22,7 +22,8 @@ import {
   DATABASE_KEY,
   KEY_TEXT,
   OBJECT_KEYS,
-  REASON_KEY
+  REASON_KEY,
+  REASON_MAX_LENGTH
 } from './constants.ts';
 import { isDangerCode } from './finding-keys.ts';
 import type { AcceptedDanger, DangerCode } from './types.ts';
@@ -76,7 +77,7 @@ function notText(key: string, value: unknown): { message: Words; fix?: string[] 
  * | ------------------------------------------------------------- | ---------------------- |
  * | A key the code doesn't take, or no key's near                 | The key                |
  * | An unknown code, a code that is no danger, a database not named by the rule or not in the config | The value |
- * | A value that is empty or not text, a reason that is only spaces | The value            |
+ * | A value that is empty or not text, a reason that is only spaces or too long | The value |
  * | A key the code needs, or a reason, left out                   | The entry              |
  * | The same danger written twice                                 | The later entry        |
  *
@@ -248,12 +249,16 @@ function entryOf(
 
   // 6. The reason: left out, empty or only spaces says the same, where it is or where it should
   // be, unless an unknown key beside it was most likely meant as it; the placeholder an entry to
-  // paste carries, left as it is, says no reason either; any other value that isn't text is told so
+  // paste carries, left as it is, says no reason either; a reason longer than `REASON_MAX_LENGTH`
+  // characters (counted as code points, so a letter outside the basic plane is one, and a flag or
+  // an emoji joined from several is more than one) is too long for the pull request comment that
+  // shows it; any other value that isn't text is told so
   const reason = entry[REASON_KEY];
   const blank =
     !written(REASON_KEY) || reason === null || (typeof reason === 'string' && reason.trim() === '');
   const unfilled =
     typeof reason === 'string' && reason.trim() === textOfKey(REASON_KEY).placeholder;
+  const tooLong = typeof reason === 'string' && [...reason].length > REASON_MAX_LENGTH;
   if (!written(REASON_KEY) && meantAs(REASON_KEY)) {
     // Told once, as the unknown key it was written as
   } else if (blank) {
@@ -267,10 +272,16 @@ function entryOf(
       ...atValue(REASON_KEY),
       message: say`${asKey(REASON_KEY)} still holds its placeholder: write why this danger is safe.`
     });
+  } else if (tooLong) {
+    found.push({
+      ...atValue(REASON_KEY),
+      message: say`${asKey(REASON_KEY)} is at most ${String(REASON_MAX_LENGTH)} characters: say why in a sentence or two, and link to the rest.`
+    });
   } else if (typeof reason !== 'string') {
     found.push({ ...atValue(REASON_KEY), ...notText(REASON_KEY, reason) });
   }
-  const reasonText = typeof reason === 'string' && !blank && !unfilled ? reason : undefined;
+  const reasonText =
+    typeof reason === 'string' && !blank && !unfilled && !tooLong ? reason : undefined;
 
   // 7. What it came to: the danger when the entry names one completely, and the entry itself
   // when nothing is wrong with it

@@ -247,7 +247,8 @@ field of a finding (`sentence` and `docs` too) and these:
 entry starts on, from 1; `entry.reason` the reason the entry gives, as written. A danger the file
 accepts is `by` `file` even when `--accept-danger` was given. The findings in `findings` are the
 same as before, accepted or not, and `counts` counts them all: a review is `passed` when every
-`danger` is in `accepted`. These fields were added without a new `format_version`.
+`danger` is in `accepted`. These fields were added without a new `format_version`. The file that
+makes an entry is told in [Accepted dangers](accepted-dangers.md).
 
 Each finding has these fields:
 

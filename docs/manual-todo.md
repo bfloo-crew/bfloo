@@ -43,14 +43,6 @@ and the item leaves this list.
 - What a wrong call prints with `--json`: text on stderr today. A JSON problem document instead is a
   change to the CLI, not yet decided.
 
-## Accepting a danger
-
-- The page `accepted-dangers.md` for the file `bfloo/accepted-dangers.yaml` (feature 2c, commit 4):
-  the keys each danger takes, how a team sets up the approval (CODEOWNERS, required reviews), what
-  happens to old entries; linked from `review.md`, `gate.md`, `github-action.md`, `findings.md`
-  and the next steps the CLI prints. `review.md` and `gate.md` already say in a paragraph that an
-  accepted danger passes.
-
 ## Migrate commands (`migrate-command.md`)
 
 - Prisma 8 and Drizzle 1.0, once the CLI is tried with them.
@@ -66,3 +58,5 @@ change in the same commit:
   the product named as the Bfloo CLI. ("Bfloo could not review this pull request" is now the
   comment's heading `bfloo review: could not review this pull request`, as of 2026-11-22.)
 - The left-out line that puts a list of tools in one code span.
+- Derive the accepted dangers page's cases (`MESSAGE_CASES`) from the `say` templates of
+  `acceptance/rules.ts` and `schema.ts`, so a new rule with no case fails the spec.

@@ -136,7 +136,8 @@ person wrote, so the comment shows it literally: it can't add a heading, a link 
 `@name` is kept in a code span, so it pings no one). A danger that no entry accepts still fails the
 check, and the comment gives its entry to paste. For a project with several databases, the
 `database` input says which one the run checks, so only the entries that name it, or no database,
-accept a danger.
+accept a danger. [Accepted dangers](accepted-dangers.md) tells the file in full, and how to make
+GitHub's review approve it.
 
 When the review could not be made, the comment is this instead, with what the Bfloo CLI printed in
 a block (here a `--base` that names no commit):

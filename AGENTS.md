@@ -35,7 +35,10 @@ accepted passes, yellow, and a `gate` lets it through, each accepted row and the
 (`accepted`, `by: 'file'` with the entry's path, line and reason, or `by: 'flag'` for
 `bfloo gate --accept-danger`, and the run's `database`) saying how; a danger nothing accepts gets
 the entry to paste as its next step, and an entry one key off a danger a note under its row
-(`report/accepting.ts`, as of 2026-11-23).
+(`report/accepting.ts`, as of 2026-11-23). A reason is at most `REASON_MAX_LENGTH` (500) characters,
+so the comment that shows every reason stays under GitHub's cap, and the file's manual page,
+`manual/cli/accepted-dangers.md`, is held to the code by `acceptance/accepted-dangers-docs.unit.spec.ts`
+(its table of codes and keys, its table of messages, the length; as of 2026-11-23).
 `packages/cli/src/snapshot` reads a database's tables, columns,
 constraints, indexes and enum types, with PostgreSQL's ids, for the gate, leaving out the built-in
 list every comparison leaves out (bfloo's namespace, extensions' tables and enum types, the

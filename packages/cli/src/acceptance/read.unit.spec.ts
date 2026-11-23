@@ -9,6 +9,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { plain } from '@bfloo/words';
 
+import { REASON_MAX_LENGTH } from './constants.ts';
 import { readAcceptances } from './read.ts';
 
 // What a problem comes to in a spec: where, its place, its message as plain text, and its fix
@@ -680,6 +681,55 @@ describe('the reason of an entry', () => {
 
     expect(problemsOf(text)[0]?.message).toBe(
       'reason is text, and YAML reads this as a number: write it in quotes.'
+    );
+  });
+
+  // An entry of a table dropped whose reason is the given text, in quotes
+  function reasoned(reason: string): string {
+    return file(
+      'dangers:',
+      ...entry('code: table-dropped', 'schema: s', 'table: t', `reason: "${reason}"`)
+    );
+  }
+
+  test('takes a reason of exactly the most characters', () => {
+    expect(entriesOf(reasoned('a'.repeat(REASON_MAX_LENGTH)))[0]?.reason).toHaveLength(
+      REASON_MAX_LENGTH
+    );
+  });
+
+  test('refuses a reason one character over, at its value, with no text to put it right', () => {
+    const problems = problemsOf(reasoned('a'.repeat(REASON_MAX_LENGTH + 1)));
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]?.at).toMatch(/^5:/);
+    expect(problems[0]).toEqual({
+      at: problems[0]?.at ?? '',
+      path: 'dangers[0].reason',
+      message: `reason is at most ${REASON_MAX_LENGTH} characters: say why in a sentence or two, and link to the rest.`,
+      fix: undefined
+    });
+  });
+
+  test('counts code points: a character outside the basic plane is one', () => {
+    expect(entriesOf(reasoned('😀'.repeat(REASON_MAX_LENGTH)))).toHaveLength(1);
+    expect(problemsOf(reasoned('😀'.repeat(REASON_MAX_LENGTH + 1)))).toHaveLength(1);
+  });
+
+  test('says a reason too long beside the other problems of the file, never accepting its entry', () => {
+    const text = file(
+      'dangers:',
+      ...entry(
+        'code: table-dropped',
+        'schema: s',
+        'reason: "' + 'a'.repeat(REASON_MAX_LENGTH + 1) + '"'
+      )
+    );
+    const problems = problemsOf(text);
+
+    expect(problems.map(({ path }) => path)).toEqual(['dangers[0].table', 'dangers[0].reason']);
+    expect(problems[1]?.message).toBe(
+      `reason is at most ${REASON_MAX_LENGTH} characters: say why in a sentence or two, and link to the rest.`
     );
   });
 

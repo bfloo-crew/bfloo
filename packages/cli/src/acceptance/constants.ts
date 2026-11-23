@@ -15,8 +15,8 @@ export const ACCEPTED_DANGERS_FILE = `${BFLOO_FOLDER}/accepted-dangers.yaml`;
 /**
  * Where every option of `bfloo/accepted-dangers.yaml` is told, for a person reading the file: the
  * repository's `manual/cli/accepted-dangers.md` on GitHub, until the manual has a site (as of
- * 2026-11-23, built from `MANUAL_FOLDER`). The page itself is not written yet (as of 2026-11-23:
- * it comes with the matching of the file's entries), so no page of the manual links to it.
+ * 2026-11-23, built from `MANUAL_FOLDER`). A spec holds the page to this file's keys and to the
+ * messages of `rules.ts`.
  */
 export const ACCEPTED_DANGERS_DOCS = `${MANUAL_FOLDER}accepted-dangers.md`;
 
@@ -86,6 +86,13 @@ export const REASON_KEY = 'reason';
 
 /** The key an entry names the one database it applies to by; left out: every database. */
 export const DATABASE_KEY = 'database';
+
+/**
+ * The most characters a reason may have (as of 2026-11-23): the pull request comment shows every
+ * reason, and a very long one would push the findings out of a comment GitHub caps in size. The
+ * file's manual page (`manual/cli/accepted-dangers.md`) says the number, and a spec holds it.
+ */
+export const REASON_MAX_LENGTH = 500;
 
 /** The key the file lists its entries under. */
 export const DANGERS_KEY = 'dangers';

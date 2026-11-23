@@ -18,7 +18,9 @@ Every finding has a code, a stable kebab-case name, and one of three severities:
 - `note`: read it and move on; it may still make a table wait or slow queries, so check the
   table's size and traffic.
 
-No constraint, index or partition finding is a danger.
+No constraint, index or partition finding is a danger. A danger can be accepted in the pull
+request itself, with an entry for it in `bfloo/accepted-dangers.yaml`: see
+[Accepted dangers](accepted-dangers.md).
 
 ## What the Bfloo CLI sees, and what it does not
 

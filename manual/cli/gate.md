@@ -97,7 +97,7 @@ row ends with the file and the line of the entry: `(accepted, bfloo/accepted-dan
 danger no entry accepts blocks the deploy, and the next step gives the entry to paste (with a
 `database` line when the config has more than one database). An entry that names a danger but
 differs from it in one key adds a note under the danger's row; an entry that matches nothing is not
-mentioned.
+mentioned. [Accepted dangers](accepted-dangers.md) tells the file in full.
 
 ### What `--accept-danger` is for
 

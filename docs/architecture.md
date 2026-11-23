@@ -223,11 +223,12 @@ this list: a change that adds, moves or removes a file updates it.
   every change in a collapsed block and the tables left out in another, cut to
   `COMMENT_MAX_CHARS`), `markdown-words.ts` (marked words as Markdown, every marked word in a
   code span; a person's text made inert, `markdownText`; lines as a fenced block, `codeFence`)
-  and `markdown-wrap.ts` (a line of source wrapped only where it changes nothing on the page). A
-  `TreeEntry` carries the finding it is about, so the comment tells what the terminal's rows say
-  in other words. It may import `output`, `review`, `findings`,
-  `diff`, `snapshot` and `lib/git.ts` (a commit's short form): the rows are told in `review`'s
-  words and drawn with `output`'s pieces, or written as Markdown.
+  and `markdown-wrap.ts` (a line of source wrapped only where it changes nothing on the page: never
+  inside a code span, and an escaped backtick is no span's edge). A `TreeEntry` carries the
+  finding it is about, so the comment tells what the terminal's rows say in other words. It may
+  import `output`, `review`, `findings`, `diff`, `snapshot` and `lib/git.ts` (a commit's short
+  form): the rows are told in `review`'s words and drawn with `output`'s pieces, or written as
+  Markdown.
 - **`output`**: `types.ts` (the text, each span a piece of plain text, a styled word marked by
   what it is, a label, a link or a layout mark, and the outcome), `constants.ts` (how much is
   shown, the list of exit codes `ExitCode` is made from, the codes signals give, the exit code of a
@@ -274,11 +275,11 @@ this list: a change that adds, moves or removes a file updates it.
 - **`acceptance`** (as of 2026-11-23), the file of dangers a project accepts,
   `bfloo/accepted-dangers.yaml`, read and checked as the config is, text in and its entries or
   every problem out: `types.ts` (a danger's code and an entry as checked), `constants.ts` (where
-  the file sits, where its options are told and the words that lead to it, the keys each of the
-  seven dangers' entries takes, built once as data, and the words for each key), `schema.ts` (the
-  file's shape: a mapping with `dangers`, a list of mappings), `rules.ts` (what the schema can't
-  see: each entry by its code's keys, its values, its database against the config's, its reason,
-  and the same danger written twice), `read.ts` (YAML, then the schema, then the rules) and
+  the file sits, where its options are told and the words that lead to it, the longest reason, the
+  keys each of the seven dangers' entries takes, built once as data, and the words for each key),
+  `schema.ts` (the file's shape: a mapping with `dangers`, a list of mappings), `rules.ts` (what
+  the schema can't see: each entry by its code's keys, its values, its database against the
+  config's, its reason, and the same danger written twice), `read.ts` (YAML, then the schema, then the rules) and
   `load.ts` (the file as one commit holds it, through `lib/git.ts`'s `showFile`: none, the
   entries, the problems, or what git said), `finding-keys.ts` (a danger finding as the file names
   it: its code and the value of each key its code takes, the one place a finding's namespace,
@@ -287,7 +288,11 @@ this list: a change that adds, moves or removes a file updates it.
   exactly, the first entry in file order the one named, and which an entry nearly names, one key
   apart), `entry-text.ts` (the entries to paste for the dangers nothing accepts, each value
   written through `lib/yaml/write.ts`'s `yamlScalar` so the file reads it back as the same text)
-  and `match.fixtures.ts` (test only: a danger finding of each code), and
+  and `match.fixtures.ts` (test only: a danger finding of each code),
+  `accepted-dangers-docs.fixtures.ts` and `accepted-dangers-docs.unit.spec.ts` (test only, and the
+  spec that holds `manual/cli/accepted-dangers.md` to the code: its table of codes and keys to
+  `DANGER_KEYS`, its table of messages to a case of each message, the reason's length to
+  `REASON_MAX_LENGTH`; as of 2026-11-23), and
   `real-findings.unit.spec.ts` (the spec that takes the findings from `findingsOf` over real
   changes, `findings/danger-changes.fixtures.ts`, so a fact a rule renames breaks matching there).
   It uses `config`'s schema helpers, so a file's problems read as the config's do, and `pipeline/accepted-dangers.ts` finds the project's folder

@@ -30,6 +30,8 @@ start.
 - [The config file](config.md): every option of `bfloo/config.yaml`.
 - [The GitHub Action](github-action.md): run `bfloo review` on every pull request.
 - [Findings](findings.md): every finding the review reports, and the safe way to write the step.
+- [Accepted dangers](accepted-dangers.md): let a danger through in the pull request itself, with
+  `bfloo/accepted-dangers.yaml`, and make GitHub's review approve it.
 - [Exit codes](exit-codes.md): what each exit code means, for every command.
 - [JSON output](json.md): what `--json` prints, and the problem documents.
 - [The migrate command](migrate-command.md): what the command that runs your migrations must do.

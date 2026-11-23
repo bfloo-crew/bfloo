@@ -202,7 +202,8 @@ schemas, and removed the container.
 If the drop is planned and safe, accept it in the pull request: paste the entry under `dangers:` in
 `bfloo/accepted-dangers.yaml`, write why it is safe in `reason`, and commit the file with the
 migration. The review reads the file as the head commit holds it, so it passes, in yellow, and
-whoever reviews the pull request approves the danger.
+whoever reviews the pull request approves the danger. [Accepted dangers](accepted-dangers.md) tells
+every key of the file, and how to make GitHub's review the approval.
 
 Why: the review runs your real migration tool, so it finds what the migrations do, not what the
 schema file says.

@@ -133,7 +133,8 @@ file, the counts say how many dangers were accepted, and each accepted row ends 
 the line of the entry. The record holds each accepted danger in `accepted`. A danger no entry
 accepts fails the check as before, and the next step gives the entry to paste. An entry that names
 a danger but differs from it in one key, such as a typo in a column, adds a note under the
-danger's row. An entry that matches nothing is not mentioned.
+danger's row. An entry that matches nothing is not mentioned. Every key, every message and how to
+make the approval mean something are in [Accepted dangers](accepted-dangers.md).
 
 ### The pull request comment
 
