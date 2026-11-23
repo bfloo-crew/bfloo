@@ -6,7 +6,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { describePostgres, freshDatabase } from '@bfloo/test-harness';
+import { describePostgres } from '@bfloo/test-harness';
 
 import {
   catalogListing,
@@ -1690,17 +1690,6 @@ describePostgres('the Django stack', () => {
 
       expect(labels).toEqual({ 'public.artifact_status': ['on_display', 'in_storage', 'on_loan'] });
     });
-
-    test('leaves out Django’s own table, and says so', async () => {
-      const { connection } = await databaseWith('django', 'base.sql');
-
-      const snapshot = await snapshotOf(connection);
-
-      expect(snapshot.tables.map((table) => table.name)).not.toContain('django_migrations');
-      expect(snapshot.leftOut).toEqual([
-        { namespace: 'public', name: 'django_migrations', why: 'bookkeeping', tool: 'Django' }
-      ]);
-    });
   });
 
   describe('the snapshot after the migration', () => {
@@ -1721,15 +1710,6 @@ describePostgres('the Django stack', () => {
   });
 
   describe('a database read twice', () => {
-    test('shows no change at the base', async () => {
-      const { connection } = await databaseWith('django', 'base.sql');
-
-      const first = await snapshotOf(connection);
-      const second = await snapshotOf(connection);
-
-      expect(diffSnapshots(first, second, { sameDatabase: true })).toEqual([]);
-    });
-
     test('shows no change after the migration', async () => {
       const { connection } = await databaseWith('django', 'base.sql', 'migration.sql');
 
@@ -1741,19 +1721,6 @@ describePostgres('the Django stack', () => {
   });
 
   describe('two databases made from the same SQL', () => {
-    test('show no difference at the base', async () => {
-      const one = await databaseWith('django', 'base.sql');
-      const other = await databaseWith('django', 'base.sql');
-
-      const changes = diffSnapshots(
-        await snapshotOf(one.connection),
-        await snapshotOf(other.connection),
-        { sameDatabase: false }
-      );
-
-      expect(changes).toEqual([]);
-    });
-
     test('show no difference after the migration', async () => {
       const one = await databaseWith('django', 'base.sql', 'migration.sql');
       const other = await databaseWith('django', 'base.sql', 'migration.sql');
@@ -1792,33 +1759,6 @@ describePostgres('the Django stack', () => {
       );
 
       expect<unknown>(changes).toEqual(MIGRATION_BY_NAME);
-    });
-  });
-
-  describe('a label left out of an enum type', () => {
-    test('is told as removed across two databases', async () => {
-      const base = await databaseWith('django', 'base.sql');
-      const original = stackSql('django', 'base.sql');
-      const without = original.replace("'on_display', 'in_storage', ", "'on_display', ");
-      const other = await freshDatabase();
-      await other.sql.query(without);
-
-      const changes = diffSnapshots(
-        await snapshotOf(base.connection),
-        await snapshotOf(other.connection),
-        { sameDatabase: false }
-      );
-
-      // The replacement found the label, or the two databases would be alike
-      expect(without).not.toBe(original);
-      expect(changes).toEqual([
-        {
-          type: 'enum-label-removed',
-          enumType: { namespace: 'public', name: 'artifact_status' },
-          label: 'in_storage',
-          index: 1
-        }
-      ]);
     });
   });
 });

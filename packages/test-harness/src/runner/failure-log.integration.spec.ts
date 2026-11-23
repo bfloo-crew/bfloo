@@ -140,10 +140,11 @@ describe('pruneLogs', () => {
 
     pruneLogs(folder, '');
 
-    expect(readdirSync(folder).filter((name) => !name.startsWith('2026'))).toEqual([
-      'a.log',
-      'notes.txt'
-    ]);
+    expect(
+      readdirSync(folder)
+        .filter((name) => !name.startsWith('2026'))
+        .sort()
+    ).toEqual(['a.log', 'notes.txt']);
   });
 
   test('never removes the log it was told to keep, even when it is among the oldest', () => {
