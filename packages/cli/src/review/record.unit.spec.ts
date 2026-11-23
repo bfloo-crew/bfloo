@@ -10,11 +10,27 @@ import { FINDINGS_DOCS } from './constants.ts';
 import { findingDocs } from './finding-docs.ts';
 import { findingSentence } from './finding-words.ts';
 import { CHANGES, FINDINGS, found, recordOf } from './review.fixtures.ts';
-import type { RecordFinding, ReviewRecord } from './types.ts';
+import type { AcceptedEntry, RecordFinding, ReviewRecord } from './types.ts';
 
-// A finding as a record holds it: with its sentence and its link
-function withWords(finding: Finding): RecordFinding {
-  return { ...finding, sentence: findingSentence(finding), docs: findingDocs(finding.code) };
+// A finding as a record holds it: with its sentence and its link, and `accepted` as given (not
+// accepted, unless said)
+function withWords(finding: Finding, accepted: RecordFinding['accepted'] = null): RecordFinding {
+  return {
+    ...finding,
+    sentence: findingSentence(finding),
+    docs: findingDocs(finding.code),
+    accepted
+  };
+}
+
+// The line of the entry that accepted a finding; 0 for a finding the file did not accept
+function entryLineOf({ accepted }: RecordFinding): number {
+  return accepted?.by === 'file' ? accepted.entry.line : 0;
+}
+
+// An entry of the file as the record holds it: where it is, why, and whether it is new
+function entryOf(parts: Partial<AcceptedEntry> = {}): AcceptedEntry {
+  return { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true, ...parts };
 }
 
 describe('reviewRecordOf', () => {
@@ -24,15 +40,103 @@ describe('reviewRecordOf', () => {
       bflooVersion: '0.0.0-dev',
       base: { ref: 'main', commit: 'a'.repeat(40) },
       head: { ref: 'feat/x', commit: 'b'.repeat(40) },
+      database: null,
       changes: [],
       findings: [],
       leftOut: [],
-      counts: { danger: 0, warning: 0, note: 0 },
+      counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
       outcome: 'passed'
     });
   });
 
-  test('counts the findings of each severity', () => {
+  test('holds the database the run checked, or null when it named none', () => {
+    expect(recordOf({ database: 'analytics' }).database).toBe('analytics');
+    expect(recordOf().database).toBeNull();
+  });
+
+  test('says on the finding which entry accepted it, and null on the others', () => {
+    const entry = entryOf();
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-renamed']];
+
+    const record = recordOf({
+      findings,
+      accepted: [{ finding: FINDINGS['column-dropped'], entry }]
+    });
+
+    expect(record.findings).toEqual([
+      withWords(FINDINGS['column-dropped'], { by: 'file', entry }),
+      withWords(FINDINGS['table-renamed'])
+    ]);
+  });
+
+  test('holds no list of accepted findings beside the findings', () => {
+    const entry = entryOf();
+    const record = recordOf({
+      findings: [FINDINGS['column-dropped']],
+      accepted: [{ finding: FINDINGS['column-dropped'], entry }]
+    });
+
+    expect(Object.keys(record)).not.toContain('accepted');
+  });
+
+  test('says on the finding whether its entry is new or earlier', () => {
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
+
+    const record = recordOf({
+      findings,
+      accepted: [
+        { finding: findings[0] ?? FINDINGS['column-dropped'], entry: entryOf({ new: true }) },
+        { finding: findings[1] ?? FINDINGS['table-dropped'], entry: entryOf({ new: false }) }
+      ]
+    });
+
+    expect(record.findings.map(({ accepted }) => accepted)).toEqual([
+      { by: 'file', entry: entryOf({ new: true }) },
+      { by: 'file', entry: entryOf({ new: false }) }
+    ]);
+  });
+
+  test('passes when every danger is accepted, the counts still holding them', () => {
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
+
+    const record = recordOf({
+      findings,
+      accepted: findings.map((finding) => ({ finding, entry: entryOf() }))
+    });
+
+    expect(record.outcome).toBe('passed');
+    expect(record.counts.danger).toBe(2);
+    expect(record.counts.accepted).toBe(2);
+  });
+
+  test('fails when one danger is not accepted, though another is', () => {
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
+
+    const record = recordOf({
+      findings,
+      accepted: [{ finding: FINDINGS['column-dropped'], entry: entryOf() }]
+    });
+
+    expect(record.outcome).toBe('failed');
+    expect(record.counts.accepted).toBe(1);
+    expect(record.findings.map(({ accepted }) => accepted === null)).toEqual([false, true]);
+  });
+
+  test('marks the accepted findings in the findings’ order, whatever order they are given', () => {
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
+
+    const record = recordOf({
+      findings,
+      accepted: [...findings]
+        .reverse()
+        .map((finding, at) => ({ finding, entry: entryOf({ line: at + 1 }) }))
+    });
+
+    expect(record.findings.map(({ code }) => code)).toEqual(['column-dropped', 'table-dropped']);
+    expect(record.findings.map(entryLineOf)).toEqual([2, 1]);
+  });
+
+  test('counts the findings of each severity, and none accepted', () => {
     const findings = [
       found('column-dropped', 'danger', 'a'),
       found('table-dropped', 'danger', null),
@@ -40,7 +144,23 @@ describe('reviewRecordOf', () => {
       found('default-removed', 'note', 'c')
     ];
 
-    expect(recordOf({ findings }).counts).toEqual({ danger: 2, warning: 1, note: 1 });
+    expect(recordOf({ findings }).counts).toEqual({
+      danger: 2,
+      warning: 1,
+      note: 1,
+      accepted: 0
+    });
+  });
+
+  test('counts every accepted finding, whatever its severity', () => {
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-renamed']];
+
+    const record = recordOf({
+      findings,
+      accepted: findings.map((finding) => ({ finding, entry: entryOf() }))
+    });
+
+    expect(record.counts).toEqual({ danger: 1, warning: 1, note: 0, accepted: 2 });
   });
 
   test('fails when a finding is a danger', () => {
@@ -57,7 +177,7 @@ describe('reviewRecordOf', () => {
     const findings = [FINDINGS['enum-label-removed'], FINDINGS['enum-renamed']];
     const record = recordOf({ findings });
 
-    expect(record.counts).toEqual({ danger: 1, warning: 1, note: 0 });
+    expect(record.counts).toEqual({ danger: 1, warning: 1, note: 0, accepted: 0 });
     expect(record.outcome).toBe('failed');
   });
 
@@ -66,7 +186,7 @@ describe('reviewRecordOf', () => {
     const record = recordOf({ findings });
 
     expect(record.outcome).toBe('passed');
-    expect(record.findings).toEqual(findings.map(withWords));
+    expect(record.findings).toEqual(findings.map((finding) => withWords(finding)));
     expect(record.findings[0]).toHaveProperty('enumType', { namespace: 'audit', name: 'status' });
   });
 
@@ -99,7 +219,7 @@ describe('reviewRecordOf', () => {
     const record = recordOf({ changes, findings });
 
     expect(record.changes).toEqual(changes);
-    expect(record.findings).toEqual(findings.map(withWords));
+    expect(record.findings).toEqual(findings.map((finding) => withWords(finding)));
   });
 
   test('merges both snapshots left-out lists, each table once, ordered by place', () => {

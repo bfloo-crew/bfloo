@@ -5,6 +5,14 @@
 // row, a numbered item, a tag, a code fence, or a thematic break's rules
 const STARTS_BLOCK = /^([-+*>#|<=_]|\d+[.)]|`{3,}|~{3,})/;
 
+// Whether the character at a position is escaped: an odd number of backslashes right before it
+// (`\`` is, `\\`` is not: the first backslash escapes the second)
+function escapedAt(text: string, at: number): boolean {
+  let slashes = 0;
+  while (text[at - 1 - slashes] === '\\') slashes += 1;
+  return slashes % 2 === 1;
+}
+
 // The positions of the spaces a line may be broken at: outside a code span (a span's own text is
 // kept whole, as a break inside one reads as a space), between two words (never beside another
 // space), and before a word that does not start a block
@@ -20,6 +28,13 @@ function breakPoints(text: string): number[] {
   let fence = 0;
   let at = 0;
   while (at < text.length) {
+    // A backtick outside a code span after an odd number of backslashes is one the text escaped
+    // (`markdownText` writes a literal backtick as `\``): plain text, not a span's edge. Inside a
+    // span a backslash escapes nothing
+    if (text[at] === '`' && fence === 0 && escapedAt(text, at)) {
+      at += 1;
+      continue;
+    }
     if (text[at] === '`') {
       let end = at;
       while (text[end] === '`') end += 1;

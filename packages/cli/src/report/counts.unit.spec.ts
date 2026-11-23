@@ -21,17 +21,23 @@ describe('recordCounts', () => {
 
   test('says how many dangers were accepted after the dangers, when any were', () => {
     const record = recordOf({
-      findings: [FINDINGS['column-dropped'], FINDINGS['table-dropped']]
+      findings: [FINDINGS['column-dropped'], FINDINGS['table-dropped']],
+      accepted: [
+        {
+          finding: FINDINGS['column-dropped'],
+          entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true }
+        }
+      ]
     });
 
-    expect(render([recordCounts(record, 1)], 0)).toBe(
+    expect(render([recordCounts(record)], 0)).toBe(
       '0 changes   ✗ 2 dangers (1 accepted)   ⚠ 0 warnings   • 0 notes\n'
     );
   });
 
   test('says nothing of accepting when none were accepted', () => {
     expect(
-      render([recordCounts(recordOf({ findings: [FINDINGS['column-dropped']] }), 0)], 0)
+      render([recordCounts(recordOf({ findings: [FINDINGS['column-dropped']] }))], 0)
     ).not.toContain('accepted');
   });
 });

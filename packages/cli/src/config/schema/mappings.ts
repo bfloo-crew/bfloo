@@ -65,7 +65,13 @@ export function strict<Shape extends z.ZodRawShape>(shape: Shape, messages: Mess
       if (issue.code === 'unrecognized_keys') {
         const written = typeof issue.input === 'object' && issue.input !== null ? issue.input : {};
         const open = known.filter((key) => !(key in written));
-        return messages.unknown?.(issue.keys) ?? unknownKeys(issue.keys, known, open, shape);
+        return (
+          messages.unknown?.(issue.keys) ??
+          unknownKeys(issue.keys, known, open, (key) => {
+            const meantSchema = shape[key];
+            return meantSchema === undefined ? 'none' : valueKind(meantSchema);
+          })
+        );
       }
 
       // The mapping itself, left out or something else written in its place
@@ -76,27 +82,38 @@ export function strict<Shape extends z.ZodRawShape>(shape: Shape, messages: Mess
   });
 }
 
-// What a mapping says of keys it doesn't know: one, with what it likely meant, and the fix that
-// renames it where its value can be written back; several, listed
-function unknownKeys(
+/**
+ * What a mapping says of keys it doesn't know, registered with {@link said} so its words and its
+ * fix are found again by the text (`wordsFor`, `fixFor`): one key, with the known key it most
+ * likely meant among those not yet written and the fix that renames it where its value can be
+ * written back; several, listed with every key the mapping knows. A mapping of the config's schema
+ * (`strict`) and a mapping a rule reads from the file itself (the accepted dangers' entries) say
+ * it in the same words.
+ *
+ * @param keys - The keys written that the mapping doesn't know.
+ * @param known - Every key the mapping knows.
+ * @param open - The known keys not yet written, the ones a mistyped key may have been meant as.
+ * @param kindOf - How a known key's value is written ({@link valueKind}), for the fix.
+ * @returns The message's text, for zod or for a problem's message.
+ */
+export function unknownKeys(
   keys: readonly string[],
   known: readonly string[],
   open: readonly string[],
-  shape: z.ZodRawShape
+  kindOf: (key: string) => ReturnType<typeof valueKind>
 ): string {
   // 1. One: what it likely meant, or else every key the mapping knows
   const [key] = keys;
   if (keys.length === 1 && key !== undefined) {
     const meant = nearest(key, open);
-    const meantSchema = meant === undefined ? undefined : shape[meant];
-    if (meant === undefined || meantSchema === undefined) {
+    if (meant === undefined) {
       return said(say`Unknown key ${asKey(key)}: the keys here are ${listedKeys(known)}.`);
     }
 
     // 2. The key it meant, with the line renamed as the fix, kept exactly as written
     return said(
       say`Unknown key ${asKey(key)}: did you mean ${asKey(meant)}?`,
-      renamedKey(key, meant, valueKind(meantSchema))
+      renamedKey(key, meant, kindOf(meant))
     );
   }
 

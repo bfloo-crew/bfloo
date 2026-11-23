@@ -22,7 +22,7 @@ On each run, in your job:
    after each, in memory, and the two are compared. A column renamed is told from a column dropped
    and added again by PostgreSQL's own ids. [How it works](how-it-works.md) tells more.
 4. It writes the result as the pull request's comment (updated on each push, never repeated), as
-   the job summary, and as a JSON record, and fails the job when a finding is a `danger`. The
+   the job summary, and as a JSON record, and fails the job when a finding is a `danger` no entry accepts. The
    dangers are the steps that lose data or can fail a deploy: [Findings](findings.md) lists them
    all, with the safe way to write each step. Constraint, index and partition changes are warnings
    or notes, never dangers: see [Findings](findings.md).
@@ -34,13 +34,13 @@ On each run, in your job:
 
 The comment is the one [`bfloo review --comment`](review.md#the-pull-request-comment) writes: the
 verdict as a heading, the two sides compared, the counts as a table, the findings under the table
-each is about, and what to do next. For a pull request that drops a column:
+each is about, and what to do next, with the entry to paste. For a pull request that drops a column:
 
-```text
+````text
 <!-- bfloo:review -->
 ## ❌ bfloo review: failed: 1 danger blocks this pull request
 
-`main` 32b96d3 → `drop-nickname` 4e4ab54
+`main` c0606e7 → `drop-nickname` a07a26e
 
 _from where `drop-nickname` branched off `main`_
 
@@ -53,7 +53,71 @@ _from where `drop-nickname` branched off `main`_
 - ❌ **`nickname`**: dropped: its data is lost
   ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))
 
-**Next:** fix the danger, or have a person accept it at deploy (`bfloo gate --accept-danger`).
+**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.
+
+```yaml
+dangers:
+  - code: column-dropped
+    schema: public
+    table: users
+    column: nickname
+    reason: <why it is safe>
+```
+
+[How to accept a danger](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md)
+
+<details>
+<summary>All changes (1)</summary>
+
+### `users`
+
+- `-` **`nickname`**: column removed
+
+</details>
+
+<details>
+<summary>Not compared (1)</summary>
+
+bfloo did not compare these tables.
+
+- `drizzle.__drizzle_migrations`: named as a migration tool's own table (`Drizzle`).
+
+</details>
+````
+
+The first line is a marker GitHub does not show, which the Action finds its comment by, so each
+push edits the one comment. The job summary holds the same text.
+
+A pull request can accept a danger itself, by adding an entry to `bfloo/accepted-dangers.yaml`, and
+the entry above is what to add. The Action reads the file as the pull request's head commit holds
+it, so a pull request that adds the entry passes, the check green and the `outcome` output
+`passed`, and the comment shows each accepted danger with the entry's file, its line and its
+reason, for whoever reviews the pull request to approve. An entry that the file at the merge base
+already holds is not new: its bullet says `accepted earlier in`, the line about what this pull
+request accepts counts only the new entries (and is left out when there is none), and a line of its
+own says how many dangers are accepted by an entry from before the pull request, so the reviewer
+checks that the reason still holds. [Accepted dangers](accepted-dangers.md#old-entries) shows it.
+
+```text
+<!-- bfloo:review -->
+## ⚠️ bfloo review: passed: 1 danger accepted
+
+`main` c0606e7 → `drop-nickname` 84f4dfd
+
+_from where `drop-nickname` branched off `main`_
+
+| Changes | ❌ Dangers     | ⚠️ Warnings | ℹ️ Notes |
+| ------- | -------------- | ----------- | -------- |
+| 1       | 1 (1 accepted) | 0           | 0        |
+
+### `users`
+
+- ❌ **`nickname`**: dropped: its data is lost
+  ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped)),
+  accepted in `bfloo/accepted-dangers.yaml` line 2: “Unused since the March release; copied to the
+  archive first.”
+
+**This pull request accepts 1 danger.** Approve it only if each reason holds.
 
 <details>
 <summary>All changes (1)</summary>
@@ -74,8 +138,13 @@ bfloo did not compare these tables.
 </details>
 ```
 
-The first line is a marker GitHub does not show, which the Action finds its comment by, so each
-push edits the one comment. The job summary holds the same text.
+The heading's mark is `⚠️`, not `✅`, as a pass someone should know the cost of. A reason is text a
+person wrote, so the comment shows it literally: it can't add a heading, a link or a mention (an
+`@name` is kept in a code span, so it pings no one). A danger that no entry accepts still fails the
+check, and the comment gives its entry to paste. For a project with several databases, the
+`database` input says which one the run checks, so only the entries that name it, or no database,
+accept a danger. [Accepted dangers](accepted-dangers.md) tells the file in full, and how to make
+GitHub's review approve it.
 
 When the review could not be made, the comment is this instead, with what the Bfloo CLI printed in
 a block (here a `--base` that names no commit):
@@ -149,7 +218,7 @@ A failed run is not always a dangerous migration. The comment and the job summar
 finding, or a problem with the review itself (a migrate command that failed, a base that was not
 fetched, a time limit passed, a database that could not be reached). The job ends with the exit
 code of `bfloo review` ([all the codes](exit-codes.md)), and the `outcome` output tells the two
-apart too: a dangerous migration ends with code 1 and `failed`; a review that could not be made
+apart too: a migration with a danger nothing accepts ends with code 1 and `failed`; a review that could not be made
 ends with code 4 and `could-not-review`; a wrong call (a bad `time-limit`, say) ends with code 2.
 For a problem, the comment's heading reads "bfloo review: could not review this pull request" and
 it shows the last lines of what the Bfloo CLI said, which end with its next step; it replaces the
@@ -163,7 +232,7 @@ provide yourself through that variable is left alone.
 ## Pull requests from forks
 
 A pull request from a fork gets a token that cannot write, so the Action posts no comment. It
-still runs, writes the review in the job summary, and fails the job on a danger. Nothing else
+still runs, writes the review in the job summary, and fails the job on a danger nothing accepts. Nothing else
 changes, but note that the fork's migrations are code that runs in your job (see below).
 
 ## Inputs
@@ -179,6 +248,7 @@ changes, but note that the fork's migrations are code that runs in your job (see
 | `working-directory` | the workspace                       | The folder holding your repository                                         |
 | `comment`           | `true`                              | `true` posts or updates the pull request comment; anything else posts none |
 | `postgres-image`    | `postgres:16-alpine`, by its digest | The image of the throwaway database; it must be PostgreSQL 16              |
+| `database`          | none                                | The database this run checks, by its name in the config (`--db`)           |
 | `github-token`      | the job's token                     | The token that posts the comment; it needs `pull-requests: write`          |
 
 The default of `postgres-image` is also the image `bfloo review` and `bfloo gate` start when run by
@@ -189,7 +259,7 @@ The base's history must be fetched: set `fetch-depth: 0` on the checkout, as the
 
 | Output    | What it is                                                                                      |
 | --------- | ----------------------------------------------------------------------------------------------- |
-| `outcome` | `passed`, `failed` (a migration is dangerous) or `could-not-review` (no review was made, below) |
+| `outcome` | `passed`, `failed` (a danger nothing accepts) or `could-not-review` (no review was made, below) |
 | `record`  | The path of the review record, a JSON file; empty when none was written                         |
 
 The outcome is `could-not-review` when no record was written, when `bfloo review` exited with 4 (the

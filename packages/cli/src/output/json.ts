@@ -3,6 +3,9 @@
 // (docs/architecture.md, "Output"); the review and gate records are made so by `recordJson` before
 // they get here
 
+import { plain } from '@bfloo/words';
+
+import type { Problem } from '../lib/problems.ts';
 import { verbatim } from './layout.ts';
 import type { Text } from './types.ts';
 
@@ -14,6 +17,7 @@ import type { Text } from './types.ts';
  * | `no_project`          | No `bfloo/config.yaml` in the folder or any above it      |
  * | `unreadable`          | The config, or a folder on the way to it, can't be read   |
  * | `config`              | The config breaks a rule                                  |
+ * | `invalid_acceptances` | `bfloo/accepted-dangers.yaml` breaks a rule, read by `bfloo review` or `bfloo gate` |
  * | `unknown_environment` | `--env` names an environment the config doesn't have      |
  * | `unknown_database`    | `--db` names a database no environment covered lists      |
  * | `invalid_option`      | An option's value breaks its rule, as a name or a folder  |
@@ -26,8 +30,9 @@ import type { Text } from './types.ts';
  * | `replay_failed`       | The replay of `bfloo review` or `bfloo gate` stopped: a database that isn't empty, a command failed |
  * | `target_failed`       | `bfloo gate` couldn't read its target: not set up here, unusable settings, unreachable, or another PostgreSQL than bfloo works with |
  *
- * A `config` problem carries its place and, when it has one, its fix; `project_exists` and
- * `inside_project` the config's `file`; the others, the message alone.
+ * A `config` or `invalid_acceptances` problem carries its place and, when it has one, its fix
+ * (`fileProblemsJson`); `project_exists` and `inside_project` the config's `file`; the others, the
+ * message alone.
  */
 export interface JsonProblem {
   /** What kind of problem it is. */
@@ -35,6 +40,7 @@ export interface JsonProblem {
     | 'no_project'
     | 'unreadable'
     | 'config'
+    | 'invalid_acceptances'
     | 'unknown_environment'
     | 'unknown_database'
     | 'invalid_option'
@@ -98,4 +104,30 @@ export function json(value: unknown): Text {
  */
 export function problemsJson(problems: readonly JsonProblem[]): Text {
   return json({ problems });
+}
+
+/**
+ * Gives the problems of one file a reader checked as `--json` problems, one each, at its place:
+ * the `config` of a config, the `invalid_acceptances` of the accepted dangers' file.
+ *
+ * @param kind - What kind of problem they are.
+ * @param file - The file, as the text shows it: relative to the folder bfloo runs in.
+ * @param problems - The file's problems, in the order of the text.
+ * @returns A problem for each, with its line and column, its key path and its fix when it has them,
+ * its message as plain text.
+ */
+export function fileProblemsJson(
+  kind: JsonProblem['kind'],
+  file: string,
+  problems: readonly Problem[]
+): JsonProblem[] {
+  return problems.map(({ line, column, path, message, fix }) => ({
+    kind,
+    file,
+    line,
+    column,
+    ...(path ? { path } : {}),
+    message: plain(message),
+    ...(fix === undefined ? {} : { fix })
+  }));
 }

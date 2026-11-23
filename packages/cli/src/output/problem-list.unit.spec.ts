@@ -7,11 +7,14 @@ import { describe, expect, test } from 'bun:test';
 import { asKey, say } from '@bfloo/words';
 
 import type { Problem } from '../lib/problems.ts';
-import { renderProblems } from './problem-list.ts';
+import { type ProblemDocs, renderProblems } from './problem-list.ts';
 import { render } from './terminal.ts';
 
-// The page that tells every option, as a test link
-const DOCS = 'https://example.test/config.md';
+// The page that tells every option, as a test link, and the words that lead to it
+const DOCS: ProblemDocs = {
+  see: 'See every config option:',
+  url: 'https://example.test/config.md'
+};
 
 // A problem with a key path and a fix of two lines
 const UNKNOWN: Problem = {
@@ -166,8 +169,8 @@ describe('renderProblems', () => {
   test('draws the link as a link where the stream shows links, the URL whole', () => {
     const text = render(renderProblems('x', [BRACKET], DOCS), 16, Infinity, true);
 
-    expect(text).toContain(`\u001B]8;;${DOCS}`);
-    expect(text).toContain(DOCS);
+    expect(text).toContain(`\u001B]8;;${DOCS.url}`);
+    expect(text).toContain(DOCS.url);
   });
 
   test('ends with the next step, then the link to every option as the last line', () => {
@@ -177,13 +180,26 @@ describe('renderProblems', () => {
     expect(lines.at(-1)?.slice(0, 1)).toEqual(['  ']);
     expect(lines.at(-1)?.slice(-2)).toEqual([
       'See every config option: ',
-      { link: DOCS, href: DOCS }
+      { link: DOCS.url, href: DOCS.url }
     ]);
   });
 
+  test("says the words of the file's own reader before the link", () => {
+    const text = render(
+      renderProblems('bfloo/accepted-dangers.yaml', [BRACKET], {
+        see: 'See every option:',
+        url: 'https://example.test/accepted-dangers.md'
+      }),
+      0
+    );
+
+    expect(text).toContain('  See every option: https://example.test/accepted-dangers.md\n');
+    expect(text).not.toContain('config');
+  });
+
   test('wraps the link line at a narrow width with its continuation at the indent of `See`', () => {
-    const docs = 'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md';
-    const text = render(renderProblems('x', [BRACKET], docs), 0, 40);
+    const url = 'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md';
+    const text = render(renderProblems('x', [BRACKET], { ...DOCS, url }), 0, 40);
     const last = text.trimEnd().split('\n');
     const start = last.findIndex((line) => line.startsWith('  See every'));
 

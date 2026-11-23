@@ -2,12 +2,35 @@
 // how the pull request comment marks and wraps what it says
 
 import type { MarkName } from '../output/types.ts';
+import { PART_INDENT } from './assemble.ts';
 
 /**
  * The most findings, or changes when there are no findings, a text lists; the rest are counted,
  * and all are in the record.
  */
 export const SHOWN_FINDINGS = 20;
+
+/**
+ * The option of `bfloo gate` that accepts the dangers the project's file does not (as of
+ * 2026-11-23): what a row says a danger was accepted by, and the verdict, as a key.
+ */
+export const ACCEPT_DANGER_FLAG = '--accept-danger';
+
+/**
+ * The narrowest a rule is drawn above and below the entries to paste (as of 2026-11-24): a rule is
+ * as wide as the widest line of the block, and never narrower than this, so a short entry still
+ * has a rule that reads as one.
+ */
+export const RULE_MIN_WIDTH = 30;
+
+/** What a rule above and below the entries to paste is drawn with, repeated. */
+export const RULE_CHARACTER = '─';
+
+/**
+ * The spaces an entry sits in under `dangers:` in the file (as of 2026-11-24): the pull request
+ * comment's fence keeps them, and the terminal's block gets the same from the report's margin.
+ */
+export const ENTRY_INDENT = ' '.repeat(PART_INDENT);
 
 /**
  * The mark of each meaning in the pull request comment (as of 2026-11-22): emoji, which GitHub

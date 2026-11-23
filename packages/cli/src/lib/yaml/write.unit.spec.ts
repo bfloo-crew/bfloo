@@ -4,7 +4,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { readYaml } from './read.ts';
-import { writeYaml } from './write.ts';
+import { writeYaml, yamlScalar } from './write.ts';
 
 // A value of every kind a file holds: mappings, short and not, a list, and scalars
 const PROJECT = {
@@ -128,5 +128,50 @@ describe('writeYaml', () => {
     expect(writeYaml({ main: { port: 5432 } }, { above })).toBe(
       ['main:', '  # The port,', '  # as a number.', '  port: 5432', ''].join('\n')
     );
+  });
+});
+
+describe('yamlScalar', () => {
+  test('writes text that reads back as itself as it is', () => {
+    expect(yamlScalar('public')).toBe('public');
+    expect(yamlScalar('<why it is safe>')).toBe('<why it is safe>');
+  });
+
+  test.each([
+    { kind: 'a number', text: '5432' },
+    { kind: 'a boolean', text: 'true' },
+    { kind: 'null', text: 'null' },
+    { kind: 'nothing', text: '' },
+    { kind: 'a colon and a hash', text: 'a: b #c' },
+    { kind: 'a leading space', text: ' lead' }
+  ])('quotes text that looks like $kind', ({ text }) => {
+    const written = yamlScalar(text);
+
+    expect(written.startsWith('"') || written.startsWith("'")).toBe(true);
+    expect(readBack(`key: ${written}\n`)).toEqual({ key: text });
+  });
+
+  test('writes text with a line break on one line, double-quoted, and reads it back', () => {
+    const written = yamlScalar('first\nsecond\r\nthird');
+
+    expect(written).not.toContain('\n');
+    expect(written).not.toContain('\r');
+    expect(readBack(`key: ${written}\n`)).toEqual({ key: 'first\nsecond\r\nthird' });
+  });
+
+  test.each([{ text: '---' }, { text: '...' }])(
+    'writes the document marker $text on one line and reads it back',
+    ({ text }) => {
+      const written = yamlScalar(text);
+
+      expect(written).not.toContain('\n');
+      expect(readBack(`key: ${written}\n`)).toEqual({ key: text });
+    }
+  );
+
+  test('writes a path past any line width on one line', () => {
+    const path = `${'folder/'.repeat(30)}main.yaml`;
+
+    expect(yamlScalar(path)).toBe(path);
   });
 });

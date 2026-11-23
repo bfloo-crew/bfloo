@@ -5,7 +5,7 @@
 // address kept out of everything printed or written
 
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import {
@@ -18,12 +18,17 @@ import {
   tempFolder
 } from '@bfloo/test-harness';
 
+import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
 import { render } from '../../output/terminal.ts';
 import { run } from '../../program/run.ts';
 import { VERSION } from '../../program/version.ts';
 import { FINDINGS_DOCS } from '../../review/constants.ts';
+import { fakeDocker } from '../../test/docker.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
+
+// The rule above and below the entries to paste, as a pipe shows it: 30 columns, two spaces in
+const RULE = `  ${'─'.repeat(30)}`;
 
 // The test migrator, run with the bun that runs the tests, by absolute paths
 const MIGRATE = `"${process.execPath}" "${join(import.meta.dirname, '../../test/migrator.fixtures.ts')}"`;
@@ -57,8 +62,61 @@ function directionOf(repo: string): string[] {
   ];
 }
 
+// The config of a project with two databases, in one environment
+const REVIEW_CONFIG = [
+  'databases:',
+  '  main: {}',
+  '  analytics: {}',
+  'environments:',
+  '  production:',
+  '    connections:',
+  '      main: { url: { env: PRODUCTION_DATABASE_URL } }',
+  '      analytics: { url: { env: ANALYTICS_DATABASE_URL } }',
+  ''
+].join('\n');
+
+// A sound file of accepted dangers, accepting one danger
+const SOUND_TEXT = [
+  'dangers:',
+  '  - code: column-dropped',
+  '    schema: public',
+  '    table: users',
+  '    column: nickname',
+  '    reason: Unused since March.',
+  ''
+].join('\n');
+
+// A file of accepted dangers with two problems: a reason left out and a code that is only a note
+const BAD_TEXT = [
+  'dangers:',
+  '  - code: column-dropped',
+  '    schema: public',
+  '    table: users',
+  '    column: nickname',
+  '  - code: index-added',
+  '    reason: Fine.',
+  ''
+].join('\n');
+
+// The sound file as the files of a repository, by its path
+const SOUND_FILE = { 'bfloo/accepted-dangers.yaml': SOUND_TEXT };
+
+// The bad file as the files of a repository, by its path
+const BAD_FILE = { 'bfloo/accepted-dangers.yaml': BAD_TEXT };
+
+// A file that accepts nothing, as the files of a repository, by its path
+const EMPTY_FILE = { 'bfloo/accepted-dangers.yaml': 'dangers: []\n' };
+
 // A project's files by path: migrations and the like
 type Files = Readonly<Record<string, string>>;
+
+// Writes files into a repository's working folder without committing them
+function writeFiles(repo: string, files: Files): void {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), text);
+  }
+}
 
 // Writes files into a repository and commits them
 function commitFiles(repo: string, files: Files): void {
@@ -232,6 +290,7 @@ describePostgres("the run's server", () => {
         bfloo_version: VERSION,
         base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
+        database: null,
         changes: written.changes,
         findings: [],
         left_out: [
@@ -242,7 +301,7 @@ describePostgres("the run's server", () => {
             tool: 'Rails, golang-migrate, dbmate and Ecto'
           }
         ],
-        counts: { danger: 0, warning: 0, note: 0 },
+        counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
         outcome: 'passed'
       });
       expect(written.changes).toHaveLength(1);
@@ -270,7 +329,18 @@ describePostgres("the run's server", () => {
           '  users',
           '  └─ ✗ email   dropped: its data is lost  column-dropped',
           '',
-          '  Next: fix the danger, or have a person accept it at deploy (bfloo gate --accept-danger).',
+          '  Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines.',
+          '',
+          RULE,
+          'dangers:',
+          '  - code: column-dropped',
+          '    schema: public',
+          '    table: users',
+          '    column: email',
+          '    reason: <why it is safe>',
+          RULE,
+          '',
+          `  How to accept a danger: ${ACCEPTED_DANGERS_DOCS}`,
           `  What each finding means: ${FINDINGS_DOCS}`,
           '',
           ...LEFT_OUT_LINES,
@@ -278,7 +348,7 @@ describePostgres("the run's server", () => {
         )
       );
       expect(written.outcome).toBe('failed');
-      expect(written.counts).toEqual({ danger: 1, warning: 0, note: 0 });
+      expect(written.counts).toEqual({ danger: 1, warning: 0, note: 0, accepted: 0 });
       expect(written.findings).toMatchObject([
         {
           code: 'column-dropped',
@@ -305,10 +375,11 @@ describePostgres("the run's server", () => {
         bfloo_version: VERSION,
         base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
+        database: null,
         changes: printed.changes,
         findings: printed.findings,
         left_out: printed.left_out,
-        counts: { danger: 1, warning: 0, note: 0 },
+        counts: { danger: 1, warning: 0, note: 0, accepted: 0 },
         outcome: 'failed'
       });
       expect(printed.changes).toMatchObject([{ type: 'column-removed' }]);
@@ -623,7 +694,18 @@ describePostgres("the run's server", () => {
           '  CONCURRENTLY',
           `  ${codeLink('index-added')}`,
           '',
-          '**Next:** fix the danger, or have a person accept it at deploy (`bfloo gate --accept-danger`).',
+          '**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.',
+          '',
+          '```yaml',
+          'dangers:',
+          '  - code: enum-label-removed',
+          '    schema: public',
+          '    enum: staff_role',
+          '    label: INTERN',
+          '    reason: <why it is safe>',
+          '```',
+          '',
+          `[How to accept a danger](${ACCEPTED_DANGERS_DOCS})`,
           '',
           '<details>',
           '<summary>All changes (5)</summary>',
@@ -1426,5 +1508,915 @@ describePostgres("the run's server", () => {
         problems: [{ kind: 'replay_failed', message: expect.stringContaining('***') }]
       });
     });
+  });
+
+  describe('bfloo review, the accepted dangers it reads and the database it checks', () => {
+    test('passes a pull request whose head holds a sound file of accepted dangers', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);', ...SOUND_FILE }
+      );
+
+      const outcome = await review(argsOf(), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stderr).toBe('');
+    });
+
+    test('does not read a bad file that is in the working folder but not committed at the head', async () => {
+      const { connection } = await freshDatabase();
+      const repo = addingATable();
+      writeFiles(repo, BAD_FILE);
+
+      const outcome = await review(argsOf(), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stderr).toBe('');
+    });
+
+    test('reads the file of the head commit, not the base’s: a bad one at the base alone is not read', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/001.sql': USERS, ...BAD_FILE },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);', ...EMPTY_FILE }
+      );
+
+      const outcome = await review(argsOf(), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(0);
+    });
+
+    test('reads the file of a project in a subfolder when run from inside it', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+      );
+      commitFiles(repo, { 'apps/api/bfloo/accepted-dangers.yaml': BAD_TEXT });
+
+      const outcome = await review(
+        ['--base', 'main~2', '--head', 'main', '--migrate', MIGRATE],
+        join(repo, 'apps/api'),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(4);
+      expect(outcome.stderr).toStartWith('✗ bfloo/accepted-dangers.yaml has 2 problems\n');
+    });
+
+    test('takes --db with no config, as the name it is', async () => {
+      const { connection } = await freshDatabase();
+
+      const outcome = await review(
+        argsOf('--db', 'analytics'),
+        addingATable(),
+        shellOf(connection)
+      );
+
+      expect(outcome.exitCode).toBe(0);
+    });
+
+    test('takes --db when the config has the database', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/001.sql': USERS, 'bfloo/config.yaml': REVIEW_CONFIG },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+      );
+
+      const outcome = await review(argsOf('--db', 'analytics'), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(0);
+    });
+
+    test('does not check --db against a config that has problems: a review needs no config', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/001.sql': USERS, 'bfloo/config.yaml': 'databases: {}\n' },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+      );
+
+      const outcome = await review(argsOf('--db', 'whatever'), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(0);
+    });
+
+    test('says the database an entry names is not in the config, with the nearest, and runs nothing', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/001.sql': USERS, 'bfloo/config.yaml': REVIEW_CONFIG },
+        {
+          'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);',
+          'bfloo/accepted-dangers.yaml': `${SOUND_TEXT}    database: analitics\n`
+        }
+      );
+
+      const outcome = await review(argsOf(), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(4);
+      expect(outcome.stderr).toContain(
+        "analitics isn't one of the databases in bfloo/config.yaml: did you mean analytics?"
+      );
+      expect(outcome.stderr).toContain('│ database: analytics');
+    });
+
+    test('takes an entry that names a database the config has', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/001.sql': USERS, 'bfloo/config.yaml': REVIEW_CONFIG },
+        {
+          'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);',
+          'bfloo/accepted-dangers.yaml': `${SOUND_TEXT}    database: analytics\n`
+        }
+      );
+
+      const outcome = await review(argsOf(), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(0);
+    });
+  });
+});
+
+describePostgres("the run's server, the dangers the file accepts", () => {
+  // An entry that accepts the drop of `users.email`, starting on line 2, with lines more under it
+  const entryFor = (column: string, more: string[] = []) =>
+    [
+      'dangers:',
+      '  - code: column-dropped',
+      '    schema: public',
+      '    table: users',
+      `    column: ${column}`,
+      ...more,
+      '    reason: Unused since March.',
+      ''
+    ].join('\n');
+
+  // A pull request that drops `users.email`, with the file as its head commit holds it
+  function droppingWith(file: string): string {
+    return repoWith(
+      { 'migrations/001.sql': USERS },
+      {
+        'migrations/002.sql': 'ALTER TABLE users DROP COLUMN email;',
+        'bfloo/accepted-dangers.yaml': file
+      }
+    );
+  }
+
+  test('passes a pull request whose danger an entry accepts, yellow, the row naming the entry', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('email'));
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome).toEqual({
+      exitCode: 0,
+      stdout: linesOf(
+        'bfloo review · passed · 1 danger accepted',
+        '',
+        ...directionOf(repo),
+        '',
+        '  1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 0 notes',
+        '',
+        '  users',
+        '  └─ ✗ email   dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:2)  column-dropped',
+        '',
+        `  What each finding means: ${FINDINGS_DOCS}`,
+        '',
+        ...LEFT_OUT_LINES
+      ),
+      stderr: ''
+    });
+  });
+
+  test('says in the record which entry accepted the danger, with no database when --db is not given', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('email'));
+
+    const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+    const printed = JSON.parse(outcome.stdout);
+
+    expect(outcome.exitCode).toBe(0);
+    expect(printed.outcome).toBe('passed');
+    expect(printed.database).toBeNull();
+    expect(printed.counts).toEqual({ danger: 1, warning: 0, note: 0, accepted: 1 });
+    expect(printed).not.toHaveProperty('accepted');
+    expect(printed.findings).toMatchObject([
+      {
+        code: 'column-dropped',
+        accepted: {
+          by: 'file',
+          entry: {
+            path: 'bfloo/accepted-dangers.yaml',
+            line: 2,
+            reason: 'Unused since March.',
+            new: true
+          }
+        }
+      }
+    ]);
+  });
+
+  // A pull request that drops `users.email` where the base commit already holds the entry for it
+  function droppingAgain(): string {
+    return repoWith(
+      { 'migrations/001.sql': USERS, 'bfloo/accepted-dangers.yaml': entryFor('email') },
+      { 'migrations/002.sql': 'ALTER TABLE users DROP COLUMN email;' }
+    );
+  }
+
+  test('passes yellow, says accepted earlier with a note, for an entry the base already holds', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingAgain();
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome).toEqual({
+      exitCode: 0,
+      stdout: linesOf(
+        'bfloo review · passed · 1 danger accepted earlier',
+        '',
+        ...directionOf(repo),
+        '',
+        '  1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 0 notes',
+        '',
+        '  users',
+        '  └─ ✗ email   dropped: its data is lost (accepted earlier, bfloo/accepted-dangers.yaml:2)  column-dropped',
+        '               the entry is older than this pull request: check that its reason still holds',
+        '',
+        `  What each finding means: ${FINDINGS_DOCS}`,
+        '',
+        ...LEFT_OUT_LINES
+      ),
+      stderr: ''
+    });
+  });
+
+  test('says in the record that the entry is not new, and that the check passed', async () => {
+    const { connection } = await freshDatabase();
+
+    const outcome = await review(argsOf('--json'), droppingAgain(), shellOf(connection));
+    const printed = JSON.parse(outcome.stdout);
+
+    expect(outcome.exitCode).toBe(0);
+    expect(printed.outcome).toBe('passed');
+    expect(printed.findings[0].accepted.entry).toEqual({
+      path: 'bfloo/accepted-dangers.yaml',
+      line: 2,
+      reason: 'Unused since March.',
+      new: false
+    });
+  });
+
+  test('says one new and one earlier entry in the verdict, the notes and the comment', async () => {
+    const { connection } = await freshDatabase();
+    const both = [
+      'dangers:',
+      '  - code: column-dropped',
+      '    schema: public',
+      '    table: users',
+      '    column: email',
+      '    reason: Unused since March.',
+      '  - code: column-dropped',
+      '    schema: public',
+      '    table: users',
+      '    column: nick',
+      '    reason: Added with this pull request.',
+      ''
+    ].join('\n');
+    const repo = repoWith(
+      {
+        'migrations/001.sql': `${USERS}\nALTER TABLE users ADD COLUMN nick text;`,
+        'bfloo/accepted-dangers.yaml': entryFor('email')
+      },
+      {
+        'migrations/002.sql':
+          'ALTER TABLE users DROP COLUMN email;\nALTER TABLE users DROP COLUMN nick;',
+        'bfloo/accepted-dangers.yaml': both
+      }
+    );
+    const comment = join(tempFolder(), 'comment.md');
+
+    const outcome = await review(argsOf('--comment', comment), repo, shellOf(connection));
+    const written = readFileSync(comment, 'utf8');
+
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.stdout).toStartWith(
+      'bfloo review · passed · 2 dangers accepted, 1 of them earlier\n'
+    );
+    expect(outcome.stdout).toContain('(accepted earlier, bfloo/accepted-dangers.yaml:2)');
+    expect(outcome.stdout).toContain('(accepted, bfloo/accepted-dangers.yaml:7)');
+    expect(outcome.stdout.match(/the entry is older than this pull request/g)).toHaveLength(1);
+    expect(written).toContain(
+      '**This pull request accepts 1 danger.** Approve it only if each reason holds.\n'
+    );
+    expect(written).toContain(
+      '**1 danger is accepted by an entry from before this pull request.**'
+    );
+  });
+
+  test('writes accepted earlier into the comment, with the closing line for earlier entries', async () => {
+    const { connection } = await freshDatabase();
+    const comment = join(tempFolder(), 'comment.md');
+
+    const outcome = await review(
+      argsOf('--comment', comment),
+      droppingAgain(),
+      shellOf(connection)
+    );
+    const written = flat(readFileSync(comment, 'utf8'));
+
+    expect(outcome.exitCode).toBe(0);
+    expect(written).toContain(
+      `${codeLink('column-dropped')}, accepted earlier in \`bfloo/accepted-dangers.yaml\` line 2: “Unused since March.”\n`
+    );
+    expect(written).toContain('1 danger is accepted by an entry from before this pull request.');
+    expect(written).not.toContain('This pull request accepts');
+  });
+
+  test('takes the merge base’s file as the earlier one, not the tip of a base that moved on', async () => {
+    const { connection } = await freshDatabase();
+    const repo = createRepo();
+    commitFiles(repo, { 'migrations/001.sql': USERS });
+    git(repo, 'switch', '-q', '-c', 'topic');
+    commitFiles(repo, {
+      'migrations/002.sql': 'ALTER TABLE users DROP COLUMN email;',
+      'bfloo/accepted-dangers.yaml': entryFor('email')
+    });
+    git(repo, 'switch', '-q', 'main');
+    commitFiles(repo, { 'bfloo/accepted-dangers.yaml': entryFor('email') });
+
+    const outcome = await review(
+      ['--base', 'main', '--head', 'topic', '--migrate', MIGRATE, '--json'],
+      repo,
+      shellOf(connection)
+    );
+    const printed = JSON.parse(outcome.stdout);
+
+    expect(outcome.exitCode).toBe(0);
+    expect(printed.findings[0].accepted.entry.new).toBe(true);
+  });
+
+  test('matches an entry that names the database --db names, and records it', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('email', ['    database: analytics']));
+
+    const outcome = await review(argsOf('--db', 'analytics', '--json'), repo, shellOf(connection));
+    const printed = JSON.parse(outcome.stdout);
+
+    expect(outcome.exitCode).toBe(0);
+    expect(printed.database).toBe('analytics');
+    expect(printed.findings).toMatchObject([{ accepted: { by: 'file' } }]);
+  });
+
+  test('fails a danger an entry for a database leaves when --db names none', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('email', ['    database: analytics']));
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.stdout).not.toContain('    database:');
+    expect(outcome.stdout).not.toContain('did you mean');
+    expect(outcome.stdout).toContain(
+      '  └─ ✗ email   dropped: its data is lost  column-dropped\n' +
+        '               bfloo/accepted-dangers.yaml:2 accepts this for the database analytics; this run named no database (--db)\n'
+    );
+  });
+
+  test('says the entry for another database in the comment too, and leaves the record as it was', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('email', ['    database: analytics']));
+    const comment = join(tempFolder(), 'comment.md');
+
+    const outcome = await review(
+      argsOf('--db', 'orders', '--comment', comment),
+      repo,
+      shellOf(connection)
+    );
+
+    expect(outcome.exitCode).toBe(1);
+    expect(readFileSync(comment, 'utf8').replace(/\s+/g, ' ')).toContain(
+      '- `bfloo/accepted-dangers.yaml:2` accepts this for the database `analytics`; this run checks `orders`'
+    );
+
+    const second = await freshDatabase();
+    const json = await review(argsOf('--db', 'orders', '--json'), repo, shellOf(second.connection));
+
+    expect(JSON.parse(json.stdout).findings).toMatchObject([{ accepted: null }]);
+  });
+
+  test('says the file is new in the next step only when the head commit holds none', async () => {
+    const { connection } = await freshDatabase();
+    const none = droppingAColumn();
+    const held = droppingWith(entryFor('emial'));
+    const comment = join(tempFolder(), 'comment.md');
+
+    const without = await review(argsOf('--comment', comment), none, shellOf(connection));
+    const withFile = await review(argsOf(), held, shellOf(connection));
+
+    expect(without.stdout).toContain(
+      `  Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines.\n\n${RULE}\ndangers:\n  - code: column-dropped\n`
+    );
+    expect(readFileSync(comment, 'utf8')).toContain(
+      '**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.\n\n```yaml\ndangers:\n  - code: column-dropped\n'
+    );
+    expect(withFile.stdout).not.toContain('create bfloo');
+    expect(withFile.stdout).not.toContain('dangers:\n');
+  });
+
+  test('hints that the file has changes not committed, just above the next step, the head checked out', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('emial'));
+    writeFileSync(join(repo, 'bfloo/accepted-dangers.yaml'), entryFor('email'));
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.stdout).toContain(
+      `\n  • bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit (main ${shortOf(repo, 'main')})\n\n  Next: fix the danger`
+    );
+  });
+
+  test('hints as the last line before the link when the danger is accepted and there is no next step', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('email'));
+    writeFileSync(join(repo, 'bfloo/accepted-dangers.yaml'), `${entryFor('email')}# edited\n`);
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.exitCode).toBe(0);
+    expect(outcome.stdout).toContain(
+      `\n  • bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit (main ${shortOf(repo, 'main')})\n\n  What each finding means:`
+    );
+  });
+
+  test('hints at a file deleted from the working folder', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('emial'));
+    rmSync(join(repo, 'bfloo/accepted-dangers.yaml'));
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.stdout).toContain(
+      'bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit'
+    );
+  });
+
+  test('hints at a file the head commit lacks that is in the working folder, untracked', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingAColumn();
+    writeFiles(repo, { 'bfloo/accepted-dangers.yaml': entryFor('email') });
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.stdout).toContain(
+      'bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit'
+    );
+  });
+
+  test('hints at nothing when the file is as the commit holds it', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('emial'));
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.stdout).not.toContain('not committed');
+  });
+
+  test('hints at nothing when --head names a commit other than the one checked out', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('emial'));
+    commitFiles(repo, { 'README.md': 'later\n' });
+    writeFileSync(join(repo, 'bfloo/accepted-dangers.yaml'), entryFor('email'));
+
+    const outcome = await review(
+      ['--base', 'main~2', '--head', 'main~1', '--migrate', MIGRATE],
+      repo,
+      shellOf(connection)
+    );
+
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.stdout).not.toContain('not committed');
+  });
+
+  test('hints at nothing with --json, and neither the comment nor the record holds the hint', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('emial'));
+    writeFileSync(join(repo, 'bfloo/accepted-dangers.yaml'), entryFor('email'));
+    const folder = tempFolder();
+    const comment = join(folder, 'comment.md');
+    const record = join(folder, 'record.json');
+
+    const second = await freshDatabase();
+    const json = await review(argsOf('--json'), repo, shellOf(connection));
+    await review(
+      argsOf('--comment', comment, '--record', record),
+      repo,
+      shellOf(second.connection)
+    );
+
+    expect(json.stdout).not.toContain('not committed');
+    expect(JSON.parse(json.stdout).outcome).toBe('failed');
+    expect(readFileSync(comment, 'utf8')).not.toContain('not committed');
+    expect(readFileSync(record, 'utf8')).not.toContain('not committed');
+  });
+
+  test('writes a comment for the reviewer: yellow, the entry’s line and reason, what is accepted', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('email'));
+    const comment = join(tempFolder(), 'comment.md');
+
+    const outcome = await review(argsOf('--comment', comment), repo, shellOf(connection));
+    const written = flat(readFileSync(comment, 'utf8'));
+
+    expect(outcome.exitCode).toBe(0);
+    expect(written).toContain('## ⚠️ bfloo review: passed: 1 danger accepted\n');
+    expect(written).toContain('| 1       | 1 (1 accepted) | 0           | 0        |');
+    expect(written).toContain(
+      `- ❌ **\`email\`**: dropped: its data is lost ${codeLink('column-dropped')}, accepted in \`bfloo/accepted-dangers.yaml\` line 2: “Unused since March.”\n`
+    );
+    expect(written).toContain(
+      '**This pull request accepts 1 danger.** Approve it only if each reason holds.\n'
+    );
+    expect(written).not.toContain('**Next:**');
+  });
+
+  test('names the file in the comment from the repository’s root when the project is in a subfolder', async () => {
+    const { connection } = await freshDatabase();
+    const repo = repoWith(
+      { 'migrations/001.sql': USERS },
+      {
+        'migrations/002.sql': 'ALTER TABLE users DROP COLUMN email;',
+        'apps/api/bfloo/accepted-dangers.yaml': entryFor('email')
+      }
+    );
+    const comment = join(tempFolder(), 'comment.md');
+
+    const outcome = await review(
+      argsOf('--comment', comment),
+      join(repo, 'apps/api'),
+      shellOf(connection)
+    );
+    const written = flat(readFileSync(comment, 'utf8'));
+
+    expect(outcome.exitCode).toBe(0);
+    expect(written).toContain('accepted in `apps/api/bfloo/accepted-dangers.yaml` line 2: ');
+    expect(written).toContain('passed: 1 danger accepted\n');
+  });
+
+  test('writes the entry to paste in the comment of a failed review, with the database --db named', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('emial'));
+    const comment = join(tempFolder(), 'comment.md');
+
+    const outcome = await review(
+      argsOf('--db', 'orders', '--comment', comment),
+      repo,
+      shellOf(connection)
+    );
+
+    expect(outcome.exitCode).toBe(1);
+    expect(readFileSync(comment, 'utf8')).toContain(
+      [
+        '**Next:** fix the danger, or accept it: add this entry to `bfloo/accepted-dangers.yaml`.',
+        '',
+        '```yaml',
+        '  - code: column-dropped',
+        '    schema: public',
+        '    table: users',
+        '    column: email',
+        '    database: orders',
+        '    reason: <why it is safe>',
+        '```',
+        '',
+        `[How to accept a danger](${ACCEPTED_DANGERS_DOCS})`,
+        ''
+      ].join('\n')
+    );
+    expect(readFileSync(comment, 'utf8')).toContain(
+      '  - `bfloo/accepted-dangers.yaml:2` names `emial`: did you mean `email`?\n'
+    );
+  });
+
+  test('fails a danger an entry for a database leaves when --db names another', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('email', ['    database: analytics']));
+
+    const outcome = await review(argsOf('--db', 'orders'), repo, shellOf(connection));
+
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.stdout).toContain('    database: orders\n');
+    expect(outcome.stdout).toContain(
+      'bfloo/accepted-dangers.yaml:2 accepts this for the database analytics; this run checks orders\n'
+    );
+  });
+
+  test('fails a danger an entry nearly names, with a note under its row and the entry to paste', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('emial'));
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.stdout).toStartWith(
+      'bfloo review · failed · 1 danger blocks this pull request\n'
+    );
+    expect(outcome.stdout).toContain(
+      '  └─ ✗ email   dropped: its data is lost  column-dropped\n' +
+        '               bfloo/accepted-dangers.yaml:2 names emial: did you mean email?\n'
+    );
+    expect(outcome.stdout).toContain('\n  - code: column-dropped\n');
+  });
+
+  test('says nothing of an entry that matches nothing, and fails a danger it does not accept', async () => {
+    const { connection } = await freshDatabase();
+    const elsewhere = entryFor('nickname').replace('table: users', 'table: orders');
+    const repo = droppingWith(elsewhere);
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.stdout).not.toContain('did you mean');
+    expect(outcome.stdout).not.toContain('nickname');
+  });
+
+  test('gives the entries for every danger nothing accepts, and only those', async () => {
+    const { connection } = await freshDatabase();
+    const repo = repoWith(
+      { 'migrations/001.sql': `${USERS}\nALTER TABLE users ADD COLUMN nick text;` },
+      {
+        'migrations/002.sql':
+          'ALTER TABLE users DROP COLUMN email;\nALTER TABLE users DROP COLUMN nick;',
+        'bfloo/accepted-dangers.yaml': entryFor('email')
+      }
+    );
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.stdout).toStartWith(
+      'bfloo review · failed · 1 danger blocks this pull request\n'
+    );
+    expect(outcome.stdout).toContain('(accepted, bfloo/accepted-dangers.yaml:2)');
+    expect(outcome.stdout).toContain(
+      '  Next: fix the danger, or accept it: add this entry to bfloo/accepted-dangers.yaml.\n' +
+        '\n' +
+        `${RULE}\n` +
+        '  - code: column-dropped\n' +
+        '    schema: public\n' +
+        '    table: users\n' +
+        '    column: nick\n' +
+        '    reason: <why it is safe>\n' +
+        `${RULE}\n` +
+        '\n'
+    );
+  });
+});
+
+describe('bfloo review, a file of accepted dangers that breaks a rule', () => {
+  // A review of a repository whose head holds a bad file, with a fake docker on the PATH and the
+  // migrator recording where it runs: what it ended with, whether any container was asked for and
+  // whether any migration ran
+  async function badFile(
+    files: Files,
+    args: string[] = [],
+    cwdIn = ''
+  ): Promise<{ exitCode: number; stdout: string; stderr: string; docker: string[]; ran: boolean }> {
+    const repo = repoWith({ 'migrations/001.sql': USERS }, files);
+    const docker = fakeDocker('exit 1');
+    const where = join(tempFolder(), 'where');
+    const shell = {
+      ...gitEnvironment(),
+      PATH: `${docker.folder}:${gitEnvironment().PATH}`,
+      WHERE: where
+    };
+
+    const outcome = await review(argsOf(...args), join(repo, cwdIn), shell);
+
+    return { ...outcome, docker: docker.calls(), ran: existsSync(where) };
+  }
+
+  test('ends with 4 before the throwaway database starts or any migration runs, listing every problem', async () => {
+    const outcome = await badFile({ 'migrations/002.sql': 'SELECT 1;', ...BAD_FILE });
+
+    expect(outcome).toEqual({
+      exitCode: 4,
+      stdout: '',
+      stderr: linesOf(
+        '✗ bfloo/accepted-dangers.yaml has 2 problems',
+        '',
+        '  1  bfloo/accepted-dangers.yaml:2:5  dangers[0].reason',
+        '     Every danger says why it is safe, under reason.',
+        '     Fix:',
+        '     │ reason: <why it is safe>',
+        '',
+        '  2  bfloo/accepted-dangers.yaml:6:11  dangers[1].code',
+        '     index-added is a note, not a danger: only dangers are accepted.',
+        '',
+        '  Next: put them right in bfloo/accepted-dangers.yaml.',
+        `  See every option: ${ACCEPTED_DANGERS_DOCS}`
+      ),
+      docker: [],
+      ran: false
+    });
+  });
+
+  test('says them as problems of the kind invalid_acceptances with --json, at the same exit code', async () => {
+    const outcome = await badFile({ 'migrations/002.sql': 'SELECT 1;', ...BAD_FILE }, ['--json']);
+
+    expect(outcome).toMatchObject({ exitCode: 4, stderr: '', docker: [], ran: false });
+    expect(JSON.parse(outcome.stdout)).toEqual({
+      problems: [
+        {
+          kind: 'invalid_acceptances',
+          file: 'bfloo/accepted-dangers.yaml',
+          line: 2,
+          column: 5,
+          path: 'dangers[0].reason',
+          message: 'Every danger says why it is safe, under reason.',
+          fix: ['reason: <why it is safe>']
+        },
+        {
+          kind: 'invalid_acceptances',
+          file: 'bfloo/accepted-dangers.yaml',
+          line: 6,
+          column: 11,
+          path: 'dangers[1].code',
+          message: 'index-added is a note, not a danger: only dangers are accepted.'
+        }
+      ]
+    });
+  });
+
+  test('writes no comment and no record', async () => {
+    const out = tempFolder();
+
+    const outcome = await badFile({ 'migrations/002.sql': 'SELECT 1;', ...BAD_FILE }, [
+      '--comment',
+      join(out, 'comment.md'),
+      '--record',
+      join(out, 'record.json')
+    ]);
+
+    expect(outcome.exitCode).toBe(4);
+    expect(existsSync(join(out, 'comment.md'))).toBe(false);
+    expect(existsSync(join(out, 'record.json'))).toBe(false);
+  });
+
+  test('says a file that is not even YAML as the one problem it is, nothing else read', async () => {
+    const outcome = await badFile({
+      'migrations/002.sql': 'SELECT 1;',
+      'bfloo/accepted-dangers.yaml': 'dangers: [\n'
+    });
+
+    expect(outcome.exitCode).toBe(4);
+    expect(outcome.stderr).toStartWith('✗ bfloo/accepted-dangers.yaml has 1 problem\n');
+    expect(outcome.docker).toEqual([]);
+  });
+
+  test('reads the file of the project the review runs in, shown from where it runs', async () => {
+    const files = { 'migrations/002.sql': 'SELECT 1;', 'apps/api/src/.keep': '' };
+    const inApi = { 'apps/api/bfloo/accepted-dangers.yaml': BAD_TEXT };
+
+    const fromProject = await badFile({ ...files, ...inApi }, [], 'apps/api');
+    const fromBelow = await badFile({ ...files, ...inApi }, [], 'apps/api/src');
+
+    expect(fromProject.stderr).toStartWith('✗ bfloo/accepted-dangers.yaml has 2 problems\n');
+    expect(fromBelow.stderr).toStartWith('✗ ../bfloo/accepted-dangers.yaml has 2 problems\n');
+    expect(fromBelow.docker).toEqual([]);
+  });
+
+  test('takes the nearest project’s file, not one in the repository’s root', async () => {
+    const outcome = await badFile(
+      {
+        'migrations/002.sql': 'SELECT 1;',
+        'bfloo/accepted-dangers.yaml': BAD_TEXT,
+        'apps/api/bfloo/accepted-dangers.yaml': 'dangers: []\n'
+      },
+      [],
+      'apps/api'
+    );
+
+    // The project's own file is sound, so the run goes on to start a database: the fake docker
+    // is asked, and refuses
+    expect(outcome.stderr).not.toContain('accepted-dangers');
+    expect(outcome.docker.length).toBeGreaterThan(0);
+  });
+
+  test('does not read a bad file that is in the working folder but not committed', async () => {
+    const repo = repoWith({ 'migrations/001.sql': USERS }, { 'migrations/002.sql': 'SELECT 1;' });
+    writeFiles(repo, BAD_FILE);
+    const docker = fakeDocker('exit 1');
+    const shell = { ...gitEnvironment(), PATH: `${docker.folder}:${gitEnvironment().PATH}` };
+
+    const outcome = await review(argsOf(), repo, shell);
+
+    expect(outcome.stderr).not.toContain('accepted-dangers');
+    expect(docker.calls().length).toBeGreaterThan(0);
+  });
+
+  test('says nothing of the file when there is none: the run goes on to its database', async () => {
+    const outcome = await badFile({ 'migrations/002.sql': 'SELECT 1;' });
+
+    expect(outcome.stderr).not.toContain('accepted-dangers');
+    expect(outcome.docker.length).toBeGreaterThan(0);
+  });
+});
+
+describe('bfloo review, --db', () => {
+  // A review that ends at once: the options or the config are wrong, so no database is asked for
+  async function refusedAtOnce(args: string[], files: Files = {}) {
+    const repo = repoWith(
+      { 'migrations/001.sql': USERS, ...files },
+      { 'migrations/002.sql': 'SELECT 1;' }
+    );
+    const docker = fakeDocker('exit 1');
+    const shell = { ...gitEnvironment(), PATH: `${docker.folder}:${gitEnvironment().PATH}` };
+
+    const outcome = await review(argsOf(...args), repo, shell);
+
+    return { ...outcome, docker: docker.calls() };
+  }
+
+  test('refuses a name that breaks the config’s rule, with exit code 2 and the rule', async () => {
+    expect(await refusedAtOnce(['--db', 'Analytics'])).toEqual({
+      exitCode: 2,
+      stdout: '',
+      stderr: linesOf(
+        "✗ --db Analytics isn't a name bfloo takes",
+        '',
+        "  rule   A name is lowercase letters, digits, '-' and '_', starting with a letter.",
+        '',
+        '  Next: bfloo review --help lists every option.'
+      ),
+      docker: []
+    });
+  });
+
+  test('refuses an empty name as an option that needs one, and says it as JSON too', async () => {
+    const text = await refusedAtOnce(['--db', '']);
+    const json = await refusedAtOnce(['--db', '', '--json']);
+
+    expect(text).toMatchObject({ exitCode: 2, docker: [] });
+    expect(text.stderr).toStartWith('✗ --db needs a name\n');
+    expect(JSON.parse(json.stdout)).toEqual({
+      problems: [{ kind: 'invalid_option', message: '--db needs a name.' }]
+    });
+  });
+
+  test('refuses a database the config does not have, with the nearest, with exit code 2', async () => {
+    expect(
+      await refusedAtOnce(['--db', 'analitics'], { 'bfloo/config.yaml': REVIEW_CONFIG })
+    ).toEqual({
+      exitCode: 2,
+      stdout: '',
+      stderr: linesOf(
+        '✗ bfloo/config.yaml has no database analitics. Did you mean analytics?',
+        '',
+        '  Next: bfloo env lists every database and what it reads.'
+      ),
+      docker: []
+    });
+  });
+
+  test('says it as an unknown_database problem with --json', async () => {
+    const outcome = await refusedAtOnce(['--db', 'analitics', '--json'], {
+      'bfloo/config.yaml': REVIEW_CONFIG
+    });
+
+    expect(outcome.exitCode).toBe(2);
+    expect(JSON.parse(outcome.stdout)).toEqual({
+      problems: [
+        {
+          kind: 'unknown_database',
+          message: 'bfloo/config.yaml has no database analitics. Did you mean analytics?'
+        }
+      ]
+    });
+  });
+
+  test('lists the databases there are for a name none is near to', async () => {
+    const outcome = await refusedAtOnce(['--db', 'warehouse'], {
+      'bfloo/config.yaml': REVIEW_CONFIG
+    });
+
+    expect(outcome.exitCode).toBe(2);
+    expect(outcome.stderr).toContain('databases   main and analytics');
+  });
+
+  test('does not check the name where the folder has no config', async () => {
+    const outcome = await refusedAtOnce(['--db', 'warehouse']);
+
+    expect(outcome.exitCode).toBe(4);
+    expect(outcome.docker.length).toBeGreaterThan(0);
+  });
+
+  test('lists --db in the help of the command, as the manual does', async () => {
+    const outcome = await run(['review', '--help'], COMMANDS, { cwd: tempFolder(), shell: {} });
+
+    expect(render(outcome.stdout, 0)).toContain('--db <name>');
+    expect(render(outcome.stdout, 0)).toContain(
+      'The database this run checks, by its name in the config'
+    );
   });
 });

@@ -7,6 +7,7 @@ import { diffSnapshots } from '../../diff/compare.ts';
 import { findingsOf } from '../../findings/rules.ts';
 import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
+import { acceptedDangersOf } from '../../pipeline/accepted-dangers.ts';
 import { checklistOf } from '../../pipeline/checklist.ts';
 import { refusal } from '../../pipeline/refusal.ts';
 import { replayShown } from '../../pipeline/replaying.ts';
@@ -21,8 +22,12 @@ import type { RunProblem } from '../../pipeline/types.ts';
 import { writeOutput } from '../../pipeline/write.ts';
 import { formatOf } from '../../program/options.ts';
 import type { Command, Context, OptionValues } from '../../program/types.ts';
+import { unknownTarget } from '../../program/unknown-target.ts';
 import { VERSION } from '../../program/version.ts';
 import { optionsHelp, wrongCall } from '../../program/wrong-call.ts';
+import { loadConfig } from '../../project/load.ts';
+import { targetsOf } from '../../project/targets.ts';
+import { acceptingOf } from '../../report/accepting.ts';
 import { commentOf } from '../../report/comment.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
 import { reviewRecordOf } from '../../review/record.ts';
@@ -40,21 +45,33 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     return wrongCall(options.problems, optionsHelp('review'), format);
   }
 
-  // 2. The git repository the folder is in; why there is none, said by what git answered
+  // 2. The project's config, when the folder has a sound one: a review needs none, so a folder
+  // without one, or one with problems, is passed over. With one, the database `--db` names must be
+  // one it covers, and the names the accepted dangers give are checked against its databases
+  const loaded = loadConfig(cwd);
+  const databases = loaded.found === 'config' ? Object.keys(loaded.config.databases) : undefined;
+  if (loaded.found === 'config' && options.database !== undefined) {
+    const chosen = targetsOf(loaded.config, { database: options.database });
+    if ('problem' in chosen) {
+      return unknownTarget(chosen, format);
+    }
+  }
+
+  // 3. The git repository the folder is in; why there is none, said by what git answered
   const repository = repositoryOf(cwd, shell);
   if ('problem' in repository) {
     return refusal('no_repository', [repository.problem], format, 'review');
   }
   const { root } = repository;
 
-  // 3. The throwaway database's address, from its variable, as the config's `url` connections are
+  // 4. The throwaway database's address, from its variable, as the config's `url` connections are
   // made: its TLS rules apply. With no address, bfloo starts a database itself in step 5
   const throwaway = throwawayOf(shell, cwd);
   if ('problem' in throwaway) {
     return refusal('no_database', [throwaway.problem], format, 'review');
   }
 
-  // 4. The commit each side names, then the merge base of the two: the review starts where the
+  // 5. The commit each side names, then the merge base of the two: the review starts where the
   // head branched off the base, so a base that moved on since adds none of its migrations to the
   // head's replay
   const commits = commitsOf(root, options.base, options.head, shell);
@@ -67,7 +84,24 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   }
   const { mergeBase } = branch;
 
-  // 5. The migrations replayed from the merge base on the database given or started, a checklist
+  // 6. The accepted dangers, read from the head commit and checked before the throwaway database
+  // starts or a migration runs, so a file with problems is told in seconds; its entries are matched
+  // to the findings in step 8
+  const acceptedFile = acceptedDangersOf({
+    root,
+    cwd,
+    commit: commits.headCommit,
+    base: mergeBase,
+    shell,
+    format,
+    command: 'review',
+    ...(databases === undefined ? {} : { databases })
+  });
+  if ('outcome' in acceptedFile) {
+    return acceptedFile.outcome;
+  }
+
+  // 7. The migrations replayed from the merge base on the database given or started, a checklist
   // for a person while they run, each step kept as a line. The head is named as the report names it
   const headName = headNameOf(root, options.head, shell);
   const shown = checklistOf(format, progress);
@@ -92,25 +126,40 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     return refusal(replayed.kind, [replayed.problem], format, 'review', shown?.shows() === true);
   }
 
-  // 6. What the head's migrations did, judged, and the record made of it. The record's base keeps
-  // the ref as typed and holds the merge base's commit
+  // 8. What the head's migrations did, judged, the dangers the file accepts among them, and the
+  // record made of it. The record's base keeps the ref as typed and holds the merge base's commit.
+  // The entries to paste name the database only when `--db` did
   const { before, after } = replayed;
   const changes = diffSnapshots(before.snapshot, after.snapshot, { sameDatabase: true });
+  const findings = findingsOf(changes);
+  const { accepted, accepting } = acceptingOf({
+    file: acceptedFile,
+    findings,
+    ...(options.database === undefined
+      ? {}
+      : { database: options.database, entryDatabase: options.database })
+  });
   const record = reviewRecordOf({
     version: VERSION,
     base: { ref: options.base, commit: mergeBase },
     head: { ref: options.head, commit: commits.headCommit },
     changes,
-    findings: findingsOf(changes),
+    findings,
+    accepted,
+    ...(options.database === undefined ? {} : { database: options.database }),
     baseLeftOut: before.snapshot.leftOut,
     headLeftOut: after.snapshot.leftOut
   });
 
-  // 7. The files asked for, only now that there is something to write; each is tried, and one that
+  // 9. The files asked for, only now that there is something to write; each is tried, and one that
   // can't be written is a problem naming its path, beside the files that were
   const wanted: { kind: keyof WrittenFiles; path: string; text: string }[] = [];
   if (options.comment !== undefined) {
-    wanted.push({ kind: 'comment', path: options.comment, text: commentOf(record, headName) });
+    wanted.push({
+      kind: 'comment',
+      path: options.comment,
+      text: commentOf(record, headName, { ...accepting, file: acceptedFile.path })
+    });
   }
   if (options.record !== undefined) {
     wanted.push({
@@ -130,7 +179,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     }
   }
 
-  // 8. A write that failed ends the run with 4, as a review that could not be made, and is said
+  // 10. A write that failed ends the run with 4, as a review that could not be made, and is said
   // (as a `--json` document, instead of the record, with --json); else the report or the record,
   // and the code: 1 when the check failed. The report shows the branch's name for a head given
   // as `HEAD`; the record keeps the ref as typed
@@ -141,7 +190,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   if (unwritten !== undefined && format === 'json') return unwritten;
   return {
     exitCode: unwritten?.exitCode ?? exitCodeOf(record),
-    stdout: format === 'json' ? json(recordJson(record)) : renderReview(record, written, headName),
+    stdout:
+      format === 'json'
+        ? json(recordJson(record))
+        : renderReview(record, written, headName, accepting),
     stderr: unwritten?.stderr ?? []
   };
 }
@@ -163,15 +215,33 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * printed; `--comment` writes the pull request comment's Markdown to a file and `--record` the
  * review record's JSON (two different files).
  *
- * Exit code 0 when the check passes; 1 when it fails (a danger finding), and for that alone; 2
- * when `--base` or `--migrate` is left out, `--time-limit` is no whole number of minutes from 1
- * to 35791, or `--comment` and `--record` are one file; 4 when the review could not be made: no
- * git repository, the database's variable unusable, or unset with Docker not installed or not
- * running or an image that can't be started, a ref that names no commit or two with no commit in
- * common, a database that isn't empty, a command that failed or timed out, or a file that can't
- * be written (after the review is printed and the other file written; with `--json`, the problem
- * is printed instead of the record). A pipeline thus tells a migration that is dangerous (1) from
- * a tool that could not check it (4).
+ * A danger finding that an entry of the project's `bfloo/accepted-dangers.yaml` at the head commit
+ * accepts (the same code, the same object and facts, and no `database` or the one `--db` names)
+ * is let through, and said so in the text and the record (the finding's `accepted`, with the
+ * entry's file, line and reason): a review whose every danger is accepted passes (as of
+ * 2026-11-23). An entry is new when the file at the merge base holds no entry with the same code,
+ * database and keys; an older one still accepts, and the text and the record say it is earlier
+ * (`new`: `false`). A danger no entry accepts fails it, and its next step gives the entries to
+ * paste. A review without `--db` matches only the entries that name no database.
+ *
+ * Exit code 0 when the check passes; 1 when it fails (a danger finding no entry accepts), and for
+ * that alone; 2 when `--base` or `--migrate` is left out, `--time-limit` is no whole number of
+ * minutes from 1 to 35791, `--db` is no name by the config's rule or (where the folder's config is sound) names a
+ * database it doesn't cover, or `--comment` and `--record` are one file; 4 when the review could
+ * not be made: no git repository, the database's variable unusable, or unset with Docker not
+ * installed or not running or an image that can't be started, a ref that names no commit or two
+ * with no commit in common, a `bfloo/accepted-dangers.yaml` at the head commit that breaks a rule
+ * (read and checked before the throwaway database starts or a migration runs; as of 2026-11-23),
+ * a database that isn't empty, a command that failed or timed out, or a file that can't be
+ * written (after the review is printed and the other file written; with `--json`, the problem is
+ * printed instead of the record). A pipeline thus tells a migration that is dangerous (1) from a
+ * tool that could not check it (4).
+ *
+ * The project's config is not needed: where the folder has a sound one, `--db` and the `database`
+ * of each accepted danger are checked against its databases; where it has none, or one with
+ * problems, they are not. The accepted dangers are read from the project's folder at the head
+ * commit: the nearest folder at or above where the review runs that holds a `bfloo/` folder, else
+ * the repository's root.
  *
  * `--json` prints the review record as one line of JSON instead of the text, with the same exit
  * codes, and `--record` writes the same document: every key in snake_case (`recordJson`); a
@@ -185,7 +255,7 @@ export const REVIEW: Command = {
   ],
   exitCodes: [
     [0, 'passed'],
-    [1, 'a danger'],
+    [1, 'a danger nothing accepts'],
     [2, 'a wrong call'],
     [4, 'could not be made']
   ],

@@ -1,15 +1,26 @@
 // `gitPath`: what git says of a file in throwaway repositories: outside one, tracked or not, and
 // which rule ignores it, shared or only on this machine; `gitRoot`: a folder's repository; and
 // `commitOf`: the commit a ref names; `mergeBaseOf`: where one commit branched off another;
-// `isShallow`: whether a clone lacks history; and `currentBranchOf`: the branch `HEAD` is on
+// `isShallow`: whether a clone lacks history; `currentBranchOf`: the branch `HEAD` is on; and
+// `showFile`: a file's text at a commit, and its absence told from a failure; and
+// `differsFromCommit`: whether a file of the working folder differs from a commit's
 
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createRepo, git, gitEnvironment, tempFolder } from '@bfloo/test-harness';
 
-import { commitOf, currentBranchOf, gitPath, gitRoot, isShallow, mergeBaseOf } from './git.ts';
+import {
+  commitOf,
+  currentBranchOf,
+  differsFromCommit,
+  gitPath,
+  gitRoot,
+  isShallow,
+  mergeBaseOf,
+  showFile
+} from './git.ts';
 
 // A repository whose files hold these texts, by their paths from its root
 function repoWith(files: Readonly<Record<string, string>>): string {
@@ -272,5 +283,225 @@ describe('commitOf', () => {
 
   test('gives nothing outside a repository', () => {
     expect(commitOf(tempFolder(), 'main', gitEnvironment())).toBeUndefined();
+  });
+});
+
+describe('showFile', () => {
+  // A repository whose one commit holds these files, and that commit's full hash
+  function committed(files: Readonly<Record<string, string>>): { repo: string; commit: string } {
+    const repo = repoWith(files);
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'files');
+    return { repo, commit: git(repo, 'rev-parse', 'HEAD').trim() };
+  }
+
+  test("gives a file's text as the commit holds it, whatever the working folder holds now", () => {
+    const { repo, commit } = committed({ 'bfloo/accepted-dangers.yaml': 'dangers: []\n' });
+    writeFileSync(join(repo, 'bfloo/accepted-dangers.yaml'), 'changed after the commit\n');
+
+    expect(showFile(repo, commit, 'bfloo/accepted-dangers.yaml', gitEnvironment())).toEqual({
+      found: 'file',
+      text: 'dangers: []\n'
+    });
+  });
+
+  test('gives the text of a file in a subfolder, its path from the root of the repository', () => {
+    const { repo, commit } = committed({ 'apps/api/bfloo/accepted-dangers.yaml': 'a: 1\n' });
+
+    // Run from the subfolder, the path still starts at the root: that is what git reads
+    expect(
+      showFile(
+        join(repo, 'apps/api'),
+        commit,
+        'apps/api/bfloo/accepted-dangers.yaml',
+        gitEnvironment()
+      )
+    ).toEqual({ found: 'file', text: 'a: 1\n' });
+  });
+
+  test('says a file the commit does not hold is none, also when it is on disk or in a later commit', () => {
+    const { repo, commit } = committed({ 'README.md': 'hello\n' });
+    writeFileSync(join(repo, 'new.yaml'), 'on disk only\n');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'later');
+
+    expect(showFile(repo, commit, 'new.yaml', gitEnvironment())).toEqual({ found: 'none' });
+    expect(showFile(repo, commit, 'nowhere/at-all.yaml', gitEnvironment())).toEqual({
+      found: 'none'
+    });
+  });
+
+  test('says a file only on disk, never added, is none too', () => {
+    const { repo, commit } = committed({ 'README.md': 'hello\n' });
+    mkdirSync(join(repo, 'bfloo'));
+    writeFileSync(join(repo, 'bfloo/accepted-dangers.yaml'), 'dangers: []\n');
+
+    expect(showFile(repo, commit, 'bfloo/accepted-dangers.yaml', gitEnvironment())).toEqual({
+      found: 'none'
+    });
+  });
+
+  test("says a commit that doesn't exist is unreadable, not that the file is absent, whatever git says", () => {
+    const { repo } = committed({ 'README.md': 'hello\n' });
+    const missing = 'f'.repeat(40);
+
+    // git fails alike for a full hash that names nothing and for an absent file
+    expect(showFile(repo, missing, 'README.md', gitEnvironment())).toEqual({
+      found: 'unreadable',
+      message: `${missing} names no commit`
+    });
+    expect(showFile(repo, 'nowhere', 'README.md', gitEnvironment())).toEqual({
+      found: 'unreadable',
+      message: 'nowhere names no commit'
+    });
+  });
+
+  test('says a folder at the path is unreadable, never its listing as the lines of a file', () => {
+    const { repo, commit } = committed({ 'bfloo/accepted-dangers.yaml/inner.txt': 'x\n' });
+
+    expect(showFile(repo, commit, 'bfloo/accepted-dangers.yaml', gitEnvironment())).toEqual({
+      found: 'unreadable',
+      message: `bfloo/accepted-dangers.yaml is a folder at ${commit}, not a file`
+    });
+  });
+
+  test('says a commit read as an option is unreadable, never passing it to git', () => {
+    const { repo } = committed({ 'README.md': 'hello\n' });
+
+    expect(showFile(repo, '--all', 'README.md', gitEnvironment())).toEqual({
+      found: 'unreadable',
+      message: '--all is not a commit'
+    });
+  });
+
+  test("says what git said outside a repository, and that git is missing when it isn't on the PATH", () => {
+    expect(showFile(tempFolder(), 'a'.repeat(40), 'README.md', gitEnvironment())).toMatchObject({
+      found: 'unreadable'
+    });
+    // An empty folder as the whole PATH: no git to find
+    expect(showFile(tempFolder(), 'a'.repeat(40), 'README.md', { PATH: tempFolder() })).toEqual({
+      found: 'no_git'
+    });
+  });
+});
+
+describe('differsFromCommit', () => {
+  const PATH = 'bfloo/accepted-dangers.yaml';
+
+  // A repository whose one commit holds these files, and that commit's full hash
+  function committed(files: Readonly<Record<string, string>>): { repo: string; commit: string } {
+    const repo = repoWith(files);
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'files');
+    return { repo, commit: git(repo, 'rev-parse', 'HEAD').trim() };
+  }
+
+  test('says a file the working folder holds as the commit does is the same', () => {
+    const { repo, commit } = committed({ [PATH]: 'dangers: []\n' });
+
+    expect(differsFromCommit(repo, commit, PATH, gitEnvironment())).toBe(false);
+  });
+
+  test('says the same of a file neither the commit nor the working folder holds', () => {
+    const { repo, commit } = committed({ 'README.md': 'hello\n' });
+
+    expect(differsFromCommit(repo, commit, PATH, gitEnvironment())).toBe(false);
+  });
+
+  test('says an edited file differs', () => {
+    const { repo, commit } = committed({ [PATH]: 'dangers: []\n' });
+    writeFileSync(join(repo, PATH), 'dangers: []\n# edited\n');
+
+    expect(differsFromCommit(repo, commit, PATH, gitEnvironment())).toBe(true);
+  });
+
+  test('says a staged file differs, edited and staged', () => {
+    const { repo, commit } = committed({ [PATH]: 'dangers: []\n' });
+    writeFileSync(join(repo, PATH), 'dangers: []\n# edited\n');
+    git(repo, 'add', PATH);
+
+    expect(differsFromCommit(repo, commit, PATH, gitEnvironment())).toBe(true);
+  });
+
+  test('says a new file that is staged but not committed differs', () => {
+    const { repo, commit } = committed({ 'README.md': 'hello\n' });
+    mkdirSync(join(repo, 'bfloo'));
+    writeFileSync(join(repo, PATH), 'dangers: []\n');
+    git(repo, 'add', PATH);
+
+    expect(differsFromCommit(repo, commit, PATH, gitEnvironment())).toBe(true);
+  });
+
+  test('says an untracked file the commit lacks differs', () => {
+    const { repo, commit } = committed({ 'README.md': 'hello\n' });
+    mkdirSync(join(repo, 'bfloo'));
+    writeFileSync(join(repo, PATH), 'dangers: []\n');
+
+    expect(differsFromCommit(repo, commit, PATH, gitEnvironment())).toBe(true);
+  });
+
+  test('says a deleted file differs, deleted from the working folder only or from the index too', () => {
+    const { repo, commit } = committed({ [PATH]: 'dangers: []\n' });
+    rmSync(join(repo, PATH));
+
+    expect(differsFromCommit(repo, commit, PATH, gitEnvironment())).toBe(true);
+
+    git(repo, 'rm', '-q', '--cached', PATH);
+
+    expect(differsFromCommit(repo, commit, PATH, gitEnvironment())).toBe(true);
+  });
+
+  test('says an untracked file differs when its path has glob characters, taken literally', () => {
+    const glob = 'apps/[x]/f.yaml';
+    const { repo, commit } = committed({ 'README.md': 'hello\n' });
+    mkdirSync(join(repo, 'apps/[x]'), { recursive: true });
+    writeFileSync(join(repo, glob), 'dangers: []\n');
+
+    expect(differsFromCommit(repo, commit, glob, gitEnvironment())).toBe(true);
+  });
+
+  test('says a clean tracked file is the same when its path has glob characters', () => {
+    const glob = 'apps/[x]/f.yaml';
+    const { repo, commit } = committed({ [glob]: 'dangers: []\n' });
+
+    expect(differsFromCommit(repo, commit, glob, gitEnvironment())).toBe(false);
+  });
+
+  test('says an ignored file the commit lacks is the same, as one that is absent', () => {
+    const { repo, commit } = committed({ '.gitignore': `${PATH}\n` });
+    mkdirSync(join(repo, 'bfloo'));
+    writeFileSync(join(repo, PATH), 'dangers: []\n');
+
+    expect(differsFromCommit(repo, commit, PATH, gitEnvironment())).toBe(false);
+  });
+
+  test('says nothing of other files that changed', () => {
+    const { repo, commit } = committed({ [PATH]: 'dangers: []\n', 'README.md': 'hello\n' });
+    writeFileSync(join(repo, 'README.md'), 'changed\n');
+    writeFileSync(join(repo, 'NEW.md'), 'new\n');
+
+    expect(differsFromCommit(repo, commit, PATH, gitEnvironment())).toBe(false);
+  });
+
+  test('compares to the commit given, not to HEAD', () => {
+    const { repo, commit } = committed({ [PATH]: 'dangers: []\n' });
+    writeFileSync(join(repo, PATH), 'dangers: []\n# later\n');
+    git(repo, 'commit', '-q', '-a', '-m', 'later');
+
+    expect(differsFromCommit(repo, commit, PATH, gitEnvironment())).toBe(true);
+  });
+
+  test('gives nothing outside a repository, for a commit it lacks or reads as an option', () => {
+    const { repo } = committed({ [PATH]: 'dangers: []\n' });
+
+    expect(differsFromCommit(tempFolder(), 'a'.repeat(40), PATH, gitEnvironment())).toBeUndefined();
+    expect(differsFromCommit(repo, 'a'.repeat(40), PATH, gitEnvironment())).toBeUndefined();
+    expect(differsFromCommit(repo, '--all', PATH, gitEnvironment())).toBeUndefined();
+  });
+
+  test('gives nothing when git is not on the PATH', () => {
+    const { repo, commit } = committed({ [PATH]: 'dangers: []\n' });
+
+    expect(differsFromCommit(repo, commit, PATH, { PATH: tempFolder() })).toBeUndefined();
   });
 });

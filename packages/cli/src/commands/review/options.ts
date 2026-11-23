@@ -1,11 +1,12 @@
 // The options of `bfloo review` checked, pure: the options it shares with `bfloo gate`
-// (`pipelineOptionsOf`), and the two output files told apart. The run (`command.ts`) is given the
-// result
+// (`pipelineOptionsOf`), the database's name, and the two output files told apart. The run
+// (`command.ts`) is given the result
 
 import { resolve } from 'node:path';
 
-import { asCommand, say } from '@bfloo/words';
+import { asCommand, asName, say } from '@bfloo/words';
 
+import { nameProblem } from '../../config/schema/mappings.ts';
 import {
   type PipelineOptions,
   pipelineOptions,
@@ -18,8 +19,9 @@ import type { CallProblem } from '../../program/wrong-call.ts';
 
 /**
  * Every option `bfloo review` takes, in the order its help lists them: the base, the options it
- * shares with `bfloo gate` (`pipelineOptions`), the two files it writes and `--json`. Which are
- * needed is read from here, so the words an error says of an option are the help's.
+ * shares with `bfloo gate` (`pipelineOptions`), the database it checks, the two files it writes
+ * and `--json`. Which are needed is read from here, so the words an error says of an option are
+ * the help's.
  */
 export const REVIEW_OPTIONS: CommandOptions = {
   base: {
@@ -29,6 +31,12 @@ export const REVIEW_OPTIONS: CommandOptions = {
     required: true
   },
   ...pipelineOptions("The pull request's head"),
+  db: {
+    type: 'string',
+    value: 'name',
+    description:
+      'The database this run checks, by its name in the config; only accepted dangers naming it, or no database, apply'
+  },
   comment: {
     type: 'string',
     value: 'file',
@@ -47,6 +55,12 @@ export const REVIEW_OPTIONS: CommandOptions = {
  * limit in milliseconds, and the files to write.
  */
 export interface ReviewOptions extends PipelineOptions {
+  /**
+   * The database the run checks, by the config's name rule; left out for none. Whether the config
+   * has it is checked by the run. It is the database the accepted dangers' `database` is matched
+   * to and the record's `database`.
+   */
+  database?: string;
   /** The file to write the pull request comment to; left out for none. */
   comment?: string;
   /** The file to write the review record to; left out for none. */
@@ -55,8 +69,9 @@ export interface ReviewOptions extends PipelineOptions {
 
 /**
  * Checks the options of a run, every problem at once so a call is put right in one go. The shared
- * ones are checked by `pipelineOptionsOf`, and `--comment` and `--record` may not name the same
- * file. An empty text option reads as left out.
+ * ones are checked by `pipelineOptionsOf`, `--db` must be a name by the config's rule (an empty
+ * one is refused, never read as left out), and `--comment` and `--record` may not name the same
+ * file. An empty text option besides `--db` reads as left out.
  *
  * @param values - The options as given.
  * @param cwd - The folder the run is in, that the two output files' paths are told apart from.
@@ -71,8 +86,19 @@ export function optionsOf(
   const comment = textOf(values, 'comment');
   const record = textOf(values, 'record');
 
-  // 2. Every problem at once
+  // 2. Every problem at once: the database's name by the config's rule, and the two files
+  const database = typeof values.db === 'string' ? values.db : undefined;
+  const rule = database === undefined ? undefined : nameProblem(database);
   const problems = [...checked.problems];
+  if (database !== undefined && rule !== undefined) {
+    problems.push({
+      summary:
+        database === ''
+          ? say`${asCommand('--db')} needs a name`
+          : say`${asCommand('--db')} ${asName(database)} isn't a name bfloo takes`,
+      fields: [{ label: 'rule', value: [rule] }]
+    });
+  }
   if (
     comment !== undefined &&
     record !== undefined &&
@@ -89,6 +115,7 @@ export function optionsOf(
   // 3. The files that may be left out
   return {
     ...checked.options,
+    ...(database === undefined ? {} : { database }),
     ...(comment === undefined ? {} : { comment }),
     ...(record === undefined ? {} : { record })
   };

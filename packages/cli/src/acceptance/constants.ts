@@ -1,0 +1,98 @@
+// The settings of bfloo/accepted-dangers.yaml's format: where the file sits, where every option is
+// told, and the keys each danger's entry takes
+
+import { MANUAL_FOLDER } from '../output/constants.ts';
+import type { ProblemDocs } from '../output/problem-list.ts';
+import { BFLOO_FOLDER } from '../project/constants.ts';
+import type { DangerCode } from './types.ts';
+
+/**
+ * Where a project's accepted dangers are written, from the project's folder, with `/` between its
+ * parts on every system, as git and the messages write a path: `bfloo/accepted-dangers.yaml`.
+ */
+export const ACCEPTED_DANGERS_FILE = `${BFLOO_FOLDER}/accepted-dangers.yaml`;
+
+/**
+ * Where every option of `bfloo/accepted-dangers.yaml` is told, for a person reading the file: the
+ * repository's `manual/cli/accepted-dangers.md` on GitHub, until the manual has a site (as of
+ * 2026-11-23, built from `MANUAL_FOLDER`). A spec holds the page to this file's keys and to the
+ * messages of `rules.ts`.
+ */
+export const ACCEPTED_DANGERS_DOCS = `${MANUAL_FOLDER}accepted-dangers.md`;
+
+/**
+ * What the last line of the file's problems says (`renderProblems`): the words, then the link of
+ * {@link ACCEPTED_DANGERS_DOCS}.
+ */
+export const ACCEPTED_DANGERS_PROBLEM_DOCS: ProblemDocs = {
+  see: 'See every option:',
+  url: ACCEPTED_DANGERS_DOCS
+};
+
+/**
+ * The keys each danger's entry takes besides `code`, `reason` and `database`, in the order a
+ * person writes them: the object a danger is about, and for a type change the types it goes
+ * between. There are seven dangers (`findings/severity.ts`), and each has at most one finding for
+ * an object, so these keys tell one finding from another; a spec holds the table to the
+ * severities.
+ */
+export const DANGER_KEYS: Readonly<Record<DangerCode, readonly string[]>> = {
+  'table-dropped': ['schema', 'table'],
+  'column-dropped': ['schema', 'table', 'column'],
+  'column-replaced': ['schema', 'table', 'column'],
+  'not-null-added': ['schema', 'table', 'column'],
+  'type-changed': ['schema', 'table', 'column', 'from', 'to'],
+  'type-changed-unknown': ['schema', 'table', 'column', 'from', 'to'],
+  'enum-label-removed': ['schema', 'enum', 'label']
+};
+
+/**
+ * Every object key some danger takes, once, in the order {@link DANGER_KEYS} first names them:
+ * what an entry with no known code may write, and what a key the code doesn't take is told from an
+ * unknown one by.
+ */
+export const OBJECT_KEYS: readonly string[] = [...new Set(Object.values(DANGER_KEYS).flat())];
+
+/**
+ * What each key of an entry is, for the words a problem says and the text that puts it right:
+ * `role` after the key's name (`column-dropped needs column: the column's name.`), `placeholder`
+ * as the value to write (`column: <the column>`). One row for every key an entry can have: the
+ * object keys of {@link DANGER_KEYS} and `code`, `database` and `reason`.
+ */
+export const KEY_TEXT: Readonly<Record<string, { role: string; placeholder: string }>> = {
+  code: { role: "the danger's code", placeholder: "<the danger's code>" },
+  database: { role: "the database's name in the config", placeholder: '<the database>' },
+  reason: { role: 'why it is safe', placeholder: '<why it is safe>' },
+  schema: { role: "the object's schema", placeholder: '<the schema>' },
+  table: { role: "the table's name", placeholder: '<the table>' },
+  column: { role: "the column's name", placeholder: '<the column>' },
+  from: {
+    role: "the column's type before, as PostgreSQL prints it",
+    placeholder: '<the type before>'
+  },
+  to: {
+    role: "the column's type after, as PostgreSQL prints it",
+    placeholder: '<the type after>'
+  },
+  enum: { role: "the enum type's name", placeholder: '<the enum type>' },
+  label: { role: 'the label removed', placeholder: '<the label>' }
+};
+
+/** The key every entry names its danger by. */
+export const CODE_KEY = 'code';
+
+/** The key every entry says why it is safe by. */
+export const REASON_KEY = 'reason';
+
+/** The key an entry names the one database it applies to by; left out: every database. */
+export const DATABASE_KEY = 'database';
+
+/**
+ * The most characters a reason may have (as of 2026-11-23): the pull request comment shows every
+ * reason, and a very long one would push the findings out of a comment GitHub caps in size. The
+ * file's manual page (`manual/cli/accepted-dangers.md`) says the number, and a spec holds it.
+ */
+export const REASON_MAX_LENGTH = 500;
+
+/** The key the file lists its entries under. */
+export const DANGERS_KEY = 'dangers';

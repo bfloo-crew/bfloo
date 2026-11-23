@@ -67,6 +67,33 @@ describe('wrappedMarkdown', () => {
     expect(wrappedMarkdown('- a ` b c d e f', 6, '  ')).toEqual(['- a', '  ` b c d e f']);
   });
 
+  test('wraps text with an escaped backtick as other text, the backtick opening no span', () => {
+    // As `markdownText` writes a reason with a backtick in it
+    expect(wrappedMarkdown('- a \\` b c d e f', 6, '  ')).toEqual([
+      '- a \\`',
+      '  b c',
+      '  d e',
+      '  f'
+    ]);
+  });
+
+  test('still keeps a code span whole after an escaped backtick', () => {
+    expect(wrappedMarkdown('- x \\` y `a b c d` z', 8, '  ')).toEqual([
+      '- x \\` y',
+      '  `a b c d`',
+      '  z'
+    ]);
+  });
+
+  test('takes a backtick after an escaped backslash as a span edge', () => {
+    // `\\` is a backslash, so the backtick after it opens a span that is never closed
+    expect(wrappedMarkdown('- a \\\\` b c d e f', 6, '  ')).toEqual(['- a', '  \\\\` b c d e f']);
+  });
+
+  test('takes a backslash inside a code span as plain text, ending the span at its backtick', () => {
+    expect(wrappedMarkdown('- `a\\` b c d e f', 8, '  ')).toEqual(['- `a\\` b', '  c d e', '  f']);
+  });
+
   test('never breaks right after the marker of a list item', () => {
     expect(wrappedMarkdown('- bbbbbbbbbbbb c', 5, '  ')).toEqual(['- bbbbbbbbbbbb', '  c']);
     expect(wrappedMarkdown('12. bbbbbbbbbbbb c', 5, '  ')).toEqual(['12. bbbbbbbbbbbb', '  c']);

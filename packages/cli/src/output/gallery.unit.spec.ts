@@ -1,7 +1,8 @@
 // A small gallery of the design's mockups (feature 2b), built from the shared pieces and compared
 // whole, as plain text and in 16 colours, so a command that switches to the pieces can rely on
 // what they look like together: the review's verdict, direction, counts and a two-item tree, then
-// the next step and a footer, under a verdict that wraps like a terminal's; the mockups of
+// the next step and a footer, under a verdict that wraps like a terminal's; a review that
+// accepts a danger (as of 2026-11-23), and a failed one with its entry to paste; the mockups of
 // `ping`, `env` and `init`, each as its command's report puts it together; and the help of
 // `review`
 
@@ -9,16 +10,19 @@ import { describe, expect, test } from 'bun:test';
 
 import { asCommand, asKey, asName, asPath, asVariable, say } from '@bfloo/words';
 
+import { ACCEPTED_DANGERS_DOCS, ACCEPTED_DANGERS_PROBLEM_DOCS } from '../acceptance/constants.ts';
 import { GATE_OPTIONS } from '../commands/gate/options.ts';
 import { REVIEW as REVIEW_COMMAND } from '../commands/review/command.ts';
 import { REVIEW_OPTIONS } from '../commands/review/options.ts';
-import { CONFIG_DOCS } from '../config/constants.ts';
+import { CONFIG_DOCS, CONFIG_PROBLEM_DOCS } from '../config/constants.ts';
 import type { Problem } from '../lib/problems.ts';
 import { missingOptions } from '../pipeline/options.ts';
 import { exitCodesLine } from '../program/help.fixtures.ts';
 import { commandHelp } from '../program/help.ts';
 import { parse } from '../program/parse.ts';
 import { optionsHelp } from '../program/wrong-call.ts';
+import { acceptingAdvice, NO_ACCEPTING, uncommittedNote } from '../report/accepting.ts';
+import { skippedWords } from '../report/review-words.ts';
 import { MANUAL_FOLDER } from './constants.ts';
 import { countsLine } from './counts.ts';
 import { directionLines } from './direction.ts';
@@ -81,12 +85,173 @@ const REVIEW: Text = [
     }
   ]).map((line) => indented(line, 2)),
   [],
-  indented(nextStep(['fix the danger, or have a person accept it at deploy.']), 2),
+  indented(
+    nextStep(['fix the danger, or accept it: add this entry to bfloo/accepted-dangers.yaml.']),
+    2
+  ),
   indented(['What each finding means: ', urlLink(FINDINGS)], 2),
   [],
   ...footerLines([
     ['Not compared: ', asPath('drizzle.__drizzle_migrations'), " (Drizzle's own table)"]
   ]).map((line) => indented(line, 2))
+];
+
+// A review whose one danger the project's file accepts, as the design draws it: a yellow pass, the
+// counts remarking what was accepted, the danger's row ending with where its entry is, the note
+// beside it, and no next step, since nothing is left to do
+const ACCEPTED_REVIEW: Text = [
+  verdictLine('review', { label: 'passed', tone: 'yellow' }, ['1 danger accepted']),
+  [],
+  ...directionLines({
+    from: { name: 'main', commit: '6d062a8' },
+    to: { name: 'drop-nickname', commit: '751f309' },
+    kind: 'change',
+    note: 'from where drop-nickname branched off main'
+  }).map((line) => indented(line, 2)),
+  [],
+  indented(
+    countsLine([
+      { count: 2, singular: 'change' },
+      { mark: 'fail', count: 1, singular: 'danger', remark: '(1 accepted)' },
+      { mark: 'warn', count: 0, singular: 'warning' },
+      { mark: 'note', count: 1, singular: 'note' }
+    ]),
+    2
+  ),
+  [],
+  ...tree([
+    {
+      name: 'users',
+      children: [
+        {
+          mark: 'fail',
+          name: 'nickname',
+          text: [
+            'dropped: its data is lost (accepted, ',
+            asPath('bfloo/accepted-dangers.yaml:5'),
+            ')'
+          ],
+          code: 'column-dropped'
+        },
+        {
+          mark: 'note',
+          name: 'users_email_idx',
+          text: [
+            'index added: writes to users wait while it is built, unless it is built CONCURRENTLY'
+          ],
+          code: 'index-added'
+        }
+      ]
+    }
+  ]).map((line) => indented(line, 2)),
+  [],
+  indented(['What each finding means: ', urlLink(FINDINGS)], 2)
+];
+
+// A review whose one danger an entry from before the pull request accepts, as the design draws it
+// (as of 2026-11-23): the same yellow pass, saying it was accepted earlier, the row ending with
+// `accepted earlier` and where its entry is, and a note under the row saying to check the reason
+const ACCEPTED_EARLIER_REVIEW: Text = [
+  verdictLine('review', { label: 'passed', tone: 'yellow' }, ['1 danger accepted earlier']),
+  [],
+  ...directionLines({
+    from: { name: 'main', commit: '6d062a8' },
+    to: { name: 'drop-nickname', commit: '751f309' },
+    kind: 'change',
+    note: 'from where drop-nickname branched off main'
+  }).map((line) => indented(line, 2)),
+  [],
+  indented(
+    countsLine([
+      { count: 1, singular: 'change' },
+      { mark: 'fail', count: 1, singular: 'danger', remark: '(1 accepted)' },
+      { mark: 'warn', count: 0, singular: 'warning' },
+      { mark: 'note', count: 0, singular: 'note' }
+    ]),
+    2
+  ),
+  [],
+  ...tree([
+    {
+      name: 'users',
+      children: [
+        {
+          mark: 'fail',
+          name: 'nickname',
+          text: [
+            'dropped: its data is lost (accepted earlier, ',
+            asPath('bfloo/accepted-dangers.yaml:5'),
+            ')'
+          ],
+          code: 'column-dropped',
+          after: [['the entry is older than this pull request: check that its reason still holds']]
+        }
+      ]
+    }
+  ]).map((line) => indented(line, 2)),
+  [],
+  indented(['What each finding means: ', urlLink(FINDINGS)], 2)
+];
+
+// A failed review as the design draws it for an entry to paste (as of 2026-11-24): a note under
+// the blocked row that an entry for another database skipped it, the hint that the file has
+// changes not committed, the next step for a file that is new, and the whole new file between two
+// dim rules: `dangers:` at the margin, the entry two spaces in, no bar; then the link to how to
+// accept a danger
+const PASTE_REVIEW: Text = [
+  verdictLine('review', { label: 'failed', tone: 'red' }, ['1 danger blocks this pull request']),
+  [],
+  ...directionLines({
+    from: { name: 'main', commit: '6d062a8' },
+    to: { name: 'drop-nickname', commit: '751f309' },
+    kind: 'change',
+    note: 'from where drop-nickname branched off main'
+  }).map((line) => indented(line, 2)),
+  [],
+  indented(
+    countsLine([
+      { count: 1, singular: 'change' },
+      { mark: 'fail', count: 1, singular: 'danger' },
+      { mark: 'warn', count: 0, singular: 'warning' },
+      { mark: 'note', count: 0, singular: 'note' }
+    ]),
+    2
+  ),
+  [],
+  ...tree([
+    {
+      name: 'users',
+      children: [
+        {
+          mark: 'fail',
+          name: 'nickname',
+          text: ['dropped: its data is lost'],
+          code: 'column-dropped',
+          after: [skippedWords('bfloo/accepted-dangers.yaml:7', 'analytics', undefined)]
+        }
+      ]
+    }
+  ]).map((line) => indented(line, 2)),
+  [],
+  ...uncommittedNote(
+    { ...NO_ACCEPTING, uncommitted: true },
+    'review',
+    'drop-nickname',
+    '751f309'
+  ).map((line) => indented(line, 2)),
+  [],
+  ...acceptingAdvice('review', 1, {
+    ...NO_ACCEPTING,
+    newFile: true,
+    entries: [
+      '- code: column-dropped',
+      '  schema: public',
+      '  table: users',
+      '  column: nickname',
+      '  reason: <why it is safe>'
+    ]
+  }).map((line) => ('flush' in line ? line.flush : indented(line, 2))),
+  indented(['What each finding means: ', urlLink(FINDINGS)], 2)
 ];
 
 // A ping with one database reached, one refused and one not set up, as the design draws it: the
@@ -248,6 +413,7 @@ describe('the gallery of help', () => {
         '      --url-variable <name>      The variable your tool reads the database address from; DATABASE_URL when left out',
         '      --time-limit <minutes>     Minutes each command may run; 10 when left out',
         "      --postgres-image <image>   The throwaway PostgreSQL's image; a pinned postgres:16-alpine when left out",
+        '      --db <name>                The database this run checks, by its name in the config; only accepted dangers naming it, or no database, apply',
         "      --comment <file>           Write the pull request comment's Markdown to this file",
         "      --record <file>            Write the review record's JSON to this file",
         '      --json                     Print it as JSON, for scripts and agents',
@@ -257,7 +423,12 @@ describe('the gallery of help', () => {
         '  bfloo review --base main --migrate "npx prisma migrate deploy"',
         '  bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate" --comment comment.md',
         '',
-        exitCodesLine('0 passed', '1 a danger', '2 a wrong call', '4 could not be made'),
+        exitCodesLine(
+          '0 passed',
+          '1 a danger nothing accepts',
+          '2 a wrong call',
+          '4 could not be made'
+        ),
         `Manual       ${MANUAL_FOLDER}review.md`,
         ''
       ].join('\n')
@@ -281,7 +452,7 @@ describe('the gallery of help', () => {
     );
     expect(lines[urlLine + 1]).toBe('                                 DATABASE_URL when left out');
     expect(lines).toContain(
-      `\x1b[2mExit codes\x1b[22m   ${exitCodesLine('0 passed', '1 a danger', '2 a wrong call', '4 could not be made').slice('Exit codes   '.length)}`
+      `\x1b[2mExit codes\x1b[22m   ${exitCodesLine('0 passed', '1 a danger nothing accepts', '2 a wrong call', '4 could not be made').slice('Exit codes   '.length)}`
     );
     expect(lines).toContain(
       `\x1b[2mManual\x1b[22m       \x1b]8;;${page}\x1b\\\x1b[4m\x1b[34m${page}\x1b[39m\x1b[24m\x1b]8;;\x1b\\`
@@ -387,7 +558,9 @@ describe('the gallery of ping, env and init', () => {
 
 describe('the gallery of a config with problems', () => {
   test('draws the problems as the design says in a pipe: numbered, with a fix, and the next step', () => {
-    expect(render(renderProblems('bfloo/config.yaml', CONFIG_PROBLEMS, CONFIG_DOCS), 0)).toBe(
+    expect(
+      render(renderProblems('bfloo/config.yaml', CONFIG_PROBLEMS, CONFIG_PROBLEM_DOCS), 0)
+    ).toBe(
       [
         '✗ bfloo/config.yaml has 2 problems',
         '',
@@ -407,9 +580,43 @@ describe('the gallery of a config with problems', () => {
     );
   });
 
+  test('draws the problems of the accepted dangers the same way, with the words of its own reader', () => {
+    expect(
+      render(
+        renderProblems(
+          'bfloo/accepted-dangers.yaml',
+          [
+            {
+              line: 3,
+              column: 5,
+              path: 'dangers[0].reason',
+              message: say`Every danger says why it is safe, under ${asKey('reason')}.`,
+              fix: ['reason: <why it is safe>']
+            }
+          ],
+          ACCEPTED_DANGERS_PROBLEM_DOCS
+        ),
+        0
+      )
+    ).toBe(
+      [
+        '✗ bfloo/accepted-dangers.yaml has 1 problem',
+        '',
+        '  1  bfloo/accepted-dangers.yaml:3:5  dangers[0].reason',
+        '     Every danger says why it is safe, under reason.',
+        '     Fix:',
+        '     │ reason: <why it is safe>',
+        '',
+        '  Next: put it right in bfloo/accepted-dangers.yaml.',
+        `  See every option: ${ACCEPTED_DANGERS_DOCS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
   test('paints it on a terminal 100 columns wide in 16 colours: a bold heading, paths, keys, a dim edge, a link', () => {
     const lines = render(
-      renderProblems('bfloo/config.yaml', CONFIG_PROBLEMS, CONFIG_DOCS),
+      renderProblems('bfloo/config.yaml', CONFIG_PROBLEMS, CONFIG_PROBLEM_DOCS),
       16,
       100,
       true
@@ -438,13 +645,104 @@ describe('the gallery', () => {
         '  ├─ ✗ nickname          dropped: its data is lost  column-dropped',
         '  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added',
         '',
-        '  Next: fix the danger, or have a person accept it at deploy.',
+        '  Next: fix the danger, or accept it: add this entry to bfloo/accepted-dangers.yaml.',
         `  What each finding means: ${FINDINGS}`,
         '',
         "  Not compared: drizzle.__drizzle_migrations (Drizzle's own table)",
         ''
       ].join('\n')
     );
+  });
+
+  test('reads an accepted review as the design says in a pipe: a yellow pass, the remark, the row ending with its entry, no next step', () => {
+    expect(render(ACCEPTED_REVIEW, 0)).toBe(
+      [
+        'bfloo review · passed · 1 danger accepted',
+        '',
+        '  main 6d062a8 ──▶ drop-nickname 751f309',
+        '  from where drop-nickname branched off main',
+        '',
+        '  2 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note',
+        '',
+        '  users',
+        '  ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped',
+        '  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added',
+        '',
+        `  What each finding means: ${FINDINGS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('reads a review accepted by an earlier entry as the design says in a pipe: accepted earlier, and a note under the row', () => {
+    expect(render(ACCEPTED_EARLIER_REVIEW, 0)).toBe(
+      [
+        'bfloo review · passed · 1 danger accepted earlier',
+        '',
+        '  main 6d062a8 ──▶ drop-nickname 751f309',
+        '  from where drop-nickname branched off main',
+        '',
+        '  1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 0 notes',
+        '',
+        '  users',
+        '  └─ ✗ nickname   dropped: its data is lost (accepted earlier, bfloo/accepted-dangers.yaml:5)  column-dropped',
+        '                  the entry is older than this pull request: check that its reason still holds',
+        '',
+        `  What each finding means: ${FINDINGS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('reads a failed review with its entry to paste as the design says in a pipe: no bars, the file’s own indent, the hint above the next step', () => {
+    expect(render(PASTE_REVIEW, 0)).toBe(
+      [
+        'bfloo review · failed · 1 danger blocks this pull request',
+        '',
+        '  main 6d062a8 ──▶ drop-nickname 751f309',
+        '  from where drop-nickname branched off main',
+        '',
+        '  1 change   ✗ 1 danger   ⚠ 0 warnings   • 0 notes',
+        '',
+        '  users',
+        '  └─ ✗ nickname   dropped: its data is lost  column-dropped',
+        '                  bfloo/accepted-dangers.yaml:7 accepts this for the database analytics; this run named no database (--db)',
+        '',
+        '  • bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit (drop-nickname 751f309)',
+        '',
+        '  Next: fix the danger, or accept it: create bfloo/accepted-dangers.yaml with these lines.',
+        '',
+        `  ${'─'.repeat(30)}`,
+        'dangers:',
+        '  - code: column-dropped',
+        '    schema: public',
+        '    table: users',
+        '    column: nickname',
+        '    reason: <why it is safe>',
+        `  ${'─'.repeat(30)}`,
+        '',
+        `  How to accept a danger: ${ACCEPTED_DANGERS_DOCS}`,
+        `  What each finding means: ${FINDINGS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('keeps the entry whole on a terminal 60 columns wide, wrapping what is around it', () => {
+    const lines = render(PASTE_REVIEW, 0, 60).split('\n');
+
+    expect(lines).toContain('  - code: column-dropped');
+    expect(lines).toContain('    reason: <why it is safe>');
+    expect(lines.some((line) => line.includes('│'))).toBe(false);
+  });
+
+  test('paints an accepted review in 16 colours: a yellow badge, the path of the entry in cyan', () => {
+    const lines = render(ACCEPTED_REVIEW, 16, 120, true).split('\n');
+
+    expect(lines[0]).toBe(
+      '\x1b[1mbfloo review\x1b[22m \x1b[1m\x1b[30m\x1b[43m passed \x1b[49m\x1b[39m\x1b[22m 1 danger accepted'
+    );
+    expect(lines[8]).toContain('(accepted, \x1b[36mbfloo/accepted-dangers.yaml:5\x1b[39m)');
   });
 
   test('reads as the design says on a terminal 80 columns wide: the codes at the edge, the text wrapped under itself with the branch kept', () => {
@@ -462,7 +760,8 @@ describe('the gallery', () => {
         '  └─ • users_email_idx   index added: writes to users wait while it is built,',
         '                         unless it is built CONCURRENTLY             index-added',
         '',
-        '  Next: fix the danger, or have a person accept it at deploy.',
+        '  Next: fix the danger, or accept it: add this entry to',
+        '        bfloo/accepted-dangers.yaml.',
         '  What each finding means:',
         `  ${FINDINGS}`,
         '',
@@ -487,7 +786,8 @@ describe('the gallery', () => {
         '  \x1b[2m└─ \x1b[22m\x1b[90m•\x1b[39m \x1b[1musers_email_idx\x1b[22m   index added: writes to users wait while it is built,',
         '                         unless it is built CONCURRENTLY             \x1b[2mindex-added\x1b[22m',
         '',
-        '  Next: fix the danger, or have a person accept it at deploy.',
+        '  Next: fix the danger, or accept it: add this entry to',
+        '        bfloo/accepted-dangers.yaml.',
         '  What each finding means:',
         `  \x1b]8;;${FINDINGS}\x1b\\\x1b[4m\x1b[34m${FINDINGS}\x1b[39m\x1b[24m\x1b]8;;\x1b\\`,
         '',

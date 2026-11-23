@@ -215,6 +215,7 @@ describe('Review the migrations', () => {
       BASE: 'base',
       HEAD: 'head',
       WORKING_DIRECTORY: work,
+      DATABASE: '',
       MARKER
     };
   }
@@ -295,6 +296,27 @@ describe('Review the migrations', () => {
 
     expect(run.outputs).toContain('exit-code=1\n');
     expect(commentOf(run)).toBe(`${MARKER}\nreal\n`);
+  });
+
+  test('passes the database the run checks to bfloo as --db, as one argument', () => {
+    // A stub that logs one argument per line, so a value split at its spaces shows as several lines
+    const env = {
+      ...reviewEnv('printf "%s\\n" "$@" >> "$STUB_LOG"'),
+      DATABASE: 'analytics; touch x'
+    };
+
+    const run = runStep(step, env);
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toContain('--db\nanalytics; touch x\n');
+    expect(existsSync(join(work, 'x'))).toBe(false);
+  });
+
+  test('leaves --db out when no database is named', () => {
+    const run = runStep(step, reviewEnv('echo "bfloo $*" >> "$STUB_LOG"'));
+
+    expect(run.calls).toContain('bfloo review --migrate migrate');
+    expect(run.calls).not.toContain('--db');
   });
 
   test('writes no comment when the review passed without one', () => {
@@ -423,6 +445,18 @@ describe('Report the outcome', () => {
     const run = runStep(step, { RECORD_FILE: '' });
 
     expect(run.exitCode).toBe(1);
+  });
+
+  test('passes, the check green, with a record that passed by accepting its dangers', () => {
+    const record = join(work, 'record.json');
+    writeFileSync(
+      record,
+      '{"outcome":"passed","findings":[{"code":"column-dropped","accepted":{"by":"file"}}]}'
+    );
+    const run = runStep(step, { RECORD_FILE: record, EXIT_CODE: '0' });
+
+    expect(run.exitCode).toBe(0);
+    expect(run.outputs).toBe(`outcome=passed\nrecord=${record}\n`);
   });
 
   test('passes with a record whose outcome is passed', () => {

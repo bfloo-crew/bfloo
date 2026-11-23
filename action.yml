@@ -64,6 +64,12 @@ inputs:
       container).
     required: false
     default: 'postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea'
+  database:
+    description: >-
+      The database this run checks, by its name in the project's config; only accepted dangers
+      naming it, or no database, apply.
+    required: false
+    default: ''
   github-token:
     description: 'The token that posts the comment; it needs `pull-requests: write`.'
     required: false
@@ -71,7 +77,7 @@ inputs:
 
 outputs:
   outcome:
-    description: '`passed`; `failed` when a migration is dangerous; or `could-not-review` when no review could be made (no record was written, bfloo exited with 4, or a step before the review failed).'
+    description: '`passed`; `failed` when a danger no entry accepts; or `could-not-review` when no review could be made (no record was written, bfloo exited with 4, or a step before the review failed).'
     value: ${{ steps.finish.outputs.outcome }}
   record:
     description: The path of the review record, a JSON file; empty when no record was written.
@@ -176,6 +182,7 @@ runs:
         BASE: ${{ inputs.base }}
         HEAD: ${{ inputs.head }}
         WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        DATABASE: ${{ inputs.database }}
         MARKER: '<!-- bfloo:review -->'
       run: |
         set -euo pipefail
@@ -191,10 +198,11 @@ runs:
         if [ -n "$HEAD" ]; then args+=(--head "$HEAD"); fi
         if [ -n "$INSTALL" ]; then args+=(--install "$INSTALL"); fi
         if [ -n "$URL_VARIABLE" ]; then args+=(--url-variable "$URL_VARIABLE"); fi
+        if [ -n "$DATABASE" ]; then args+=(--db "$DATABASE"); fi
 
         # 3. The run, its exit code kept so the steps after it still run: 0 passed, 1 failed (a
-        # danger), 2 a bad option, 4 a review that could not be made. What it says on stderr goes
-        # to a file first, then to the log
+        # danger nothing accepts), 2 a bad option, 4 a review that could not be made. What it says
+        # on stderr goes to a file first, then to the log
         cd "$WORKING_DIRECTORY"
         code=0
         "$ACTION_PATH/packages/cli/dist/bfloo" "${args[@]}" 2> "$out/problem.txt" || code=$?

@@ -1,12 +1,18 @@
 // The review record built from a run's inputs: counts, the merged left-out list and the outcome
 
 import { byBytes } from '../diff/order.ts';
-import type { Finding, FindingSeverity } from '../findings/types.ts';
+import type { Finding } from '../findings/types.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
 import { FAILING_SEVERITIES, FORMAT_VERSION } from './constants.ts';
 import { findingDocs } from './finding-docs.ts';
 import { findingSentence } from './finding-words.ts';
-import type { RecordFinding, ReviewInput, ReviewRecord } from './types.ts';
+import type {
+  FileAcceptance,
+  RecordCounts,
+  RecordFinding,
+  ReviewInput,
+  ReviewRecord
+} from './types.ts';
 
 // A left-out table as one key: its place, why, and the extension or tool named
 function leftOutKey(item: SnapshotLeftOut): string {
@@ -26,27 +32,60 @@ function mergedLeftOut(base: SnapshotLeftOut[], head: SnapshotLeftOut[]): Snapsh
   );
 }
 
-// A finding with the sentence a person reads and the link to its section of the findings page: the
-// one place the sentence of a finding is made, for the record, the comment and the gate's text
-function recordFindingOf(finding: Finding): RecordFinding {
-  return { ...finding, sentence: findingSentence(finding), docs: findingDocs(finding.code) };
+// A finding with the sentence a person reads, the link to its section of the findings page and how
+// it was accepted: the one place the sentence of a finding is made, for the record, the comment
+// and the gate's text. The entry that accepts it is found among the input's by the finding's
+// identity: the run's findings are the very objects `matchDangers` was given, and a finding has no
+// key of its own that two findings never share
+function recordFindingOf(
+  finding: Finding,
+  acceptances: readonly FileAcceptance[] | undefined
+): RecordFinding {
+  const match = acceptances?.find((one) => one.finding === finding);
+  return {
+    ...finding,
+    sentence: findingSentence(finding),
+    docs: findingDocs(finding.code),
+    accepted: match === undefined ? null : { by: 'file', entry: match.entry }
+  };
 }
 
 /**
- * Builds the record of one run: the pull request's two sides, every change as given, every finding
- * with its sentence and its link, what the snapshots left out, the findings counted by severity,
- * and the outcome.
+ * The record's counts: the findings of each severity, and how many were accepted, however they
+ * were.
  *
- * @param input - The run's version, revisions, changes, findings and left-out lists.
+ * @param findings - The record's findings, each with how it was accepted.
+ * @returns The counts; a count with none is `0`.
+ */
+export function countsOf(findings: readonly RecordFinding[]): RecordCounts {
+  const counts: RecordCounts = { danger: 0, warning: 0, note: 0, accepted: 0 };
+  for (const found of findings) {
+    counts[found.severity] += 1;
+    if (found.accepted !== null) counts.accepted += 1;
+  }
+  return counts;
+}
+
+/**
+ * Builds the record of one run: the pull request's two sides, the database it checked, every
+ * change as given, every finding with its sentence, its link and how it was accepted (the entry of
+ * the file that accepts it, with whether the entry is new), what the snapshots left out, the
+ * findings counted by severity and the accepted ones counted, and the outcome. The counts hold
+ * every finding, accepted or not; the outcome is `failed` only for a finding that fails the check
+ * and is not accepted.
+ *
+ * @param input - The run's version, revisions, changes, findings, accepted dangers, database and
+ * left-out lists.
  * @returns The record, plain data that survives `JSON.stringify` and `JSON.parse` unchanged.
  */
 export function reviewRecordOf(input: ReviewInput): ReviewRecord {
-  // 1. The findings counted by severity
-  const counts: Record<FindingSeverity, number> = { danger: 0, warning: 0, note: 0 };
-  for (const found of input.findings) counts[found.severity] += 1;
+  // 1. The findings as the record holds them, each with how the file accepts it, if it does
+  const findings = input.findings.map((found) => recordFindingOf(found, input.accepted));
 
-  // 2. The outcome: failed when any severity that fails the check has a finding
-  const failed = FAILING_SEVERITIES.some((severity) => counts[severity] > 0);
+  // 2. The outcome: failed when a finding of a severity that fails the check is not accepted
+  const failed = findings.some(
+    (found) => FAILING_SEVERITIES.includes(found.severity) && found.accepted === null
+  );
 
   // 3. The record
   return {
@@ -54,10 +93,11 @@ export function reviewRecordOf(input: ReviewInput): ReviewRecord {
     bflooVersion: input.version,
     base: input.base,
     head: input.head,
+    database: input.database ?? null,
     changes: input.changes,
-    findings: input.findings.map(recordFindingOf),
+    findings,
     leftOut: mergedLeftOut(input.baseLeftOut, input.headLeftOut),
-    counts,
+    counts: countsOf(findings),
     outcome: failed ? 'failed' : 'passed'
   };
 }

@@ -3,69 +3,259 @@
 // (`commands/review/report.ts`) and the pull request comment (`report/comment.ts`) both take them
 // from here, so the two never word the same thing twice (as of 2026-11-22)
 
-import { asCommand, say, type Words } from '@bfloo/words';
+import { asCommand, asKey, asName, asPath, say, type Words } from '@bfloo/words';
 
+import { ACCEPTED_DANGERS_FILE } from '../acceptance/constants.ts';
 import type { ReviewRecord } from '../review/types.ts';
+import { ACCEPT_DANGER_FLAG } from './constants.ts';
 import { howMany } from './plural.ts';
 
-// What a review's words are told from: the outcome, the counts, and what there is to list
+// What a review's words are told from: the outcome, the counts, what there is to list, and, in
+// each finding, how it was accepted
 type ReviewFacts = Pick<ReviewRecord, 'outcome' | 'counts' | 'findings' | 'changes'>;
 
+/** The dangers a record accepted, told apart by how and by which entry. */
+export interface AcceptedTally {
+  /** Accepted by an entry of the file that is new in this pull request. */
+  fresh: number;
+  /** Accepted by an entry that the base's file already held. */
+  earlier: number;
+  /** Accepted by `--accept-danger`. */
+  flag: number;
+}
+
 /**
- * The sentence of a review's verdict: what blocks the pull request, or what is left to read, or
- * why there is nothing to.
+ * Counts what a record accepted, by how it was accepted (as of 2026-11-23): the one place the
+ * verdict's sentence and the comment's closing lines take their numbers from.
+ *
+ * @param record - The review record, whose findings say how each was accepted.
+ * @returns The tally.
+ */
+export function acceptedTally(record: Pick<ReviewRecord, 'findings'>): AcceptedTally {
+  const tally = { fresh: 0, earlier: 0, flag: 0 };
+  for (const { accepted } of record.findings) {
+    if (accepted === null) continue;
+    if (accepted.by === 'flag') tally.flag += 1;
+    else if (accepted.entry.new) tally.fresh += 1;
+    else tally.earlier += 1;
+  }
+  return tally;
+}
+
+/**
+ * What a pass says it let through, as the review's verdict and the gate's say it (as of
+ * 2026-11-24): how many dangers, and how many of them by an earlier entry. Which file or option
+ * accepted each is said by its row, so the verdict leaves it out.
+ *
+ * @param record - The review record, which has accepted at least one danger.
+ * @returns The words, without a stop: `1 danger accepted` (every entry new, or one by the flag),
+ * `1 danger accepted earlier` (every one by an earlier entry, and none by the flag), `2 dangers
+ * accepted, 1 of them earlier`.
+ */
+export function acceptedWords(record: Pick<ReviewRecord, 'findings'>): Words {
+  // 1. How many were accepted, by whatever means
+  const { fresh, earlier, flag } = acceptedTally(record);
+  const dangers = howMany(fresh + earlier + flag, 'danger');
+
+  // 2. Every one by an earlier entry: said as earlier
+  if (earlier > 0 && fresh === 0 && flag === 0) return say`${dangers} accepted earlier`;
+
+  // 3. Otherwise the count, and how many of them were by an earlier entry
+  return say`${dangers} accepted${earlier > 0 ? `, ${earlier} of them earlier` : ''}`;
+}
+
+/**
+ * The sentence of a review's verdict: what blocks the pull request, what was accepted, or what is
+ * left to read, or why there is nothing to.
  *
  * @param record - The review record.
- * @returns The sentence, without a stop: `1 danger blocks this pull request`, `no dangers; 1
- * warning and 2 notes to read`, `no destructive or risky steps` or `no schema changes`.
+ * @returns The sentence, without a stop: `1 danger blocks this pull request`, `1 danger accepted`
+ * (`acceptedWords` tells how), `no dangers; 1 warning and 2 notes to read`, `no destructive or
+ * risky steps` or `no schema changes`.
  */
-export function verdictSentence(record: ReviewFacts): string {
-  // 1. A failed review: the dangers that block, in the singular or the plural of the verb
-  const { danger, warning, note } = record.counts;
+export function verdictSentence(record: ReviewFacts): Words {
+  // 1. A failed review: the dangers no entry accepts, in the singular or the plural of the verb
+  const { danger, warning, note, accepted } = record.counts;
   if (record.outcome === 'failed') {
-    return `${danger} ${danger === 1 ? 'danger blocks' : 'dangers block'} this pull request`;
+    const blocking = danger - accepted;
+    return [`${blocking} ${blocking === 1 ? 'danger blocks' : 'dangers block'} this pull request`];
   }
 
-  // 2. A pass with findings: the kinds there are to read, only those
+  // 2. A pass that let dangers through: said by how many, and nothing else
+  if (accepted > 0) return acceptedWords(record);
+
+  // 3. A pass with findings: the kinds there are to read, only those
   if (record.findings.length > 0) {
     const kinds = [
       ...(warning > 0 ? [howMany(warning, 'warning')] : []),
       ...(note > 0 ? [howMany(note, 'note')] : [])
     ];
-    return `no dangers; ${kinds.join(' and ')} to read`;
+    return [`no dangers; ${kinds.join(' and ')} to read`];
   }
 
-  // 3. A pass with none: changes that hold nothing risky, or no changes
-  return record.changes.length === 0 ? 'no schema changes' : 'no destructive or risky steps';
+  // 4. A pass with none: changes that hold nothing risky, or no changes
+  return [record.changes.length === 0 ? 'no schema changes' : 'no destructive or risky steps'];
 }
 
 /**
- * What to do about dangers that block: fix them, or have a person accept them at deploy, with the
- * command that accepts them marked as a command. The one place every text that says how a danger
- * is let through takes its words from: a review's next step (terminal and pull request comment)
- * and the gate's (as of 2026-11-22).
+ * What to do about dangers that block: fix them, or accept them where the project says (as of
+ * 2026-11-24). The one place every text that says how a danger is let through takes its words
+ * from: a review's next step (terminal and pull request comment) and the gate's. The entries to
+ * paste follow the words (`acceptingAdvice`, the comment's fenced block).
+ *
+ * A review's danger is accepted in the file, in the pull request, which a person approves in its
+ * review. A gate's can be accepted in a pull request too, with the same words and an ending; its
+ * other way, at deploy, is {@link deployWords}.
  *
  * @param dangers - How many dangers block; 1 gives the singular.
- * @returns The words, ended with a stop: `fix the danger, or have a person accept it at deploy
- * (bfloo gate --accept-danger).`
+ * @param via - `review` or `gate`: whose next step it is; a gate's words end with `in a pull
+ * request`.
+ * @param file - The file to accept them in, as a person is shown its path.
+ * @param newFile - Whether the head commit holds no such file yet, so the lines to paste are the
+ * whole new file; left out: it holds one.
+ * @param hasEntries - Whether there are entries to paste (`Accepting.entries`); left out: there
+ * are. With none, no entry can be named, so the words say only to fix the dangers (as of
+ * 2026-11-24).
+ * @returns The words, ended with a stop: `fix the danger, or accept it: add this entry to
+ * bfloo/accepted-dangers.yaml.`; `… create bfloo/accepted-dangers.yaml with these lines.` for a
+ * new file; `these entries` for several dangers; a gate's end with ` in a pull request.`; `fix the
+ * danger.` with no entries
  */
-export function acceptDangerWords(dangers: number): Words {
-  // TODO(accept-danger): feature 2c adds accepting a danger in the pull request itself (an
-  // accepted-dangers file approved in the PR's review); reword this next step then to say exactly
-  // what a person does.
-  return say`fix the ${dangers === 1 ? 'danger' : 'dangers'}, or have a person accept ${dangers === 1 ? 'it' : 'them'} at deploy (${asCommand('bfloo gate --accept-danger')}).`;
+export function acceptDangerWords(
+  dangers: number,
+  via: 'review' | 'gate',
+  file: string,
+  newFile = false,
+  hasEntries = true
+): Words {
+  // 1. The words for one danger or for several
+  const one = dangers === 1;
+  const fix = `fix the ${one ? 'danger' : 'dangers'}`;
+  const them = one ? 'it' : 'them';
+
+  // 2. No entry to paste: nothing to accept in the file, so only the fix is said
+  if (!hasEntries) return [`${fix}.`];
+
+  // 3. What to do with the lines: add them to the file, or create the file with them
+  const action = newFile
+    ? say`create ${asPath(file)} with these lines`
+    : say`add ${one ? 'this entry' : 'these entries'} to ${asPath(file)}`;
+
+  // 4. A gate's is done in a pull request, which its words say; a review's is in its own
+  return say`${fix}, or accept ${them}: ${action}${via === 'gate' ? ' in a pull request' : ''}.`;
 }
 
 /**
- * What to do after a failed review: {@link acceptDangerWords}, for the dangers it found.
+ * The gate's other way to accept dangers (as of 2026-11-24): at deploy, with the option that
+ * accepts every danger, in a job a person approved. A review has none: it never names the option.
+ *
+ * @param dangers - How many dangers block; 1 gives the singular.
+ * @returns The words, without a stop: `Or accept it at deploy, in a job a person approved: bfloo
+ * gate --accept-danger` (`them` for several), the command marked as one.
+ */
+export function deployWords(dangers: number): Words {
+  return say`Or accept ${dangers === 1 ? 'it' : 'them'} at deploy, in a job a person approved: ${asCommand(`bfloo gate ${ACCEPT_DANGER_FLAG}`)}`;
+}
+
+/**
+ * What to do after a failed review: {@link acceptDangerWords}, for the dangers no entry accepts.
  *
  * @param record - The review record.
+ * @param file - The file to accept them in, as a person is shown its path; left out: the
+ * project's usual `bfloo/accepted-dangers.yaml`.
+ * @param newFile - Whether the head commit holds no such file yet ({@link acceptDangerWords});
+ * left out: it does.
+ * @param hasEntries - Whether there are entries to paste ({@link acceptDangerWords}); left out:
+ * there are.
  * @returns The words, ended with a stop; `undefined` when the review passed, which has nothing to
  * do.
  */
-export function nextWords(record: Pick<ReviewRecord, 'outcome' | 'counts'>): Words | undefined {
+export function nextWords(
+  record: Pick<ReviewRecord, 'outcome' | 'counts'>,
+  file: string = ACCEPTED_DANGERS_FILE,
+  newFile = false,
+  hasEntries = true
+): Words | undefined {
   if (record.outcome !== 'failed') return undefined;
-  return acceptDangerWords(record.counts.danger);
+  return acceptDangerWords(
+    record.counts.danger - record.counts.accepted,
+    'review',
+    file,
+    newFile,
+    hasEntries
+  );
+}
+
+/**
+ * The note under the row of a danger that an entry of the file nearly names (as of 2026-11-23),
+ * said once for the terminal's tree and the pull request comment.
+ *
+ * @param entryAt - Where the entry is, as a person is shown it: the file's path, a colon and the
+ * entry's line.
+ * @param written - What the entry wrote for the key that differs.
+ * @param found - What the finding has for it.
+ * @returns The words: `bfloo/accepted-dangers.yaml:5 names nikname: did you mean nickname?`.
+ */
+export function nearMissWords(entryAt: string, written: string, found: string): Words {
+  return say`${asPath(entryAt)} names ${asName(written)}: did you mean ${asName(found)}?`;
+}
+
+/**
+ * The note under the row of a danger accepted by an earlier entry (as of 2026-11-23): where the
+ * entry stands in time, and the thing to do about it. The terminal's tree has it; the comment's
+ * bullet says `accepted earlier` itself and closes with a line of its own.
+ *
+ * @param via - `review`: the entry is older than the pull request; `gate`: it was already
+ * deployed.
+ * @returns The words: `the entry is older than this pull request: check that its reason still
+ * holds`.
+ */
+export function earlierNoteWords(via: 'review' | 'gate'): Words {
+  const when = via === 'review' ? 'is older than this pull request' : 'was already deployed';
+  return [`the entry ${when}: check that its reason still holds`];
+}
+
+/**
+ * The note under the row of a danger that an entry for another database names exactly (as of
+ * 2026-11-23), said once for the terminal's tree and the pull request comment.
+ *
+ * @param entryAt - Where the entry is, as a person is shown it: the file's path, a colon and the
+ * entry's line.
+ * @param entryDatabase - The database the entry applies to.
+ * @param runDatabase - The run's database; left out for a review that named none.
+ * @returns The words: `bfloo/accepted-dangers.yaml:7 accepts this for the database analytics; this
+ * run named no database (--db)`, or `...; this run checks main`.
+ */
+export function skippedWords(
+  entryAt: string,
+  entryDatabase: string,
+  runDatabase: string | undefined
+): Words {
+  const run =
+    runDatabase === undefined
+      ? say`this run named no database (${asKey('--db')})`
+      : say`this run checks ${asName(runDatabase)}`;
+  return say`${asPath(entryAt)} accepts this for the database ${asName(entryDatabase)}; ${run}`;
+}
+
+/**
+ * The note that the project's file has changes the run does not read (as of 2026-11-23): the run
+ * reads the commit, never the working folder.
+ *
+ * @param file - The file as a person is shown its path.
+ * @param via - `review` or `gate`: which command reads the commit.
+ * @param head - The head as the report names it.
+ * @param commit - The head's commit, short.
+ * @returns The words: `bfloo/accepted-dangers.yaml has changes that are not committed: the review
+ * reads the commit (drop-nickname 751f309)`.
+ */
+export function uncommittedWords(
+  file: string,
+  via: 'review' | 'gate',
+  head: string,
+  commit: string
+): Words {
+  return say`${asPath(file)} has changes that are not committed: the ${via} reads the commit (${asName(head)} ${commit})`;
 }
 
 /**

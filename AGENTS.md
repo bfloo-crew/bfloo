@@ -24,7 +24,39 @@ the drift and the findings as trees by table (as of 2026-11-20), and on a termin
 show their steps as a checklist on stderr (`packages/cli/src/commands/gate`, sharing
 `packages/cli/src/pipeline`
 with `review`, which starts the throwaway database in `pipeline/throwaway.ts` through
-`src/lib/docker.ts`). `packages/cli/src/snapshot` reads a database's tables, columns,
+`src/lib/docker.ts`). `packages/cli/src/acceptance` reads and checks a project's
+`bfloo/accepted-dangers.yaml` as the head commit holds it (`lib/git.ts`'s `showFile`), as the
+config is checked, every problem with its place and the text that puts it right, and `review` and
+`gate` do it before the throwaway database starts or a migration runs, ending with exit code 4 when
+the file has problems (as of 2026-11-23); `bfloo review --db` names the database a run checks.
+A danger an entry of that file names (its code, its database when it has one, and every key its
+code takes, compared exactly: `acceptance/match.ts`) is accepted: a `review` whose every danger is
+accepted passes, yellow, and a `gate` lets it through, each accepted row and the records saying how
+(each finding's `accepted`: `null`, `by: 'file'` with the entry's path, line, reason and `new`, or
+`by: 'flag'` for `bfloo gate --accept-danger`, `counts.accepted` and the run's `database`; no
+top-level list, as of 2026-11-23); an entry is `new` when the file at the base (the merge base for
+`review`, the commit deployed for `gate`, read by `pipeline/accepted-dangers.ts`, which also reports
+`exists`, the head holding the file, and `uncommitted`, the working folder's file differing from the
+head commit's through `lib/git.ts`'s `differsFromCommit`; as of 2026-11-23) holds no entry
+with the same code, database and keys (`acceptance/earlier.ts`, one signature with the check for a
+danger written twice, `dangerSignature`), and an earlier one is told `accepted earlier` with a note
+(`report/review-words.ts`, as of 2026-11-23); a pass that accepted dangers says the outcome and the
+count alone (`passed · 1 danger accepted`, never the file; as of 2026-11-24); a danger nothing
+accepts gets the entry to paste as its next step, printed between two dim rules as the file holds an
+entry (two spaces in, no bars, never wrapped; the next step says `add this entry to` the file, or
+`create` it `with these lines` when the head commit has none, and then the block is the whole file,
+`dangers:` first at column 0; a gate's words end `in a pull request` and add the way at deploy under
+the block; links to `accepted-dangers.md` and the findings page close it; as of 2026-11-24), an
+entry one key off a danger a note under its row, and
+an entry for another database that names it exactly a note saying which database it is for and
+which the run checks (`report/accepting.ts`, as of 2026-11-23). The text of `review` and `gate`
+hints, above the next step, that the working folder's file differs from the head commit's when the
+head is the commit checked out (`lib/git.ts`'s `differsFromCommit`; never with `--json`, never in
+the comment or the record). A reason is at most `REASON_MAX_LENGTH` (500) characters,
+so the comment that shows every reason stays under GitHub's cap, and the file's manual page,
+`manual/cli/accepted-dangers.md`, is held to the code by `acceptance/accepted-dangers-docs.unit.spec.ts`
+(its table of codes and keys, its table of messages, the length; as of 2026-11-23).
+`packages/cli/src/snapshot` reads a database's tables, columns,
 constraints, indexes and enum types, with PostgreSQL's ids, for the gate, leaving out the built-in
 list every comparison leaves out (bfloo's namespace, extensions' tables and enum types, the
 migration tools' bookkeeping tables) and recording the tables; it reads at one moment (repeatable
@@ -41,9 +73,13 @@ tree's short parts (`drift-parts.ts`; as of 2026-11-20). `packages/cli/src/repor
 texts of `bfloo review` and `bfloo gate` share, which commands may not share between them: the
 tree of findings, changes or drift by table, its cut, the counts line, the footer (as of
 2026-11-20), and, as of 2026-11-22, the PR comment (`comment.ts`) in the design of the terminal's
-report: a heading with the verdict (`❌`/`✅`), the direction, the counts as a table, the findings
-or changes by table with their marks (`❌` `⚠️` `ℹ️`), `**Next:**`, and the rest in collapsed blocks,
-every name in a code span (`inlineCode`) and every bullet wrapped (`markdown-wrap.ts`); its words
+report: a heading with the verdict (`❌`/`✅`, `⚠️` for a pass that accepted dangers), the
+direction, the counts as a table, the findings or changes by table with their marks (`❌` `⚠️`
+`ℹ️`) and, as of 2026-11-23, each accepted danger's entry with its reason made safe for Markdown
+(`markdownText`), a line for the reviewer, `**Next:**` with what goes into the file in a `yaml`
+block and a link to how to accept a danger, and the rest in collapsed blocks, every name in a
+code span (`inlineCode`) and every bullet
+wrapped (`markdown-wrap.ts`); its words
 (the verdict's sentence, the next step, the note under the direction) are the terminal's, from
 `review-words.ts`, and a finding's or a change's parts are the terminal tree's (`findingParts`,
 `changeParts`) told with the code-span `Marks`. The GitHub Action's comment for a review that could
@@ -112,7 +148,8 @@ workflow-safety rules (pinned third-party actions, no script injection) that eve
 file passes. The GitHub Action (as of 2026-11-12) is the root
 `action.yml`, self-tested by `.github/workflows/action.yml` and documented in
 `manual/cli/github-action.md`: it runs `bfloo review` on a pull request on a throwaway PostgreSQL,
-writes the job summary and one PR comment kept up to date, and fails the check on danger.
+writes the job summary and one PR comment kept up to date, and fails the check on a danger no entry of `bfloo/accepted-dangers.yaml` accepts, and takes `--db`
+from its `database` input.
 `CONTRIBUTING.md` covers setup, the checks and the sign-off.
 
 ## Commands
