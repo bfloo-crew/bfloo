@@ -1,11 +1,11 @@
-// What `bfloo gate` shows, pure: the verdict, which way the gate looked (the target against the base,
-// and the base against the head), the counts, the drift as a tree by table, the findings (or, with
+// What `bfloo gate` shows, pure: the verdict, which way the gate looked (the target against the
+// base, and the base against the head), the counts, the drift as a tree by table, the findings (or, with
 // none, the changes) as a tree by table, what to do next, and the tables left out and the file
 // written, each part under the verdict as the design draws it. The pieces it shares with `bfloo
 // review` are in `report/`. The unit spec checks it whole
 
 import type { Label } from '@bfloo/terminal';
-import { asKey, asPath, say } from '@bfloo/words';
+import { asKey, asPath, say, type Words } from '@bfloo/words';
 
 import { shortCommit } from '../../lib/git.ts';
 import { directionLines } from '../../output/direction.ts';
@@ -13,8 +13,9 @@ import { nextStep } from '../../output/next-step.ts';
 import { mark } from '../../output/spans.ts';
 import type { ExitCode, Line, Text } from '../../output/types.ts';
 import { verdictLine } from '../../output/verdict.ts';
+import { type Accepting, entryBlock, NO_ACCEPTING } from '../../report/accepting.ts';
 import { assembled } from '../../report/assemble.ts';
-import { SHOWN_FINDINGS } from '../../report/constants.ts';
+import { ACCEPT_DANGER_FLAG, SHOWN_FINDINGS } from '../../report/constants.ts';
 import { recordCounts } from '../../report/counts.ts';
 import { findingsLink } from '../../report/findings-link.ts';
 import { reportFooter } from '../../report/footer.ts';
@@ -25,19 +26,32 @@ import { changeEntries, driftEntries, findingEntries } from '../../report/tree-e
 import type { GateRecord } from '../../review/types.ts';
 import { SHOWN_DRIFT } from './constants.ts';
 
-// How many danger findings `--accept-danger` did not let through
+// How many danger findings neither the file nor `--accept-danger` let through
 function refusedDangers(record: GateRecord): number {
   return record.counts.danger - record.accepted.length;
 }
 
-// The sentence of the verdict: what blocks the deploy, or that nothing does and what was accepted
-function verdictSentence(record: GateRecord): Line {
-  // 1. A pass: nothing blocks it, and the dangers that were accepted are said
+// How the dangers that were accepted were: the file that accepted some, and the switch that
+// accepted the others, either or both, in that order
+function acceptedBy(record: GateRecord, file: string): Words {
+  const byFile = record.accepted.some(({ by }) => by === 'file');
+  const byFlag = record.accepted.some(({ by }) => by === 'flag');
+  return [
+    ...(byFile ? [asPath(file)] : []),
+    ...(byFile && byFlag ? [' and '] : []),
+    ...(byFlag ? [asKey(ACCEPT_DANGER_FLAG)] : [])
+  ];
+}
+
+// The sentence of the verdict: what blocks the deploy, or that nothing does and what was accepted,
+// and by what
+function verdictSentence(record: GateRecord, file: string): Line {
+  // 1. A pass: nothing blocks it, and the dangers that were accepted are said, with the way
   const accepted = record.accepted.length;
   if (record.outcome === 'passed') {
     return accepted === 0
       ? ['nothing blocks this deploy']
-      : say`nothing blocks this deploy; ${howMany(accepted, 'danger')} accepted by ${asKey('--accept-danger')}`;
+      : say`nothing blocks this deploy; ${howMany(accepted, 'danger')} accepted by ${acceptedBy(record, file)}`;
   }
 
   // 2. A block: the drift, the dangers not accepted, or both
@@ -95,12 +109,20 @@ function driftPart(record: GateRecord): Line[] {
 // The findings as a tree by table, or with none the changes the same way, under a heading only
 // when the drift is shown above them: alone they need none, as in a review. With drift and no
 // changes, nothing: the counts line has said it
-function findingsPart(record: GateRecord): Line[] {
+function findingsPart(record: GateRecord, accepting: Accepting): Line[] {
   const drifted = record.drift.length > 0;
   if (record.findings.length > 0) {
     return [
       ...(drifted ? [heading('Findings')] : []),
-      ...listed(findingEntries(record.findings, record.accepted), SHOWN_FINDINGS, 'finding')
+      ...listed(
+        findingEntries(record.findings, {
+          accepted: record.accepted,
+          file: accepting.file,
+          nearMisses: accepting.nearMisses
+        }),
+        SHOWN_FINDINGS,
+        'finding'
+      )
     ];
   }
   if (record.changes.length === 0) return [];
@@ -111,9 +133,9 @@ function findingsPart(record: GateRecord): Line[] {
 }
 
 // What to do and where each finding is told: the next step when it is blocked (the drift's when
-// there is drift, which no switch lets through, else the danger's), and a link to the page that
-// tells every finding when there is any
-function advice(record: GateRecord): Line[] {
+// there is drift, which nothing lets through, else the danger's, with the entries to paste under
+// it), and a link to the page that tells every finding when there is any
+function advice(record: GateRecord, accepting: Accepting): Line[] {
   const refused = refusedDangers(record);
   const next: Line[] = [];
   if (record.drift.length > 0) {
@@ -123,7 +145,10 @@ function advice(record: GateRecord): Line[] {
       ])
     );
   } else if (refused > 0) {
-    next.push(nextStep(acceptDangerWords(refused)));
+    next.push(
+      nextStep(acceptDangerWords(refused, 'gate', accepting.file)),
+      ...entryBlock(accepting.entries)
+    );
   }
   return [...next, ...(record.findings.length > 0 ? [findingsLink()] : [])];
 }
@@ -131,8 +156,9 @@ function advice(record: GateRecord): Line[] {
 /**
  * Renders what a gate found as a person reads it, on a terminal or in a pipe: the verdict line
  * (`bfloo gate`, `blocked` or `passed`, and one sentence: the drift, the dangers not accepted, or
- * that nothing blocks, with what `--accept-danger` let through), under it, each part moved in two
- * spaces and set apart by a blank line:
+ * that nothing blocks, with the dangers that were accepted and by what: the project's file,
+ * `--accept-danger` or both), under it, each part moved in two spaces and set apart by a blank
+ * line:
  *
  * - the direction, two lines: the target against the base (`production ≠ main ea37cc3` and the
  *   number of differences at the right, or `production matches main ea37cc3` and `✓ no drift`),
@@ -143,11 +169,13 @@ function advice(record: GateRecord): Line[] {
  *   marked as a failure, in words saying which side has what (the first {@link SHOWN_DRIFT}, the
  *   rest counted);
  * - the findings as a tree by table as a review's, an accepted danger's words ending in
- *   `(accepted)` (the first {@link SHOWN_FINDINGS}, the rest counted); with no findings, the
- *   changes as a tree by table. Under a heading, `Findings` or `Changes`, only when the drift is
- *   shown too;
- * - when it is blocked, the next step, and when there is a finding, the link to the page that
- *   tells each;
+ *   `(accepted, <file>:<line>)` or `(accepted, --accept-danger)`, and a danger no entry accepts
+ *   that one nearly names with a note under its row (the first {@link SHOWN_FINDINGS}, the rest
+ *   counted); with no findings, the changes as a tree by table. Under a heading, `Findings` or
+ *   `Changes`, only when the drift is shown too;
+ * - when it is blocked, the next step (for dangers: fix them, accept them in the file in a pull
+ *   request, or accept them at deploy, with the entries to paste under it), and when there is a
+ *   finding, the link to the page that tells each;
  * - the footer, dim: the tables left out, and where the record was written.
  *
  * No Markdown shows: a name is bold. A finding's words for the tree are `findingParts`'s, and a
@@ -157,23 +185,30 @@ function advice(record: GateRecord): Line[] {
  * @param written - The path the record was written to; left out when it was not.
  * @param headName - The name to show for the head, which is the current branch for a head given
  * as `HEAD`; left out, the head's ref as typed.
+ * @param accepting - Where the accepted dangers' file is as a person is shown it, the entries to
+ * paste and the near misses ({@link Accepting}); left out: the usual file and nothing more.
  * @returns The lines to print.
  */
 export function renderGate(
   record: GateRecord,
   written?: string,
-  headName: string = record.head.ref
+  headName: string = record.head.ref,
+  accepting: Accepting = NO_ACCEPTING
 ): Text {
   // 1. The verdict
-  const verdict = verdictLine('gate', verdictLabel(record), verdictSentence(record));
+  const verdict = verdictLine(
+    'gate',
+    verdictLabel(record),
+    verdictSentence(record, accepting.file)
+  );
 
   // 2. Each part that has anything to say, under it
   return assembled(verdict, [
     direction(record, headName),
     [recordCounts(record, record.accepted.length)],
     driftPart(record),
-    findingsPart(record),
-    advice(record),
+    findingsPart(record, accepting),
+    advice(record, accepting),
     reportFooter(
       record.leftOut,
       written === undefined ? [] : [say`Wrote the record to ${asPath(written)}.`]

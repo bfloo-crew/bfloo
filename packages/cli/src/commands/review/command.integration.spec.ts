@@ -287,8 +287,10 @@ describePostgres("the run's server", () => {
         bfloo_version: VERSION,
         base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
+        database: null,
         changes: written.changes,
         findings: [],
+        accepted: [],
         left_out: [
           {
             namespace: 'public',
@@ -325,7 +327,12 @@ describePostgres("the run's server", () => {
           '  users',
           '  └─ ✗ email   dropped: its data is lost  column-dropped',
           '',
-          '  Next: fix the danger, or have a person accept it at deploy (bfloo gate --accept-danger).',
+          '  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request:',
+          '  │ - code: column-dropped',
+          '  │   schema: public',
+          '  │   table: users',
+          '  │   column: email',
+          '  │   reason: <why it is safe>',
           `  What each finding means: ${FINDINGS_DOCS}`,
           '',
           ...LEFT_OUT_LINES,
@@ -360,8 +367,10 @@ describePostgres("the run's server", () => {
         bfloo_version: VERSION,
         base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
+        database: null,
         changes: printed.changes,
         findings: printed.findings,
+        accepted: [],
         left_out: printed.left_out,
         counts: { danger: 1, warning: 0, note: 0 },
         outcome: 'failed'
@@ -678,7 +687,7 @@ describePostgres("the run's server", () => {
           '  CONCURRENTLY',
           `  ${codeLink('index-added')}`,
           '',
-          '**Next:** fix the danger, or have a person accept it at deploy (`bfloo gate --accept-danger`).',
+          '**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request.',
           '',
           '<details>',
           '<summary>All changes (5)</summary>',
@@ -1607,6 +1616,168 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(0);
     });
+  });
+});
+
+describePostgres("the run's server, the dangers the file accepts", () => {
+  // An entry that accepts the drop of `users.email`, starting on line 2, with lines more under it
+  const entryFor = (column: string, more: string[] = []) =>
+    [
+      'dangers:',
+      '  - code: column-dropped',
+      '    schema: public',
+      '    table: users',
+      `    column: ${column}`,
+      ...more,
+      '    reason: Unused since March.',
+      ''
+    ].join('\n');
+
+  // A pull request that drops `users.email`, with the file as its head commit holds it
+  function droppingWith(file: string): string {
+    return repoWith(
+      { 'migrations/001.sql': USERS },
+      {
+        'migrations/002.sql': 'ALTER TABLE users DROP COLUMN email;',
+        'bfloo/accepted-dangers.yaml': file
+      }
+    );
+  }
+
+  test('passes a pull request whose danger an entry accepts, yellow, the row naming the entry', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('email'));
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome).toEqual({
+      exitCode: 0,
+      stdout: linesOf(
+        'bfloo review · passed · nothing fails this pull request; 1 danger accepted by bfloo/accepted-dangers.yaml',
+        '',
+        ...directionOf(repo),
+        '',
+        '  1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 0 notes',
+        '',
+        '  users',
+        '  └─ ✗ email   dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:2)  column-dropped',
+        '',
+        `  What each finding means: ${FINDINGS_DOCS}`,
+        '',
+        ...LEFT_OUT_LINES
+      ),
+      stderr: ''
+    });
+  });
+
+  test('says in the record which entry accepted the danger, with no database when --db is not given', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('email'));
+
+    const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+    const printed = JSON.parse(outcome.stdout);
+
+    expect(outcome.exitCode).toBe(0);
+    expect(printed.outcome).toBe('passed');
+    expect(printed.database).toBeNull();
+    expect(printed.counts).toEqual({ danger: 1, warning: 0, note: 0 });
+    expect(printed.accepted).toMatchObject([
+      {
+        code: 'column-dropped',
+        by: 'file',
+        entry: { path: 'bfloo/accepted-dangers.yaml', line: 2, reason: 'Unused since March.' }
+      }
+    ]);
+  });
+
+  test('matches an entry that names the database --db names, and records it', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('email', ['    database: analytics']));
+
+    const outcome = await review(argsOf('--db', 'analytics', '--json'), repo, shellOf(connection));
+    const printed = JSON.parse(outcome.stdout);
+
+    expect(outcome.exitCode).toBe(0);
+    expect(printed.database).toBe('analytics');
+    expect(printed.accepted).toMatchObject([{ by: 'file' }]);
+  });
+
+  test('fails a danger an entry for a database leaves when --db names none', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('email', ['    database: analytics']));
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.stdout).not.toContain('  │   database:');
+    expect(outcome.stdout).not.toContain('did you mean');
+  });
+
+  test('fails a danger an entry for a database leaves when --db names another', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('email', ['    database: analytics']));
+
+    const outcome = await review(argsOf('--db', 'orders'), repo, shellOf(connection));
+
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.stdout).toContain('  │   database: orders\n');
+  });
+
+  test('fails a danger an entry nearly names, with a note under its row and the entry to paste', async () => {
+    const { connection } = await freshDatabase();
+    const repo = droppingWith(entryFor('emial'));
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.stdout).toStartWith(
+      'bfloo review · failed · 1 danger blocks this pull request\n'
+    );
+    expect(outcome.stdout).toContain(
+      '  └─ ✗ email   dropped: its data is lost  column-dropped\n' +
+        '               bfloo/accepted-dangers.yaml:2 names emial: did you mean email?\n'
+    );
+    expect(outcome.stdout).toContain('  │ - code: column-dropped\n');
+  });
+
+  test('says nothing of an entry that matches nothing, and fails a danger it does not accept', async () => {
+    const { connection } = await freshDatabase();
+    const elsewhere = entryFor('nickname').replace('table: users', 'table: orders');
+    const repo = droppingWith(elsewhere);
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.stdout).not.toContain('did you mean');
+    expect(outcome.stdout).not.toContain('nickname');
+  });
+
+  test('gives the entries for every danger nothing accepts, and only those', async () => {
+    const { connection } = await freshDatabase();
+    const repo = repoWith(
+      { 'migrations/001.sql': `${USERS}\nALTER TABLE users ADD COLUMN nick text;` },
+      {
+        'migrations/002.sql':
+          'ALTER TABLE users DROP COLUMN email;\nALTER TABLE users DROP COLUMN nick;',
+        'bfloo/accepted-dangers.yaml': entryFor('email')
+      }
+    );
+
+    const outcome = await review(argsOf(), repo, shellOf(connection));
+
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.stdout).toStartWith(
+      'bfloo review · failed · 1 danger blocks this pull request\n'
+    );
+    expect(outcome.stdout).toContain('(accepted, bfloo/accepted-dangers.yaml:2)');
+    expect(outcome.stdout).toContain(
+      '  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request:\n' +
+        '  │ - code: column-dropped\n' +
+        '  │   schema: public\n' +
+        '  │   table: users\n' +
+        '  │   column: nick\n' +
+        '  │   reason: <why it is safe>\n'
+    );
   });
 });
 

@@ -54,6 +54,17 @@ export type LoadedAcceptances =
     };
 
 /**
+ * The path of a project's file of accepted dangers from the repository's root, with `/`: the one
+ * place it is made, for reading the file and for naming where an entry goes.
+ *
+ * @param folder - The project's folder from the root, written with `/`, `''` for the root itself.
+ * @returns The path: `bfloo/accepted-dangers.yaml`, or `apps/api/bfloo/accepted-dangers.yaml`.
+ */
+export function acceptedDangersPath(folder: string): string {
+  return folder === '' ? ACCEPTED_DANGERS_FILE : `${folder}/${ACCEPTED_DANGERS_FILE}`;
+}
+
+/**
  * Reads and checks the accepted dangers of the project in a folder of the repository, as one
  * commit holds them (`git show`): the thing accepted is the thing replayed, whatever the working
  * folder holds. A commit with no file accepts nothing. Never throws for what a person can put
@@ -78,8 +89,7 @@ export function loadAcceptances(input: {
   shell: Readonly<Record<string, string | undefined>>;
 }): LoadedAcceptances {
   // 1. The file's text at the commit: absent is nothing accepted, and a failure is git's words
-  const path =
-    input.folder === '' ? ACCEPTED_DANGERS_FILE : `${input.folder}/${ACCEPTED_DANGERS_FILE}`;
+  const path = acceptedDangersPath(input.folder);
   const shown = showFile(input.root, input.commit, path, input.shell);
   if (shown.found === 'unreadable') {
     return { ...shown, path };

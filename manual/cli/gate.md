@@ -23,7 +23,7 @@ bfloo gate --env <name> --base <ref> --migrate <command> [options]
 | `--url-variable`   | `<name>`    | `DATABASE_URL`                           | The variable your tool reads the database address from.                                                                                 |
 | `--time-limit`     | `<minutes>` | `10`                                     | Minutes each command may run, 1 to 35791.                                                                                               |
 | `--postgres-image` | `<image>`   | `postgres:16-alpine`, pinned by a digest | The Docker image of the throwaway PostgreSQL, used when the Bfloo CLI starts the database itself (`BFLOO_REPLAY_DATABASE_URL` not set). |
-| `--accept-danger`  |             |                                          | Lets danger findings through. Set it only in a job a person approved. Drift is never let through.                                       |
+| `--accept-danger`  |             |                                          | Lets through the dangers the project's file does not accept. Set it only in a job a person approved. Drift is never let through.        |
 | `--record`         | `<file>`    |                                          | Writes the gate record's JSON to this file.                                                                                             |
 | `--json`           |             |                                          | Prints the gate record as JSON, for scripts and agents.                                                                                 |
 | `-h`, `--help`     |             |                                          | Shows the help.                                                                                                                         |
@@ -71,7 +71,8 @@ tables of migration tools) are left out of the drift too, and listed at the end 
 The gate is `blocked` when:
 
 - there is drift, whatever the options say; or
-- the head's migrations have a `danger` finding and `--accept-danger` was not given.
+- the head's migrations have a `danger` finding that neither the project's
+  `bfloo/accepted-dangers.yaml` nor `--accept-danger` accepts.
 
 Otherwise it is `passed`. Warnings and notes are shown and never block.
 
@@ -81,15 +82,34 @@ about what the migrations will do to it: a column the migration drops may hold o
 you think, or a migration may fail on a table that is not there. No option lets it through: put
 the target right, or deploy what it holds.
 
+### A danger the project's file accepts
+
+A danger that the project's `bfloo/accepted-dangers.yaml` accepts does not block the deploy. The
+file is read as the commit being deployed holds it, so the danger accepted is the one the pull
+request that was merged accepted, and its review approved. An entry names a danger by its code, its
+object and, for a type change, the types before and after, with a `reason`; every value must equal
+the finding's exactly. An entry with a `database` matches only the database of the target
+environment that it names; the gate knows the target's name from the config. Drift is not accepted
+by an entry, any more than by the switch below.
+
+The first line says which file accepted the dangers, the counts say how many, and each accepted
+row ends with the file and the line of the entry: `(accepted, bfloo/accepted-dangers.yaml:5)`. A
+danger no entry accepts blocks the deploy, and the next step gives the entry to paste (with a
+`database` line when the config has more than one database). An entry that names a danger but
+differs from it in one key adds a note under the danger's row; an entry that matches nothing is not
+mentioned.
+
 ### What `--accept-danger` is for
 
-`--accept-danger` lets danger findings through, for a deploy a person has decided is worth it,
-such as a column drop after its code was removed. The Bfloo CLI does not ask who you are: the
-approval is your pipeline's. Set the switch only in a job a person approved, such as a GitHub
-environment with required reviewers, and never in the job that runs on every push. A run with it
-says how many findings it let through, in the first line when the gate passes and in the counts
-(`1 danger (1 accepted)`), and marks each of them `(accepted)`. With drift present, the gate is
-still blocked, and its first line says the drift is why.
+`--accept-danger` lets through the danger findings that the file does not accept, for a deploy a
+person has decided is worth it, such as a column drop after its code was removed. The Bfloo CLI
+does not ask who you are: the approval is your pipeline's. Set the switch only in a job a person
+approved, such as a GitHub environment with required reviewers, and never in the job that runs on
+every push. A run with it says how many findings it let through, in the first line when the gate
+passes and in the counts (`1 danger (1 accepted)`), and marks each of them
+`(accepted, --accept-danger)`. When the file accepts some dangers and the switch the rest, the
+first line names both: `2 dangers accepted by bfloo/accepted-dangers.yaml and --accept-danger`.
+With drift present, the gate is still blocked, and its first line says the drift is why.
 
 ### Knowing which commit is deployed
 
@@ -371,7 +391,7 @@ and password replaced by `***`.
 | Code | When                                                                                                                                                                                        |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `0`  | The gate was made and passes.                                                                                                                                                               |
-| `1`  | The gate was made and blocks: drift, or a `danger` finding that was not accepted. This code is for that alone.                                                                              |
+| `1`  | The gate was made and blocks: drift, or a `danger` finding that neither the file nor `--accept-danger` accepted. This code is for that alone.                                               |
 | `2`  | The call is wrong: `--env`, `--base` or `--migrate` is left out, `--time-limit` is not a whole number of minutes from 1 to 35791, or `--env` names an environment the config does not have. |
 | `3`  | The Bfloo CLI crashed: a bug, said on stderr with its stack.                                                                                                                                |
 | `4`  | The gate could not be made. The reason is said on stderr.                                                                                                                                   |
@@ -401,7 +421,8 @@ A pipeline can therefore tell a deploy that is blocked (`1`) from a tool that co
 
 `--json` prints the gate record as one line of JSON, and `--record` writes the same document,
 indented. It is the [`bfloo review`](review.md#json-output) record with its `outcome` changed,
-and three more fields. This is the record of a deploy that adds an index to a target with no
+and two more fields, `environment` and `drift`; its `database` is the target's, and its `accepted`
+also holds the dangers `--accept-danger` let through. This is the record of a deploy that adds an index to a target with no
 drift, formatted here for reading:
 
 ```json
@@ -416,6 +437,7 @@ drift, formatted here for reading:
     "ref": "HEAD",
     "commit": "cf11e7082c8b9fb65b639f0339ed95d1a4d4e6e1"
   },
+  "database": "main",
   "changes": [
     {
       "type": "index-added",
@@ -470,6 +492,7 @@ drift, formatted here for reading:
       "docs": "https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#index-added"
     }
   ],
+  "accepted": [],
   "left_out": [
     {
       "namespace": "public",
@@ -481,18 +504,18 @@ drift, formatted here for reading:
   "counts": { "danger": 0, "warning": 0, "note": 1 },
   "environment": "production",
   "drift": [],
-  "accepted": [],
   "outcome": "passed"
 }
 ```
 
-| Field         | What it holds                                                                                                                |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `base`        | `ref`, the commit already deployed as you typed it, and `commit`, its full hash (not a merge base).                          |
-| `environment` | The name of the config's environment whose database was the target. Never its address.                                       |
-| `drift`       | The differences between what the base's migrations make and the target, as changes, found by name. Empty when there is none. |
-| `accepted`    | The danger findings `--accept-danger` let through. Empty without it.                                                         |
-| `outcome`     | `passed`, or `blocked` when there is drift or a danger finding that was not accepted.                                        |
+| Field         | What it holds                                                                                                                                                                                       |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `base`        | `ref`, the commit already deployed as you typed it, and `commit`, its full hash (not a merge base).                                                                                                 |
+| `environment` | The name of the config's environment whose database was the target. Never its address.                                                                                                              |
+| `drift`       | The differences between what the base's migrations make and the target, as changes, found by name. Empty when there is none.                                                                        |
+| `database`    | The name of the target's database in the config, which an entry's `database` is matched to.                                                                                                         |
+| `accepted`    | The danger findings that were let through, each as its finding with `by`: `"file"` and the `entry` (`path`, `line`, `reason`) that accepted it, or `"flag"` for `--accept-danger`. Empty when none. |
+| `outcome`     | `passed`, or `blocked` when there is drift or a danger finding that was not accepted.                                                                                                               |
 
 The other fields are those of the review record: `format_version`, `bfloo_version`, `head`,
 `changes`, `findings`, `left_out` and `counts`. The target's left-out tables are in `left_out`
@@ -521,7 +544,12 @@ bfloo gate · blocked · 1 danger is not accepted
   ├─ ✗ nickname          dropped: its data is lost  column-dropped
   └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
 
-  Next: fix the danger, or have a person accept it at deploy (bfloo gate --accept-danger).
+  Next: fix the danger, accept it in bfloo/accepted-dangers.yaml in a pull request, or accept it at deploy with bfloo gate --accept-danger.
+  │ - code: column-dropped
+  │   schema: public
+  │   table: users
+  │   column: nickname
+  │   reason: <why it is safe>
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
@@ -549,7 +577,32 @@ bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by --accep
   3 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
 
   users
-  ├─ ✗ nickname          dropped: its data is lost (accepted)  column-dropped
+  ├─ ✗ nickname          dropped: its data is lost (accepted, --accept-danger)  column-dropped
+  └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
+
+  What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+```
+
+The exit code is `0`.
+
+### The project accepted the danger in a pull request
+
+The same deploy, when the commit being deployed holds the entry of
+[`bfloo review`](review.md#a-danger-the-project-accepts) in `bfloo/accepted-dangers.yaml`, and
+no `--accept-danger` is given:
+
+```text
+bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by bfloo/accepted-dangers.yaml
+
+  production matches main 5c7c1ac  ✓ no drift
+  main 5c7c1ac ──▶ drop-nickname e333b48
+
+  3 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
+
+  users
+  ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped
   └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
@@ -580,7 +633,7 @@ bfloo gate · blocked · production has drifted from what main deploys
 
   Findings
   users
-  ├─ ✗ nickname          dropped: its data is lost (accepted)  column-dropped
+  ├─ ✗ nickname          dropped: its data is lost (accepted, --accept-danger)  column-dropped
   └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
 
   Next: put production right, or deploy what it holds. Nothing lets drift through.

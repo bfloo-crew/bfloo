@@ -24,6 +24,7 @@ import {
   OBJECT_KEYS,
   REASON_KEY
 } from './constants.ts';
+import { isDangerCode } from './finding-keys.ts';
 import type { AcceptedDanger, DangerCode } from './types.ts';
 
 // What a code that is no danger is, as a noun for the sentence that says it can't be accepted
@@ -39,12 +40,6 @@ interface CheckedEntry {
   problems: Problem[];
   danger?: Pick<AcceptedDanger, 'code' | 'database' | 'keys'>;
   accepted?: AcceptedDanger;
-}
-
-// Whether text is the code of a danger, which narrows it to one: a key of the table of dangers,
-// never one `Object.prototype` has
-function isDangerCode(text: string): text is DangerCode {
-  return Object.hasOwn(DANGER_KEYS, text);
 }
 
 // What a key's text is for a message: what it is, and what to write for it
@@ -252,11 +247,13 @@ function entryOf(
   }
 
   // 6. The reason: left out, empty or only spaces says the same, where it is or where it should
-  // be, unless an unknown key beside it was most likely meant as it; any other value that isn't
-  // text is told so
+  // be, unless an unknown key beside it was most likely meant as it; the placeholder an entry to
+  // paste carries, left as it is, says no reason either; any other value that isn't text is told so
   const reason = entry[REASON_KEY];
   const blank =
     !written(REASON_KEY) || reason === null || (typeof reason === 'string' && reason.trim() === '');
+  const unfilled =
+    typeof reason === 'string' && reason.trim() === textOfKey(REASON_KEY).placeholder;
   if (!written(REASON_KEY) && meantAs(REASON_KEY)) {
     // Told once, as the unknown key it was written as
   } else if (blank) {
@@ -265,10 +262,15 @@ function entryOf(
       message: say`Every danger says why it is safe, under ${asKey(REASON_KEY)}.`,
       fix: fillIn(REASON_KEY)
     });
+  } else if (unfilled) {
+    found.push({
+      ...atValue(REASON_KEY),
+      message: say`${asKey(REASON_KEY)} still holds its placeholder: write why this danger is safe.`
+    });
   } else if (typeof reason !== 'string') {
     found.push({ ...atValue(REASON_KEY), ...notText(REASON_KEY, reason) });
   }
-  const reasonText = typeof reason === 'string' && !blank ? reason : undefined;
+  const reasonText = typeof reason === 'string' && !blank && !unfilled ? reason : undefined;
 
   // 7. What it came to: the danger when the entry names one completely, and the entry itself
   // when nothing is wrong with it

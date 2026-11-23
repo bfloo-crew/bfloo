@@ -20,6 +20,7 @@ import type {
   SnapshotConstraint,
   SnapshotIndex
 } from '../snapshot/types.ts';
+import { DANGER_CHANGES } from './danger-changes.fixtures.ts';
 import { findingsOf } from './rules.ts';
 import type { Finding, FindingFacts, TableFinding, TableFindingCode } from './types.ts';
 
@@ -538,6 +539,13 @@ describe('findingsOf', () => {
       ['column-replaced', 'old'],
       ['column-dropped', 'legacy']
     ]);
+  });
+
+  test('no two findings share a list of changes, which `isSameFinding` tells them apart by', () => {
+    const lists = findingsOf([...DANGER_CHANGES]).map((found) => found.changes);
+
+    expect(lists).toHaveLength(7);
+    expect(new Set(lists).size).toBe(lists.length);
   });
 
   describe('enum types', () => {

@@ -656,6 +656,22 @@ describe('the reason of an entry', () => {
     });
   });
 
+  test('refuses the placeholder an entry to paste carries, left as it is, at its value', () => {
+    const text = file(
+      'dangers:',
+      ...entry('code: table-dropped', 'schema: s', 'table: t', 'reason: <why it is safe>')
+    );
+
+    const problems = problemsOf(text);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]?.at).toMatch(/^5:/);
+    expect(problems[0]).toMatchObject({
+      path: 'dangers[0].reason',
+      message: 'reason still holds its placeholder: write why this danger is safe.'
+    });
+  });
+
   test('refuses a reason that is not text, as any key that is not', () => {
     const text = file(
       'dangers:',

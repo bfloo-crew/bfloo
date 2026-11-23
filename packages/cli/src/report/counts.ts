@@ -5,11 +5,12 @@ import type { Line } from '../output/types.ts';
 import type { ReviewRecord } from '../review/types.ts';
 
 /**
- * The counts of a record: `2 changes   ✗ 1 danger   ⚠ 0 warnings   • 1 note`, a zero dim. The dangers
- * carry a remark saying how many were accepted, when any were.
+ * The counts of a record: `2 changes   ✗ 1 danger   ⚠ 0 warnings   • 1 note`, a zero dim. The
+ * dangers carry a remark saying how many were accepted, when any were.
  *
  * @param record - The record's changes and the count of each severity.
- * @param accepted - How many dangers `--accept-danger` let through; left out: none.
+ * @param accepted - How many dangers were accepted, by the project's file or `--accept-danger`;
+ * left out: none.
  * @returns The line.
  */
 export function recordCounts(record: Pick<ReviewRecord, 'changes' | 'counts'>, accepted = 0): Line {

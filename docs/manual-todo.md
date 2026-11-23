@@ -45,10 +45,11 @@ and the item leaves this list.
 
 ## Accepting a danger
 
-- A section on accepting a danger in the pull request itself (an accepted-dangers file approved in
-  the PR's review), once feature 2c adds it: exactly what a person does, in `review.md`, `gate.md`
-  and `github-action.md`. Until then the next step the CLI prints says today's way, at deploy
-  (`TODO(accept-danger)` in `report/review-words.ts`).
+- The page `accepted-dangers.md` for the file `bfloo/accepted-dangers.yaml` (feature 2c, commit 4):
+  the keys each danger takes, how a team sets up the approval (CODEOWNERS, required reviews), what
+  happens to old entries; linked from `review.md`, `gate.md`, `github-action.md`, `findings.md`
+  and the next steps the CLI prints. `review.md` and `gate.md` already say in a paragraph that an
+  accepted danger passes.
 
 ## Migrate commands (`migrate-command.md`)
 

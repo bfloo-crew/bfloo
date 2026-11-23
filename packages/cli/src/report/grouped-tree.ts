@@ -19,6 +19,11 @@ export interface TreeEntry {
   text: Line;
   /** The code at the line's right edge, for a finding; left out: none. */
   code?: string;
+  /**
+   * Notes under the row, in the column its text starts at, such as a near miss of an accepted
+   * danger (as of 2026-11-23); left out: none.
+   */
+  after?: readonly Line[];
 }
 
 // The name a group is shown by: a table as it is, an enum type after the word `type`
@@ -39,7 +44,8 @@ function nodeOf(entry: TreeEntry): TreeNode {
     ...(entry.mark === undefined ? {} : { mark: entry.mark }),
     name: shownName(entry),
     text: entry.text,
-    ...(entry.code === undefined ? {} : { code: entry.code })
+    ...(entry.code === undefined ? {} : { code: entry.code }),
+    ...(entry.after === undefined ? {} : { after: entry.after })
   };
 }
 

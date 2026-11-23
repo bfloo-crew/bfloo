@@ -27,6 +27,7 @@ import { withoutConfig } from '../../program/without-config.ts';
 import { optionsHelp, wrongCall } from '../../program/wrong-call.ts';
 import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
+import { acceptingOf } from '../../report/accepting.ts';
 import { gateRecordOf } from '../../review/gate-record.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
 import { GATE_OPTIONS, optionsOf } from './options.ts';
@@ -129,10 +130,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   }
 
   // 7. The accepted dangers, read from the commit being deployed beside the target's check and
-  // checked before the throwaway database starts or a migration runs. Its entries are not used yet
-  // (as of 2026-11-23: no finding is matched to one). A file with problems ends the run, the
-  // checklist finished first
-  const accepted = acceptedDangersOf({
+  // checked before the throwaway database starts or a migration runs; its entries are matched to
+  // the findings in step 10. A file with problems ends the run, the checklist finished first
+  const acceptedFile = acceptedDangersOf({
     root,
     cwd,
     project,
@@ -143,9 +143,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     command: 'gate',
     afterChecklist: shown?.shows() === true
   });
-  if ('outcome' in accepted) {
+  if ('outcome' in acceptedFile) {
     await shown?.finish();
-    return accepted.outcome;
+    return acceptedFile.outcome;
   }
 
   // 8. The migrations replayed from the deployed commit, each step a line of the checklist.
@@ -193,17 +193,27 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     );
   }
 
-  // 10. The drift, by name as two databases are told apart, and what the head's migrations do; the
-  // record's base is the commit deployed, as typed
+  // 10. The drift, by name as two databases are told apart, and what the head's migrations do, the
+  // dangers the file accepts among them for the target's database; the record's base is the commit
+  // deployed, as typed. The entries to paste name the database only when the config has several
   const { before, after } = replayed;
   const drift = diffSnapshots(before.snapshot, read.snapshot, { sameDatabase: false });
   const changes = diffSnapshots(before.snapshot, after.snapshot, { sameDatabase: true });
+  const findings = findingsOf(changes);
+  const { accepted, accepting } = acceptingOf({
+    file: acceptedFile,
+    findings,
+    database: target.database,
+    ...(Object.keys(config.databases).length > 1 ? { entryDatabase: target.database } : {})
+  });
   const record = gateRecordOf({
     version: VERSION,
     base: { ref: options.base, commit: commits.baseCommit },
     head: { ref: options.head, commit: commits.headCommit },
     changes,
-    findings: findingsOf(changes),
+    findings,
+    accepted,
+    database: target.database,
     baseLeftOut: before.snapshot.leftOut,
     headLeftOut: after.snapshot.leftOut,
     targetLeftOut: read.snapshot.leftOut,
@@ -235,7 +245,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   if (unwritten !== undefined && format === 'json') return unwritten;
   return {
     exitCode: unwritten?.exitCode ?? exitCodeOf(record),
-    stdout: format === 'json' ? json(recordJson(record)) : renderGate(record, written, headName),
+    stdout:
+      format === 'json'
+        ? json(recordJson(record))
+        : renderGate(record, written, headName, accepting),
     stderr: unwritten?.stderr ?? []
   };
 }
@@ -271,11 +284,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * for a reader (`manual/cli/gate.md`).
  *
  * The gate is `blocked` when the target differs from what the base makes (drift, by name, ignoring
- * the tables both leave out), which no option lets through, or when the head's migrations have a
- * danger finding and `--accept-danger` was not given. That switch is meant to be set only in a
- * job a person approved, such as a GitHub environment with required reviewers; the approval is
- * GitHub's. Warnings and notes are shown and never block. `--record` writes the gate record's
- * JSON to a file.
+ * the tables both leave out), which nothing lets through, or when the head's migrations have a
+ * danger finding that neither way accepts (as of 2026-11-23). An entry of the project's
+ * `bfloo/accepted-dangers.yaml` at the commit being deployed accepts it when it names the same
+ * code, object and facts and no `database` or the target's (the database of the environment);
+ * `--accept-danger` accepts the dangers the file does not. That switch is meant to be set only in
+ * a job a person approved, such as a GitHub environment with required reviewers; the approval is
+ * GitHub's. Each accepted danger says which way in the text and the record. Warnings and notes
+ * are shown and never block. `--record` writes the gate record's JSON to a file.
  *
  * Exit code 0 when the gate passes; 1 when it blocks (drift, or a danger finding not accepted),
  * and for that alone; 2 when `--env`, `--base` or `--migrate` is left out, `--time-limit` is no
@@ -287,8 +303,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * `bfloo/accepted-dangers.yaml` in the project's folder at the commit being deployed that breaks a
  * rule (read and checked after the target and before the throwaway database starts or a migration
  * runs; as of 2026-11-23), a database that isn't empty, a command that failed or timed out, or a
- * record that can't be written (after the report is printed; with `--json`, the problem is printed instead of the
- * record). A pipeline thus tells a deploy that is blocked (1) from a tool that could not check it
+ * record that can't be written (after the report is printed; with `--json`, the problem is
+ * printed instead of the record). A pipeline thus tells a deploy that is blocked (1) from a tool that could not check it
  * (4).
  *
  * `--json` prints the gate record as one line of JSON instead of the text, with the same exit

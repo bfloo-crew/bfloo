@@ -71,7 +71,7 @@ inputs:
 
 outputs:
   outcome:
-    description: '`passed`; `failed` when a migration is dangerous; or `could-not-review` when no review could be made (no record was written, bfloo exited with 4, or a step before the review failed).'
+    description: '`passed`; `failed` when a danger no entry accepts; or `could-not-review` when no review could be made (no record was written, bfloo exited with 4, or a step before the review failed).'
     value: ${{ steps.finish.outputs.outcome }}
   record:
     description: The path of the review record, a JSON file; empty when no record was written.

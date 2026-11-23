@@ -10,6 +10,12 @@ import type { MarkName } from '../output/types.ts';
 export const SHOWN_FINDINGS = 20;
 
 /**
+ * The option of `bfloo gate` that accepts the dangers the project's file does not (as of
+ * 2026-11-23): what a row says a danger was accepted by, and the verdict, as a key.
+ */
+export const ACCEPT_DANGER_FLAG = '--accept-danger';
+
+/**
  * The mark of each meaning in the pull request comment (as of 2026-11-22): emoji, which GitHub
  * draws in colour, where the terminal's `OUTPUT_MARKS` are one coloured glyph each. A danger is
  * `❌`, a warning `⚠️`, a note `ℹ️`, fine `✅`, not applicable `➖`.

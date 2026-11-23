@@ -5,8 +5,10 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { DANGERS, entryFor } from '../../acceptance/match.fixtures.ts';
 import type { Change } from '../../diff/types.ts';
 import { render } from '../../output/terminal.ts';
+import { type Accepting, acceptingOf } from '../../report/accepting.ts';
 import { SHOWN_FINDINGS } from '../../report/constants.ts';
 import { FINDINGS_DOCS, SHOWN_LEFT_OUT } from '../../review/constants.ts';
 import {
@@ -32,13 +34,17 @@ const MATCHING = [
   '  main aaaaaaa ──▶ feat/x bbbbbbb'
 ];
 
+// The file of accepted dangers as the report names it
+const FILE = 'bfloo/accepted-dangers.yaml';
+
 // The text of a gate as a pipe gets it
 function shown(
   record: ReturnType<typeof gateRecordWith>,
   written?: string,
-  headName?: string
+  headName?: string,
+  accepting?: Accepting
 ): string {
-  return render(renderGate(record, written, headName), 0);
+  return render(renderGate(record, written, headName, accepting), 0);
 }
 
 // The lines of a gate as a pipe gets them, the final line break dropped
@@ -128,6 +134,24 @@ describe('renderGate: the verdict', () => {
       `bfloo gate · passed · nothing blocks this deploy; ${sentence}`
     );
     expect(exitCodeOf(record)).toBe(0);
+  });
+
+  test('says a pass with a danger the file accepted names the file, with both ways named together', () => {
+    const findings = [DANGERS['column-dropped'], DANGERS['table-dropped']];
+    const { accepted } = acceptingOf({
+      file: { entries: [entryFor('column-dropped')], path: FILE, shown: FILE },
+      findings
+    });
+
+    const byFile = gateRecordWith({ findings: [DANGERS['column-dropped']], accepted });
+    const byBoth = gateRecordWith({ findings, accepted, acceptDanger: true });
+
+    expect(linesOf(byFile)[0]).toBe(
+      `bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by ${FILE}`
+    );
+    expect(linesOf(byBoth)[0]).toBe(
+      `bfloo gate · passed · nothing blocks this deploy; 2 dangers accepted by ${FILE} and --accept-danger`
+    );
   });
 
   test('passes with warnings and notes, which never block', () => {
@@ -384,7 +408,12 @@ describe('renderGate: the findings and the changes', () => {
       findings: [FINDINGS['column-dropped'], FINDINGS['default-removed']]
     });
 
-    expect(shown(record)).toBe(
+    const { accepting } = acceptingOf({
+      file: { entries: [], path: FILE, shown: FILE },
+      findings: record.findings
+    });
+
+    expect(shown(record, undefined, undefined, accepting)).toBe(
       [
         'bfloo gate · blocked · 1 danger is not accepted',
         '',
@@ -396,7 +425,12 @@ describe('renderGate: the findings and the changes', () => {
         '  ├─ ✗ email    dropped: its data is lost  column-dropped',
         "  └─ • status   loses its default 'new'::text: an insert that leaves it out no longer gets that value  default-removed",
         '',
-        '  Next: fix the danger, or have a person accept it at deploy (bfloo gate --accept-danger).',
+        `  Next: fix the danger, accept it in ${FILE} in a pull request, or accept it at deploy with bfloo gate --accept-danger.`,
+        '  │ - code: column-dropped',
+        '  │   schema: public',
+        '  │   table: users',
+        '  │   column: email',
+        '  │   reason: <why it is safe>',
         DOCS_LINE,
         ''
       ].join('\n')
@@ -417,15 +451,74 @@ describe('renderGate: the findings and the changes', () => {
     expect(lines[lines.indexOf('  Findings') + 1]).toBe('  users');
   });
 
-  test('ends the words of an accepted danger with (accepted), and no other finding’s', () => {
+  test('ends the words of a danger the flag accepted with the flag, and no other finding’s', () => {
     const record = gateRecordWith({
       findings: [FINDINGS['column-dropped'], FINDINGS['default-removed']],
       acceptDanger: true
     });
     const text = shown(record);
 
-    expect(text).toContain('dropped: its data is lost (accepted)  column-dropped');
-    expect(text).not.toContain('value (accepted)');
+    expect(text).toContain('dropped: its data is lost (accepted, --accept-danger)  column-dropped');
+    expect(text).not.toContain('value (accepted');
+  });
+
+  test('ends each danger with its own way: the file’s entry line, or the flag', () => {
+    const findings = [DANGERS['column-dropped'], DANGERS['table-dropped']];
+    const { accepted, accepting } = acceptingOf({
+      file: { entries: [entryFor('column-dropped', { line: 9 })], path: FILE, shown: FILE },
+      findings
+    });
+    const text = shown(
+      gateRecordWith({ findings, accepted, acceptDanger: true }),
+      undefined,
+      undefined,
+      accepting
+    );
+
+    expect(text).toContain(`dropped: its data is lost (accepted, ${FILE}:9)  column-dropped`);
+    expect(text).toContain('dropped: its data is lost (accepted, --accept-danger)  table-dropped');
+  });
+
+  test('puts a note under a danger blocked that an entry nearly names, and the entry to paste, with the database', () => {
+    const findings = [DANGERS['column-dropped']];
+    const { accepted, accepting } = acceptingOf({
+      file: {
+        entries: [entryFor('column-dropped', { keys: { column: 'nikname' }, line: 7 })],
+        path: FILE,
+        shown: FILE
+      },
+      findings,
+      database: 'main',
+      entryDatabase: 'main'
+    });
+
+    const text = shown(gateRecordWith({ findings, accepted }), undefined, undefined, accepting);
+
+    expect(text).toContain(`${FILE}:7 names nikname: did you mean nickname?`);
+    expect(text).toContain(
+      '  │   column: nickname\n  │   database: main\n  │   reason: <why it is safe>'
+    );
+  });
+
+  test('puts no note under a danger the flag accepted though an entry nearly names it', () => {
+    const findings = [DANGERS['column-dropped']];
+    const { accepted, accepting } = acceptingOf({
+      file: {
+        entries: [entryFor('column-dropped', { keys: { column: 'nikname' } })],
+        path: FILE,
+        shown: FILE
+      },
+      findings
+    });
+
+    const text = shown(
+      gateRecordWith({ findings, accepted, acceptDanger: true }),
+      undefined,
+      undefined,
+      accepting
+    );
+
+    expect(text).not.toContain('did you mean');
   });
 
   test('tells the changes as a tree when there are no findings, under a heading with drift above them', () => {
@@ -470,17 +563,43 @@ describe('renderGate: what to do next and the links', () => {
 
     expect(text).toContain('Next: put production right');
     expect(text).not.toContain('accept it');
+    expect(text).not.toContain('│');
   });
 
   test.each([
-    { dangers: 1, step: 'fix the danger, or have a person accept it' },
-    { dangers: 2, step: 'fix the dangers, or have a person accept them' }
-  ])('says the danger’s step without drift, for $dangers danger(s)', ({ dangers, step }) => {
+    { dangers: 1, step: 'fix the danger, accept it in', or: 'accept it' },
+    { dangers: 2, step: 'fix the dangers, accept them in', or: 'accept them' }
+  ])('says the danger’s step without drift, for $dangers danger(s)', ({ dangers, step, or }) => {
     const record = gateRecordWith({
       findings: Array.from({ length: dangers }, () => FINDINGS['column-dropped'])
     });
 
-    expect(shown(record)).toContain(`  Next: ${step} at deploy (bfloo gate --accept-danger).\n`);
+    expect(shown(record)).toContain(
+      `  Next: ${step} ${FILE} in a pull request, or ${or} at deploy with bfloo gate --accept-danger.\n`
+    );
+  });
+
+  test('names the file as a person is shown it, from where bfloo runs', () => {
+    const record = gateRecordWith({ findings: [FINDINGS['column-dropped']] });
+    const accepting = { file: '../bfloo/accepted-dangers.yaml', entries: [], nearMisses: [] };
+
+    expect(shown(record, undefined, undefined, accepting)).toContain(
+      'accept it in ../bfloo/accepted-dangers.yaml in a pull request'
+    );
+  });
+
+  test('says the next step for the dangers neither way accepted only', () => {
+    const findings = [DANGERS['column-dropped'], DANGERS['table-dropped']];
+    const { accepted, accepting } = acceptingOf({
+      file: { entries: [entryFor('column-dropped')], path: FILE, shown: FILE },
+      findings
+    });
+
+    const text = shown(gateRecordWith({ findings, accepted }), undefined, undefined, accepting);
+
+    expect(text).toContain('Next: fix the danger, accept it in');
+    expect(text).toContain('  │ - code: table-dropped');
+    expect(text).not.toContain('  │ - code: column-dropped');
   });
 
   test('says no next step when it passed, with or without a danger accepted', () => {

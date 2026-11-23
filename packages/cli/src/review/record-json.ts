@@ -84,14 +84,11 @@ function fieldNamesNamed(record: ReviewRecord | GateRecord): unknown {
   const named = {
     ...record,
     changes: record.changes.map(changeNamed),
-    findings: record.findings.map(findingNamed)
+    findings: record.findings.map(findingNamed),
+    accepted: record.accepted.map(findingNamed)
   };
   if ('drift' in record) {
-    return {
-      ...named,
-      drift: record.drift.map(changeNamed),
-      accepted: record.accepted.map(findingNamed)
-    };
+    return { ...named, drift: record.drift.map(changeNamed) };
   }
   return named;
 }

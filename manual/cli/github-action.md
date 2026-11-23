@@ -22,7 +22,7 @@ On each run, in your job:
    after each, in memory, and the two are compared. A column renamed is told from a column dropped
    and added again by PostgreSQL's own ids. [How it works](how-it-works.md) tells more.
 4. It writes the result as the pull request's comment (updated on each push, never repeated), as
-   the job summary, and as a JSON record, and fails the job when a finding is a `danger`. The
+   the job summary, and as a JSON record, and fails the job when a finding is a `danger` no entry accepts. The
    dangers are the steps that lose data or can fail a deploy: [Findings](findings.md) lists them
    all, with the safe way to write each step. Constraint, index and partition changes are warnings
    or notes, never dangers: see [Findings](findings.md).
@@ -53,7 +53,7 @@ _from where `drop-nickname` branched off `main`_
 - ❌ **`nickname`**: dropped: its data is lost
   ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))
 
-**Next:** fix the danger, or have a person accept it at deploy (`bfloo gate --accept-danger`).
+**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request.
 
 <details>
 <summary>All changes (1)</summary>
@@ -149,7 +149,7 @@ A failed run is not always a dangerous migration. The comment and the job summar
 finding, or a problem with the review itself (a migrate command that failed, a base that was not
 fetched, a time limit passed, a database that could not be reached). The job ends with the exit
 code of `bfloo review` ([all the codes](exit-codes.md)), and the `outcome` output tells the two
-apart too: a dangerous migration ends with code 1 and `failed`; a review that could not be made
+apart too: a migration with a danger nothing accepts ends with code 1 and `failed`; a review that could not be made
 ends with code 4 and `could-not-review`; a wrong call (a bad `time-limit`, say) ends with code 2.
 For a problem, the comment's heading reads "bfloo review: could not review this pull request" and
 it shows the last lines of what the Bfloo CLI said, which end with its next step; it replaces the
@@ -163,7 +163,7 @@ provide yourself through that variable is left alone.
 ## Pull requests from forks
 
 A pull request from a fork gets a token that cannot write, so the Action posts no comment. It
-still runs, writes the review in the job summary, and fails the job on a danger. Nothing else
+still runs, writes the review in the job summary, and fails the job on a danger nothing accepts. Nothing else
 changes, but note that the fork's migrations are code that runs in your job (see below).
 
 ## Inputs
@@ -189,7 +189,7 @@ The base's history must be fetched: set `fetch-depth: 0` on the checkout, as the
 
 | Output    | What it is                                                                                      |
 | --------- | ----------------------------------------------------------------------------------------------- |
-| `outcome` | `passed`, `failed` (a migration is dangerous) or `could-not-review` (no review was made, below) |
+| `outcome` | `passed`, `failed` (a danger nothing accepts) or `could-not-review` (no review was made, below) |
 | `record`  | The path of the review record, a JSON file; empty when none was written                         |
 
 The outcome is `could-not-review` when no record was written, when `bfloo review` exited with 4 (the

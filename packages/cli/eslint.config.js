@@ -29,6 +29,7 @@ export default [
         'replay',
         'diff',
         'findings',
+        'acceptance',
         'review',
         'report',
         'pipeline',
@@ -38,8 +39,9 @@ export default [
       ],
       // What the texts of `bfloo review` and `bfloo gate` share, as commands never import each
       // other; `lib/git.ts` for a commit's short form, which the pull request comment (as of
-      // 2026-11-22) shows beside each side's name
-      report: ['output', 'review', 'findings', 'diff', 'snapshot', 'lib/git.ts'],
+      // 2026-11-22) shows beside each side's name; `acceptance` for the file's path and the near
+      // misses a danger's row tells (as of 2026-11-23)
+      report: ['output', 'review', 'findings', 'diff', 'snapshot', 'acceptance', 'lib/git.ts'],
       // What `bfloo review` and `bfloo gate` share, as commands never import each other
       // `project` and `acceptance` for the accepted dangers a run reads before it replays: the
       // project's folder in the repository, and the file read and checked there (as of 2026-11-23)

@@ -35,7 +35,7 @@ export const GATE_OPTIONS: CommandOptions = {
   'accept-danger': {
     type: 'boolean',
     description:
-      'Let danger findings through, only in a job a person approved; drift is never let through'
+      "Let through the dangers the project's file doesn't accept, only in a job a person approved; drift is never let through"
   },
   record: {
     type: 'string',

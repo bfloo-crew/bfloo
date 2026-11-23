@@ -35,6 +35,54 @@ export interface FindingWords {
 /** A finding as a record holds it: the finding and its `sentence` and `docs`. */
 export type RecordFinding = Finding & FindingWords;
 
+/**
+ * The entry of a project's `bfloo/accepted-dangers.yaml` that accepted a danger: where it is and
+ * why the team said it is safe.
+ */
+export interface AcceptedEntry {
+  /** The file's path from the repository's root, with `/`: `bfloo/accepted-dangers.yaml`. */
+  path: string;
+  /** The line the entry starts on, from 1. */
+  line: number;
+  /** The reason the entry gives, as written. */
+  reason: string;
+}
+
+/**
+ * A danger finding the file accepts, as a run gives it to the record: the finding (the same object
+ * as in the run's findings) and the entry that accepts it.
+ */
+export interface FileAcceptance {
+  /** The finding, an element of the input's `findings`. */
+  finding: Finding;
+  /** The entry that accepts it. */
+  entry: AcceptedEntry;
+}
+
+/**
+ * How a danger was accepted, as an accepted finding says it: `by: 'file'` with the entry that
+ * accepts it, or `by: 'flag'` (`bfloo gate --accept-danger`), which accepts the dangers the file
+ * does not.
+ */
+export type AcceptedWay = AcceptedByFile | AcceptedByFlag;
+
+/** A danger the project's file accepts: `by: 'file'`, with the entry that does. */
+export interface AcceptedByFile {
+  /** Which way it was accepted. */
+  by: 'file';
+  /** The entry that accepts it. */
+  entry: AcceptedEntry;
+}
+
+/** A danger `--accept-danger` accepts: `by: 'flag'`. */
+export interface AcceptedByFlag {
+  /** Which way it was accepted. */
+  by: 'flag';
+}
+
+/** A finding the run let through, as a record holds it: the finding and how it was accepted. */
+export type AcceptedFinding = RecordFinding & AcceptedWay;
+
 /** What `reviewRecordOf` is given. */
 export interface ReviewInput {
   /** The version of bfloo that ran, as the `program` area has it (that area is not imported). */
@@ -51,16 +99,29 @@ export interface ReviewInput {
   baseLeftOut: SnapshotLeftOut[];
   /** The tables the head snapshot left out. */
   headLeftOut: SnapshotLeftOut[];
+  /**
+   * The danger findings the project's file accepts, each with its entry (`matchDangers`); left
+   * out: none.
+   */
+  accepted?: readonly FileAcceptance[];
+  /**
+   * The database the run checks, by its name in the config: `--db` for a review, the target's for
+   * a gate; left out for a review that names none.
+   */
+  database?: string;
 }
 
 /** Whether a deploy may go on: `bfloo gate` blocks it on drift or on a danger finding. */
 export type GateOutcome = 'passed' | 'blocked';
 
-/** What `gateRecordOf` is given: a review's input, plus the drift and whether danger is accepted. */
+/**
+ * What `gateRecordOf` is given: a review's input, plus the drift and whether `--accept-danger`
+ * lets through the dangers the file does not accept.
+ */
 export interface GateInput extends ReviewInput {
   /** The differences between what the base deploys and the target, from `diffSnapshots`. */
   drift: Change[];
-  /** Whether `--accept-danger` was given: danger findings are let through. */
+  /** Whether `--accept-danger` was given: the danger findings the file does not accept pass. */
   acceptDanger: boolean;
   /** The tables the target's snapshot left out. */
   targetLeftOut: SnapshotLeftOut[];
@@ -72,7 +133,8 @@ export interface GateInput extends ReviewInput {
  * The record of one gate run: the review record's fields (the base is the commit deployed, as
  * given, and the changes and findings are those of base to head), plus the drift of the target and
  * what was accepted, and a gate's own outcome (as of 2026-11-12). It holds no time, as the review
- * record, and its JSON has snake_case keys as the review record's.
+ * record, and its JSON has snake_case keys as the review record's. Its `accepted` are the dangers
+ * the file accepts and those `--accept-danger` lets through (as of 2026-11-23), each saying which.
  */
 export interface GateRecord extends Omit<ReviewRecord, 'outcome'> {
   /** The config's environment whose database was the target; never its address. */
@@ -82,8 +144,6 @@ export interface GateRecord extends Omit<ReviewRecord, 'outcome'> {
    * `target` changes, by name; none when the target is what the base deploys.
    */
   drift: Change[];
-  /** The danger findings `--accept-danger` let through; none without it. */
-  accepted: RecordFinding[];
   /** `blocked` when there is drift or an unaccepted finding that fails the check, else `passed`. */
   outcome: GateOutcome;
 }
@@ -104,6 +164,11 @@ export interface ReviewRecord {
   base: ReviewRevision;
   /** The pull request's head. */
   head: ReviewRevision;
+  /**
+   * The database the run checked, by its name in the config: `--db` for a review, the target's for
+   * a gate; `null` for a review that named none (as of 2026-11-23).
+   */
+  database: string | null;
   /** Every change between the two snapshots, in the diff's order. */
   changes: Change[];
   /**
@@ -111,10 +176,20 @@ export interface ReviewRecord {
    * and `docs` link.
    */
   findings: RecordFinding[];
+  /**
+   * The danger findings let through, in the findings' order, each as its finding and how it was
+   * accepted (`by`, with the entry's path, line and reason when the file did); none when nothing
+   * was. A review accepts by the file alone; a gate by the file and, for the dangers the file does
+   * not name, by `--accept-danger` (as of 2026-11-23).
+   */
+  accepted: AcceptedFinding[];
   /** The tables either snapshot left out, de-duplicated and ordered by schema and name. */
   leftOut: SnapshotLeftOut[];
   /** How many findings have each severity; a severity with none is `0`. */
   counts: Record<FindingSeverity, number>;
-  /** `failed` when a finding has a severity in `FAILING_SEVERITIES`, else `passed`. */
+  /**
+   * `failed` when a finding has a severity in `FAILING_SEVERITIES` and is not accepted, else
+   * `passed`.
+   */
   outcome: ReviewOutcome;
 }

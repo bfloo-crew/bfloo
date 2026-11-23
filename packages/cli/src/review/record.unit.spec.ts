@@ -24,12 +24,72 @@ describe('reviewRecordOf', () => {
       bflooVersion: '0.0.0-dev',
       base: { ref: 'main', commit: 'a'.repeat(40) },
       head: { ref: 'feat/x', commit: 'b'.repeat(40) },
+      database: null,
       changes: [],
       findings: [],
+      accepted: [],
       leftOut: [],
       counts: { danger: 0, warning: 0, note: 0 },
       outcome: 'passed'
     });
+  });
+
+  test('holds the database the run checked, or null when it named none', () => {
+    expect(recordOf({ database: 'analytics' }).database).toBe('analytics');
+    expect(recordOf().database).toBeNull();
+  });
+
+  test('says which entry accepted a danger, with the finding as the record holds it', () => {
+    const entry = { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.' };
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-renamed']];
+
+    const record = recordOf({
+      findings,
+      accepted: [{ finding: FINDINGS['column-dropped'], entry }]
+    });
+
+    expect(record.accepted).toEqual([
+      { ...withWords(FINDINGS['column-dropped']), by: 'file', entry }
+    ]);
+  });
+
+  test('passes when every danger is accepted, the counts still holding them', () => {
+    const entry = { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.' };
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
+
+    const record = recordOf({
+      findings,
+      accepted: findings.map((finding) => ({ finding, entry }))
+    });
+
+    expect(record.outcome).toBe('passed');
+    expect(record.counts.danger).toBe(2);
+    expect(record.accepted).toHaveLength(2);
+  });
+
+  test('fails when one danger is not accepted, though another is', () => {
+    const entry = { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.' };
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
+
+    const record = recordOf({
+      findings,
+      accepted: [{ finding: FINDINGS['column-dropped'], entry }]
+    });
+
+    expect(record.outcome).toBe('failed');
+    expect(record.accepted.map(({ code }) => code)).toEqual(['column-dropped']);
+  });
+
+  test('lists the accepted dangers in the findings’ order, whatever order they are given', () => {
+    const entry = { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.' };
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
+
+    const record = recordOf({
+      findings,
+      accepted: [...findings].reverse().map((finding) => ({ finding, entry }))
+    });
+
+    expect(record.accepted.map(({ code }) => code)).toEqual(['column-dropped', 'table-dropped']);
   });
 
   test('counts the findings of each severity', () => {

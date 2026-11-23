@@ -57,8 +57,8 @@ export const REVIEW_OPTIONS: CommandOptions = {
 export interface ReviewOptions extends PipelineOptions {
   /**
    * The database the run checks, by the config's name rule; left out for none. Whether the config
-   * has it is checked by the run, which finds the config. Nothing else reads it yet (as of
-   * 2026-11-23: no entry of the accepted dangers is matched to a finding).
+   * has it is checked by the run. It is the database the accepted dangers' `database` is matched
+   * to and the record's `database`.
    */
   database?: string;
   /** The file to write the pull request comment to; left out for none. */

@@ -5,9 +5,13 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { DANGERS, entryFor } from '../../acceptance/match.fixtures.ts';
+import type { AcceptedDanger } from '../../acceptance/types.ts';
 import type { Change } from '../../diff/types.ts';
 import { FINDING_CODES } from '../../findings/codes.fixtures.ts';
+import type { Finding } from '../../findings/types.ts';
 import { render } from '../../output/terminal.ts';
+import { type Accepting, acceptingOf } from '../../report/accepting.ts';
 import { SHOWN_FINDINGS } from '../../report/constants.ts';
 import { FINDINGS_DOCS, SHOWN_LEFT_OUT } from '../../review/constants.ts';
 import {
@@ -32,9 +36,24 @@ const DOCS_LINE = `  What each finding means: ${FINDINGS_DOCS}`;
 function shown(
   record: ReturnType<typeof recordOf>,
   written: WrittenFiles = {},
-  headName?: string
+  headName?: string,
+  accepting?: Accepting
 ): string {
-  return render(renderReview(record, written, headName), 0);
+  return render(renderReview(record, written, headName, accepting), 0);
+}
+
+// What a run tells of the accepted dangers, made as the command makes it: the findings of a
+// record against the entries of a file at `bfloo/accepted-dangers.yaml`
+function acceptingFor(
+  findings: Finding[],
+  entries: AcceptedDanger[] = [],
+  database?: string
+): ReturnType<typeof acceptingOf> {
+  return acceptingOf({
+    file: { entries, path: 'bfloo/accepted-dangers.yaml', shown: 'bfloo/accepted-dangers.yaml' },
+    findings,
+    ...(database === undefined ? {} : { database, entryDatabase: database })
+  });
 }
 
 // The lines of a review as a pipe gets them, the final line break dropped
@@ -159,7 +178,7 @@ describe('renderReview: the findings', () => {
       findings: [FINDINGS['column-dropped'], FINDINGS['default-removed']]
     });
 
-    expect(shown(record)).toBe(
+    expect(shown(record, {}, undefined, acceptingFor(record.findings).accepting)).toBe(
       [
         'bfloo review · failed · 1 danger blocks this pull request',
         '',
@@ -171,21 +190,31 @@ describe('renderReview: the findings', () => {
         '  ├─ ✗ email    dropped: its data is lost  column-dropped',
         "  └─ • status   loses its default 'new'::text: an insert that leaves it out no longer gets that value  default-removed",
         '',
-        '  Next: fix the danger, or have a person accept it at deploy (bfloo gate --accept-danger).',
+        '  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request:',
+        '  │ - code: column-dropped',
+        '  │   schema: public',
+        '  │   table: users',
+        '  │   column: email',
+        '  │   reason: <why it is safe>',
         DOCS_LINE,
         ''
       ].join('\n')
     );
   });
 
-  test('says the dangers in the plural in the next step', () => {
-    const record = recordOf({
-      findings: [FINDINGS['column-dropped'], FINDINGS['table-dropped']]
-    });
+  test('says the dangers in the plural in the next step, an entry for each', () => {
+    const findings = [FINDINGS['column-dropped'], FINDINGS['table-dropped']];
+    const record = recordOf({ findings });
 
-    expect(shown(record)).toContain(
-      '  Next: fix the dangers, or have a person accept them at deploy (bfloo gate --accept-danger).\n'
+    const text = shown(record, {}, undefined, acceptingFor(findings).accepting);
+
+    expect(text).toContain(
+      '  Next: fix the dangers, or accept them in bfloo/accepted-dangers.yaml in this pull request:\n'
     );
+    expect(text.split('\n').filter((line) => line.startsWith('  │ - code:'))).toEqual([
+      '  │ - code: column-dropped',
+      '  │ - code: table-dropped'
+    ]);
   });
 
   test('says nothing to do next when it passed, and still says where each finding is told', () => {
@@ -377,6 +406,144 @@ describe('renderReview: the findings', () => {
     expect(lines).toContain(
       '                         unless it is built CONCURRENTLY             index-added'
     );
+  });
+});
+
+describe('renderReview: the dangers the file accepts', () => {
+  // A review of one danger and an index note, with an entry accepting the danger at line 5
+  function acceptedReview() {
+    const findings = [DANGERS['column-dropped'], FINDINGS['index-added']];
+    const { accepted, accepting } = acceptingFor(findings, [entryFor('column-dropped')]);
+    return { record: recordOf({ findings, accepted }), accepting };
+  }
+
+  test('passes yellow, says what it accepted and where, and marks the row with the entry', () => {
+    const { record, accepting } = acceptedReview();
+
+    expect(shown(record, {}, undefined, accepting)).toBe(
+      [
+        'bfloo review · passed · nothing fails this pull request; 1 danger accepted by bfloo/accepted-dangers.yaml',
+        '',
+        ...DIRECTION,
+        '',
+        '  0 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note',
+        '',
+        '  users',
+        '  ├─ ✗ nickname   dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped',
+        '  └─ • i          index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added',
+        '',
+        DOCS_LINE,
+        ''
+      ].join('\n')
+    );
+    expect(exitCodeOf(record)).toBe(0);
+  });
+
+  test('shows the verdict as a yellow badge in colour', () => {
+    const { record, accepting } = acceptedReview();
+
+    expect(render(renderReview(record, {}, undefined, accepting), 16)).toContain(
+      '\x1b[43m passed \x1b[49m'
+    );
+  });
+
+  test('says nothing to do next when every danger is accepted', () => {
+    const { record, accepting } = acceptedReview();
+
+    expect(shown(record, {}, undefined, accepting)).not.toContain('Next:');
+  });
+
+  test('shows the file as the person is told it, from where bfloo runs', () => {
+    const findings = [DANGERS['column-dropped']];
+    const { accepted } = acceptingFor(findings, [entryFor('column-dropped', { line: 9 })]);
+    const accepting: Accepting = {
+      file: '../bfloo/accepted-dangers.yaml',
+      entries: [],
+      nearMisses: []
+    };
+
+    const text = shown(recordOf({ findings, accepted }), {}, undefined, accepting);
+
+    expect(text).toContain('accepted by ../bfloo/accepted-dangers.yaml');
+    expect(text).toContain('(accepted, ../bfloo/accepted-dangers.yaml:9)');
+  });
+
+  test('fails with one danger blocking when another is accepted, and gives the entry of that one', () => {
+    const findings = [DANGERS['column-dropped'], DANGERS['table-dropped']];
+    const { accepted, accepting } = acceptingFor(findings, [entryFor('column-dropped')]);
+    const record = recordOf({ findings, accepted });
+
+    const text = shown(record, {}, undefined, accepting);
+
+    expect(text.split('\n')[0]).toBe('bfloo review · failed · 1 danger blocks this pull request');
+    expect(text).toContain('  0 changes   ✗ 2 dangers (1 accepted)');
+    expect(text).toContain(
+      [
+        '  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request:',
+        '  │ - code: table-dropped',
+        '  │   schema: public',
+        '  │   table: users',
+        '  │   reason: <why it is safe>'
+      ].join('\n')
+    );
+    expect(exitCodeOf(record)).toBe(1);
+  });
+
+  test('puts a note under the row of a danger an entry nearly names, and gives the entry to paste', () => {
+    const findings = [DANGERS['column-dropped']];
+    const entries = [entryFor('column-dropped', { keys: { column: 'nikname' }, line: 7 })];
+    const { accepted, accepting } = acceptingFor(findings, entries);
+
+    const text = shown(recordOf({ findings, accepted }), {}, undefined, accepting);
+
+    expect(text).toContain(
+      [
+        '  users',
+        '  └─ ✗ nickname   dropped: its data is lost  column-dropped',
+        '                  bfloo/accepted-dangers.yaml:7 names nikname: did you mean nickname?'
+      ].join('\n')
+    );
+    expect(text).toContain('  │   column: nickname');
+  });
+
+  test('says nothing of an entry that matches nothing', () => {
+    const findings = [DANGERS['column-dropped']];
+    const entries = [entryFor('table-dropped', { keys: { table: 'orders' } })];
+    const { accepted, accepting } = acceptingFor(findings, entries);
+
+    const text = shown(recordOf({ findings, accepted }), {}, undefined, accepting);
+
+    expect(text).not.toContain('did you mean');
+    expect(text).not.toContain('(accepted');
+  });
+
+  test('names the database in the entries to paste when the run was given one', () => {
+    const findings = [DANGERS['column-dropped']];
+    const { accepted, accepting } = acceptingFor(findings, [], 'analytics');
+
+    const text = shown(
+      recordOf({ findings, accepted, database: 'analytics' }),
+      {},
+      undefined,
+      accepting
+    );
+
+    expect(text).toContain(
+      [
+        '  │   column: nickname',
+        '  │   database: analytics',
+        '  │   reason: <why it is safe>'
+      ].join('\n')
+    );
+  });
+
+  test('makes an untrusted name, a value and a path safe, as every name is', () => {
+    const finding = found('column-dropped', 'danger', 'bad\u001b[31mname', {}, at('t'));
+    const { accepting } = acceptingFor([finding]);
+
+    const text = shown(recordOf({ findings: [finding] }), {}, undefined, accepting);
+
+    expect(text).not.toContain('\u001b');
   });
 });
 

@@ -99,7 +99,8 @@ what it means and the safe way to write the step, and
 explains why it cannot tell `CREATE INDEX` from `CREATE INDEX CONCURRENTLY`.
 
 No constraint, index or partition change is a danger. `bfloo review` fails on a danger, and
-`bfloo gate` blocks on one unless you accept it with `--accept-danger`.
+`bfloo gate` blocks on one, unless the project's `bfloo/accepted-dangers.yaml` accepts it, or, for
+the gate, you accept it with `--accept-danger`.
 
 ## How the gate reads a target
 

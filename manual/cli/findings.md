@@ -11,7 +11,8 @@ review record.
 Every finding has a code, a stable kebab-case name, and one of three severities:
 
 - `danger`: data is lost, or the deploy can fail. A danger fails the check of `bfloo review`, and
-  blocks `bfloo gate` unless it is accepted with `--accept-danger`.
+  blocks `bfloo gate`, unless the project's `bfloo/accepted-dangers.yaml` accepts it (it names the
+  danger exactly and says why it is safe) or, for the gate, it is accepted with `--accept-danger`.
 - `warning`: the step can fail on the rows a table holds, make a busy table wait, or take away a
   rule the database enforced, or it breaks code that still uses the old name.
 - `note`: read it and move on; it may still make a table wait or slow queries, so check the

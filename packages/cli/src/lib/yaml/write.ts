@@ -1,6 +1,6 @@
-// Writing a value as YAML text, for a file a person reads and edits: short mappings on one line, and
-// a comment above any key its writer chooses. What the value holds is its writer's business; this
-// area knows only YAML
+// Writing a value as YAML text, for a file a person reads and edits: short mappings on one line,
+// and a comment above any key its writer chooses. What the value holds is its writer's business;
+// this area knows only YAML
 
 import { Document, isMap, isScalar, isSeq } from 'yaml';
 
@@ -50,6 +50,30 @@ export function writeYaml(value: unknown, comments: YamlComments = {}): string {
 
   // 3. The text, no line folded, as a path or a name split over two lines is hard to read
   return document.toString({ lineWidth: 0 });
+}
+
+/**
+ * Writes one string as a YAML value on one line, to be read back by `readYaml` as the same string:
+ * plain when it reads back as itself, quoted when it would read back as something else (`'true'`,
+ * `'5432'`, `'a: b'`, `''`), and double-quoted with escapes when it holds a line break, which a
+ * value to paste after `key: ` must never spread over lines (as of 2026-11-23). The one place a
+ * value written by hand into a line is quoted, so every such text quotes alike.
+ *
+ * @param text - The string, whatever it holds.
+ * @returns The text to write after a key's colon, with no line break at its end or inside.
+ */
+export function yamlScalar(text: string): string {
+  // 1. The string as YAML's node, its text with no line folded
+  const document = new Document(text);
+  let out = document.toString({ lineWidth: 0 }).trimEnd();
+
+  // 2. A text that came out over several lines (a line break inside, or `---` and `...`, which
+  // the library writes as a block) is double-quoted, which is always one line
+  if (out.includes('\n') && isScalar(document.contents)) {
+    document.contents.type = 'QUOTE_DOUBLE';
+    out = document.toString({ lineWidth: 0 }).trimEnd();
+  }
+  return out;
 }
 
 // Places the comment above each key under a node, and lays out each mapping: on one line when it

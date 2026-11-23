@@ -3,7 +3,7 @@
 The Bfloo CLI reviews the database migrations of a pull request. It replays them on a throwaway
 PostgreSQL and says which steps destroy data or make a busy table wait. In a deploy pipeline it
 checks that the target database has not drifted from what the deployed commit makes, and blocks a
-dangerous change. It never changes your database.
+danger nothing accepts. It never changes your database.
 
 New here? Start with [Getting started](getting-started.md). Only `bfloo review` is needed to
 start.
@@ -22,8 +22,8 @@ start.
 - [`bfloo ping`](ping.md): check that each database the config lists can be reached, read-only.
 - [`bfloo review`](review.md): on every pull request, replay its migrations and report what they
   do.
-- [`bfloo gate`](gate.md): just before a deploy, block a target that has drifted or a dangerous
-  change.
+- [`bfloo gate`](gate.md): just before a deploy, block a target that has drifted or a
+  danger nothing accepts.
 
 ## Reference
 

@@ -291,6 +291,7 @@ describePostgres("the run's server", () => {
         base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         environment: 'production',
+        database: 'main',
         changes: written.changes,
         findings: [],
         left_out: [
@@ -503,7 +504,14 @@ describePostgres("the run's server", () => {
           '  users',
           '  └─ ✗ email   dropped: its data is lost  column-dropped',
           '',
-          '  Next: fix the danger, or have a person accept it at deploy (bfloo gate --accept-danger).'
+          '  Next: fix the danger, accept it in bfloo/accepted-dangers.yaml in a pull request, or accept it at deploy with bfloo gate --accept-danger.',
+          '  │ - code: column-dropped',
+          '  │   schema: public',
+          '  │   table: users',
+          '  │   column: email',
+          '  │   database: main',
+          '  │   reason: <why it is safe>',
+          `  What each finding means: ${FINDINGS_DOCS}`
         )
       );
     });
@@ -550,7 +558,7 @@ describePostgres("the run's server", () => {
       );
       expect(outcome.stdout).toContain('  1 change   ✗ 1 danger (1 accepted)');
       expect(outcome.stdout).toContain(
-        '  └─ ✗ email   dropped: its data is lost (accepted)  column-dropped\n'
+        '  └─ ✗ email   dropped: its data is lost (accepted, --accept-danger)  column-dropped\n'
       );
       expect(outcome.stdout).toContain(`What each finding means: ${FINDINGS_DOCS}\n`);
       expect(written.outcome).toBe('passed');
@@ -560,7 +568,8 @@ describePostgres("the run's server", () => {
           code: 'column-dropped',
           severity: 'danger',
           sentence: expect.stringContaining('`users.email` is dropped'),
-          docs: `${FINDINGS_DOCS}#column-dropped`
+          docs: `${FINDINGS_DOCS}#column-dropped`,
+          by: 'flag'
         }
       ]);
       expect(written.findings).toMatchObject([{ docs: `${FINDINGS_DOCS}#column-dropped` }]);
@@ -594,6 +603,7 @@ describePostgres("the run's server", () => {
         base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         environment: 'production',
+        database: 'main',
         changes: printed.changes,
         findings: printed.findings,
         left_out: printed.left_out,
@@ -1636,6 +1646,151 @@ describePostgres("the run's server", () => {
         "analitics isn't one of the databases in bfloo/config.yaml: did you mean analytics?"
       );
       expect((await gate(argsOf(), right.repo, right.shell)).exitCode).toBe(0);
+    });
+  });
+
+  describe('bfloo gate, the dangers the file accepts', () => {
+    // An entry that accepts the drop of `users.email`, on line 2 of the file, with more under it
+    const entryFor = (column: string, more: string[] = []) =>
+      [
+        'dangers:',
+        '  - code: column-dropped',
+        '    schema: public',
+        '    table: users',
+        `    column: ${column}`,
+        ...more,
+        '    reason: Unused since March.',
+        ''
+      ].join('\n');
+
+    // A deploy that drops `users.email` with the file as the head commit holds it
+    function droppingWith(file: string) {
+      return deploy(
+        { 'migrations/001.sql': USERS },
+        {
+          'migrations/002.sql': 'ALTER TABLE users DROP COLUMN email;',
+          'bfloo/accepted-dangers.yaml': file
+        }
+      );
+    }
+
+    test('lets the danger through, yellow, naming the file and the line of the entry', async () => {
+      const { repo, shell } = await droppingWith(entryFor('email'));
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stderr).toBe('');
+      expect(outcome.stdout).toStartWith(
+        'bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by bfloo/accepted-dangers.yaml\n'
+      );
+      expect(outcome.stdout).toContain('  1 change   ✗ 1 danger (1 accepted)');
+      expect(outcome.stdout).toContain(
+        '  └─ ✗ email   dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:2)  column-dropped\n'
+      );
+      expect(outcome.stdout).not.toContain('Next:');
+    });
+
+    test('says in the record which entry accepted the danger, and the database', async () => {
+      const { repo, shell } = await droppingWith(entryFor('email', ['    database: main']));
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+      const printed = JSON.parse(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(printed.outcome).toBe('passed');
+      expect(printed.database).toBe('main');
+      expect(printed.accepted).toMatchObject([
+        {
+          code: 'column-dropped',
+          by: 'file',
+          entry: { path: 'bfloo/accepted-dangers.yaml', line: 2, reason: 'Unused since March.' }
+        }
+      ]);
+    });
+
+    test('says the file for the danger it accepts and the flag for the rest, as each row and the verdict', async () => {
+      const { repo, shell } = await deploy(
+        { 'migrations/001.sql': `${USERS}\nALTER TABLE users ADD COLUMN nick text;` },
+        {
+          'migrations/002.sql':
+            'ALTER TABLE users DROP COLUMN email;\nALTER TABLE users DROP COLUMN nick;',
+          'bfloo/accepted-dangers.yaml': entryFor('email')
+        }
+      );
+
+      const outcome = await gate(argsOf('--accept-danger'), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toStartWith(
+        'bfloo gate · passed · nothing blocks this deploy; 2 dangers accepted by bfloo/accepted-dangers.yaml and --accept-danger\n'
+      );
+      expect(outcome.stdout).toContain('(accepted, bfloo/accepted-dangers.yaml:2)');
+      expect(outcome.stdout).toContain('(accepted, --accept-danger)');
+    });
+
+    test('names the file for a danger it accepts even when --accept-danger is given', async () => {
+      const { repo, shell } = await droppingWith(entryFor('email'));
+
+      const outcome = await gate(argsOf('--accept-danger', '--json'), repo, shell);
+
+      expect(JSON.parse(outcome.stdout).accepted).toMatchObject([{ by: 'file' }]);
+    });
+
+    test('blocks on drift whatever the file accepts', async () => {
+      const { repo, shell, target } = await droppingWith(entryFor('email'));
+      await target.sql.query('ALTER TABLE users ADD COLUMN nick text');
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+      const printed = JSON.parse(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(printed.outcome).toBe('blocked');
+      expect(printed.drift).toMatchObject([{ type: 'column-added' }]);
+      expect(printed.accepted).toMatchObject([{ by: 'file' }]);
+    });
+
+    test('blocks a danger an entry for another database leaves, with the entry to paste', async () => {
+      const { repo, shell } = await droppingWith(entryFor('email', ['    database: analytics']));
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toStartWith('bfloo gate · blocked · 1 danger is not accepted\n');
+      expect(outcome.stdout).toContain('  │   database: main\n');
+      expect(outcome.stdout).not.toContain('did you mean');
+    });
+
+    test('leaves the database out of the entry to paste when the config has only one', async () => {
+      const oneDatabase = CONFIG.replace('  analytics: {}\n', '').replace(
+        '      analytics: { url: { env: ANALYTICS_DATABASE_URL } }\n',
+        ''
+      );
+      const { repo, shell } = await deploy(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': 'ALTER TABLE users DROP COLUMN email;' },
+        oneDatabase
+      );
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toContain('  │ - code: column-dropped\n');
+      expect(outcome.stdout).toContain('  │   reason: <why it is safe>\n');
+      expect(outcome.stdout).not.toContain('database:');
+    });
+
+    test('blocks a danger an entry nearly names, with a note under the row', async () => {
+      const { repo, shell } = await droppingWith(entryFor('emial'));
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toContain(
+        '  └─ ✗ email   dropped: its data is lost  column-dropped\n' +
+          '               bfloo/accepted-dangers.yaml:2 names emial: did you mean email?\n'
+      );
+      expect(outcome.stdout).toContain('  Next: fix the danger, accept it in');
     });
   });
 

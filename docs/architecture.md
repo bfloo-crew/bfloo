@@ -33,7 +33,8 @@ src/
 │   │                written out, and a project's first one built
 │   └── schema/      the schema, file by file as the config nests
 ├── acceptance/      bfloo/accepted-dangers.yaml's format (as of 2026-11-23): the dangers a
-│                    project accepts, read and checked as the config is, and read from a commit
+│                    project accepts, read and checked as the config is, and read from a commit;
+│                    which danger findings its entries accept, and the entry to paste for one
 ├── project/         the project on disk: its config found upward and loaded, targets chosen; a
 │                    new one started, its first config written, its .gitignore given lines
 ├── variables/       where each { env: NAME } comes from: the shell, then .env files; and a first
@@ -47,7 +48,7 @@ src/
 │                    gate's record (drift, what was accepted, blocked or passed)
 ├── report/          what the texts of `bfloo review` and `bfloo gate` share: the tree of findings,
 │                    changes or drift by table, how it is cut, the counts, the footer, how the parts
-│                    are put together
+│                    are put together, and what a text tells of the dangers a file accepts
 ├── pipeline/        what `bfloo review` and `bfloo gate` share: options, repository, throwaway
 │                    database (given, or started with Docker), commits, the replay and its
 │                    checklist, refusals, files written
@@ -198,15 +199,20 @@ this list: a change that adds, moves or removes a file updates it.
 - **`report`**: what the texts of `bfloo review` and `bfloo gate` share, as the two never import
   each other (as of 2026-11-20). `constants.ts` (how many findings, or changes when there are
   none, a text lists), `tree-entries.ts` (the rows of a tree: the findings grouped by
-  table and ordered gravest first, an accepted one marked, or the changes with their signs, or the
-  drift marked as failures), `grouped-tree.ts` (those rows as the tree's nodes, a table or enum
-  type a root), `listing.ts` (the first rows as that tree, and a dim line counting the rest),
+  table and ordered gravest first, an accepted one ending with how it was accepted and the file's
+  line, a danger an entry nearly names with a note under its row, or the changes with their signs,
+  or the drift marked as failures; as of 2026-11-23), `grouped-tree.ts` (those rows as the tree's
+  nodes, a table or enum type a root), `listing.ts` (the first rows as that tree, and a dim line counting the rest),
   `counts.ts` (the changes and each severity, the dangers saying how many were accepted),
+  `accepting.ts` (as of 2026-11-23: what a run tells of the file beyond the record, the file's path
+  as a person is shown it, the entries to paste and the near misses, made once from the file's
+  entries and the findings by `acceptingOf`, and the entries as the block under a next step),
   `plural.ts` (a count and its word), `findings-link.ts` (the line to the page that tells each
   finding), `footer.ts` (the tables left out and the files written, dim) and `assemble.ts` (the
   verdict, then each part under it, set apart by a blank line). Added on 2026-11-22: `review-words.ts`
   (what a review says, once, for both texts: the verdict's sentence, the next step after a
-  failure, the note under the direction), and the pull request comment: `comment.ts`
+  failure, which for a danger says how to accept it, the note under the direction), and the pull
+  request comment: `comment.ts`
   (`commentOf`: the comment's Markdown, its marker first, then the verdict heading with `❌` or
   `✅`, the direction, the counts as a table, the findings (or the changes, with no findings) by
   table in the terminal tree's order with the marks `COMMENT_MARKS`, each bullet ending with its
@@ -268,8 +274,17 @@ this list: a change that adds, moves or removes a file updates it.
   see: each entry by its code's keys, its values, its database against the config's, its reason,
   and the same danger written twice), `read.ts` (YAML, then the schema, then the rules) and
   `load.ts` (the file as one commit holds it, through `lib/git.ts`'s `showFile`: none, the
-  entries, the problems, or what git said). It uses `config`'s schema helpers, so a file's
-  problems read as the config's do, and `pipeline/accepted-dangers.ts` finds the project's folder
+  entries, the problems, or what git said), `finding-keys.ts` (a danger finding as the file names
+  it: its code and the value of each key its code takes, the one place a finding's namespace,
+  table, column, enum type, label and types become an entry's values), `match.ts` (`matchDangers`,
+  pure: which danger findings the entries accept, by code, database and every key compared
+  exactly, the first entry in file order the one named, and which an entry nearly names, one key
+  apart), `entry-text.ts` (the entries to paste for the dangers nothing accepts, each value
+  written through `lib/yaml/write.ts`'s `yamlScalar` so the file reads it back as the same text)
+  and `match.fixtures.ts` (test only: a danger finding of each code), and
+  `real-findings.unit.spec.ts` (the spec that takes the findings from `findingsOf` over real
+  changes, `findings/danger-changes.fixtures.ts`, so a fact a rule renames breaks matching there).
+  It uses `config`'s schema helpers, so a file's problems read as the config's do, and `pipeline/accepted-dangers.ts` finds the project's folder
   and ends a run with the problems.
 - **`project`**: `constants.ts` (the folder a project keeps its files in, and where the config
   sits), `find.ts` (the config found upward from
@@ -391,6 +406,8 @@ this list: a change that adds, moves or removes a file updates it.
   `codes.fixtures.ts` (test only: every code as a list at run time, for the check that the
   severity table has a row for each, and the specs that hold a section of the findings page and
   a link for each: `review/findings-docs.unit.spec.ts` and `review/finding-docs.unit.spec.ts`),
+  `danger-changes.fixtures.ts` (test only: real changes that give a danger of each of the seven
+  codes a file of accepted dangers can name, for `rules.unit.spec.ts` and the acceptance specs),
   `severity.ts` (the one table of every code's severity, and the two that depend on a fact: a
   constraint replaced by a validated one, an index replaced by a unique one),
   `type-changes.ts` (what PostgreSQL 16 does when a column's type changes: whether it rewrites the
@@ -420,13 +437,17 @@ this list: a change that adds, moves or removes a file updates it.
   severities are told in, the severities that fail the check, the longest definition a sentence
   shows, `FINDINGS_DOCS`, the findings page's URL), `finding-docs.ts` (`findingDocs`: a finding's
   link, the page and its code as the anchor), `types.ts` (the review record as
-  plain data, JSON underneath: the pull request's base and head, the changes, the findings, each
-  with its `sentence` and `docs` (`RecordFinding`), what
+  plain data, JSON underneath: the pull request's base and head, the database checked, the
+  changes, the findings, each with its `sentence` and `docs` (`RecordFinding`), those accepted and
+  how (`AcceptedFinding`), what
   the snapshots left out, the counts per severity and the outcome; the gate's input, record and
   outcome: `GateInput`, `GateRecord`, `GateOutcome`; its fields are camelCase), `record.ts`
   (`reviewRecordOf`: the record built, both left-out lists merged, each finding given its sentence
   and link: the one place the words of a finding are made, which the comment and the terminal
-  text read), `record-json.ts`
+  text read; and the dangers the file accepts, each with its entry's path, line and reason, and
+  the database the run checked, as of 2026-11-23), `accepted.ts` (which finding of a record was
+  accepted, and how: a record's copies of a finding are told by the `changes` they keep),
+  `record-json.ts`
   (`recordJson`: either record as the JSON document of `--json` and `--record`, every key at
   every depth in snake_case, `formatVersion` as `format_version`, values untouched; the record's
   format version stays 1, as of 2026-11-19), `inline-code.ts` (what a team wrote, in a code
@@ -460,8 +481,9 @@ this list: a change that adds, moves or removes a file updates it.
   `report-words.ts` (a left-out table told in short words for the review's footer and as a
   sentence with every name in a code span for the comment, and the line over them), `gate-record.ts`
   (`gateRecordOf`: the review record's fields plus the gate's environment, the target's drift, the
-  danger findings `--accept-danger` let through, and its own outcome, `blocked` or `passed`; the
-  review record's format is unchanged, so its format version stays). It sits after `findings` in the flow: replay the migrations, read a snapshot,
+  danger findings the file accepts and those `--accept-danger` lets through, each saying which, and
+  its own outcome, `blocked` or `passed`; the records only gained fields, so their format version
+  stays 1). It sits after `findings` in the flow: replay the migrations, read a snapshot,
   compare, tell the risky steps, then record the run; the comment is rendered from the record by
   `report/comment.ts` (as of 2026-11-22; before that `review/comment.ts`). The version of bfloo is
   an input, as `program` is not imported.
@@ -518,7 +540,7 @@ keeps to the areas, but is free of the modules column.
 | `diff`            | snapshot                                                                                                                       |                                                                                                                                  |
 | `findings`        | diff                                                                                                                           |                                                                                                                                  |
 | `review`          | diff, findings, snapshot, lib/git.ts                                                                                           |                                                                                                                                  |
-| `report`          | output, review, findings, diff, snapshot, lib/git.ts                                                                           | `@bfloo/terminal`, `@bfloo/words`                                                                                                |
+| `report`          | output, review, findings, diff, snapshot, acceptance, lib/git.ts                                                               | `@bfloo/terminal`, `@bfloo/words`                                                                                                |
 | `program`         | project, config, output, lib/utils                                                                                             | `@bfloo/error-code`, `@bfloo/words`, `node:util`, `node:path`                                                                    |
 | `pipeline`        | program, variables, replay, project, acceptance, output, lib/docker.ts, lib/git.ts, lib/utils                                  | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/terminal`, `@bfloo/words`, `node:crypto`, `node:fs`, `node:path`, `node:process` |
 | `commands`        | program, project, variables, config, snapshot, replay, diff, findings, review, report, pipeline, output, lib/git.ts, lib/utils | `@bfloo/database`, `@bfloo/terminal`, `@bfloo/words`, `node:fs`, `node:path`                                                     |

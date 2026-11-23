@@ -7,8 +7,8 @@ import { join } from 'node:path';
 
 import { asCommand, asName, asPath, say } from '@bfloo/words';
 
-import { ACCEPTED_DANGERS_PROBLEM_DOCS } from '../acceptance/constants.ts';
-import { loadAcceptances } from '../acceptance/load.ts';
+import { ACCEPTED_DANGERS_FILE, ACCEPTED_DANGERS_PROBLEM_DOCS } from '../acceptance/constants.ts';
+import { acceptedDangersPath, loadAcceptances } from '../acceptance/load.ts';
 import type { AcceptedDanger } from '../acceptance/types.ts';
 import { shortCommit } from '../lib/git.ts';
 import { COULD_NOT_BE_MADE } from '../output/constants.ts';
@@ -21,6 +21,25 @@ import { folderInRepository, nearestProjectFolder } from '../project/in-reposito
 import { refusal } from './refusal.ts';
 import { noGitProblem } from './repository.ts';
 import type { RunCommand } from './types.ts';
+
+/** The project's file of accepted dangers: where it is, and the entries it holds. */
+export interface AcceptedFile {
+  /** The dangers the file accepts, in the order of the file; none when there is no file. */
+  entries: AcceptedDanger[];
+  /**
+   * The file's path from the repository's root, with `/`, where the head commit holds it or would:
+   * what a record names. `bfloo/accepted-dangers.yaml` when the project is outside the repository.
+   */
+  path: string;
+  /** The same path as a person is shown it, from where bfloo runs (`shownPath`). */
+  shown: string;
+}
+
+// A repository path of the file as a person is shown it from where bfloo runs, by real paths so a
+// folder reached through a link is the same folder
+function shownFile(root: string, cwd: string, path: string): string {
+  return shownPath(realpathSync(cwd), join(realpathSync(root), path));
+}
 
 /**
  * Reads the project's accepted dangers as the head commit holds them and checks them, before the
@@ -46,8 +65,8 @@ import type { RunCommand } from './types.ts';
  * @param input.format - `text` for a person, `json` when the command was given `--json`.
  * @param input.command - The command that is running.
  * @param input.afterChecklist - `true` when the run's checklist was shown on stderr before this.
- * @returns The dangers the file accepts, in the order of the file (none when there is no file);
- * or what the run ends with.
+ * @returns The file: its entries (none when there is no file) and where it is (or would be), as
+ * the record and the person are told it; or what the run ends with.
  */
 export function acceptedDangersOf(input: {
   root: string;
@@ -59,13 +78,15 @@ export function acceptedDangersOf(input: {
   format: Format;
   command: RunCommand;
   afterChecklist?: boolean;
-}): { entries: AcceptedDanger[] } | { outcome: Outcome } {
+}): AcceptedFile | { outcome: Outcome } {
   // 1. The project's folder in the repository: a project outside it has no file to read
   const { root, cwd, command, format, afterChecklist = false } = input;
   const folder = folderInRepository(root, input.project ?? nearestProjectFolder(root, cwd));
   if (folder === undefined) {
-    return { entries: [] };
+    return { entries: [], path: ACCEPTED_DANGERS_FILE, shown: ACCEPTED_DANGERS_FILE };
   }
+  const path = acceptedDangersPath(folder);
+  const shown = shownFile(root, cwd, path);
 
   // 2. The file as the head commit holds it
   const loaded = loadAcceptances({
@@ -77,9 +98,9 @@ export function acceptedDangersOf(input: {
   });
   switch (loaded.found) {
     case 'none':
-      return { entries: [] };
+      return { entries: [], path, shown };
     case 'entries':
-      return { entries: loaded.entries };
+      return { entries: loaded.entries, path, shown };
     case 'no_git':
       return {
         outcome: refusal('no_repository', [noGitProblem()], format, command, afterChecklist)
@@ -102,7 +123,6 @@ export function acceptedDangersOf(input: {
       };
     case 'problems': {
       // 3. The file's problems, its path as a person is shown it from where bfloo runs
-      const shown = shownPath(realpathSync(cwd), join(realpathSync(root), loaded.path));
       return {
         outcome:
           format === 'json'

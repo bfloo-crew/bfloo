@@ -129,7 +129,7 @@ describe('commentOf', () => {
         '  built CONCURRENTLY',
         `  ${link('index-added')}`,
         '',
-        '**Next:** fix the danger, or have a person accept it at deploy (`bfloo gate --accept-danger`).',
+        '**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request.',
         '',
         '<details>',
         '<summary>All changes (2)</summary>',
@@ -170,6 +170,46 @@ describe('commentOf', () => {
 
       expect(comment.split('\n')[1]).toBe(
         '## ❌ bfloo review: failed: 2 dangers block this pull request'
+      );
+    });
+
+    test('marks a review that accepted its dangers with a tick, and names the file that did', () => {
+      const comment = commentOf(
+        recordOf({
+          findings: [FINDINGS['column-dropped']],
+          accepted: [
+            {
+              finding: FINDINGS['column-dropped'],
+              entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.' }
+            }
+          ]
+        })
+      );
+
+      expect(comment.split('\n')[1]).toBe(
+        '## ✅ bfloo review: passed: nothing fails this pull request; 1 danger accepted by `bfloo/accepted-dangers.yaml`'
+      );
+      expect(comment).not.toContain('**Next:**');
+    });
+
+    test('says how many dangers block when one is accepted and one is not', () => {
+      const comment = commentOf(
+        recordOf({
+          findings: [FINDINGS['column-dropped'], FINDINGS['table-dropped']],
+          accepted: [
+            {
+              finding: FINDINGS['column-dropped'],
+              entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.' }
+            }
+          ]
+        })
+      );
+
+      expect(comment.split('\n')[1]).toBe(
+        '## ❌ bfloo review: failed: 1 danger blocks this pull request'
+      );
+      expect(comment).toContain(
+        '**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request.'
       );
     });
 
@@ -444,11 +484,21 @@ describe('commentOf', () => {
   });
 
   describe('the next step', () => {
-    test('is the terminal’s words for a failed review, its command in a code span', () => {
+    test('names the file of a project in a subfolder by its path from the repository’s root', () => {
+      const record = recordOf({ findings: [FINDINGS['column-dropped']] });
+
+      const comment = commentOf(record, record.head.ref, 'apps/api/bfloo/accepted-dangers.yaml');
+
+      expect(comment).toContain(
+        '**Next:** fix the danger, or accept it in `apps/api/bfloo/accepted-dangers.yaml` in this pull\nrequest.'
+      );
+    });
+
+    test('is the terminal’s words for a failed review, its file in a code span', () => {
       const comment = commentOf(recordOf({ findings: [FINDINGS['column-dropped']] }));
 
       expect(comment).toContain(
-        '\n**Next:** fix the danger, or have a person accept it at deploy (`bfloo gate --accept-danger`).\n'
+        '\n**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request.\n'
       );
     });
 
@@ -458,7 +508,7 @@ describe('commentOf', () => {
       );
 
       expect(comment).toContain(
-        '**Next:** fix the dangers, or have a person accept them at deploy'
+        '**Next:** fix the dangers, or accept them in `bfloo/accepted-dangers.yaml`'
       );
     });
 

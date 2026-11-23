@@ -86,7 +86,20 @@ describe('acceptedDangersOf, where the file is', () => {
   test('accepts nothing, and says nothing, when the commit has no file', () => {
     const { root, commit } = committed({ 'README.md': 'hello\n' });
 
-    expect(read({ root, commit })).toEqual({ entries: [] });
+    expect(read({ root, commit })).toEqual({ entries: [], path: FILE, shown: FILE });
+  });
+
+  test('names where the file would be, as the record and as a person is shown it', () => {
+    const { root, commit } = committed({ 'apps/api/src/.keep': '' });
+    mkdirSync(join(root, 'apps/api/bfloo'), { recursive: true });
+
+    expect(
+      read({ root, commit, project: join(root, 'apps/api'), cwd: join(root, 'apps/api/src') })
+    ).toEqual({
+      entries: [],
+      path: `apps/api/${FILE}`,
+      shown: `../${FILE}`
+    });
   });
 
   test("reads a review's file in the root when no folder up from where it runs has a bfloo folder", () => {
@@ -119,7 +132,7 @@ describe('acceptedDangersOf, where the file is', () => {
     expect(read({ root, commit, project: join(root, 'apps/api') })).toMatchObject({
       entries: [{ code: 'column-dropped' }]
     });
-    expect(read({ root, commit, project: join(root, 'apps/web') })).toEqual({ entries: [] });
+    expect(read({ root, commit, project: join(root, 'apps/web') })).toMatchObject({ entries: [] });
   });
 
   test('reads the file at the head commit, not a later one the working folder holds', () => {
@@ -128,7 +141,7 @@ describe('acceptedDangersOf, where the file is', () => {
     git(root, 'add', '-A');
     git(root, 'commit', '-q', '-m', 'later');
 
-    expect(read({ root, commit })).toEqual({ entries: [] });
+    expect(read({ root, commit })).toMatchObject({ entries: [] });
   });
 
   test('does not read a file in the working folder that the head commit does not hold', () => {
@@ -136,7 +149,7 @@ describe('acceptedDangersOf, where the file is', () => {
     mkdirSync(join(root, 'bfloo'));
     writeFileSync(join(root, FILE), BAD);
 
-    expect(read({ root, commit })).toEqual({ entries: [] });
+    expect(read({ root, commit })).toMatchObject({ entries: [] });
   });
 
   test('reaches the file through real paths when the folder is given through a link', () => {
@@ -152,7 +165,11 @@ describe('acceptedDangersOf, where the file is', () => {
   test('reads nothing for a project outside the repository', () => {
     const { root, commit } = committed({ [FILE]: SOUND });
 
-    expect(read({ root, commit, project: tempFolder() })).toEqual({ entries: [] });
+    expect(read({ root, commit, project: tempFolder() })).toEqual({
+      entries: [],
+      path: FILE,
+      shown: FILE
+    });
   });
 });
 

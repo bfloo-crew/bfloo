@@ -27,6 +27,7 @@ import { VERSION } from '../../program/version.ts';
 import { optionsHelp, wrongCall } from '../../program/wrong-call.ts';
 import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
+import { acceptingOf } from '../../report/accepting.ts';
 import { commentOf } from '../../report/comment.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
 import { reviewRecordOf } from '../../review/record.ts';
@@ -84,9 +85,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const { mergeBase } = branch;
 
   // 6. The accepted dangers, read from the head commit and checked before the throwaway database
-  // starts or a migration runs, so a file with problems is told in seconds. Its entries are not
-  // used yet (as of 2026-11-23: no finding is matched to one)
-  const accepted = acceptedDangersOf({
+  // starts or a migration runs, so a file with problems is told in seconds; its entries are matched
+  // to the findings in step 8
+  const acceptedFile = acceptedDangersOf({
     root,
     cwd,
     commit: commits.headCommit,
@@ -95,8 +96,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     command: 'review',
     ...(databases === undefined ? {} : { databases })
   });
-  if ('outcome' in accepted) {
-    return accepted.outcome;
+  if ('outcome' in acceptedFile) {
+    return acceptedFile.outcome;
   }
 
   // 7. The migrations replayed from the merge base on the database given or started, a checklist
@@ -124,16 +125,27 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     return refusal(replayed.kind, [replayed.problem], format, 'review', shown?.shows() === true);
   }
 
-  // 8. What the head's migrations did, judged, and the record made of it. The record's base keeps
-  // the ref as typed and holds the merge base's commit
+  // 8. What the head's migrations did, judged, the dangers the file accepts among them, and the
+  // record made of it. The record's base keeps the ref as typed and holds the merge base's commit.
+  // The entries to paste name the database only when `--db` did
   const { before, after } = replayed;
   const changes = diffSnapshots(before.snapshot, after.snapshot, { sameDatabase: true });
+  const findings = findingsOf(changes);
+  const { accepted, accepting } = acceptingOf({
+    file: acceptedFile,
+    findings,
+    ...(options.database === undefined
+      ? {}
+      : { database: options.database, entryDatabase: options.database })
+  });
   const record = reviewRecordOf({
     version: VERSION,
     base: { ref: options.base, commit: mergeBase },
     head: { ref: options.head, commit: commits.headCommit },
     changes,
-    findings: findingsOf(changes),
+    findings,
+    accepted,
+    ...(options.database === undefined ? {} : { database: options.database }),
     baseLeftOut: before.snapshot.leftOut,
     headLeftOut: after.snapshot.leftOut
   });
@@ -142,7 +154,11 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // can't be written is a problem naming its path, beside the files that were
   const wanted: { kind: keyof WrittenFiles; path: string; text: string }[] = [];
   if (options.comment !== undefined) {
-    wanted.push({ kind: 'comment', path: options.comment, text: commentOf(record, headName) });
+    wanted.push({
+      kind: 'comment',
+      path: options.comment,
+      text: commentOf(record, headName, acceptedFile.path)
+    });
   }
   if (options.record !== undefined) {
     wanted.push({
@@ -173,7 +189,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   if (unwritten !== undefined && format === 'json') return unwritten;
   return {
     exitCode: unwritten?.exitCode ?? exitCodeOf(record),
-    stdout: format === 'json' ? json(recordJson(record)) : renderReview(record, written, headName),
+    stdout:
+      format === 'json'
+        ? json(recordJson(record))
+        : renderReview(record, written, headName, accepting),
     stderr: unwritten?.stderr ?? []
   };
 }
@@ -195,9 +214,16 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * printed; `--comment` writes the pull request comment's Markdown to a file and `--record` the
  * review record's JSON (two different files).
  *
- * Exit code 0 when the check passes; 1 when it fails (a danger finding), and for that alone; 2
- * when `--base` or `--migrate` is left out, `--time-limit` is no whole number of minutes from 1
- * to 35791, `--db` is no name by the config's rule or (where the folder's config is sound) names a
+ * A danger finding that an entry of the project's `bfloo/accepted-dangers.yaml` at the head commit
+ * accepts (the same code, the same object and facts, and no `database` or the one `--db` names)
+ * is let through, and said so in the text and the record (`accepted`, with the entry's file, line
+ * and reason): a review whose every danger is accepted passes (as of 2026-11-23). A danger no
+ * entry accepts fails it, and its next step gives the entries to paste. A review without `--db`
+ * matches only the entries that name no database.
+ *
+ * Exit code 0 when the check passes; 1 when it fails (a danger finding no entry accepts), and for
+ * that alone; 2 when `--base` or `--migrate` is left out, `--time-limit` is no whole number of
+ * minutes from 1 to 35791, `--db` is no name by the config's rule or (where the folder's config is sound) names a
  * database it doesn't cover, or `--comment` and `--record` are one file; 4 when the review could
  * not be made: no git repository, the database's variable unusable, or unset with Docker not
  * installed or not running or an image that can't be started, a ref that names no commit or two
@@ -226,7 +252,7 @@ export const REVIEW: Command = {
   ],
   exitCodes: [
     [0, 'passed'],
-    [1, 'a danger'],
+    [1, 'a danger nothing accepts'],
     [2, 'a wrong call'],
     [4, 'could not be made']
   ],

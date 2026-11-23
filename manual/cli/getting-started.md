@@ -184,7 +184,12 @@ bfloo review · failed · 1 danger blocks this pull request
   users
   └─ ✗ nickname   dropped: its data is lost  column-dropped
 
-  Next: fix the danger, or have a person accept it at deploy (bfloo gate --accept-danger).
+  Next: fix the danger, or accept it in bfloo/accepted-dangers.yaml in this pull request:
+  │ - code: column-dropped
+  │   schema: public
+  │   table: users
+  │   column: nickname
+  │   reason: <why it is safe>
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Not compared: drizzle.__drizzle_migrations (Drizzle's own table)
@@ -193,6 +198,11 @@ bfloo review · failed · 1 danger blocks this pull request
 It exits with code `1`: a danger fails the review. Your commit ids differ. The Bfloo CLI started a
 PostgreSQL container, replayed your migrations at `main` and at your branch, compared the two
 schemas, and removed the container.
+
+If the drop is planned and safe, accept it in the pull request: paste the entry under `dangers:` in
+`bfloo/accepted-dangers.yaml`, write why it is safe in `reason`, and commit the file with the
+migration. The review reads the file as the head commit holds it, so it passes, in yellow, and
+whoever reviews the pull request approves the danger.
 
 Why: the review runs your real migration tool, so it finds what the migrations do, not what the
 schema file says.
@@ -232,7 +242,7 @@ _from where `drop-nickname` branched off `main`_
 - ❌ **`nickname`**: dropped: its data is lost
   ([column-dropped](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped))
 
-**Next:** fix the danger, or have a person accept it at deploy (`bfloo gate --accept-danger`).
+**Next:** fix the danger, or accept it in `bfloo/accepted-dangers.yaml` in this pull request.
 
 ...
 ```
@@ -374,7 +384,12 @@ bfloo gate · blocked · 1 danger is not accepted
   users
   └─ ✗ nickname   dropped: its data is lost  column-dropped
 
-  Next: fix the danger, or have a person accept it at deploy (bfloo gate --accept-danger).
+  Next: fix the danger, accept it in bfloo/accepted-dangers.yaml in a pull request, or accept it at deploy with bfloo gate --accept-danger.
+  │ - code: column-dropped
+  │   schema: public
+  │   table: users
+  │   column: nickname
+  │   reason: <why it is safe>
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Not compared: drizzle.__drizzle_migrations (Drizzle's own table)
@@ -400,7 +415,7 @@ bfloo gate · passed · nothing blocks this deploy; 1 danger accepted by --accep
   1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 0 notes
 
   users
-  └─ ✗ nickname   dropped: its data is lost (accepted)  column-dropped
+  └─ ✗ nickname   dropped: its data is lost (accepted, --accept-danger)  column-dropped
 
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 

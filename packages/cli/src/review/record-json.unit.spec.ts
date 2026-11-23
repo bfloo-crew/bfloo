@@ -21,6 +21,7 @@ import {
 // `recordJson` writes them. The code names each one (a finding's `facts` and the `counts` too), so
 // a name that came out odd, or a key added without thought, shows here
 const KEYS = [
+  'accepted',
   'after',
   'after_name',
   'after_namespace',
@@ -32,6 +33,7 @@ const KEYS = [
   'before_namespace',
   'bfloo_version',
   'bound',
+  'by',
   'can_lose_data',
   'changes',
   'check_stored',
@@ -44,6 +46,7 @@ const KEYS = [
   'constraint',
   'counts',
   'danger',
+  'database',
   'default',
   'default_stored',
   'deferrable',
@@ -54,6 +57,7 @@ const KEYS = [
   'deferred_before',
   'definition',
   'docs',
+  'entry',
   'enum_type',
   'expression',
   'expressions_stored',
@@ -72,6 +76,7 @@ const KEYS = [
   'label',
   'labels',
   'left_out',
+  'line',
   'match',
   'method',
   'name',
@@ -89,8 +94,10 @@ const KEYS = [
   'parent',
   'parent_name',
   'parent_namespace',
+  'path',
   'preceded_by',
   'predicate_stored',
+  'reason',
   'ref',
   'references',
   'references_name',
@@ -132,7 +139,8 @@ function keysOf(value: unknown): string[] {
 }
 
 // A review record and a gate record holding every kind of change and every finding code, each
-// with its own left-out kind, and a danger finding accepted in the gate's
+// with its own left-out kind, a danger finding accepted by the file in the review, and the
+// dangers accepted by the flag in the gate's
 function documents(): { review: unknown; gate: unknown } {
   // The fixtures' constraints have no foreign key, and no change is retyped, nor an index with
   // storage options: these three carry the keys that would otherwise go unseen
@@ -178,13 +186,33 @@ function documents(): { review: unknown; gate: unknown } {
     { namespace: 'public', name: '_prisma_migrations', why: 'bookkeeping' as const, tool: 'Prisma' }
   ];
   return {
-    review: recordJson(recordOf({ changes, findings, baseLeftOut: leftOut })),
+    review: recordJson(
+      recordOf({
+        changes,
+        findings,
+        baseLeftOut: leftOut,
+        database: 'main',
+        accepted: [
+          {
+            finding: FINDINGS['column-dropped'],
+            entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.' }
+          }
+        ]
+      })
+    ),
     gate: recordJson(
       gateRecordWith({
         changes,
         findings,
         drift: changes,
         acceptDanger: true,
+        database: 'main',
+        accepted: [
+          {
+            finding: FINDINGS['column-dropped'],
+            entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.' }
+          }
+        ],
         targetLeftOut: leftOut
       })
     )
@@ -296,12 +324,40 @@ describe('recordJson', () => {
       bfloo_version: '0.0.0-dev',
       base: { ref: 'main', commit: 'a'.repeat(40) },
       head: { ref: 'feat/x', commit: 'b'.repeat(40) },
+      database: null,
       changes: [],
       findings: [],
+      accepted: [],
       left_out: [],
       counts: { danger: 0, warning: 0, note: 0 },
       outcome: 'passed'
     });
+  });
+
+  test('writes how a danger was accepted: `by`, and for the file the entry’s path, line and reason', () => {
+    const entry = { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused since March.' };
+    const record = recordOf({
+      findings: [FINDINGS['column-dropped']],
+      accepted: [{ finding: FINDINGS['column-dropped'], entry }],
+      database: 'analytics'
+    });
+
+    const json = recordJson(record);
+
+    expect(json).toMatchObject({
+      database: 'analytics',
+      accepted: [{ code: 'column-dropped', by: 'file', entry }]
+    });
+    expect(JSON.parse(JSON.stringify(json))).toEqual(json);
+  });
+
+  test('writes a danger the flag accepted with `by` and no entry', () => {
+    const json = recordJson(
+      gateRecordWith({ findings: [FINDINGS['column-dropped']], acceptDanger: true })
+    );
+
+    expect(json).toMatchObject({ accepted: [{ code: 'column-dropped', by: 'flag' }] });
+    expect(JSON.stringify(json)).not.toContain('"entry"');
   });
 
   test('writes the gate record with its own keys too, and the same format version', () => {
@@ -310,6 +366,7 @@ describe('recordJson', () => {
       bfloo_version: '0.0.0-dev',
       base: { ref: 'main', commit: 'a'.repeat(40) },
       head: { ref: 'feat/x', commit: 'b'.repeat(40) },
+      database: null,
       changes: [],
       findings: [],
       left_out: [],
@@ -332,7 +389,7 @@ describe('recordJson', () => {
     const { review, gate } = documents();
 
     expect(keysOf(review)).toEqual(KEYS);
-    expect(keysOf(gate)).toEqual([...KEYS, 'accepted', 'drift', 'environment'].sort());
+    expect(keysOf(gate)).toEqual([...KEYS, 'drift', 'environment'].sort());
   });
 
   test('leaves every value as the record has it: the names of a table, a column, a type', () => {

@@ -161,7 +161,7 @@ describe('the help of every command', () => {
     ['init', ['0 written', '1 refused or failed', '2 a wrong call']],
     ['env', ['0 shown', '1 a variable not set or no sound project', '2 a wrong call']],
     ['ping', ['0 all reached', '1 one failed, none checked or no sound project', '2 a wrong call']],
-    ['review', ['0 passed', '1 a danger', '2 a wrong call', '4 could not be made']],
+    ['review', ['0 passed', '1 a danger nothing accepts', '2 a wrong call', '4 could not be made']],
     ['gate', ['0 passed', '1 blocked', '2 a wrong call', '4 could not be made']]
   ])('says the exit codes of %s, on one line, the crash left out', (name, pairs) => {
     const line = helpOf(name).find((text) => text.startsWith('Exit codes'));

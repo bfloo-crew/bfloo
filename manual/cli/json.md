@@ -131,6 +131,7 @@ drops a column, from a real run (written over several lines here):
     "ref": "HEAD",
     "commit": "8bedb7f437315ebc55041b6c350643cd2c66bf91"
   },
+  "database": null,
   "changes": [
     {
       "type": "column-removed",
@@ -195,6 +196,7 @@ drops a column, from a real run (written over several lines here):
       "docs": "https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped"
     }
   ],
+  "accepted": [],
   "left_out": [
     {
       "namespace": "public",
@@ -220,14 +222,32 @@ The top-level fields:
 | `bfloo_version`  | string          | The version of the Bfloo CLI that wrote the record                              |
 | `base`           | object          | `ref`, the base as you gave it, and `commit`, its full hash                     |
 | `head`           | object          | `ref` and `commit` of the head                                                  |
+| `database`       | string or null  | The database the run checked: the name `--db` gave, `null` when it gave none    |
 | `changes`        | list of objects | Every change between the two structures, in the diff's order                    |
 | `findings`       | list of objects | The risky steps among the changes, in the changes' order                        |
+| `accepted`       | list of objects | The danger findings let through, each with how ([below](#accepted-dangers))     |
 | `left_out`       | list of objects | The tables not compared, ordered by schema and name                             |
 | `counts`         | object          | How many findings have each severity: `danger`, `warning`, `note`; `0` for none |
-| `outcome`        | string          | `failed` when a finding is a `danger`, else `passed`                            |
+| `outcome`        | string          | `failed` when a finding is a `danger` that is not accepted, else `passed`       |
 
 For a review, `base.commit` is the merge base: the point where the head branched off the base you
 named, not that base's tip. `ref` is what you typed.
+
+### Accepted dangers
+
+`accepted` holds the danger findings that were let through, in the findings' order, each with every
+field of a finding (`sentence` and `docs` too) and these:
+
+| Field   | Type   | Holds                                                                                                |
+| ------- | ------ | ---------------------------------------------------------------------------------------------------- |
+| `by`    | string | `file` when the project's `bfloo/accepted-dangers.yaml` accepted it, `flag` for `--accept-danger`    |
+| `entry` | object | The entry of the file that accepted it; for `by` `file` only: `path`, `line` and `reason`, see below |
+
+`entry.path` is the file's path from the repository's root, with `/`; `entry.line` the line the
+entry starts on, from 1; `entry.reason` the reason the entry gives, as written. A danger the file
+accepts is `by` `file` even when `--accept-danger` was given. The findings in `findings` are the
+same as before, accepted or not, and `counts` counts them all: a review is `passed` when every
+`danger` is in `accepted`. These fields were added without a new `format_version`.
 
 Each finding has these fields:
 
@@ -299,7 +319,7 @@ Every entry of `changes` has a `type`. The kinds, one line each:
 ## The gate record
 
 [`bfloo gate --json`](gate.md#json-output) prints the gate record, and `--record <file>` writes it.
-It has every field of the review record, and four differences. This is the tail of a real record,
+It has every field of the review record, and three differences. This is the tail of a real record,
 from a gate that found a column on the target that the base's migrations do not make (the fields
 before `counts` are left out):
 
@@ -331,7 +351,6 @@ before `counts` are left out):
       }
     }
   ],
-  "accepted": [],
   "outcome": "blocked"
 }
 ```
@@ -340,13 +359,14 @@ before `counts` are left out):
 | ------------- | --------------- | -------------------------------------------------------------------------- |
 | `environment` | string          | The config's environment whose database was the target; never its address  |
 | `drift`       | list of objects | What differs between the base's migrations and the target; empty when none |
-| `accepted`    | list of objects | The danger findings `--accept-danger` let through; empty without it        |
 | `outcome`     | string          | `blocked` when there is drift or a danger not accepted, else `passed`      |
 
 In a gate, `base` is the commit already deployed, as you gave it, not a merge base. `changes` and
 `findings` are those of the base's migrations to the head's. `drift` is written in the same change
 kinds, from the base's structure to the target's: a `column-added` in it is a column that exists
-only on the target. `accepted` holds findings as `findings` does, with `sentence` and `docs`.
+only on the target. In a gate `database` is the name of the target's database in the config, and
+`accepted` holds the dangers the file accepts (`by` `file`) and those `--accept-danger` let through
+(`by` `flag`), as [described above](#accepted-dangers).
 
 ## Format version
 

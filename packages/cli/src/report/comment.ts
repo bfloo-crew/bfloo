@@ -159,7 +159,7 @@ function details(summary: string, lines: string[]): string[] {
 // outcome, and the verdict's sentence, which the terminal's verdict line says too
 function headingLine(record: ReviewRecord): string {
   const mark = record.outcome === 'failed' ? COMMENT_MARKS.fail : COMMENT_MARKS.ok;
-  return `## ${mark} bfloo review: ${record.outcome}: ${verdictSentence(record)}`;
+  return `## ${mark} bfloo review: ${record.outcome}: ${markdownWords(verdictSentence(record))}`;
 }
 
 // A commit's short form as the direction shows it: plain, as git writes it; a commit that is not
@@ -231,9 +231,16 @@ function countsTable(record: ReviewRecord): string[] {
  * @param record - The review record.
  * @param headName - The name to show for the head: the current branch for a head given as `HEAD`,
  * as the terminal shows it; left out: the head's ref as typed.
+ * @param file - The file to accept the dangers in, as a path from the repository's root, which a
+ * project in a subfolder has (`apps/api/bfloo/accepted-dangers.yaml`); left out: the usual
+ * `bfloo/accepted-dangers.yaml`.
  * @returns The comment's Markdown, ending with a newline.
  */
-export function commentOf(record: ReviewRecord, headName: string = record.head.ref): string {
+export function commentOf(
+  record: ReviewRecord,
+  headName: string = record.head.ref,
+  file?: string
+): string {
   // 1. The marker, the heading, the direction and the counts
   const lines = [
     COMMENT_MARKER,
@@ -247,7 +254,7 @@ export function commentOf(record: ReviewRecord, headName: string = record.head.r
 
   // 2. What is left to say after the list: the next step, then the collapsed blocks. With findings
   // the changes are collapsed; with none they are the list, so no block repeats them
-  const next = nextWords(record);
+  const next = nextWords(record, file);
   const nextLines =
     next === undefined
       ? []
@@ -263,7 +270,9 @@ export function commentOf(record: ReviewRecord, headName: string = record.head.r
   } else {
     const docs = new Map(record.findings.map((found) => [found.code, found.docs]));
     const rows = findings
-      ? findingEntries(record.findings, [], CODE_MARKS).map((entry) => findingRow(entry, docs))
+      ? findingEntries(record.findings, { marks: CODE_MARKS }).map((entry) =>
+          findingRow(entry, docs)
+        )
       : changeEntries(record.changes, CODE_MARKS).map(changeRow);
     const room = roomLeft(lines, blocks) - nextLines.join('\n').length - 1;
     lines.push(...listLines(rows, room));
