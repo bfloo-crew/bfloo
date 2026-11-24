@@ -141,11 +141,11 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   table, a column, a branch) bold and whole, a code or secondary text (`code`, `dim`) dim, and the
   five marks `✗` `⚠` `•` `✓` `–`, one meaning each (`output/terminal.ts` is the one table of looks,
   `OUTPUT_MARKS` in `output/constants.ts` the marks). A value the person typed that bfloo could not
-  use is echoed in a sentence between single quotes, as git does (`'nowhere' names no commit
-here`), with `asTyped` of `@bfloo/words`: the quotes are plain text, so they show piped too, and
-  the value keeps its mark inside them. What exists is never quoted: a suggestion, a table, a
-  field's value, a ref that names a commit, and an option's or a command's own name (`bfloo has
-no command chekc`). A command builds its text from the shared pieces in
+  use is echoed in a sentence between single quotes, as git does, with `asTyped` of
+  `@bfloo/words`: `'nowhere' names no commit here`. The quotes are plain text, so they show piped
+  too, and the value keeps its mark inside them. What exists is never quoted: a suggestion, a
+  table, a field's value, a ref that names a commit, and an option's or a command's own name. A
+  command builds its text from the shared pieces in
   `packages/cli/src/output` (verdict line, direction, counts, tree, error block, next step,
   footer, links), and what `review` and `gate` share is in `report`, never between the two
   commands. A wrong call, a missing project, a problem with a file and a run that could not be
