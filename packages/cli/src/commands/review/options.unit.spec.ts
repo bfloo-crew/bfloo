@@ -53,7 +53,8 @@ const LIMIT_PROBLEM = ['--time-limit must be a whole number of minutes from 1 to
 describe('optionsOf', () => {
   test('takes the least a call needs, with the head and the time limit at their defaults', () => {
     expect(checked(NEEDED)).toEqual({
-      base: 'main',
+      start: 'main',
+      startOption: 'base',
       head: 'HEAD',
       migrate: 'bun run migrate',
       timeLimit: 600_000,
@@ -74,7 +75,8 @@ describe('optionsOf', () => {
         record: 'out/record.json'
       })
     ).toEqual({
-      base: 'main',
+      start: 'main',
+      startOption: 'base',
       head: 'topic',
       migrate: 'bun run migrate',
       install: 'npm ci',
@@ -108,7 +110,8 @@ describe('optionsOf', () => {
   test('reads an empty text option as left out', () => {
     expect(checked({ base: '', migrate: '' })).toEqual([TWO_NEEDED, BASE_NEEDED, MIGRATE_NEEDED]);
     expect(checked({ ...NEEDED, head: '', install: '', 'postgres-image': '' })).toEqual({
-      base: 'main',
+      start: 'main',
+      startOption: 'base',
       head: 'HEAD',
       migrate: 'bun run migrate',
       timeLimit: 600_000,
@@ -162,7 +165,7 @@ describe('optionsOf', () => {
     (name) => {
       expect(shown({ ...NEEDED, db: name })).toEqual([
         {
-          summary: `--db ${name} isn't a name bfloo takes`,
+          summary: `--db '${name}' isn't a name bfloo takes`,
           fields: [
             ['rule', "A name is lowercase letters, digits, '-' and '_', starting with a letter."]
           ]
@@ -189,7 +192,7 @@ describe('optionsOf', () => {
       BASE_NEEDED,
       MIGRATE_NEEDED,
       ...LIMIT_PROBLEM,
-      "--db Main isn't a name bfloo takes"
+      "--db 'Main' isn't a name bfloo takes"
     ]);
   });
 

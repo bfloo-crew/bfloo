@@ -3,9 +3,17 @@
 // commit git can't check out; and a replay that ran and made no tables (as of 2026-11-23)
 
 import { withoutEscapes } from '@bfloo/terminal';
-import { asCommand, asName, asVariable, say, type Words } from '@bfloo/words';
+import {
+  asCommand,
+  asName,
+  asVariable,
+  joinedWords,
+  say,
+  sentence,
+  type Words
+} from '@bfloo/words';
 
-import { shortCommit } from '../lib/git.ts';
+import { commitWords, shortCommit } from '../lib/git.ts';
 import { DEFAULT_URL_VARIABLE, MS_PER_MINUTE, MS_PER_SECOND } from '../replay/constants.ts';
 import type { Ended, ReplayProblem } from '../replay/types.ts';
 import {
@@ -16,7 +24,7 @@ import {
   MIGRATE_COMMAND_SEE
 } from './constants.ts';
 import { noGitProblem, unknownRefProblem } from './repository.ts';
-import type { ReplayNames, RunProblem } from './types.ts';
+import type { EnvironmentGiven, ReplayNames, RunField, RunProblem } from './types.ts';
 
 /**
  * A time limit in the unit `--time-limit` takes: whole minutes, as `10 minutes` or `1 minute`. A
@@ -61,11 +69,28 @@ function commandNext(ended: Ended, name: string): Words {
   }
 }
 
-// A commit as the report names it: its name and its short hash, `main 8db28d1`; the hash alone when
-// it is the name
-function commitWords(name: string, commit: string): string {
-  const short = shortCommit(commit);
-  return short === name ? short : `${name} ${short}`;
+// The field that says what a gate's command had (as of 2026-11-23): the variables it was given,
+// each marked as a variable and never a value, those `--pass-env` asked for that the shell does
+// not set, and how to pass more; none for a review, which tells nothing
+function environmentFields(given: EnvironmentGiven | undefined): RunField[] {
+  if (given === undefined) {
+    return [];
+  }
+  const missing =
+    given.notSet.length === 0
+      ? []
+      : say`; ${joinedWords(given.notSet.map(asVariable))} ${given.notSet.length === 1 ? 'is' : 'are'} not set`;
+  return [
+    {
+      label: 'environment',
+      value: sentence([
+        joinedWords(given.names.map(asVariable)),
+        missing,
+        '; pass more with ',
+        asCommand('--pass-env')
+      ])
+    }
+  ];
 }
 
 /**
@@ -78,13 +103,17 @@ function commitWords(name: string, commit: string): string {
  * @param input.urlVariable - The variable the address was passed in; left out: `DATABASE_URL`.
  * @param input.base - The base: the name the report gives it and the commit the replay started from.
  * @param input.head - The head: the name the report gives it and its commit.
+ * @param input.given - What a gate's commands were given; left out for a review's, which
+ * says nothing of it.
  * @returns The problem: the command, both commits, how it ended (`exit code 0 at both`, as a
- * command that failed is a problem of its own), to check that it runs the migrations on the
- * database in the variable, and the page that tells what a migrate command must do.
+ * command that failed is a problem of its own), what a gate's command had (`environment`), to
+ * check that it runs the migrations on the database in the variable, and the page that tells what
+ * a migrate command must do.
  */
 export function noTablesProblem(input: {
   command: string;
   urlVariable?: string;
+  given?: EnvironmentGiven;
   base: { name: string; commit: string };
   head: { name: string; commit: string };
 }): RunProblem {
@@ -98,7 +127,8 @@ export function noTablesProblem(input: {
           `${commitWords(input.base.name, input.base.commit)} and ${commitWords(input.head.name, input.head.commit)}`
         ]
       },
-      { label: 'ended', value: say`exit code 0 at both` }
+      { label: 'ended', value: say`exit code 0 at both` },
+      ...environmentFields(input.given)
     ],
     next: say`check that the command runs your migrations on the database in ${asVariable(input.urlVariable ?? DEFAULT_URL_VARIABLE)}.`,
     see: { see: MIGRATE_COMMAND_SEE, url: MIGRATE_COMMAND_DOCS }
@@ -109,27 +139,39 @@ export function noTablesProblem(input: {
  * Says why a replay stopped, as a problem of the run.
  *
  * @param problem - Why, as data ({@link ReplayProblem}).
- * @param names - What the base and the head are called, which the commit of a failed command is
- * shown with: `ea37cc3 (main)`.
- * @returns The problem: for a command, its line, commit and end, and the last lines of its output
- * (`LINES_SHOWN`); when it printed nothing, no block, and the field `printed: nothing`.
+ * @param names - What the start commit and the head are called, which the commit of a failed
+ * command is shown with: `ea37cc3 (main)`; and the word the start commit is called by in the
+ * message (`base` or `deployed`).
+ * @param given - What a gate's commands were given; left out for a review's, which says
+ * nothing of it (as of 2026-11-23).
+ * @returns The problem: for a command, its line, commit and end, the field `printed: nothing`
+ * when it printed nothing, what it had (`environment`, a gate's only), and the last lines of its
+ * output (`LINES_SHOWN`).
  */
-export function replayProblemOf(problem: ReplayProblem, names: ReplayNames): RunProblem {
+export function replayProblemOf(
+  problem: ReplayProblem,
+  names: ReplayNames,
+  given?: EnvironmentGiven
+): RunProblem {
   switch (problem.found) {
     case 'command': {
       // The commit as a person knows it: its short hash, and the name it was asked for by
       const name = names[problem.at];
       const short = shortCommit(problem.ref);
+      // What the commit is called in the message: the word of the start option for the replay's
+      // first end, `head` for the second
+      const word = problem.at === 'base' ? names.startWord : 'head';
       // What it printed once the escapes are out, none of it when only blanks and codes remain
       const printed = problem.output.split('\n').map(withoutEscapes);
       const lines = printed.every((line) => line.trim() === '') ? [] : printed;
       return {
-        what: say`the ${problem.step} command failed at the ${problem.at} commit`,
+        what: say`the ${problem.step} command failed at the ${word} commit`,
         fields: [
           { label: 'command', value: [asCommand(problem.command)] },
           { label: 'commit', value: [short === name ? short : `${short} (${name})`] },
           { label: 'ended', value: endedWords(problem.ended) },
-          ...(lines.length === 0 ? [{ label: 'printed', value: ['nothing'] }] : [])
+          ...(lines.length === 0 ? [{ label: 'printed', value: ['nothing'] }] : []),
+          ...environmentFields(given)
         ],
         output: { heading: COMMAND_OUTPUT_HEADING, lines, keep: LINES_SHOWN },
         next: commandNext(problem.ended, name)

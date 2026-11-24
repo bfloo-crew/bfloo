@@ -86,6 +86,17 @@ function fileWith(entries: AcceptedFile['entries']): AcceptedFile {
   };
 }
 
+// A replay whose head's migrations narrowed `users.id` from bigint to integer, as the net change
+// of two pull requests may be
+function narrowedId(): ReplayedOn {
+  const bigint = USERS.columns.map((column) => ({ ...column, type: 'bigint', typeOid: 20 }));
+  return {
+    postgresVersion: '16.11',
+    before: ranWith(snapshotOf([{ ...USERS, columns: bigint }], [])),
+    after: ranWith(snapshotOf([USERS], []))
+  };
+}
+
 describe('judge', () => {
   test('compares the snapshots as one database and finds the danger among the changes', () => {
     const judged = judge({ replayed: DROPPED, file: fileWith([]) });
@@ -142,6 +153,24 @@ describe('judge', () => {
     expect(same.accepted).toHaveLength(1);
     expect(other.accepted).toEqual([]);
   });
+
+  test('matches a type change exactly unless told to match by its final type', () => {
+    const narrowed = narrowedId();
+    const entry = entryFor('type-changed', {
+      keys: { column: 'id', from: 'smallint', to: 'integer' }
+    });
+
+    const exact = judge({ replayed: narrowed, file: fileWith([entry]) });
+    const byType = judge({ replayed: narrowed, file: fileWith([entry]), matching: 'final_type' });
+
+    expect(exact.findings.map(({ code }) => code)).toEqual(['type-changed']);
+    expect(exact.accepted).toEqual([]);
+    expect(exact.accepting.nearMisses.map(({ key }) => key)).toEqual(['from']);
+    expect(byType.accepted.map(({ match, entry: held }) => [match, held.from])).toEqual([
+      ['final_type', 'smallint']
+    ]);
+    expect(byType.accepting.entries).toEqual([]);
+  });
 });
 
 // What `replayOrRefuse` is given for a replay that can't start: a throwaway database at a port
@@ -154,16 +183,18 @@ const input = (format: 'text' | 'json', shown: ReturnType<typeof checklistOf>) =
   if ('problem' in throwaway) throw new Error('the throwaway address is usable');
   return {
     options: {
-      base: 'main',
+      start: 'main',
+      startOption: 'base',
       migrate: 'true',
       timeLimit: 60_000,
       postgresImage: 'postgres:16-alpine'
     },
     repo: '/',
-    baseCommit: 'a'.repeat(40),
+    startCommit: 'a'.repeat(40),
     headCommit: 'b'.repeat(40),
     headName: 'feature',
     shell: {},
+    environment: {},
     throwaway,
     shown,
     format,

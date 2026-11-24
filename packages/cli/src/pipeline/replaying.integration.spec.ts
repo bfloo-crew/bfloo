@@ -58,12 +58,13 @@ function replayOn(
       head: 'main',
       command,
       shell: gitEnvironment(),
+      environment: gitEnvironment(),
       timeLimit: 30_000
     },
     given,
     'postgres:16',
     undefined,
-    { base: 'main', head: 'feat/x' },
+    { base: 'main', startWord: 'base', head: 'feat/x' },
     readVersion
   );
 }

@@ -119,6 +119,20 @@ describe('renderGate: the verdict', () => {
     expect(exitCodeOf(record)).toBe(1);
   });
 
+  test('shows a commit deployed that is given as a full hash short in the drift verdict', () => {
+    const record = gateRecordWith({
+      drift: [CHANGES['table-removed']],
+      deployed: revision(
+        '35e3b30aabbccddeeff001122334455667788990',
+        '35e3b30aabbccddeeff001122334455667788990'
+      )
+    });
+
+    expect(linesOf(record)[0]).toBe(
+      'bfloo gate · blocked · production has drifted from what 35e3b30 deploys'
+    );
+  });
+
   test('says both when there is drift and a danger that is not accepted', () => {
     const record = gateRecordWith({
       drift: [CHANGES['table-removed']],
@@ -272,10 +286,10 @@ describe('renderGate: the direction and the counts', () => {
     expect(lines[2]).toBe(`  production ≠ main aaaaaaa${' '.repeat(39)}✗ 1 difference`);
   });
 
-  test('names the environment and the base as typed, the commits short, and no merge base', () => {
+  test('names the environment and the commit deployed as typed, the commits short, and no merge base', () => {
     const record = gateRecordWith({
       environment: 'eu-production',
-      base: revision('v1.2.0', '6d062a8e43eb0f1c2d3e4f5a6b7c8d9e0f1a2b3c'),
+      deployed: revision('v1.2.0', '6d062a8e43eb0f1c2d3e4f5a6b7c8d9e0f1a2b3c'),
       head: revision('HEAD', '751f3091a2b3c4d5e6f708192a3b4c5d6e7f8091')
     });
     const text = shown(record);
@@ -283,6 +297,29 @@ describe('renderGate: the direction and the counts', () => {
     expect(text).toContain('  eu-production matches v1.2.0 6d062a8  ✓ no drift\n');
     expect(text).toContain('  v1.2.0 6d062a8 ──▶ HEAD 751f309\n');
     expect(text).not.toContain('branched off');
+  });
+
+  test.each([
+    ['a short hash', '35e3b30'],
+    ['a full hash', '35e3b30aabbccddeeff001122334455667788990']
+  ])('shows a commit deployed that is given as %s once, at both ends of both lines', (_, ref) => {
+    const commit = '35e3b30aabbccddeeff001122334455667788990';
+    const record = gateRecordWith({
+      deployed: revision(ref, commit),
+      head: revision(ref, commit)
+    });
+    const text = shown(record);
+
+    expect(text).toContain('  production matches 35e3b30  ✓ no drift\n');
+    expect(text).toContain('  35e3b30 ──▶ 35e3b30\n');
+  });
+
+  test('shows a commit deployed that is a name with its short hash, as before', () => {
+    const record = gateRecordWith({
+      deployed: revision('v1.4.0', '35e3b30aabbccddeeff001122334455667788990')
+    });
+
+    expect(shown(record)).toContain('  production matches v1.4.0 35e3b30  ✓ no drift\n');
   });
 
   test('shows the name it is given for the head, not the ref as typed, and leaves the record alone', () => {
@@ -315,6 +352,15 @@ describe('renderGate: the direction and the counts', () => {
 });
 
 describe('renderGate: the drift', () => {
+  test('names the commit deployed once in the next step when it was given as a hash', () => {
+    const record = gateRecordWith({
+      drift: [CHANGES['table-removed']],
+      deployed: revision('35e3b30', '35e3b30e43eb0f1c2d3e4f5a6b7c8d9e0f1a2b3c')
+    });
+
+    expect(shown(record)).toContain('If production is not at 35e3b30, give the commit');
+  });
+
   test('tells the drift under its heading, as a tree by table, saying which side has what', () => {
     const record = gateRecordWith({
       drift: [
@@ -344,7 +390,7 @@ describe('renderGate: the drift', () => {
         '  ├─ ✗ email   differs: nullable on production, NOT NULL expected',
         '  └─ ✗ age     column only on production (integer, NOT NULL, default 0)',
         '',
-        '  Next: put production right, or deploy what it holds. Nothing lets drift through.',
+        '  Next: put production right, or deploy what it holds. Nothing lets drift through. If production is not at main aaaaaaa, give the commit deployed there with --deployed.',
         '',
         ...SCOPE,
         ''
@@ -601,26 +647,165 @@ describe('renderGate: the findings and the changes', () => {
     expect(text).not.toContain('already deployed');
   });
 
-  test('puts a note under a danger blocked that an entry nearly names, and the entry to paste, with the database', () => {
+  test('puts a note under a danger blocked that an entry nearly names by a name: the commit deployed has it under another, and the entry to paste, with the database', () => {
     const findings = [DANGERS['column-dropped']];
     const { accepted, accepting } = acceptingOf({
       file: {
-        entries: [entryFor('column-dropped', { keys: { column: 'nikname' }, line: 7 })],
+        entries: [entryFor('column-dropped', { keys: { column: 'nickname2' }, line: 7 })],
         earlier: [],
         path: FILE,
         shown: FILE
       },
       findings,
       database: 'main',
-      entryDatabase: 'main'
+      entryDatabase: 'main',
+      matching: 'final_type'
     });
 
     const text = shown(gateRecordWith({ findings, accepted }), undefined, undefined, accepting);
 
-    expect(text).toContain(`${FILE}:7 names nikname: did you mean nickname?`);
+    expect(text).toContain(
+      `${FILE}:7 accepts it as nickname2; the commit deployed, main aaaaaaa, has it as nickname: accept it under that name for this deploy`
+    );
+    expect(text).not.toContain('did you mean');
     expect(text).toContain(
       '    column: nickname\n    database: main\n    reason: <why it is safe>'
     );
+  });
+
+  test.each([
+    ['schema', 'public'],
+    ['table', 'users'],
+    ['column', 'id']
+  ])(
+    'words a near miss on %s of a type change as the name the commit deployed has',
+    (key, found) => {
+      const findings = [DANGERS['type-changed']];
+      const { accepting } = acceptingOf({
+        file: {
+          entries: [
+            entryFor('type-changed', { keys: { [key]: 'other', from: 'smallint' }, line: 2 })
+          ],
+          earlier: [],
+          path: FILE,
+          shown: FILE
+        },
+        findings,
+        matching: 'final_type'
+      });
+
+      const text = shown(gateRecordWith({ findings }), undefined, undefined, accepting);
+
+      expect(text).toContain(
+        `${FILE}:2 accepts it as other; the commit deployed, main aaaaaaa, has it as ${found}: accept it under that name for this deploy`
+      );
+    }
+  );
+
+  test('keeps a review’s words for a near miss on the final type of a type change', () => {
+    const findings = [DANGERS['type-changed']];
+    const { accepting } = acceptingOf({
+      file: {
+        entries: [
+          entryFor('type-changed', { keys: { from: 'smallint', to: 'numeric(10,2)' }, line: 2 })
+        ],
+        earlier: [],
+        path: FILE,
+        shown: FILE
+      },
+      findings,
+      matching: 'final_type'
+    });
+
+    const text = shown(gateRecordWith({ findings }), undefined, undefined, accepting);
+
+    expect(text).toContain(`${FILE}:2 names 'numeric(10,2)': did you mean bigint?`);
+    expect(text).not.toContain('the commit deployed,');
+  });
+
+  test('says a type change accepted by its final type, with what the entry says it went from', () => {
+    const findings = [DANGERS['type-changed']];
+    const { accepted, accepting } = acceptingOf({
+      file: {
+        entries: [entryFor('type-changed', { keys: { from: 'smallint' }, line: 2 })],
+        earlier: [],
+        path: FILE,
+        shown: FILE
+      },
+      findings,
+      matching: 'final_type'
+    });
+
+    const text = shown(gateRecordWith({ findings, accepted }), undefined, undefined, accepting);
+
+    expect(text).toContain(
+      `(accepted by its final type, ${FILE}:2; the entry says from smallint)  type-changed\n`
+    );
+    expect(text.split('\n')[0]).toContain('passed');
+    expect(text).not.toContain('already deployed');
+  });
+
+  test('says accepted earlier by its final type for an earlier entry, with the note under it', () => {
+    const findings = [DANGERS['type-changed']];
+    const { accepted, accepting } = acceptingOf({
+      file: {
+        entries: [entryFor('type-changed', { keys: { from: 'smallint' }, line: 2 })],
+        earlier: [2],
+        path: FILE,
+        shown: FILE
+      },
+      findings,
+      matching: 'final_type'
+    });
+
+    const text = shown(gateRecordWith({ findings, accepted }), undefined, undefined, accepting);
+
+    expect(text).toContain(
+      `(accepted earlier by its final type, ${FILE}:2; the entry says from smallint)  type-changed\n`
+    );
+    expect(text).toContain('the entry was already deployed: check that its reason still holds\n');
+  });
+
+  test('reads a type change whose from matched too as an exact match, whichever the way', () => {
+    const findings = [DANGERS['type-changed']];
+    const { accepted, accepting } = acceptingOf({
+      file: {
+        entries: [entryFor('type-changed', { line: 2 })],
+        earlier: [],
+        path: FILE,
+        shown: FILE
+      },
+      findings,
+      matching: 'final_type'
+    });
+
+    const text = shown(gateRecordWith({ findings, accepted }), undefined, undefined, accepting);
+
+    expect(text).toContain(`(accepted, ${FILE}:2)  type-changed\n`);
+    expect(text).not.toContain('final type');
+  });
+
+  test('says the same verdict and counts for a match by its final type as for an exact one', () => {
+    const findings = [DANGERS['type-changed']];
+    const make = (from: string) => {
+      const { accepted, accepting } = acceptingOf({
+        file: {
+          entries: [entryFor('type-changed', { keys: { from }, line: 2 })],
+          earlier: [],
+          path: FILE,
+          shown: FILE
+        },
+        findings,
+        matching: 'final_type'
+      });
+      return shown(gateRecordWith({ findings, accepted }), undefined, undefined, accepting);
+    };
+
+    const [exactLines, typeLines] = [make('integer'), make('smallint')].map((text) =>
+      text.split('\n').filter((line) => !line.includes('(accepted'))
+    );
+
+    expect(typeLines).toEqual(exactLines);
   });
 
   test('puts no note under a danger the flag accepted though an entry nearly names it', () => {
@@ -674,8 +859,27 @@ describe('renderGate: what to do next and the links', () => {
     const record = gateRecordWith({ drift: [CHANGES['table-removed']] });
 
     expect(shown(record)).toContain(
-      '  Next: put production right, or deploy what it holds. Nothing lets drift through.\n'
+      '  Next: put production right, or deploy what it holds. Nothing lets drift through. If production is not at main aaaaaaa, give the commit deployed there with --deployed.\n'
     );
+  });
+
+  test('names the environment, the deployed ref and its short commit in the drift’s second sentence', () => {
+    const record = gateRecordWith({
+      environment: 'eu-production',
+      deployed: revision('v1.2.0', '35e3b30a2b3c4d5e6f708192a3b4c5d6e7f80910'),
+      drift: [CHANGES['table-removed']]
+    });
+
+    expect(shown(record)).toContain(
+      'If eu-production is not at v1.2.0 35e3b30, give the commit deployed there with --deployed.\n'
+    );
+  });
+
+  test('does not say the second sentence without drift, whatever else blocks', () => {
+    const blocked = gateRecordWith({ findings: [FINDINGS['column-dropped']] });
+
+    expect(shown(blocked)).not.toContain('--deployed');
+    expect(shown(gateRecordWith())).not.toContain('--deployed');
   });
 
   test('says the drift’s step, not the danger’s, when there is both', () => {
@@ -875,6 +1079,17 @@ describe('renderGate: an entry for another database, a new file and changes not 
     expect(text).toContain(
       `\n  • ${FILE} has changes that are not committed: the gate reads the commit (main bbbbbbb)\n\n  Next: fix the danger`
     );
+  });
+
+  test('shows a head given as a hash once in the hint', () => {
+    const { accepted, accepting } = acceptingOn([]);
+
+    const text = shown(gateRecordWith({ findings, accepted }), undefined, 'bbbbbbb', {
+      ...accepting,
+      uncommitted: true
+    });
+
+    expect(text).toContain('the gate reads the commit (bbbbbbb)\n');
   });
 
   test('says nothing of uncommitted changes when there are none', () => {

@@ -481,7 +481,7 @@ export function revision(ref: string, commit: string): ReviewRevision {
 export function gateRecordWith(parts: Partial<GateInput> = {}): GateRecord {
   return gateRecordOf({
     version: '0.0.0-dev',
-    base: revision('main', 'a'.repeat(40)),
+    deployed: revision('main', 'a'.repeat(40)),
     head: revision('feat/x', 'b'.repeat(40)),
     postgresVersion: POSTGRES_VERSION,
     submodules: false,

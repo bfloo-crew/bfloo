@@ -2,7 +2,7 @@
 // value: where a project may start, the guess, git asked, the questions on a terminal, the config
 // written whole, its `.env` files kept out of git, and the report, whose words are the report's
 
-import { asCommand, asName, asPath, plain, say, type Words } from '@bfloo/words';
+import { asCommand, asName, asPath, asTyped, plain, say, type Words } from '@bfloo/words';
 
 import { firstConfig } from '../../config/first.ts';
 import { readConfig } from '../../config/read.ts';
@@ -30,7 +30,8 @@ import {
   type FoundConnection,
   guessConnections
 } from '../../variables/guess.ts';
-import { DEFAULT_DATABASE, DEFAULT_ENVIRONMENT } from './constants.ts';
+import { DEFAULT_ENVIRONMENT } from './constants.ts';
+import { databaseNamedAfter } from './database-name.ts';
 import { askVariable, askWhichGuess, confirmPlan, withVariable } from './questions.ts';
 import {
   type Ending,
@@ -63,7 +64,7 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
       const summary =
         name === ''
           ? say`${asCommand(flag)} needs a name`
-          : say`${asCommand(flag)} ${asName(name)} isn't a name bfloo takes`;
+          : say`${asCommand(flag)} ${asTyped(asName(name))} isn't a name bfloo takes`;
       return wrongOption(summary, format, { field: { label: 'rule', value: [problem] } });
     }
   }
@@ -77,13 +78,13 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
   switch (place.found) {
     case 'missing':
       return wrongOption(
-        say`${asCommand('--dir')} ${asPath(dir ?? '')} names no folder`,
+        say`${asCommand('--dir')} ${asTyped(asPath(dir ?? ''))} names no folder`,
         format,
         dir?.startsWith('~') === true ? { field: { label: 'hint', value: [TILDE_HINT] } } : {}
       );
     case 'not_folder':
       return wrongOption(
-        say`${asCommand('--dir')} ${asPath(dir ?? '')} names a file, not a folder`,
+        say`${asCommand('--dir')} ${asTyped(asPath(dir ?? ''))} names a file, not a folder`,
         format
       );
     case 'in_git_folder':
@@ -144,7 +145,7 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
     root,
     where: shownPath(cwd, root),
     config: shownPath(cwd, configOf(root)),
-    database: database ?? DEFAULT_DATABASE,
+    database: database ?? databaseNamedAfter(root),
     environment: environment ?? DEFAULT_ENVIRONMENT,
     connection,
     source: chosen === undefined ? 'none' : chosen.files.length === 0 ? 'shell' : 'files',
@@ -223,9 +224,10 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
  * `bfloo init`: starts a project, its first `bfloo/config.yaml` written from the database address
  * the project already sets (`guessConnections`): in `.env.local`, `.env.development`, `.env` or
  * the shell, as `DATABASE_URL`, `POSTGRES_URL` or their parts, never a value. One database and one
- * environment, `main` and `local` unless `--db` and `--env` say otherwise; the `.env` files it
- * lists added to the project's `.gitignore` where git doesn't keep them out already, a file git
- * tracks left as it is, with what to do. The database is written as its name alone, `main: {}`.
+ * environment, named after the project's folder (`databaseNamedAfter`) and `local` unless `--db`
+ * and `--env` say otherwise; the `.env` files it lists added to the project's `.gitignore` where
+ * git doesn't keep them out already, a file git tracks left as it is, with what to do. The
+ * database is written as its name alone, `shop: {}`.
  *
  * **Where:** the folder bfloo runs in, or `--dir`'s, by its real path; refused when it is in a
  * project, its own or one above, which a new project would hide.
@@ -254,7 +256,11 @@ export const INIT: Command = {
   ],
   options: {
     dir: { type: 'string', value: 'folder', description: 'Start the project in this folder' },
-    db: { type: 'string', value: 'name', description: "The database's name, main by default" },
+    db: {
+      type: 'string',
+      value: 'name',
+      description: "The database's name; the project folder's name when left out"
+    },
     env: { type: 'string', value: 'name', description: "The environment's name, local by default" },
     yes: { type: 'boolean', short: 'y', description: 'Take the guesses without asking' },
     'no-gitignore': { type: 'boolean', description: say`Leave ${asPath('.gitignore')} alone` },

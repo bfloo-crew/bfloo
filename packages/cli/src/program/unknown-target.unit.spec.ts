@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asName, asPath, say } from '@bfloo/words';
+import { asName, asPath, asTyped, say } from '@bfloo/words';
 
 import { render } from '../output/terminal.ts';
 import type { UnknownTarget } from '../project/targets.ts';
@@ -15,13 +15,13 @@ const CONFIG_PATH = asPath('bfloo/config.yaml');
 // An environment refused with the one it likely meant
 const MEANT: UnknownTarget = {
   kind: 'unknown_environment',
-  problem: say`${CONFIG_PATH} has no environment ${asName('prod')}. Did you mean ${asName('production')}?`
+  problem: say`${CONFIG_PATH} has no environment ${asTyped(asName('prod'))}. Did you mean ${asName('production')}?`
 };
 
 // An environment refused, with every one there is
 const LISTED: UnknownTarget = {
   kind: 'unknown_environment',
-  problem: say`${CONFIG_PATH} has no environment ${asName('qa')}`,
+  problem: say`${CONFIG_PATH} has no environment ${asTyped(asName('qa'))}`,
   known: {
     label: 'environments',
     names: say`${asName('local')}, ${asName('staging')} and ${asName('production')}`
@@ -31,7 +31,7 @@ const LISTED: UnknownTarget = {
 // A database refused in an environment, with every one it lists
 const DATABASE: UnknownTarget = {
   kind: 'unknown_database',
-  problem: say`${CONFIG_PATH} has no database ${asName('billing')} in ${asName('production')}`,
+  problem: say`${CONFIG_PATH} has no database ${asTyped(asName('billing'))} in ${asName('production')}`,
   known: { label: 'databases', names: say`${asName('main')}` }
 };
 
@@ -43,7 +43,7 @@ describe('unknownTarget', () => {
       exitCode: 2,
       stdout: [],
       stderr: [
-        '✗ bfloo/config.yaml has no environment prod. Did you mean production?',
+        "✗ bfloo/config.yaml has no environment 'prod'. Did you mean production?",
         '',
         '  Next: bfloo env lists every environment and what it reads.',
         ''
@@ -54,7 +54,7 @@ describe('unknownTarget', () => {
   test('lists every name there is as a field when none is near', () => {
     expect(render(unknownTarget(LISTED, 'text').stderr, 0)).toBe(
       [
-        '✗ bfloo/config.yaml has no environment qa',
+        "✗ bfloo/config.yaml has no environment 'qa'",
         '',
         '  environments   local, staging and production',
         '',
@@ -67,7 +67,7 @@ describe('unknownTarget', () => {
   test('says where the databases are listed for a database', () => {
     expect(render(unknownTarget(DATABASE, 'text').stderr, 0)).toBe(
       [
-        '✗ bfloo/config.yaml has no database billing in production',
+        "✗ bfloo/config.yaml has no database 'billing' in production",
         '',
         '  databases   main',
         '',
@@ -89,13 +89,13 @@ describe('unknownTarget', () => {
     {
       case: 'a name meant',
       unknown: MEANT,
-      message: 'bfloo/config.yaml has no environment prod. Did you mean production?'
+      message: "bfloo/config.yaml has no environment 'prod'. Did you mean production?"
     },
     {
       case: 'the names there are',
       unknown: LISTED,
       message:
-        'bfloo/config.yaml has no environment qa. The environments are local, staging and production.'
+        "bfloo/config.yaml has no environment 'qa'. The environments are local, staging and production."
     }
   ])('says $case as a sentence in a --json problem, with its kind', ({ unknown, message }) => {
     const outcome = unknownTarget(unknown, 'json');

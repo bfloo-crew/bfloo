@@ -1,8 +1,9 @@
-// `shortCommit`: a full commit hash as its first seven characters, anything else as it is
+// `shortCommit`: a full commit hash as its first seven characters, anything else as it is;
+// `commitWords`: a commit as a report names it; `namesCommit`: whether a ref is the commit's hash
 
 import { describe, expect, test } from 'bun:test';
 
-import { shortCommit } from './git.ts';
+import { commitWords, namesCommit, shortCommit } from './git.ts';
 
 describe('shortCommit', () => {
   test.each([
@@ -18,4 +19,36 @@ describe('shortCommit', () => {
       expect(shortCommit(ref)).toBe(ref);
     }
   );
+});
+
+describe('commitWords', () => {
+  const full = '35e3b30e43eb0f1c2d3e4f5a6b7c8d9e0f1a2b3c';
+
+  test('says the name and the short hash for a name that is a ref', () => {
+    expect(commitWords('main', full)).toBe('main 35e3b30');
+  });
+
+  test.each(['35e3', '35e3b30', '35e3b30e4', '35e3b30e43eb', full, full.toUpperCase()])(
+    'says the short hash alone when the name is %p',
+    (name) => {
+      expect(commitWords(name, full)).toBe('35e3b30');
+    }
+  );
+
+  test('says both for a name that starts no hash of the commit', () => {
+    expect(commitWords('dead', full)).toBe('dead 35e3b30');
+    expect(commitWords('main', full)).toBe('main 35e3b30');
+  });
+});
+
+describe('namesCommit', () => {
+  const full = '35e3b30e43eb0f1c2d3e4f5a6b7c8d9e0f1a2b3c';
+
+  test.each(['35e3', '35e3b30e43eb', full, full.toUpperCase()])('is true for %p', (name) => {
+    expect(namesCommit(name, full)).toBe(true);
+  });
+
+  test.each(['35e', 'main', 'dead', '35e3b30x', 'v1.0', ''])('is false for %p', (name) => {
+    expect(namesCommit(name, full)).toBe(false);
+  });
 });

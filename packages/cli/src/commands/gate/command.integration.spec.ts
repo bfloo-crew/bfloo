@@ -2,8 +2,9 @@
 // in them, and a small migrator standing in for the team's tool: a deploy that passes, drift that
 // blocks, a danger that blocks and that `--accept-danger` lets through (drift never), the problems
 // with their exit codes, `--json` and `--record`, a target that is only read (its catalog
-// unchanged, a role with read rights alone able to run the gate), and the addresses kept out of
-// everything printed
+// unchanged, a role with read rights alone able to run the gate), what its commands are given (the
+// small environment, `--pass-env`, the address, bfloo's own docker with the whole shell) and what a
+// command that fails says it had, and the addresses kept out of everything printed
 
 import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -33,6 +34,7 @@ import { REPLAY_LOCK_KEY } from '../../pipeline/constants.ts';
 import { run } from '../../program/run.ts';
 import { VERSION } from '../../program/version.ts';
 import { FINDINGS_DOCS } from '../../review/constants.ts';
+import { fakeDocker } from '../../test/docker.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
 import { MASKED_VERSION, maskedVersion, versionOf } from '../../test/server-version.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
@@ -197,7 +199,7 @@ function argsWith(migrate: string, ...more: string[]): string[] {
   return [
     '--env',
     'production',
-    '--base',
+    '--deployed',
     'main~1',
     '--head',
     'main',
@@ -313,7 +315,7 @@ describePostgres("the run's server", () => {
       expect(written).toEqual({
         format_version: 1,
         bfloo_version: VERSION,
-        base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
+        deployed: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         environment: 'production',
         database: 'main',
@@ -414,7 +416,7 @@ describePostgres("the run's server", () => {
       const { repo, shell } = await addingATable();
 
       const outcome = await gate(
-        ['--env', 'production', '--base', 'main~1', '--migrate', MIGRATE, '--json'],
+        ['--env', 'production', '--deployed', 'main~1', '--migrate', MIGRATE, '--json'],
         repo,
         shell
       );
@@ -425,9 +427,9 @@ describePostgres("the run's server", () => {
       });
     });
 
-    test('replays from the commit named by --base, not from where the head branched off', async () => {
+    test('replays from the commit named by --deployed, not from where the head branched off', async () => {
       // `topic` branched off `main` after 001 and never merged `main` back; `main` moved on to
-      // 002, which the target holds: the merge base of the two (001) is not the base given
+      // 002, which the target holds: the merge base of the two (001) is not the commit given
       const repo = createRepo();
       commitFiles(repo, { 'bfloo/config.yaml': CONFIG, 'migrations/001.sql': USERS });
       git(repo, 'switch', '-q', '-c', 'topic');
@@ -460,7 +462,7 @@ describePostgres("the run's server", () => {
         [
           '--env',
           'production',
-          '--base',
+          '--deployed',
           'main',
           '--head',
           'topic',
@@ -475,7 +477,8 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(0);
       expect(printed.drift).toEqual([]);
-      expect(printed.base.commit).toBe(commitOf(repo, 'main'));
+      expect(printed.deployed.commit).toBe(commitOf(repo, 'main'));
+      expect(printed).not.toHaveProperty('base');
     });
   });
 
@@ -504,7 +507,7 @@ describePostgres("the run's server", () => {
           '  Changes',
           '  + posts   table added',
           '',
-          '  Next: put production right, or deploy what it holds. Nothing lets drift through.',
+          `  Next: put production right, or deploy what it holds. Nothing lets drift through. If production is not at main~1 ${shortOf(repo, 'main~1')}, give the commit deployed there with --deployed.`,
           '',
           ...SCOPE_LINES,
           LEFT_OUT_LINE
@@ -647,7 +650,7 @@ describePostgres("the run's server", () => {
       expect(printed).toEqual({
         format_version: 1,
         bfloo_version: VERSION,
-        base: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
+        deployed: { ref: 'main~1', commit: commitOf(repo, 'main~1') },
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         environment: 'production',
         database: 'main',
@@ -688,7 +691,7 @@ describePostgres("the run's server", () => {
   });
 
   describe('bfloo gate, a call that cannot be answered', () => {
-    test('refuses a call without --env, --base and --migrate with exit code 2', async () => {
+    test('refuses a call without --env, --deployed and --migrate with exit code 2', async () => {
       const outcome = await gate([], tempFolder(), {});
 
       expect(outcome).toEqual({
@@ -698,8 +701,26 @@ describePostgres("the run's server", () => {
           '✗ bfloo gate needs 3 more options',
           '',
           '  --env <name>          the environment in the config whose database is the target',
-          '  --base <ref>          the commit already deployed to the target',
+          '  --deployed <ref>      the commit deployed to the target now',
           '  --migrate <command>   the command that runs your migrations',
+          '',
+          '  Next: bfloo gate --help lists every option.'
+        )
+      });
+    });
+
+    test('refuses --base, which a review takes, and says the gate calls it --deployed', async () => {
+      const outcome = await gate(
+        ['--env', 'production', '--base', 'main~1', '--migrate', MIGRATE],
+        tempFolder(),
+        {}
+      );
+
+      expect(outcome).toEqual({
+        exitCode: 2,
+        stdout: '',
+        stderr: linesOf(
+          '✗ bfloo gate has no option --base. Did you mean --deployed?',
           '',
           '  Next: bfloo gate --help lists every option.'
         )
@@ -715,7 +736,7 @@ describePostgres("the run's server", () => {
       ).toEqual([
         'bfloo gate needs 3 more options.',
         '--env is needed: the environment in the config whose database is the target.',
-        '--base is needed: the commit already deployed to the target.',
+        '--deployed is needed: the commit deployed to the target now.',
         '--migrate is needed: the command that runs your migrations.',
         '--time-limit must be a whole number of minutes from 1 to 35791.'
       ]);
@@ -759,7 +780,7 @@ describePostgres("the run's server", () => {
       const { repo, shell } = await addingATable();
 
       const outcome = await gate(
-        ['--env', 'prodution', '--base', 'main~1', '--migrate', MIGRATE],
+        ['--env', 'prodution', '--deployed', 'main~1', '--migrate', MIGRATE],
         repo,
         shell
       );
@@ -767,7 +788,7 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(2);
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).toStartWith(
-        '✗ bfloo/config.yaml has no environment prodution. Did you mean production?\n'
+        "✗ bfloo/config.yaml has no environment 'prodution'. Did you mean production?\n"
       );
     });
 
@@ -791,7 +812,7 @@ describePostgres("the run's server", () => {
       const { repo, shell } = await addingATable();
 
       const outcome = await gate(
-        ['--env', 'both', '--base', 'main~1', '--migrate', MIGRATE],
+        ['--env', 'both', '--deployed', 'main~1', '--migrate', MIGRATE],
         repo,
         shell
       );
@@ -889,14 +910,14 @@ describePostgres("the run's server", () => {
       const { repo, shell } = await addingATable();
 
       const outcome = await gate(
-        ['--env', 'production', '--base', 'nowhere', '--migrate', MIGRATE],
+        ['--env', 'production', '--deployed', 'nowhere', '--migrate', MIGRATE],
         repo,
         shell
       );
 
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toStartWith(
-        '✗ bfloo gate could not be made: nowhere names no commit here\n\n  ref      nowhere\n  option   --base\n'
+        "✗ bfloo gate could not be made: 'nowhere' names no commit here\n\n  ref      nowhere\n  option   --deployed\n"
       );
     });
   });
@@ -967,6 +988,292 @@ describePostgres("the run's server", () => {
       );
 
       expect(rows).toEqual([]);
+    });
+  });
+
+  describe('bfloo gate, what its commands are given', () => {
+    // The variables a command saw, by name, as `env` printed them; the ones its shell adds
+    // itself (`PWD`, `SHLVL`, `_`) are left out
+    function variablesOf(printed: string): Record<string, string> {
+      const own = new Set(['PWD', 'OLDPWD', 'SHLVL', '_']);
+      return Object.fromEntries(
+        printed
+          .split('\n')
+          .filter((line) => line.includes('='))
+          .map((line): [string, string] => [
+            line.slice(0, line.indexOf('=')),
+            line.slice(line.indexOf('=') + 1)
+          ])
+          .filter(([name]) => !own.has(name))
+      );
+    }
+
+    // A deploy that adds a table, whose migrate command writes its environment to a file first:
+    // the shell is the deploy's, with `extra` besides; the variables the command saw, and the
+    // throwaway's connection
+    async function seenBy(extra: Record<string, string>, ...more: string[]) {
+      const { repo, shell, throwaway } = await addingATable();
+      const seen = join(tempFolder(), 'environment.txt');
+
+      const outcome = await gate(
+        argsWith(`env > "${seen}" && ${MIGRATE}`, '--json', ...more),
+        repo,
+        { ...shell, ...extra }
+      );
+      return {
+        outcome,
+        throwaway: throwaway.connection,
+        seen: variablesOf(readFileSync(seen, 'utf8'))
+      };
+    }
+
+    test('gives the migrate command the small environment alone, and the throwaway’s address', async () => {
+      const { outcome, throwaway, seen } = await seenBy({
+        HOME: '/home/ci',
+        LANG: 'C.UTF-8',
+        LC_TIME: 'C',
+        LC_ALL: 'C',
+        TZ: 'UTC',
+        CI: 'true',
+        DEPLOY_SECRET: 'deploys',
+        AWS_SECRET_ACCESS_KEY: 'cloud'
+      });
+
+      expect(outcome.exitCode).toBe(0);
+      expect(Object.keys(seen).sort()).toEqual([
+        'CI',
+        'DATABASE_URL',
+        'HOME',
+        'LANG',
+        'LC_ALL',
+        'LC_TIME',
+        'PATH',
+        'TZ'
+      ]);
+      expect(seen).toMatchObject({ HOME: '/home/ci', LC_ALL: 'C', CI: 'true' });
+      expect(seen.DATABASE_URL).toBe(urlOf(throwaway));
+    });
+
+    test('gives it none of the deploy’s secrets, its replay address or the target’s', async () => {
+      const { seen } = await seenBy({ DEPLOY_SECRET: 'deploys' });
+
+      expect(seen).not.toHaveProperty('DEPLOY_SECRET');
+      expect(seen).not.toHaveProperty('BFLOO_REPLAY_DATABASE_URL');
+      expect(seen).not.toHaveProperty('PRODUCTION_DATABASE_URL');
+      expect(seen).not.toHaveProperty('GIT_CONFIG_GLOBAL');
+    });
+
+    test('gives it the variables --pass-env names that the shell has, and not those it lacks', async () => {
+      const { outcome, seen } = await seenBy(
+        { NPM_TOKEN: 'registry', HTTPS_PROXY: 'proxy', OTHER: 'not named' },
+        '--pass-env',
+        ' NPM_TOKEN , HTTPS_PROXY,NPM_TOKEN,MISSING '
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(seen).toMatchObject({ NPM_TOKEN: 'registry', HTTPS_PROXY: 'proxy' });
+      expect(seen).not.toHaveProperty('OTHER');
+      expect(seen).not.toHaveProperty('MISSING');
+    });
+
+    test('lets nothing override the address, its variable named in --pass-env included', async () => {
+      const { outcome, throwaway, seen } = await seenBy(
+        { DATABASE_URL: 'postgresql://evil' },
+        '--pass-env',
+        'DATABASE_URL'
+      );
+
+      expect(outcome.exitCode).toBe(0);
+      expect(seen.DATABASE_URL).toBe(urlOf(throwaway));
+    });
+
+    test('gives the address in the variable --url-variable names, and no DATABASE_URL', async () => {
+      const { throwaway, seen } = await seenBy(
+        { DATABASE_URL: 'postgresql://not-given' },
+        '--url-variable',
+        'APP_DB'
+      );
+
+      expect(seen.APP_DB).toBe(urlOf(throwaway));
+      expect(seen).not.toHaveProperty('DATABASE_URL');
+    });
+
+    test('runs bfloo’s own docker with the whole shell, a variable that is not listed included', async () => {
+      // No address for the throwaway, so bfloo starts one with the fake docker, which writes what
+      // it sees and fails to start it
+      const { repo, shell } = await addingATable();
+      const docker = fakeDocker(`echo "$DEPLOY_SECRET" > "$(dirname "$0")/seen"\nexit 1`);
+      const { BFLOO_REPLAY_DATABASE_URL: _given, ...others } = shell;
+
+      const outcome = await gate(argsOf(), repo, {
+        ...others,
+        PATH: `${docker.folder}:${gitEnvironment().PATH}`,
+        DEPLOY_SECRET: 'docker-sees-this'
+      });
+
+      expect(outcome.exitCode).toBe(4);
+      expect(readFileSync(join(docker.folder, 'seen'), 'utf8').trim()).toBe('docker-sees-this');
+    });
+
+    test('refuses a variable the target is reached by in --pass-env, with 2, before the target is checked', async () => {
+      const { repo, shell } = await addingATable();
+      const ran = join(tempFolder(), 'ran');
+      // A target that could not be reached: the call is refused before anyone looks
+      const unreachable = `postgresql://app:hunter2secret@127.0.0.1:${await closedPort()}/prod`;
+
+      const outcome = await gate(
+        argsWith(`touch "${ran}"; ${MIGRATE}`, '--pass-env', 'NPM_TOKEN,PRODUCTION_DATABASE_URL'),
+        repo,
+        { ...shell, PRODUCTION_DATABASE_URL: unreachable }
+      );
+
+      expect(outcome).toEqual({
+        exitCode: 2,
+        stdout: '',
+        stderr: linesOf(
+          '✗ bfloo gate never gives your commands the variables its target is reached by',
+          '',
+          '  variable   PRODUCTION_DATABASE_URL',
+          '',
+          '  Next: leave PRODUCTION_DATABASE_URL out of --pass-env.'
+        )
+      });
+      expect(existsSync(ran)).toBe(false);
+    });
+
+    test('says it as an invalid_option problem for --json', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await gate(
+        argsOf('--json', '--pass-env', 'PRODUCTION_DATABASE_URL'),
+        repo,
+        shell
+      );
+
+      expect(outcome.exitCode).toBe(2);
+      expect(JSON.parse(outcome.stdout).problems).toEqual([
+        {
+          kind: 'invalid_option',
+          message:
+            'bfloo gate never gives your commands the variables its target is reached by: PRODUCTION_DATABASE_URL. Leave PRODUCTION_DATABASE_URL out of --pass-env.'
+        }
+      ]);
+    });
+
+    test('refuses a libpq variable in --pass-env with 2, as it refuses a name that is no variable’s', async () => {
+      const { repo, shell } = await addingATable();
+
+      const outcome = await gate(argsOf('--pass-env', 'PGPASSWORD,1X'), repo, shell);
+
+      expect(outcome.exitCode).toBe(2);
+      expect(outcome.stdout).toBe('');
+      expect(outcome.stderr).toContain(
+        `✗ --pass-env can't give 'PGPASSWORD': libpq's variables are never passed to your commands; the throwaway's address is in DATABASE_URL`
+      );
+      expect(outcome.stderr).toContain(`and '1X' is not one`);
+    });
+  });
+
+  describe('bfloo gate, a command that fails says what it had', () => {
+    // A deploy that adds a table, run with this migrate command, the shell's extra variables and
+    // more arguments: the exit code and the text on stderr, and the `--json` message of its one
+    // problem from a run of its own on an empty throwaway database
+    async function failed(migrate: string, extra: Record<string, string>, ...more: string[]) {
+      const { repo, shell } = await addingATable();
+      const given = { ...shell, ...extra };
+      const text = await gate(argsWith(migrate, ...more), repo, given);
+      const json = await gate(
+        argsWith(migrate, '--json', ...more),
+        repo,
+        (await withEmptyThrowaway(given)).shell
+      );
+      return {
+        exitCode: text.exitCode,
+        stderr: text.stderr,
+        message: String(JSON.parse(json.stdout).problems[0].message),
+        repo
+      };
+    }
+
+    test('names the variables it was given, after how it ended, and how to pass more', async () => {
+      const outcome = await failed('exit 3', { HOME: '/h', LANG: 'C', CI: 'true' });
+
+      expect(outcome.exitCode).toBe(4);
+      expect(outcome.stderr).toContain(
+        linesOf(
+          '  command       exit 3',
+          `  commit        ${shortOf(outcome.repo, 'main~1')} (main~1)`,
+          '  ended         exit code 3',
+          '  printed       nothing',
+          '  environment   PATH, HOME, LANG, CI and DATABASE_URL; pass more with --pass-env'
+        )
+      );
+    });
+
+    test('says the same in the --json message, as it says the other fields', async () => {
+      const outcome = await failed('exit 3', { HOME: '/h' });
+
+      expect(outcome.message).toContain(
+        ' ended: exit code 3. printed: nothing. environment: PATH, HOME and DATABASE_URL; pass more with --pass-env. '
+      );
+    });
+
+    test('says the passed variables in the order given, and the address’s variable last', async () => {
+      const outcome = await failed(
+        'exit 3',
+        { NPM_TOKEN: 't', HTTPS_PROXY: 'p' },
+        '--pass-env',
+        'HTTPS_PROXY,NPM_TOKEN',
+        '--url-variable',
+        'APP_DB'
+      );
+
+      expect(outcome.stderr).toContain(
+        '  environment   PATH, HTTPS_PROXY, NPM_TOKEN and APP_DB; pass more with --pass-env\n'
+      );
+    });
+
+    test('says a variable asked for and not set, and holds no value', async () => {
+      const one = await failed(
+        'exit 3',
+        { NPM_TOKEN: 'registry-token' },
+        '--pass-env',
+        'HTTPS_PROXY,NPM_TOKEN'
+      );
+      const two = await failed('exit 3', {}, '--pass-env', 'NPM_TOKEN,HTTPS_PROXY');
+
+      expect(one.stderr).toContain(
+        '  environment   PATH, NPM_TOKEN and DATABASE_URL; HTTPS_PROXY is not set; pass more with --pass-env\n'
+      );
+      expect(two.stderr).toContain(
+        '  environment   PATH and DATABASE_URL; NPM_TOKEN and HTTPS_PROXY are not set; pass more with --pass-env\n'
+      );
+      expect(one.stderr).not.toContain('registry-token');
+      expect(one.message).not.toContain('registry-token');
+    });
+
+    test('says it for the install command, which gets the same environment', async () => {
+      const installing = await failed('true', {}, '--install', 'exit 5');
+
+      expect(installing.stderr).toContain('the install command failed at the deployed commit');
+      expect(installing.stderr).toContain(
+        '  environment   PATH and DATABASE_URL; pass more with --pass-env\n'
+      );
+    });
+
+    test('says it when the migrate command ends with 0 and made no tables', async () => {
+      const outcome = await failed('true', { LANG: 'C' });
+
+      expect(outcome.stderr).toContain('the migrate command made no tables');
+      expect(outcome.stderr).toContain(
+        linesOf(
+          '  ended         exit code 0 at both',
+          '  environment   PATH, LANG and DATABASE_URL; pass more with --pass-env'
+        )
+      );
+      expect(outcome.message).toContain(
+        'environment: PATH, LANG and DATABASE_URL; pass more with --pass-env.'
+      );
     });
   });
 
@@ -1073,7 +1380,7 @@ describePostgres("the run's server", () => {
         '  Changes',
         '  + posts   table added',
         '',
-        '  Next: put production right, or deploy what it holds. Nothing lets drift through.',
+        `  Next: put production right, or deploy what it holds. Nothing lets drift through. If production is not at main~1 ${shortOf(repo, 'main~1')}, give the commit deployed there with --deployed.`,
         '',
         ...SCOPE_LINES,
         LEFT_OUT_LINE
@@ -1225,9 +1532,10 @@ describePostgres("the run's server", () => {
         stderr: linesOf(
           '✗ bfloo gate could not be made: the migrate command made no tables',
           '',
-          '  command   true',
-          `  commits   main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}`,
-          '  ended     exit code 0 at both',
+          '  command       true',
+          `  commits       main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}`,
+          '  ended         exit code 0 at both',
+          '  environment   PATH and DATABASE_URL; pass more with --pass-env',
           '',
           '  Next: check that the command runs your migrations on the database in DATABASE_URL.',
           `  See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`
@@ -1275,7 +1583,7 @@ describePostgres("the run's server", () => {
         problems: [
           {
             kind: 'replay_failed',
-            message: `bfloo gate could not be made: the migrate command made no tables. command: true. commits: main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}. ended: exit code 0 at both. Check that the command runs your migrations on the database in MIGRATIONS_URL. See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`
+            message: `bfloo gate could not be made: the migrate command made no tables. command: true. commits: main~1 ${shortOf(repo, 'main~1')} and main ${shortOf(repo, 'main')}. ended: exit code 0 at both. environment: PATH and MIGRATIONS_URL; pass more with --pass-env. Check that the command runs your migrations on the database in MIGRATIONS_URL. See what a migrate command must do: ${MANUAL_FOLDER}migrate-command.md`
           }
         ]
       });
@@ -1412,7 +1720,7 @@ describePostgres("the run's server", () => {
       const { repo, shell } = await addingATable();
 
       const outcome = await refusedGate(
-        ['--env', 'production', '--base', 'main~1', '--head', 'nowhere', '--migrate', MIGRATE],
+        ['--env', 'production', '--deployed', 'main~1', '--head', 'nowhere', '--migrate', MIGRATE],
         repo,
         shell
       );
@@ -1420,7 +1728,7 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).toStartWith(
-        '✗ bfloo gate could not be made: nowhere names no commit here\n\n  ref      nowhere\n  option   --head\n'
+        "✗ bfloo gate could not be made: 'nowhere' names no commit here\n\n  ref      nowhere\n  option   --head\n"
       );
       expect(outcome.wrote).toBe(false);
     });
@@ -1577,7 +1885,7 @@ describePostgres("the run's server", () => {
       ]);
       // A blank line first, which sets the error apart from the checklist above it
       expect(render(outcome.stderr, 0)).toStartWith(
-        '\n✗ bfloo gate could not be made: the install command failed at the base commit\n'
+        '\n✗ bfloo gate could not be made: the install command failed at the deployed commit\n'
       );
     });
 
@@ -1586,7 +1894,7 @@ describePostgres("the run's server", () => {
       const shown = recordedProgress();
 
       const outcome = await run(
-        ['gate', '--env', 'production', '--base', 'main~1', '--migrate', MIGRATE],
+        ['gate', '--env', 'production', '--deployed', 'main~1', '--migrate', MIGRATE],
         COMMANDS,
         { cwd: repo, shell, progress: shown.start }
       );
@@ -1704,7 +2012,7 @@ describePostgres("the run's server", () => {
           '     │ reason: <why it is safe>',
           '',
           '  2  bfloo/accepted-dangers.yaml:6:11  dangers[1].code',
-          '     index-added is a note, not a danger: only dangers are accepted.',
+          "     'index-added' is a note, not a danger: only dangers are accepted.",
           '',
           '  Next: put them right in bfloo/accepted-dangers.yaml.',
           `  See every option: ${ACCEPTED_DANGERS_DOCS}`
@@ -1743,7 +2051,7 @@ describePostgres("the run's server", () => {
           line: 6,
           column: 11,
           path: 'dangers[1].code',
-          message: 'index-added is a note, not a danger: only dangers are accepted.'
+          message: "'index-added' is a note, not a danger: only dangers are accepted."
         }
       ]);
     });
@@ -1861,7 +2169,7 @@ describePostgres("the run's server", () => {
 
       expect(refused.exitCode).toBe(4);
       expect(refused.stderr).toContain(
-        "analitics isn't one of the databases in bfloo/config.yaml: did you mean analytics?"
+        "'analitics' isn't one of the databases in bfloo/config.yaml: did you mean analytics?"
       );
       expect((await gate(argsOf(), right.repo, right.shell)).exitCode).toBe(0);
     });
@@ -1921,6 +2229,7 @@ describePostgres("the run's server", () => {
           code: 'column-dropped',
           accepted: {
             by: 'file',
+            match: 'exact',
             entry: {
               path: 'bfloo/accepted-dangers.yaml',
               line: 2,
@@ -1963,6 +2272,7 @@ describePostgres("the run's server", () => {
       expect(printed.outcome).toBe('passed');
       expect(printed.findings[0].accepted).toEqual({
         by: 'file',
+        match: 'exact',
         entry: {
           path: 'bfloo/accepted-dangers.yaml',
           line: 2,
@@ -2084,7 +2394,7 @@ describePostgres("the run's server", () => {
       expect(outcome.stdout).not.toContain('database:');
     });
 
-    test('blocks a danger an entry nearly names, with a note under the row', async () => {
+    test('blocks a danger an entry nearly names by a name, with the note that the commit deployed has the other name', async () => {
       const { repo, shell } = await droppingWith(entryFor('emial'));
 
       const outcome = await gate(argsOf(), repo, shell);
@@ -2092,7 +2402,7 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(1);
       expect(outcome.stdout).toContain(
         '  └─ ✗ email   dropped: its data is lost  column-dropped\n' +
-          '               bfloo/accepted-dangers.yaml:2 names emial: did you mean email?\n'
+          `               bfloo/accepted-dangers.yaml:2 accepts it as emial; the commit deployed, main~1 ${shortOf(repo, 'main~1')}, has it as email: accept it under that name for this deploy\n`
       );
       expect(outcome.stdout).toContain(
         '  Next: fix the danger, or accept it: add this entry to bfloo/accepted-dangers.yaml in a pull request.'
@@ -2164,7 +2474,7 @@ describePostgres("the run's server", () => {
       const args = [
         '--env',
         'production',
-        '--base',
+        '--deployed',
         'main~2',
         '--head',
         'main~1',
@@ -2186,6 +2496,219 @@ describePostgres("the run's server", () => {
 
       expect(outcome.stdout).not.toContain('not committed');
       expect(JSON.parse(outcome.stdout).outcome).toBe('blocked');
+    });
+  });
+
+  describe('bfloo gate, a deploy that spans several pull requests', () => {
+    // A file of accepted dangers with one entry on line 2: a drop of a column of `users`
+    const dropOf = (column: string) =>
+      [
+        'dangers:',
+        '  - code: column-dropped',
+        '    schema: public',
+        '    table: users',
+        `    column: ${column}`,
+        '    reason: Unused since March.',
+        ''
+      ].join('\n');
+
+    // A file with one entry for the type change of `users.amount` to numeric(12,2), from `from`
+    // (bfloo cannot tell what that change does, so its code is the unknown one)
+    const widenFrom = (from: string) =>
+      [
+        'dangers:',
+        '  - code: type-changed-unknown',
+        '    schema: public',
+        '    table: users',
+        '    column: amount',
+        `    from: ${from}`,
+        '    to: numeric(12,2)',
+        '    reason: Every amount fits two decimals.',
+        ''
+      ].join('\n');
+
+    // A deploy of two pull requests merged one after the other since the deployed commit, which
+    // is `main~2`; the target holds what the base makes
+    async function acrossTwoPulls(base: Files, first: Files, second: Files) {
+      const made = await deploy(base, first);
+      commitFiles(made.repo, second);
+      return made;
+    }
+
+    // The arguments of a gate from the deployed commit `main~2` to `main`, with more after them
+    function argsAcross(...more: string[]): string[] {
+      return [
+        '--env',
+        'production',
+        '--deployed',
+        'main~2',
+        '--head',
+        'main',
+        '--migrate',
+        MIGRATE,
+        ...more
+      ];
+    }
+
+    // Case A: one pull request renames `nick` to `nickname`, the next drops `nickname` with an
+    // entry for `nickname`
+    const NICK = {
+      'migrations/001.sql': 'CREATE TABLE users (id integer PRIMARY KEY, nick text);'
+    };
+    const RENAME = { 'migrations/002.sql': 'ALTER TABLE users RENAME COLUMN nick TO nickname;' };
+    const dropping = (file: string) => ({
+      'migrations/003.sql': 'ALTER TABLE users DROP COLUMN nickname;',
+      'bfloo/accepted-dangers.yaml': file
+    });
+
+    // Case B: one pull request changes `amount` from integer to bigint, the next from bigint to
+    // numeric(12,2) with an entry that says `from: bigint`
+    const AMOUNT = {
+      'migrations/001.sql': 'CREATE TABLE users (id integer PRIMARY KEY, amount integer);'
+    };
+    const TO_BIGINT = {
+      'migrations/002.sql': 'ALTER TABLE users ALTER COLUMN amount TYPE bigint;'
+    };
+    const widening = (file: string) => ({
+      'migrations/003.sql': 'ALTER TABLE users ALTER COLUMN amount TYPE numeric(12,2);',
+      'bfloo/accepted-dangers.yaml': file
+    });
+
+    test('blocks a column renamed and then dropped, naming the entry’s name and the deployed commit’s', async () => {
+      const { repo, shell } = await acrossTwoPulls(NICK, RENAME, dropping(dropOf('nickname')));
+
+      const outcome = await gate(argsAcross(), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toStartWith('bfloo gate · blocked · 1 danger is not accepted\n');
+      expect(outcome.stdout).toContain(
+        '  └─ ✗ nick   dropped: its data is lost  column-dropped\n' +
+          `              bfloo/accepted-dangers.yaml:2 accepts it as nickname; the commit deployed, main~2 ${shortOf(repo, 'main~2')}, has it as nick: accept it under that name for this deploy\n`
+      );
+      expect(outcome.stdout).toContain('    column: nick\n');
+      expect(outcome.stdout).not.toContain('did you mean');
+    });
+
+    test('passes it when an entry names the column as the deployed commit has it, beside the other', async () => {
+      const both = `${dropOf('nickname')}${dropOf('nick').replace('dangers:\n', '')}`;
+      const { repo, shell } = await acrossTwoPulls(NICK, RENAME, dropping(both));
+
+      const outcome = await gate(argsAcross(), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toContain(
+        '(accepted, bfloo/accepted-dangers.yaml:7)  column-dropped\n'
+      );
+    });
+
+    test('blocks a type changed twice when the entry names another final type, as a near miss on to', async () => {
+      const file = widenFrom('bigint').replace('numeric(12,2)', 'numeric(10,2)');
+      const { repo, shell } = await acrossTwoPulls(AMOUNT, TO_BIGINT, widening(file));
+
+      const outcome = await gate(argsAcross(), repo, shell);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(outcome.stdout).toContain(
+        "bfloo/accepted-dangers.yaml:2 names 'numeric(10,2)': did you mean numeric(12,2)?\n"
+      );
+    });
+
+    test('passes a type changed twice by an entry for the second change, by its final type, in the row and the record', async () => {
+      const { repo, shell } = await acrossTwoPulls(
+        AMOUNT,
+        TO_BIGINT,
+        widening(widenFrom('bigint'))
+      );
+      const record = join(tempFolder(), 'record.json');
+
+      const outcome = await gate(argsAcross('--record', record), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toStartWith('bfloo gate · passed · 1 danger accepted\n');
+      expect(outcome.stdout).toContain(
+        '(accepted by its final type, bfloo/accepted-dangers.yaml:2; the entry says from bigint)  type-changed-unknown\n'
+      );
+      expect(JSON.parse(readFileSync(record, 'utf8'))).toMatchObject({
+        outcome: 'passed',
+        format_version: 1,
+        counts: { danger: 1, accepted: 1 },
+        findings: [
+          {
+            code: 'type-changed-unknown',
+            accepted: {
+              by: 'file',
+              match: 'final_type',
+              entry: {
+                path: 'bfloo/accepted-dangers.yaml',
+                line: 2,
+                reason: 'Every amount fits two decimals.',
+                new: true,
+                from: 'bigint'
+              }
+            }
+          }
+        ]
+      });
+    });
+
+    test('says exact when the entry names the type the deployed commit has, `from` included', async () => {
+      const { repo, shell } = await acrossTwoPulls(
+        AMOUNT,
+        TO_BIGINT,
+        widening(widenFrom('integer'))
+      );
+
+      const outcome = await gate(argsAcross('--json'), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(JSON.parse(outcome.stdout).findings[0].accepted).toMatchObject({
+        by: 'file',
+        match: 'exact'
+      });
+      expect(JSON.parse(outcome.stdout).findings[0].accepted.entry).not.toHaveProperty('from');
+    });
+
+    test('still matches exactly in a review of the second pull request alone', async () => {
+      const { repo, shell } = await acrossTwoPulls(
+        AMOUNT,
+        TO_BIGINT,
+        widening(widenFrom('bigint'))
+      );
+      const next = await withEmptyThrowaway(shell);
+
+      const outcome = await run(
+        ['review', '--base', 'main~1', '--head', 'main', '--migrate', MIGRATE, '--json'],
+        COMMANDS,
+        { cwd: repo, shell: next.shell }
+      );
+
+      const printed = JSON.parse(render(outcome.stdout, 0));
+
+      expect(outcome.exitCode).toBe(0);
+      expect(printed.findings[0].accepted).toMatchObject({
+        by: 'file',
+        match: 'exact',
+        entry: { line: 2, new: true }
+      });
+      expect(printed.findings[0].accepted.entry).not.toHaveProperty('from');
+    });
+
+    test('blocks a review of the second pull request when its entry says another from, though the gate accepts', async () => {
+      const { repo, shell } = await acrossTwoPulls(
+        AMOUNT,
+        TO_BIGINT,
+        widening(widenFrom('integer'))
+      );
+      const next = await withEmptyThrowaway(shell);
+
+      const outcome = await run(
+        ['review', '--base', 'main~1', '--head', 'main', '--migrate', MIGRATE],
+        COMMANDS,
+        { cwd: repo, shell: next.shell }
+      );
+
+      expect(outcome.exitCode).toBe(1);
+      expect(render(outcome.stdout, 0)).toContain("names 'integer': did you mean bigint?");
     });
   });
 

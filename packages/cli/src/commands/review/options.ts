@@ -4,7 +4,7 @@
 
 import { resolve } from 'node:path';
 
-import { asCommand, asName, say } from '@bfloo/words';
+import { asCommand, asName, asTyped, say } from '@bfloo/words';
 
 import { nameProblem } from '../../config/schema/mappings.ts';
 import {
@@ -82,7 +82,7 @@ export function optionsOf(
   cwd: string
 ): ReviewOptions | { problems: CallProblem[] } {
   // 1. The shared options, and the output files
-  const checked = pipelineOptionsOf('review', REVIEW_OPTIONS, values);
+  const checked = pipelineOptionsOf('review', REVIEW_OPTIONS, values, 'base');
   const comment = textOf(values, 'comment');
   const record = textOf(values, 'record');
 
@@ -95,7 +95,7 @@ export function optionsOf(
       summary:
         database === ''
           ? say`${asCommand('--db')} needs a name`
-          : say`${asCommand('--db')} ${asName(database)} isn't a name bfloo takes`,
+          : say`${asCommand('--db')} ${asTyped(asName(database))} isn't a name bfloo takes`,
       fields: [{ label: 'rule', value: [rule] }]
     });
   }

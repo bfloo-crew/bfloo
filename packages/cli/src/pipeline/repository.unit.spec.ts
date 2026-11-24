@@ -97,8 +97,8 @@ describe('unknownRefProblem', () => {
   test('names the ref and the option it was given in', () => {
     const problem = unknownRefProblem('nope', '--base', false);
 
-    expect(plain(problem.what)).toBe('nope names no commit here');
-    expect(problem.what).toContainEqual({ text: 'nope', style: 'name' });
+    expect(plain(problem.what)).toBe("'nope' names no commit here");
+    expect(problem.what).toEqual(["'", { text: 'nope', style: 'name' }, "' names no commit here"]);
     expect(problem.fields?.map(({ label, value }) => [label, plain(value)])).toEqual([
       ['ref', 'nope'],
       ['option', '--base']

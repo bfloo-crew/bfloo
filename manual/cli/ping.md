@@ -363,7 +363,7 @@ bfloo ping --db nope
 ```
 
 ```text
-✗ bfloo/config.yaml has no database nope
+✗ bfloo/config.yaml has no database 'nope'
 
   databases   main and analytics
 

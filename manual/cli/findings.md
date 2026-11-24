@@ -164,6 +164,12 @@ A danger includes rounding as well as failing on a value. Only pairs measured ag
 the new type, copy the values in batches, switch the code over, and drop the old column in a later
 deploy.
 
+How to accept it: an entry for `type-changed` in `bfloo/accepted-dangers.yaml` with the `schema`,
+`table`, `column` and both types, `from` and `to`. A review compares both types, as a pull request
+is one change. `bfloo gate` compares the type after (`to`) alone, because it judges every pull
+request merged since the deploy as one change and a type changed twice goes from the first type
+to the last: [a type changed twice](gate.md#a-type-changed-twice) shows it.
+
 ### `type-changed-unknown`
 
 - Severity: danger
@@ -172,6 +178,10 @@ The Bfloo CLI does not know what PostgreSQL 16 does for this pair of types, so i
 whether the change loses data or rewrites the table. Assume the worst: it may lose data and
 rewrite the table. Safe way: add a column of the new type, copy the values in batches, switch the
 code over, and drop the old column in a later deploy.
+
+How to accept it: an entry for `type-changed-unknown`, written as for
+[`type-changed`](#type-changed): both types in a review, the type after alone at the gate. An entry
+of one of the two codes never accepts a finding of the other.
 
 ### `table-renamed`
 

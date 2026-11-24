@@ -94,7 +94,17 @@ A value must equal the finding's exactly:
   column named `2024`, is written in quotes, so that YAML reads it as text.
 - **Types as PostgreSQL prints them.** `from` and `to` are the column's types before and after, as
   PostgreSQL prints them: `integer`, `character varying(20)`, `timestamp with time zone`. A pull
-  request that later changes the target type no longer matches what was approved.
+  request that later changes the target type no longer matches what was approved. A review
+  compares both types, because a pull request is one change and its entry was approved for exactly
+  it. **`bfloo gate` compares `to` alone** for the two type changes, `type-changed` and
+  `type-changed-unknown`: it judges every pull request merged since the commit deployed as one net
+  change, so a type changed twice goes from the first type to the last, and the entry of the
+  second pull request, which says the type between, accepts it by its final type. The gate leaves
+  out `from` and nothing else: the code, `schema`, `table`, `column`, `to` and `database` stay
+  exact, and so does every other danger. An entry that matches exactly wins over one that matches
+  by its final type, and among several of one kind the first in the file is the one named.
+  [A deploy that spans several pull requests](gate.md#a-deploy-that-spans-several-pull-requests)
+  tells it with the gate's output.
 - **Nothing is matched by id, hash or file.** The entry names the danger, so it keeps matching if
   the migration file is renamed, and stops matching when the danger changes.
 
@@ -191,7 +201,7 @@ bfloo gate · passed · 1 danger accepted
   production matches main 35e3b30  ✓ no drift
   main 35e3b30 ──▶ drop-nickname c32038f
 
-  3 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
+  2 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
 
   users
   ├─ ✗ nickname          dropped: its data is lost (accepted, bfloo/accepted-dangers.yaml:5)  column-dropped
@@ -221,13 +231,15 @@ links and mentions in it are shown as text.
 ```
 
 In the JSON record, each finding has an `accepted` field: `null` when nothing accepted it, and, for a
-danger the file accepted, `by` set to `file` and the entry that accepted it, with `new` saying
+danger the file accepted, `by` set to `file`, `match` saying how the entry matched (`exact` in a
+review, always) and the entry that accepted it, with `new` saying
 whether the entry is new in this pull request (it is when the base's file holds no entry for the
 same danger; see [Old entries](#old-entries)):
 
 ```json
 {
   "by": "file",
+  "match": "exact",
   "entry": {
     "path": "bfloo/accepted-dangers.yaml",
     "line": 5,
@@ -303,7 +315,7 @@ bfloo review · failed · 1 danger blocks this pull request
 
   users
   ├─ ✗ nickname          dropped: its data is lost  column-dropped
-  │                      bfloo/accepted-dangers.yaml:5 names nikname: did you mean nickname?
+  │                      bfloo/accepted-dangers.yaml:5 names 'nikname': did you mean nickname?
   └─ • users_email_idx   index added: writes to users wait while it is built, unless it is built CONCURRENTLY  index-added
 
   Next: fix the danger, or accept it: add this entry to bfloo/accepted-dangers.yaml.
@@ -327,6 +339,14 @@ bfloo review · failed · 1 danger blocks this pull request
 
 An entry that matches nothing says nothing, except one that names the danger exactly for another
 database, which [the section on databases](#which-database-an-entry-applies-to) shows.
+
+At the gate, a key that differs is read as a name the commit deployed has under another, because
+there the usual cause is a pull request before the deploy that renamed the object, and the note
+says so: `bfloo/accepted-dangers.yaml:2 accepts it as nickname; the commit deployed, main 35e3b30,
+has it as nick: accept it under that name for this deploy`. A type that differs in `to` keeps the
+words above (`names 'numeric(10,2)': did you mean numeric(12,2)?`), and `from` is not compared at
+the gate for a type change, so an entry that differs in `from` alone is a match there.
+[The gate's page](gate.md#a-deploy-that-spans-several-pull-requests) has the output.
 
 ## How to get the entry
 
@@ -357,9 +377,10 @@ longer needs it. An entry that matches nothing is never an error and is never me
 An entry that still accepts a danger is told as **earlier** when it was there before the change
 being checked, because the review that approved it was of another change. The Bfloo CLI reads
 `bfloo/accepted-dangers.yaml` at the base commit too: for `review`, the merge base; for `gate`, the
-commit deployed now. An entry of the head's file is **new** when the base's file holds no entry with
-the same `code`, the same `database` (or none) and the same keys. A changed `reason` or a moved
-line does not make an entry new. A base with no file, a file git cannot show or a file with
+commit deployed now (`--deployed`). An entry of the head's file is **new** when the base's file
+holds no entry with the same `code`, the same `database` (or none) and the same keys. A changed
+`reason` or a moved line does not make an entry new. A base with no file, a file git cannot show
+or a file with
 problems makes every entry new, and says nothing: only the head's file is checked and can stop the
 run. What is accepted does not change at all: an earlier entry accepts as a new one does. The
 difference is in what is told, so that a reviewer sees that nobody has approved this entry for this
@@ -415,6 +436,7 @@ In the JSON record, the entry of that finding has `"new": false`:
 ```json
 {
   "by": "file",
+  "match": "exact",
   "entry": {
     "path": "bfloo/accepted-dangers.yaml",
     "line": 5,
@@ -440,7 +462,7 @@ there is one, the text that puts it right:
      │ reason: <why it is safe>
 
   2  bfloo/accepted-dangers.yaml:6:11  dangers[1].code
-     index-added is a note, not a danger: only dangers are accepted.
+     'index-added' is a note, not a danger: only dangers are accepted.
 
   3  bfloo/accepted-dangers.yaml:9:5  dangers[2].column
      column-dropped needs column: the column's name.
@@ -448,7 +470,7 @@ there is one, the text that puts it right:
      │ column: <the column>
 
   4  bfloo/accepted-dangers.yaml:12:5  dangers[2].from
-     column-dropped takes no from.
+     column-dropped takes no 'from'.
 
   Next: put them right in bfloo/accepted-dangers.yaml.
   See every option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/accepted-dangers.md
@@ -478,42 +500,42 @@ dangers.
 Every message the file's own rules give is below, with the YAML reader's most common, each with an
 example of what is written in it. A name in a message is the one in your file.
 
-| When                                          | The message                                                                                                                                                                                       |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| YAML cannot read the file                     | `A [ list must end with a ] and stay indented under its key: close it, or indent this line.`                                                                                                      |
-| The file is not a mapping with `dangers`      | `The file holds the dangers the project accepts, under dangers.`                                                                                                                                  |
-| The file has a key that is not `dangers`      | `Unknown key colour: the keys here are dangers.`                                                                                                                                                  |
-| There is no `dangers` key                     | `The file lists the dangers it accepts under dangers.`                                                                                                                                            |
-| `dangers` is not a list                       | `dangers is a list of the dangers the project accepts.`                                                                                                                                           |
-| A key is written twice in an entry            | `The key table appears twice in this map: keep one.`                                                                                                                                              |
-| There is more than one YAML document          | `The file holds more than one YAML document, split by '---': it must hold one.`                                                                                                                   |
-| An item is not a mapping                      | `A danger is a mapping: its code, what it is about and its reason.`                                                                                                                               |
-| An entry has no `code`                        | `Every danger names the danger it accepts, under code.`                                                                                                                                           |
-| A value is empty                              | `code is empty: the danger's code.`                                                                                                                                                               |
-| A value is a number                           | `code is text, and YAML reads this as a number: write it in quotes.`                                                                                                                              |
-| A value is `true` or `false`                  | `table is text, and YAML reads this as true or false: write it in quotes.`                                                                                                                        |
-| A value is a list or a mapping                | `schema is text: the object's schema.`                                                                                                                                                            |
-| The code is close to a danger's               | `Unknown code colum-dropped: did you mean column-dropped?`                                                                                                                                        |
-| The code is no danger's                       | `Unknown code remove-everything: the dangers that can be accepted are table-dropped, column-dropped, column-replaced, not-null-added, type-changed, type-changed-unknown and enum-label-removed.` |
-| The code is a note                            | `index-added is a note, not a danger: only dangers are accepted.`                                                                                                                                 |
-| The code is a warning                         | `column-renamed is a warning, not a danger: only dangers are accepted.`                                                                                                                           |
-| The code is a warning or a note, by its facts | `constraint-replaced is a warning or a note, not a danger: only dangers are accepted.`                                                                                                            |
-| A key the code does not take                  | `column-dropped takes no from.`                                                                                                                                                                   |
-| A key that is a typo of one                   | `Unknown key tabel: did you mean table?`                                                                                                                                                          |
-| A key that is no key of a `table-dropped`     | `Unknown key owner: the keys here are code, schema, table, database and reason.`                                                                                                                  |
-| A key the code needs is left out              | `type-changed needs to: the column's type after, as PostgreSQL prints it.`                                                                                                                        |
-| A key the code needs is empty                 | `table is empty: the table's name.`                                                                                                                                                               |
-| The `database` breaks the rule for a name     | `Analytics isn't a database name. A name is lowercase letters, digits, '-' and '_', starting with a letter.`                                                                                      |
-| The `database` is close to one in the config  | `analitics isn't one of the databases in bfloo/config.yaml: did you mean analytics?`                                                                                                              |
-| The `database` is none of the config's        | `staging isn't one of the databases in bfloo/config.yaml, which are main and analytics.`                                                                                                          |
-| There is no `reason`, or it is only spaces    | `Every danger says why it is safe, under reason.`                                                                                                                                                 |
-| The `reason` is still the placeholder         | `reason still holds its placeholder: write why this danger is safe.`                                                                                                                              |
-| The `reason` is longer than 500 characters    | `reason is at most 500 characters: say why in a sentence or two, and link to the rest.`                                                                                                           |
-| The same danger is written twice              | `The same danger is accepted twice, on lines 2 and 6: keep one entry.`                                                                                                                            |
+| When                                          | The message                                                                                                                                                                                         |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| YAML cannot read the file                     | `A [ list must end with a ] and stay indented under its key: close it, or indent this line.`                                                                                                        |
+| The file is not a mapping with `dangers`      | `The file holds the dangers the project accepts, under dangers.`                                                                                                                                    |
+| The file has a key that is not `dangers`      | `Unknown key 'colour': the keys here are dangers.`                                                                                                                                                  |
+| There is no `dangers` key                     | `The file lists the dangers it accepts under dangers.`                                                                                                                                              |
+| `dangers` is not a list                       | `dangers is a list of the dangers the project accepts.`                                                                                                                                             |
+| A key is written twice in an entry            | `The key table appears twice in this map: keep one.`                                                                                                                                                |
+| There is more than one YAML document          | `The file holds more than one YAML document, split by '---': it must hold one.`                                                                                                                     |
+| An item is not a mapping                      | `A danger is a mapping: its code, what it is about and its reason.`                                                                                                                                 |
+| An entry has no `code`                        | `Every danger names the danger it accepts, under code.`                                                                                                                                             |
+| A value is empty                              | `code is empty: the danger's code.`                                                                                                                                                                 |
+| A value is a number                           | `code is text, and YAML reads this as a number: write it in quotes.`                                                                                                                                |
+| A value is `true` or `false`                  | `table is text, and YAML reads this as true or false: write it in quotes.`                                                                                                                          |
+| A value is a list or a mapping                | `schema is text: the object's schema.`                                                                                                                                                              |
+| The code is close to a danger's               | `Unknown code 'colum-dropped': did you mean column-dropped?`                                                                                                                                        |
+| The code is no danger's                       | `Unknown code 'remove-everything': the dangers that can be accepted are table-dropped, column-dropped, column-replaced, not-null-added, type-changed, type-changed-unknown and enum-label-removed.` |
+| The code is a note                            | `'index-added' is a note, not a danger: only dangers are accepted.`                                                                                                                                 |
+| The code is a warning                         | `'column-renamed' is a warning, not a danger: only dangers are accepted.`                                                                                                                           |
+| The code is a warning or a note, by its facts | `'constraint-replaced' is a warning or a note, not a danger: only dangers are accepted.`                                                                                                            |
+| A key the code does not take                  | `column-dropped takes no 'from'.`                                                                                                                                                                   |
+| A key that is a typo of one                   | `Unknown key 'tabel': did you mean table?`                                                                                                                                                          |
+| A key that is no key of a `table-dropped`     | `Unknown key 'owner': the keys here are code, schema, table, database and reason.`                                                                                                                  |
+| A key the code needs is left out              | `type-changed needs to: the column's type after, as PostgreSQL prints it.`                                                                                                                          |
+| A key the code needs is empty                 | `table is empty: the table's name.`                                                                                                                                                                 |
+| The `database` breaks the rule for a name     | `'Analytics' isn't a database name. A name is lowercase letters, digits, '-' and '_', starting with a letter.`                                                                                      |
+| The `database` is close to one in the config  | `'analitics' isn't one of the databases in bfloo/config.yaml: did you mean analytics?`                                                                                                              |
+| The `database` is none of the config's        | `'staging' isn't one of the databases in bfloo/config.yaml, which are main and analytics.`                                                                                                          |
+| There is no `reason`, or it is only spaces    | `Every danger says why it is safe, under reason.`                                                                                                                                                   |
+| The `reason` is still the placeholder         | `reason still holds its placeholder: write why this danger is safe.`                                                                                                                                |
+| The `reason` is longer than 500 characters    | `reason is at most 500 characters: say why in a sentence or two, and link to the rest.`                                                                                                             |
+| The same danger is written twice              | `The same danger is accepted twice, on lines 2 and 6: keep one entry.`                                                                                                                              |
 
 A key written with a typo is one problem, the unknown key with the key it likely meant, and not
-also the key it was meant as reported left out. The list of keys in "Unknown key owner" is the keys
-that code takes, or every danger's keys when the code is unknown or missing. The reason's length
+also the key it was meant as reported left out. The list of keys in "Unknown key 'owner'" is the
+keys that code takes, or every danger's keys when the code is unknown or missing. The reason's length
 counts characters as code points, so a letter outside the basic plane is one, and a flag or an
 emoji joined from several is more than one.
 

@@ -134,7 +134,7 @@ describe('run', () => {
     expect(outcome).toEqual({
       exitCode: 2,
       stdout: '',
-      stderr: '✗ bfloo takes no argument check\n\n  Next: bfloo --help lists every option.\n'
+      stderr: "✗ bfloo takes no argument 'check'\n\n  Next: bfloo --help lists every option.\n"
     });
     expect(runCheck).toHaveBeenCalledTimes(0);
   });
@@ -286,7 +286,7 @@ describe('run', () => {
       {
         call: 'an argument no option takes',
         args: ['check', 'production'],
-        problem: 'bfloo check takes no argument production'
+        problem: "bfloo check takes no argument 'production'"
       }
     ])('refuses $call, and runs nothing', async ({ args, problem }) => {
       const outcome = await bfloo(args, WITH_CHECK);

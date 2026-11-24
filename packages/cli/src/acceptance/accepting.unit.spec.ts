@@ -28,6 +28,7 @@ describe('acceptingOf', () => {
     expect(accepted).toEqual([
       {
         finding: DANGERS['column-dropped'],
+        match: 'exact',
         entry: {
           path: 'bfloo/accepted-dangers.yaml',
           line: 9,
@@ -35,6 +36,55 @@ describe('acceptingOf', () => {
           new: true
         }
       }
+    ]);
+  });
+
+  test('matches exactly when not told otherwise, so a type change with another from is not accepted', () => {
+    const entry = entryFor('type-changed', { keys: { from: 'smallint' } });
+
+    const { accepted, accepting } = acceptingOf({
+      file: { entries: [entry], ...FILE },
+      findings: [DANGERS['type-changed']]
+    });
+
+    expect(accepted).toEqual([]);
+    expect(accepting.nearMisses.map(({ key }) => key)).toEqual(['from']);
+  });
+
+  test('matches a type change by its final type when told to, and keeps the entry’s own from', () => {
+    const entry = entryFor('type-changed', { keys: { from: 'smallint' }, line: 7 });
+
+    const { accepted, accepting } = acceptingOf({
+      file: { entries: [entry], ...FILE },
+      findings: [DANGERS['type-changed']],
+      matching: 'final_type'
+    });
+
+    expect(accepted).toEqual([
+      {
+        finding: DANGERS['type-changed'],
+        match: 'final_type',
+        entry: {
+          path: 'bfloo/accepted-dangers.yaml',
+          line: 7,
+          reason: 'Unused.',
+          new: true,
+          from: 'smallint'
+        }
+      }
+    ]);
+    expect(accepting.entries).toEqual([]);
+  });
+
+  test('says exact, with no from, for an entry that matches exactly even when told final type', () => {
+    const { accepted } = acceptingOf({
+      file: { entries: [entryFor('type-changed')], ...FILE },
+      findings: [DANGERS['type-changed']],
+      matching: 'final_type'
+    });
+
+    expect(accepted.map(({ match, entry }) => [match, 'from' in entry])).toEqual([
+      ['exact', false]
     ]);
   });
 

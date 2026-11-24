@@ -197,6 +197,7 @@ describe('commentOf', () => {
           accepted: [
             {
               finding: FINDINGS['column-dropped'],
+              match: 'exact',
               entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true }
             }
           ]
@@ -214,6 +215,7 @@ describe('commentOf', () => {
           accepted: [
             {
               finding: FINDINGS['column-dropped'],
+              match: 'exact',
               entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true }
             }
           ]
@@ -265,6 +267,18 @@ describe('commentOf', () => {
       );
 
       expect(comment).toContain('\n`main` 6d062a8 → `feat/x` 0123456\n');
+    });
+
+    test.each([
+      ['a short hash', '35e3b30'],
+      ['a full hash', '35e3b30aabbccddeeff001122334455667788990']
+    ])('names a side given as %s once, in a code span', (_, ref) => {
+      const commit = '35e3b30aabbccddeeff001122334455667788990';
+      const comment = commentOf(
+        recordOf({ base: revision(ref, commit), head: revision(ref, commit) })
+      );
+
+      expect(comment).toContain('\n`35e3b30` → `35e3b30`\n');
     });
 
     test('says the head branched off the base, as the terminal does', () => {
@@ -1426,7 +1440,7 @@ describe('commentOf', () => {
           '',
           `- ❌ **\`nickname\`**: dropped: its data is lost`,
           `  ${link('column-dropped')}`,
-          '  - `bfloo/accepted-dangers.yaml:7` names `nikname`: did you mean `nickname`?',
+          "  - `bfloo/accepted-dangers.yaml:7` names '`nikname`': did you mean `nickname`?",
           ''
         ].join('\n')
       );

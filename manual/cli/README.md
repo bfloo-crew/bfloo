@@ -22,8 +22,8 @@ start.
 - [`bfloo ping`](ping.md): check that each database the config lists can be reached, read-only.
 - [`bfloo review`](review.md): on every pull request, replay its migrations and report what they
   do.
-- [`bfloo gate`](gate.md): just before a deploy, block a target that has drifted or a
-  danger nothing accepts.
+- [`bfloo gate`](gate.md): just before a deploy, block a target that has drifted from the commit
+  deployed to it (`--deployed`) or a danger nothing accepts.
 
 ## Reference
 

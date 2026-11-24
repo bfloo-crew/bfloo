@@ -1,9 +1,9 @@
 // The rows of a report's tree: each finding, change or difference with where it sits, its mark or
 // sign and its words, in the order the terminal shows them
 
-import { asKey, asPath, type Words } from '@bfloo/words';
+import { asKey, asName, asPath, type Words } from '@bfloo/words';
 
-import { ACCEPTED_DANGERS_FILE } from '../acceptance/constants.ts';
+import { ACCEPTED_DANGERS_FILE, TYPE_AFTER_KEY, TYPE_BEFORE_KEY } from '../acceptance/constants.ts';
 import type { NearMiss, SkippedMatch } from '../acceptance/match.ts';
 import type { Change } from '../diff/types.ts';
 import type { FindingSeverity } from '../findings/types.ts';
@@ -16,7 +16,12 @@ import { driftParts } from './drift-parts.ts';
 import { findingParts } from './finding-parts.ts';
 import type { TreeEntry } from './grouped-tree.ts';
 import { PLAIN_MARKS } from './plain-marks.ts';
-import { earlierNoteWords, nearMissWords, skippedWords } from './review-words.ts';
+import {
+  deployedNameWords,
+  earlierNoteWords,
+  nearMissWords,
+  skippedWords
+} from './review-words.ts';
 
 // The mark of each severity: a danger fails, a warning warns, a note is information
 const MARK_OF: Record<FindingSeverity, MarkName> = {
@@ -51,8 +56,11 @@ export interface FindingRows {
    * row's text ends with `(accepted, bfloo/accepted-dangers.yaml:5)` for one a new entry of the
    * file accepted, `(accepted earlier, bfloo/accepted-dangers.yaml:5)` with a note under it
    * (`earlierNoteWords`, worded by `via`) for one an earlier entry accepted, and `(accepted,
-   * --accept-danger)` for one the flag did; left out: the rows say nothing of acceptance, as the
-   * pull request comment tells it in its own words.
+   * --accept-danger)` for one the flag did; a type change an entry matched by its final type alone
+   * reads `(accepted by its final type, bfloo/accepted-dangers.yaml:2; the entry says from
+   * bigint)`, with `accepted earlier by its final type` for an earlier entry (as of 2026-11-23);
+   * left out: the rows say nothing of acceptance, as the pull request comment tells it in its own
+   * words.
    */
   via?: 'review' | 'gate';
   /**
@@ -67,9 +75,16 @@ export interface FindingRows {
    */
   nearMisses?: readonly NearMiss[];
   /**
-   * The dangers no entry accepts that an entry for another database names exactly, by the
-   * finding's place as `nearMisses` are (as of 2026-11-23): the row of each has a note under it
-   * saying which entry, for which database, and which database the run is on; left out: none.
+   * The commit deployed as the report names it (`commitWords`), which a gate's near miss on a name
+   * says the finding's name belongs to (as of 2026-11-23); left out: every near miss is worded as
+   * a review's, a typo (`via` is `review` or absent).
+   */
+  deployed?: string;
+  /**
+   * The dangers no entry accepts that an entry for another database names, on every key the run
+   * compares, by the finding's place as `nearMisses` are (as of 2026-11-23): the row of each has
+   * a note under it saying which entry, for which database, and which database the run is on;
+   * left out: none.
    */
   skipped?: readonly SkippedMatch[];
   /**
@@ -79,16 +94,26 @@ export interface FindingRows {
   marks?: Marks;
 }
 
-// The words that end an accepted finding's row: that it was accepted, by what, and, for an entry
-// that was there before, that it is earlier
+// The words that end an accepted finding's row: that it was accepted, by what, for an entry that
+// was there before, that it is earlier, and for an entry that matched a type change by its final
+// type, that, with the type the entry says it went from
 function acceptedSuffix(accepted: AcceptedWay, file: string | undefined): Line {
   if (accepted.by === 'flag') return [' (accepted, ', asKey(ACCEPT_DANGER_FLAG), ')'];
-  const { entry } = accepted;
-  return [
-    entry.new ? ' (accepted, ' : ' (accepted earlier, ',
-    asPath(`${file ?? entry.path}:${entry.line}`),
-    ')'
-  ];
+  const { entry, match } = accepted;
+  const at = asPath(`${file ?? entry.path}:${entry.line}`);
+  const when = entry.new ? 'accepted' : 'accepted earlier';
+  if (match === 'final_type' && entry.from !== undefined) {
+    return [
+      ` (${when} by its final type, `,
+      at,
+      '; the entry says ',
+      asKey(TYPE_BEFORE_KEY),
+      ' ',
+      asName(entry.from),
+      ')'
+    ];
+  }
+  return [` (${when}, `, at, ')'];
 }
 
 // The note under an accepted finding's row, if it needs one: an earlier entry's reason is to be
@@ -98,13 +123,20 @@ function acceptedNote(accepted: AcceptedWay, via: 'review' | 'gate'): Words[] {
 }
 
 // The note under a row whose danger an entry nearly names: where the entry is, what it wrote and
-// what the finding has
-function nearMissNote({ entry, written, found }: NearMiss, file: string): Words {
-  return nearMissWords(`${file}:${entry.line}`, written, found);
+// what the finding has. At the gate, a name that differs (every key but `to`; `from` is not
+// compared there) is told as the name the commit deployed has, not as a typo
+function nearMissNote(
+  { entry, key, written, found }: NearMiss,
+  file: string,
+  gate: { deployed: string } | undefined
+): Words {
+  const at = `${file}:${entry.line}`;
+  if (gate === undefined || key === TYPE_AFTER_KEY) return nearMissWords(at, written, found);
+  return deployedNameWords(at, written, gate.deployed, found);
 }
 
-// The note under a row whose danger an entry for another database names exactly: where the entry
-// is, the database it is for and the one the run is on
+// The note under a row whose danger an entry for another database names, on every key the run
+// compares: where the entry is, the database it is for and the one the run is on
 function skippedNote(skip: SkippedMatch, file: string): Words {
   return skippedWords(`${file}:${skip.entry.line}`, skip.entryDatabase, skip.runDatabase);
 }
@@ -121,11 +153,12 @@ function skippedNote(skip: SkippedMatch, file: string): Words {
  */
 export function findingEntries(
   findings: readonly RecordFinding[],
-  { via, file, nearMisses = [], skipped = [], marks = PLAIN_MARKS }: FindingRows = {}
+  { via, file, nearMisses = [], deployed, skipped = [], marks = PLAIN_MARKS }: FindingRows = {}
 ): TreeEntry[] {
   // 1. Each finding as a row, in its group; the file its notes name is the same for every row
   const groups = new Map<string, RankedGroup>();
   const where = file ?? ACCEPTED_DANGERS_FILE;
+  const gate = via === 'gate' && deployed !== undefined ? { deployed } : undefined;
   findings.forEach((finding, at) => {
     const { group, object, predicate } = findingParts(finding, marks);
     const way = finding.accepted;
@@ -135,7 +168,7 @@ export function findingEntries(
     const notes = [
       ...(told === undefined ? [] : acceptedNote(told.way, told.via)),
       ...(skip === undefined ? [] : [skippedNote(skip, where)]),
-      ...(miss === undefined ? [] : [nearMissNote(miss, where)])
+      ...(miss === undefined ? [] : [nearMissNote(miss, where, gate)])
     ];
     const entry: TreeEntry = {
       group,
@@ -185,7 +218,8 @@ export function changeEntries(changes: readonly Change[], marks: Marks = PLAIN_M
  * The rows of the gate's drift, in the diff's order, each with the mark of a failure and words
  * saying which side has what.
  *
- * @param drift - The drift of a gate record, from what the base makes to the target.
+ * @param drift - The drift of a gate record, from what the deployed commit makes to the
+ * target.
  * @param target - What the target is called: the environment's name.
  * @returns The rows.
  */

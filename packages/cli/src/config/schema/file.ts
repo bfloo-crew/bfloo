@@ -5,7 +5,7 @@
 
 import { z } from 'zod';
 
-import { asKey, listedKeys, say } from '@bfloo/words';
+import { asKey, asTyped, joinedWords, say } from '@bfloo/words';
 
 import { Config_ConnectionSchema } from './connection.ts';
 import { named, strict } from './mappings.ts';
@@ -49,8 +49,8 @@ const Database = z.preprocess(
       unknown: (keys) =>
         said(
           keys.length === 1 && keys[0] !== undefined
-            ? say`Unknown key ${asKey(keys[0])}: ${NO_KEYS}`
-            : say`Unknown keys ${listedKeys(keys)}: ${NO_KEYS}`
+            ? say`Unknown key ${asTyped(asKey(keys[0]))}: ${NO_KEYS}`
+            : say`Unknown keys ${joinedWords(keys.map((typed) => asTyped(asKey(typed))))}: ${NO_KEYS}`
         )
     }
   )

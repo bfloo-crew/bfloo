@@ -29,6 +29,7 @@ import {
 function accepting(findings: Finding[], earlier: Finding[] = []): FileAcceptance[] {
   return findings.map((finding, at) => ({
     finding,
+    match: 'exact',
     entry: {
       path: 'bfloo/accepted-dangers.yaml',
       line: 5 + at * 6,
@@ -371,6 +372,24 @@ describe('uncommittedWords', () => {
     );
   });
 
+  test.each(['35e3b30', '35e3b30aabbccddeeff001122334455667788990'])(
+    'shows a head that is the commit’s hash, %p, once',
+    (head) => {
+      expect(
+        plain(
+          uncommittedWords(
+            'bfloo/accepted-dangers.yaml',
+            'review',
+            head,
+            '35e3b30aabbccddeeff001122334455667788990'
+          )
+        )
+      ).toBe(
+        'bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit (35e3b30)'
+      );
+    }
+  );
+
   test('says the gate for a gate, the file as the person is shown it', () => {
     expect(
       plain(uncommittedWords('../bfloo/accepted-dangers.yaml', 'gate', 'main', '751f309'))
@@ -444,7 +463,7 @@ describe('nearMissWords', () => {
     const words = nearMissWords('bfloo/accepted-dangers.yaml:5', 'nikname', 'nickname');
 
     expect(plain(words)).toBe(
-      'bfloo/accepted-dangers.yaml:5 names nikname: did you mean nickname?'
+      "bfloo/accepted-dangers.yaml:5 names 'nikname': did you mean nickname?"
     );
   });
 
@@ -453,9 +472,9 @@ describe('nearMissWords', () => {
 
     expect(words).toEqual([
       asPath('a.yaml:5'),
-      ' names ',
+      " names '",
       asName('x'),
-      ': did you mean ',
+      "': did you mean ",
       asName('y'),
       '?'
     ]);

@@ -17,12 +17,36 @@ export interface RunField {
   value: Words;
 }
 
-/** What the steps of a replay are called: the base and the head, as a person names them. */
+/**
+ * What the steps of a replay are called: the commit it starts from and the head, as a person names
+ * them. The replay calls its two ends `base` and `head` (`Side`), whichever command gave the first.
+ */
 export interface ReplayNames {
-  /** The base, as typed: `main`. */
+  /** The commit the replay starts from, as typed: `main`. */
   base: string;
+  /**
+   * What the commit the replay starts from is called in a message: `base` for a review,
+   * `deployed` for a gate.
+   */
+  startWord: string;
   /** The head, as shown: the branch's name for a head given as `HEAD`. */
   head: string;
+}
+
+/**
+ * What a gate's commands were given, told by the gate as data to the step it shares with a review
+ * (`replayOrRefuse`), so an error naming a command can say what it had (as of 2026-11-23). A
+ * review tells nothing: its commands get the whole shell, which an error does not list. Names
+ * only, never a value.
+ */
+export interface EnvironmentGiven {
+  /**
+   * The variables the commands were given, in the order the gate gives them: the small
+   * environment's, those passed with `--pass-env`, the address's variable last.
+   */
+  names: readonly string[];
+  /** The names `--pass-env` asked for that the shell does not set, in the order given. */
+  notSet: readonly string[];
 }
 
 /**

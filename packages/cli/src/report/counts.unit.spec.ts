@@ -25,6 +25,7 @@ describe('recordCounts', () => {
       accepted: [
         {
           finding: FINDINGS['column-dropped'],
+          match: 'exact',
           entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true }
         }
       ]

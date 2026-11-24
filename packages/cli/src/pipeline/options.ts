@@ -23,8 +23,9 @@ import {
 export const NAMED_POSTGRES_IMAGE = DEFAULT_POSTGRES_IMAGE.split('@', 1).join('');
 
 /**
- * The options both commands take besides their own, as the help lists them after `--base`. The
- * head is what each command says it is, so the rest is declared once.
+ * The options both commands take besides their own, as the help lists them after the option that
+ * names the commit the replay starts from. The head is what each command says it is, so the rest
+ * is declared once.
  *
  * @param head - What `--head` is in the command's words, without what is said of it when left out
  * (`HEAD` is added): "The pull request's head" for a review, "The commit to deploy" for a gate.
@@ -69,8 +70,16 @@ export function pipelineOptions(head: string): CommandOptions {
 
 /** The options both commands share, checked. */
 export interface PipelineOptions {
-  /** The base, as typed. */
-  base: string;
+  /**
+   * The ref the replay starts from, as typed, in whichever option the command takes it: the pull
+   * request's base for a review, the commit deployed for a gate (as of 2026-11-23).
+   */
+  start: string;
+  /**
+   * The long name of the option that gave `start` (`base` or `deployed`); a message names the
+   * commit by it.
+   */
+  startOption: string;
   /** The head, as typed; `HEAD` when left out. */
   head: string;
   /** The command that runs the team's migrations. */
@@ -158,23 +167,26 @@ export function missingOptions(
 
 /**
  * Checks the options the two commands share. What is needed is what the command's table marks
- * `required` (`missingOptions`: `--base` and `--migrate`, with any other it requires);
+ * `required` (`missingOptions`: the start option and `--migrate`, with any other it requires);
  * `--time-limit` is a whole number of minutes from 1 to {@link MAX_TIME_LIMIT_MINUTES} (10 when
  * left out, an empty one refused). An empty text option reads as left out.
  *
  * @param command - The command's name, as typed after `bfloo`.
  * @param table - The command's options, by long name.
  * @param values - The options as given.
+ * @param startOption - The long name of the option that gives the commit the replay starts from
+ * (`base` for a review, `deployed` for a gate).
  * @returns The problems, in the order of the call (none when the options are sound): what is left
  * out as one, then each bad value; and the options when there are none.
  */
 export function pipelineOptionsOf(
   command: string,
   table: CommandOptions,
-  values: OptionValues
+  values: OptionValues,
+  startOption: string
 ): { problems: CallProblem[]; options?: PipelineOptions } {
   // 1. What is needed, and the time limit
-  const base = textOf(values, 'base');
+  const start = textOf(values, startOption);
   const migrate = textOf(values, 'migrate');
   const minutes = minutesOf(values['time-limit']);
 
@@ -189,11 +201,11 @@ export function pipelineOptionsOf(
       summary: say`${asCommand('--time-limit')} must be a whole number of minutes from 1 to ${String(MAX_TIME_LIMIT_MINUTES)}`
     });
   }
-  // Any problem ends it; `base` and `migrate` are checked again only to narrow them for the types,
+  // Any problem ends it; `start` and `migrate` are checked again only to narrow them for the types,
   // as the table's `required` is what says them missing
   if (
     missing !== undefined ||
-    base === undefined ||
+    start === undefined ||
     migrate === undefined ||
     minutes === undefined
   ) {
@@ -206,7 +218,8 @@ export function pipelineOptionsOf(
   return {
     problems,
     options: {
-      base,
+      start,
+      startOption,
       head: textOf(values, 'head') ?? DEFAULT_HEAD,
       migrate,
       timeLimit: minutes * MS_PER_MINUTE,

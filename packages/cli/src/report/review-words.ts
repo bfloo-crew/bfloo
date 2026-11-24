@@ -3,11 +3,12 @@
 // (`commands/review/report.ts`) and the pull request comment (`report/comment.ts`) both take them
 // from here, so the two never word the same thing twice (as of 2026-11-22)
 
-import { asCommand, asKey, asName, asPath, say, type Words } from '@bfloo/words';
+import { asCommand, asKey, asName, asPath, asTyped, say, type Words } from '@bfloo/words';
 
 import { ACCEPTED_DANGERS_FILE } from '../acceptance/constants.ts';
 import type { ReviewRecord } from '../review/types.ts';
 import { ACCEPT_DANGER_FLAG } from './constants.ts';
+import { placeOf } from './place.ts';
 import { howMany } from './plural.ts';
 
 // What a review's words are told from: the outcome, the counts, what there is to list, and, in
@@ -201,10 +202,33 @@ export function nextWords(
  * entry's line.
  * @param written - What the entry wrote for the key that differs.
  * @param found - What the finding has for it.
- * @returns The words: `bfloo/accepted-dangers.yaml:5 names nikname: did you mean nickname?`.
+ * @returns The words: `bfloo/accepted-dangers.yaml:5 names 'nikname': did you mean nickname?`.
  */
 export function nearMissWords(entryAt: string, written: string, found: string): Words {
-  return say`${asPath(entryAt)} names ${asName(written)}: did you mean ${asName(found)}?`;
+  return say`${asPath(entryAt)} names ${asTyped(asName(written))}: did you mean ${asName(found)}?`;
+}
+
+/**
+ * The note under the row of a danger that an entry of the file nearly names at the gate by a name
+ * (as of 2026-11-23): there the usual cause is a pull request before the deploy that renamed the
+ * object, which the gate cannot see (it compares the commit deployed and the head alone), so the
+ * note says what the gate knows, the two names, and what to do, never that a rename happened.
+ *
+ * @param entryAt - Where the entry is, as a person is shown it: the file's path, a colon and the
+ * entry's line.
+ * @param written - The name the entry wrote.
+ * @param deployed - The commit deployed as the report names it (`commitWords`): `main 35e3b30`.
+ * @param found - The name the finding has, which is the commit deployed's.
+ * @returns The words: `bfloo/accepted-dangers.yaml:2 accepts it as nickname; the commit deployed,
+ * main 35e3b30, has it as nick: accept it under that name for this deploy`.
+ */
+export function deployedNameWords(
+  entryAt: string,
+  written: string,
+  deployed: string,
+  found: string
+): Words {
+  return say`${asPath(entryAt)} accepts it as ${asName(written)}; the commit deployed, ${deployed}, has it as ${asName(found)}: accept it under that name for this deploy`;
 }
 
 /**
@@ -223,8 +247,8 @@ export function earlierNoteWords(via: 'review' | 'gate'): Words {
 }
 
 /**
- * The note under the row of a danger that an entry for another database names exactly (as of
- * 2026-11-23), said once for the terminal's tree and the pull request comment.
+ * The note under the row of a danger that an entry for another database names, on every key the
+ * run compares (as of 2026-11-23), said once for the terminal's tree and the pull request comment.
  *
  * @param entryAt - Where the entry is, as a person is shown it: the file's path, a colon and the
  * entry's line.
@@ -252,9 +276,9 @@ export function skippedWords(
  * @param file - The file as a person is shown its path.
  * @param via - `review` or `gate`: which command reads the commit.
  * @param head - The head as the report names it.
- * @param commit - The head's commit, short.
+ * @param commit - The head's commit, in full.
  * @returns The words: `bfloo/accepted-dangers.yaml has changes that are not committed: the review
- * reads the commit (drop-nickname 751f309)`.
+ * reads the commit (drop-nickname 751f309)`; a head that is the commit's hash is shown once.
  */
 export function uncommittedWords(
   file: string,
@@ -262,7 +286,11 @@ export function uncommittedWords(
   head: string,
   commit: string
 ): Words {
-  return say`${asPath(file)} has changes that are not committed: the ${via} reads the commit (${asName(head)} ${commit})`;
+  // The head and its short commit, as the direction says them
+  const place = placeOf(head, commit);
+  const at =
+    place.commit === undefined ? asName(place.name) : say`${asName(place.name)} ${place.commit}`;
+  return say`${asPath(file)} has changes that are not committed: the ${via} reads the commit (${at})`;
 }
 
 /**

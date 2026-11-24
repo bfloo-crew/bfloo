@@ -19,7 +19,12 @@ import type { PipelineOptions } from './options.ts';
 import { refusal } from './refusal.ts';
 import { noTablesProblem } from './replay-problem.ts';
 import { type ReplayedOn, replayShown, type ServerReader } from './replaying.ts';
-import type { ReplayNames, RunCommand } from './types.ts';
+import type { EnvironmentGiven, ReplayNames, RunCommand } from './types.ts';
+
+// How entries are matched to findings, as `acceptingOf` takes it (`exact` or `final_type`): read
+// from it because `pipeline` may not import `review`, where `MatchKind` is declared (the table in
+// `eslint.config.js`; as of 2026-11-23)
+type Matching = Parameters<typeof acceptingOf>[0]['matching'];
 
 /** What judging the replay gives: the parts of a record that come from it, and the texts' own. */
 export interface Judged extends Acceptance {
@@ -56,21 +61,25 @@ export function madeNoTables(replayed: Replayed): boolean {
 }
 
 /**
- * Replays the team's migrations from the base commit to the head commit on the throwaway database,
+ * Replays the team's migrations from the start commit to the head commit on the throwaway database,
  * each step a line of the checklist, or ends the run when the replay can't be made. It finishes
  * the checklist only for a run it ends: the command finishes it after its own steps, as the gate
  * reads its target after the replay, as the last step of the checklist.
  *
  * @param input - What the replay is given.
  * @param input.options - The options both commands share: the team's commands, the time limit, the
- * variable for the address and the image; `base` is the name the base's step is shown by.
+ * variable for the address and the image; `start` is the name the first step is shown by.
  * @param input.repo - The repository's root.
- * @param input.baseCommit - Where the replay starts: the merge base for a review, the commit
+ * @param input.startCommit - Where the replay starts: the merge base for a review, the commit
  * deployed for a gate.
  * @param input.headCommit - The head's full hash.
  * @param input.headName - The head as the report names it.
- * @param input.shell - The environment the team's commands start from: the process's for a review,
- * the gate's without the variables its target is reached by.
+ * @param input.shell - What bfloo's own programs run with, docker and git: the process's, whole,
+ * for both commands.
+ * @param input.environment - What the team's commands start from: a review's whole shell, a gate's
+ * small environment (`gateEnvironmentOf`); the replay leaves libpq's variables out of either.
+ * @param input.given - What a gate's commands were given, as data, for an error that names one to
+ * say what it had; left out for a review, whose errors say nothing of it.
  * @param input.throwaway - The database's address and settings (`throwawayOf`), or `start`.
  * @param input.shown - The run's checklist; none shows nothing.
  * @param input.format - `text` for a person, `json` when the command was given `--json`.
@@ -85,29 +94,37 @@ export function madeNoTables(replayed: Replayed): boolean {
 export async function replayOrRefuse(input: {
   options: Pick<
     PipelineOptions,
-    'base' | 'migrate' | 'install' | 'urlVariable' | 'timeLimit' | 'postgresImage'
+    'start' | 'startOption' | 'migrate' | 'install' | 'urlVariable' | 'timeLimit' | 'postgresImage'
   >;
   repo: string;
-  baseCommit: string;
+  startCommit: string;
   headCommit: string;
   headName: string;
   shell: Readonly<Record<string, string | undefined>>;
+  environment: Readonly<Record<string, string | undefined>>;
+  given?: EnvironmentGiven;
   throwaway: Parameters<typeof replayShown>[1];
   shown: Checklist | undefined;
   format: Format;
   command: RunCommand;
   readVersion?: ServerReader;
 }): Promise<ReplayedOn | { outcome: Outcome }> {
-  // 1. The migrations replayed from the base commit, each step a line of the checklist
+  // 1. The migrations replayed from the start commit, each step a line of the checklist; the
+  // replay's `base` is the end it starts from, whichever command named it
   const { options, shown } = input;
-  const names: ReplayNames = { base: options.base, head: input.headName };
+  const names: ReplayNames = {
+    base: options.start,
+    startWord: options.startOption,
+    head: input.headName
+  };
   const replayed = await replayShown(
     {
       repo: input.repo,
-      base: input.baseCommit,
+      base: input.startCommit,
       head: input.headCommit,
       command: options.migrate,
       shell: input.shell,
+      environment: input.environment,
       timeLimit: options.timeLimit,
       ...(options.install === undefined ? {} : { install: options.install }),
       ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
@@ -116,7 +133,8 @@ export async function replayOrRefuse(input: {
     options.postgresImage,
     shown,
     names,
-    input.readVersion
+    input.readVersion,
+    input.given
   );
 
   // 2. A replay that stopped ends the run, the checklist finished first
@@ -139,9 +157,10 @@ export async function replayOrRefuse(input: {
     await shown?.finish();
     const problem = noTablesProblem({
       command: options.migrate,
-      base: { name: options.base, commit: input.baseCommit },
+      base: { name: options.start, commit: input.startCommit },
       head: { name: input.headName, commit: input.headCommit },
-      ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
+      ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable }),
+      ...(input.given === undefined ? {} : { given: input.given })
     });
     return {
       outcome: refusal(
@@ -167,6 +186,9 @@ export async function replayOrRefuse(input: {
  * @param input.database - The run's database by its name in the config, which an entry's
  * `database` is matched to; left out for none.
  * @param input.entryDatabase - The database the entries to paste name; left out for none.
+ * @param input.matching - How entries are matched to findings (`matchDangers`): `exact` for a
+ * review, `final_type` for the gate, whose net change from the commit deployed to the head may
+ * span several pull requests; left out: `exact`.
  * @returns The PostgreSQL version the replay ran on, the changes, the findings, what was accepted,
  * the tables each snapshot leaves out and what the texts add (`acceptingOf`).
  */
@@ -175,6 +197,7 @@ export function judge(input: {
   file: AcceptedFile;
   database?: string;
   entryDatabase?: string;
+  matching?: Matching;
 }): Judged {
   // 1. What the head's migrations did, and the destructive and risky steps among it
   const { before, after } = input.replayed;
@@ -186,7 +209,8 @@ export function judge(input: {
     file: input.file,
     findings,
     ...(input.database === undefined ? {} : { database: input.database }),
-    ...(input.entryDatabase === undefined ? {} : { entryDatabase: input.entryDatabase })
+    ...(input.entryDatabase === undefined ? {} : { entryDatabase: input.entryDatabase }),
+    ...(input.matching === undefined ? {} : { matching: input.matching })
   });
   return {
     postgresVersion: input.replayed.postgresVersion,

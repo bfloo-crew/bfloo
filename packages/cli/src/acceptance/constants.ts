@@ -60,6 +60,27 @@ export const DANGER_KEYS: Readonly<Record<DangerCode, readonly EntryKey[]>> = {
 };
 
 /**
+ * The key of a type change's type before, the one key the gate leaves out of the comparison for a
+ * final-type match (`FINAL_TYPE_UNCOMPARED`), which an entry's record holds as its `from` (as of
+ * 2026-11-23).
+ */
+export const TYPE_BEFORE_KEY = 'from';
+
+/**
+ * The keys the gate does not compare when it matches a type change on its final type alone (as of
+ * 2026-11-23), by the codes it does so for: `from`, for `type-changed` and `type-changed-unknown`.
+ * A gate judges the net change from the commit deployed to the head, which may span several pull
+ * requests, so a column's type changed twice is one change from the first type to the last, and an
+ * entry written for the second pull request (`from` the type between) is for that change. Every
+ * other code, and every other key of these two (`schema`, `table`, `column` and `to`), stays
+ * compared exactly. The one place `matchDangers` and the docs' words take it from.
+ */
+export const FINAL_TYPE_UNCOMPARED: Readonly<Partial<Record<DangerCode, readonly EntryKey[]>>> = {
+  'type-changed': [TYPE_BEFORE_KEY],
+  'type-changed-unknown': [TYPE_BEFORE_KEY]
+};
+
+/**
  * Every object key some danger takes, once, in the order {@link DANGER_KEYS} first names them:
  * what an entry with no known code may write, and what a key the code doesn't take is told from an
  * unknown one by. Typed as text, as it is asked about the keys a person wrote, which may be
@@ -92,6 +113,12 @@ export const KEY_TEXT: Readonly<Record<EntryField, { role: string; placeholder: 
   enum: { role: "the enum type's name", placeholder: '<the enum type>' },
   label: { role: 'the label removed', placeholder: '<the label>' }
 };
+
+/**
+ * The key of a type change's final type, the one object key that is a type and is compared at the
+ * gate: a near miss on any other compared key is a name that differs (as of 2026-11-23).
+ */
+export const TYPE_AFTER_KEY = 'to';
 
 /** The key every entry names its danger by. */
 export const CODE_KEY = 'code';

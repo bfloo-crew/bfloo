@@ -91,20 +91,31 @@ describe('reviewRecordOf', () => {
 
     const record = recordOf({
       findings,
-      accepted: [{ finding: FINDINGS['column-dropped'], entry }]
+      accepted: [{ finding: FINDINGS['column-dropped'], match: 'exact', entry }]
     });
 
     expect(record.findings).toEqual([
-      withWords(FINDINGS['column-dropped'], { by: 'file', entry }),
+      withWords(FINDINGS['column-dropped'], { by: 'file', match: 'exact', entry }),
       withWords(FINDINGS['table-renamed'])
     ]);
+  });
+
+  test('says on the finding how the entry matched, and keeps the entry’s own from', () => {
+    const entry = { ...entryOf(), from: 'bigint' };
+
+    const record = recordOf({
+      findings: [FINDINGS['column-dropped']],
+      accepted: [{ finding: FINDINGS['column-dropped'], match: 'final_type', entry }]
+    });
+
+    expect(record.findings[0]?.accepted).toEqual({ by: 'file', match: 'final_type', entry });
   });
 
   test('holds no list of accepted findings beside the findings', () => {
     const entry = entryOf();
     const record = recordOf({
       findings: [FINDINGS['column-dropped']],
-      accepted: [{ finding: FINDINGS['column-dropped'], entry }]
+      accepted: [{ finding: FINDINGS['column-dropped'], match: 'exact', entry }]
     });
 
     expect(Object.keys(record)).not.toContain('accepted');
@@ -116,14 +127,22 @@ describe('reviewRecordOf', () => {
     const record = recordOf({
       findings,
       accepted: [
-        { finding: findings[0] ?? FINDINGS['column-dropped'], entry: entryOf({ new: true }) },
-        { finding: findings[1] ?? FINDINGS['table-dropped'], entry: entryOf({ new: false }) }
+        {
+          finding: findings[0] ?? FINDINGS['column-dropped'],
+          match: 'exact',
+          entry: entryOf({ new: true })
+        },
+        {
+          finding: findings[1] ?? FINDINGS['table-dropped'],
+          match: 'exact',
+          entry: entryOf({ new: false })
+        }
       ]
     });
 
     expect(record.findings.map(({ accepted }) => accepted)).toEqual([
-      { by: 'file', entry: entryOf({ new: true }) },
-      { by: 'file', entry: entryOf({ new: false }) }
+      { by: 'file', match: 'exact', entry: entryOf({ new: true }) },
+      { by: 'file', match: 'exact', entry: entryOf({ new: false }) }
     ]);
   });
 
@@ -132,7 +151,7 @@ describe('reviewRecordOf', () => {
 
     const record = recordOf({
       findings,
-      accepted: findings.map((finding) => ({ finding, entry: entryOf() }))
+      accepted: findings.map((finding) => ({ finding, match: 'exact', entry: entryOf() }))
     });
 
     expect(record.outcome).toBe('passed');
@@ -145,7 +164,7 @@ describe('reviewRecordOf', () => {
 
     const record = recordOf({
       findings,
-      accepted: [{ finding: FINDINGS['column-dropped'], entry: entryOf() }]
+      accepted: [{ finding: FINDINGS['column-dropped'], match: 'exact', entry: entryOf() }]
     });
 
     expect(record.outcome).toBe('failed');
@@ -160,7 +179,7 @@ describe('reviewRecordOf', () => {
       findings,
       accepted: [...findings]
         .reverse()
-        .map((finding, at) => ({ finding, entry: entryOf({ line: at + 1 }) }))
+        .map((finding, at) => ({ finding, match: 'exact', entry: entryOf({ line: at + 1 }) }))
     });
 
     expect(record.findings.map(({ code }) => code)).toEqual(['column-dropped', 'table-dropped']);
@@ -188,7 +207,7 @@ describe('reviewRecordOf', () => {
 
     const record = recordOf({
       findings,
-      accepted: findings.map((finding) => ({ finding, entry: entryOf() }))
+      accepted: findings.map((finding) => ({ finding, match: 'exact', entry: entryOf() }))
     });
 
     expect(record.counts).toEqual({ danger: 1, warning: 1, note: 0, accepted: 2 });

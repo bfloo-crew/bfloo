@@ -2,6 +2,7 @@
 // developer's settings kept out, and git's own failure passed on
 
 import { describe, expect, test } from 'bun:test';
+import { basename } from 'node:path';
 
 import { createRepo, git } from './git.ts';
 
@@ -9,6 +10,14 @@ describe('createRepo', () => {
   test('makes an empty repository on main', () => {
     const repo = createRepo();
 
+    expect(git(repo, 'status', '--porcelain', '--branch')).toBe('## No commits yet on main\n');
+  });
+
+  test('makes the repository in a folder of the name given', () => {
+    const repo = createRepo('shop');
+
+    expect(basename(repo)).toBe('shop');
+    expect(git(repo, 'rev-parse', '--show-toplevel').trim()).toBe(repo);
     expect(git(repo, 'status', '--porcelain', '--branch')).toBe('## No commits yet on main\n');
   });
 

@@ -52,14 +52,23 @@ async function init(
   };
 }
 
-// A repository whose files hold these texts, by their paths from its root
-function repoWith(files: Readonly<Record<string, string>>): string {
-  const repo = createRepo();
+// A repository in a folder of this name, whose files hold these texts, by their paths from its
+// root (the folder's name gives the database's, so a name is given where it matters)
+function repoNamed(name: string, files: Readonly<Record<string, string>>): string {
+  // 1. An empty repository in a folder of this name
+  const repo = createRepo(name);
+
+  // 2. Its files
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(join(repo, path, '..'), { recursive: true });
     writeFileSync(join(repo, path), text);
   }
   return repo;
+}
+
+// A repository in a folder named `shop`, whose files hold these texts
+function repoWith(files: Readonly<Record<string, string>>): string {
+  return repoNamed('shop', files);
 }
 
 // Every file under a folder and its text, `.git` aside, to show a refusal changed nothing
@@ -82,13 +91,14 @@ function configIn(folder: string): unknown {
   return loaded.found === 'config' ? loaded.config : loaded;
 }
 
-// The config init writes for one connection, read from the files given
-function configReading(connection: object, files: string[]) {
+// The config init writes for one connection, read from the files given, its one database named
+// `shop` unless another name is given
+function configReading(connection: object, files: string[], database = 'shop') {
   return {
-    databases: { main: {} },
+    databases: { [database]: {} },
     environments: {
       local: {
-        connections: { main: connection },
+        connections: { [database]: connection },
         ...(files.length === 0 ? {} : { env_files: files })
       }
     }
@@ -156,7 +166,7 @@ const JSON_REFUSALS: {
     problem: {
       kind: 'invalid_option',
       message:
-        "--env Prod isn't a name bfloo takes. A name is lowercase letters, digits, '-' and '_', starting with a letter."
+        "--env 'Prod' isn't a name bfloo takes. A name is lowercase letters, digits, '-' and '_', starting with a letter."
     }
   }
 ];
@@ -172,7 +182,7 @@ describe('bfloo init', () => {
       stdout: [
         'bfloo init · done · wrote bfloo/config.yaml',
         '',
-        '  database      main, PostgreSQL 16',
+        '  database      shop, PostgreSQL 16',
         '  environment   local, reads DATABASE_URL from .env.local',
         '  ✓ .gitignore made, with .env.local',
         '',
@@ -195,9 +205,61 @@ describe('bfloo init', () => {
     const text = readFileSync(join(repo, 'bfloo', 'config.yaml'), 'utf8');
 
     expect(text).toContain(
-      '# Each database, by a name you choose: each environment below says how to reach it.\ndatabases:\n  main: {}\n'
+      '# Each database, by a name you choose: each environment below says how to reach it.\ndatabases:\n  shop: {}\n'
     );
     expect(readdirSync(join(repo, 'bfloo'))).toEqual(['config.yaml']);
+  });
+
+  test.each([
+    { case: 'a folder named for a person', folder: 'My Shop', database: 'my-shop' },
+    { case: 'a folder starting with digits', folder: '2024-api', database: 'api' },
+    { case: 'a folder with nothing a name takes', folder: '123', database: 'app' }
+  ])('names the database from $case', async ({ folder, database }) => {
+    const repo = repoNamed(folder, { '.env.local': `DATABASE_URL=${ADDRESS}\n` });
+
+    const ran = await init([], repo);
+
+    expect(ran.exitCode).toBe(0);
+    expect(ran.stdout).toContain(`  database      ${database}, PostgreSQL 16\n`);
+    expect(configIn(repo)).toEqual(
+      configReading({ url: { env: 'DATABASE_URL' } }, ['.env.local'], database)
+    );
+    expect(readFileSync(join(repo, 'bfloo', 'config.yaml'), 'utf8')).toContain(
+      `databases:\n  ${database}: {}\n`
+    );
+  });
+
+  test("names the database from the project's folder, not the folder bfloo runs in", async () => {
+    const repo = repoWith({ 'apps/web.client/.env': `DATABASE_URL=${ADDRESS}\n` });
+
+    const ran = await init(['--dir', 'apps/web.client'], repo);
+
+    expect(ran.exitCode).toBe(0);
+    expect(ran.stdout).toContain('  database      web-client, PostgreSQL 16\n');
+    expect(configIn(join(repo, 'apps', 'web.client'))).toEqual(
+      configReading({ url: { env: 'DATABASE_URL' } }, ['.env'], 'web-client')
+    );
+  });
+
+  test('names the database after the folder in a dry run and in its text too', async () => {
+    const repo = repoNamed('My Shop', { '.env.local': `DATABASE_URL=${ADDRESS}\n` });
+
+    const ran = await init(['--dry-run'], repo);
+
+    expect(ran.stdout).toContain('  database      my-shop, PostgreSQL 16\n');
+    expect(ran.stdout).toContain('  │ databases:\n  │   my-shop: {}\n');
+    expect(ran.stdout).toContain('  │       my-shop:\n  │         url: { env: DATABASE_URL }\n');
+  });
+
+  test("takes --db's name over the folder's", async () => {
+    const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
+
+    const ran = await init(['--db', 'orders'], repo);
+
+    expect(ran.stdout).toContain('  database      orders, PostgreSQL 16\n');
+    expect(configIn(repo)).toEqual(
+      configReading({ url: { env: 'DATABASE_URL' } }, ['.env.local'], 'orders')
+    );
   });
 
   test('never holds a value in its output, its JSON or the config', async () => {
@@ -282,7 +344,7 @@ describe('bfloo init', () => {
       case: 'a name that breaks the rule',
       args: ['--db', 'My Shop'],
       said: [
-        "✗ --db My Shop isn't a name bfloo takes",
+        "✗ --db 'My Shop' isn't a name bfloo takes",
         '',
         "  rule   A name is lowercase letters, digits, '-' and '_', starting with a letter.",
         '',
@@ -294,7 +356,7 @@ describe('bfloo init', () => {
       case: 'a --dir with nothing there',
       args: ['--dir', '~/shop'],
       said: [
-        '✗ --dir ~/shop names no folder',
+        "✗ --dir '~/shop' names no folder",
         '',
         "  hint   The shell didn't expand '~' here: write the folder's path in full.",
         '',
@@ -339,6 +401,22 @@ describe('bfloo init', () => {
     expect(tree(repo)).toEqual(before);
   });
 
+  test('keeps the path mark of a --dir inside the quotes', async () => {
+    const repo = repoWith({});
+
+    const outcome = await run(['init', '--dir', '~/shop'], COMMANDS, {
+      cwd: repo,
+      shell: gitEnvironment()
+    });
+
+    // The folder is a path between plain quotes, so a terminal paints it and the text reads whole
+    const spans = JSON.stringify(outcome.stderr);
+
+    expect(spans).toContain(
+      `{"text":" '","style":"heading"},{"text":"~/shop","style":"path"},{"text":"' names no folder"`
+    );
+  });
+
   test('writes nothing with --dry-run, git asked but nothing changed', async () => {
     const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
     const before = tree(repo);
@@ -364,7 +442,7 @@ describe('bfloo init', () => {
         config: 'bfloo/config.yaml',
         written: true,
         engine: { name: 'postgresql', version: '16' },
-        database: 'main',
+        database: 'shop',
         environment: 'local',
         connection: {
           found: 'files',

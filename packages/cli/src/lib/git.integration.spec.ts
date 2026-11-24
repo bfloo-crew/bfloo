@@ -348,11 +348,11 @@ describe('showFile', () => {
     // git fails alike for a full hash that names nothing and for an absent file
     expect(showFile(repo, missing, 'README.md', gitEnvironment())).toEqual({
       found: 'unreadable',
-      message: `${missing} names no commit`
+      message: `'${missing}' names no commit`
     });
     expect(showFile(repo, 'nowhere', 'README.md', gitEnvironment())).toEqual({
       found: 'unreadable',
-      message: 'nowhere names no commit'
+      message: "'nowhere' names no commit"
     });
   });
 
@@ -370,7 +370,7 @@ describe('showFile', () => {
 
     expect(showFile(repo, '--all', 'README.md', gitEnvironment())).toEqual({
       found: 'unreadable',
-      message: '--all is not a commit'
+      message: "'--all' is not a commit"
     });
   });
 

@@ -16,7 +16,11 @@ each common tool. If your command meets every rule below, the Bfloo CLI can use 
    you name with `--url-variable`. The Bfloo CLI sets it to the throwaway database's address,
    whatever it held in your shell. The libpq variables (`PGHOST`, `PGDATABASE`, `PGPASSWORD` and
    the others that start with `PG` and a capital) are removed, so your tool cannot reach your own
-   database through them. Everything else in your shell's environment is passed on.
+   database through them. Everything else in your shell's environment is passed on by
+   `bfloo review`. At `bfloo gate` the command is given only the variables
+   [listed and named there](gate.md#what-your-commands-are-given): a small environment, and the
+   ones you name with `--pass-env`. A command that needs `NPM_TOKEN` to install its dependencies
+   gets it with `--pass-env NPM_TOKEN`, and a variable the target's connection reads is never given.
 3. **It needs nothing that is not committed.** Dependencies are not installed: use `--install`,
    such as `--install 'npm ci'`, which runs first in each checkout, and has the same time limit.
 4. **It builds the whole schema from nothing at the base.** The throwaway database is empty when
@@ -65,6 +69,9 @@ error together), then what to do:
   Next: run the command in a clean checkout of main to see why.
 ```
 
+`bfloo gate` calls the first commit "the deployed commit" in these messages, as in `the migrate
+command failed at the deployed commit`.
+
 A command that runs too long ends `past its time limit of 1 minute`, and one that a signal ended
 ends `a signal (SIGKILL)`; for the time limit, the step says how to raise `--time-limit`. A command
 that printed nothing has the line `printed   nothing` and no output block.
@@ -75,7 +82,8 @@ are replaced by `***` wherever they appear in it.
 
 A command that ends with exit code 0 but leaves the throwaway database with no table, at the base
 commit and at the head commit alike (a migration tool's own table, such as `schema_migrations` or
-`_prisma_migrations`, counts as a table), stops the run with exit code 4:
+`_prisma_migrations`, counts as a table; for `bfloo gate`, the base commit is the deployed commit),
+stops the run with exit code 4:
 
 ```text
 ✗ bfloo review could not be made: the migrate command made no tables
@@ -111,7 +119,7 @@ later one. The usual causes:
 
 A first migration is not this error: nothing at the base commit and tables at the head commit
 passes. Neither is tables at the base and none at the head, which is a change like any other, with
-its findings (`table-dropped`).
+its findings (`table-dropped`). For `bfloo gate`, read the deployed commit for the base commit.
 
 ## One command for each tool
 

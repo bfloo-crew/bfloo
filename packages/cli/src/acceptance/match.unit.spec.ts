@@ -1,6 +1,7 @@
 // `matchDangers`: which danger findings the entries of the file accept, for each code, by every
 // key compared exactly, by the database, several entries, the entry that is named, the near miss,
-// the skipped match (an entry for another database) and what is left silent
+// the skipped match (an entry for another database) and what is left silent; and the gate's way,
+// which matches a type change on its final type alone
 
 import { describe, expect, test } from 'bun:test';
 
@@ -23,7 +24,7 @@ describe('matchDangers, an entry that accepts a finding', () => {
 
       const matched = matchDangers([DANGERS[code]], [entry]);
 
-      expect(matched.accepted).toEqual([{ finding: DANGERS[code], entry }]);
+      expect(matched.accepted).toEqual([{ finding: DANGERS[code], entry, match: 'exact' }]);
       expect(matched.nearMisses).toEqual([]);
     }
   );
@@ -68,7 +69,7 @@ describe('matchDangers, an entry that accepts a finding', () => {
     );
     const entry = entryFor('table-dropped', { keys: { schema: 'billing', table: 'accounts' } });
 
-    expect(matchDangers([finding], [entry]).accepted).toEqual([{ finding, entry }]);
+    expect(matchDangers([finding], [entry]).accepted).toEqual([{ finding, entry, match: 'exact' }]);
   });
 
   test('takes the enum type’s own schema and name, not a table’s', () => {
@@ -85,7 +86,7 @@ describe('matchDangers, an entry that accepts a finding', () => {
       keys: { schema: 'sales', enum: 'stage', label: 'A' }
     });
 
-    expect(matchDangers([finding], [entry]).accepted).toEqual([{ finding, entry }]);
+    expect(matchDangers([finding], [entry]).accepted).toEqual([{ finding, entry, match: 'exact' }]);
   });
 
   test('compares a name with a dot or a capital as it is', () => {
@@ -94,7 +95,7 @@ describe('matchDangers, an entry that accepts a finding', () => {
       keys: { schema: 'My.Schema', table: 'User Data', column: 'Odd.Name' }
     });
 
-    expect(matchDangers([finding], [entry]).accepted).toEqual([{ finding, entry }]);
+    expect(matchDangers([finding], [entry]).accepted).toEqual([{ finding, entry, match: 'exact' }]);
   });
 
   test('never accepts a finding that is not a danger, though an entry names its code and object', () => {
@@ -471,5 +472,177 @@ describe('matchDangers, the skipped match', () => {
     const matched = matchDangers(findings, entries);
 
     expect(matched.skipped.map(({ at }) => at)).toEqual([1]);
+  });
+});
+
+// The two codes whose entries the gate matches by their final type
+const TYPE_CODES = ['type-changed', 'type-changed-unknown'] as const;
+
+// Whether a code is one of the two type changes
+function isTypeCode(code: string): boolean {
+  return TYPE_CODES.some((type) => type === code);
+}
+
+// The gate's way: the findings against the entries, a type change matched on its final type alone
+function byFinalType(findings: Finding[], entries: AcceptedDanger[], database?: string) {
+  return matchDangers(findings, entries, database, 'final_type');
+}
+
+describe('matchDangers, the gate’s way: a type change by its final type alone', () => {
+  test.each(TYPE_CODES.map((code) => ({ code })))(
+    'accepts the $code finding whatever the entry says it went from, and says by its final type',
+    ({ code }) => {
+      const entry = entryFor(code, { keys: { from: 'smallint' } });
+
+      const matched = byFinalType([DANGERS[code]], [entry]);
+
+      expect(matched.accepted).toEqual([{ finding: DANGERS[code], entry, match: 'final_type' }]);
+      expect(matched.nearMisses).toEqual([]);
+    }
+  );
+
+  test.each(TYPE_CODES.map((code) => ({ code })))(
+    'says exact for the $code finding an entry matches in every key, from too',
+    ({ code }) => {
+      const matched = byFinalType([DANGERS[code]], [entryFor(code)]);
+
+      expect(matched.accepted.map(({ match }) => match)).toEqual(['exact']);
+    }
+  );
+
+  test('lets an entry that matches exactly win over one by its final type, in either file order', () => {
+    const loose = entryFor('type-changed', { line: 3, keys: { from: 'smallint' } });
+    const exact = entryFor('type-changed', { line: 9 });
+
+    const looseFirst = byFinalType([DANGERS['type-changed']], [loose, exact]);
+    const exactFirst = byFinalType([DANGERS['type-changed']], [exact, loose]);
+
+    expect(looseFirst.accepted.map(({ entry, match }) => [entry.line, match])).toEqual([
+      [9, 'exact']
+    ]);
+    expect(exactFirst.accepted.map(({ entry, match }) => [entry.line, match])).toEqual([
+      [9, 'exact']
+    ]);
+  });
+
+  test('names the first entry in file order among several that match by their final type', () => {
+    const entries = [
+      entryFor('type-changed', { line: 3, keys: { from: 'smallint' } }),
+      entryFor('type-changed', { line: 9, keys: { from: 'text' } })
+    ];
+
+    const matched = byFinalType([DANGERS['type-changed']], entries);
+
+    expect(matched.accepted.map(({ entry }) => entry.line)).toEqual([3]);
+  });
+
+  test.each(TYPE_CODES.map((code) => ({ code })))(
+    'does not accept the $code finding when to differs, and tells a near miss on to',
+    ({ code }) => {
+      const entry = entryFor(code, { keys: { from: 'smallint', to: 'numeric(10,2)' } });
+
+      const matched = byFinalType([DANGERS[code]], [entry]);
+
+      expect(matched.accepted).toEqual([]);
+      expect(matched.nearMisses.map(({ key, written }) => [key, written])).toEqual([
+        ['to', 'numeric(10,2)']
+      ]);
+    }
+  );
+
+  test.each(
+    TYPE_CODES.flatMap((code) =>
+      (['schema', 'table', 'column'] as const).map((key) => ({ code, key }))
+    )
+  )(
+    'does not accept the $code finding when its $key differs, and tells a near miss on it',
+    ({ code, key }) => {
+      const entry = entryFor(code, { keys: { from: 'smallint', [key]: 'other' } });
+
+      const matched = byFinalType([DANGERS[code]], [entry]);
+
+      expect(matched.accepted).toEqual([]);
+      expect(matched.nearMisses.map((near) => [near.key, near.written])).toEqual([[key, 'other']]);
+    }
+  );
+
+  test('tells a near miss of the one other key that differs beside from, none for two others', () => {
+    const one = entryFor('type-changed', { keys: { from: 'smallint', to: 'text' } });
+    const two = entryFor('type-changed', { keys: { from: 'smallint', to: 'text', column: 'x' } });
+
+    expect(byFinalType([DANGERS['type-changed']], [one]).nearMisses.map(({ key }) => key)).toEqual([
+      'to'
+    ]);
+    expect(byFinalType([DANGERS['type-changed']], [two]).nearMisses).toEqual([]);
+  });
+
+  test('never crosses the codes: an entry of one type code does not accept a finding of the other', () => {
+    const entry = entryFor('type-changed', {
+      keys: { column: 'score', from: 'point', to: 'box' }
+    });
+
+    const matched = byFinalType([DANGERS['type-changed-unknown']], [entry]);
+
+    expect(matched).toEqual({ accepted: [], nearMisses: [], skipped: [] });
+  });
+
+  test.each(
+    CODES.filter((code) => !isTypeCode(code)).flatMap((code) =>
+      DANGER_KEYS[code].map((key) => ({ code, key }))
+    )
+  )('keeps $code exact at the gate: a differing $key does not accept', ({ code, key }) => {
+    const entry = entryFor(code, { keys: { [key]: 'other' } });
+
+    const matched = byFinalType([DANGERS[code]], [entry]);
+
+    expect(matched.accepted).toEqual([]);
+    expect(matched.nearMisses.map((near) => near.key)).toEqual([key]);
+  });
+
+  test('compares the database as before: an entry for another one does not accept', () => {
+    const entry = entryFor('type-changed', { database: 'analytics', keys: { from: 'smallint' } });
+
+    expect(byFinalType([DANGERS['type-changed']], [entry], 'main').accepted).toEqual([]);
+    expect(byFinalType([DANGERS['type-changed']], [entry], 'analytics').accepted).toHaveLength(1);
+  });
+
+  test('tells a skipped match for an entry for another database that matches by its final type', () => {
+    const entries = [
+      entryFor('type-changed', { line: 3, keys: { to: 'text' } }),
+      entryFor('type-changed', { line: 9, database: 'analytics', keys: { from: 'smallint' } })
+    ];
+
+    const matched = byFinalType([DANGERS['type-changed']], entries, 'main');
+
+    expect(matched.skipped.map(({ entry }) => entry.line)).toEqual([9]);
+    expect(matched.nearMisses).toEqual([]);
+  });
+});
+
+describe('matchDangers, the review’s way beside the gate’s', () => {
+  test('does not accept a type change whose from differs, though the gate does', () => {
+    const entry = entryFor('type-changed', { keys: { from: 'smallint' } });
+
+    expect(matchDangers([DANGERS['type-changed']], [entry]).accepted).toEqual([]);
+    expect(matchDangers([DANGERS['type-changed']], [entry], undefined, 'exact').accepted).toEqual(
+      []
+    );
+    expect(byFinalType([DANGERS['type-changed']], [entry]).accepted).toHaveLength(1);
+  });
+
+  test('tells a near miss on from alone, which the gate does not', () => {
+    const entry = entryFor('type-changed', { keys: { from: 'smallint' } });
+
+    const review = matchDangers([DANGERS['type-changed']], [entry]);
+
+    expect(review.nearMisses.map(({ key, written, found }) => [key, written, found])).toEqual([
+      ['from', 'smallint', 'integer']
+    ]);
+  });
+
+  test('tells no near miss when from and to both differ', () => {
+    const entry = entryFor('type-changed', { keys: { from: 'smallint', to: 'text' } });
+
+    expect(matchDangers([DANGERS['type-changed']], [entry]).nearMisses).toEqual([]);
   });
 });

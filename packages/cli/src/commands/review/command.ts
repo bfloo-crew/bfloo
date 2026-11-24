@@ -72,11 +72,16 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // 5. The commit each side names, then the merge base of the two: the review starts where the
   // head branched off the base, so a base that moved on since adds none of its migrations to the
   // head's replay
-  const commits = commitsOf(root, options.base, options.head, shell);
+  const commits = commitsOf(
+    root,
+    { ref: options.start, option: options.startOption },
+    options.head,
+    shell
+  );
   if ('problem' in commits) {
     return refusal('unknown_ref', [commits.problem], format, 'review');
   }
-  const branch = branchPointOf(root, options, commits, shell);
+  const branch = branchPointOf(root, { base: options.start, head: options.head }, commits, shell);
   if ('problem' in branch) {
     return refusal('unknown_ref', [branch.problem], format, 'review');
   }
@@ -106,10 +111,11 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const replayed = await replayOrRefuse({
     options,
     repo: root,
-    baseCommit: mergeBase,
+    startCommit: mergeBase,
     headCommit: commits.headCommit,
     headName,
     shell,
+    environment: shell,
     throwaway,
     shown,
     format,
@@ -131,7 +137,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   });
   const record = reviewRecordOf({
     version: VERSION,
-    base: { ref: options.base, commit: mergeBase },
+    base: { ref: options.start, commit: mergeBase },
     head: { ref: options.head, commit: commits.headCommit },
     ...judged,
     submodules: hasSubmodules(root, [mergeBase, commits.headCommit], shell),

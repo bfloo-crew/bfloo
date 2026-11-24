@@ -1,9 +1,9 @@
 // `bfloo gate`: in a deploy pipeline, before the team's own migrate command runs on production, the
-// migrations of the commit already deployed (the base) and of the one being deployed (the head)
+// migrations of the commit deployed now (`--deployed`) and of the one being deployed (the head)
 // replayed on a throwaway database, production read without writing, and the deploy blocked when
-// production is not what the base makes or the head does something dangerous. The repository and
-// the record are handled here, around the pure report (`renderGate`) and the checked options
-// (`optionsOf`)
+// production is not what the deployed commit makes or the head does something dangerous. The
+// repository and the record are handled here, around the pure report (`renderGate`) and the
+// checked options (`optionsOf`)
 
 import { sameDatabase } from '@bfloo/database/connection/settings';
 
@@ -29,6 +29,7 @@ import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
 import { gateRecordOf } from '../../review/gate-record.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
+import { gateEnvironmentOf, targetVariableProblems } from './environment.ts';
 import { GATE_OPTIONS, optionsOf } from './options.ts';
 import { exitCodeOf, renderGate } from './report.ts';
 import { checkingStep, readingStep } from './steps.ts';
@@ -43,8 +44,8 @@ import {
 
 // `GATE`'s run: the options, the config's target, the repository and the throwaway database, the
 // two commits found, the target checked, the accepted dangers read, the migrations replayed from
-// the base, the target read, and the gate made and written, as a report, and the code the run ends
-// with
+// the deployed commit, the target read, and the gate made and written, as a report, and the code
+// the run ends with
 async function run(values: OptionValues, { cwd, shell, progress }: Context): Promise<Outcome> {
   // 1. The options
   const format = formatOf(values);
@@ -70,6 +71,12 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   if ('problem' in target) {
     return refusal('target_failed', [target.problem], format, 'gate');
   }
+  // A variable the target is reached by is never given to a command, so naming one in
+  // `--pass-env` is a wrong call, said before the target is checked or anything runs
+  const passed = targetVariableProblems(options.passEnv, target.variables);
+  if (passed !== undefined) {
+    return wrongCall(passed.problems, passed.next, format);
+  }
 
   // 4. The git repository the folder is in, and the throwaway database's settings, which must not
   // name the target
@@ -93,8 +100,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     );
   }
 
-  // 5. The commit each side names: here the base is what is deployed, not the merge base
-  const commits = commitsOf(root, options.base, options.head, shell);
+  // 5. The commit each side names: here the start is what is deployed, used as given, not a
+  // merge base
+  const commits = commitsOf(
+    root,
+    { ref: options.start, option: options.startOption },
+    options.head,
+    shell
+  );
   if ('problem' in commits) {
     return refusal('unknown_ref', [commits.problem], format, 'gate');
   }
@@ -136,7 +149,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     cwd,
     project,
     commit: commits.headCommit,
-    base: commits.baseCommit,
+    base: commits.startCommit,
     databases: Object.keys(config.databases),
     shell,
     format,
@@ -149,21 +162,27 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   }
 
   // 8. The migrations replayed from the deployed commit, each step a line of the checklist.
-  // The team's tool is given the shell without the variables the target's connection reads (the
-  // address's own variable is overridden by the replay either way): a tool reading the target's
-  // variables would otherwise run the migrations on it. The head is named as the report names it
+  // The team's commands start from a small environment (`gateEnvironmentOf`), not the shell of a
+  // deploy job, which holds what deploys; it has none of the variables the target's connection
+  // reads either, as a tool reading them would run the migrations on the target. bfloo's own
+  // programs, docker and git, keep the process's shell whole. The head is named as the report
+  // names it
   const headName = headNameOf(root, options.head, shell);
-  const targetVariables = new Set(target.variables);
-  const replayShell = Object.fromEntries(
-    Object.entries(shell).filter(([name]) => !targetVariables.has(name))
-  );
+  const { environment, given } = gateEnvironmentOf({
+    shell,
+    passEnv: options.passEnv,
+    targetVariables: target.variables,
+    ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
+  });
   const replayed = await replayOrRefuse({
     options,
     repo: root,
-    baseCommit: commits.baseCommit,
+    startCommit: commits.startCommit,
     headCommit: commits.headCommit,
     headName,
-    shell: replayShell,
+    shell,
+    environment,
+    given,
     throwaway,
     shown,
     format,
@@ -187,21 +206,24 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   }
 
   // 10. The drift, by name as two databases are told apart, and what the head's migrations do, the
-  // dangers the file accepts among them for the target's database; the record's base is the commit
-  // deployed, as typed. The entries to paste name the database only when the config has several
+  // dangers the file accepts among them for the target's database; the record's deployed is the
+  // commit deployed, as typed. The gate judges the net change of every pull request since the
+  // deploy, so it matches a type change by its final type (`matching`). The entries to paste name
+  // the database only when the config has several
   const drift = diffSnapshots(replayed.before.snapshot, read.snapshot, { sameDatabase: false });
   const { accepting, ...judged } = judge({
     replayed,
     file: acceptedFile,
     database: target.database,
-    ...(Object.keys(config.databases).length > 1 ? { entryDatabase: target.database } : {})
+    ...(Object.keys(config.databases).length > 1 ? { entryDatabase: target.database } : {}),
+    matching: 'final_type'
   });
   const record = gateRecordOf({
     version: VERSION,
-    base: { ref: options.base, commit: commits.baseCommit },
+    deployed: { ref: options.start, commit: commits.startCommit },
     head: { ref: options.head, commit: commits.headCommit },
     ...judged,
-    submodules: hasSubmodules(root, [commits.baseCommit, commits.headCommit], shell),
+    submodules: hasSubmodules(root, [commits.startCommit, commits.headCommit], shell),
     database: target.database,
     targetLeftOut: read.snapshot.leftOut,
     drift,
@@ -242,14 +264,15 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
 
 /**
  * `bfloo gate`: in the deploy pipeline, before the team's own migrate command runs on a target,
- * checks that the target is what the commit already deployed makes, and that the commit being
+ * checks that the target is what the commit deployed now makes, and that the commit being
  * deployed does nothing dangerous. The team's migrate command (`--migrate`, after `--install` if
- * given) runs in a checkout of `--base`, the commit already deployed, and then of `--head`
- * (`HEAD` when left out) on one empty throwaway PostgreSQL database, whose address is in
- * `BFLOO_REPLAY_DATABASE_URL` (as for `bfloo review`, which replays from where the head branched
- * off its base instead). With no address, bfloo starts a throwaway PostgreSQL with Docker itself
- * (from `--postgres-image`, `postgres:16-alpine` pinned by digest when left out) and removes it
- * when the run ends, whatever way it ends. The target is the one database of the environment
+ * given) runs in a checkout of `--deployed`, the commit deployed to the target now, used as given
+ * (not a merge base), and then of `--head` (`HEAD` when left out) on one empty throwaway
+ * PostgreSQL database, whose address is in `BFLOO_REPLAY_DATABASE_URL` (as for `bfloo review`,
+ * which replays from where the head branched off its base instead). With no address, bfloo
+ * starts a throwaway PostgreSQL with Docker itself (from `--postgres-image`, `postgres:16-alpine`
+ * pinned by digest when left out) and removes it when the run ends, whatever way it ends. The
+ * target is the one database of the environment
  * `--env` names in `bfloo/config.yaml`, read as `bfloo ping` reads one, in a transaction that can
  * change nothing; an environment with several databases is refused, as the gate checks one per
  * run. The target is reached first (as of 2026-11-20): one that can't be reached, refuses the
@@ -262,36 +285,54 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * refused before anything runs (a best effort, as `localhost` and `127.0.0.1`, or an alias, look
  * different).
  *
- * The team's commands run in an environment that holds none of the variables the target's
- * connection reads in the config (only the throwaway's address, in `--url-variable`), so a tool
- * that reads those (Rails or Django settings reading `DB_HOST`, say) finds no way to production
- * and fails instead of migrating it. bfloo can't strip a file: a tool that reads its own `.env`
- * file itself (dotenv) could still find a production address there, so production addresses
- * belong out of the files the deploy job's checkout holds (as of 2026-11-12). The manual says so
- * for a reader (`manual/cli/gate.md`).
+ * The team's commands start from a small environment, not the deploy job's shell, which holds
+ * what deploys (as of 2026-11-23): `PATH`, `HOME`, `USER`, `SHELL`, `LANG`, every `LC_*`, `TZ`,
+ * `TMPDIR`, `TERM` and `CI`, each when the shell has it (`GATE_ENVIRONMENT`); then the variables
+ * `--pass-env` names (names separated by commas, each a wrong call when empty, not a name, a
+ * libpq variable, or one the target's connection reads, which the gate says once the config is
+ * read); then the throwaway's address, in `--url-variable`, which nothing overrides
+ * (`gateEnvironmentOf`). So a tool that reads the target's variables (Rails or Django settings
+ * reading `DB_HOST`, say) finds no way to production and fails instead of migrating it, and an
+ * install script or the migration tool runs with none of the deploy's secrets unless they are
+ * named. A command that fails says what it had, the names alone (`environment`). bfloo's own
+ * programs, docker and git, run with the process's shell, whole. bfloo can't strip a file: a tool
+ * that reads its own `.env` file itself (dotenv) could still find a production address there, so
+ * production addresses belong out of the files the deploy job's checkout holds (as of
+ * 2026-11-12). The manual says so for a reader (`manual/cli/gate.md`). `bfloo review` gives its
+ * commands the whole shell instead, less libpq's variables.
  *
- * The gate is `blocked` when the target differs from what the base makes (drift, by name, ignoring
- * the tables both leave out), which nothing lets through, or when the head's migrations have a
- * danger finding that neither way accepts (as of 2026-11-23). An entry of the project's
- * `bfloo/accepted-dangers.yaml` at the commit being deployed accepts it when it names the same
- * code, object and facts and no `database` or the target's (the database of the environment);
+ * The gate is `blocked` when the target differs from what the deployed commit makes (drift, by
+ * name, ignoring the tables both leave out), which nothing lets through, or when the head's
+ * migrations have a danger finding that neither way accepts (as of 2026-11-23). An entry of the
+ * project's `bfloo/accepted-dangers.yaml` at the commit being deployed accepts it when it names
+ * the same code, object and facts and no `database` or the target's (the database of the
+ * environment), except that a type change is accepted by its final type alone: an entry of the
+ * same code, `schema`, `table`, `column` and `to` accepts it whatever its `from` (the keys the
+ * gate does not compare are `FINAL_TYPE_UNCOMPARED`), as the gate judges the net change from the
+ * commit deployed to the head, across every pull request merged since, and the entry of a pull
+ * request that changed the type from a type between says that type. An entry that matches
+ * exactly wins over one that matches by its final type, and the text and the record say which
+ * matched (the finding's `accepted`, `match`; as of 2026-11-23).
  * `--accept-danger` accepts the dangers the file does not. That switch is meant to be set only in
  * a job a person approved, such as a GitHub environment with required reviewers; the approval is
- * GitHub's. Each accepted danger says which way in the text and the record (the finding's
- * `accepted`), and an entry the commit deployed already holds (same code, database and keys) is
- * told as earlier. Warnings and notes are shown and never block. `--record` writes the gate
- * record's JSON to a file.
+ * GitHub's. Each accepted danger says which way in the text and the record (the
+ * finding's `accepted`), and an entry the commit deployed already holds (same code, database and
+ * keys) is told as earlier. Warnings and notes are shown and never block. `--record` writes the
+ * gate record's JSON to a file.
  *
  * Exit code 0 when the gate passes; 1 when it blocks (drift, or a danger finding not accepted),
- * and for that alone; 2 when `--env`, `--base` or `--migrate` is left out, `--time-limit` is no
- * whole number of minutes from 1 to 35791, or `--env` names an environment the config doesn't
- * have; 4 when the gate could not be made: no project or a config with problems, the target not
- * set up here, unusable, unreachable, refused or not PostgreSQL 16, no git repository, the
- * throwaway database's variable unusable (or naming the target), or unset with Docker not
- * installed or not running or an image that can't be started, a ref that names no commit, a
- * `bfloo/accepted-dangers.yaml` in the project's folder at the commit being deployed that breaks a
- * rule (read and checked after the target and before the throwaway database starts or a migration
- * runs; as of 2026-11-23; a file of more than 1 MiB is such a problem), a database that isn't
+ * and for that alone; 2 when `--env`, `--deployed` or `--migrate` is left out, `--base` is given
+ * (a gate takes `--deployed`; `misnamed` says so), `--time-limit` is no whole number of minutes
+ * from 1 to 35791, `--pass-env` holds an empty list, an empty name, a name that is no variable's
+ * or a libpq variable's (as of 2026-11-23), or `--env` names an environment the config doesn't
+ * have, or `--pass-env` names a variable the target's connection reads; 4 when the gate could
+ * not be made: no project or a config with problems, the target not set up here, unusable,
+ * unreachable, refused or not PostgreSQL 16, no git repository, the throwaway database's variable
+ * unusable (or naming the target), or unset with Docker not installed or not running or an image
+ * that can't be started, a ref that names no commit, a `bfloo/accepted-dangers.yaml` in the
+ * project's folder at the commit being deployed that breaks a rule (read and checked after the
+ * target and before the throwaway database starts or a migration runs; as of 2026-11-23; a file
+ * of more than 1 MiB is such a problem), a database that isn't
  * empty, a given database another bfloo run holds the lock of (`no_database`; as of 2026-11-23), a
  * throwaway on a PostgreSQL other than 16 (read once it answers, before any command runs, and kept
  * in the record as `postgres_version`; as of 2026-11-23), a command that failed or timed out, a
@@ -307,8 +348,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
 export const GATE: Command = {
   summary: 'block a deploy to a database that has drifted, or a dangerous change',
   examples: [
-    'bfloo gate --env production --base v1.4.0 --migrate "npx drizzle-kit migrate"',
-    'bfloo gate --env production --base v1.4.0 --migrate "npx drizzle-kit migrate" --accept-danger'
+    'bfloo gate --env production --deployed v1.4.0 --migrate "npx drizzle-kit migrate"',
+    'bfloo gate --env production --deployed v1.4.0 --migrate "npx drizzle-kit migrate" --pass-env NPM_TOKEN',
+    'bfloo gate --env production --deployed v1.4.0 --migrate "npx drizzle-kit migrate" --accept-danger'
   ],
   exitCodes: [
     [0, 'passed'],
@@ -317,5 +359,7 @@ export const GATE: Command = {
     [4, 'could not be made']
   ],
   options: GATE_OPTIONS,
+  // `--base` is the review's option: a call that gives it to a gate is told what a gate calls it
+  misnamed: { base: 'deployed' },
   run
 };

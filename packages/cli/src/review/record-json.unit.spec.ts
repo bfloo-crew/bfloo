@@ -201,6 +201,7 @@ function documents(): { review: unknown; gate: unknown } {
         accepted: [
           {
             finding: FINDINGS['column-dropped'],
+            match: 'exact',
             entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true }
           }
         ]
@@ -216,6 +217,7 @@ function documents(): { review: unknown; gate: unknown } {
         accepted: [
           {
             finding: FINDINGS['column-dropped'],
+            match: 'exact',
             entry: { path: 'bfloo/accepted-dangers.yaml', line: 5, reason: 'Unused.', new: true }
           }
         ],
@@ -360,7 +362,7 @@ describe('recordJson', () => {
     });
   });
 
-  test('writes how a danger was accepted on its finding: `by`, and for the file the entry’s path, line, reason and `new`', () => {
+  test('writes how a danger was accepted on its finding: `by`, `match`, and for the file the entry’s path, line, reason and `new`', () => {
     const entry = {
       path: 'bfloo/accepted-dangers.yaml',
       line: 5,
@@ -369,7 +371,7 @@ describe('recordJson', () => {
     };
     const record = recordOf({
       findings: [FINDINGS['column-dropped']],
-      accepted: [{ finding: FINDINGS['column-dropped'], entry }],
+      accepted: [{ finding: FINDINGS['column-dropped'], match: 'exact', entry }],
       database: 'analytics'
     });
 
@@ -377,10 +379,34 @@ describe('recordJson', () => {
 
     expect(json).toMatchObject({
       database: 'analytics',
-      findings: [{ code: 'column-dropped', accepted: { by: 'file', entry } }],
+      findings: [{ code: 'column-dropped', accepted: { by: 'file', match: 'exact', entry } }],
       counts: { danger: 1, accepted: 1 }
     });
     expect(JSON.parse(JSON.stringify(json))).toEqual(json);
+  });
+
+  test('writes `match: "final_type"` with the entry’s own `from` beside its other fields', () => {
+    const entry = {
+      path: 'bfloo/accepted-dangers.yaml',
+      line: 2,
+      reason: 'Widened twice.',
+      new: true,
+      from: 'bigint'
+    };
+    const record = gateRecordWith({
+      findings: [FINDINGS['column-dropped']],
+      accepted: [{ finding: FINDINGS['column-dropped'], match: 'final_type', entry }]
+    });
+
+    const json = recordJson(record);
+
+    expect(json).toMatchObject({
+      findings: [{ accepted: { by: 'file', match: 'final_type', entry } }]
+    });
+    expect(JSON.stringify(json)).toContain(
+      '"accepted":{"by":"file","match":"final_type","entry":{"path":"bfloo/accepted-dangers.yaml","line":2,"reason":"Widened twice.","new":true,"from":"bigint"}}'
+    );
+    expect(json).toMatchObject({ format_version: 1 });
   });
 
   test('writes `accepted: null` on a finding nothing accepted, and no list of accepted findings', () => {
@@ -406,7 +432,7 @@ describe('recordJson', () => {
     expect(recordJson(gateRecordWith())).toEqual({
       format_version: 1,
       bfloo_version: '0.0.0-dev',
-      base: { ref: 'main', commit: 'a'.repeat(40) },
+      deployed: { ref: 'main', commit: 'a'.repeat(40) },
       head: { ref: 'feat/x', commit: 'b'.repeat(40) },
       database: null,
       postgres_version: '16.11',
@@ -432,6 +458,29 @@ describe('recordJson', () => {
     });
   });
 
+  test('writes `deployed` of a gate record where a review record writes `base`', () => {
+    // The text of the record, as its keys come in the order the file reads them
+    const gate = JSON.stringify(recordJson(gateRecordWith()));
+    const review = JSON.stringify(recordJson(recordOf()));
+
+    expect(gate).toMatch(
+      /^\{"format_version":\d+,"bfloo_version":"[^"]*","deployed":\{.*?\},"head":/
+    );
+    expect(review).toMatch(
+      /^\{"format_version":\d+,"bfloo_version":"[^"]*","base":\{.*?\},"head":/
+    );
+  });
+
+  test('names the commit a gate deploys from `deployed`, and a review its `base`', () => {
+    const gate = recordJson(gateRecordWith());
+    const review = recordJson(recordOf());
+
+    expect(gate).toHaveProperty('deployed.ref', 'main');
+    expect(gate).not.toHaveProperty('base');
+    expect(review).toHaveProperty('base.ref', 'main');
+    expect(review).not.toHaveProperty('deployed');
+  });
+
   test('has no capital in any key of a review or a gate record with every change and finding', () => {
     const { review, gate } = documents();
 
@@ -443,7 +492,10 @@ describe('recordJson', () => {
     const { review, gate } = documents();
 
     expect(keysOf(review)).toEqual(KEYS);
-    expect(keysOf(gate)).toEqual([...KEYS, 'drift', 'environment'].sort());
+    // A gate's record has `deployed` where a review's has `base`
+    expect(keysOf(gate)).toEqual(
+      [...KEYS.filter((key) => key !== 'base'), 'deployed', 'drift', 'environment'].sort()
+    );
   });
 
   test('leaves every value as the record has it: the names of a table, a column, a type', () => {

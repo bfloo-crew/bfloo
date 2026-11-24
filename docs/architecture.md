@@ -129,7 +129,9 @@ this list: a change that adds, moves or removes a file updates it.
 - **`program`**: `types.ts` (what a command is), `options.ts` (the options `bfloo` itself takes,
   and those commands share, and how an option is written in a sentence), `parse.ts` (a call's
   arguments read against a command's options, every way they can be wrong said in our own words,
-  never the runtime's: an unknown command or option with its nearest, a value left out, given twice
+  never the runtime's: an unknown command or option with the name the command declares for it
+  (`Command.misnamed`, as of 2026-11-23: a gate's `--base` is `--deployed`) or else its nearest, a
+  value left out, given twice
   or to a switch, an argument no option takes, the options `review` and `gate` need, an `--env` or
   `--db` the config lacks, `init`'s names and `--dir`), `wrong-call.ts` (what a wrong call ends
   with: an error block for each problem, the next step once, or `--json` problems), `run.ts` (a
@@ -151,8 +153,9 @@ this list: a change that adds, moves or removes a file updates it.
   and its spec (each exit code a help lists has a row in the command's page and in
   `exit-codes.md`), then a folder per command: `command.ts` (its run) and `report.ts` (what it
   shows, pure; `ping`'s takes each connection's `Checked`, whose `next` is what to do about a
-  failure). A command that asks holds its questions too, as `init` does: `constants.ts` (its defaults), `types.ts` (the plan its
-  files share), `questions.ts` (the questions, given `ask`), then `report.ts` and `command.ts`.
+  failure). A command that asks holds its questions too, as `init` does: `constants.ts` (its defaults and fallback), `types.ts` (the plan its
+  files share), `database-name.ts` (the first database's name, made from the project's folder's
+  name to fit the config's rule for a name), `questions.ts` (the questions, given `ask`), then `report.ts` and `command.ts`.
   `review/` holds `options.ts` (the options
   checked, pure, on top of `pipeline`'s), `report.ts` (the text of a review, built from the
   `output` and `report` pieces: the verdict, the direction, the counts, the tree, the next step
@@ -165,8 +168,13 @@ this list: a change that adds, moves or removes a file updates it.
   check `--db` and the databases the accepted dangers name (as of 2026-11-23, with the option
   `--db` in `options.ts`). The accepted dangers are read and checked after the commits are found
   and before the replay. What its text shares with the gate's is in `report` (as of 2026-11-20).
-  `gate/` holds `constants.ts` (how many differences the text lists), `options.ts`
-  (the options checked, pure, on top of `pipeline`'s: `--env`, `--accept-danger`, `--record`),
+  `gate/` holds `constants.ts` (how many differences the text lists, the list of variables the
+  team's commands start from, `GATE_ENVIRONMENT`), `options.ts` (the options checked, pure, on
+  top of `pipeline`'s: `--env`, `--deployed`, `--pass-env`, `--accept-danger`, `--record`),
+  `environment.ts` (pure, as of 2026-11-23: `gateEnvironmentOf`
+  makes the small environment the team's commands start from and says which names it gave and
+  which `--pass-env` asked for that the shell does not set, and `targetVariableProblems` the
+  wrong call naming a variable the target is reached by),
   `target.ts` (the one database of the environment `--env` names: its settings made as `bfloo ping`
   makes them, the server checked first (`checkTarget`) and its structure read through
   `@bfloo/database` and `snapshot` in a read-only transaction), `steps.ts` (the words of the two
@@ -176,16 +184,21 @@ this list: a change that adds, moves or removes a file updates it.
   words are `report`'s `drift-parts.ts`; and the exit code of its record) and `command.ts`
   (`bfloo gate`: the config's target, the repository, the throwaway database and the two commits
   through `pipeline`, the target checked first, before the throwaway database is started or a
-  migration runs, the accepted dangers read next to it from the commit being deployed and, only to tell the earlier entries, from the base (as of
-  2026-11-23), the replay from the base commit itself, the target read, the drift compared by
-  name, the findings of base to head (the replay and the judgment as the review's, `pipeline`'s
-  `judge.ts`), the record).
-  It needs a config for its target, and never writes to it: the replay's environment holds none of
-  the variables the target's connection reads, `target.ts` naming them (a `.env` file a tool reads
+  migration runs, the accepted dangers read next to it from the commit being deployed and, only
+  to tell the earlier entries, from the deployed commit (as of 2026-11-23), the replay from the
+  commit given in `--deployed` itself, the target read, the drift compared by name, the findings
+  of the deployed commit to the head (the replay and the judgment as the review's, `pipeline`'s
+  `judge.ts`, which take their start commit without knowing which command named it), the record,
+  whose `deployed` takes the place of the review record's `base`).
+  It needs a config for its target, and never writes to it: its team's commands start from a small
+  environment, not the whole shell of a deploy job (as of 2026-11-23), which holds none of the
+  variables the target's connection reads, `target.ts` naming them (a `.env` file a tool reads
   itself can't be stripped, so production addresses stay out of the deploy job's checkout; as of
-  2026-11-12). The two are the commands that write
-  files of the person's choosing (`--comment`, `--record`), so `commands` may use `node:fs` and
-  `node:path` (as of 2026-11-12). A command's folder is its own: what two commands share is in
+  2026-11-12), while bfloo's own programs, docker and git, keep the process's shell whole. The
+  review gives its commands the whole shell less libpq's variables: the shared step is told the
+  two as data (`shell`, `environment`) and has no switch on the command. The gate and the review
+  write files of the person's choosing (`--comment`, `--record`), so `commands` may use `node:fs`
+  and `node:path` (as of 2026-11-12). A command's folder is its own: what two commands share is in
   `pipeline`.
 - **`pipeline`**: `constants.ts` (the variable the throwaway database's address is read from,
   `BFLOO_REPLAY_DATABASE_URL`, the defaults of the options left out, the time limit's bounds, the
@@ -194,7 +207,9 @@ this list: a change that adds, moves or removes a file updates it.
   lock on a given throwaway database, as of 2026-11-23; the lines of a tool's output an error shows,
   `LINES_SHOWN` and `DOCKER_LINES_SHOWN`, and the headings over them), `options.ts` (the options
   both commands take, declared once for the help and checked: the head, which each command words
-  for itself, the team's commands, the time limit, the image; and the options a call left out,
+  for itself, the team's commands, the time limit, the image; the long name of the option that
+  gives the start commit, passed in (`startOption`: `base` for a review, `deployed` for a gate),
+  which messages name that commit by; and the options a call left out,
   read from the command's own option table so an error says what the help says), `repository.ts`
   (the git repository, the throwaway database's settings from its variable, or that none is
   given, the commit each ref names, where the head branched off, the name a head is shown by, and
@@ -224,10 +239,12 @@ this list: a change that adds, moves or removes a file updates it.
   `versionProblem`'s own check, said as a `RunProblem` naming the image bfloo started it from or
   the address it was given, never its password; as of 2026-11-23), `types.ts` (`RunProblem`: a run
   that could not be made as a short summary, labelled fields, a tool's output, one next step and
-  a closing `see` link, built where the cause is found, as of 2026-11-21; `RunCommand`, and
-  `ReplayNames`), `replay-problem.ts` (says why a replay
+  a closing `see` link, built where the cause is found, as of 2026-11-21; `RunCommand`,
+  `ReplayNames` and `EnvironmentGiven`, what a gate's commands were given, as of 2026-11-23),
+  `replay-problem.ts` (says why a replay
   stopped, which `replay` gives as data, as a `RunProblem`: the failed command, the commit as
-  `<hash> (<name>)`, how it ended, the end of its output; `noTablesProblem`, a migrate command
+  `<hash> (<name>)`, how it ended, what a gate's command had (`environment`, the names and never
+  a value; none for a review), the end of its output; `noTablesProblem`, a migrate command
   that made no tables, as of 2026-11-23; and `limitWords`, a time limit in
   minutes), `refusal.ts` (a run that could not be made, each problem drawn with the error block or
   written as a `--json` message, exit code 4; a blank line first when a checklist was shown),
@@ -245,11 +262,16 @@ this list: a change that adds, moves or removes a file updates it.
   `replaying.ts` or the run ended as one that could not be made (a replay that stopped, a
   throwaway on another PostgreSQL, or one that made no tables at either commit, `madeNoTables`:
   neither snapshot holds a table or a left-out table; as of 2026-11-23), with the checklist
-  finished; and `judge`, pure, the two snapshots compared as one database, the findings, the
-  accepted dangers matched to them through `acceptance`, each snapshot's left-out tables and the
-  server's version, which each command builds its record from. What differs stays in the command: the gate reaching its target first
-  and reading it after the replay, and its drift; the review's merge base, comment and files; the
-  accepted dangers are read in the command, as each reads them at another moment of its checklist.
+  finished (it is given the shell bfloo's own programs run with and the environment the team's
+  commands start from apart, and, for a gate, the names it gave as data, which an error that
+  names a command says: `EnvironmentGiven`, in `types.ts`; as of 2026-11-23); and `judge`, pure,
+  the two snapshots compared as one database, the findings, the accepted dangers matched to them
+  through `acceptance` (the gate asks for a match by the final type of a type change, as data
+  given to `judge`; as of 2026-11-23), each snapshot's left-out tables and the server's version,
+  which each command builds its record from. What differs stays in the command: the gate reaching
+  its target first and reading it after the replay, and its drift; the review's merge base,
+  comment and files; the accepted dangers are read in the command, as each reads them at another
+  moment of its checklist.
   Docker's and git's problems are built in `throwaway.ts` and `repository.ts`, the gate's target's
   in `commands/gate/target.ts`. It sits between `commands` and `replay`, `diff`, `findings`,
   `acceptance` and `@bfloo/database` (as of 2026-11-12, `diff` and `findings` as of 2026-11-23), so
@@ -273,19 +295,22 @@ this list: a change that adds, moves or removes a file updates it.
   made again says so, and says dropped and added again, with its new name, only under two names),
   `change-parts.ts` (a change in short words with a sign `+`, `-` or `~`, for the terminal's tree
   of changes of a review with no finding and the comment's lists of changes), `drift-clauses.ts`
-  (the clauses the gate's drift is told in, from what the base makes to the target across two
-  databases: what only the target has, what it lacks and where it differs from what is expected),
+  (the clauses the gate's drift is told in, from what the deployed commit makes to the target
+  across two databases: what only the target has, what it lacks and where it differs from what is
+  expected),
   `drift-words.ts` (a sentence for every type of change as drift, with every name in a code span)
   and `drift-parts.ts` (the same in short parts for the terminal's tree, naming the environment,
   with no Markdown), `report-words.ts` (a left-out table told in short words for the footer and
   as a sentence with every name in a code span for the comment, and the line over them),
   `tree-entries.ts` (the rows of a tree: the findings grouped by
   table and ordered gravest first, an accepted one ending with how it was accepted and the file's
-  line (`accepted earlier` with a note under its row for an entry the base already held), a
-  danger an entry nearly names, or an entry for another database names exactly, with a note under
-  its row, or the changes with their signs,
-  or the drift marked as failures; as of 2026-11-23), `grouped-tree.ts` (those rows as the tree's
-  nodes, a table or enum type a root), `listing.ts` (the first rows as that tree, and a dim line counting the rest),
+  line (`accepted earlier` with a note under its row for an entry the base already held; a gate
+  row ending `accepted by its final type` (`accepted earlier by its final type`), with what the
+  entry says `from`), a danger an entry nearly names, or an entry for another database names,
+  with a note under its row (for a near miss on a name key at the gate, the note naming the
+  commit deployed's name), or the changes with their signs, or the drift marked as failures; as
+  of 2026-11-23), `grouped-tree.ts` (those rows as the tree's nodes, a table or enum type a
+  root), `listing.ts` (the first rows as that tree, and a dim line counting the rest),
   `counts.ts` (the changes and each severity, the dangers saying how many were accepted, from the
   record's `counts.accepted`),
   `accepting.ts` (as of 2026-11-23: how a text shows what a run tells of the file beyond the
@@ -305,25 +330,30 @@ this list: a change that adds, moves or removes a file updates it.
   `Replayed on PostgreSQL 16.11.`, `Checked: ...` and `Not checked: ...`, the last two told from
   the snapshot's two lists, for the footer and the comment's italic line, as of 2026-11-23) and
   `assemble.ts` (the verdict, then each part under it, set apart by a blank line, a line marked
-  `flush` staying at the margin). Added on 2026-11-22: `review-words.ts`
+  `flush` staying at the margin), `place.ts` (an end of the direction line, a name and the short
+  hash of its commit, the hash once when the name is that hash, as of 2026-11-23). Added on
+  2026-11-22: `review-words.ts`
   (what a review says, once, for both texts: the verdict's sentence, the next step after a
   failure, which for a danger says how to accept it (`acceptDangerWords`, and the gate's
   `deployWords`; a gate's words end `in a pull request`), the note under the direction, and, as
   of 2026-11-23, what a pass says it accepted: `acceptedWords`, the count and how many are by an
   earlier entry, with no file (as of 2026-11-24), `earlierNoteWords`, `skippedWords` for an entry
-  for another database, `uncommittedWords`), and the pull request comment: `comment.ts`
+  for another database, `deployedNameWords` (the gate's note for a name near miss, naming the
+  commit deployed), `uncommittedWords`), and the pull request comment: `comment.ts`
   (`commentOf`: the comment's Markdown, its marker first, then the verdict heading with `❌`,
   `✅` or, for a pass that accepted dangers, `⚠️`, the direction, the counts as a table (the
   dangers with `(N accepted)`), the findings (or the changes, with no findings) by table in the
   terminal tree's order with the marks `COMMENT_MARKS`, each bullet ending with its code as a link
   to the findings page and, for an accepted danger, `accepted in` its entry's file, line and
   reason (`accepted earlier in` for an earlier entry), a near miss, or a danger an entry for
-  another database names (skipped), as a bullet under it (as of 2026-11-23), the lines that tell
-  the reviewer what the pull request accepts, by new entries, and what an entry from before it
-  accepts, `**Next:**` with what goes into the file (the entries, `dangers:` first for a new
-  file) in a fenced `yaml` block and a link to how to accept a danger (as of 2026-11-24), every
-  change in a collapsed block and the tables left out in another, cut to
-  `COMMENT_MAX_CHARS`), `markdown-words.ts` (marked words as Markdown, every marked word in a
+  another database names (skipped), as a bullet under it (as of 2026-11-23; a review's comment
+  only, so the gate's words for a type matched by its final type and for a name differing from the
+  commit deployed's are in the terminal's tree alone), the lines that tell the reviewer what the
+  pull request accepts, by new entries, and what an entry from before it accepts, `**Next:**`
+  with what goes into the file (the entries, `dangers:` first for a new file) in a fenced `yaml`
+  block and a link to how to accept a danger (as of 2026-11-24), every change in a collapsed block
+  and the tables left out in another, cut to `COMMENT_MAX_CHARS`), `markdown-words.ts` (marked
+  words as Markdown, every marked word in a
   code span; a person's text made inert, `markdownText`; lines as a fenced block, `codeFence`)
   and `markdown-wrap.ts` (a line of source wrapped only where it changes nothing on the page: never
   inside a code span, and an escaped backtick is no span's edge). A `TreeEntry` carries the
@@ -354,8 +384,9 @@ this list: a change that adds, moves or removes a file updates it.
   wide a line may be, the wrapping and the painting are `@bfloo/terminal`'s). Then the pieces every
   command's output is built from (as of 2026-11-20), each a pure function returning lines or
   spans, in the order a report reads: `spans.ts` (`asCode`, `asDim`, and `mark`, one of the five
-  marks; a name is `@bfloo/words`' `asName`), `verdict.ts` (`bfloo <command>`, a label, one
-  sentence), `direction.ts` (from and to, `──▶` for a change, `≠` for drift, a dim note under
+  marks; a name is `@bfloo/words`' `asName`, and a value the person typed that bfloo could not
+  use is `@bfloo/words`' `asTyped`, between single quotes), `verdict.ts` (`bfloo <command>`, a
+  label, one sentence), `direction.ts` (from and to, `──▶` for a change, `≠` for drift, a dim note under
   it, a part at the right), `counts.ts` (counted things, a zero dim, a mark before a count), `tree.ts` (nodes with a mark,
   a name that may keep a look of its own, a text, a code at the right, lines after them and
   children, drawn with `├─ ` and `└─ `, a wrapped text carrying the branch on, the names lined up
@@ -400,14 +431,20 @@ this list: a change that adds, moves or removes a file updates it.
   it: its code and the value of each key its code takes, the one place a finding's namespace,
   table, column, enum type, label and types become an entry's values), `match.ts` (`matchDangers`,
   pure: which danger findings the entries accept, by code, database and every key compared
-  exactly, the first entry in file order the one named, which an entry nearly names, one key
-  apart, and which an entry for another database names exactly, a skipped match that wins over a
-  near miss), `earlier.ts` (which entries of the head's file the base's file already holds, by the
-  signature `rules.ts`'s `dangerSignature` gives a danger, which also tells a danger written twice;
+  exactly, or, for the gate, which the caller asks for as data (`matching`: `final_type`), a type
+  change compared without `from` (`FINAL_TYPE_UNCOMPARED` in `constants.ts`, the one place the keys
+  the gate does not compare are named; as of 2026-11-23), an entry that matches exactly winning
+  over one that matches by its final type, the first entry in file order the one named, each
+  accepted danger saying how it matched, which an entry nearly names, one key apart (without the
+  keys the way leaves out), and which an entry for another database names on every key the way
+  compares, a skipped match that wins over a near miss), `earlier.ts` (which entries of the
+  head's file the base's file already holds, by the signature `rules.ts`'s `dangerSignature`
+  gives a danger, which also tells a danger written twice;
   as of 2026-11-23), `entry-text.ts` (the entries to paste for the dangers nothing accepts, each value
   written through `lib/yaml/write.ts`'s `yamlScalar` so the file reads it back as the same text),
   `accepting.ts` (what a run makes of the entries and its findings, once, as of 2026-11-23: the
-  dangers the file accepts with their entries, for the record, and `Accepting`, what the texts add:
+  dangers the file accepts with how each matched and their entries, for the record (the entry
+  holding its own `from` for a match by the final type), and `Accepting`, what the texts add:
   the file as a person is shown it, the entries to paste, the near misses, the skipped matches,
   whether the file is new or has changes not committed; it matches and draws nothing, so it is
   here and `report` only shows it; `pipeline/judge.ts` calls it) and `match.fixtures.ts` (test only: a danger finding of each code),
@@ -476,8 +513,10 @@ this list: a change that adds, moves or removes a file updates it.
   reads its target's, through `commands/gate/target.ts`.
 - **`replay`**: `constants.ts` (the milliseconds in a minute and a second, the variable the address
   goes in, the output kept, the variables left out), `types.ts` (what a replay is given and gives
-  back, and why one stopped as data: `ReplayProblem`, and `Ended`, how a command ended), `environment.ts` (the environment the team's commands run in, and the address
-  and password blanked out of their output by `@bfloo/database`'s `hideSecrets`, as of
+  back, and why one stopped as data: `ReplayProblem`, and `Ended`, how a command ended),
+  `environment.ts` (the environment the team's commands run in, built from the environment the
+  caller says they start from, never from the shell git and docker run with, as of 2026-11-23, and
+  the address and password blanked out of their output by `@bfloo/database`'s `hideSecrets`, as of
   2026-11-21), `step.ts` (one command run in a checkout, and a failure told as data: which command,
   where, how it ended, its output; `pipeline/replay-problem.ts` says it in words, as of 2026-11-21), `replay.ts` (`replayMigrations`: the database checked to hold no tables, the base and
   head checked out, the team's install and migrate commands run at each, a snapshot read after
@@ -611,11 +650,13 @@ this list: a change that adds, moves or removes a file updates it.
   (`RecordFinding`; `AcceptedWay`), what
   the snapshots left out, what the snapshot checks and does not check (`checked` and `notChecked`,
   the names of `SNAPSHOT_CHECKED` and `SNAPSHOT_NOT_CHECKED`, as of 2026-11-23), the counts per
-  severity and how many were accepted (`RecordCounts`) and the outcome; the gate's input, record and outcome: `GateInput`, `GateRecord`, `GateOutcome`; its fields are camelCase), `record.ts`
+  severity and how many were accepted (`RecordCounts`) and the outcome; the gate's input, record
+  and outcome: `GateInput`, `GateRecord`, `GateOutcome`; its fields are camelCase), `record.ts`
   (`reviewRecordOf`: the record built, both left-out lists merged, each finding given its sentence
   and link: the one place the words of a finding are made, which the comment and the terminal
-  text read; and the dangers the file accepts, each finding saying so itself with its entry's
-  path, line, reason and whether it is new, and the database the run checked, as of 2026-11-23;
+  text read; and the dangers the file accepts, each finding saying so itself with how it matched
+  (`match`), its entry's path, line, reason, whether it is new and, for a final-type match, the
+  entry's `from`, and the database the run checked, as of 2026-11-23;
   `countsOf`, the counts including how many were accepted, which the gate's record reuses),
   `record-json.ts`
   (`recordJson`: either record as the JSON document of `--json` and `--record`, every key at

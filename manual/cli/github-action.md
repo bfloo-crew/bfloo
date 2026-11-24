@@ -162,7 +162,7 @@ a block (here a `--base` that names no commit):
 ## ⚠️ bfloo review: could not review this pull request
 
 ```text
-✗ bfloo review could not be made: nope names no commit here
+✗ bfloo review could not be made: 'nope' names no commit here
 
   ref      nope
   option   --base

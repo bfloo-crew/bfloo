@@ -4,7 +4,7 @@
 import type { Plan } from './types.ts';
 
 /**
- * Makes a plan: `main` and `local` in a project at `/work/shop`, run there, reading DATABASE_URL
+ * Makes a plan: `shop` and `local` in a project at `/work/shop`, run there, reading DATABASE_URL
  * from `.env.local`, which git doesn't keep out yet, nothing else found; any field replaced by the
  * one given.
  *
@@ -16,7 +16,7 @@ export function planWith(changes: Partial<Plan> = {}): Plan {
     root: '/work/shop',
     where: '.',
     config: 'bfloo/config.yaml',
-    database: 'main',
+    database: 'shop',
     environment: 'local',
     connection: { url: { env: 'DATABASE_URL' } },
     source: 'files',

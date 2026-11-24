@@ -1,14 +1,14 @@
 // What `bfloo gate` shows, pure: the verdict, which way the gate looked (the target against the
-// base, and the base against the head), the counts, the drift as a tree by table, the findings
-// (or, with none, the changes) as a tree by table, what to do next, and the tables left out and
-// the file written, each part under the verdict as the design draws it. The pieces it shares with
-// `bfloo review` are in `report/`. The unit spec checks it whole
+// deployed commit, and the deployed commit against the head), the counts, the drift as a tree by
+// table, the findings (or, with none, the changes) as a tree by table, what to do next, and the
+// tables left out and the file written, each part under the verdict as the design draws it. The
+// pieces it shares with `bfloo review` are in `report/`. The unit spec checks it whole
 
 import type { Label } from '@bfloo/terminal';
-import { asPath, say } from '@bfloo/words';
+import { asCommand, asPath, say } from '@bfloo/words';
 
 import { type Accepting, NO_ACCEPTING } from '../../acceptance/accepting.ts';
-import { shortCommit } from '../../lib/git.ts';
+import { commitWords, shortCommit } from '../../lib/git.ts';
 import { directionLines } from '../../output/direction.ts';
 import { nextStep } from '../../output/next-step.ts';
 import { mark } from '../../output/spans.ts';
@@ -21,6 +21,7 @@ import { recordCounts } from '../../report/counts.ts';
 import { findingsLink } from '../../report/findings-link.ts';
 import { reportFooter } from '../../report/footer.ts';
 import { listed } from '../../report/listing.ts';
+import { placeOf } from '../../report/place.ts';
 import { howMany } from '../../report/plural.ts';
 import { acceptedWords } from '../../report/review-words.ts';
 import { changeEntries, driftEntries, findingEntries } from '../../report/tree-entries.ts';
@@ -46,7 +47,7 @@ function verdictSentence(record: GateRecord): Line {
   if (record.drift.length === 0) return [dangers];
   return refused > 0
     ? [`${record.environment} has drifted, and ${dangers}`]
-    : [`${record.environment} has drifted from what ${record.base.ref} deploys`];
+    : [`${record.environment} has drifted from what ${shortCommit(record.deployed.ref)} deploys`];
 }
 
 // The verdict's label: blocked in red, passed in green, and passed in yellow when dangers were
@@ -56,22 +57,22 @@ function verdictLabel(record: GateRecord): Label {
   return { label: 'passed', tone: record.counts.accepted > 0 ? 'yellow' : 'green' };
 }
 
-// Which way the gate looked: the target against the base, with how many differences at the right,
-// and the base against the head
+// Which way the gate looked: the target against the deployed commit, with how many differences at
+// the right, and the deployed commit against the head
 function direction(record: GateRecord, headName: string): Line[] {
-  const base = { name: record.base.ref, commit: shortCommit(record.base.commit) };
+  const deployed = placeOf(record.deployed.ref, record.deployed.commit);
   const drift = record.drift.length;
   return [
     ...directionLines({
       from: { name: record.environment },
-      to: base,
+      to: deployed,
       kind: drift > 0 ? 'drift' : 'match',
       right:
         drift > 0 ? [mark('fail'), ` ${howMany(drift, 'difference')}`] : [mark('ok'), ' no drift']
     }),
     ...directionLines({
-      from: base,
-      to: { name: headName, commit: shortCommit(record.head.commit) },
+      from: deployed,
+      to: placeOf(headName, record.head.commit),
       kind: 'change'
     })
   ];
@@ -83,7 +84,7 @@ function heading(text: string): Line {
 }
 
 // The drift under its heading, as a tree by table, the first ones and how many more there are;
-// nothing when the target is what the base makes
+// nothing when the target is what the deployed commit makes
 function driftPart(record: GateRecord): Line[] {
   if (record.drift.length === 0) return [];
   return [
@@ -105,6 +106,7 @@ function findingsPart(record: GateRecord, accepting: Accepting): Line[] {
           via: 'gate',
           file: accepting.file,
           nearMisses: accepting.nearMisses,
+          deployed: commitWords(record.deployed.ref, record.deployed.commit),
           skipped: accepting.skipped
         }),
         SHOWN_FINDINGS,
@@ -120,16 +122,22 @@ function findingsPart(record: GateRecord, accepting: Accepting): Line[] {
 }
 
 // What to do and where each finding is told: the next step when it is blocked (the drift's when
-// there is drift, which nothing lets through, else the danger's, with the entries to paste under
-// it, with the way at deploy and the link to how to accept a danger: `acceptingAdvice`), and a link
-// to the page that tells every finding when there is any
+// there is drift, which nothing lets through, and which may be a wrong `--deployed`, so it says
+// what that is; else the danger's, with the entries to paste under it, with the way at deploy and
+// the link to how to accept a danger: `acceptingAdvice`), and a link to the page that tells every
+// finding when there is any
 function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] {
   const refused = refusedDangers(record);
   const next: (Line | FlushLine)[] = [];
   if (record.drift.length > 0) {
+    const { environment, deployed } = record;
     next.push(
       nextStep([
-        `put ${record.environment} right, or deploy what it holds. Nothing lets drift through.`
+        `put ${environment} right, or deploy what it holds. Nothing lets drift through. `,
+        `If ${environment} is not at ${commitWords(deployed.ref, deployed.commit)}, `,
+        'give the commit deployed there with ',
+        asCommand('--deployed'),
+        '.'
       ])
     );
   } else if (refused > 0) {
@@ -146,9 +154,9 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * the file nor `--accept-danger` is named: the rows say it)), under it, each part moved in two
  * spaces and set apart by a blank line:
  *
- * - the direction, two lines: the target against the base (`production ≠ main ea37cc3` and the
- *   number of differences at the right, or `production matches main ea37cc3` and `✓ no drift`),
- *   then the base against the head, an arrow between;
+ * - the direction, two lines: the target against the deployed commit (`production ≠ main
+ *   ea37cc3` and the number of differences at the right, or `production matches main ea37cc3` and
+ *   `✓ no drift`), then the deployed commit against the head, an arrow between;
  * - the counts: the changes and each severity, a zero dim, the dangers saying how many were
  *   accepted when any were;
  * - the drift, under the heading `Drift on <environment>`, as a tree by table: each difference
@@ -157,22 +165,30 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * - the findings as a tree by table as a review's, an accepted danger's words ending in
  *   `(accepted, <file>:<line>)`, `(accepted earlier, <file>:<line>)` with a note under its row for
  *   an entry the commit deployed already held (as of 2026-11-23), or `(accepted,
- *   --accept-danger)`, and a danger no entry accepts
- *   that one nearly names with a note under its row (the first {@link SHOWN_FINDINGS}, the rest
- *   counted); with no findings, the changes as a tree by table. Under a heading, `Findings` or
- *   `Changes`, only when the drift is shown too;
- * - a danger no entry accepts that an entry for another database names exactly has a note under
- *   its row saying which entry, for which database, and which database the gate checks (as of
- *   2026-11-23);
+ *   --accept-danger)`, a type change an entry matched by its final type alone ending `(accepted
+ *   by its final type, <file>:<line>; the entry says from bigint)` (`accepted earlier by its
+ *   final type` with the note for an earlier entry; as of 2026-11-23), and a danger no entry
+ *   accepts that one nearly names with a note under its row (the first {@link SHOWN_FINDINGS},
+ *   the rest counted); a near miss on a name reads `<file>:<line> accepts it as nickname; the
+ *   commit deployed, main 35e3b30, has it as nick: accept it under that name for this deploy`
+ *   (the deployed commit as `commitWords` names it), one on `to` as a review's; with no
+ *   findings, the changes as a tree by table. Under a heading, `Findings` or `Changes`, only
+ *   when the drift is shown too;
+ * - a danger no entry accepts that an entry for another database names, on every key the run
+ *   compares, has a note under its row saying which entry, for which database, and which
+ *   database the gate checks (as of 2026-11-23);
  * - when the head is the commit checked out and the file in the working folder differs from the
  *   commit's, a note line above the next step, or the link, saying the gate reads the commit (as
  *   of 2026-11-23);
- * - when it is blocked, the next step (for dangers, as of 2026-11-24: fix them, or accept them by
- *   adding the entries to the file in a pull request, or creating it with these lines when the
- *   head commit has none; then, after a blank line, between two dim rules, the entries as the file
- *   holds them (two spaces in, no bars, never wrapped, `dangers:` first at column 0 for a new
- *   file), a blank line, the way at deploy (`bfloo gate --accept-danger`) and the link to how to
- *   accept a danger), and when there is a finding, the link to the page that tells each;
+ * - when it is blocked, the next step (for drift: put the target right, or deploy what it holds,
+ *   and, if the target is not at the commit `--deployed` names, give the commit deployed there
+ *   with `--deployed`, naming the environment, the ref and its short commit (as of 2026-11-23);
+ *   for dangers, as of 2026-11-24: fix them, or accept them by adding the entries to the file in
+ *   a pull request, or creating it with these lines when the head commit has none; then, after a
+ *   blank line, between two dim rules, the entries as the file holds them (two spaces in, no
+ *   bars, never wrapped, `dangers:` first at column 0 for a new file), a blank line, the way at
+ *   deploy (`bfloo gate --accept-danger`) and the link to how to accept a danger), and when
+ *   there is a finding, the link to the page that tells each;
  * - the footer, dim: the warning of git submodules when the repository has any (as a review's, as
  *   of 2026-11-23), which PostgreSQL the replay ran on, what was checked and what was not (as a
  *   review's, as of 2026-11-23), the tables left out, and where the record was written.
@@ -203,7 +219,7 @@ export function renderGate(
     [recordCounts(record)],
     driftPart(record),
     findingsPart(record, accepting),
-    uncommittedNote(accepting, 'gate', headName, shortCommit(record.head.commit)),
+    uncommittedNote(accepting, 'gate', headName, record.head.commit),
     advice(record, accepting),
     reportFooter(
       record.leftOut,

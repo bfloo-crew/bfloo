@@ -166,7 +166,7 @@ describe('loadAcceptances', () => {
     expect(load(repo, missing)).toEqual({
       found: 'unreadable',
       path: 'bfloo/accepted-dangers.yaml',
-      message: `${missing} names no commit`
+      message: `'${missing}' names no commit`
     });
   });
 

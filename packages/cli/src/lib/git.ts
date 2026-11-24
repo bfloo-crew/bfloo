@@ -258,7 +258,8 @@ export type ShownFile =
  *
  * @param folder - A folder of the repository, which exists.
  * @param commit - The commit's full hash, or a ref git reads as a commit. One that starts with `-`
- * is read as no commit, as git would read it as an option.
+ * is read as no commit, as git would read it as an option. The commit is quoted by hand in the
+ * messages: lib knows nothing of bfloo's words; keep it as `@bfloo/words`' `asTyped` writes it.
  * @param path - The file's path from the repository's root, written with `/` as git does, on every
  * system.
  * @param env - The environment git runs with: the person's own.
@@ -272,9 +273,10 @@ export function showFile(
   path: string,
   env: Readonly<Record<string, string | undefined>>
 ): ShownFile {
-  // 1. A commit read as an option names nothing git could show
+  // 1. A commit read as an option names nothing git could show. The commit is quoted by hand: lib
+  // knows nothing of bfloo's words; keep it as @bfloo/words' asTyped writes it
   if (commit.startsWith('-')) {
-    return { found: 'unreadable', message: `${commit} is not a commit` };
+    return { found: 'unreadable', message: `'${commit}' is not a commit` };
   }
 
   // 2. The type of what the commit holds at the path, which the path after the colon names from
@@ -289,10 +291,12 @@ export function showFile(
     if (commitOf(folder, commit, env) !== undefined) {
       return { found: 'none' };
     }
+    // The commit is quoted by hand: lib knows nothing of bfloo's words; keep it as
+    // @bfloo/words' asTyped writes it
     const inRepository = runGit(folder, ['rev-parse', '--git-dir'], env)?.status === 0;
     return {
       found: 'unreadable',
-      message: inRepository ? `${commit} names no commit` : firstLine(kind.stderr)
+      message: inRepository ? `'${commit}' names no commit` : firstLine(kind.stderr)
     };
   }
 
@@ -523,4 +527,34 @@ const SHORT_HASH_LENGTH = 7;
  */
 export function shortCommit(commit: string): string {
   return FULL_HASH.test(commit) ? commit.slice(0, SHORT_HASH_LENGTH) : commit;
+}
+
+// What a hash a person typed looks like: 4 to 64 hexadecimal digits, in either case (git's
+// shortest abbreviation is 4)
+const ABBREVIATED_HASH = /^[0-9a-f]{4,64}$/i;
+
+/**
+ * Whether a ref a person gave is the commit's own hash, abbreviated to any length or in full, in
+ * either case; a branch name that happens to be hexadecimal text and starts no hash of this commit
+ * is not.
+ *
+ * @param name - The ref as the person gave it.
+ * @param commit - The commit's full hash.
+ * @returns True when the name is the start of the commit's hash.
+ */
+export function namesCommit(name: string, commit: string): boolean {
+  return ABBREVIATED_HASH.test(name) && commit.toLowerCase().startsWith(name.toLowerCase());
+}
+
+/**
+ * A commit as a report names it: the name it was asked for by and its short hash, `main 8db28d1`;
+ * the short hash alone when the name is that hash (typed short or long, or as a full hash).
+ *
+ * @param name - The ref as the person gave it.
+ * @param commit - The commit's full hash.
+ * @returns The name and the short hash, or the short hash alone.
+ */
+export function commitWords(name: string, commit: string): string {
+  const short = shortCommit(commit);
+  return namesCommit(name, commit) ? short : `${name} ${short}`;
 }

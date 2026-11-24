@@ -4,17 +4,18 @@
 // the next step and a footer, under a verdict that wraps like a terminal's; a review that
 // accepts a danger (as of 2026-11-23), and a failed one with its entry to paste; the mockups of
 // `ping`, `env` and `init`, each as its command's report puts it together; the errors of a run
-// that made no tables and of a throwaway on another PostgreSQL (as of 2026-11-23); and the help of
-// `review`
+// that made no tables and of a throwaway on another PostgreSQL (as of 2026-11-23); the help of
+// `review` and of `gate`; and a gate given `--base` (as of 2026-11-23)
 
 import { describe, expect, test } from 'bun:test';
 
 import type { ServerFacts } from '@bfloo/database/connection/session';
 import type { Settings } from '@bfloo/database/connection/settings';
-import { asCommand, asKey, asName, asPath, asVariable, say } from '@bfloo/words';
+import { asCommand, asKey, asName, asPath, asTyped, asVariable, say } from '@bfloo/words';
 
 import { NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS, ACCEPTED_DANGERS_PROBLEM_DOCS } from '../acceptance/constants.ts';
+import { GATE as GATE_COMMAND } from '../commands/gate/command.ts';
 import { GATE_OPTIONS } from '../commands/gate/options.ts';
 import { REVIEW as REVIEW_COMMAND } from '../commands/review/command.ts';
 import { REVIEW_OPTIONS } from '../commands/review/options.ts';
@@ -23,14 +24,14 @@ import type { Problem } from '../lib/problems.ts';
 import { MANUAL_FOLDER } from '../manual/constants.ts';
 import { missingOptions } from '../pipeline/options.ts';
 import { refusal } from '../pipeline/refusal.ts';
-import { noTablesProblem } from '../pipeline/replay-problem.ts';
+import { noTablesProblem, replayProblemOf } from '../pipeline/replay-problem.ts';
 import { type ThrowawaySource, throwawayVersionProblem } from '../pipeline/throwaway-version.ts';
 import { exitCodesLine } from '../program/help.fixtures.ts';
 import { commandHelp } from '../program/help.ts';
 import { parse } from '../program/parse.ts';
 import { optionsHelp } from '../program/wrong-call.ts';
 import { acceptingAdvice, uncommittedNote } from '../report/accepting.ts';
-import { skippedWords } from '../report/review-words.ts';
+import { deployedNameWords, earlierNoteWords, skippedWords } from '../report/review-words.ts';
 import { checkedWords, notCheckedWords, replayedWords } from '../report/scope-words.ts';
 import { countsLine } from './counts.ts';
 import { directionLines } from './direction.ts';
@@ -43,7 +44,7 @@ import { renderProblems } from './problem-list.ts';
 import { mark } from './spans.ts';
 import { render } from './terminal.ts';
 import { tree } from './tree.ts';
-import type { Outcome, Text } from './types.ts';
+import type { Line, Outcome, Text } from './types.ts';
 import { verdictLine } from './verdict.ts';
 
 // The manual's page for the findings
@@ -204,6 +205,93 @@ const ACCEPTED_EARLIER_REVIEW: Text = [
   indented(['What each finding means: ', urlLink(FINDINGS)], 2)
 ];
 
+// A gate over one row, as the design draws the gate across several pull requests (as of
+// 2026-11-23): the verdict, the direction from the commit deployed to the head, the counts with
+// the one danger, the row and what goes under it, and the link to the findings
+function gateFrame(
+  verdict: 'passed' | 'failed',
+  summary: Line,
+  row: { name: string; text: Line; code: string; after?: Line[] }
+): Text {
+  return [
+    verdictLine(
+      'gate',
+      verdict === 'passed' ? { label: 'passed', tone: 'yellow' } : { label: 'failed', tone: 'red' },
+      summary
+    ),
+    [],
+    ...directionLines({
+      from: { name: 'main', commit: '35e3b30' },
+      to: { name: 'main', commit: '751f309' },
+      kind: 'change',
+      note: 'from the commit deployed to the head'
+    }).map((line) => indented(line, 2)),
+    [],
+    indented(
+      countsLine([
+        { count: 1, singular: 'change' },
+        {
+          mark: 'fail',
+          count: 1,
+          singular: 'danger',
+          ...(verdict === 'passed' ? { remark: '(1 accepted)' } : {})
+        },
+        { mark: 'warn', count: 0, singular: 'warning' },
+        { mark: 'note', count: 0, singular: 'note' }
+      ]),
+      2
+    ),
+    [],
+    ...tree([{ name: 'users', children: [{ mark: 'fail', ...row }] }]).map((line) =>
+      indented(line, 2)
+    ),
+    [],
+    indented(['What each finding means: ', urlLink(FINDINGS)], 2)
+  ];
+}
+
+// A gate that an entry accepts by a type change's final type, the net change from the commit
+// deployed, with the type the entry says it went from (as of 2026-11-23)
+const GATE_FINAL_TYPE: Text = gateFrame('passed', ['1 danger accepted'], {
+  name: 'age',
+  text: [
+    'type changed: values may not fit (accepted by its final type, ',
+    asPath('bfloo/accepted-dangers.yaml:2'),
+    '; the entry says ',
+    asKey('from'),
+    ' ',
+    asName('bigint'),
+    ')'
+  ],
+  code: 'type-changed'
+});
+
+// The same with an entry the commit deployed already held: `accepted earlier by its final type`,
+// and the gate's note under the row (as of 2026-11-23)
+const GATE_FINAL_TYPE_EARLIER: Text = gateFrame('passed', ['1 danger accepted earlier'], {
+  name: 'age',
+  text: [
+    'type changed: values may not fit (accepted earlier by its final type, ',
+    asPath('bfloo/accepted-dangers.yaml:2'),
+    '; the entry says ',
+    asKey('from'),
+    ' ',
+    asName('bigint'),
+    ')'
+  ],
+  code: 'type-changed',
+  after: [earlierNoteWords('gate')]
+});
+
+// A blocked gate whose danger an entry names by another column name: the gate's note says what
+// the commit deployed has, never that a rename happened (as of 2026-11-23)
+const GATE_NAME_NEAR_MISS: Text = gateFrame('failed', ['1 danger blocks this deploy'], {
+  name: 'nick',
+  text: ['dropped: its data is lost'],
+  code: 'column-dropped',
+  after: [deployedNameWords('bfloo/accepted-dangers.yaml:2', 'nickname', 'main 35e3b30', 'nick')]
+});
+
 // A failed review as the design draws it for an entry to paste (as of 2026-11-24): a note under
 // the blocked row that an entry for another database skipped it, the hint that the file has
 // changes not committed, the next step for a file that is new, and the whole new file between two
@@ -346,7 +434,7 @@ const CONFIG_PROBLEMS: Problem[] = [
     line: 5,
     column: 5,
     path: 'environments.local.env_file',
-    message: say`Unknown key ${asKey('env_file')}: did you mean ${asKey('env_files')}?`,
+    message: say`Unknown key ${asTyped(asKey('env_file'))}: did you mean ${asKey('env_files')}?`,
     fix: ['env_files:', '  - .env']
   },
   {
@@ -362,7 +450,7 @@ const CONFIG_PROBLEMS: Problem[] = [
 const INIT: Text = [
   verdictLine('init', { label: 'done', tone: 'green' }, ['wrote ', asPath('bfloo/config.yaml')]),
   [],
-  indented(columnLine(['database'], 14, [asName('main'), ', PostgreSQL 16']), 2),
+  indented(columnLine(['database'], 14, [asName('shop'), ', PostgreSQL 16']), 2),
   indented(
     columnLine(['environment'], 14, [
       asName('local'),
@@ -405,7 +493,33 @@ const UNKNOWN_OPTION: Text =
 // The help of `bfloo review`, as the design draws it: from the command's own declarations
 const REVIEW_HELP: Text = commandHelp('review', REVIEW_COMMAND);
 
+// The help of `bfloo gate`, the same way (as of 2026-11-23)
+const GATE_HELP: Text = commandHelp('gate', GATE_COMMAND);
+
+// What the parser says of a gate called with `--base`, the review's option, as the gate declares
+// it misnamed (as of 2026-11-23)
+const MISNAMED_OPTION = parse(['--base', 'main'], GATE_OPTIONS, 'gate', GATE_COMMAND.misnamed);
+
+// That call as an error, the option the gate calls it named in the sentence
+const MISNAMED_BASE: Text =
+  'problem' in MISNAMED_OPTION
+    ? errorBlock({ summary: MISNAMED_OPTION.problem.summary, next: MISNAMED_OPTION.next })
+    : [];
+
 describe('the gallery of help', () => {
+  test('draws the help of gate in a pipe, the deployed commit required and in the usage and every example', () => {
+    const lines = render(GATE_HELP, 0).split('\n');
+
+    expect(lines).toContain(
+      '  bfloo gate --env <name> --deployed <ref> --migrate <command> [options]'
+    );
+    expect(lines).toContain('  --deployed <ref>      The commit deployed to the target now');
+    expect(lines).toContain(
+      '  bfloo gate --env production --deployed v1.4.0 --migrate "npx drizzle-kit migrate"'
+    );
+    expect(lines.join('\n')).not.toContain('--base');
+  });
+
   test('draws the help of review in a pipe: a first line, usage, required, options, examples, exit codes, manual', () => {
     expect(render(REVIEW_HELP, 0)).toBe(
       [
@@ -478,7 +592,7 @@ describe('the gallery of wrong calls', () => {
         '✗ bfloo gate needs 3 more options',
         '',
         '  --env <name>          the environment in the config whose database is the target',
-        '  --base <ref>          the commit already deployed to the target',
+        '  --deployed <ref>      the commit deployed to the target now',
         '  --migrate <command>   the command that runs your migrations',
         '',
         '  Next: bfloo gate --help lists every option.',
@@ -493,6 +607,17 @@ describe('the gallery of wrong calls', () => {
         '✗ bfloo review has no option --migrat. Did you mean --migrate?',
         '',
         '  Next: bfloo review --help lists every option.',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('draws --base given to a gate with the option the gate calls it, in a pipe', () => {
+    expect(render(MISNAMED_BASE, 0)).toBe(
+      [
+        '✗ bfloo gate has no option --base. Did you mean --deployed?',
+        '',
+        '  Next: bfloo gate --help lists every option.',
         ''
       ].join('\n')
     );
@@ -544,7 +669,7 @@ describe('the gallery of ping, env and init', () => {
       [
         'bfloo init · done · wrote bfloo/config.yaml',
         '',
-        '  database      main, PostgreSQL 16',
+        '  database      shop, PostgreSQL 16',
         '  environment   local, reads DATABASE_URL from .env',
         '  ✓ .env added to .gitignore',
         '',
@@ -624,6 +749,74 @@ describe('the gallery of a run that could not be made', () => {
     );
   });
 
+  test('draws a gate’s command that failed with what it had, after how it ended: the variables as the design says, never a value', () => {
+    const problem = replayProblemOf(
+      {
+        found: 'command',
+        step: 'migrate',
+        at: 'base',
+        ref: '8db28d1aabbccddeeff00112233445566778899a',
+        command: 'npx drizzle-kit migrate',
+        ended: { found: 'exit', code: 1 },
+        output: 'error: connect ECONNREFUSED'
+      },
+      { base: 'v1.4.0', startWord: 'deployed', head: 'change' },
+      { names: ['PATH', 'HOME', 'LANG', 'CI', 'DATABASE_URL'], notSet: [] }
+    );
+
+    expect(render(refusal('replay_failed', [problem], 'text', 'gate').stderr, 0)).toBe(
+      [
+        '✗ bfloo gate could not be made: the migrate command failed at the deployed commit',
+        '',
+        '  command       npx drizzle-kit migrate',
+        '  commit        8db28d1 (v1.4.0)',
+        '  ended         exit code 1',
+        '  environment   PATH, HOME, LANG, CI and DATABASE_URL; pass more with --pass-env',
+        '',
+        '  The end of its output',
+        '  │ error: connect ECONNREFUSED',
+        '',
+        '  Next: run the command in a clean checkout of v1.4.0 to see why.',
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('draws a gate’s command that made no tables with the variables asked for and not set', () => {
+    const problem = noTablesProblem({
+      command: 'true',
+      base: { name: 'main', commit: '8db28d1aabbccddeeff00112233445566778899a' },
+      head: { name: 'change', commit: '8d71a90aabbccddeeff00112233445566778899a' },
+      given: { names: ['PATH', 'DATABASE_URL'], notSet: ['NPM_TOKEN', 'HTTPS_PROXY'] }
+    });
+
+    const text = render(refusal('replay_failed', [problem], 'text', 'gate').stderr, 0);
+
+    expect(text).toContain(
+      '  environment   PATH and DATABASE_URL; NPM_TOKEN and HTTPS_PROXY are not set; pass more with --pass-env\n'
+    );
+  });
+
+  test('draws a review’s command that failed with no environment field', () => {
+    const problem = replayProblemOf(
+      {
+        found: 'command',
+        step: 'migrate',
+        at: 'base',
+        ref: '8db28d1aabbccddeeff00112233445566778899a',
+        command: 'true',
+        ended: { found: 'exit', code: 1 },
+        output: 'nope'
+      },
+      { base: 'main', startWord: 'base', head: 'change' }
+    );
+
+    const text = render(refusal('replay_failed', [problem], 'text', 'review').stderr, 0);
+
+    expect(text).not.toContain('environment');
+    expect(text).not.toContain('--pass-env');
+  });
+
   test('draws a throwaway on another PostgreSQL as the design says in a pipe, naming the image bfloo started it from', () => {
     expect(
       render(versionRefusal({ found: 'started', image: 'postgres:18' }, 'review').stderr, 0)
@@ -673,7 +866,7 @@ describe('the gallery of a config with problems', () => {
         '✗ bfloo/config.yaml has 2 problems',
         '',
         '  1  bfloo/config.yaml:5:5  environments.local.env_file',
-        '     Unknown key env_file: did you mean env_files?',
+        "     Unknown key 'env_file': did you mean env_files?",
         '     Fix:',
         '     │ env_files:',
         '     │   - .env',
@@ -798,6 +991,65 @@ describe('the gallery', () => {
         '  users',
         '  └─ ✗ nickname   dropped: its data is lost (accepted earlier, bfloo/accepted-dangers.yaml:5)  column-dropped',
         '                  the entry is older than this pull request: check that its reason still holds',
+        '',
+        `  What each finding means: ${FINDINGS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('reads a gate accepted by a final type as the design says in a pipe: the type the entry says it went from', () => {
+    expect(render(GATE_FINAL_TYPE, 0)).toBe(
+      [
+        'bfloo gate · passed · 1 danger accepted',
+        '',
+        '  main 35e3b30 ──▶ main 751f309',
+        '  from the commit deployed to the head',
+        '',
+        '  1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 0 notes',
+        '',
+        '  users',
+        '  └─ ✗ age   type changed: values may not fit (accepted by its final type, bfloo/accepted-dangers.yaml:2; the entry says from bigint)  type-changed',
+        '',
+        `  What each finding means: ${FINDINGS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('reads a gate accepted earlier by a final type with the gate’s note under the row, in a pipe', () => {
+    expect(render(GATE_FINAL_TYPE_EARLIER, 0)).toBe(
+      [
+        'bfloo gate · passed · 1 danger accepted earlier',
+        '',
+        '  main 35e3b30 ──▶ main 751f309',
+        '  from the commit deployed to the head',
+        '',
+        '  1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 0 notes',
+        '',
+        '  users',
+        '  └─ ✗ age   type changed: values may not fit (accepted earlier by its final type, bfloo/accepted-dangers.yaml:2; the entry says from bigint)  type-changed',
+        '             the entry was already deployed: check that its reason still holds',
+        '',
+        `  What each finding means: ${FINDINGS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('reads a blocked gate’s name near miss as the design says in a pipe: what the commit deployed has, never a rename', () => {
+    expect(render(GATE_NAME_NEAR_MISS, 0)).toBe(
+      [
+        'bfloo gate · failed · 1 danger blocks this deploy',
+        '',
+        '  main 35e3b30 ──▶ main 751f309',
+        '  from the commit deployed to the head',
+        '',
+        '  1 change   ✗ 1 danger   ⚠ 0 warnings   • 0 notes',
+        '',
+        '  users',
+        '  └─ ✗ nick   dropped: its data is lost  column-dropped',
+        '              bfloo/accepted-dangers.yaml:2 accepts it as nickname; the commit deployed, main 35e3b30, has it as nick: accept it under that name for this deploy',
         '',
         `  What each finding means: ${FINDINGS}`,
         ''

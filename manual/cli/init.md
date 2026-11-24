@@ -18,7 +18,7 @@ bfloo init [options]
 | Option           | Value      | Default                    | What it does                                       |
 | ---------------- | ---------- | -------------------------- | -------------------------------------------------- |
 | `--dir`          | `<folder>` | the folder `bfloo` runs in | Starts the project in this folder.                 |
-| `--db`           | `<name>`   | `main`                     | Names the database in the new config.              |
+| `--db`           | `<name>`   | the project folder's name  | Names the database in the new config.              |
 | `--env`          | `<name>`   | `local`                    | Names the environment in the new config.           |
 | `-y`, `--yes`    |            |                            | Takes the guesses without asking.                  |
 | `--no-gitignore` |            |                            | Leaves `.gitignore` alone.                         |
@@ -29,6 +29,12 @@ bfloo init [options]
 A name given to `--db` or `--env` is lowercase letters, digits, `-` and `_`, starting with a
 letter. Here `--db` and `--env` name something new. In [`env`](env.md) and [`ping`](ping.md) they
 pick something the config already has.
+
+Without `--db`, the database is named after the project's folder, the one `bfloo/` goes in, made to
+fit that rule: lowercase, each run of other characters one `-`, anything before the first letter
+and any `-` at the end dropped. A folder `shop` gives `shop`, `My Shop` gives `my-shop`, `web.client`
+gives `web-client` and `2024-api` gives `api`. A folder with no letter in its name (`123`) gives
+`app`.
 
 ## What it reads and writes
 
@@ -94,7 +100,7 @@ Without a terminal, when no address is found, it uses the default variable and t
   line for each `.env` file the config lists, unless git already keeps the file out of every
   clone, or tracks it. A missing `.gitignore` is made. `--no-gitignore` skips this step.
 
-The config for a project whose address is in `.env.local`:
+The config for a project in a folder named `shop`, whose address is in `.env.local`:
 
 ```yaml
 # bfloo's config: the project's databases, and where they run. It is committed with the code,
@@ -103,7 +109,7 @@ The config for a project whose address is in `.env.local`:
 
 # Each database, by a name you choose: each environment below says how to reach it.
 databases:
-  main: {}
+  shop: {}
 
 # Where the databases run: how each environment reaches them, by name.
 environments:
@@ -116,11 +122,11 @@ environments:
     # How to reach each database: its address, or its parts, each read from a variable or
     # written here (a password only read).
     connections:
-      main:
+      shop:
         url: { env: DATABASE_URL }
 ```
 
-The database is written as its name, `main: {}`: it has no settings of its own, so `{}` is all that
+The database is written as its name, `shop: {}`: it has no settings of its own, so `{}` is all that
 follows the name.
 
 An address in parts is written as `host`, `port`, `name`, `user` and `password` keys, each reading
@@ -180,7 +186,7 @@ option is the exception: it is still text on stderr.
   "config": "bfloo/config.yaml",
   "written": true,
   "engine": { "name": "postgresql", "version": "16" },
-  "database": "main",
+  "database": "shop",
   "environment": "local",
   "connection": {
     "found": "files",
@@ -240,7 +246,7 @@ bfloo init
 ```text
 bfloo init · done · wrote bfloo/config.yaml
 
-  database      main, PostgreSQL 16
+  database      shop, PostgreSQL 16
   environment   local, reads DATABASE_URL from .env.local
   ✓ .gitignore made, with .env.local
 
@@ -262,7 +268,7 @@ bfloo init --dry-run
 ```text
 bfloo init · dry run · would write bfloo/config.yaml
 
-  database      main, PostgreSQL 16
+  database      shop, PostgreSQL 16
   environment   local, reads DATABASE_URL from .env.local
   – Would add .env.local to .gitignore
 
@@ -272,7 +278,7 @@ bfloo init · dry run · would write bfloo/config.yaml
   │
   │ # Each database, by a name you choose: each environment below says how to reach it.
   │ databases:
-  │   main: {}
+  │   shop: {}
   │
   │ # Where the databases run: how each environment reaches them, by name.
   │ environments:
@@ -285,7 +291,7 @@ bfloo init · dry run · would write bfloo/config.yaml
   │     # How to reach each database: its address, or its parts, each read from a variable or
   │     # written here (a password only read).
   │     connections:
-  │       main:
+  │       shop:
   │         url: { env: DATABASE_URL }
 
   Nothing written (--dry-run).
@@ -301,7 +307,7 @@ With `DATABASE_URL` in `.env.local` and `POSTGRES_URL` in `.env`, on a terminal:
   2  POSTGRES_URL in .env
 ›
 bfloo init will write bfloo/config.yaml
-  database      main, PostgreSQL 16
+  database      shop, PostgreSQL 16
   environment   local, reads DATABASE_URL from .env.local
   .gitignore    gets .env.local
 ? Write it? (Y/n, e to edit) y
@@ -330,7 +336,7 @@ bfloo init
 ```text
 bfloo init · done · wrote bfloo/config.yaml
 
-  database      main, PostgreSQL 16
+  database      shop, PostgreSQL 16
   environment   local, reads DATABASE_URL from .env (not set yet)
   • No PostgreSQL address in .env.local, .env.development, .env or your shell
   ✓ .gitignore made, with .env

@@ -1,6 +1,6 @@
 // The replay of a team's migrations: its migrate command run on one empty throwaway database in a
-// checkout of the base commit and then of the head commit, a snapshot read after each, so the
-// second run applies only what the pull request added
+// checkout of the commit it starts from and then of the head commit, a snapshot read after each,
+// so the second run applies only what the pull request added
 
 import { placeOf } from '@bfloo/database/connection/settings';
 
@@ -56,15 +56,17 @@ async function replayAt(
 
 /**
  * Replays a team's migrations on one throwaway database: the migrate command (after the install
- * command, if any) run in a checkout of the base commit and a snapshot read, then the same in a
- * checkout of the head commit against the same database, so only the pull request's new
+ * command, if any) run in a checkout of the commit it starts from and a snapshot read, then the
+ * same in a checkout of the head commit against the same database, so only the pull request's new
  * migrations run and `diffSnapshots(before, after, { sameDatabase: true })` tells what they did.
  * The database must hold no tables (a schema, a type, a view or a function it holds besides is not
  * looked for). The checkouts are git worktrees in a temporary folder, removed whatever happens,
  * an interrupt through `input.signal` included; those of an earlier run that was killed, which
- * could remove nothing, are swept first (`sweepCheckouts`, as of 2026-11-23). The commands get the
- * address in `urlVariable` and the extra variables, and none of the person's libpq variables; the
- * address and the password are blanked out of the output, and appear in no word of bfloo's.
+ * could remove nothing, are swept first (`sweepCheckouts`, as of 2026-11-23). The team's commands
+ * start from `input.environment` less its libpq variables, and get the extra variables and the
+ * address in `urlVariable`; git, which checks the commits out, runs with `input.shell`, never with
+ * what the commands are given (as of 2026-11-23). The address and the password are blanked out of
+ * the output, and appear in no word of bfloo's.
  *
  * @param input - What to replay and where ({@link ReplayInput}); `onStart` is told as each
  * commit's run begins.

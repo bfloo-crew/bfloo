@@ -97,7 +97,7 @@ describe('the compiled bfloo', () => {
         '✗ ../bfloo/config.yaml has 1 problem',
         '',
         '  1  ../bfloo/config.yaml:5:5  environments.local.conections',
-        '     Unknown key conections: did you mean connections?',
+        "     Unknown key 'conections': did you mean connections?",
         '',
         '  Next: put it right in ../bfloo/config.yaml.',
         '  See every config option: ' + CONFIG_DOCS,
@@ -239,9 +239,13 @@ describe('bfloo env', () => {
   });
 });
 
-// A repository whose `.env.local` sets the database's address, with a password in it
+// A repository in a folder named `shop`, which names the database init writes, whose `.env.local`
+// sets the database's address, with a password in it
 function initRepo(): string {
-  const repo = createRepo();
+  // 1. An empty repository in a folder named `shop`
+  const repo = createRepo('shop');
+
+  // 2. The address
   writeFileSync(join(repo, '.env.local'), 'DATABASE_URL=postgres://app:hunter2@localhost/app\n');
   return repo;
 }
@@ -259,7 +263,7 @@ describe('bfloo init', () => {
       stdout: [
         'bfloo init · done · wrote bfloo/config.yaml',
         '',
-        '  database      main, PostgreSQL 16',
+        '  database      shop, PostgreSQL 16',
         '  environment   local, reads DATABASE_URL from .env.local',
         '  ✓ .gitignore made, with .env.local',
         '',
