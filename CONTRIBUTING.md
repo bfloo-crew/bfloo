@@ -71,6 +71,38 @@ exits, the database left running. After changing bfloo's code, `bun run build` a
 `bun run playground --clean` removes every playground's database and deletes the folders it
 made, and only those. It is for development only, and never part of `bfloo`.
 
+**Trying a branch or a worktree.** `bun run dev-cli install`, once, puts `bfloo-dev` in
+`~/.local/bin` (it says when that folder is not on your PATH). Then, in any project, `bfloo-dev`
+takes the arguments `bfloo` takes and runs a real release build of the CLI, made by this
+repository's own `bun run build` and rebuilt only when the code it is made from changed:
+
+- by default it runs your checkout of this repository as it is, uncommitted and new files
+  included;
+- `bfloo-dev use <branch, tag, commit or folder>` points it somewhere else and keeps that. A folder
+  is a path (`/…`, `./…`, `../…`, `~/…` or `.`) and must be the root of a checkout of this
+  repository, a worktree included; anything else is a branch, tag or commit of this repository. A
+  branch is followed as it moves, a commit hash pins. `bfloo-dev use` alone goes back to the
+  default;
+- `bfloo-dev --at <target> <arguments>` runs one call at a target and leaves what `use` kept as it
+  was, and only as the first argument;
+- `bfloo-dev which` says what it runs and where its build is, and builds nothing;
+  `bfloo-dev clean` empties the cache; `bfloo-dev --dev-help` is its own help, and the commit its
+  launcher came from.
+
+It never fetches (a branch only on GitHub needs `git fetch`, then `origin/<branch>`), builds in a
+tree of its own in `~/.cache/bfloo-dev` and never in a folder it runs, and keeps the 5 builds last
+used (about 440 MB at most). What it prints of its own goes to stderr, only when it builds, and
+only on a terminal; stdout, the exit codes, Ctrl+C and piped input are `bfloo`'s own, because the
+installed script replaces itself with the binary. When it cannot run the CLI it says why and exits
+125, never one of the CLI's own 0 to 4. Every build says `0.0.0-dev` for `--version`, so `which`
+is how you tell them apart.
+
+The installed command is a copy of the launcher, bundled: checking out another branch never
+breaks it. After pulling a change to `bfloo-dev` itself, `bun run dev-cli install` again;
+`bfloo-dev --dev-help` says which commit the installed one came from. `bun run dev-cli
+uninstall` moves what `install` wrote to the Trash, and refuses a file it did not write. It is for
+development only, and never part of `bfloo`.
+
 ## The manual
 
 `manual/cli/` is the user manual, written for people who use the Bfloo CLI and their AI agents, not
