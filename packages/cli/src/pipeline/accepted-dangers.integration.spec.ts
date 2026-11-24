@@ -207,7 +207,7 @@ describe('acceptedDangersOf, a file with problems', () => {
         '     │ reason: <why it is safe>',
         '',
         '  2  bfloo/accepted-dangers.yaml:6:11  dangers[1].code',
-        '     index-added is a note, not a danger: only dangers are accepted.',
+        "     'index-added' is a note, not a danger: only dangers are accepted.",
         '',
         '  Next: put them right in bfloo/accepted-dangers.yaml.',
         `  See every option: ${ACCEPTED_DANGERS_DOCS}`,
@@ -272,7 +272,7 @@ describe('acceptedDangersOf, a file with problems', () => {
           line: 6,
           column: 11,
           path: 'dangers[1].code',
-          message: 'index-added is a note, not a danger: only dangers are accepted.'
+          message: "'index-added' is a note, not a danger: only dangers are accepted."
         }
       ]
     });
@@ -344,7 +344,7 @@ describe('acceptedDangersOf, a file with problems', () => {
       entries: [{ database: 'analytics' }]
     });
     expect(ended(acceptedDangersOf({ ...input, databases: ['main'] })).stderr).toContain(
-      "analytics isn't one of the databases in bfloo/config.yaml, which are main."
+      "'analytics' isn't one of the databases in bfloo/config.yaml, which are main."
     );
   });
 });
@@ -530,11 +530,11 @@ describe('acceptedDangersOf, what git can not answer', () => {
     expect(text.stderr).toContain(
       `✗ bfloo review could not be made: git could not read bfloo/accepted-dangers.yaml at ${'b'.repeat(7)}`
     );
-    expect(text.stderr).toContain(`why   ${missing} names no commit`);
+    expect(text.stderr).toContain(`why   '${missing}' names no commit`);
     expect(JSON.parse(json.stdout).problems).toEqual([
       {
         kind: 'no_repository',
-        message: expect.stringContaining(`${missing} names no commit`)
+        message: expect.stringContaining(`'${missing}' names no commit`)
       }
     ]);
   });

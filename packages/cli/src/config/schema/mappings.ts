@@ -4,7 +4,7 @@
 
 import { z } from 'zod';
 
-import { asKey, listedKeys, say } from '@bfloo/words';
+import { asKey, asTyped, joinedWords, listedKeys, say } from '@bfloo/words';
 
 import { nearest } from '../../lib/utils/nearest.ts';
 import { renamedKey, valueKind } from './renamed.ts';
@@ -107,18 +107,20 @@ export function unknownKeys(
   if (keys.length === 1 && key !== undefined) {
     const meant = nearest(key, open);
     if (meant === undefined) {
-      return said(say`Unknown key ${asKey(key)}: the keys here are ${listedKeys(known)}.`);
+      return said(say`Unknown key ${asTyped(asKey(key))}: the keys here are ${listedKeys(known)}.`);
     }
 
     // 2. The key it meant, with the line renamed as the fix, kept exactly as written
     return said(
-      say`Unknown key ${asKey(key)}: did you mean ${asKey(meant)}?`,
+      say`Unknown key ${asTyped(asKey(key))}: did you mean ${asKey(meant)}?`,
       renamedKey(key, meant, kindOf(meant))
     );
   }
 
   // 3. Several: each named, and every key the mapping knows
-  return said(say`Unknown keys ${listedKeys(keys)}: the keys here are ${listedKeys(known)}.`);
+  return said(
+    say`Unknown keys ${joinedWords(keys.map((typed) => asTyped(asKey(typed))))}: the keys here are ${listedKeys(known)}.`
+  );
 }
 
 /**

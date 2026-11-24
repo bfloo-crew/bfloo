@@ -196,9 +196,9 @@ describe('findingEntries', () => {
       [
         [
           asPath('bfloo/accepted-dangers.yaml:5'),
-          ' names ',
+          " names '",
           asName('emial'),
-          ': did you mean ',
+          "': did you mean ",
           asName('email'),
           '?'
         ]
@@ -323,9 +323,9 @@ describe('findingEntries', () => {
       expect(row?.after).toEqual([
         [
           asPath('bfloo/accepted-dangers.yaml:2'),
-          ' names ',
+          " names '",
           asName('numeric(10,2)'),
-          ': did you mean ',
+          "': did you mean ",
           asName('numeric(12,2)'),
           '?'
         ]
@@ -346,9 +346,9 @@ describe('findingEntries', () => {
       expect(row?.after).toEqual([
         [
           asPath('bfloo/accepted-dangers.yaml:2'),
-          ' names ',
+          " names '",
           asName('nikname'),
-          ': did you mean ',
+          "': did you mean ",
           asName('nickname'),
           '?'
         ]

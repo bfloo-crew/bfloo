@@ -1,5 +1,6 @@
 // Words for a person: a sentence whose parts are marked by what they are (a path, a variable, a
-// command, a key), so a terminal shows each its own way, while a program or a log reads it plain
+// command, a key, a name), so a terminal shows each its own way, while a program or a log reads it
+// plain
 
 /**
  * What a marked part of a sentence is.
@@ -76,6 +77,19 @@ export function asKey(text: string): MarkedWord {
  */
 export function asName(text: string): MarkedWord {
   return { text, style: 'name' };
+}
+
+/**
+ * Quotes a value the person typed that bfloo could not use, as git does: between single quotes,
+ * which are plain text, so they are there on a terminal and piped alike, while the value inside
+ * keeps its own mark (a name bold, a path cyan, a variable purple). A thing that exists, such as
+ * the name a suggestion offers or a table in a report, is not quoted: it is marked as it is.
+ *
+ * @param typed - The value, as typed: plain text, or text marked by what it is.
+ * @returns The value between single quotes, as words for a sentence.
+ */
+export function asTyped(typed: Word): Words {
+  return sentence(["'", typed, "'"]);
 }
 
 /**

@@ -39,7 +39,7 @@ describe('parse', () => {
 
   test('takes every argument after -- as an argument no option takes', () => {
     expect(refusedWith(['--json', '--', '--env'])).toEqual([
-      'bfloo env takes no argument --env',
+      "bfloo env takes no argument '--env'",
       'bfloo env --help lists every option.'
     ]);
   });

@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { tempFolder } from '@bfloo/test-harness';
-import { asKey, say } from '@bfloo/words';
+import { asKey, asTyped, say } from '@bfloo/words';
 
 import { SOUND } from '../test/config.fixtures.ts';
 import { loadConfig } from './load.ts';
@@ -46,7 +46,7 @@ describe('loadConfig', () => {
           line: 7,
           column: 1,
           path: 'colour',
-          message: say`Unknown key ${asKey('colour')}: the keys here are ${asKey('env_files')}, ${asKey('databases')} and ${asKey('environments')}.`
+          message: say`Unknown key ${asTyped(asKey('colour'))}: the keys here are ${asKey('env_files')}, ${asKey('databases')} and ${asKey('environments')}.`
         }
       ]
     });

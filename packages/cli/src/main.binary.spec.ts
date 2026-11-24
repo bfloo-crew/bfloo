@@ -97,7 +97,7 @@ describe('the compiled bfloo', () => {
         '✗ ../bfloo/config.yaml has 1 problem',
         '',
         '  1  ../bfloo/config.yaml:5:5  environments.local.conections',
-        '     Unknown key conections: did you mean connections?',
+        "     Unknown key 'conections': did you mean connections?",
         '',
         '  Next: put it right in ../bfloo/config.yaml.',
         '  See every config option: ' + CONFIG_DOCS,

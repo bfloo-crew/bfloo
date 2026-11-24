@@ -1440,7 +1440,7 @@ describe('commentOf', () => {
           '',
           `- ❌ **\`nickname\`**: dropped: its data is lost`,
           `  ${link('column-dropped')}`,
-          '  - `bfloo/accepted-dangers.yaml:7` names `nikname`: did you mean `nickname`?',
+          "  - `bfloo/accepted-dangers.yaml:7` names '`nikname`': did you mean `nickname`?",
           ''
         ].join('\n')
       );

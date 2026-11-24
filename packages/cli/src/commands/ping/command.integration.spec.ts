@@ -202,7 +202,7 @@ describe('bfloo ping, without a server', () => {
       call: '--db alone',
       args: ['--db', 'mian'],
       said: [
-        '✗ bfloo/config.yaml has no database mian. Did you mean main?',
+        "✗ bfloo/config.yaml has no database 'mian'. Did you mean main?",
         '',
         '  Next: bfloo env lists every database and what it reads.',
         ''
@@ -212,7 +212,7 @@ describe('bfloo ping, without a server', () => {
       call: '--db with an --env that lacks it',
       args: ['--env', 'production', '--db', 'analytics'],
       said: [
-        '✗ bfloo/config.yaml has no database analytics in production',
+        "✗ bfloo/config.yaml has no database 'analytics' in production",
         '',
         '  databases   main',
         '',
@@ -241,7 +241,7 @@ describe('bfloo ping, without a server', () => {
         problems: [
           {
             kind: 'unknown_database',
-            message: 'bfloo/config.yaml has no database mian. Did you mean main?'
+            message: "bfloo/config.yaml has no database 'mian'. Did you mean main?"
           }
         ]
       },

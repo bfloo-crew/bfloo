@@ -3,7 +3,7 @@
 
 import type { z } from 'zod';
 
-import { asCommand, asName, asPath, joinedWords, say, type Words } from '@bfloo/words';
+import { asCommand, asName, asPath, asTyped, joinedWords, say, type Words } from '@bfloo/words';
 
 import type { Config_Schema } from '../config/schema/file.ts';
 import { nearest } from '../lib/utils/nearest.ts';
@@ -69,7 +69,7 @@ export function targetsOf(
     return {
       kind: 'unknown_environment',
       ...unknownName(
-        say`environment ${asName(environment)}`,
+        say`environment ${asTyped(asName(environment))}`,
         environment,
         environments,
         'environments',
@@ -100,7 +100,13 @@ export function targetsOf(
   const where = environment === undefined ? '' : say` in ${asName(environment)}`;
   return {
     kind: 'unknown_database',
-    ...unknownName(say`database ${asName(database)}${where}`, database, names, 'databases', '--db')
+    ...unknownName(
+      say`database ${asTyped(asName(database))}${where}`,
+      database,
+      names,
+      'databases',
+      '--db'
+    )
   };
 }
 

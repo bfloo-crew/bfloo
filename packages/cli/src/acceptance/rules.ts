@@ -4,7 +4,7 @@
 // value as YAML gave it, so they report even where the schema found other problems, and every
 // problem shows at once
 
-import { asKey, asName, asPath, joinedWords, say, type Words } from '@bfloo/words';
+import { asKey, asName, asPath, asTyped, joinedWords, say, type Words } from '@bfloo/words';
 
 import { nameProblem, unknownKeys } from '../config/schema/mappings.ts';
 import { plainScalar } from '../config/schema/renamed.ts';
@@ -194,7 +194,7 @@ function entryOf(
   for (const key of Object.keys(entry).filter((name) => !allowed.includes(name))) {
     if (code !== undefined && OBJECT_KEYS.includes(key)) {
       // A key some other danger takes: this one takes none of it
-      found.push({ ...atKey(key), message: say`${asName(code)} takes no ${asKey(key)}.` });
+      found.push({ ...atKey(key), message: say`${asName(code)} takes no ${asTyped(asKey(key))}.` });
     } else {
       // Any other key: the one it likely meant among those not written, the fix that renames it
       const text = unknownKeys(
@@ -250,7 +250,7 @@ function entryOf(
     } else if (rule !== undefined) {
       found.push({
         ...atValue(DATABASE_KEY),
-        message: say`${asName(writtenDatabase)} isn't a database name. ${rule}`
+        message: say`${asTyped(asName(writtenDatabase))} isn't a database name. ${rule}`
       });
     } else if (databases !== undefined && !databases.includes(writtenDatabase)) {
       found.push({ ...atValue(DATABASE_KEY), ...unlistedDatabase(writtenDatabase, databases) });
@@ -320,7 +320,7 @@ function codeProblem(code: string): { message: Words; fix?: string[] } {
   const severity = severityNamed(code);
   if (severity !== undefined && severity !== 'danger') {
     return {
-      message: say`${asName(code)} is ${SEVERITY_NOUNS[severity]}, not a danger: only dangers are accepted.`
+      message: say`${asTyped(asName(code))} is ${SEVERITY_NOUNS[severity]}, not a danger: only dangers are accepted.`
     };
   }
 
@@ -329,10 +329,10 @@ function codeProblem(code: string): { message: Words; fix?: string[] } {
   const meant = nearest(code, dangers);
   return meant === undefined
     ? {
-        message: say`Unknown code ${asName(code)}: the dangers that can be accepted are ${joinedWords(dangers.map(asName))}.`
+        message: say`Unknown code ${asTyped(asName(code))}: the dangers that can be accepted are ${joinedWords(dangers.map(asName))}.`
       }
     : {
-        message: say`Unknown code ${asName(code)}: did you mean ${asName(meant)}?`,
+        message: say`Unknown code ${asTyped(asName(code))}: did you mean ${asName(meant)}?`,
         fix: [`${CODE_KEY}: ${meant}`]
       };
 }
@@ -346,12 +346,12 @@ function unlistedDatabase(
   const meant = nearest(name, databases);
   if (meant === undefined) {
     return {
-      message: say`${asName(name)} isn't one of the databases in ${asPath(CONFIG_FILE)}, which are ${joinedWords(databases.map(asName))}.`
+      message: say`${asTyped(asName(name))} isn't one of the databases in ${asPath(CONFIG_FILE)}, which are ${joinedWords(databases.map(asName))}.`
     };
   }
   const plain = plainScalar(meant);
   return {
-    message: say`${asName(name)} isn't one of the databases in ${asPath(CONFIG_FILE)}: did you mean ${asName(meant)}?`,
+    message: say`${asTyped(asName(name))} isn't one of the databases in ${asPath(CONFIG_FILE)}: did you mean ${asName(meant)}?`,
     ...(plain === undefined ? {} : { fix: [`${DATABASE_KEY}: ${plain}`] })
   };
 }

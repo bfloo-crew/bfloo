@@ -165,7 +165,7 @@ describe('optionsOf', () => {
     (name) => {
       expect(shown({ ...NEEDED, db: name })).toEqual([
         {
-          summary: `--db ${name} isn't a name bfloo takes`,
+          summary: `--db '${name}' isn't a name bfloo takes`,
           fields: [
             ['rule', "A name is lowercase letters, digits, '-' and '_', starting with a letter."]
           ]
@@ -192,7 +192,7 @@ describe('optionsOf', () => {
       BASE_NEEDED,
       MIGRATE_NEEDED,
       ...LIMIT_PROBLEM,
-      "--db Main isn't a name bfloo takes"
+      "--db 'Main' isn't a name bfloo takes"
     ]);
   });
 

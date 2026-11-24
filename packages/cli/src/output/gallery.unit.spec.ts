@@ -11,7 +11,7 @@ import { describe, expect, test } from 'bun:test';
 
 import type { ServerFacts } from '@bfloo/database/connection/session';
 import type { Settings } from '@bfloo/database/connection/settings';
-import { asCommand, asKey, asName, asPath, asVariable, say } from '@bfloo/words';
+import { asCommand, asKey, asName, asPath, asTyped, asVariable, say } from '@bfloo/words';
 
 import { NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS, ACCEPTED_DANGERS_PROBLEM_DOCS } from '../acceptance/constants.ts';
@@ -434,7 +434,7 @@ const CONFIG_PROBLEMS: Problem[] = [
     line: 5,
     column: 5,
     path: 'environments.local.env_file',
-    message: say`Unknown key ${asKey('env_file')}: did you mean ${asKey('env_files')}?`,
+    message: say`Unknown key ${asTyped(asKey('env_file'))}: did you mean ${asKey('env_files')}?`,
     fix: ['env_files:', '  - .env']
   },
   {
@@ -866,7 +866,7 @@ describe('the gallery of a config with problems', () => {
         '✗ bfloo/config.yaml has 2 problems',
         '',
         '  1  bfloo/config.yaml:5:5  environments.local.env_file',
-        '     Unknown key env_file: did you mean env_files?',
+        "     Unknown key 'env_file': did you mean env_files?",
         '     Fix:',
         '     │ env_files:',
         '     │   - .env',

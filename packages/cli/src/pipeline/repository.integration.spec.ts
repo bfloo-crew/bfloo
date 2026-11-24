@@ -187,7 +187,7 @@ describe('commitsOf', () => {
       commitsOf(repo, { ref: 'main', option: 'base' }, 'nada', gitEnvironment())
     );
 
-    expect(plain(base.what)).toBe('nope names no commit here');
+    expect(plain(base.what)).toBe("'nope' names no commit here");
     expect(base.fields?.map(({ label, value }) => [label, plain(value)])).toEqual([
       ['ref', 'nope'],
       ['option', '--base']

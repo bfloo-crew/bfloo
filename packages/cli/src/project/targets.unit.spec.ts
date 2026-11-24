@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asCommand, asName, asPath, say } from '@bfloo/words';
+import { asCommand, asName, asPath, asTyped, say } from '@bfloo/words';
 
 import { readConfig } from '../config/read.ts';
 import { CONFIG_FILE } from './constants.ts';
@@ -78,7 +78,7 @@ describe('targetsOf', () => {
       options: { environment: 'prodution' },
       refused: {
         kind: 'unknown_environment',
-        problem: say`${CONFIG_PATH} has no environment ${asName('prodution')}. Did you mean ${asName('production')}?`
+        problem: say`${CONFIG_PATH} has no environment ${asTyped(asName('prodution'))}. Did you mean ${asName('production')}?`
       }
     },
     {
@@ -86,7 +86,7 @@ describe('targetsOf', () => {
       options: { environment: 'staging' },
       refused: {
         kind: 'unknown_environment',
-        problem: say`${CONFIG_PATH} has no environment ${asName('staging')}`,
+        problem: say`${CONFIG_PATH} has no environment ${asTyped(asName('staging'))}`,
         known: { label: 'environments', names: say`${asName('local')} and ${asName('production')}` }
       }
     },
@@ -95,7 +95,7 @@ describe('targetsOf', () => {
       options: { database: 'analitics' },
       refused: {
         kind: 'unknown_database',
-        problem: say`${CONFIG_PATH} has no database ${asName('analitics')}. Did you mean ${asName('analytics')}?`
+        problem: say`${CONFIG_PATH} has no database ${asTyped(asName('analitics'))}. Did you mean ${asName('analytics')}?`
       }
     },
     {
@@ -103,7 +103,7 @@ describe('targetsOf', () => {
       options: { database: 'billing' },
       refused: {
         kind: 'unknown_database',
-        problem: say`${CONFIG_PATH} has no database ${asName('billing')}`,
+        problem: say`${CONFIG_PATH} has no database ${asTyped(asName('billing'))}`,
         known: {
           label: 'databases',
           names: say`${asName('main')} and ${asName('analytics')}`
@@ -116,7 +116,7 @@ describe('targetsOf', () => {
       options: { environment: 'production', database: 'analytics' },
       refused: {
         kind: 'unknown_database',
-        problem: say`${CONFIG_PATH} has no database ${asName('analytics')} in ${asName('production')}`,
+        problem: say`${CONFIG_PATH} has no database ${asTyped(asName('analytics'))} in ${asName('production')}`,
         known: { label: 'databases', names: say`${asName('main')}` }
       }
     },

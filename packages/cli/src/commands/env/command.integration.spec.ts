@@ -189,7 +189,7 @@ describe('bfloo env', () => {
       exitCode: 2,
       stdout: '',
       stderr: [
-        '✗ bfloo/config.yaml has no environment locl. Did you mean local?',
+        "✗ bfloo/config.yaml has no environment 'locl'. Did you mean local?",
         '',
         '  Next: bfloo env lists every environment and what it reads.',
         ''
@@ -202,7 +202,7 @@ describe('bfloo env', () => {
       exitCode: 2,
       stdout: '',
       stderr: [
-        '✗ bfloo/config.yaml has no environment staging',
+        "✗ bfloo/config.yaml has no environment 'staging'",
         '',
         '  environments   local and production',
         '',
@@ -235,7 +235,7 @@ describe('bfloo env', () => {
         '✗ bfloo/config.yaml has 1 problem',
         '',
         '  1  bfloo/config.yaml:11:1  colour',
-        '     Unknown key colour: the keys here are env_files, databases and environments.',
+        "     Unknown key 'colour': the keys here are env_files, databases and environments.",
         '',
         '  Next: put it right in bfloo/config.yaml.',
         '  See every config option: ' + CONFIG_DOCS,
@@ -362,7 +362,7 @@ describe('bfloo env --json', () => {
         problems: [
           {
             kind: 'unknown_environment',
-            message: 'bfloo/config.yaml has no environment prodution. Did you mean production?'
+            message: "bfloo/config.yaml has no environment 'prodution'. Did you mean production?"
           }
         ]
       },
@@ -401,7 +401,8 @@ describe('bfloo env --json', () => {
             line: 11,
             column: 1,
             path: 'colour',
-            message: 'Unknown key colour: the keys here are env_files, databases and environments.'
+            message:
+              "Unknown key 'colour': the keys here are env_files, databases and environments."
           }
         ]
       },

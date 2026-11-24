@@ -3,7 +3,7 @@
 // (`commands/review/report.ts`) and the pull request comment (`report/comment.ts`) both take them
 // from here, so the two never word the same thing twice (as of 2026-11-22)
 
-import { asCommand, asKey, asName, asPath, say, type Words } from '@bfloo/words';
+import { asCommand, asKey, asName, asPath, asTyped, say, type Words } from '@bfloo/words';
 
 import { ACCEPTED_DANGERS_FILE } from '../acceptance/constants.ts';
 import type { ReviewRecord } from '../review/types.ts';
@@ -202,10 +202,10 @@ export function nextWords(
  * entry's line.
  * @param written - What the entry wrote for the key that differs.
  * @param found - What the finding has for it.
- * @returns The words: `bfloo/accepted-dangers.yaml:5 names nikname: did you mean nickname?`.
+ * @returns The words: `bfloo/accepted-dangers.yaml:5 names 'nikname': did you mean nickname?`.
  */
 export function nearMissWords(entryAt: string, written: string, found: string): Words {
-  return say`${asPath(entryAt)} names ${asName(written)}: did you mean ${asName(found)}?`;
+  return say`${asPath(entryAt)} names ${asTyped(asName(written))}: did you mean ${asName(found)}?`;
 }
 
 /**

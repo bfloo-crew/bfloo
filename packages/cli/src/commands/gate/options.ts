@@ -3,7 +3,7 @@
 // (`--pass-env`), the switch that lets danger through and the record's file. The run
 // (`command.ts`) is given the result
 
-import { asCommand, asVariable, say } from '@bfloo/words';
+import { asCommand, asTyped, asVariable, say } from '@bfloo/words';
 
 import { variableProblem } from '../../config/schema/values.ts';
 import {
@@ -82,19 +82,19 @@ function passEnvOf(
   const names = [...new Set(given.split(',').map((name) => name.trim()))];
   const problems = names.flatMap((name): CallProblem[] => {
     if (name === '') {
-      return [{ summary: say`${asCommand('--pass-env')} has an empty name in "${given}"` }];
+      return [{ summary: say`${asCommand('--pass-env')} has an empty name in ${asTyped(given)}` }];
     }
     if (variableProblem(name) !== undefined) {
       return [
         {
-          summary: say`${asCommand('--pass-env')} takes variables' names, and "${name}" is not one: a name is letters, digits and underscores, and starts with no digit`
+          summary: say`${asCommand('--pass-env')} takes variables' names, and ${asTyped(name)} is not one: a name is letters, digits and underscores, and starts with no digit`
         }
       ];
     }
     if (LIBPQ_VARIABLE.test(name)) {
       return [
         {
-          summary: say`${asCommand('--pass-env')} can't give ${asVariable(name)}: libpq's variables are never passed to your commands; the throwaway's address is in ${asVariable(urlVariable ?? DEFAULT_URL_VARIABLE)}`
+          summary: say`${asCommand('--pass-env')} can't give ${asTyped(asVariable(name))}: libpq's variables are never passed to your commands; the throwaway's address is in ${asVariable(urlVariable ?? DEFAULT_URL_VARIABLE)}`
         }
       ];
     }

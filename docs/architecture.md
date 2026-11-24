@@ -384,8 +384,9 @@ this list: a change that adds, moves or removes a file updates it.
   wide a line may be, the wrapping and the painting are `@bfloo/terminal`'s). Then the pieces every
   command's output is built from (as of 2026-11-20), each a pure function returning lines or
   spans, in the order a report reads: `spans.ts` (`asCode`, `asDim`, and `mark`, one of the five
-  marks; a name is `@bfloo/words`' `asName`), `verdict.ts` (`bfloo <command>`, a label, one
-  sentence), `direction.ts` (from and to, `──▶` for a change, `≠` for drift, a dim note under
+  marks; a name is `@bfloo/words`' `asName`, and a value the person typed that bfloo could not
+  use is `@bfloo/words`' `asTyped`, between single quotes), `verdict.ts` (`bfloo <command>`, a
+  label, one sentence), `direction.ts` (from and to, `──▶` for a change, `≠` for drift, a dim note under
   it, a part at the right), `counts.ts` (counted things, a zero dim, a mark before a count), `tree.ts` (nodes with a mark,
   a name that may keep a look of its own, a text, a code at the right, lines after them and
   children, drawn with `├─ ` and `└─ `, a wrapped text carrying the branch on, the names lined up

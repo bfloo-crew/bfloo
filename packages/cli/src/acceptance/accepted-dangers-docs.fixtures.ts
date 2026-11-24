@@ -71,7 +71,7 @@ export const MESSAGE_CASES: MessageCase[] = [
   {
     name: 'the file has another key',
     lines: ['colour: red'],
-    message: 'Unknown key colour: the keys here are dangers.'
+    message: "Unknown key 'colour': the keys here are dangers."
   },
   {
     name: 'the file has no dangers',
@@ -138,28 +138,29 @@ export const MESSAGE_CASES: MessageCase[] = [
   {
     name: 'a code near a danger',
     lines: ['dangers:', '  - code: colum-dropped', '    reason: Unused.'],
-    message: 'Unknown code colum-dropped: did you mean column-dropped?'
+    message: "Unknown code 'colum-dropped': did you mean column-dropped?"
   },
   {
     name: 'a code that is no danger',
     lines: ['dangers:', '  - code: remove-everything', '    reason: Unused.'],
     message:
-      'Unknown code remove-everything: the dangers that can be accepted are table-dropped, column-dropped, column-replaced, not-null-added, type-changed, type-changed-unknown and enum-label-removed.'
+      "Unknown code 'remove-everything': the dangers that can be accepted are table-dropped, column-dropped, column-replaced, not-null-added, type-changed, type-changed-unknown and enum-label-removed."
   },
   {
     name: 'a note',
     lines: ['dangers:', '  - code: index-added', '    reason: Unused.'],
-    message: 'index-added is a note, not a danger: only dangers are accepted.'
+    message: "'index-added' is a note, not a danger: only dangers are accepted."
   },
   {
     name: 'a warning',
     lines: ['dangers:', '  - code: column-renamed', '    reason: Unused.'],
-    message: 'column-renamed is a warning, not a danger: only dangers are accepted.'
+    message: "'column-renamed' is a warning, not a danger: only dangers are accepted."
   },
   {
     name: 'a warning or a note',
     lines: ['dangers:', '  - code: constraint-replaced', '    reason: Unused.'],
-    message: 'constraint-replaced is a warning or a note, not a danger: only dangers are accepted.'
+    message:
+      "'constraint-replaced' is a warning or a note, not a danger: only dangers are accepted."
   },
   {
     name: 'a key the code does not take',
@@ -172,7 +173,7 @@ export const MESSAGE_CASES: MessageCase[] = [
       '    from: text',
       '    reason: Unused.'
     ],
-    message: 'column-dropped takes no from.'
+    message: "column-dropped takes no 'from'."
   },
   {
     name: 'a key that is a typo',
@@ -183,12 +184,12 @@ export const MESSAGE_CASES: MessageCase[] = [
       '    tabel: users',
       '    reason: Unused.'
     ],
-    message: 'Unknown key tabel: did you mean table?'
+    message: "Unknown key 'tabel': did you mean table?"
   },
   {
     name: 'a key that is no key',
     lines: [...tableDropped('    owner: me', '    reason: Unused.')],
-    message: 'Unknown key owner: the keys here are code, schema, table, database and reason.'
+    message: "Unknown key 'owner': the keys here are code, schema, table, database and reason."
   },
   {
     name: 'a key the code needs, left out',
@@ -218,18 +219,18 @@ export const MESSAGE_CASES: MessageCase[] = [
     name: 'a database that breaks the rule',
     lines: [...tableDropped('    database: Analytics', '    reason: Unused.')],
     message:
-      "Analytics isn't a database name. A name is lowercase letters, digits, '-' and '_', starting with a letter."
+      "'Analytics' isn't a database name. A name is lowercase letters, digits, '-' and '_', starting with a letter."
   },
   {
     name: 'a database near one in the config',
     lines: [...tableDropped('    database: analitics', '    reason: Unused.')],
-    message: "analitics isn't one of the databases in bfloo/config.yaml: did you mean analytics?"
+    message: "'analitics' isn't one of the databases in bfloo/config.yaml: did you mean analytics?"
   },
   {
     name: 'a database none of the config',
     lines: [...tableDropped('    database: staging', '    reason: Unused.')],
     message:
-      "staging isn't one of the databases in bfloo/config.yaml, which are main and analytics."
+      "'staging' isn't one of the databases in bfloo/config.yaml, which are main and analytics."
   },
   {
     name: 'no reason',

@@ -205,7 +205,7 @@ describe('the shape of the file', () => {
       {
         at: '1:1',
         path: 'dangrs',
-        message: 'Unknown key dangrs: did you mean dangers?',
+        message: "Unknown key 'dangrs': did you mean dangers?",
         fix: undefined
       }
     ]);
@@ -215,7 +215,7 @@ describe('the shape of the file', () => {
     expect(problemsOf(file('dangers: []', 'other: 1'))[0]).toEqual({
       at: '2:1',
       path: 'other',
-      message: 'Unknown key other: the keys here are dangers.',
+      message: "Unknown key 'other': the keys here are dangers.",
       fix: undefined
     });
   });
@@ -308,20 +308,20 @@ describe('the code of an entry', () => {
       {
         at: '2:11',
         path: 'dangers[0].code',
-        message: 'index-added is a note, not a danger: only dangers are accepted.',
+        message: "'index-added' is a note, not a danger: only dangers are accepted.",
         fix: undefined
       },
       {
         at: '4:11',
         path: 'dangers[1].code',
-        message: 'table-renamed is a warning, not a danger: only dangers are accepted.',
+        message: "'table-renamed' is a warning, not a danger: only dangers are accepted.",
         fix: undefined
       },
       {
         at: '6:11',
         path: 'dangers[2].code',
         message:
-          'constraint-replaced is a warning or a note, not a danger: only dangers are accepted.',
+          "'constraint-replaced' is a warning or a note, not a danger: only dangers are accepted.",
         fix: undefined
       }
     ]);
@@ -332,7 +332,7 @@ describe('the code of an entry', () => {
       {
         at: '2:11',
         path: 'dangers[0].code',
-        message: 'Unknown code colum-dropped: did you mean column-dropped?',
+        message: "Unknown code 'colum-dropped': did you mean column-dropped?",
         fix: ['code: column-dropped']
       }
     ]);
@@ -342,7 +342,7 @@ describe('the code of an entry', () => {
     const [problem] = problemsOf(file('dangers:', '  - code: remove-everything', '    reason: a'));
 
     expect(problem?.message).toBe(
-      'Unknown code remove-everything: the dangers that can be accepted are table-dropped, column-dropped, column-replaced, not-null-added, type-changed, type-changed-unknown and enum-label-removed.'
+      "Unknown code 'remove-everything': the dangers that can be accepted are table-dropped, column-dropped, column-replaced, not-null-added, type-changed, type-changed-unknown and enum-label-removed."
     );
     expect(problem?.fix).toBeUndefined();
   });
@@ -352,7 +352,7 @@ describe('the code of an entry', () => {
     (code) => {
       expect(
         problemsOf(file('dangers:', `  - code: ${code}`, '    reason: a'))[0]?.message
-      ).toStartWith(`Unknown code ${code}`);
+      ).toStartWith(`Unknown code '${code}'`);
     }
   );
 
@@ -389,10 +389,15 @@ describe('the keys of an entry', () => {
       {
         at: '6:5',
         path: 'dangers[0].from',
-        message: 'column-dropped takes no from.',
+        message: "column-dropped takes no 'from'.",
         fix: undefined
       },
-      { at: '7:5', path: 'dangers[0].to', message: 'column-dropped takes no to.', fix: undefined }
+      {
+        at: '7:5',
+        path: 'dangers[0].to',
+        message: "column-dropped takes no 'to'.",
+        fix: undefined
+      }
     ]);
   });
 
@@ -404,7 +409,7 @@ describe('the keys of an entry', () => {
   ])('refuses %s with a %s', (code, key) => {
     const text = file('dangers:', `  - code: ${code}`, `    ${key}: x`, '    reason: a');
 
-    expect(problemsOf(text).map(({ message }) => message)).toContain(`${code} takes no ${key}.`);
+    expect(problemsOf(text).map(({ message }) => message)).toContain(`${code} takes no '${key}'.`);
   });
 
   test('refuses an unknown key with the key it likely meant and the line that renames it', () => {
@@ -423,7 +428,7 @@ describe('the keys of an entry', () => {
       {
         at: '5:5',
         path: 'dangers[0].colum',
-        message: 'Unknown key colum: did you mean column?',
+        message: "Unknown key 'colum': did you mean column?",
         fix: ['column: nickname']
       }
     ]);
@@ -445,7 +450,7 @@ describe('the keys of an entry', () => {
       {
         at: '5:5',
         path: 'dangers[0].owner',
-        message: 'Unknown key owner: the keys here are code, schema, table, database and reason.',
+        message: "Unknown key 'owner': the keys here are code, schema, table, database and reason.",
         fix: undefined
       }
     ]);
@@ -455,7 +460,7 @@ describe('the keys of an entry', () => {
     const text = file('dangers:', '  - code: nonsense-here', '    owner: me', '    reason: a');
 
     expect(problemsOf(text).map(({ message }) => message)).toContain(
-      'Unknown key owner: the keys here are code, schema, table, column, from, to, enum, label, database and reason.'
+      "Unknown key 'owner': the keys here are code, schema, table, column, from, to, enum, label, database and reason."
     );
   });
 
@@ -463,7 +468,7 @@ describe('the keys of an entry', () => {
     const text = file('dangers:', '  - code: nonsense-here', '    label: x', '    reason: a');
 
     expect(problemsOf(text).map(({ message }) => message)).toEqual([
-      expect.stringContaining('Unknown code nonsense-here')
+      expect.stringContaining("Unknown code 'nonsense-here'")
     ]);
   });
 
@@ -565,7 +570,7 @@ describe('the keys of an entry', () => {
     );
 
     expect(problemsOf(text).map(({ message }) => message)).toEqual([
-      'Unknown key tabel: did you mean table?'
+      "Unknown key 'tabel': did you mean table?"
     ]);
   });
 
@@ -577,10 +582,10 @@ describe('the keys of an entry', () => {
     const code = file('dangers:', ...entry('cod: table-dropped', 'schema: s', 'reason: a'));
 
     expect(problemsOf(reason).map(({ message }) => message)).toEqual([
-      'Unknown key reson: did you mean reason?'
+      "Unknown key 'reson': did you mean reason?"
     ]);
     expect(problemsOf(code).map(({ message }) => message)).toEqual([
-      'Unknown key cod: did you mean code?'
+      "Unknown key 'cod': did you mean code?"
     ]);
   });
 
@@ -772,7 +777,7 @@ describe('the database of an entry', () => {
       const [problem] = problemsOf(naming(`"${name}"`), ['main']);
 
       expect(problem?.message).toBe(
-        `${name} isn't a database name. A name is lowercase letters, digits, '-' and '_', starting with a letter.`
+        `'${name}' isn't a database name. A name is lowercase letters, digits, '-' and '_', starting with a letter.`
       );
       expect(problem?.path).toBe('dangers[0].database');
       expect(problem?.at).toBe('7:15');
@@ -785,7 +790,7 @@ describe('the database of an entry', () => {
         at: '7:15',
         path: 'dangers[0].database',
         message:
-          "analitics isn't one of the databases in bfloo/config.yaml: did you mean analytics?",
+          "'analitics' isn't one of the databases in bfloo/config.yaml: did you mean analytics?",
         fix: ['database: analytics']
       }
     ]);
@@ -793,7 +798,7 @@ describe('the database of an entry', () => {
 
   test('lists the config’s databases for one none is near to', () => {
     expect(problemsOf(naming('staging'), ['main', 'analytics'])[0]?.message).toBe(
-      "staging isn't one of the databases in bfloo/config.yaml, which are main and analytics."
+      "'staging' isn't one of the databases in bfloo/config.yaml, which are main and analytics."
     );
   });
 

@@ -2,7 +2,7 @@
 // another, and every value looked into. They read the file's value as YAML gave it, so they
 // report even where the schema found other problems, and every problem shows at once
 
-import { asKey, listedKeys, say } from '@bfloo/words';
+import { asKey, asTyped, listedKeys, say } from '@bfloo/words';
 
 import { keyPath, type Problem } from '../lib/problems.ts';
 import { isMapping } from '../lib/utils/mapping.ts';
@@ -57,8 +57,8 @@ export function unlistedDatabases({ value, at }: YamlFile): Problem[] {
           path: keyPath(path),
           message:
             meant === undefined
-              ? say`${asKey(name)} isn't one of the databases, which are ${listedKeys(databases)}.`
-              : say`${asKey(name)} isn't one of the databases: did you mean ${asKey(meant)}?`
+              ? say`${asTyped(asKey(name))} isn't one of the databases, which are ${listedKeys(databases)}.`
+              : say`${asTyped(asKey(name))} isn't one of the databases: did you mean ${asKey(meant)}?`
         };
       });
   });

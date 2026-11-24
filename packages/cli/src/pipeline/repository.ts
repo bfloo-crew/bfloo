@@ -7,7 +7,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
 import type { Settings } from '@bfloo/database/connection/settings';
-import { asCommand, asName, asPath, asVariable, say } from '@bfloo/words';
+import { asCommand, asName, asPath, asTyped, asVariable, say } from '@bfloo/words';
 
 import { commitOf, currentBranchOf, gitRoot, isShallow, mergeBaseOf } from '../lib/git.ts';
 import { connectionSettings } from '../variables/connection-settings.ts';
@@ -107,7 +107,7 @@ export function unknownRefProblem(
   shallow: boolean
 ): RunProblem {
   return {
-    what: say`${asName(ref)} names no commit here`,
+    what: say`${asTyped(asName(ref))} names no commit here`,
     fields: [
       { label: 'ref', value: [ref] },
       ...(option === undefined ? [] : [{ label: 'option', value: [asCommand(option)] }])

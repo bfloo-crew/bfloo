@@ -602,7 +602,7 @@ describe('renderReview: the dangers the file accepts', () => {
       [
         '  users',
         '  └─ ✗ nickname   dropped: its data is lost  column-dropped',
-        '                  bfloo/accepted-dangers.yaml:7 names nikname: did you mean nickname?'
+        "                  bfloo/accepted-dangers.yaml:7 names 'nikname': did you mean nickname?"
       ].join('\n')
     );
     expect(text).toContain('    column: nickname');

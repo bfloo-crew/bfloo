@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asKey, say } from '@bfloo/words';
+import { asKey, asTyped, say } from '@bfloo/words';
 
 import type { Problem } from '../lib/problems.ts';
 import { type ProblemDocs, renderProblems } from './problem-list.ts';
@@ -21,7 +21,7 @@ const UNKNOWN: Problem = {
   line: 5,
   column: 5,
   path: 'environments.local.env_file',
-  message: say`Unknown key ${asKey('env_file')}: did you mean ${asKey('env_files')}?`,
+  message: say`Unknown key ${asTyped(asKey('env_file'))}: did you mean ${asKey('env_files')}?`,
   fix: ['env_files:', '  - .env']
 };
 
@@ -54,7 +54,7 @@ describe('renderProblems', () => {
         '✗ bfloo/config.yaml has 2 problems',
         '',
         '  1  bfloo/config.yaml:5:5  environments.local.env_file',
-        '     Unknown key env_file: did you mean env_files?',
+        "     Unknown key 'env_file': did you mean env_files?",
         '     Fix:',
         '     │ env_files:',
         '     │   - .env',
@@ -99,9 +99,9 @@ describe('renderProblems', () => {
         { text: 'environments.local.env_file', style: 'key' }
       ],
       [
-        'Unknown key ',
+        "Unknown key '",
         { text: 'env_file', style: 'key' },
-        ': did you mean ',
+        "': did you mean ",
         { text: 'env_files', style: 'key' },
         '?'
       ]

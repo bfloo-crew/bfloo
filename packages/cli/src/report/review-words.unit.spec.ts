@@ -463,7 +463,7 @@ describe('nearMissWords', () => {
     const words = nearMissWords('bfloo/accepted-dangers.yaml:5', 'nikname', 'nickname');
 
     expect(plain(words)).toBe(
-      'bfloo/accepted-dangers.yaml:5 names nikname: did you mean nickname?'
+      "bfloo/accepted-dangers.yaml:5 names 'nikname': did you mean nickname?"
     );
   });
 
@@ -472,9 +472,9 @@ describe('nearMissWords', () => {
 
     expect(words).toEqual([
       asPath('a.yaml:5'),
-      ' names ',
+      " names '",
       asName('x'),
-      ': did you mean ',
+      "': did you mean ",
       asName('y'),
       '?'
     ]);

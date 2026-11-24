@@ -258,7 +258,8 @@ export type ShownFile =
  *
  * @param folder - A folder of the repository, which exists.
  * @param commit - The commit's full hash, or a ref git reads as a commit. One that starts with `-`
- * is read as no commit, as git would read it as an option.
+ * is read as no commit, as git would read it as an option. The commit is quoted by hand in the
+ * messages: lib knows nothing of bfloo's words; keep it as `@bfloo/words`' `asTyped` writes it.
  * @param path - The file's path from the repository's root, written with `/` as git does, on every
  * system.
  * @param env - The environment git runs with: the person's own.
@@ -272,9 +273,10 @@ export function showFile(
   path: string,
   env: Readonly<Record<string, string | undefined>>
 ): ShownFile {
-  // 1. A commit read as an option names nothing git could show
+  // 1. A commit read as an option names nothing git could show. The commit is quoted by hand: lib
+  // knows nothing of bfloo's words; keep it as @bfloo/words' asTyped writes it
   if (commit.startsWith('-')) {
-    return { found: 'unreadable', message: `${commit} is not a commit` };
+    return { found: 'unreadable', message: `'${commit}' is not a commit` };
   }
 
   // 2. The type of what the commit holds at the path, which the path after the colon names from
@@ -289,10 +291,12 @@ export function showFile(
     if (commitOf(folder, commit, env) !== undefined) {
       return { found: 'none' };
     }
+    // The commit is quoted by hand: lib knows nothing of bfloo's words; keep it as
+    // @bfloo/words' asTyped writes it
     const inRepository = runGit(folder, ['rev-parse', '--git-dir'], env)?.status === 0;
     return {
       found: 'unreadable',
-      message: inRepository ? `${commit} names no commit` : firstLine(kind.stderr)
+      message: inRepository ? `'${commit}' names no commit` : firstLine(kind.stderr)
     };
   }
 

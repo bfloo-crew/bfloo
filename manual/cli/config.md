@@ -189,7 +189,7 @@ The phrases about TLS:
 starting with a letter: `main`, `analytics`, `local`, `staging-eu`.
 
 A key the file doesn't know is refused, named with the one it most likely meant: `env_file` is
-told `Unknown key env_file: did you mean env_files?` ([Checking it](#checking-it)).
+told `Unknown key 'env_file': did you mean env_files?` ([Checking it](#checking-it)).
 
 ### Databases
 
@@ -424,7 +424,7 @@ Comments are welcome anywhere.
   ✗ bfloo/config.yaml has 3 problems
 
     1  bfloo/config.yaml:5:5  environments.local.env_file
-       Unknown key env_file: did you mean env_files?
+       Unknown key 'env_file': did you mean env_files?
 
     2  bfloo/config.yaml:10:15  environments.local.connections.main.port
        The port is a number, such as 5432: "5432" in quotes is text.

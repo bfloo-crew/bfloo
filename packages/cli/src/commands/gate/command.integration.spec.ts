@@ -788,7 +788,7 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(2);
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).toStartWith(
-        '✗ bfloo/config.yaml has no environment prodution. Did you mean production?\n'
+        "✗ bfloo/config.yaml has no environment 'prodution'. Did you mean production?\n"
       );
     });
 
@@ -917,7 +917,7 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toStartWith(
-        '✗ bfloo gate could not be made: nowhere names no commit here\n\n  ref      nowhere\n  option   --deployed\n'
+        "✗ bfloo gate could not be made: 'nowhere' names no commit here\n\n  ref      nowhere\n  option   --deployed\n"
       );
     });
   });
@@ -1168,9 +1168,9 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(2);
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).toContain(
-        `✗ --pass-env can't give PGPASSWORD: libpq's variables are never passed to your commands; the throwaway's address is in DATABASE_URL`
+        `✗ --pass-env can't give 'PGPASSWORD': libpq's variables are never passed to your commands; the throwaway's address is in DATABASE_URL`
       );
-      expect(outcome.stderr).toContain(`and "1X" is not one`);
+      expect(outcome.stderr).toContain(`and '1X' is not one`);
     });
   });
 
@@ -1728,7 +1728,7 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stdout).toBe('');
       expect(outcome.stderr).toStartWith(
-        '✗ bfloo gate could not be made: nowhere names no commit here\n\n  ref      nowhere\n  option   --head\n'
+        "✗ bfloo gate could not be made: 'nowhere' names no commit here\n\n  ref      nowhere\n  option   --head\n"
       );
       expect(outcome.wrote).toBe(false);
     });
@@ -2012,7 +2012,7 @@ describePostgres("the run's server", () => {
           '     │ reason: <why it is safe>',
           '',
           '  2  bfloo/accepted-dangers.yaml:6:11  dangers[1].code',
-          '     index-added is a note, not a danger: only dangers are accepted.',
+          "     'index-added' is a note, not a danger: only dangers are accepted.",
           '',
           '  Next: put them right in bfloo/accepted-dangers.yaml.',
           `  See every option: ${ACCEPTED_DANGERS_DOCS}`
@@ -2051,7 +2051,7 @@ describePostgres("the run's server", () => {
           line: 6,
           column: 11,
           path: 'dangers[1].code',
-          message: 'index-added is a note, not a danger: only dangers are accepted.'
+          message: "'index-added' is a note, not a danger: only dangers are accepted."
         }
       ]);
     });
@@ -2169,7 +2169,7 @@ describePostgres("the run's server", () => {
 
       expect(refused.exitCode).toBe(4);
       expect(refused.stderr).toContain(
-        "analitics isn't one of the databases in bfloo/config.yaml: did you mean analytics?"
+        "'analitics' isn't one of the databases in bfloo/config.yaml: did you mean analytics?"
       );
       expect((await gate(argsOf(), right.repo, right.shell)).exitCode).toBe(0);
     });
@@ -2609,7 +2609,7 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(1);
       expect(outcome.stdout).toContain(
-        'bfloo/accepted-dangers.yaml:2 names numeric(10,2): did you mean numeric(12,2)?\n'
+        "bfloo/accepted-dangers.yaml:2 names 'numeric(10,2)': did you mean numeric(12,2)?\n"
       );
     });
 
@@ -2708,7 +2708,7 @@ describePostgres("the run's server", () => {
       );
 
       expect(outcome.exitCode).toBe(1);
-      expect(render(outcome.stdout, 0)).toContain('names integer: did you mean bigint?');
+      expect(render(outcome.stdout, 0)).toContain("names 'integer': did you mean bigint?");
     });
   });
 

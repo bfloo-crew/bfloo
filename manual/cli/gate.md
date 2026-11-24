@@ -283,7 +283,7 @@ What the gate loosens, and what it does not:
 - It leaves out `from`, for `type-changed` and `type-changed-unknown` alone. Every other key is
   compared exactly, as always: the code (an entry for one type code never accepts a finding of the
   other), `schema`, `table`, `column`, `to`, and `database`. A near miss on `to` reads as in a
-  review (`names numeric(10,2): did you mean numeric(12,2)?`).
+  review (`names 'numeric(10,2)': did you mean numeric(12,2)?`).
 - An entry that matches exactly wins over one that matches by its final type, whatever their
   order in the file. Among several of one kind, the first in the file is the one named.
 - Every other danger (a column, a table or an enum label) is exact at the gate too.
@@ -613,14 +613,14 @@ Two kinds of variable are **never given**, whatever the call says:
   is a wrong call too:
 
   ```text
-  ✗ --pass-env can't give PGHOST: libpq's variables are never passed to your commands; the throwaway's address is in DATABASE_URL
+  ✗ --pass-env can't give 'PGHOST': libpq's variables are never passed to your commands; the throwaway's address is in DATABASE_URL
 
     Next: bfloo gate --help lists every option.
   ```
 
-The other wrong calls, all exit code 2, each said with the name quoted: an empty list
-(`--pass-env ""`), an empty name (`--pass-env "A,,B"`), and a name that is not letters, digits and
-underscores or that starts with a digit.
+The other wrong calls, all exit code 2, each said with what was typed in single quotes: an empty
+list (`--pass-env ""`), an empty name (`--pass-env "A,,B"`), and a name that is not letters, digits
+and underscores or that starts with a digit.
 
 Docker and git, which the Bfloo CLI runs itself, are not your commands: they run with the whole
 environment of the job, so Docker finds its daemon (`DOCKER_HOST`) and git its credentials.
@@ -1194,7 +1194,7 @@ bfloo gate --env staging --deployed main --migrate 'bun run scripts/migrate.ts'
 ```
 
 ```text
-✗ bfloo/config.yaml has no environment staging
+✗ bfloo/config.yaml has no environment 'staging'
 
   environments   production
 

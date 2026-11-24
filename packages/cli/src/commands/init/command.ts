@@ -2,7 +2,7 @@
 // value: where a project may start, the guess, git asked, the questions on a terminal, the config
 // written whole, its `.env` files kept out of git, and the report, whose words are the report's
 
-import { asCommand, asName, asPath, plain, say, type Words } from '@bfloo/words';
+import { asCommand, asName, asPath, asTyped, plain, say, type Words } from '@bfloo/words';
 
 import { firstConfig } from '../../config/first.ts';
 import { readConfig } from '../../config/read.ts';
@@ -64,7 +64,7 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
       const summary =
         name === ''
           ? say`${asCommand(flag)} needs a name`
-          : say`${asCommand(flag)} ${asName(name)} isn't a name bfloo takes`;
+          : say`${asCommand(flag)} ${asTyped(asName(name))} isn't a name bfloo takes`;
       return wrongOption(summary, format, { field: { label: 'rule', value: [problem] } });
     }
   }
@@ -78,13 +78,13 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
   switch (place.found) {
     case 'missing':
       return wrongOption(
-        say`${asCommand('--dir')} ${asPath(dir ?? '')} names no folder`,
+        say`${asCommand('--dir')} ${asTyped(asPath(dir ?? ''))} names no folder`,
         format,
         dir?.startsWith('~') === true ? { field: { label: 'hint', value: [TILDE_HINT] } } : {}
       );
     case 'not_folder':
       return wrongOption(
-        say`${asCommand('--dir')} ${asPath(dir ?? '')} names a file, not a folder`,
+        say`${asCommand('--dir')} ${asTyped(asPath(dir ?? ''))} names a file, not a folder`,
         format
       );
     case 'in_git_folder':

@@ -39,7 +39,7 @@ When a command could not do what was asked, it prints a problems document:
       "line": 6,
       "column": 5,
       "path": "environments.local.env_file",
-      "message": "Unknown key env_file: did you mean env_files?",
+      "message": "Unknown key 'env_file': did you mean env_files?",
       "fix": ["env_files:", "  - .env"]
     }
   ]
@@ -56,7 +56,7 @@ Another, from `bfloo ping --env nope --json` (exit code `2`):
   "problems": [
     {
       "kind": "unknown_environment",
-      "message": "bfloo/config.yaml has no environment nope. The environments are local."
+      "message": "bfloo/config.yaml has no environment 'nope'. The environments are local."
     }
   ]
 }

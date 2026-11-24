@@ -274,7 +274,7 @@ bfloo env --env prod
 ```
 
 ```text
-✗ bfloo/config.yaml has no environment prod
+✗ bfloo/config.yaml has no environment 'prod'
 
   environments   local and production
 

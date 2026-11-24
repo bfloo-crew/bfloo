@@ -719,7 +719,7 @@ describe('renderGate: the findings and the changes', () => {
 
     const text = shown(gateRecordWith({ findings }), undefined, undefined, accepting);
 
-    expect(text).toContain(`${FILE}:2 names numeric(10,2): did you mean bigint?`);
+    expect(text).toContain(`${FILE}:2 names 'numeric(10,2)': did you mean bigint?`);
     expect(text).not.toContain('the commit deployed,');
   });
 

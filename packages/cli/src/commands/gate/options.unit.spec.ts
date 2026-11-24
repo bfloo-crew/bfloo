@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { plain } from '@bfloo/words';
+import { plain, type Words } from '@bfloo/words';
 
 import { render } from '../../output/terminal.ts';
 import { DEFAULT_POSTGRES_IMAGE } from '../../pipeline/constants.ts';
@@ -38,6 +38,15 @@ function shown(values: Record<string, string | boolean>): ShownProblem[] {
     summary: plain(summary),
     fields: fields.map(({ label, value }) => [label, render([value], 0).trimEnd()])
   }));
+}
+
+// The first problem of a call, as the words it is said in (marks kept)
+function firstSummary(values: Record<string, string | boolean>): Words {
+  const options = optionsOf(values);
+  if (!('problems' in options)) {
+    throw new Error('Expected the call to have problems.');
+  }
+  return options.problems[0]?.summary ?? [];
 }
 
 describe('optionsOf', () => {
@@ -174,9 +183,9 @@ describe('optionsOf, --pass-env', () => {
   });
 
   test.each([
-    ['A,,B', '--pass-env has an empty name in "A,,B"'],
-    ['NPM_TOKEN,', '--pass-env has an empty name in "NPM_TOKEN,"'],
-    [',A', '--pass-env has an empty name in ",A"']
+    ['A,,B', "--pass-env has an empty name in 'A,,B'"],
+    ['NPM_TOKEN,', "--pass-env has an empty name in 'NPM_TOKEN,'"],
+    [',A', "--pass-env has an empty name in ',A'"]
   ])('refuses an empty name in %p, quoting what was given', (value, said) => {
     expect(passed(value)).toEqual([said]);
   });
@@ -185,7 +194,7 @@ describe('optionsOf, --pass-env', () => {
     'refuses %p, which is not a name, quoting it',
     (name) => {
       expect(passed(`OK,${name}`)).toEqual([
-        `--pass-env takes variables' names, and "${name}" is not one: a name is letters, digits and underscores, and starts with no digit`
+        `--pass-env takes variables' names, and '${name}' is not one: a name is letters, digits and underscores, and starts with no digit`
       ]);
     }
   );
@@ -194,23 +203,31 @@ describe('optionsOf, --pass-env', () => {
     'refuses the libpq variable %s, saying where the address is',
     (name) => {
       expect(passed(name)).toEqual([
-        `--pass-env can't give ${name}: libpq's variables are never passed to your commands; the throwaway's address is in DATABASE_URL`
+        `--pass-env can't give '${name}': libpq's variables are never passed to your commands; the throwaway's address is in DATABASE_URL`
       ]);
     }
   );
 
+  test('keeps the variable mark of a libpq name inside the quotes', () => {
+    const summary = firstSummary({ ...NEEDED, 'pass-env': 'PGHOST' });
+
+    // The name keeps its mark, and the quotes around it are plain text
+    expect(summary).toContainEqual({ text: 'PGHOST', style: 'variable' });
+    expect(plain(summary)).toContain("can't give 'PGHOST': ");
+  });
+
   test('says the variable the address is in, as --url-variable names it, for a libpq name', () => {
     expect(checked({ ...NEEDED, 'url-variable': 'APP_DB', 'pass-env': 'PGHOST' })).toEqual([
-      `--pass-env can't give PGHOST: libpq's variables are never passed to your commands; the throwaway's address is in APP_DB`
+      `--pass-env can't give 'PGHOST': libpq's variables are never passed to your commands; the throwaway's address is in APP_DB`
     ]);
   });
 
   test('says every wrong name at once, in the order given, beside the other options’ problems', () => {
     expect(checked({ ...NEEDED, 'time-limit': 'x', 'pass-env': '1A,PGHOST,OK,B-' })).toEqual([
       '--time-limit must be a whole number of minutes from 1 to 35791',
-      `--pass-env takes variables' names, and "1A" is not one: a name is letters, digits and underscores, and starts with no digit`,
-      `--pass-env can't give PGHOST: libpq's variables are never passed to your commands; the throwaway's address is in DATABASE_URL`,
-      `--pass-env takes variables' names, and "B-" is not one: a name is letters, digits and underscores, and starts with no digit`
+      `--pass-env takes variables' names, and '1A' is not one: a name is letters, digits and underscores, and starts with no digit`,
+      `--pass-env can't give 'PGHOST': libpq's variables are never passed to your commands; the throwaway's address is in DATABASE_URL`,
+      `--pass-env takes variables' names, and 'B-' is not one: a name is letters, digits and underscores, and starts with no digit`
     ]);
   });
 

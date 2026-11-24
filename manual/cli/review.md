@@ -834,7 +834,7 @@ A `--base` that names no commit. In a shallow clone (CI's default checkout), the
 the full history instead: `in CI, fetch the full history (actions/checkout with fetch-depth: 0).`
 
 ```text
-✗ bfloo review could not be made: nope names no commit here
+✗ bfloo review could not be made: 'nope' names no commit here
 
   ref      nope
   option   --base

@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asKey, plain, say } from '@bfloo/words';
+import { asKey, asTyped, plain, say } from '@bfloo/words';
 
 import { readConfig } from './read.ts';
 
@@ -133,7 +133,7 @@ describe('readConfig', () => {
           line: 7,
           column: 1,
           path: 'env_file',
-          message: say`Unknown key ${asKey('env_file')}: did you mean ${asKey('env_files')}?`
+          message: say`Unknown key ${asTyped(asKey('env_file'))}: did you mean ${asKey('env_files')}?`
         }
       ]
     });
@@ -148,7 +148,7 @@ describe('readConfig', () => {
           line: 6,
           column: 7,
           path: 'environments.local.connections.mian',
-          message: say`${asKey('mian')} isn't one of the databases: did you mean ${asKey('main')}?`
+          message: say`${asTyped(asKey('mian'))} isn't one of the databases: did you mean ${asKey('main')}?`
         }
       ]
     });
@@ -190,7 +190,7 @@ describe('readConfig', () => {
             line: 7,
             column: 1,
             path: 'env_file',
-            message: 'Unknown key env_file: did you mean env_files?'
+            message: "Unknown key 'env_file': did you mean env_files?"
           }
         ]
       });
@@ -203,7 +203,7 @@ describe('readConfig', () => {
             line: 7,
             column: 1,
             path: 'env_file',
-            message: 'Unknown key env_file: did you mean env_files?',
+            message: "Unknown key 'env_file': did you mean env_files?",
             fix: ['env_files:', '  - x.env']
           }
         ]
@@ -224,7 +224,7 @@ describe('readConfig', () => {
     ])('writes the fix of an env_file with $value as $fix, or none', ({ value, fix }) => {
       const problem = firstProblem(`${DATABASES}${ENVIRONMENTS}env_file: ${value}\n`);
 
-      expect(problem?.message).toBe('Unknown key env_file: did you mean env_files?');
+      expect(problem?.message).toBe("Unknown key 'env_file': did you mean env_files?");
       expect(problem?.fix).toEqual(fix);
     });
 
@@ -237,7 +237,7 @@ describe('readConfig', () => {
             line: 3,
             column: 1,
             path: 'enviroments',
-            message: 'Unknown key enviroments: did you mean environments?'
+            message: "Unknown key 'enviroments': did you mean environments?"
           }
         ]
       });
@@ -259,7 +259,8 @@ describe('readConfig', () => {
             line: 3,
             column: 1,
             path: 'places',
-            message: 'Unknown key places: the keys here are env_files, databases and environments.'
+            message:
+              "Unknown key 'places': the keys here are env_files, databases and environments."
           }
         ]
       });
@@ -272,7 +273,8 @@ describe('readConfig', () => {
             line: 7,
             column: 1,
             path: 'colour',
-            message: 'Unknown key colour: the keys here are env_files, databases and environments.'
+            message:
+              "Unknown key 'colour': the keys here are env_files, databases and environments."
           }
         ]
       });
@@ -286,7 +288,7 @@ describe('readConfig', () => {
             column: 1,
             path: 'colour',
             message:
-              'Unknown keys colour and size: the keys here are env_files, databases and ' +
+              "Unknown keys 'colour' and 'size': the keys here are env_files, databases and " +
               'environments.'
           }
         ]
@@ -397,7 +399,7 @@ describe('readConfig', () => {
             line: 2,
             column: 11,
             path: 'databases.main.file',
-            message: 'Unknown key file: a database has no keys, only its name: main: {}.'
+            message: "Unknown key 'file': a database has no keys, only its name: main: {}."
           }
         ]
       });
@@ -410,7 +412,8 @@ describe('readConfig', () => {
             line: 2,
             column: 11,
             path: 'databases.main.port',
-            message: 'Unknown keys port and tls: a database has no keys, only its name: main: {}.'
+            message:
+              "Unknown keys 'port' and 'tls': a database has no keys, only its name: main: {}."
           }
         ]
       });
@@ -515,7 +518,7 @@ describe('readConfig', () => {
             line: 6,
             column: 7,
             path: 'environments.local.connections.mian',
-            message: "mian isn't one of the databases: did you mean main?"
+            message: "'mian' isn't one of the databases: did you mean main?"
           }
         ]
       });
@@ -530,7 +533,7 @@ describe('readConfig', () => {
             line: 6,
             column: 7,
             path: 'environments.local.connections.mian',
-            message: "mian isn't one of the databases: did you mean main?"
+            message: "'mian' isn't one of the databases: did you mean main?"
           },
           {
             line: 6,
@@ -553,7 +556,7 @@ describe('readConfig', () => {
             line: 6,
             column: 7,
             path: 'environments.local.connections.cache',
-            message: "cache isn't one of the databases, which are main."
+            message: "'cache' isn't one of the databases, which are main."
           }
         ]
       });
@@ -623,7 +626,7 @@ describe('readConfig', () => {
             line: 9,
             column: 9,
             path: `${MAIN}.usr`,
-            message: 'Unknown key usr: did you mean user?',
+            message: "Unknown key 'usr': did you mean user?",
             fix: ['user: app']
           }
         ]
@@ -835,7 +838,7 @@ describe('readConfig', () => {
             line: 7,
             column: 24,
             path: `${MAIN}.url.default`,
-            message: 'Unknown key default: the keys here are env.'
+            message: "Unknown key 'default': the keys here are env."
           }
         ]
       });
@@ -1085,7 +1088,7 @@ describe('readConfig', () => {
           column: 9,
           path: `${MAIN}.hots`,
           message:
-            'Unknown key hots: the keys here are host, port, name, user, password, ' +
+            "Unknown key 'hots': the keys here are host, port, name, user, password, " +
             'tls and allow_unverified_tls.'
         }
       ]
@@ -1151,19 +1154,19 @@ describe('readConfig', () => {
           line: 1,
           column: 1,
           path: 'colour',
-          message: 'Unknown key colour: the keys here are env_files, databases and environments.'
+          message: "Unknown key 'colour': the keys here are env_files, databases and environments."
         },
         {
           line: 3,
           column: 11,
           path: 'databases.main.file',
-          message: 'Unknown key file: a database has no keys, only its name: main: {}.'
+          message: "Unknown key 'file': a database has no keys, only its name: main: {}."
         },
         {
           line: 7,
           column: 7,
           path: 'environments.local.connections.mian',
-          message: "mian isn't one of the databases: did you mean main?"
+          message: "'mian' isn't one of the databases: did you mean main?"
         },
         {
           line: 7,

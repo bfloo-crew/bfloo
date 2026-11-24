@@ -187,7 +187,7 @@ describe('replayProblemOf: the other ways a replay stops', () => {
   test('says a ref that names no commit, with where to look for the right name', () => {
     const problem = replayProblemOf({ found: 'missing', ref: 'gone' }, NAMES);
 
-    expect(plain(problem.what)).toBe('gone names no commit here');
+    expect(plain(problem.what)).toBe("'gone' names no commit here");
     expect(plain(problem.next)).toBe('git branch -a lists the branches, git log the commits.');
   });
 

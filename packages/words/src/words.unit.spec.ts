@@ -9,6 +9,7 @@ import {
   asKey,
   asName,
   asPath,
+  asTyped,
   asVariable,
   joinedWords,
   listedKeys,
@@ -45,6 +46,33 @@ describe('marks', () => {
     expect(plain(say`The environment ${asName('prod')} isn't there.`)).toBe(
       "The environment prod isn't there."
     );
+  });
+});
+
+describe('asTyped', () => {
+  test('puts plain text between single quotes, in the words and read back plain alike', () => {
+    expect(asTyped('nowhere')).toEqual(["'nowhere'"]);
+    expect(plain(say`${asTyped('nowhere')} names no commit here`)).toBe(
+      "'nowhere' names no commit here"
+    );
+  });
+
+  test('keeps the mark of a name, a path or a variable inside the quotes', () => {
+    expect(asTyped(asName('analitics'))).toEqual(["'", { text: 'analitics', style: 'name' }, "'"]);
+    expect(asTyped(FILE)).toEqual(["'", FILE, "'"]);
+    expect(say`--pass-env can't give ${asTyped(asVariable('PGHOST'))}`).toEqual([
+      "--pass-env can't give '",
+      { text: 'PGHOST', style: 'variable' },
+      "'"
+    ]);
+  });
+
+  test('quotes an empty value', () => {
+    expect(plain(asTyped(''))).toBe("''");
+  });
+
+  test('leaves a quote inside the value as typed', () => {
+    expect(plain(asTyped("it's"))).toBe("'it's'");
   });
 });
 

@@ -4,7 +4,7 @@
 
 import { parseArgs } from 'node:util';
 
-import { asCommand, asName, say, type Words } from '@bfloo/words';
+import { asCommand, asName, asTyped, say, type Words } from '@bfloo/words';
 
 import { nearest } from '../lib/utils/nearest.ts';
 import { optionLabel } from './options.ts';
@@ -42,7 +42,7 @@ export type ParsedCall = ParsedOptions | RefusedCall;
  * | A value left out, or an option as its value | `--env needs a value: --env <name>`            |
  * | A value given twice                         | `--env is given twice: it takes one value`     |
  * | A value given to a switch (`--json=1`)      | `--json takes no value`                        |
- * | An argument no option takes                 | `bfloo env takes no argument extra`            |
+ * | An argument no option takes                 | `bfloo env takes no argument 'extra'`          |
  *
  * @param args - The arguments after the command, or after `bfloo` for its own options.
  * @param options - The options they may hold, by long name.
@@ -83,7 +83,9 @@ export function parse(
     // An argument no option takes
     if (token.kind === 'positional') {
       return {
-        problem: { summary: say`${asCommand(call)} takes no argument ${asName(token.value)}` },
+        problem: {
+          summary: say`${asCommand(call)} takes no argument ${asTyped(asName(token.value))}`
+        },
         next
       };
     }

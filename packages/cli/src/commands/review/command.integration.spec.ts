@@ -1429,7 +1429,7 @@ describePostgres("the run's server", () => {
         exitCode: 4,
         stdout: '',
         stderr: linesOf(
-          '✗ bfloo review could not be made: nowhere names no commit here',
+          "✗ bfloo review could not be made: 'nowhere' names no commit here",
           '',
           '  ref      nowhere',
           '  option   --base',
@@ -1453,7 +1453,7 @@ describePostgres("the run's server", () => {
         exitCode: 4,
         stdout: '',
         stderr: linesOf(
-          '✗ bfloo review could not be made: nowhere names no commit here',
+          "✗ bfloo review could not be made: 'nowhere' names no commit here",
           '',
           '  ref      nowhere',
           '  option   --head',
@@ -1534,7 +1534,7 @@ describePostgres("the run's server", () => {
           {
             kind: 'unknown_ref',
             message:
-              'bfloo review could not be made: nowhere names no commit here. ref: nowhere. option: --base. git branch -a lists the branches, git log the commits.'
+              "bfloo review could not be made: 'nowhere' names no commit here. ref: nowhere. option: --base. git branch -a lists the branches, git log the commits."
           }
         ]
       });
@@ -1968,7 +1968,7 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toContain(
-        "analitics isn't one of the databases in bfloo/config.yaml: did you mean analytics?"
+        "'analitics' isn't one of the databases in bfloo/config.yaml: did you mean analytics?"
       );
       expect(outcome.stderr).toContain('│ database: analytics');
     });
@@ -2448,7 +2448,7 @@ describePostgres("the run's server, the dangers the file accepts", () => {
       ].join('\n')
     );
     expect(readFileSync(comment, 'utf8')).toContain(
-      '  - `bfloo/accepted-dangers.yaml:2` names `emial`: did you mean `email`?\n'
+      "  - `bfloo/accepted-dangers.yaml:2` names '`emial`': did you mean `email`?\n"
     );
   });
 
@@ -2477,7 +2477,7 @@ describePostgres("the run's server, the dangers the file accepts", () => {
     );
     expect(outcome.stdout).toContain(
       '  └─ ✗ email   dropped: its data is lost  column-dropped\n' +
-        '               bfloo/accepted-dangers.yaml:2 names emial: did you mean email?\n'
+        "               bfloo/accepted-dangers.yaml:2 names 'emial': did you mean email?\n"
     );
     expect(outcome.stdout).toContain('\n  - code: column-dropped\n');
   });
@@ -2565,7 +2565,7 @@ describe('bfloo review, a file of accepted dangers that breaks a rule', () => {
         '     │ reason: <why it is safe>',
         '',
         '  2  bfloo/accepted-dangers.yaml:6:11  dangers[1].code',
-        '     index-added is a note, not a danger: only dangers are accepted.',
+        "     'index-added' is a note, not a danger: only dangers are accepted.",
         '',
         '  Next: put them right in bfloo/accepted-dangers.yaml.',
         `  See every option: ${ACCEPTED_DANGERS_DOCS}`
@@ -2596,7 +2596,7 @@ describe('bfloo review, a file of accepted dangers that breaks a rule', () => {
           line: 6,
           column: 11,
           path: 'dangers[1].code',
-          message: 'index-added is a note, not a danger: only dangers are accepted.'
+          message: "'index-added' is a note, not a danger: only dangers are accepted."
         }
       ]
     });
@@ -2697,7 +2697,7 @@ describe('bfloo review, --db', () => {
       exitCode: 2,
       stdout: '',
       stderr: linesOf(
-        "✗ --db Analytics isn't a name bfloo takes",
+        "✗ --db 'Analytics' isn't a name bfloo takes",
         '',
         "  rule   A name is lowercase letters, digits, '-' and '_', starting with a letter.",
         '',
@@ -2725,7 +2725,7 @@ describe('bfloo review, --db', () => {
       exitCode: 2,
       stdout: '',
       stderr: linesOf(
-        '✗ bfloo/config.yaml has no database analitics. Did you mean analytics?',
+        "✗ bfloo/config.yaml has no database 'analitics'. Did you mean analytics?",
         '',
         '  Next: bfloo env lists every database and what it reads.'
       ),
@@ -2743,7 +2743,7 @@ describe('bfloo review, --db', () => {
       problems: [
         {
           kind: 'unknown_database',
-          message: 'bfloo/config.yaml has no database analitics. Did you mean analytics?'
+          message: "bfloo/config.yaml has no database 'analitics'. Did you mean analytics?"
         }
       ]
     });

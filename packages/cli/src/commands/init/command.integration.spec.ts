@@ -166,7 +166,7 @@ const JSON_REFUSALS: {
     problem: {
       kind: 'invalid_option',
       message:
-        "--env Prod isn't a name bfloo takes. A name is lowercase letters, digits, '-' and '_', starting with a letter."
+        "--env 'Prod' isn't a name bfloo takes. A name is lowercase letters, digits, '-' and '_', starting with a letter."
     }
   }
 ];
@@ -344,7 +344,7 @@ describe('bfloo init', () => {
       case: 'a name that breaks the rule',
       args: ['--db', 'My Shop'],
       said: [
-        "✗ --db My Shop isn't a name bfloo takes",
+        "✗ --db 'My Shop' isn't a name bfloo takes",
         '',
         "  rule   A name is lowercase letters, digits, '-' and '_', starting with a letter.",
         '',
@@ -356,7 +356,7 @@ describe('bfloo init', () => {
       case: 'a --dir with nothing there',
       args: ['--dir', '~/shop'],
       said: [
-        '✗ --dir ~/shop names no folder',
+        "✗ --dir '~/shop' names no folder",
         '',
         "  hint   The shell didn't expand '~' here: write the folder's path in full.",
         '',
@@ -399,6 +399,22 @@ describe('bfloo init', () => {
 
     expect(ran).toEqual({ exitCode: 2, stdout: '', stderr: said });
     expect(tree(repo)).toEqual(before);
+  });
+
+  test('keeps the path mark of a --dir inside the quotes', async () => {
+    const repo = repoWith({});
+
+    const outcome = await run(['init', '--dir', '~/shop'], COMMANDS, {
+      cwd: repo,
+      shell: gitEnvironment()
+    });
+
+    // The folder is a path between plain quotes, so a terminal paints it and the text reads whole
+    const spans = JSON.stringify(outcome.stderr);
+
+    expect(spans).toContain(
+      `{"text":" '","style":"heading"},{"text":"~/shop","style":"path"},{"text":"' names no folder"`
+    );
   });
 
   test('writes nothing with --dry-run, git asked but nothing changed', async () => {
