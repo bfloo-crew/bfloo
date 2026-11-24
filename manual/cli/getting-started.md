@@ -383,7 +383,7 @@ bfloo init
 ```text
 bfloo init · done · wrote bfloo/config.yaml
 
-  database      main, PostgreSQL 16
+  database      shop, PostgreSQL 16
   environment   local, reads DATABASE_URL from .env
   ✓ .env added to .gitignore
 
@@ -392,8 +392,8 @@ bfloo init · done · wrote bfloo/config.yaml
   2. bfloo ping   connect, read-only, and check it
 ```
 
-It made the folder `bfloo/`, holding `config.yaml`. In `database   main, PostgreSQL 16`, `main` is
-the database's name in the config, not a git branch.
+It made the folder `bfloo/`, holding `config.yaml`. In `database   shop, PostgreSQL 16`, `shop` is
+the database's name in the config: `bfloo init` took it from the project's folder.
 
 The config holds the name of the variable, never its value. [The config file](config.md) tells
 every option. In a project of your own you would commit `bfloo/config.yaml` and the changed
@@ -417,7 +417,7 @@ bfloo env · all set · local reads 1 variable
 bfloo ping · reached · the database reached
 
   local
-  └─ ✓ main   PostgreSQL 16.15   localhost:54329/shop   postgres (superuser)   no TLS, this machine
+  └─ ✓ shop   PostgreSQL 16.15   localhost:54329/shop   postgres (superuser)   no TLS, this machine
 ```
 
 Run the gate. `--env` names the environment in the config, and `--deployed` the commit deployed to

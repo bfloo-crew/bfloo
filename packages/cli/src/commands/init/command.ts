@@ -30,7 +30,8 @@ import {
   type FoundConnection,
   guessConnections
 } from '../../variables/guess.ts';
-import { DEFAULT_DATABASE, DEFAULT_ENVIRONMENT } from './constants.ts';
+import { DEFAULT_ENVIRONMENT } from './constants.ts';
+import { databaseNamedAfter } from './database-name.ts';
 import { askVariable, askWhichGuess, confirmPlan, withVariable } from './questions.ts';
 import {
   type Ending,
@@ -144,7 +145,7 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
     root,
     where: shownPath(cwd, root),
     config: shownPath(cwd, configOf(root)),
-    database: database ?? DEFAULT_DATABASE,
+    database: database ?? databaseNamedAfter(root),
     environment: environment ?? DEFAULT_ENVIRONMENT,
     connection,
     source: chosen === undefined ? 'none' : chosen.files.length === 0 ? 'shell' : 'files',
@@ -223,9 +224,10 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
  * `bfloo init`: starts a project, its first `bfloo/config.yaml` written from the database address
  * the project already sets (`guessConnections`): in `.env.local`, `.env.development`, `.env` or
  * the shell, as `DATABASE_URL`, `POSTGRES_URL` or their parts, never a value. One database and one
- * environment, `main` and `local` unless `--db` and `--env` say otherwise; the `.env` files it
- * lists added to the project's `.gitignore` where git doesn't keep them out already, a file git
- * tracks left as it is, with what to do. The database is written as its name alone, `main: {}`.
+ * environment, named after the project's folder (`databaseNamedAfter`) and `local` unless `--db`
+ * and `--env` say otherwise; the `.env` files it lists added to the project's `.gitignore` where
+ * git doesn't keep them out already, a file git tracks left as it is, with what to do. The
+ * database is written as its name alone, `shop: {}`.
  *
  * **Where:** the folder bfloo runs in, or `--dir`'s, by its real path; refused when it is in a
  * project, its own or one above, which a new project would hide.
@@ -254,7 +256,11 @@ export const INIT: Command = {
   ],
   options: {
     dir: { type: 'string', value: 'folder', description: 'Start the project in this folder' },
-    db: { type: 'string', value: 'name', description: "The database's name, main by default" },
+    db: {
+      type: 'string',
+      value: 'name',
+      description: "The database's name; the project folder's name when left out"
+    },
     env: { type: 'string', value: 'name', description: "The environment's name, local by default" },
     yes: { type: 'boolean', short: 'y', description: 'Take the guesses without asking' },
     'no-gitignore': { type: 'boolean', description: say`Leave ${asPath('.gitignore')} alone` },

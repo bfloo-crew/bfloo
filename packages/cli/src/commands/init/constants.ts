@@ -1,8 +1,11 @@
 // The settings of `bfloo init`: the names a first config's database and environment get, the
 // address a person is shown to fill in, and the commands to run next
 
-/** The database's name when `--db` gives none, nor the person. */
-export const DEFAULT_DATABASE = 'main';
+/**
+ * The database's name when `--db` gives none and the project's folder's name leaves nothing a name
+ * can be made of (`databaseNamedAfter`).
+ */
+export const FALLBACK_DATABASE = 'app';
 
 /** The environment's name when `--env` gives none, nor the person. */
 export const DEFAULT_ENVIRONMENT = 'local';

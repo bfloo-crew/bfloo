@@ -24,8 +24,8 @@ The Bfloo CLI works with PostgreSQL 16 only.
 ## The file `bfloo init` writes
 
 [`bfloo init`](init.md) writes a file like this one, from the database address the project
-already sets. This is the text `bfloo init --dry-run --yes` prints for a folder with a `.env` that
-holds `DATABASE_URL`:
+already sets. This is the text `bfloo init --dry-run --yes` prints for a folder named `shop` with a
+`.env` that holds `DATABASE_URL`:
 
 ```yaml
 # bfloo's config: the project's databases, and where they run. It is committed with the code,
@@ -34,7 +34,7 @@ holds `DATABASE_URL`:
 
 # Each database, by a name you choose: each environment below says how to reach it.
 databases:
-  main: {}
+  shop: {}
 
 # Where the databases run: how each environment reaches them, by name.
 environments:
@@ -47,18 +47,19 @@ environments:
     # How to reach each database: its address, or its parts, each read from a variable or
     # written here (a password only read).
     connections:
-      main:
+      shop:
         url: { env: DATABASE_URL }
 ```
 
-- `main` is the database's name. The `{}` after it is empty because a database has no settings of
-  its own: where it runs, and how to reach it, are written under `environments`.
+- `shop` is the database's name, here the name of the project's folder: `bfloo init` names the
+  database after it, unless `--db` gives another. The `{}` after it is empty because a database has
+  no settings of its own: where it runs, and how to reach it, are written under `environments`.
 - `local` is an environment: a place the database runs, such as your machine, staging or
   production.
 - `{ env: DATABASE_URL }` means "read it from the variable `DATABASE_URL`": from your shell, or
   else from `.env`, the file listed under `env_files`.
 
-So `bfloo ping` reaches `main`, in `local`, at the address `DATABASE_URL` holds.
+So `bfloo ping` reaches `shop`, in `local`, at the address `DATABASE_URL` holds.
 
 ## Common setups
 

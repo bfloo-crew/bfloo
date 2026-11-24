@@ -153,8 +153,9 @@ this list: a change that adds, moves or removes a file updates it.
   and its spec (each exit code a help lists has a row in the command's page and in
   `exit-codes.md`), then a folder per command: `command.ts` (its run) and `report.ts` (what it
   shows, pure; `ping`'s takes each connection's `Checked`, whose `next` is what to do about a
-  failure). A command that asks holds its questions too, as `init` does: `constants.ts` (its defaults), `types.ts` (the plan its
-  files share), `questions.ts` (the questions, given `ask`), then `report.ts` and `command.ts`.
+  failure). A command that asks holds its questions too, as `init` does: `constants.ts` (its defaults and fallback), `types.ts` (the plan its
+  files share), `database-name.ts` (the first database's name, made from the project's folder's
+  name to fit the config's rule for a name), `questions.ts` (the questions, given `ask`), then `report.ts` and `command.ts`.
   `review/` holds `options.ts` (the options
   checked, pure, on top of `pipeline`'s), `report.ts` (the text of a review, built from the
   `output` and `report` pieces: the verdict, the direction, the counts, the tree, the next step

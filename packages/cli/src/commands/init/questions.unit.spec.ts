@@ -17,7 +17,7 @@ const BOTH_GIVEN = { database: true, environment: true };
 // The plan as shown above "Write it?", for the common plan
 const PLAN_SHOWN = [
   'bfloo init will write bfloo/config.yaml',
-  '  database      main, PostgreSQL 16',
+  '  database      shop, PostgreSQL 16',
   '  environment   local, reads DATABASE_URL from .env.local',
   '  .gitignore    gets .env.local'
 ];
@@ -129,7 +129,7 @@ describe('confirmPlan', () => {
         .split('\n')
         .slice(PLAN_SHOWN.length, PLAN_SHOWN.length + 4)
     ).toEqual([
-      '? Write it? (Y/n, e to edit) ? Database name (main) ? Environment name (local) bfloo init will write bfloo/config.yaml',
+      '? Write it? (Y/n, e to edit) ? Database name (shop) ? Environment name (local) bfloo init will write bfloo/config.yaml',
       '  database      shop, PostgreSQL 16',
       '  environment   dev, reads DATABASE_URL from .env.local',
       '  .gitignore    gets .env.local'

@@ -1,7 +1,9 @@
 // Test only: throwaway git repositories, for the specs of what runs git (the checks in
 // .husky/checks)
 
+import { mkdirSync } from 'node:fs';
 import { devNull } from 'node:os';
+import { join } from 'node:path';
 
 import { tempFolder } from './temp-folder.ts';
 
@@ -42,13 +44,18 @@ export function git(repo: string, ...args: string[]): string {
  * Makes an empty git repository for the test that is running, on a branch named `main`, with an
  * author set so that commits work. It lives in a {@link tempFolder}, removed when the test ends.
  *
+ * @param name - The repository folder's name, made inside the test's folder, for a spec where the
+ * folder's name matters. Left out, the repository is the test's folder itself.
  * @returns The repository's folder, its real path.
  * @throws {Error} When no test is running, as in a `beforeAll`, or when the run bypassed the test
  * script.
  */
-export function createRepo(): string {
-  // An empty repository on `main`, in the test's folder, with an author for commits
-  const repo = tempFolder();
+export function createRepo(name?: string): string {
+  // The repository's folder: the test's own, or one of this name inside it
+  const repo = name === undefined ? tempFolder() : join(tempFolder(), name);
+  if (name !== undefined) mkdirSync(repo);
+
+  // An empty repository on `main`, with an author for commits
   git(repo, 'init', '--quiet', '--initial-branch=main');
   git(repo, 'config', 'user.name', 'Test Author');
   git(repo, 'config', 'user.email', 'test@example.com');
