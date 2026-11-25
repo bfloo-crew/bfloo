@@ -220,7 +220,8 @@ The script lists the package's spec files itself and runs them in two lanes, eac
   `every` suite; **`BFLOO_TEST_POSTGRES_VERSIONS`**, `all`
   or one major (`15` to `18`), overrides both, and any other value is refused with exit code 1. A
   failing lane does not stop the next pass. A suite with a `waits` option runs on 16 only, and the
-  run lists it at its end.
+  run lists it at its end. A suite with a `from` option is skipped, unlisted, on the majors before
+  it.
 - **A guard keeps docker out of the quick lane.** The quick lane runs with a stand-in `docker` first
   on its `PATH`, made in a temporary folder for the run and removed after it, which writes "This
   spec runs docker: name it \*.docker.spec.ts, so it runs in the container lane." to stderr and

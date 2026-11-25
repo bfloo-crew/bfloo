@@ -1,8 +1,9 @@
 // Which suites `describePostgres` runs on the server it is given, by its major and its options, and
 // what it logs: a suite for the primary major only, a suite for every major under a title that
-// names its version, one that waits, options that can't go together, and a run with no server. Each
-// case runs a throwaway spec with `bun test` and reads its JUnit report, on a server that is only
-// described, never started: no test reaches it, so these need no Docker
+// names its version, one that starts from a major, one that waits, options that can't go together,
+// and a run with no server. Each case runs a throwaway spec with `bun test` and reads its JUnit
+// report, on a server that is only described, never started: no test reaches it, so these need no
+// Docker
 
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
@@ -161,6 +162,42 @@ describe('describePostgres, given the server of a major', () => {
     }
   );
 
+  test.each([
+    { major: 15, outcome: 'skipped' },
+    { major: 16, outcome: 'skipped' },
+    { major: 17, outcome: 'skipped' },
+    { major: 18, outcome: 'ran' }
+  ] as const)(
+    'runs a suite from 18 on 18 only: on $major it $outcome, under a title that ends with its version, logged nowhere',
+    async ({ major, outcome }) => {
+      const run = await runSpec(specWith(`, { ${EVERY}, from: 18 }`), {
+        BFLOO_TEST_POSTGRES: serverOf(major)
+      });
+
+      expect(run).toEqual({
+        cases: [{ title: `suite (PostgreSQL ${major})`, outcome, said: '' }],
+        skipped: [],
+        waiting: []
+      });
+    }
+  );
+
+  test.each([
+    { major: 15, outcome: 'skipped' },
+    { major: 16, outcome: 'ran' },
+    { major: 17, outcome: 'ran' },
+    { major: 18, outcome: 'ran' }
+  ] as const)(
+    'runs a suite from 16 on 16 and later: on $major it $outcome',
+    async ({ major, outcome }) => {
+      const run = await runSpec(specWith(`, { ${EVERY}, from: 16 }`), {
+        BFLOO_TEST_POSTGRES: serverOf(major)
+      });
+
+      expect(run.cases).toEqual([{ title: `suite (PostgreSQL ${major})`, outcome, said: '' }]);
+    }
+  );
+
   test('fails a suite that asks for TLS of a server with none, whatever its options', async () => {
     const run = await runSpec(specWith(`, { ${EVERY}, tls: true }`), {
       BFLOO_TEST_POSTGRES: serverOf(17)
@@ -191,6 +228,21 @@ describe('describePostgres, given options that can not go together', () => {
       case: 'waits that is no TODO',
       options: `, { ${EVERY}, waits: 'the CLI refuses it' }`,
       said: 'describePostgres(…, { waits }) must start with TODO(scope): it was "the CLI refuses it".'
+    },
+    {
+      case: 'from without versions',
+      options: ', { from: 18 }',
+      said: `${HELPER}(…, { from }) needs ${EVERY}: only a suite for every major can start from one.`
+    },
+    {
+      case: 'from that is no major of the harness',
+      options: `, { ${EVERY}, from: 14 }`,
+      said: `${HELPER}(…, { from }) must be one of 15, 16, 17, 18: it was 14.`
+    },
+    {
+      case: 'from together with waits',
+      options: `, { ${EVERY}, from: 18, waits: 'TODO(x): later' }`,
+      said: `${HELPER}(…, { from }) can't go with { waits }: a suite that starts from a major states what that feature does, and a waiting one runs on the primary major only.`
     }
   ])('fails the suite for $case, on every major', async ({ options, said }) => {
     const runs = await Promise.all(
@@ -213,7 +265,8 @@ describe('describePostgres, given no server because Docker is missing', () => {
       case: 'a suite that waits',
       options: `, { ${EVERY}, waits: 'TODO(x): later' }`,
       title: 'suite'
-    }
+    },
+    { case: 'a suite from 18', options: `, { ${EVERY}, from: 18 }`, title: 'suite' }
   ])(
     'skips $case under its own title and logs it as skipped, never as waiting',
     async ({ options, title }) => {

@@ -135,7 +135,19 @@ describePostgres('what a report names', () => { … }, {
   versions: 'every',
   waits: 'TODO(postgres-18-kinds): the CLI reads PostgreSQL 18 virtual generated columns wrongly'
 });
+
+// Every major from one on: runs on 18 and later (the title ends with its version), and is skipped
+// without a word on 15, 16 and 17
+describePostgres('what 18 does with a virtual column', () => { … }, {
+  versions: 'every',
+  from: 18
+});
 ```
+
+`from` is for a suite that states what a feature does that only that major and later ones have:
+on an older server it is skipped and written nowhere (it is no missing-Docker skip and no waiting
+suite), so a run lists nothing for it. It is allowed only with `versions: 'every'`, never with
+`waits`, and must be one of the harness's majors; a suite declared otherwise fails and says why.
 
 When the expected value itself differs by major, a test states each one with `forMajor`, called
 inside the test body (the connection exists only there), never in a `test.each` table, which is
@@ -164,7 +176,7 @@ see one version's result, name it (or `all` for the four):
 BFLOO_TEST_POSTGRES_VERSIONS=15 bun run --filter @bfloo/cli test <file>
 ```
 
-When a test fails on one major, there are two cases, and no third:
+When a test fails on one major, there are three cases, and no fourth:
 
 - **The expected value differs by version and the code is right:** state each version's value with
   `forMajor`.
@@ -172,6 +184,7 @@ When a test fails on one major, there are two cases, and no third:
   declared `{ versions: 'every', waits }`, so it runs on 16 only until the code is fixed. The
   `waits` is a `TODO(scope): …`: `TODO(postgres-18-kinds)` for a PostgreSQL 18 kind the snapshot
   does not read, `TODO(postgres-versions)` for anything else.
+- **A feature that exists only from a major on:** `from`, not `waits`.
 
 Never weaken an assertion to make it pass on every major, and never skip a test any other way.
 
