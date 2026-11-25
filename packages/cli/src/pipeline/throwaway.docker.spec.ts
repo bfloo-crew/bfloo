@@ -32,7 +32,7 @@ import {
   removeContainers,
   throwawayContainers
 } from '../test/docker.fixtures.ts';
-import { DEFAULT_POSTGRES_IMAGE } from './constants.ts';
+import { DEFAULT_POSTGRES_MAJOR, POSTGRES_IMAGES } from './constants.ts';
 import { replayOrRefuse } from './judge.ts';
 import { replayShown } from './replaying.ts';
 import { type StartedThrowaway, startThrowaway } from './throwaway.ts';
@@ -239,9 +239,9 @@ describePostgres('startThrowaway', () => {
   );
 
   test(
-    'starts a PostgreSQL 16 that answers from the default image, the one the Action pins',
+    'starts a PostgreSQL 16 that answers from the default major’s image',
     async () => {
-      const started = await startedOn(dockerShell(), DEFAULT_POSTGRES_IMAGE);
+      const started = await startedOn(dockerShell(), POSTGRES_IMAGES[DEFAULT_POSTGRES_MAJOR]);
       const answered = await readServer(started.settings);
       await started.remove();
 

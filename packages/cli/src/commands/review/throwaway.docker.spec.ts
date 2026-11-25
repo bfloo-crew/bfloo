@@ -20,7 +20,7 @@ import {
 } from '@bfloo/test-harness';
 
 import { render } from '../../output/terminal.ts';
-import { DEFAULT_POSTGRES_IMAGE } from '../../pipeline/constants.ts';
+import { DEFAULT_POSTGRES_MAJOR, POSTGRES_IMAGES } from '../../pipeline/constants.ts';
 import { run } from '../../program/run.ts';
 import { dockerShell, PINNED_IMAGE, throwawayContainers } from '../../test/docker.fixtures.ts';
 import { type RecordedProgress, recordedProgress } from '../../test/progress.fixtures.ts';
@@ -34,7 +34,7 @@ const NO_DOCKER_TEXT = [
   '✗ bfloo review could not be made: the throwaway PostgreSQL could not be started',
   '',
   '  why     there is no docker on the PATH',
-  `  image   ${DEFAULT_POSTGRES_IMAGE}`,
+  `  image   ${POSTGRES_IMAGES[DEFAULT_POSTGRES_MAJOR]}`,
   '',
   '  Next: start Docker, or set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database.',
   ''
@@ -307,7 +307,7 @@ describePostgres('bfloo review with no database address', () => {
         problems: [
           {
             kind: 'no_database',
-            message: `bfloo review could not be made: the throwaway PostgreSQL could not be started. why: there is no docker on the PATH. image: ${DEFAULT_POSTGRES_IMAGE}. Start Docker, or set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database.`
+            message: `bfloo review could not be made: the throwaway PostgreSQL could not be started. why: there is no docker on the PATH. image: ${POSTGRES_IMAGES[DEFAULT_POSTGRES_MAJOR]}. Start Docker, or set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database.`
           }
         ]
       });

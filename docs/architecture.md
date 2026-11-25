@@ -213,8 +213,9 @@ this list: a change that adds, moves or removes a file updates it.
   label and time limits of the throwaway PostgreSQL bfloo starts, and its images: `POSTGRES_IMAGES`,
   one pinned by digest for each major, 15 to 18, which a spec holds equal, digest for digest, to
   the test harness's Dockerfile (a Dependabot bump of it fails that spec until the table moves
-  with it, on purpose), and `DEFAULT_POSTGRES_MAJOR`, 16, whose image the Action's
-  `postgres-image` default equals, held by a spec too (as of 2026-11-25); the `.gitmodules` file
+  with it, on purpose), and `DEFAULT_POSTGRES_MAJOR`, 16 (the Action holds no image of its own, as
+  of 2026-11-25: its `postgres-image` defaults to empty, and a spec holds `action.yml` free of
+  any `postgres:` image, so this table is the one place a digest lives); the `.gitmodules` file
   name and the key of the advisory lock on a given throwaway database, as of 2026-11-23; the lines of a tool's output an error shows,
   `LINES_SHOWN` and `DOCKER_LINES_SHOWN`, and the headings over them), `options.ts` (the options
   both commands take, declared once for the help and checked: the head, which each command words
@@ -720,11 +721,14 @@ this list: a change that adds, moves or removes a file updates it.
   findings and records for the specs of both areas. The version of bfloo is an input, as
   `program` is not imported.
 - **The GitHub Action** (as of 2026-11-12), outside `packages/cli/src`: `action.yml` at the root
-  (a composite action: build bfloo, start a throwaway PostgreSQL, run `bfloo review`, write the
+  (a composite action: build bfloo, start a throwaway PostgreSQL only when its `postgres-image`
+  input names an image (else the Bfloo CLI starts its own, of the major it replays on), run
+  `bfloo review` (with `--postgres-version` from its `postgres-version` input), write the
   job summary, keep one PR comment up to date, remove the database, fail the job on a danger nothing accepts, `--db` from its `database`
   input; a review that could not be made gets the comment headed
   `## ⚠️ bfloo review: could not review this pull request`, with the error's text in a block),
-  self-tested by `.github/workflows/action.yml` and documented in `manual/cli/github-action.md`.
+  self-tested by `.github/workflows/action.yml` (its runs name no image, so each uses the Bfloo
+  CLI's own throwaway, one with `postgres-version: '17'`; as of 2026-11-25) and documented in `manual/cli/github-action.md`.
   `packages/verify` holds it to the workflow-safety rules (`workflow-safety.ts`: pinned actions,
   no script injection; every GitHub Actions file passes them) and runs its shell steps under
   bash with stand-ins (`action.integration.spec.ts`).

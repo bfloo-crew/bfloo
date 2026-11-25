@@ -50,14 +50,6 @@ export const POSTGRES_IMAGES: Record<PostgresMajor, string> = {
 export const DEFAULT_POSTGRES_MAJOR: PostgresMajor = 16;
 
 /**
- * The image of the throwaway PostgreSQL of the default major (as of 2026-11-19): PostgreSQL 16 on
- * Alpine, pinned by digest, the same image as the default of the GitHub Action's `postgres-image`
- * input (`action.yml`; a spec holds the two equal). The CLI itself reads {@link POSTGRES_IMAGES};
- * this name is kept for that spec (as of 2026-11-25).
- */
-export const DEFAULT_POSTGRES_IMAGE = POSTGRES_IMAGES[DEFAULT_POSTGRES_MAJOR];
-
-/**
  * Where a migrate command's job is told: the manual's `migrate-command.md` (as of 2026-11-23,
  * built from `MANUAL_FOLDER`), which a run that made no tables links to.
  */

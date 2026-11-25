@@ -86,10 +86,11 @@ pull request added. The comparison of the two structures is what the pull reques
   mode, for one) does not keep a session, so the lock may not hold there: use a direct address.
 - Otherwise, a PostgreSQL the Bfloo CLI starts with Docker, from `--postgres-image`. The default is
   the image of the major the review replays on ([below](#which-postgresql-major-it-replays-on)): on
-  Alpine, pinned by a digest, PostgreSQL 16 unless told otherwise, the image the
-  [GitHub Action](github-action.md) uses too. The container listens on `127.0.0.1` only, with a
-  password made for the run, and is removed when the run ends, however it ends. A container left by an earlier run that was interrupted is
-  removed first. The first run pulls the image, which can take a while.
+  Alpine, pinned by a digest, PostgreSQL 16 unless told otherwise. The
+  [GitHub Action](github-action.md) leaves this to the Bfloo CLI too. The container listens on
+  `127.0.0.1` only, with a password made for the run, and is removed when the run ends, however it
+  ends. A container left by an earlier run that was interrupted is removed first. The first run
+  pulls the image, which can take a while.
 
 The two checkouts the commands run in are git worktrees in a temporary folder named for the
 process (`worktrees-<process id>-…`), removed when the run ends. A run that is killed cannot remove
