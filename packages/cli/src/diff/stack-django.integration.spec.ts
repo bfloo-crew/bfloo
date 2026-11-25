@@ -1,6 +1,6 @@
 // The Django stack: a museum's schema written as `manage.py sqlmigrate` prints it
 // (src/test/stacks/django/base.sql), and a pull request's migration on it (migration.sql), read as
-// snapshots from the run's PostgreSQL 16 and compared: what the snapshot holds of the schema, that
+// snapshots from the run's PostgreSQL and compared: what the snapshot holds of the schema, that
 // the same database or the same SQL shows no difference, and what the migration did, told by
 // PostgreSQL's ids in one database and by name across two
 
@@ -8,6 +8,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { describePostgres } from '@bfloo/test-harness';
 
+import { onServer } from '../test/node-trees.fixtures.ts';
 import {
   catalogListing,
   columnFact,
@@ -1207,558 +1208,581 @@ const MIGRATION_BY_NAME = [
   }
 ];
 
-describePostgres('the Django stack', () => {
-  describe('the snapshot of the base', () => {
-    test('holds every table, column, constraint, index and enum the catalog holds', async () => {
-      const { connection, sql } = await databaseWith('django', 'base.sql');
+describePostgres(
+  'the Django stack',
+  () => {
+    describe('the snapshot of the base', () => {
+      test('reads the ids: bigint and integer identities, serial, uuid, one-to-one', async () => {
+        const { connection } = await databaseWith('django', 'base.sql');
+        const names = [
+          'public.museum_artifact.id',
+          'public.museum_maker.id',
+          'public.museum_donor.id',
+          'public.storage_location.id',
+          'public.museum_insurance.artifact_id'
+        ];
 
-      const listing = listingOf(await snapshotOf(connection));
+        const facts = factsOf(await snapshotOf(connection), names, columnFact);
 
-      expect(listing).toEqual(await catalogListing(sql, ['public.django_migrations']));
-      expect({
-        tables: listing.tables,
-        columns: listing.columns.length,
-        constraints: listing.constraints.length,
-        indexes: listing.indexes.length,
-        enums: listing.enums.length
-      }).toEqual({
-        tables: [
-          'archive.artifact_log',
-          'public.django_content_type',
-          'public.museum_artifact',
-          'public.museum_collection',
-          'public.museum_donation',
-          'public.museum_donor',
-          'public.museum_exhibition',
-          'public.museum_exhibition_works',
-          'public.museum_inspection',
-          'public.museum_institution',
-          'public.museum_insurance',
-          'public.museum_loan',
-          'public.museum_maker',
-          'public.museum_maker_collections',
-          'public.storage_location'
-        ],
-        columns: 98,
-        constraints: 52,
-        indexes: 34,
-        enums: 1
+        // Each as type | notNull | default | identity | generated | collation
+        expect(facts).toEqual({
+          'public.museum_artifact.id': 'bigint | true | null | by default | null | null',
+          'public.museum_maker.id': 'integer | true | null | by default | null | null',
+          'public.museum_donor.id': `integer | true | nextval('public.museum_donor_id_seq'::regclass) | null | null | null`,
+          'public.storage_location.id': 'uuid | true | null | null | null | null',
+          'public.museum_insurance.artifact_id': 'bigint | true | null | null | null | null'
+        });
+      });
+
+      test('reads the field types: Django’s defaults carry no database default', async () => {
+        const { connection } = await databaseWith('django', 'base.sql');
+        const names = [
+          'public.museum_artifact.title',
+          'public.museum_artifact.description',
+          'public.museum_artifact.copies',
+          'public.museum_artifact.year_made',
+          'public.museum_inspection.grade',
+          'public.museum_artifact.weight_kg',
+          'public.museum_artifact.width_cm',
+          'public.museum_artifact.acquired_on',
+          'public.museum_artifact.created_at',
+          'public.museum_artifact.is_on_display',
+          'public.storage_location.opens_at',
+          'public.storage_location.max_stay',
+          'public.museum_artifact.location_id',
+          'public.museum_artifact.attributes',
+          'public.museum_artifact.origin_ip',
+          'public.museum_artifact.checksum',
+          'public.museum_maker.email',
+          'public.museum_maker.slug',
+          'public.museum_loan.insurer_id',
+          'public.museum_collection.sort_order'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, columnFact);
+
+        // Each as type | notNull | default | identity | generated | collation
+        expect(facts).toEqual({
+          'public.museum_artifact.title':
+            'character varying(200) | true | null | null | null | null',
+          'public.museum_artifact.description': 'text | true | null | null | null | null',
+          'public.museum_artifact.copies': 'integer | true | null | null | null | null',
+          'public.museum_artifact.year_made': 'smallint | false | null | null | null | null',
+          'public.museum_inspection.grade': 'smallint | true | null | null | null | null',
+          'public.museum_artifact.weight_kg': 'numeric(10,2) | false | null | null | null | null',
+          'public.museum_artifact.width_cm': 'double precision | true | null | null | null | null',
+          'public.museum_artifact.acquired_on': 'date | true | null | null | null | null',
+          'public.museum_artifact.created_at':
+            'timestamp with time zone | true | null | null | null | null',
+          'public.museum_artifact.is_on_display': 'boolean | true | null | null | null | null',
+          'public.storage_location.opens_at':
+            'time without time zone | false | null | null | null | null',
+          'public.storage_location.max_stay': 'interval | false | null | null | null | null',
+          'public.museum_artifact.location_id': 'uuid | false | null | null | null | null',
+          'public.museum_artifact.attributes': 'jsonb | true | null | null | null | null',
+          'public.museum_artifact.origin_ip': 'inet | false | null | null | null | null',
+          'public.museum_artifact.checksum': 'bytea | false | null | null | null | null',
+          'public.museum_maker.email': 'character varying(254) | true | null | null | null | null',
+          'public.museum_maker.slug': 'character varying(50) | true | null | null | null | null',
+          'public.museum_loan.insurer_id': 'bigint | false | null | null | null | null',
+          'public.museum_collection.sort_order': 'integer | true | null | null | null | null'
+        });
+      });
+
+      test('reads an array, citext, a collation, a generated column, an enum and a default', async () => {
+        const { connection } = await databaseWith('django', 'base.sql');
+        const names = [
+          'public.museum_artifact.tags',
+          'public.museum_donor.email',
+          'public.museum_artifact.title_sort',
+          'public.museum_artifact.area_cm2',
+          'public.museum_artifact.status',
+          'public.museum_donor.gift_count'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, columnFact);
+
+        // Each as type | notNull | default | identity | generated | collation
+        expect(facts).toEqual({
+          'public.museum_artifact.tags':
+            'character varying(50)[] | true | null | null | null | null',
+          'public.museum_donor.email': 'public.citext | true | null | null | null | null',
+          'public.museum_artifact.title_sort':
+            'character varying(200) | true | null | null | null | public.museum_c',
+          'public.museum_artifact.area_cm2':
+            'double precision | false | null | null | (width_cm * height_cm) | null',
+          'public.museum_artifact.status':
+            'public.artifact_status | true | null | null | null | null',
+          'public.museum_donor.gift_count': 'integer | true | 0 | null | null | null'
+        });
+      });
+
+      test('reads primary keys, inline uniques, unique_together and the many-to-many uniques', async () => {
+        const { connection } = await databaseWith('django', 'base.sql');
+        const names = [
+          'public.museum_artifact.museum_artifact_pkey',
+          'public.museum_insurance.museum_insurance_pkey',
+          'public.storage_location.storage_location_pkey',
+          'public.museum_artifact.museum_artifact_accession_no_key',
+          'public.museum_donor.museum_donor_email_key',
+          'public.museum_artifact.museum_artifact_collection_id_title_b6d1f3a8_uniq',
+          'public.museum_maker_collections.museum_maker_collections_maker_id_collection_id_8f2a6c19_uniq',
+          'public.museum_exhibition_works.museum_exhibition_works_exhibition_id_artifact_id_2e6c9a41_uniq',
+          'public.django_content_type.django_content_type_app_label_model_76bd3d3b_uniq'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, constraintFact);
+
+        // Each as kind | columns | referenced table | referenced columns | on update | on delete |
+        // definition
+        expect(facts).toEqual({
+          'public.museum_artifact.museum_artifact_pkey':
+            'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
+          'public.museum_insurance.museum_insurance_pkey':
+            'primary-key | 1 | null | null | null | null | PRIMARY KEY (artifact_id)',
+          'public.storage_location.storage_location_pkey':
+            'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
+          'public.museum_artifact.museum_artifact_accession_no_key':
+            'unique | 2 | null | null | null | null | UNIQUE (accession_no)',
+          'public.museum_donor.museum_donor_email_key':
+            'unique | 3 | null | null | null | null | UNIQUE (email)',
+          'public.museum_artifact.museum_artifact_collection_id_title_b6d1f3a8_uniq':
+            'unique | 20,3 | null | null | null | null | UNIQUE (collection_id, title)',
+          'public.museum_maker_collections.museum_maker_collections_maker_id_collection_id_8f2a6c19_uniq':
+            'unique | 2,3 | null | null | null | null | UNIQUE (maker_id, collection_id)',
+          'public.museum_exhibition_works.museum_exhibition_works_exhibition_id_artifact_id_2e6c9a41_uniq':
+            'unique | 2,3 | null | null | null | null | UNIQUE (exhibition_id, artifact_id)',
+          'public.django_content_type.django_content_type_app_label_model_76bd3d3b_uniq':
+            'unique | 2,3 | null | null | null | null | UNIQUE (app_label, model)'
+        });
+      });
+
+      test('reads UniqueConstraint: named, deferrable, nulls not distinct, with a condition, on an expression', async () => {
+        const { connection } = await databaseWith('django', 'base.sql');
+        const snapshot = await snapshotOf(connection);
+        const constraints = [
+          'public.museum_collection.museum_collection_unique_name_in_parent',
+          'public.museum_loan.museum_loan_one_loan_per_day',
+          'public.museum_artifact.museum_artifact_unique_maker_title'
+        ];
+        const indexes = [
+          'public.museum_loan.museum_loan_one_open_loan',
+          'public.museum_maker.museum_maker_name_lower_uniq'
+        ];
+
+        const constraintFacts = factsOf(snapshot, constraints, constraintFact);
+        const flags = factsOf(snapshot, constraints, constraintFlagsFact);
+        const indexFacts = factsOf(snapshot, indexes, indexFact);
+
+        // Constraints as kind | columns | referenced table | referenced columns | on update |
+        // on delete | definition
+        expect(constraintFacts).toEqual({
+          'public.museum_collection.museum_collection_unique_name_in_parent':
+            'unique | 8,2 | null | null | null | null | UNIQUE (parent_id, name)',
+          'public.museum_loan.museum_loan_one_loan_per_day':
+            'unique | 6,2 | null | null | null | null | UNIQUE (artifact_id, lent_on) DEFERRABLE INITIALLY DEFERRED',
+          'public.museum_artifact.museum_artifact_unique_maker_title':
+            'unique | 21,3 | null | null | null | null | UNIQUE NULLS NOT DISTINCT (maker_id, title)'
+        });
+        // Each as deferrable | deferred | validated | match
+        expect(flags).toEqual({
+          'public.museum_collection.museum_collection_unique_name_in_parent':
+            'false | false | true | null',
+          'public.museum_loan.museum_loan_one_loan_per_day': 'true | true | true | null',
+          'public.museum_artifact.museum_artifact_unique_maker_title': 'false | false | true | null'
+        });
+        // Indexes as unique | method | columns (0 for an expression) | definition
+        expect(indexFacts).toEqual({
+          'public.museum_loan.museum_loan_one_open_loan':
+            'true | btree | 6 | CREATE UNIQUE INDEX museum_loan_one_open_loan ON public.museum_loan USING btree (artifact_id) WHERE (NOT returned)',
+          'public.museum_maker.museum_maker_name_lower_uniq':
+            'true | btree | 0 | CREATE UNIQUE INDEX museum_maker_name_lower_uniq ON public.museum_maker USING btree (lower((name)::text))'
+        });
+      });
+
+      test('reads a unique index that treats nulls as equal, which is no constraint', async () => {
+        const { connection } = await databaseWith('django', 'base.sql');
+        const snapshot = await snapshotOf(connection);
+        const names = ['public.museum_artifact.artifact_maker_year_once'];
+
+        const facts = factsOf(snapshot, names, indexFact);
+        const flags = factsOf(snapshot, names, indexFlagsFact);
+        const listing = listingOf(snapshot);
+
+        // Unique | method | columns | definition
+        expect(facts).toEqual({
+          'public.museum_artifact.artifact_maker_year_once':
+            'true | btree | 21,7 | CREATE UNIQUE INDEX artifact_maker_year_once ON public.museum_artifact USING btree (maker_id, year_made) NULLS NOT DISTINCT'
+        });
+        // Included columns | nulls not distinct
+        expect(flags).toEqual({ 'public.museum_artifact.artifact_maker_year_once': ' | true' });
+        // A unique index made on its own has no constraint
+        expect(listing.constraints).not.toContain(
+          'public.museum_artifact.artifact_maker_year_once unique'
+        );
+      });
+
+      test('reads foreign keys: all deferrable, the self-reference, to_field, a long name, another schema', async () => {
+        const { connection } = await databaseWith('django', 'base.sql');
+        const snapshot = await snapshotOf(connection);
+        const names = [
+          'public.museum_collection.museum_collection_parent_id_7d3e8c52_fk_museum_collection_id',
+          'public.museum_artifact.museum_artifact_collection_id_0f4d6a92_fk_museum_collection_id',
+          'public.museum_artifact.museum_artifact_location_id_5c9e2d74_fk_storage_location_id',
+          'public.museum_loan.museum_loan_institution_id_1b8e4c60_fk_museum_institution_code',
+          'public.museum_insurance.museum_insurance_artifact_id_0c5e8b71_fk_museum_artifact_id',
+          'public.museum_maker_collections.museum_maker_collect_collection_id_d4e5f6a7_fk_museum_co',
+          'archive.artifact_log.artifact_log_artifact_id_9a4d6e02_fk_museum_artifact_id'
+        ];
+
+        const facts = factsOf(snapshot, names, constraintFact);
+        const flags = factsOf(snapshot, names, constraintFlagsFact);
+
+        // Each as kind | columns | referenced table | referenced columns | on update | on delete |
+        // definition
+        expect(facts).toEqual({
+          'public.museum_collection.museum_collection_parent_id_7d3e8c52_fk_museum_collection_id':
+            'foreign-key | 8 | public.museum_collection | 1 | no action | no action | FOREIGN KEY (parent_id) REFERENCES public.museum_collection(id) DEFERRABLE INITIALLY DEFERRED',
+          'public.museum_artifact.museum_artifact_collection_id_0f4d6a92_fk_museum_collection_id':
+            'foreign-key | 20 | public.museum_collection | 1 | no action | no action | FOREIGN KEY (collection_id) REFERENCES public.museum_collection(id) DEFERRABLE INITIALLY DEFERRED',
+          'public.museum_artifact.museum_artifact_location_id_5c9e2d74_fk_storage_location_id':
+            'foreign-key | 22 | public.storage_location | 1 | no action | no action | FOREIGN KEY (location_id) REFERENCES public.storage_location(id) DEFERRABLE INITIALLY DEFERRED',
+          'public.museum_loan.museum_loan_institution_id_1b8e4c60_fk_museum_institution_code':
+            'foreign-key | 7 | public.museum_institution | 2 | no action | no action | FOREIGN KEY (institution_id) REFERENCES public.museum_institution(code) DEFERRABLE INITIALLY DEFERRED',
+          'public.museum_insurance.museum_insurance_artifact_id_0c5e8b71_fk_museum_artifact_id':
+            'foreign-key | 1 | public.museum_artifact | 1 | no action | no action | FOREIGN KEY (artifact_id) REFERENCES public.museum_artifact(id) DEFERRABLE INITIALLY DEFERRED',
+          'public.museum_maker_collections.museum_maker_collect_collection_id_d4e5f6a7_fk_museum_co':
+            'foreign-key | 3 | public.museum_collection | 1 | no action | no action | FOREIGN KEY (collection_id) REFERENCES public.museum_collection(id) DEFERRABLE INITIALLY DEFERRED',
+          'archive.artifact_log.artifact_log_artifact_id_9a4d6e02_fk_museum_artifact_id':
+            'foreign-key | 4 | public.museum_artifact | 1 | no action | no action | FOREIGN KEY (artifact_id) REFERENCES public.museum_artifact(id) DEFERRABLE INITIALLY DEFERRED'
+        });
+        // Each as deferrable | deferred | validated | match
+        expect(flags).toEqual({
+          'public.museum_collection.museum_collection_parent_id_7d3e8c52_fk_museum_collection_id':
+            'true | true | true | simple',
+          'public.museum_artifact.museum_artifact_collection_id_0f4d6a92_fk_museum_collection_id':
+            'true | true | true | simple',
+          'public.museum_artifact.museum_artifact_location_id_5c9e2d74_fk_storage_location_id':
+            'true | true | true | simple',
+          'public.museum_loan.museum_loan_institution_id_1b8e4c60_fk_museum_institution_code':
+            'true | true | true | simple',
+          'public.museum_insurance.museum_insurance_artifact_id_0c5e8b71_fk_museum_artifact_id':
+            'true | true | true | simple',
+          'public.museum_maker_collections.museum_maker_collect_collection_id_d4e5f6a7_fk_museum_co':
+            'true | true | true | simple',
+          'archive.artifact_log.artifact_log_artifact_id_9a4d6e02_fk_museum_artifact_id':
+            'true | true | true | simple'
+        });
+      });
+
+      test('holds no constraint for the foreign key made with db_constraint = False', async () => {
+        const { connection } = await databaseWith('django', 'base.sql');
+
+        const listing = listingOf(await snapshotOf(connection));
+
+        // The loan's insurer_id has its index (museum_loan_insurer_id_6f0a2b94) and no constraint
+        expect(
+          listing.constraints.filter((name) => name.startsWith('public.museum_loan.'))
+        ).toEqual([
+          'public.museum_loan.museum_loan_artifact_id_93d2a7f5_fk_museum_artifact_id foreign-key',
+          'public.museum_loan.museum_loan_institution_id_1b8e4c60_fk_museum_institution_code foreign-key',
+          'public.museum_loan.museum_loan_one_loan_per_day unique',
+          'public.museum_loan.museum_loan_pkey primary-key'
+        ]);
+      });
+
+      test('reads checks (one column, two columns, PositiveIntegerField) and the exclusion constraint', async () => {
+        const { connection } = await databaseWith('django', 'base.sql');
+        const names = [
+          'public.museum_artifact.museum_artifact_copies_check',
+          'public.museum_maker.museum_maker_rank_check',
+          'public.museum_artifact.museum_artifact_weight_nonneg',
+          'public.museum_maker.museum_maker_died_after_born',
+          'public.museum_exhibition.museum_exhibition_ends_after_starts',
+          'public.museum_exhibition.museum_exhibition_no_room_overlap'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, constraintFact);
+
+        // Each as kind | columns | referenced table | referenced columns | on update | on delete |
+        // definition
+        expect(facts).toEqual({
+          'public.museum_artifact.museum_artifact_copies_check':
+            'check | 8 | null | null | null | null | CHECK ((copies >= 0))',
+          'public.museum_maker.museum_maker_rank_check':
+            'check | 7 | null | null | null | null | CHECK ((rank >= 0))',
+          'public.museum_artifact.museum_artifact_weight_nonneg':
+            'check | 9 | null | null | null | null | CHECK ((weight_kg >= (0)::numeric))',
+          'public.museum_maker.museum_maker_died_after_born':
+            'check | 5,4 | null | null | null | null | CHECK ((died_on >= born_on))',
+          'public.museum_exhibition.museum_exhibition_ends_after_starts':
+            'check | 4,3 | null | null | null | null | CHECK ((ends_at > starts_at))',
+          'public.museum_exhibition.museum_exhibition_no_room_overlap':
+            "exclusion | 5,0 | null | null | null | null | EXCLUDE USING gist (room_number WITH =, tstzrange(starts_at, ends_at, '[)'::text) WITH &&)"
+        });
+      });
+
+      test('reads the stored form of a check and the index behind a key or an exclusion', async () => {
+        const { connection } = await databaseWith('django', 'base.sql');
+        const names = [
+          'public.museum_artifact.museum_artifact_copies_check',
+          'public.museum_artifact.museum_artifact_weight_nonneg',
+          'public.museum_maker.museum_maker_died_after_born',
+          'public.museum_exhibition.museum_exhibition_ends_after_starts',
+          'public.museum_exhibition.museum_exhibition_no_room_overlap',
+          'public.museum_artifact.museum_artifact_pkey',
+          'public.museum_artifact.museum_artifact_collection_id_0f4d6a92_fk_museum_collection_id'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, storedConstraintFact);
+
+        // Each as the check's stored expression | whether the key has an index behind it
+        expect<unknown>(facts).toEqual(
+          onServer(connection, {
+            'public.museum_artifact.museum_artifact_copies_check': `${COPIES_CHECK_STORED} | none`,
+            'public.museum_artifact.museum_artifact_weight_nonneg': `${WEIGHT_CHECK_STORED} | none`,
+            'public.museum_maker.museum_maker_died_after_born': `${DIED_AFTER_BORN_STORED} | none`,
+            'public.museum_exhibition.museum_exhibition_ends_after_starts': `${ENDS_AFTER_STORED} | none`,
+            'public.museum_exhibition.museum_exhibition_no_room_overlap': 'null | an index',
+            'public.museum_artifact.museum_artifact_pkey': 'null | an index',
+            'public.museum_artifact.museum_artifact_collection_id_0f4d6a92_fk_museum_collection_id':
+              'null | none'
+          })
+        );
+      });
+
+      test('reads Meta.indexes: named, descending, partial, on an expression, gin, opclasses, include', async () => {
+        const { connection } = await databaseWith('django', 'base.sql');
+        const snapshot = await snapshotOf(connection);
+        const names = [
+          'public.museum_artifact.artifact_title_idx',
+          'public.museum_artifact.artifact_coll_created_idx',
+          'public.museum_artifact.artifact_display_idx',
+          'public.museum_artifact.artifact_upper_title_idx',
+          'public.museum_artifact.artifact_tags_gin',
+          'public.museum_artifact.artifact_title_trgm',
+          'public.museum_artifact.artifact_title_pattern',
+          'public.museum_artifact.artifact_year_incl'
+        ];
+
+        const facts = factsOf(snapshot, names, indexFact);
+        const flags = factsOf(snapshot, names, indexFlagsFact);
+
+        // Each as unique | method | columns (0 for an expression) | definition
+        expect(facts).toEqual({
+          'public.museum_artifact.artifact_title_idx':
+            'false | btree | 3 | CREATE INDEX artifact_title_idx ON public.museum_artifact USING btree (title)',
+          'public.museum_artifact.artifact_coll_created_idx':
+            'false | btree | 20,14 | CREATE INDEX artifact_coll_created_idx ON public.museum_artifact USING btree (collection_id, created_at DESC)',
+          'public.museum_artifact.artifact_display_idx':
+            'false | btree | 3 | CREATE INDEX artifact_display_idx ON public.museum_artifact USING btree (title) WHERE is_on_display',
+          'public.museum_artifact.artifact_upper_title_idx':
+            'false | btree | 0 | CREATE INDEX artifact_upper_title_idx ON public.museum_artifact USING btree (upper((title)::text))',
+          'public.museum_artifact.artifact_tags_gin':
+            'false | gin | 16 | CREATE INDEX artifact_tags_gin ON public.museum_artifact USING gin (tags)',
+          'public.museum_artifact.artifact_title_trgm':
+            'false | gin | 3 | CREATE INDEX artifact_title_trgm ON public.museum_artifact USING gin (title public.gin_trgm_ops)',
+          'public.museum_artifact.artifact_title_pattern':
+            'false | btree | 3 | CREATE INDEX artifact_title_pattern ON public.museum_artifact USING btree (title varchar_pattern_ops)',
+          'public.museum_artifact.artifact_year_incl':
+            'false | btree | 7 | CREATE INDEX artifact_year_incl ON public.museum_artifact USING btree (year_made) INCLUDE (collection_id)'
+        });
+        // Each as the included columns | nulls not distinct
+        expect(flags).toEqual({
+          'public.museum_artifact.artifact_title_idx': ' | false',
+          'public.museum_artifact.artifact_coll_created_idx': ' | false',
+          'public.museum_artifact.artifact_display_idx': ' | false',
+          'public.museum_artifact.artifact_upper_title_idx': ' | false',
+          'public.museum_artifact.artifact_tags_gin': ' | false',
+          'public.museum_artifact.artifact_title_trgm': ' | false',
+          'public.museum_artifact.artifact_title_pattern': ' | false',
+          'public.museum_artifact.artifact_year_incl': '20 | false'
+        });
+      });
+
+      test('reads the stored form of an index’s expression and condition', async () => {
+        const { connection } = await databaseWith('django', 'base.sql');
+        const names = [
+          'public.museum_artifact.artifact_display_idx',
+          'public.museum_artifact.artifact_upper_title_idx',
+          'public.museum_maker.museum_maker_name_lower_uniq',
+          'public.museum_loan.museum_loan_one_open_loan',
+          'public.museum_artifact.artifact_title_idx'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, storedIndexFact);
+
+        // Each as expressions | WHERE condition, both stored; null for an index with neither
+        expect<unknown>(facts).toEqual(
+          onServer(connection, {
+            'public.museum_artifact.artifact_display_idx': `null | ${DISPLAY_PREDICATE_STORED}`,
+            'public.museum_artifact.artifact_upper_title_idx': `${UPPER_TITLE_STORED} | null`,
+            'public.museum_maker.museum_maker_name_lower_uniq': `${LOWER_NAME_STORED} | null`,
+            'public.museum_loan.museum_loan_one_open_loan': `null | ${OPEN_LOAN_PREDICATE_STORED}`,
+            'public.museum_artifact.artifact_title_idx': 'null | null'
+          })
+        );
+      });
+
+      test('reads the index of a foreign key and the _like twin of an indexed or unique varchar', async () => {
+        const { connection } = await databaseWith('django', 'base.sql');
+        const names = [
+          'public.museum_artifact.museum_artifact_maker_id_a37b5e18',
+          'public.museum_maker.museum_maker_slug_4c8e1d37',
+          'public.museum_maker.museum_maker_slug_4c8e1d37_like',
+          'public.museum_collection.museum_collection_slug_2b9f4a1c_like',
+          'public.museum_loan.museum_loan_institution_id_1b8e4c60_like',
+          'public.museum_loan.museum_loan_insurer_id_6f0a2b94',
+          'archive.artifact_log.artifact_log_artifact_id_9a4d6e02'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, indexFact);
+
+        // Each as unique | method | columns | definition
+        expect(facts).toEqual({
+          'public.museum_artifact.museum_artifact_maker_id_a37b5e18':
+            'false | btree | 21 | CREATE INDEX museum_artifact_maker_id_a37b5e18 ON public.museum_artifact USING btree (maker_id)',
+          'public.museum_maker.museum_maker_slug_4c8e1d37':
+            'false | btree | 6 | CREATE INDEX museum_maker_slug_4c8e1d37 ON public.museum_maker USING btree (slug)',
+          'public.museum_maker.museum_maker_slug_4c8e1d37_like':
+            'false | btree | 6 | CREATE INDEX museum_maker_slug_4c8e1d37_like ON public.museum_maker USING btree (slug varchar_pattern_ops)',
+          'public.museum_collection.museum_collection_slug_2b9f4a1c_like':
+            'false | btree | 3 | CREATE INDEX museum_collection_slug_2b9f4a1c_like ON public.museum_collection USING btree (slug varchar_pattern_ops)',
+          'public.museum_loan.museum_loan_institution_id_1b8e4c60_like':
+            'false | btree | 7 | CREATE INDEX museum_loan_institution_id_1b8e4c60_like ON public.museum_loan USING btree (institution_id varchar_pattern_ops)',
+          'public.museum_loan.museum_loan_insurer_id_6f0a2b94':
+            'false | btree | 8 | CREATE INDEX museum_loan_insurer_id_6f0a2b94 ON public.museum_loan USING btree (insurer_id)',
+          'archive.artifact_log.artifact_log_artifact_id_9a4d6e02':
+            'false | btree | 4 | CREATE INDEX artifact_log_artifact_id_9a4d6e02 ON archive.artifact_log USING btree (artifact_id)'
+        });
+      });
+
+      test('reads the enum type with its labels in order', async () => {
+        const { connection } = await databaseWith('django', 'base.sql');
+
+        const labels = enumLabels(await snapshotOf(connection));
+
+        expect(labels).toEqual({
+          'public.artifact_status': ['on_display', 'in_storage', 'on_loan']
+        });
       });
     });
 
-    test('reads the ids: bigint and integer identities, serial, uuid, one-to-one', async () => {
-      const { connection } = await databaseWith('django', 'base.sql');
-      const names = [
-        'public.museum_artifact.id',
-        'public.museum_maker.id',
-        'public.museum_donor.id',
-        'public.storage_location.id',
-        'public.museum_insurance.artifact_id'
-      ];
+    describe('a database read twice', () => {
+      test('shows no change after the migration', async () => {
+        const { connection } = await databaseWith('django', 'base.sql', 'migration.sql');
 
-      const facts = factsOf(await snapshotOf(connection), names, columnFact);
+        const first = await snapshotOf(connection);
+        const second = await snapshotOf(connection);
 
-      // Each as type | notNull | default | identity | generated | collation
-      expect(facts).toEqual({
-        'public.museum_artifact.id': 'bigint | true | null | by default | null | null',
-        'public.museum_maker.id': 'integer | true | null | by default | null | null',
-        'public.museum_donor.id': `integer | true | nextval('public.museum_donor_id_seq'::regclass) | null | null | null`,
-        'public.storage_location.id': 'uuid | true | null | null | null | null',
-        'public.museum_insurance.artifact_id': 'bigint | true | null | null | null | null'
+        expect(diffSnapshots(first, second, { sameDatabase: true })).toEqual([]);
       });
     });
 
-    test('reads the field types: Django’s defaults carry no database default', async () => {
-      const { connection } = await databaseWith('django', 'base.sql');
-      const names = [
-        'public.museum_artifact.title',
-        'public.museum_artifact.description',
-        'public.museum_artifact.copies',
-        'public.museum_artifact.year_made',
-        'public.museum_inspection.grade',
-        'public.museum_artifact.weight_kg',
-        'public.museum_artifact.width_cm',
-        'public.museum_artifact.acquired_on',
-        'public.museum_artifact.created_at',
-        'public.museum_artifact.is_on_display',
-        'public.storage_location.opens_at',
-        'public.storage_location.max_stay',
-        'public.museum_artifact.location_id',
-        'public.museum_artifact.attributes',
-        'public.museum_artifact.origin_ip',
-        'public.museum_artifact.checksum',
-        'public.museum_maker.email',
-        'public.museum_maker.slug',
-        'public.museum_loan.insurer_id',
-        'public.museum_collection.sort_order'
-      ];
+    describe('two databases made from the same SQL', () => {
+      test('show no difference after the migration', async () => {
+        const one = await databaseWith('django', 'base.sql', 'migration.sql');
+        const other = await databaseWith('django', 'base.sql', 'migration.sql');
 
-      const facts = factsOf(await snapshotOf(connection), names, columnFact);
+        const changes = diffSnapshots(
+          await snapshotOf(one.connection),
+          await snapshotOf(other.connection),
+          { sameDatabase: false }
+        );
 
-      // Each as type | notNull | default | identity | generated | collation
-      expect(facts).toEqual({
-        'public.museum_artifact.title': 'character varying(200) | true | null | null | null | null',
-        'public.museum_artifact.description': 'text | true | null | null | null | null',
-        'public.museum_artifact.copies': 'integer | true | null | null | null | null',
-        'public.museum_artifact.year_made': 'smallint | false | null | null | null | null',
-        'public.museum_inspection.grade': 'smallint | true | null | null | null | null',
-        'public.museum_artifact.weight_kg': 'numeric(10,2) | false | null | null | null | null',
-        'public.museum_artifact.width_cm': 'double precision | true | null | null | null | null',
-        'public.museum_artifact.acquired_on': 'date | true | null | null | null | null',
-        'public.museum_artifact.created_at':
-          'timestamp with time zone | true | null | null | null | null',
-        'public.museum_artifact.is_on_display': 'boolean | true | null | null | null | null',
-        'public.storage_location.opens_at':
-          'time without time zone | false | null | null | null | null',
-        'public.storage_location.max_stay': 'interval | false | null | null | null | null',
-        'public.museum_artifact.location_id': 'uuid | false | null | null | null | null',
-        'public.museum_artifact.attributes': 'jsonb | true | null | null | null | null',
-        'public.museum_artifact.origin_ip': 'inet | false | null | null | null | null',
-        'public.museum_artifact.checksum': 'bytea | false | null | null | null | null',
-        'public.museum_maker.email': 'character varying(254) | true | null | null | null | null',
-        'public.museum_maker.slug': 'character varying(50) | true | null | null | null | null',
-        'public.museum_loan.insurer_id': 'bigint | false | null | null | null | null',
-        'public.museum_collection.sort_order': 'integer | true | null | null | null | null'
+        expect(changes).toEqual([]);
       });
     });
 
-    test('reads an array, citext, a collation, a generated column, an enum and a default', async () => {
-      const { connection } = await databaseWith('django', 'base.sql');
-      const names = [
-        'public.museum_artifact.tags',
-        'public.museum_donor.email',
-        'public.museum_artifact.title_sort',
-        'public.museum_artifact.area_cm2',
-        'public.museum_artifact.status',
-        'public.museum_donor.gift_count'
-      ];
+    describe('the migration', () => {
+      test('is told exactly, by PostgreSQL’s ids, in the database it ran in', async () => {
+        const { connection, sql } = await databaseWith('django', 'base.sql');
+        const before = await snapshotOf(connection);
+        await sql.query(stackSql('django', 'migration.sql'));
+        const after = await snapshotOf(connection);
 
-      const facts = factsOf(await snapshotOf(connection), names, columnFact);
+        const changes = diffSnapshots(before, after, { sameDatabase: true });
 
-      // Each as type | notNull | default | identity | generated | collation
-      expect(facts).toEqual({
-        'public.museum_artifact.tags': 'character varying(50)[] | true | null | null | null | null',
-        'public.museum_donor.email': 'public.citext | true | null | null | null | null',
-        'public.museum_artifact.title_sort':
-          'character varying(200) | true | null | null | null | public.museum_c',
-        'public.museum_artifact.area_cm2':
-          'double precision | false | null | null | (width_cm * height_cm) | null',
-        'public.museum_artifact.status':
-          'public.artifact_status | true | null | null | null | null',
-        'public.museum_donor.gift_count': 'integer | true | 0 | null | null | null'
+        // Typed as unknown so the expected list may hold matchers where a field is an oid
+        expect<unknown>(changes).toEqual(onServer(connection, MIGRATION_BY_IDS));
+      });
+
+      test('is told by name across a database at the base and one with the migration run', async () => {
+        const base = await databaseWith('django', 'base.sql');
+        const migrated = await databaseWith('django', 'base.sql', 'migration.sql');
+
+        const changes = diffSnapshots(
+          await snapshotOf(base.connection),
+          await snapshotOf(migrated.connection),
+          { sameDatabase: false }
+        );
+
+        expect<unknown>(changes).toEqual(onServer(base.connection, MIGRATION_BY_NAME));
+      });
+    });
+  },
+  { versions: 'every' }
+);
+
+// The snapshot against the catalog's own listing, on every major
+describePostgres(
+  'the Django stack, against the catalog',
+  () => {
+    describe('the base', () => {
+      test('holds every table, column, constraint, index and enum the catalog holds', async () => {
+        const { connection, sql } = await databaseWith('django', 'base.sql');
+
+        const listing = listingOf(await snapshotOf(connection));
+
+        expect(listing).toEqual(await catalogListing(sql, ['public.django_migrations']));
+        expect({
+          tables: listing.tables,
+          columns: listing.columns.length,
+          constraints: listing.constraints.length,
+          indexes: listing.indexes.length,
+          enums: listing.enums.length
+        }).toEqual({
+          tables: [
+            'archive.artifact_log',
+            'public.django_content_type',
+            'public.museum_artifact',
+            'public.museum_collection',
+            'public.museum_donation',
+            'public.museum_donor',
+            'public.museum_exhibition',
+            'public.museum_exhibition_works',
+            'public.museum_inspection',
+            'public.museum_institution',
+            'public.museum_insurance',
+            'public.museum_loan',
+            'public.museum_maker',
+            'public.museum_maker_collections',
+            'public.storage_location'
+          ],
+          columns: 98,
+          constraints: 52,
+          indexes: 34,
+          enums: 1
+        });
       });
     });
 
-    test('reads primary keys, inline uniques, unique_together and the many-to-many uniques', async () => {
-      const { connection } = await databaseWith('django', 'base.sql');
-      const names = [
-        'public.museum_artifact.museum_artifact_pkey',
-        'public.museum_insurance.museum_insurance_pkey',
-        'public.storage_location.storage_location_pkey',
-        'public.museum_artifact.museum_artifact_accession_no_key',
-        'public.museum_donor.museum_donor_email_key',
-        'public.museum_artifact.museum_artifact_collection_id_title_b6d1f3a8_uniq',
-        'public.museum_maker_collections.museum_maker_collections_maker_id_collection_id_8f2a6c19_uniq',
-        'public.museum_exhibition_works.museum_exhibition_works_exhibition_id_artifact_id_2e6c9a41_uniq',
-        'public.django_content_type.django_content_type_app_label_model_76bd3d3b_uniq'
-      ];
+    describe('after the migration', () => {
+      test('holds every table, column, constraint, index and enum the catalog holds', async () => {
+        const { connection, sql } = await databaseWith('django', 'base.sql', 'migration.sql');
 
-      const facts = factsOf(await snapshotOf(connection), names, constraintFact);
+        const listing = listingOf(await snapshotOf(connection));
 
-      // Each as kind | columns | referenced table | referenced columns | on update | on delete |
-      // definition
-      expect(facts).toEqual({
-        'public.museum_artifact.museum_artifact_pkey':
-          'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
-        'public.museum_insurance.museum_insurance_pkey':
-          'primary-key | 1 | null | null | null | null | PRIMARY KEY (artifact_id)',
-        'public.storage_location.storage_location_pkey':
-          'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
-        'public.museum_artifact.museum_artifact_accession_no_key':
-          'unique | 2 | null | null | null | null | UNIQUE (accession_no)',
-        'public.museum_donor.museum_donor_email_key':
-          'unique | 3 | null | null | null | null | UNIQUE (email)',
-        'public.museum_artifact.museum_artifact_collection_id_title_b6d1f3a8_uniq':
-          'unique | 20,3 | null | null | null | null | UNIQUE (collection_id, title)',
-        'public.museum_maker_collections.museum_maker_collections_maker_id_collection_id_8f2a6c19_uniq':
-          'unique | 2,3 | null | null | null | null | UNIQUE (maker_id, collection_id)',
-        'public.museum_exhibition_works.museum_exhibition_works_exhibition_id_artifact_id_2e6c9a41_uniq':
-          'unique | 2,3 | null | null | null | null | UNIQUE (exhibition_id, artifact_id)',
-        'public.django_content_type.django_content_type_app_label_model_76bd3d3b_uniq':
-          'unique | 2,3 | null | null | null | null | UNIQUE (app_label, model)'
+        expect(listing).toEqual(await catalogListing(sql, ['public.django_migrations']));
+        expect({
+          tables: listing.tables.length,
+          columns: listing.columns.length,
+          constraints: listing.constraints.length,
+          indexes: listing.indexes.length,
+          enums: listing.enums.length
+        }).toEqual({ tables: 15, columns: 98, constraints: 51, indexes: 36, enums: 2 });
       });
     });
-
-    test('reads UniqueConstraint: named, deferrable, nulls not distinct, with a condition, on an expression', async () => {
-      const { connection } = await databaseWith('django', 'base.sql');
-      const snapshot = await snapshotOf(connection);
-      const constraints = [
-        'public.museum_collection.museum_collection_unique_name_in_parent',
-        'public.museum_loan.museum_loan_one_loan_per_day',
-        'public.museum_artifact.museum_artifact_unique_maker_title'
-      ];
-      const indexes = [
-        'public.museum_loan.museum_loan_one_open_loan',
-        'public.museum_maker.museum_maker_name_lower_uniq'
-      ];
-
-      const constraintFacts = factsOf(snapshot, constraints, constraintFact);
-      const flags = factsOf(snapshot, constraints, constraintFlagsFact);
-      const indexFacts = factsOf(snapshot, indexes, indexFact);
-
-      // Constraints as kind | columns | referenced table | referenced columns | on update |
-      // on delete | definition
-      expect(constraintFacts).toEqual({
-        'public.museum_collection.museum_collection_unique_name_in_parent':
-          'unique | 8,2 | null | null | null | null | UNIQUE (parent_id, name)',
-        'public.museum_loan.museum_loan_one_loan_per_day':
-          'unique | 6,2 | null | null | null | null | UNIQUE (artifact_id, lent_on) DEFERRABLE INITIALLY DEFERRED',
-        'public.museum_artifact.museum_artifact_unique_maker_title':
-          'unique | 21,3 | null | null | null | null | UNIQUE NULLS NOT DISTINCT (maker_id, title)'
-      });
-      // Each as deferrable | deferred | validated | match
-      expect(flags).toEqual({
-        'public.museum_collection.museum_collection_unique_name_in_parent':
-          'false | false | true | null',
-        'public.museum_loan.museum_loan_one_loan_per_day': 'true | true | true | null',
-        'public.museum_artifact.museum_artifact_unique_maker_title': 'false | false | true | null'
-      });
-      // Indexes as unique | method | columns (0 for an expression) | definition
-      expect(indexFacts).toEqual({
-        'public.museum_loan.museum_loan_one_open_loan':
-          'true | btree | 6 | CREATE UNIQUE INDEX museum_loan_one_open_loan ON public.museum_loan USING btree (artifact_id) WHERE (NOT returned)',
-        'public.museum_maker.museum_maker_name_lower_uniq':
-          'true | btree | 0 | CREATE UNIQUE INDEX museum_maker_name_lower_uniq ON public.museum_maker USING btree (lower((name)::text))'
-      });
-    });
-
-    test('reads a unique index that treats nulls as equal, which is no constraint', async () => {
-      const { connection } = await databaseWith('django', 'base.sql');
-      const snapshot = await snapshotOf(connection);
-      const names = ['public.museum_artifact.artifact_maker_year_once'];
-
-      const facts = factsOf(snapshot, names, indexFact);
-      const flags = factsOf(snapshot, names, indexFlagsFact);
-      const listing = listingOf(snapshot);
-
-      // Unique | method | columns | definition
-      expect(facts).toEqual({
-        'public.museum_artifact.artifact_maker_year_once':
-          'true | btree | 21,7 | CREATE UNIQUE INDEX artifact_maker_year_once ON public.museum_artifact USING btree (maker_id, year_made) NULLS NOT DISTINCT'
-      });
-      // Included columns | nulls not distinct
-      expect(flags).toEqual({ 'public.museum_artifact.artifact_maker_year_once': ' | true' });
-      // A unique index made on its own has no constraint
-      expect(listing.constraints).not.toContain(
-        'public.museum_artifact.artifact_maker_year_once unique'
-      );
-    });
-
-    test('reads foreign keys: all deferrable, the self-reference, to_field, a long name, another schema', async () => {
-      const { connection } = await databaseWith('django', 'base.sql');
-      const snapshot = await snapshotOf(connection);
-      const names = [
-        'public.museum_collection.museum_collection_parent_id_7d3e8c52_fk_museum_collection_id',
-        'public.museum_artifact.museum_artifact_collection_id_0f4d6a92_fk_museum_collection_id',
-        'public.museum_artifact.museum_artifact_location_id_5c9e2d74_fk_storage_location_id',
-        'public.museum_loan.museum_loan_institution_id_1b8e4c60_fk_museum_institution_code',
-        'public.museum_insurance.museum_insurance_artifact_id_0c5e8b71_fk_museum_artifact_id',
-        'public.museum_maker_collections.museum_maker_collect_collection_id_d4e5f6a7_fk_museum_co',
-        'archive.artifact_log.artifact_log_artifact_id_9a4d6e02_fk_museum_artifact_id'
-      ];
-
-      const facts = factsOf(snapshot, names, constraintFact);
-      const flags = factsOf(snapshot, names, constraintFlagsFact);
-
-      // Each as kind | columns | referenced table | referenced columns | on update | on delete |
-      // definition
-      expect(facts).toEqual({
-        'public.museum_collection.museum_collection_parent_id_7d3e8c52_fk_museum_collection_id':
-          'foreign-key | 8 | public.museum_collection | 1 | no action | no action | FOREIGN KEY (parent_id) REFERENCES public.museum_collection(id) DEFERRABLE INITIALLY DEFERRED',
-        'public.museum_artifact.museum_artifact_collection_id_0f4d6a92_fk_museum_collection_id':
-          'foreign-key | 20 | public.museum_collection | 1 | no action | no action | FOREIGN KEY (collection_id) REFERENCES public.museum_collection(id) DEFERRABLE INITIALLY DEFERRED',
-        'public.museum_artifact.museum_artifact_location_id_5c9e2d74_fk_storage_location_id':
-          'foreign-key | 22 | public.storage_location | 1 | no action | no action | FOREIGN KEY (location_id) REFERENCES public.storage_location(id) DEFERRABLE INITIALLY DEFERRED',
-        'public.museum_loan.museum_loan_institution_id_1b8e4c60_fk_museum_institution_code':
-          'foreign-key | 7 | public.museum_institution | 2 | no action | no action | FOREIGN KEY (institution_id) REFERENCES public.museum_institution(code) DEFERRABLE INITIALLY DEFERRED',
-        'public.museum_insurance.museum_insurance_artifact_id_0c5e8b71_fk_museum_artifact_id':
-          'foreign-key | 1 | public.museum_artifact | 1 | no action | no action | FOREIGN KEY (artifact_id) REFERENCES public.museum_artifact(id) DEFERRABLE INITIALLY DEFERRED',
-        'public.museum_maker_collections.museum_maker_collect_collection_id_d4e5f6a7_fk_museum_co':
-          'foreign-key | 3 | public.museum_collection | 1 | no action | no action | FOREIGN KEY (collection_id) REFERENCES public.museum_collection(id) DEFERRABLE INITIALLY DEFERRED',
-        'archive.artifact_log.artifact_log_artifact_id_9a4d6e02_fk_museum_artifact_id':
-          'foreign-key | 4 | public.museum_artifact | 1 | no action | no action | FOREIGN KEY (artifact_id) REFERENCES public.museum_artifact(id) DEFERRABLE INITIALLY DEFERRED'
-      });
-      // Each as deferrable | deferred | validated | match
-      expect(flags).toEqual({
-        'public.museum_collection.museum_collection_parent_id_7d3e8c52_fk_museum_collection_id':
-          'true | true | true | simple',
-        'public.museum_artifact.museum_artifact_collection_id_0f4d6a92_fk_museum_collection_id':
-          'true | true | true | simple',
-        'public.museum_artifact.museum_artifact_location_id_5c9e2d74_fk_storage_location_id':
-          'true | true | true | simple',
-        'public.museum_loan.museum_loan_institution_id_1b8e4c60_fk_museum_institution_code':
-          'true | true | true | simple',
-        'public.museum_insurance.museum_insurance_artifact_id_0c5e8b71_fk_museum_artifact_id':
-          'true | true | true | simple',
-        'public.museum_maker_collections.museum_maker_collect_collection_id_d4e5f6a7_fk_museum_co':
-          'true | true | true | simple',
-        'archive.artifact_log.artifact_log_artifact_id_9a4d6e02_fk_museum_artifact_id':
-          'true | true | true | simple'
-      });
-    });
-
-    test('holds no constraint for the foreign key made with db_constraint = False', async () => {
-      const { connection } = await databaseWith('django', 'base.sql');
-
-      const listing = listingOf(await snapshotOf(connection));
-
-      // The loan's insurer_id has its index (museum_loan_insurer_id_6f0a2b94) and no constraint
-      expect(listing.constraints.filter((name) => name.startsWith('public.museum_loan.'))).toEqual([
-        'public.museum_loan.museum_loan_artifact_id_93d2a7f5_fk_museum_artifact_id foreign-key',
-        'public.museum_loan.museum_loan_institution_id_1b8e4c60_fk_museum_institution_code foreign-key',
-        'public.museum_loan.museum_loan_one_loan_per_day unique',
-        'public.museum_loan.museum_loan_pkey primary-key'
-      ]);
-    });
-
-    test('reads checks (one column, two columns, PositiveIntegerField) and the exclusion constraint', async () => {
-      const { connection } = await databaseWith('django', 'base.sql');
-      const names = [
-        'public.museum_artifact.museum_artifact_copies_check',
-        'public.museum_maker.museum_maker_rank_check',
-        'public.museum_artifact.museum_artifact_weight_nonneg',
-        'public.museum_maker.museum_maker_died_after_born',
-        'public.museum_exhibition.museum_exhibition_ends_after_starts',
-        'public.museum_exhibition.museum_exhibition_no_room_overlap'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, constraintFact);
-
-      // Each as kind | columns | referenced table | referenced columns | on update | on delete |
-      // definition
-      expect(facts).toEqual({
-        'public.museum_artifact.museum_artifact_copies_check':
-          'check | 8 | null | null | null | null | CHECK ((copies >= 0))',
-        'public.museum_maker.museum_maker_rank_check':
-          'check | 7 | null | null | null | null | CHECK ((rank >= 0))',
-        'public.museum_artifact.museum_artifact_weight_nonneg':
-          'check | 9 | null | null | null | null | CHECK ((weight_kg >= (0)::numeric))',
-        'public.museum_maker.museum_maker_died_after_born':
-          'check | 5,4 | null | null | null | null | CHECK ((died_on >= born_on))',
-        'public.museum_exhibition.museum_exhibition_ends_after_starts':
-          'check | 4,3 | null | null | null | null | CHECK ((ends_at > starts_at))',
-        'public.museum_exhibition.museum_exhibition_no_room_overlap':
-          "exclusion | 5,0 | null | null | null | null | EXCLUDE USING gist (room_number WITH =, tstzrange(starts_at, ends_at, '[)'::text) WITH &&)"
-      });
-    });
-
-    test('reads the stored form of a check and the index behind a key or an exclusion', async () => {
-      const { connection } = await databaseWith('django', 'base.sql');
-      const names = [
-        'public.museum_artifact.museum_artifact_copies_check',
-        'public.museum_artifact.museum_artifact_weight_nonneg',
-        'public.museum_maker.museum_maker_died_after_born',
-        'public.museum_exhibition.museum_exhibition_ends_after_starts',
-        'public.museum_exhibition.museum_exhibition_no_room_overlap',
-        'public.museum_artifact.museum_artifact_pkey',
-        'public.museum_artifact.museum_artifact_collection_id_0f4d6a92_fk_museum_collection_id'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, storedConstraintFact);
-
-      // Each as the check's stored expression | whether the key has an index behind it
-      expect(facts).toEqual({
-        'public.museum_artifact.museum_artifact_copies_check': `${COPIES_CHECK_STORED} | none`,
-        'public.museum_artifact.museum_artifact_weight_nonneg': `${WEIGHT_CHECK_STORED} | none`,
-        'public.museum_maker.museum_maker_died_after_born': `${DIED_AFTER_BORN_STORED} | none`,
-        'public.museum_exhibition.museum_exhibition_ends_after_starts': `${ENDS_AFTER_STORED} | none`,
-        'public.museum_exhibition.museum_exhibition_no_room_overlap': 'null | an index',
-        'public.museum_artifact.museum_artifact_pkey': 'null | an index',
-        'public.museum_artifact.museum_artifact_collection_id_0f4d6a92_fk_museum_collection_id':
-          'null | none'
-      });
-    });
-
-    test('reads Meta.indexes: named, descending, partial, on an expression, gin, opclasses, include', async () => {
-      const { connection } = await databaseWith('django', 'base.sql');
-      const snapshot = await snapshotOf(connection);
-      const names = [
-        'public.museum_artifact.artifact_title_idx',
-        'public.museum_artifact.artifact_coll_created_idx',
-        'public.museum_artifact.artifact_display_idx',
-        'public.museum_artifact.artifact_upper_title_idx',
-        'public.museum_artifact.artifact_tags_gin',
-        'public.museum_artifact.artifact_title_trgm',
-        'public.museum_artifact.artifact_title_pattern',
-        'public.museum_artifact.artifact_year_incl'
-      ];
-
-      const facts = factsOf(snapshot, names, indexFact);
-      const flags = factsOf(snapshot, names, indexFlagsFact);
-
-      // Each as unique | method | columns (0 for an expression) | definition
-      expect(facts).toEqual({
-        'public.museum_artifact.artifact_title_idx':
-          'false | btree | 3 | CREATE INDEX artifact_title_idx ON public.museum_artifact USING btree (title)',
-        'public.museum_artifact.artifact_coll_created_idx':
-          'false | btree | 20,14 | CREATE INDEX artifact_coll_created_idx ON public.museum_artifact USING btree (collection_id, created_at DESC)',
-        'public.museum_artifact.artifact_display_idx':
-          'false | btree | 3 | CREATE INDEX artifact_display_idx ON public.museum_artifact USING btree (title) WHERE is_on_display',
-        'public.museum_artifact.artifact_upper_title_idx':
-          'false | btree | 0 | CREATE INDEX artifact_upper_title_idx ON public.museum_artifact USING btree (upper((title)::text))',
-        'public.museum_artifact.artifact_tags_gin':
-          'false | gin | 16 | CREATE INDEX artifact_tags_gin ON public.museum_artifact USING gin (tags)',
-        'public.museum_artifact.artifact_title_trgm':
-          'false | gin | 3 | CREATE INDEX artifact_title_trgm ON public.museum_artifact USING gin (title public.gin_trgm_ops)',
-        'public.museum_artifact.artifact_title_pattern':
-          'false | btree | 3 | CREATE INDEX artifact_title_pattern ON public.museum_artifact USING btree (title varchar_pattern_ops)',
-        'public.museum_artifact.artifact_year_incl':
-          'false | btree | 7 | CREATE INDEX artifact_year_incl ON public.museum_artifact USING btree (year_made) INCLUDE (collection_id)'
-      });
-      // Each as the included columns | nulls not distinct
-      expect(flags).toEqual({
-        'public.museum_artifact.artifact_title_idx': ' | false',
-        'public.museum_artifact.artifact_coll_created_idx': ' | false',
-        'public.museum_artifact.artifact_display_idx': ' | false',
-        'public.museum_artifact.artifact_upper_title_idx': ' | false',
-        'public.museum_artifact.artifact_tags_gin': ' | false',
-        'public.museum_artifact.artifact_title_trgm': ' | false',
-        'public.museum_artifact.artifact_title_pattern': ' | false',
-        'public.museum_artifact.artifact_year_incl': '20 | false'
-      });
-    });
-
-    test('reads the stored form of an index’s expression and condition', async () => {
-      const { connection } = await databaseWith('django', 'base.sql');
-      const names = [
-        'public.museum_artifact.artifact_display_idx',
-        'public.museum_artifact.artifact_upper_title_idx',
-        'public.museum_maker.museum_maker_name_lower_uniq',
-        'public.museum_loan.museum_loan_one_open_loan',
-        'public.museum_artifact.artifact_title_idx'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, storedIndexFact);
-
-      // Each as expressions | WHERE condition, both stored; null for an index with neither
-      expect(facts).toEqual({
-        'public.museum_artifact.artifact_display_idx': `null | ${DISPLAY_PREDICATE_STORED}`,
-        'public.museum_artifact.artifact_upper_title_idx': `${UPPER_TITLE_STORED} | null`,
-        'public.museum_maker.museum_maker_name_lower_uniq': `${LOWER_NAME_STORED} | null`,
-        'public.museum_loan.museum_loan_one_open_loan': `null | ${OPEN_LOAN_PREDICATE_STORED}`,
-        'public.museum_artifact.artifact_title_idx': 'null | null'
-      });
-    });
-
-    test('reads the index of a foreign key and the _like twin of an indexed or unique varchar', async () => {
-      const { connection } = await databaseWith('django', 'base.sql');
-      const names = [
-        'public.museum_artifact.museum_artifact_maker_id_a37b5e18',
-        'public.museum_maker.museum_maker_slug_4c8e1d37',
-        'public.museum_maker.museum_maker_slug_4c8e1d37_like',
-        'public.museum_collection.museum_collection_slug_2b9f4a1c_like',
-        'public.museum_loan.museum_loan_institution_id_1b8e4c60_like',
-        'public.museum_loan.museum_loan_insurer_id_6f0a2b94',
-        'archive.artifact_log.artifact_log_artifact_id_9a4d6e02'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, indexFact);
-
-      // Each as unique | method | columns | definition
-      expect(facts).toEqual({
-        'public.museum_artifact.museum_artifact_maker_id_a37b5e18':
-          'false | btree | 21 | CREATE INDEX museum_artifact_maker_id_a37b5e18 ON public.museum_artifact USING btree (maker_id)',
-        'public.museum_maker.museum_maker_slug_4c8e1d37':
-          'false | btree | 6 | CREATE INDEX museum_maker_slug_4c8e1d37 ON public.museum_maker USING btree (slug)',
-        'public.museum_maker.museum_maker_slug_4c8e1d37_like':
-          'false | btree | 6 | CREATE INDEX museum_maker_slug_4c8e1d37_like ON public.museum_maker USING btree (slug varchar_pattern_ops)',
-        'public.museum_collection.museum_collection_slug_2b9f4a1c_like':
-          'false | btree | 3 | CREATE INDEX museum_collection_slug_2b9f4a1c_like ON public.museum_collection USING btree (slug varchar_pattern_ops)',
-        'public.museum_loan.museum_loan_institution_id_1b8e4c60_like':
-          'false | btree | 7 | CREATE INDEX museum_loan_institution_id_1b8e4c60_like ON public.museum_loan USING btree (institution_id varchar_pattern_ops)',
-        'public.museum_loan.museum_loan_insurer_id_6f0a2b94':
-          'false | btree | 8 | CREATE INDEX museum_loan_insurer_id_6f0a2b94 ON public.museum_loan USING btree (insurer_id)',
-        'archive.artifact_log.artifact_log_artifact_id_9a4d6e02':
-          'false | btree | 4 | CREATE INDEX artifact_log_artifact_id_9a4d6e02 ON archive.artifact_log USING btree (artifact_id)'
-      });
-    });
-
-    test('reads the enum type with its labels in order', async () => {
-      const { connection } = await databaseWith('django', 'base.sql');
-
-      const labels = enumLabels(await snapshotOf(connection));
-
-      expect(labels).toEqual({ 'public.artifact_status': ['on_display', 'in_storage', 'on_loan'] });
-    });
-  });
-
-  describe('the snapshot after the migration', () => {
-    test('holds every table, column, constraint, index and enum the catalog holds', async () => {
-      const { connection, sql } = await databaseWith('django', 'base.sql', 'migration.sql');
-
-      const listing = listingOf(await snapshotOf(connection));
-
-      expect(listing).toEqual(await catalogListing(sql, ['public.django_migrations']));
-      expect({
-        tables: listing.tables.length,
-        columns: listing.columns.length,
-        constraints: listing.constraints.length,
-        indexes: listing.indexes.length,
-        enums: listing.enums.length
-      }).toEqual({ tables: 15, columns: 98, constraints: 51, indexes: 36, enums: 2 });
-    });
-  });
-
-  describe('a database read twice', () => {
-    test('shows no change after the migration', async () => {
-      const { connection } = await databaseWith('django', 'base.sql', 'migration.sql');
-
-      const first = await snapshotOf(connection);
-      const second = await snapshotOf(connection);
-
-      expect(diffSnapshots(first, second, { sameDatabase: true })).toEqual([]);
-    });
-  });
-
-  describe('two databases made from the same SQL', () => {
-    test('show no difference after the migration', async () => {
-      const one = await databaseWith('django', 'base.sql', 'migration.sql');
-      const other = await databaseWith('django', 'base.sql', 'migration.sql');
-
-      const changes = diffSnapshots(
-        await snapshotOf(one.connection),
-        await snapshotOf(other.connection),
-        { sameDatabase: false }
-      );
-
-      expect(changes).toEqual([]);
-    });
-  });
-
-  describe('the migration', () => {
-    test('is told exactly, by PostgreSQL’s ids, in the database it ran in', async () => {
-      const { connection, sql } = await databaseWith('django', 'base.sql');
-      const before = await snapshotOf(connection);
-      await sql.query(stackSql('django', 'migration.sql'));
-      const after = await snapshotOf(connection);
-
-      const changes = diffSnapshots(before, after, { sameDatabase: true });
-
-      // Typed as unknown so the expected list may hold matchers where a field is an oid
-      expect<unknown>(changes).toEqual(MIGRATION_BY_IDS);
-    });
-
-    test('is told by name across a database at the base and one with the migration run', async () => {
-      const base = await databaseWith('django', 'base.sql');
-      const migrated = await databaseWith('django', 'base.sql', 'migration.sql');
-
-      const changes = diffSnapshots(
-        await snapshotOf(base.connection),
-        await snapshotOf(migrated.connection),
-        { sameDatabase: false }
-      );
-
-      expect<unknown>(changes).toEqual(MIGRATION_BY_NAME);
-    });
-  });
-});
+  },
+  { versions: 'every' }
+);

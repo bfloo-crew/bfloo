@@ -45,14 +45,16 @@ const COLUMNS_QUERY = `SELECT c.table_schema AS schema, c.table_name AS "table",
   JOIN information_schema.tables t USING (table_schema, table_name)
   WHERE t.table_type = 'BASE TABLE' AND c.table_schema NOT IN ('pg_catalog', 'information_schema')`;
 
-// The constraints of those tables with their kind in the snapshot's words
+// The constraints of those tables with their kind in the snapshot's words. A NOT NULL, which
+// PostgreSQL 18 keeps as a constraint of kind n, is a column's property in the snapshot on every
+// major, so the listing leaves it out as the snapshot does (as of 2026-11-25).
 const CONSTRAINTS_QUERY = `SELECT n.nspname AS schema, r.relname AS "table", c.conname AS name,
     CASE c.contype WHEN 'p' THEN 'primary-key' WHEN 'u' THEN 'unique' WHEN 'f' THEN 'foreign-key'
-      WHEN 'c' THEN 'check' ELSE 'exclusion' END AS kind
+      WHEN 'c' THEN 'check' WHEN 'x' THEN 'exclusion' END AS kind
   FROM pg_constraint c
   JOIN pg_class r ON r.oid = c.conrelid
   JOIN pg_namespace n ON n.oid = r.relnamespace
-  WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')`;
+  WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND c.contype <> 'n'`;
 
 // The indexes no constraint backs: one named like a primary key, unique or exclusion constraint
 // of its table is that constraint's

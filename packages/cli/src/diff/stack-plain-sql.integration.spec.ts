@@ -1,6 +1,6 @@
 // The plain SQL stack: a parcel delivery service's schema written as migration files of plain SQL
 // (src/test/stacks/plain-sql/base.sql), as Flyway, dbmate, golang-migrate or goose run them, and a
-// pull request's migration on it (migration.sql), read as snapshots from the run's PostgreSQL 16
+// pull request's migration on it (migration.sql), read as snapshots from the run's PostgreSQL
 // and compared: what the snapshot holds of the schema, that the same database or the same SQL shows
 // no difference, and what the migration did, told by PostgreSQL's ids in one database and by name
 // across two
@@ -11,6 +11,7 @@ import type { Client } from 'pg';
 import { describePostgres } from '@bfloo/test-harness';
 
 import type { Snapshot } from '../snapshot/types.ts';
+import { onServer } from '../test/node-trees.fixtures.ts';
 import {
   catalogListing,
   columnFact,
@@ -1245,679 +1246,696 @@ const MIGRATION_BY_NAME = [
   }
 ];
 
-describePostgres('the plain SQL stack', () => {
-  describe('the snapshot of the base', () => {
-    test('holds every table, column, constraint, index and enum the catalog holds', async () => {
-      const { connection, sql } = await databaseWith('plain-sql', 'base.sql');
+describePostgres(
+  'the plain SQL stack',
+  () => {
+    describe('the snapshot of the base', () => {
+      test('reads the ids: serial, bigserial, identity, uuid, natural and composite keys', async () => {
+        const { connection } = await databaseWith('plain-sql', 'base.sql');
+        const names = [
+          'public.vehicles.id',
+          'public.customers.id',
+          'public.addresses.id',
+          'public.LabelTemplate.id',
+          'public.drivers.id',
+          'public.depots.code',
+          'public.stops.route_id',
+          'public.stops.seq',
+          'billing.invoices.id',
+          'billing.invoices.number',
+          'public.scans.id',
+          'public.notifications.id'
+        ];
 
-      const listing = listingOf(await snapshotOf(connection));
+        const facts = factsOf(await snapshotOf(connection), names, columnFact);
 
-      expect(listing).toEqual(
-        await catalogListingWithoutCopies(sql, ['public.flyway_schema_history'])
-      );
-      expect({
-        tables: listing.tables,
-        columns: listing.columns.length,
-        constraints: listing.constraints.length,
-        indexes: listing.indexes.length,
-        enums: listing.enums.length
-      }).toEqual({
-        tables: [
-          'billing.invoices',
-          'billing.payments',
-          'public.LabelTemplate',
-          'public.addresses',
-          'public.audit_entries',
-          'public.customers',
-          'public.delivery_notes',
-          'public.depots',
-          'public.discounts',
-          'public.drivers',
-          'public.notifications',
-          'public.notifications_email',
-          'public.notifications_other',
-          'public.parcels',
-          'public.routes',
-          'public.scans',
-          'public.scans_2026_09',
-          'public.scans_2026_10',
-          'public.scans_2026_11',
-          'public.stops',
-          'public.vehicles'
-        ],
-        columns: 144,
-        constraints: 48,
-        indexes: 19,
-        enums: 5
+        // Each as type | notNull | default | identity | generated | collation
+        expect(facts).toEqual({
+          'public.vehicles.id': `integer | true | nextval('public.vehicles_id_seq'::regclass) | null | null | null`,
+          'public.customers.id': `bigint | true | nextval('public.customers_id_seq'::regclass) | null | null | null`,
+          'public.addresses.id': 'bigint | true | null | always | null | null',
+          'public.LabelTemplate.id': 'integer | true | null | by default | null | null',
+          'public.drivers.id': 'uuid | true | gen_random_uuid() | null | null | null',
+          'public.depots.code': 'text | true | null | null | null | null',
+          'public.stops.route_id': 'bigint | true | null | null | null | null',
+          'public.stops.seq': 'smallint | true | null | null | null | null',
+          'billing.invoices.id': `integer | true | nextval('billing.invoices_id_seq'::regclass) | null | null | null`,
+          'billing.invoices.number': `bigint | true | nextval('billing.invoice_number_seq'::regclass) | null | null | null`,
+          'public.scans.id': `bigint | true | nextval('public.scans_id_seq'::regclass) | null | null | null`,
+          'public.notifications.id': 'bigint | true | null | null | null | null'
+        });
+      });
+
+      test('reads the numbers, the text and the times as PostgreSQL holds them', async () => {
+        const { connection } = await databaseWith('plain-sql', 'base.sql');
+        const names = [
+          'public.customers.email',
+          'public.customers.country',
+          'public.addresses.line1',
+          'public.addresses.floor',
+          'public.customers.loyalty_points',
+          'public.parcels.weight_g',
+          'public.parcels.declared_value',
+          'public.parcels.length_cm',
+          'public.vehicles.fuel_per_100km',
+          'public.vehicles.in_service',
+          'public.vehicles.last_service',
+          'public.customers.created_at',
+          'public.customers.closed_at',
+          'public.depots.opens_at',
+          'public.drivers.max_shift',
+          'public.drivers.hired_on',
+          'public.depots.region',
+          'public.parcels.tracking_code'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, columnFact);
+
+        // Each as type | notNull | default | identity | generated | collation
+        expect(facts).toEqual({
+          'public.customers.email': 'text | true | null | null | null | null',
+          'public.customers.country': `character(2) | true | 'DE'::bpchar | null | null | null`,
+          'public.addresses.line1': 'character varying(120) | true | null | null | null | null',
+          'public.addresses.floor': 'smallint | false | null | null | null | null',
+          'public.customers.loyalty_points': 'integer | true | 0 | null | null | null',
+          'public.parcels.weight_g': 'integer | true | null | null | null | null',
+          'public.parcels.declared_value': 'numeric(12,2) | false | null | null | null | null',
+          'public.parcels.length_cm': 'numeric(6,1) | false | null | null | null | null',
+          'public.vehicles.fuel_per_100km': 'real | false | null | null | null | null',
+          'public.vehicles.in_service': 'boolean | true | false | null | null | null',
+          'public.vehicles.last_service': 'date | false | null | null | null | null',
+          'public.customers.created_at':
+            'timestamp with time zone | true | now() | null | null | null',
+          'public.customers.closed_at':
+            'timestamp without time zone | false | null | null | null | null',
+          'public.depots.opens_at': `time without time zone | true | '06:00:00'::time without time zone | null | null | null`,
+          'public.drivers.max_shift': `interval | true | '09:00:00'::interval | null | null | null`,
+          'public.drivers.hired_on': 'date | true | CURRENT_DATE | null | null | null',
+          'public.depots.region': `text | true | 'north'::text | null | null | "C"`,
+          'public.parcels.tracking_code': 'text | true | null | null | null | "C"'
+        });
+      });
+
+      test('reads arrays, documents, ranges, a domain, an enum and the generated columns', async () => {
+        const { connection } = await databaseWith('plain-sql', 'base.sql');
+        const names = [
+          'public.drivers.skills',
+          'public.drivers.rest_days',
+          'public.parcels.tags',
+          'public.drivers.profile',
+          'public.drivers.photo',
+          'public.drivers.last_ip',
+          'public.scans.device_id',
+          'public.routes.planned_window',
+          'public.addresses.postcode',
+          'public.parcels.status',
+          'billing.invoices.state',
+          'public.parcels.eta',
+          'billing.invoices.tax_rate',
+          'public.parcels.volume_l',
+          'public.parcels.search',
+          'billing.invoices.gross',
+          'public.LabelTemplate.widthMm',
+          'public.LabelTemplate.default'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, columnFact);
+
+        // Each as type | notNull | default | identity | generated | collation
+        expect(facts).toEqual({
+          'public.drivers.skills': `text[] | true | '{}'::text[] | null | null | null`,
+          'public.drivers.rest_days': 'integer[] | false | ARRAY[6, 7] | null | null | null',
+          'public.parcels.tags': 'text[] | false | null | null | null | null',
+          'public.drivers.profile': `jsonb | true | '{}'::jsonb | null | null | null`,
+          'public.drivers.photo': 'bytea | false | null | null | null | null',
+          'public.drivers.last_ip': 'inet | false | null | null | null | null',
+          'public.scans.device_id': 'uuid | false | null | null | null | null',
+          'public.routes.planned_window': 'tstzrange | true | null | null | null | null',
+          'public.addresses.postcode': 'public.postcode | true | null | null | null | null',
+          'public.parcels.status': `public.parcel_status | true | 'created'::public.parcel_status | null | null | null`,
+          'billing.invoices.state': `public.invoice_state | true | 'draft'::public.invoice_state | null | null | null`,
+          'public.parcels.eta': 'date | false | (CURRENT_DATE + 3) | null | null | null',
+          'billing.invoices.tax_rate': 'numeric(5,4) | true | 0.19 | null | null | null',
+          'public.parcels.volume_l':
+            'numeric(10,3) | false | null | null | (((length_cm * width_cm) * height_cm) / (1000)::numeric) | null',
+          'public.parcels.search': `tsvector | false | null | null | to_tsvector('english'::regconfig, COALESCE(description, ''::text)) | null`,
+          'billing.invoices.gross':
+            'numeric(12,2) | false | null | null | (net * ((1)::numeric + tax_rate)) | null',
+          'public.LabelTemplate.widthMm': 'smallint | true | 100 | null | null | null',
+          'public.LabelTemplate.default': 'boolean | true | false | null | null | null'
+        });
+      });
+
+      test('reads primary keys, inline, at the table’s end, natural and composite', async () => {
+        const { connection } = await databaseWith('plain-sql', 'base.sql');
+        const names = [
+          'public.customers.customers_pkey',
+          'public.routes.routes_pkey',
+          'public.depots.depots_pkey',
+          'public.stops.stops_pkey',
+          'public.scans.scans_pkey',
+          'public.notifications.notifications_pkey',
+          'public.LabelTemplate.LabelTemplate_pkey',
+          'billing.invoices.invoices_pkey'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, constraintFact);
+
+        // Each as kind | columns | referenced table | referenced columns | on update | on delete |
+        // definition
+        expect(facts).toEqual({
+          'public.customers.customers_pkey':
+            'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
+          'public.routes.routes_pkey':
+            'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
+          'public.depots.depots_pkey':
+            'primary-key | 1 | null | null | null | null | PRIMARY KEY (code)',
+          'public.stops.stops_pkey':
+            'primary-key | 1,2 | null | null | null | null | PRIMARY KEY (route_id, seq)',
+          'public.scans.scans_pkey':
+            'primary-key | 1,3 | null | null | null | null | PRIMARY KEY (id, scanned_at)',
+          'public.notifications.notifications_pkey':
+            'primary-key | 1,3 | null | null | null | null | PRIMARY KEY (id, channel)',
+          'public.LabelTemplate.LabelTemplate_pkey':
+            'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
+          'billing.invoices.invoices_pkey':
+            'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)'
+        });
+      });
+
+      test('reads uniques, named and named by PostgreSQL, and NULLS NOT DISTINCT', async () => {
+        const { connection } = await databaseWith('plain-sql', 'base.sql');
+        const names = [
+          'public.customers.customers_email_key',
+          'public.parcels.parcels_tracking_code_key',
+          'public.vehicles.vehicles_plate_key',
+          'public.addresses.addresses_customer_id_line1_key',
+          'public.addresses.addresses_customer_id_line2_key',
+          'billing.invoices.invoices_number_key'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, constraintFact);
+
+        // Each as kind | columns | referenced table | referenced columns | on update | on delete |
+        // definition
+        expect(facts).toEqual({
+          'public.customers.customers_email_key':
+            'unique | 2 | null | null | null | null | UNIQUE (email)',
+          'public.parcels.parcels_tracking_code_key':
+            'unique | 2 | null | null | null | null | UNIQUE (tracking_code)',
+          'public.vehicles.vehicles_plate_key':
+            'unique | 2 | null | null | null | null | UNIQUE (plate)',
+          'public.addresses.addresses_customer_id_line1_key':
+            'unique | 2,3 | null | null | null | null | UNIQUE (customer_id, line1)',
+          'public.addresses.addresses_customer_id_line2_key':
+            'unique | 2,4 | null | null | null | null | UNIQUE NULLS NOT DISTINCT (customer_id, line2)',
+          'billing.invoices.invoices_number_key':
+            'unique | 2 | null | null | null | null | UNIQUE (number)'
+        });
+      });
+
+      test('reads each action of a foreign key, the self-reference and the composite one', async () => {
+        const { connection } = await databaseWith('plain-sql', 'base.sql');
+        const names = [
+          'public.customers.customers_referred_by_fkey',
+          'public.addresses.addresses_customer_id_fkey',
+          'public.parcels.parcels_customer_id_fkey',
+          'public.vehicles.vehicles_depot_code_fkey',
+          'public.routes.routes_depot_code_fkey',
+          'public.routes.routes_vehicle_fk',
+          'public.routes.routes_driver_id_fkey',
+          'public.stops.stops_route_id_fkey',
+          'public.stops.stops_address_id_fkey',
+          'public.parcels.parcels_route_stop_fkey',
+          'public.scans.scans_parcel_id_fkey',
+          'billing.payments.payments_invoice_id_fkey'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, constraintFact);
+
+        // Each as kind | columns | referenced table | referenced columns | on update | on delete |
+        // definition
+        expect(facts).toEqual({
+          'public.customers.customers_referred_by_fkey':
+            'foreign-key | 6 | public.customers | 1 | no action | set null | FOREIGN KEY (referred_by) REFERENCES public.customers(id) ON DELETE SET NULL',
+          'public.addresses.addresses_customer_id_fkey':
+            'foreign-key | 2 | public.customers | 1 | no action | cascade | FOREIGN KEY (customer_id) REFERENCES public.customers(id) ON DELETE CASCADE',
+          'public.parcels.parcels_customer_id_fkey':
+            'foreign-key | 3 | public.customers | 1 | no action | no action | FOREIGN KEY (customer_id) REFERENCES public.customers(id)',
+          'public.vehicles.vehicles_depot_code_fkey':
+            'foreign-key | 4 | public.depots | 1 | set default | set default | FOREIGN KEY (depot_code) REFERENCES public.depots(code) ON UPDATE SET DEFAULT ON DELETE SET DEFAULT',
+          'public.routes.routes_depot_code_fkey':
+            'foreign-key | 4 | public.depots | 1 | restrict | restrict | FOREIGN KEY (depot_code) REFERENCES public.depots(code) ON UPDATE RESTRICT ON DELETE RESTRICT',
+          'public.routes.routes_vehicle_fk':
+            'foreign-key | 3 | public.vehicles | 1 | no action | no action | FOREIGN KEY (vehicle_id) REFERENCES public.vehicles(id)',
+          'public.routes.routes_driver_id_fkey':
+            'foreign-key | 2 | public.drivers | 1 | set null | set null | FOREIGN KEY (driver_id) REFERENCES public.drivers(id) ON UPDATE SET NULL ON DELETE SET NULL',
+          'public.stops.stops_route_id_fkey':
+            'foreign-key | 1 | public.routes | 1 | cascade | cascade | FOREIGN KEY (route_id) REFERENCES public.routes(id) ON UPDATE CASCADE ON DELETE CASCADE',
+          'public.stops.stops_address_id_fkey':
+            'foreign-key | 3 | public.addresses | 1 | cascade | no action | FOREIGN KEY (address_id) REFERENCES public.addresses(id) MATCH FULL ON UPDATE CASCADE',
+          'public.parcels.parcels_route_stop_fkey':
+            'foreign-key | 6,7 | public.stops | 1,2 | no action | no action | FOREIGN KEY (route_id, stop_seq) REFERENCES public.stops(route_id, seq) MATCH FULL DEFERRABLE INITIALLY DEFERRED',
+          'public.scans.scans_parcel_id_fkey':
+            'foreign-key | 2 | public.parcels | 1 | no action | cascade | FOREIGN KEY (parcel_id) REFERENCES public.parcels(id) ON DELETE CASCADE',
+          'billing.payments.payments_invoice_id_fkey':
+            'foreign-key | 2 | billing.invoices | 1 | cascade | cascade | FOREIGN KEY (invoice_id) REFERENCES billing.invoices(id) ON UPDATE CASCADE ON DELETE CASCADE'
+        });
+      });
+
+      test('reads the flags of a foreign key: deferrable, deferred, NOT VALID and the match', async () => {
+        const { connection } = await databaseWith('plain-sql', 'base.sql');
+        const names = [
+          'public.parcels.parcels_route_stop_fkey',
+          'public.parcels.parcels_destination_id_fkey',
+          'billing.invoices.invoices_customer_id_fkey',
+          'public.stops.stops_address_id_fkey',
+          'public.parcels.parcels_customer_id_fkey',
+          'public.parcels.parcels_declared_value_check',
+          'public.parcels.parcels_weight_g_check',
+          'public.customers.customers_pkey'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, constraintFlagsFact);
+
+        // Each as deferrable | deferred | validated | match, the match being null for a constraint
+        // that is not a foreign key
+        expect(facts).toEqual({
+          'public.parcels.parcels_route_stop_fkey': 'true | true | true | full',
+          'public.parcels.parcels_destination_id_fkey': 'true | false | true | simple',
+          'billing.invoices.invoices_customer_id_fkey': 'false | false | false | simple',
+          'public.stops.stops_address_id_fkey': 'false | false | true | full',
+          'public.parcels.parcels_customer_id_fkey': 'false | false | true | simple',
+          'public.parcels.parcels_declared_value_check': 'false | false | false | null',
+          'public.parcels.parcels_weight_g_check': 'false | false | true | null',
+          'public.customers.customers_pkey': 'false | false | true | null'
+        });
+      });
+
+      test('reads checks, inline, named, over several columns and calling a function, and the exclusion', async () => {
+        const { connection } = await databaseWith('plain-sql', 'base.sql');
+        const names = [
+          'public.parcels.parcels_weight_g_check',
+          'public.depots.depots_capacity_check',
+          'public.parcels.parcels_tracking_code_check',
+          'public.parcels.parcels_dims_check',
+          'public.depots.depots_hours_check',
+          'public.parcels.parcels_declared_value_check',
+          'billing.invoices.invoices_due_check',
+          'public.discounts.discounts_percent_check',
+          'public.routes.routes_vehicle_overlap_excl'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, constraintFact);
+
+        // Each as kind | columns | referenced table | referenced columns | on update | on delete |
+        // definition
+        expect(facts).toEqual({
+          'public.parcels.parcels_weight_g_check':
+            'check | 10 | null | null | null | null | CHECK ((weight_g > 0))',
+          'public.depots.depots_capacity_check':
+            'check | 6 | null | null | null | null | CHECK ((capacity > 0))',
+          'public.parcels.parcels_tracking_code_check':
+            'check | 2 | null | null | null | null | CHECK (((length(tracking_code) >= 8) AND (length(tracking_code) <= 20)))',
+          'public.parcels.parcels_dims_check':
+            'check | 12,13,14 | null | null | null | null | CHECK (((length_cm > (0)::numeric) AND (width_cm > (0)::numeric) AND (height_cm > (0)::numeric)))',
+          'public.depots.depots_hours_check':
+            'check | 4,5 | null | null | null | null | CHECK ((opens_at < closes_at))',
+          'public.parcels.parcels_declared_value_check':
+            'check | 11 | null | null | null | null | CHECK ((declared_value >= (0)::numeric)) NOT VALID',
+          'billing.invoices.invoices_due_check':
+            'check | 9,8 | null | null | null | null | CHECK (((due_on IS NULL) OR (due_on >= issued_on)))',
+          'public.discounts.discounts_percent_check':
+            'check | 2 | null | null | null | null | CHECK (((percent >= 1) AND (percent <= 100)))',
+          'public.routes.routes_vehicle_overlap_excl':
+            'exclusion | 3,6 | null | null | null | null | EXCLUDE USING gist (vehicle_id WITH =, planned_window WITH &&)'
+        });
+      });
+
+      test('reads the stored form of a check and the index behind a key', async () => {
+        const { connection } = await databaseWith('plain-sql', 'base.sql');
+        const names = [
+          'public.parcels.parcels_weight_g_check',
+          'public.parcels.parcels_declared_value_check',
+          'public.depots.depots_hours_check',
+          'public.customers.customers_pkey',
+          'public.addresses.addresses_customer_id_line1_key',
+          'public.routes.routes_vehicle_overlap_excl',
+          'public.parcels.parcels_customer_id_fkey'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, storedConstraintFact);
+
+        // Each as the check's stored expression | whether the constraint has an index behind it
+        expect<unknown>(facts).toEqual(
+          onServer(connection, {
+            'public.parcels.parcels_weight_g_check': `${WEIGHT_CHECK_STORED} | none`,
+            'public.parcels.parcels_declared_value_check': `${DECLARED_VALUE_CHECK_STORED} | none`,
+            'public.depots.depots_hours_check': `${HOURS_CHECK_STORED} | none`,
+            'public.customers.customers_pkey': 'null | an index',
+            'public.addresses.addresses_customer_id_line1_key': 'null | an index',
+            'public.routes.routes_vehicle_overlap_excl': 'null | an index',
+            'public.parcels.parcels_customer_id_fkey': 'null | none'
+          })
+        );
+      });
+
+      test('reads btree indexes: composite, unique, partial, on an expression, descending, with an operator class', async () => {
+        const { connection } = await databaseWith('plain-sql', 'base.sql');
+        const names = [
+          'public.parcels.parcels_created_at_idx',
+          'public.parcels.parcels_status_created_idx',
+          'public.stops.stops_route_address_idx',
+          'public.parcels.parcels_fragile_idx',
+          'public.customers.customers_open_email_idx',
+          'public.customers.customers_email_lower_idx',
+          'public.parcels.parcels_eta_idx',
+          'public.parcels.parcels_tracking_prefix_idx',
+          'public.drivers.drivers_licence_idx'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, indexFact);
+
+        // Each as unique | method | columns (0 for an expression) | definition
+        expect(facts).toEqual({
+          'public.parcels.parcels_created_at_idx':
+            'false | btree | 20 | CREATE INDEX parcels_created_at_idx ON public.parcels USING btree (created_at)',
+          'public.parcels.parcels_status_created_idx':
+            'false | btree | 8,20 | CREATE INDEX parcels_status_created_idx ON public.parcels USING btree (status, created_at)',
+          'public.stops.stops_route_address_idx':
+            'true | btree | 1,3 | CREATE UNIQUE INDEX stops_route_address_idx ON public.stops USING btree (route_id, address_id)',
+          'public.parcels.parcels_fragile_idx':
+            'false | btree | 20 | CREATE INDEX parcels_fragile_idx ON public.parcels USING btree (created_at) WHERE fragile',
+          'public.customers.customers_open_email_idx':
+            'true | btree | 2 | CREATE UNIQUE INDEX customers_open_email_idx ON public.customers USING btree (email) WHERE (closed_at IS NULL)',
+          'public.customers.customers_email_lower_idx':
+            'false | btree | 0 | CREATE INDEX customers_email_lower_idx ON public.customers USING btree (lower(email))',
+          'public.parcels.parcels_eta_idx':
+            'false | btree | 21 | CREATE INDEX parcels_eta_idx ON public.parcels USING btree (eta DESC NULLS LAST)',
+          'public.parcels.parcels_tracking_prefix_idx':
+            'false | btree | 2 | CREATE INDEX parcels_tracking_prefix_idx ON public.parcels USING btree (tracking_code text_pattern_ops)',
+          'public.drivers.drivers_licence_idx':
+            'true | btree | 3 | CREATE UNIQUE INDEX drivers_licence_idx ON public.drivers USING btree (licence) NULLS NOT DISTINCT'
+        });
+      });
+
+      test('reads indexes of the other methods: gin, gist, hash and brin', async () => {
+        const { connection } = await databaseWith('plain-sql', 'base.sql');
+        const names = [
+          'public.drivers.drivers_profile_idx',
+          'public.parcels.parcels_search_idx',
+          'public.LabelTemplate.LabelTemplate_layout_idx',
+          'public.routes.routes_window_idx',
+          'public.vehicles.vehicles_plate_hash_idx',
+          'public.parcels.parcels_created_brin_idx'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, indexFact);
+
+        // Each as unique | method | columns | definition
+        expect(facts).toEqual({
+          'public.drivers.drivers_profile_idx':
+            'false | gin | 8 | CREATE INDEX drivers_profile_idx ON public.drivers USING gin (profile)',
+          'public.parcels.parcels_search_idx':
+            'false | gin | 18 | CREATE INDEX parcels_search_idx ON public.parcels USING gin (search)',
+          'public.LabelTemplate.LabelTemplate_layout_idx':
+            'false | gin | 5 | CREATE INDEX "LabelTemplate_layout_idx" ON public."LabelTemplate" USING gin (layout jsonb_path_ops)',
+          'public.routes.routes_window_idx':
+            'false | gist | 6 | CREATE INDEX routes_window_idx ON public.routes USING gist (planned_window)',
+          'public.vehicles.vehicles_plate_hash_idx':
+            'false | hash | 2 | CREATE INDEX vehicles_plate_hash_idx ON public.vehicles USING hash (plate)',
+          'public.parcels.parcels_created_brin_idx':
+            'false | brin | 20 | CREATE INDEX parcels_created_brin_idx ON public.parcels USING brin (created_at)'
+        });
+      });
+
+      test('reads what an index carries besides its key: INCLUDE columns and storage options', async () => {
+        const { connection } = await databaseWith('plain-sql', 'base.sql');
+        const snapshot = await snapshotOf(connection);
+        const names = [
+          'public.parcels.parcels_customer_idx',
+          'public.addresses.addresses_postcode_idx',
+          'public.drivers.drivers_licence_idx'
+        ];
+
+        const flags = factsOf(snapshot, names, indexFlagsFact);
+        const options = factsOf(snapshot, names, optionsFact);
+
+        // Flags as the included columns | whether nulls count as equal; options as the storage
+        // options
+        expect(flags).toEqual({
+          'public.parcels.parcels_customer_idx': '10,20 | false',
+          'public.addresses.addresses_postcode_idx': ' | false',
+          'public.drivers.drivers_licence_idx': ' | true'
+        });
+        expect(options).toEqual({
+          'public.parcels.parcels_customer_idx': 'none',
+          'public.addresses.addresses_postcode_idx': 'fillfactor=70',
+          'public.drivers.drivers_licence_idx': 'none'
+        });
+      });
+
+      test('reads the stored form of an index’s expression and condition', async () => {
+        const { connection } = await databaseWith('plain-sql', 'base.sql');
+        const names = [
+          'public.customers.customers_email_lower_idx',
+          'public.customers.customers_open_email_idx',
+          'public.parcels.parcels_fragile_idx',
+          'public.parcels.parcels_status_created_idx'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, storedIndexFact);
+
+        // Each as expressions | WHERE condition, both stored; null for an index with neither
+        expect<unknown>(facts).toEqual(
+          onServer(connection, {
+            'public.customers.customers_email_lower_idx': `${EMAIL_LOWER_STORED} | null`,
+            'public.customers.customers_open_email_idx': `null | ${OPEN_PREDICATE_STORED}`,
+            'public.parcels.parcels_fragile_idx': `null | ${FRAGILE_PREDICATE_STORED}`,
+            'public.parcels.parcels_status_created_idx': 'null | null'
+          })
+        );
+      });
+
+      test('reads the partitioned tables, with an index on the parent and none copied to a partition', async () => {
+        const { connection } = await databaseWith('plain-sql', 'base.sql');
+        const snapshot = await snapshotOf(connection);
+        const indexNames = [
+          'public.scans.scans_parcel_idx',
+          'public.notifications.notifications_unsent_idx',
+          'public.scans_2026_10.scans_2026_10_parcel_id_scanned_at_idx'
+        ];
+        const constraintNames = [
+          'public.scans.scans_pkey',
+          'public.scans_2026_10.scans_2026_10_pkey',
+          'public.scans_2026_10.scans_parcel_id_fkey'
+        ];
+
+        const partitioned = snapshot.tables
+          .filter((table) => table.kind === 'partitioned')
+          .map((table) => `${table.namespace}.${table.name}`);
+        const indexes = factsOf(snapshot, indexNames, indexFact);
+        const constraints = factsOf(snapshot, constraintNames, constraintFlagsFact);
+
+        // The partitions are tables of their own; the indexes print ON ONLY, as PostgreSQL does for
+        // the parent's, and the parent's key is there while the copies of it and of the foreign key
+        // on the partition are not
+        expect(partitioned).toEqual(['public.notifications', 'public.scans']);
+        expect(indexes).toEqual({
+          'public.scans.scans_parcel_idx':
+            'false | btree | 2,3 | CREATE INDEX scans_parcel_idx ON ONLY public.scans USING btree (parcel_id, scanned_at DESC)',
+          'public.notifications.notifications_unsent_idx':
+            'false | btree | 2 | CREATE INDEX notifications_unsent_idx ON ONLY public.notifications USING btree (customer_id) WHERE (sent_at IS NULL)',
+          'public.scans_2026_10.scans_2026_10_parcel_id_scanned_at_idx': 'missing'
+        });
+        expect(constraints).toEqual({
+          'public.scans.scans_pkey': 'false | false | true | null',
+          'public.scans_2026_10.scans_2026_10_pkey': 'missing',
+          'public.scans_2026_10.scans_parcel_id_fkey': 'missing'
+        });
+      });
+
+      test('reads the five enum types with their labels in order', async () => {
+        const { connection } = await databaseWith('plain-sql', 'base.sql');
+
+        const labels = enumLabels(await snapshotOf(connection));
+
+        expect(labels).toEqual({
+          'public.delivery_speed': ['standard', 'express'],
+          'public.invoice_state': ['draft', 'sent', 'paid'],
+          'public.parcel_status': ['created', 'in_transit', 'delivered', 'returned'],
+          'public.scan_kind': ['pickup', 'depot_in', 'depot_out', 'delivery'],
+          'public.vehicle_kind': ['van', 'truck', 'bike']
+        });
+      });
+
+      test('holds exactly the constraints and indexes the tables of a trigger, a comment and a view declare', async () => {
+        const { connection } = await databaseWith('plain-sql', 'base.sql');
+
+        const snapshot = await snapshotOf(connection);
+
+        // The trigger hangs on customers; the comments and the view on parcels
+        expect({
+          customers: partsOf(snapshot, 'customers'),
+          parcels: partsOf(snapshot, 'parcels')
+        }).toEqual({
+          customers: {
+            constraints: ['customers_email_key', 'customers_pkey', 'customers_referred_by_fkey'],
+            indexes: ['customers_email_lower_idx', 'customers_open_email_idx']
+          },
+          parcels: {
+            constraints: [
+              'parcels_customer_id_fkey',
+              'parcels_declared_value_check',
+              'parcels_destination_id_fkey',
+              'parcels_dims_check',
+              'parcels_origin_id_fkey',
+              'parcels_pkey',
+              'parcels_route_stop_fkey',
+              'parcels_tracking_code_check',
+              'parcels_tracking_code_key',
+              'parcels_weight_g_check'
+            ],
+            indexes: [
+              'parcels_created_at_idx',
+              'parcels_created_brin_idx',
+              'parcels_customer_idx',
+              'parcels_eta_idx',
+              'parcels_fragile_idx',
+              'parcels_search_idx',
+              'parcels_status_created_idx',
+              'parcels_tracking_prefix_idx'
+            ]
+          }
+        });
       });
     });
 
-    test('reads the ids: serial, bigserial, identity, uuid, natural and composite keys', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-      const names = [
-        'public.vehicles.id',
-        'public.customers.id',
-        'public.addresses.id',
-        'public.LabelTemplate.id',
-        'public.drivers.id',
-        'public.depots.code',
-        'public.stops.route_id',
-        'public.stops.seq',
-        'billing.invoices.id',
-        'billing.invoices.number',
-        'public.scans.id',
-        'public.notifications.id'
-      ];
+    describe('a database read twice', () => {
+      test('shows no change after the migration', async () => {
+        const { connection } = await databaseWith('plain-sql', 'base.sql', 'migration.sql');
 
-      const facts = factsOf(await snapshotOf(connection), names, columnFact);
+        const first = await snapshotOf(connection);
+        const second = await snapshotOf(connection);
 
-      // Each as type | notNull | default | identity | generated | collation
-      expect(facts).toEqual({
-        'public.vehicles.id': `integer | true | nextval('public.vehicles_id_seq'::regclass) | null | null | null`,
-        'public.customers.id': `bigint | true | nextval('public.customers_id_seq'::regclass) | null | null | null`,
-        'public.addresses.id': 'bigint | true | null | always | null | null',
-        'public.LabelTemplate.id': 'integer | true | null | by default | null | null',
-        'public.drivers.id': 'uuid | true | gen_random_uuid() | null | null | null',
-        'public.depots.code': 'text | true | null | null | null | null',
-        'public.stops.route_id': 'bigint | true | null | null | null | null',
-        'public.stops.seq': 'smallint | true | null | null | null | null',
-        'billing.invoices.id': `integer | true | nextval('billing.invoices_id_seq'::regclass) | null | null | null`,
-        'billing.invoices.number': `bigint | true | nextval('billing.invoice_number_seq'::regclass) | null | null | null`,
-        'public.scans.id': `bigint | true | nextval('public.scans_id_seq'::regclass) | null | null | null`,
-        'public.notifications.id': 'bigint | true | null | null | null | null'
+        expect(diffSnapshots(first, second, { sameDatabase: true })).toEqual([]);
       });
     });
 
-    test('reads the numbers, the text and the times as PostgreSQL holds them', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-      const names = [
-        'public.customers.email',
-        'public.customers.country',
-        'public.addresses.line1',
-        'public.addresses.floor',
-        'public.customers.loyalty_points',
-        'public.parcels.weight_g',
-        'public.parcels.declared_value',
-        'public.parcels.length_cm',
-        'public.vehicles.fuel_per_100km',
-        'public.vehicles.in_service',
-        'public.vehicles.last_service',
-        'public.customers.created_at',
-        'public.customers.closed_at',
-        'public.depots.opens_at',
-        'public.drivers.max_shift',
-        'public.drivers.hired_on',
-        'public.depots.region',
-        'public.parcels.tracking_code'
-      ];
+    describe('two databases made from the same SQL', () => {
+      test('show no difference after the migration', async () => {
+        const one = await databaseWith('plain-sql', 'base.sql', 'migration.sql');
+        const other = await databaseWith('plain-sql', 'base.sql', 'migration.sql');
 
-      const facts = factsOf(await snapshotOf(connection), names, columnFact);
+        const changes = diffSnapshots(
+          await snapshotOf(one.connection),
+          await snapshotOf(other.connection),
+          { sameDatabase: false }
+        );
 
-      // Each as type | notNull | default | identity | generated | collation
-      expect(facts).toEqual({
-        'public.customers.email': 'text | true | null | null | null | null',
-        'public.customers.country': `character(2) | true | 'DE'::bpchar | null | null | null`,
-        'public.addresses.line1': 'character varying(120) | true | null | null | null | null',
-        'public.addresses.floor': 'smallint | false | null | null | null | null',
-        'public.customers.loyalty_points': 'integer | true | 0 | null | null | null',
-        'public.parcels.weight_g': 'integer | true | null | null | null | null',
-        'public.parcels.declared_value': 'numeric(12,2) | false | null | null | null | null',
-        'public.parcels.length_cm': 'numeric(6,1) | false | null | null | null | null',
-        'public.vehicles.fuel_per_100km': 'real | false | null | null | null | null',
-        'public.vehicles.in_service': 'boolean | true | false | null | null | null',
-        'public.vehicles.last_service': 'date | false | null | null | null | null',
-        'public.customers.created_at':
-          'timestamp with time zone | true | now() | null | null | null',
-        'public.customers.closed_at':
-          'timestamp without time zone | false | null | null | null | null',
-        'public.depots.opens_at': `time without time zone | true | '06:00:00'::time without time zone | null | null | null`,
-        'public.drivers.max_shift': `interval | true | '09:00:00'::interval | null | null | null`,
-        'public.drivers.hired_on': 'date | true | CURRENT_DATE | null | null | null',
-        'public.depots.region': `text | true | 'north'::text | null | null | "C"`,
-        'public.parcels.tracking_code': 'text | true | null | null | null | "C"'
+        expect(changes).toEqual([]);
       });
     });
 
-    test('reads arrays, documents, ranges, a domain, an enum and the generated columns', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-      const names = [
-        'public.drivers.skills',
-        'public.drivers.rest_days',
-        'public.parcels.tags',
-        'public.drivers.profile',
-        'public.drivers.photo',
-        'public.drivers.last_ip',
-        'public.scans.device_id',
-        'public.routes.planned_window',
-        'public.addresses.postcode',
-        'public.parcels.status',
-        'billing.invoices.state',
-        'public.parcels.eta',
-        'billing.invoices.tax_rate',
-        'public.parcels.volume_l',
-        'public.parcels.search',
-        'billing.invoices.gross',
-        'public.LabelTemplate.widthMm',
-        'public.LabelTemplate.default'
-      ];
+    describe('the migration', () => {
+      test('is told exactly, by PostgreSQL’s ids, in the database it ran in', async () => {
+        const { connection, sql } = await databaseWith('plain-sql', 'base.sql');
+        const before = await snapshotOf(connection);
+        await sql.query(stackSql('plain-sql', 'migration.sql'));
+        const after = await snapshotOf(connection);
 
-      const facts = factsOf(await snapshotOf(connection), names, columnFact);
+        const changes = diffSnapshots(before, after, { sameDatabase: true });
 
-      // Each as type | notNull | default | identity | generated | collation
-      expect(facts).toEqual({
-        'public.drivers.skills': `text[] | true | '{}'::text[] | null | null | null`,
-        'public.drivers.rest_days': 'integer[] | false | ARRAY[6, 7] | null | null | null',
-        'public.parcels.tags': 'text[] | false | null | null | null | null',
-        'public.drivers.profile': `jsonb | true | '{}'::jsonb | null | null | null`,
-        'public.drivers.photo': 'bytea | false | null | null | null | null',
-        'public.drivers.last_ip': 'inet | false | null | null | null | null',
-        'public.scans.device_id': 'uuid | false | null | null | null | null',
-        'public.routes.planned_window': 'tstzrange | true | null | null | null | null',
-        'public.addresses.postcode': 'public.postcode | true | null | null | null | null',
-        'public.parcels.status': `public.parcel_status | true | 'created'::public.parcel_status | null | null | null`,
-        'billing.invoices.state': `public.invoice_state | true | 'draft'::public.invoice_state | null | null | null`,
-        'public.parcels.eta': 'date | false | (CURRENT_DATE + 3) | null | null | null',
-        'billing.invoices.tax_rate': 'numeric(5,4) | true | 0.19 | null | null | null',
-        'public.parcels.volume_l':
-          'numeric(10,3) | false | null | null | (((length_cm * width_cm) * height_cm) / (1000)::numeric) | null',
-        'public.parcels.search': `tsvector | false | null | null | to_tsvector('english'::regconfig, COALESCE(description, ''::text)) | null`,
-        'billing.invoices.gross':
-          'numeric(12,2) | false | null | null | (net * ((1)::numeric + tax_rate)) | null',
-        'public.LabelTemplate.widthMm': 'smallint | true | 100 | null | null | null',
-        'public.LabelTemplate.default': 'boolean | true | false | null | null | null'
+        // Typed as unknown so the expected list may hold matchers where a field is an oid
+        expect<unknown>(changes).toEqual(onServer(connection, MIGRATION_BY_IDS));
+      });
+
+      test('is told by name across a database at the base and one with the migration run', async () => {
+        const base = await databaseWith('plain-sql', 'base.sql');
+        const migrated = await databaseWith('plain-sql', 'base.sql', 'migration.sql');
+
+        const changes = diffSnapshots(
+          await snapshotOf(base.connection),
+          await snapshotOf(migrated.connection),
+          { sameDatabase: false }
+        );
+
+        expect<unknown>(changes).toEqual(onServer(base.connection, MIGRATION_BY_NAME));
       });
     });
+  },
+  { versions: 'every' }
+);
 
-    test('reads primary keys, inline, at the table’s end, natural and composite', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-      const names = [
-        'public.customers.customers_pkey',
-        'public.routes.routes_pkey',
-        'public.depots.depots_pkey',
-        'public.stops.stops_pkey',
-        'public.scans.scans_pkey',
-        'public.notifications.notifications_pkey',
-        'public.LabelTemplate.LabelTemplate_pkey',
-        'billing.invoices.invoices_pkey'
-      ];
+// The snapshot against the catalog's own listing, on every major
+describePostgres(
+  'the plain SQL stack, against the catalog',
+  () => {
+    describe('the base', () => {
+      test('holds every table, column, constraint, index and enum the catalog holds', async () => {
+        const { connection, sql } = await databaseWith('plain-sql', 'base.sql');
 
-      const facts = factsOf(await snapshotOf(connection), names, constraintFact);
+        const listing = listingOf(await snapshotOf(connection));
 
-      // Each as kind | columns | referenced table | referenced columns | on update | on delete |
-      // definition
-      expect(facts).toEqual({
-        'public.customers.customers_pkey':
-          'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
-        'public.routes.routes_pkey':
-          'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
-        'public.depots.depots_pkey':
-          'primary-key | 1 | null | null | null | null | PRIMARY KEY (code)',
-        'public.stops.stops_pkey':
-          'primary-key | 1,2 | null | null | null | null | PRIMARY KEY (route_id, seq)',
-        'public.scans.scans_pkey':
-          'primary-key | 1,3 | null | null | null | null | PRIMARY KEY (id, scanned_at)',
-        'public.notifications.notifications_pkey':
-          'primary-key | 1,3 | null | null | null | null | PRIMARY KEY (id, channel)',
-        'public.LabelTemplate.LabelTemplate_pkey':
-          'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
-        'billing.invoices.invoices_pkey':
-          'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)'
-      });
-    });
-
-    test('reads uniques, named and named by PostgreSQL, and NULLS NOT DISTINCT', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-      const names = [
-        'public.customers.customers_email_key',
-        'public.parcels.parcels_tracking_code_key',
-        'public.vehicles.vehicles_plate_key',
-        'public.addresses.addresses_customer_id_line1_key',
-        'public.addresses.addresses_customer_id_line2_key',
-        'billing.invoices.invoices_number_key'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, constraintFact);
-
-      // Each as kind | columns | referenced table | referenced columns | on update | on delete |
-      // definition
-      expect(facts).toEqual({
-        'public.customers.customers_email_key':
-          'unique | 2 | null | null | null | null | UNIQUE (email)',
-        'public.parcels.parcels_tracking_code_key':
-          'unique | 2 | null | null | null | null | UNIQUE (tracking_code)',
-        'public.vehicles.vehicles_plate_key':
-          'unique | 2 | null | null | null | null | UNIQUE (plate)',
-        'public.addresses.addresses_customer_id_line1_key':
-          'unique | 2,3 | null | null | null | null | UNIQUE (customer_id, line1)',
-        'public.addresses.addresses_customer_id_line2_key':
-          'unique | 2,4 | null | null | null | null | UNIQUE NULLS NOT DISTINCT (customer_id, line2)',
-        'billing.invoices.invoices_number_key':
-          'unique | 2 | null | null | null | null | UNIQUE (number)'
-      });
-    });
-
-    test('reads each action of a foreign key, the self-reference and the composite one', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-      const names = [
-        'public.customers.customers_referred_by_fkey',
-        'public.addresses.addresses_customer_id_fkey',
-        'public.parcels.parcels_customer_id_fkey',
-        'public.vehicles.vehicles_depot_code_fkey',
-        'public.routes.routes_depot_code_fkey',
-        'public.routes.routes_vehicle_fk',
-        'public.routes.routes_driver_id_fkey',
-        'public.stops.stops_route_id_fkey',
-        'public.stops.stops_address_id_fkey',
-        'public.parcels.parcels_route_stop_fkey',
-        'public.scans.scans_parcel_id_fkey',
-        'billing.payments.payments_invoice_id_fkey'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, constraintFact);
-
-      // Each as kind | columns | referenced table | referenced columns | on update | on delete |
-      // definition
-      expect(facts).toEqual({
-        'public.customers.customers_referred_by_fkey':
-          'foreign-key | 6 | public.customers | 1 | no action | set null | FOREIGN KEY (referred_by) REFERENCES public.customers(id) ON DELETE SET NULL',
-        'public.addresses.addresses_customer_id_fkey':
-          'foreign-key | 2 | public.customers | 1 | no action | cascade | FOREIGN KEY (customer_id) REFERENCES public.customers(id) ON DELETE CASCADE',
-        'public.parcels.parcels_customer_id_fkey':
-          'foreign-key | 3 | public.customers | 1 | no action | no action | FOREIGN KEY (customer_id) REFERENCES public.customers(id)',
-        'public.vehicles.vehicles_depot_code_fkey':
-          'foreign-key | 4 | public.depots | 1 | set default | set default | FOREIGN KEY (depot_code) REFERENCES public.depots(code) ON UPDATE SET DEFAULT ON DELETE SET DEFAULT',
-        'public.routes.routes_depot_code_fkey':
-          'foreign-key | 4 | public.depots | 1 | restrict | restrict | FOREIGN KEY (depot_code) REFERENCES public.depots(code) ON UPDATE RESTRICT ON DELETE RESTRICT',
-        'public.routes.routes_vehicle_fk':
-          'foreign-key | 3 | public.vehicles | 1 | no action | no action | FOREIGN KEY (vehicle_id) REFERENCES public.vehicles(id)',
-        'public.routes.routes_driver_id_fkey':
-          'foreign-key | 2 | public.drivers | 1 | set null | set null | FOREIGN KEY (driver_id) REFERENCES public.drivers(id) ON UPDATE SET NULL ON DELETE SET NULL',
-        'public.stops.stops_route_id_fkey':
-          'foreign-key | 1 | public.routes | 1 | cascade | cascade | FOREIGN KEY (route_id) REFERENCES public.routes(id) ON UPDATE CASCADE ON DELETE CASCADE',
-        'public.stops.stops_address_id_fkey':
-          'foreign-key | 3 | public.addresses | 1 | cascade | no action | FOREIGN KEY (address_id) REFERENCES public.addresses(id) MATCH FULL ON UPDATE CASCADE',
-        'public.parcels.parcels_route_stop_fkey':
-          'foreign-key | 6,7 | public.stops | 1,2 | no action | no action | FOREIGN KEY (route_id, stop_seq) REFERENCES public.stops(route_id, seq) MATCH FULL DEFERRABLE INITIALLY DEFERRED',
-        'public.scans.scans_parcel_id_fkey':
-          'foreign-key | 2 | public.parcels | 1 | no action | cascade | FOREIGN KEY (parcel_id) REFERENCES public.parcels(id) ON DELETE CASCADE',
-        'billing.payments.payments_invoice_id_fkey':
-          'foreign-key | 2 | billing.invoices | 1 | cascade | cascade | FOREIGN KEY (invoice_id) REFERENCES billing.invoices(id) ON UPDATE CASCADE ON DELETE CASCADE'
-      });
-    });
-
-    test('reads the flags of a foreign key: deferrable, deferred, NOT VALID and the match', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-      const names = [
-        'public.parcels.parcels_route_stop_fkey',
-        'public.parcels.parcels_destination_id_fkey',
-        'billing.invoices.invoices_customer_id_fkey',
-        'public.stops.stops_address_id_fkey',
-        'public.parcels.parcels_customer_id_fkey',
-        'public.parcels.parcels_declared_value_check',
-        'public.parcels.parcels_weight_g_check',
-        'public.customers.customers_pkey'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, constraintFlagsFact);
-
-      // Each as deferrable | deferred | validated | match, the match being null for a constraint
-      // that is not a foreign key
-      expect(facts).toEqual({
-        'public.parcels.parcels_route_stop_fkey': 'true | true | true | full',
-        'public.parcels.parcels_destination_id_fkey': 'true | false | true | simple',
-        'billing.invoices.invoices_customer_id_fkey': 'false | false | false | simple',
-        'public.stops.stops_address_id_fkey': 'false | false | true | full',
-        'public.parcels.parcels_customer_id_fkey': 'false | false | true | simple',
-        'public.parcels.parcels_declared_value_check': 'false | false | false | null',
-        'public.parcels.parcels_weight_g_check': 'false | false | true | null',
-        'public.customers.customers_pkey': 'false | false | true | null'
-      });
-    });
-
-    test('reads checks, inline, named, over several columns and calling a function, and the exclusion', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-      const names = [
-        'public.parcels.parcels_weight_g_check',
-        'public.depots.depots_capacity_check',
-        'public.parcels.parcels_tracking_code_check',
-        'public.parcels.parcels_dims_check',
-        'public.depots.depots_hours_check',
-        'public.parcels.parcels_declared_value_check',
-        'billing.invoices.invoices_due_check',
-        'public.discounts.discounts_percent_check',
-        'public.routes.routes_vehicle_overlap_excl'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, constraintFact);
-
-      // Each as kind | columns | referenced table | referenced columns | on update | on delete |
-      // definition
-      expect(facts).toEqual({
-        'public.parcels.parcels_weight_g_check':
-          'check | 10 | null | null | null | null | CHECK ((weight_g > 0))',
-        'public.depots.depots_capacity_check':
-          'check | 6 | null | null | null | null | CHECK ((capacity > 0))',
-        'public.parcels.parcels_tracking_code_check':
-          'check | 2 | null | null | null | null | CHECK (((length(tracking_code) >= 8) AND (length(tracking_code) <= 20)))',
-        'public.parcels.parcels_dims_check':
-          'check | 12,13,14 | null | null | null | null | CHECK (((length_cm > (0)::numeric) AND (width_cm > (0)::numeric) AND (height_cm > (0)::numeric)))',
-        'public.depots.depots_hours_check':
-          'check | 4,5 | null | null | null | null | CHECK ((opens_at < closes_at))',
-        'public.parcels.parcels_declared_value_check':
-          'check | 11 | null | null | null | null | CHECK ((declared_value >= (0)::numeric)) NOT VALID',
-        'billing.invoices.invoices_due_check':
-          'check | 9,8 | null | null | null | null | CHECK (((due_on IS NULL) OR (due_on >= issued_on)))',
-        'public.discounts.discounts_percent_check':
-          'check | 2 | null | null | null | null | CHECK (((percent >= 1) AND (percent <= 100)))',
-        'public.routes.routes_vehicle_overlap_excl':
-          'exclusion | 3,6 | null | null | null | null | EXCLUDE USING gist (vehicle_id WITH =, planned_window WITH &&)'
-      });
-    });
-
-    test('reads the stored form of a check and the index behind a key', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-      const names = [
-        'public.parcels.parcels_weight_g_check',
-        'public.parcels.parcels_declared_value_check',
-        'public.depots.depots_hours_check',
-        'public.customers.customers_pkey',
-        'public.addresses.addresses_customer_id_line1_key',
-        'public.routes.routes_vehicle_overlap_excl',
-        'public.parcels.parcels_customer_id_fkey'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, storedConstraintFact);
-
-      // Each as the check's stored expression | whether the constraint has an index behind it
-      expect(facts).toEqual({
-        'public.parcels.parcels_weight_g_check': `${WEIGHT_CHECK_STORED} | none`,
-        'public.parcels.parcels_declared_value_check': `${DECLARED_VALUE_CHECK_STORED} | none`,
-        'public.depots.depots_hours_check': `${HOURS_CHECK_STORED} | none`,
-        'public.customers.customers_pkey': 'null | an index',
-        'public.addresses.addresses_customer_id_line1_key': 'null | an index',
-        'public.routes.routes_vehicle_overlap_excl': 'null | an index',
-        'public.parcels.parcels_customer_id_fkey': 'null | none'
-      });
-    });
-
-    test('reads btree indexes: composite, unique, partial, on an expression, descending, with an operator class', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-      const names = [
-        'public.parcels.parcels_created_at_idx',
-        'public.parcels.parcels_status_created_idx',
-        'public.stops.stops_route_address_idx',
-        'public.parcels.parcels_fragile_idx',
-        'public.customers.customers_open_email_idx',
-        'public.customers.customers_email_lower_idx',
-        'public.parcels.parcels_eta_idx',
-        'public.parcels.parcels_tracking_prefix_idx',
-        'public.drivers.drivers_licence_idx'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, indexFact);
-
-      // Each as unique | method | columns (0 for an expression) | definition
-      expect(facts).toEqual({
-        'public.parcels.parcels_created_at_idx':
-          'false | btree | 20 | CREATE INDEX parcels_created_at_idx ON public.parcels USING btree (created_at)',
-        'public.parcels.parcels_status_created_idx':
-          'false | btree | 8,20 | CREATE INDEX parcels_status_created_idx ON public.parcels USING btree (status, created_at)',
-        'public.stops.stops_route_address_idx':
-          'true | btree | 1,3 | CREATE UNIQUE INDEX stops_route_address_idx ON public.stops USING btree (route_id, address_id)',
-        'public.parcels.parcels_fragile_idx':
-          'false | btree | 20 | CREATE INDEX parcels_fragile_idx ON public.parcels USING btree (created_at) WHERE fragile',
-        'public.customers.customers_open_email_idx':
-          'true | btree | 2 | CREATE UNIQUE INDEX customers_open_email_idx ON public.customers USING btree (email) WHERE (closed_at IS NULL)',
-        'public.customers.customers_email_lower_idx':
-          'false | btree | 0 | CREATE INDEX customers_email_lower_idx ON public.customers USING btree (lower(email))',
-        'public.parcels.parcels_eta_idx':
-          'false | btree | 21 | CREATE INDEX parcels_eta_idx ON public.parcels USING btree (eta DESC NULLS LAST)',
-        'public.parcels.parcels_tracking_prefix_idx':
-          'false | btree | 2 | CREATE INDEX parcels_tracking_prefix_idx ON public.parcels USING btree (tracking_code text_pattern_ops)',
-        'public.drivers.drivers_licence_idx':
-          'true | btree | 3 | CREATE UNIQUE INDEX drivers_licence_idx ON public.drivers USING btree (licence) NULLS NOT DISTINCT'
-      });
-    });
-
-    test('reads indexes of the other methods: gin, gist, hash and brin', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-      const names = [
-        'public.drivers.drivers_profile_idx',
-        'public.parcels.parcels_search_idx',
-        'public.LabelTemplate.LabelTemplate_layout_idx',
-        'public.routes.routes_window_idx',
-        'public.vehicles.vehicles_plate_hash_idx',
-        'public.parcels.parcels_created_brin_idx'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, indexFact);
-
-      // Each as unique | method | columns | definition
-      expect(facts).toEqual({
-        'public.drivers.drivers_profile_idx':
-          'false | gin | 8 | CREATE INDEX drivers_profile_idx ON public.drivers USING gin (profile)',
-        'public.parcels.parcels_search_idx':
-          'false | gin | 18 | CREATE INDEX parcels_search_idx ON public.parcels USING gin (search)',
-        'public.LabelTemplate.LabelTemplate_layout_idx':
-          'false | gin | 5 | CREATE INDEX "LabelTemplate_layout_idx" ON public."LabelTemplate" USING gin (layout jsonb_path_ops)',
-        'public.routes.routes_window_idx':
-          'false | gist | 6 | CREATE INDEX routes_window_idx ON public.routes USING gist (planned_window)',
-        'public.vehicles.vehicles_plate_hash_idx':
-          'false | hash | 2 | CREATE INDEX vehicles_plate_hash_idx ON public.vehicles USING hash (plate)',
-        'public.parcels.parcels_created_brin_idx':
-          'false | brin | 20 | CREATE INDEX parcels_created_brin_idx ON public.parcels USING brin (created_at)'
-      });
-    });
-
-    test('reads what an index carries besides its key: INCLUDE columns and storage options', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-      const snapshot = await snapshotOf(connection);
-      const names = [
-        'public.parcels.parcels_customer_idx',
-        'public.addresses.addresses_postcode_idx',
-        'public.drivers.drivers_licence_idx'
-      ];
-
-      const flags = factsOf(snapshot, names, indexFlagsFact);
-      const options = factsOf(snapshot, names, optionsFact);
-
-      // Flags as the included columns | whether nulls count as equal; options as the storage
-      // options
-      expect(flags).toEqual({
-        'public.parcels.parcels_customer_idx': '10,20 | false',
-        'public.addresses.addresses_postcode_idx': ' | false',
-        'public.drivers.drivers_licence_idx': ' | true'
-      });
-      expect(options).toEqual({
-        'public.parcels.parcels_customer_idx': 'none',
-        'public.addresses.addresses_postcode_idx': 'fillfactor=70',
-        'public.drivers.drivers_licence_idx': 'none'
-      });
-    });
-
-    test('reads the stored form of an index’s expression and condition', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-      const names = [
-        'public.customers.customers_email_lower_idx',
-        'public.customers.customers_open_email_idx',
-        'public.parcels.parcels_fragile_idx',
-        'public.parcels.parcels_status_created_idx'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, storedIndexFact);
-
-      // Each as expressions | WHERE condition, both stored; null for an index with neither
-      expect(facts).toEqual({
-        'public.customers.customers_email_lower_idx': `${EMAIL_LOWER_STORED} | null`,
-        'public.customers.customers_open_email_idx': `null | ${OPEN_PREDICATE_STORED}`,
-        'public.parcels.parcels_fragile_idx': `null | ${FRAGILE_PREDICATE_STORED}`,
-        'public.parcels.parcels_status_created_idx': 'null | null'
-      });
-    });
-
-    test('reads the partitioned tables, with an index on the parent and none copied to a partition', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-      const snapshot = await snapshotOf(connection);
-      const indexNames = [
-        'public.scans.scans_parcel_idx',
-        'public.notifications.notifications_unsent_idx',
-        'public.scans_2026_10.scans_2026_10_parcel_id_scanned_at_idx'
-      ];
-      const constraintNames = [
-        'public.scans.scans_pkey',
-        'public.scans_2026_10.scans_2026_10_pkey',
-        'public.scans_2026_10.scans_parcel_id_fkey'
-      ];
-
-      const partitioned = snapshot.tables
-        .filter((table) => table.kind === 'partitioned')
-        .map((table) => `${table.namespace}.${table.name}`);
-      const indexes = factsOf(snapshot, indexNames, indexFact);
-      const constraints = factsOf(snapshot, constraintNames, constraintFlagsFact);
-
-      // The partitions are tables of their own; the indexes print ON ONLY, as PostgreSQL does for
-      // the parent's, and the parent's key is there while the copies of it and of the foreign key
-      // on the partition are not
-      expect(partitioned).toEqual(['public.notifications', 'public.scans']);
-      expect(indexes).toEqual({
-        'public.scans.scans_parcel_idx':
-          'false | btree | 2,3 | CREATE INDEX scans_parcel_idx ON ONLY public.scans USING btree (parcel_id, scanned_at DESC)',
-        'public.notifications.notifications_unsent_idx':
-          'false | btree | 2 | CREATE INDEX notifications_unsent_idx ON ONLY public.notifications USING btree (customer_id) WHERE (sent_at IS NULL)',
-        'public.scans_2026_10.scans_2026_10_parcel_id_scanned_at_idx': 'missing'
-      });
-      expect(constraints).toEqual({
-        'public.scans.scans_pkey': 'false | false | true | null',
-        'public.scans_2026_10.scans_2026_10_pkey': 'missing',
-        'public.scans_2026_10.scans_parcel_id_fkey': 'missing'
-      });
-    });
-
-    test('reads the five enum types with their labels in order', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-
-      const labels = enumLabels(await snapshotOf(connection));
-
-      expect(labels).toEqual({
-        'public.delivery_speed': ['standard', 'express'],
-        'public.invoice_state': ['draft', 'sent', 'paid'],
-        'public.parcel_status': ['created', 'in_transit', 'delivered', 'returned'],
-        'public.scan_kind': ['pickup', 'depot_in', 'depot_out', 'delivery'],
-        'public.vehicle_kind': ['van', 'truck', 'bike']
-      });
-    });
-
-    test('holds exactly the constraints and indexes the tables of a trigger, a comment and a view declare', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql');
-
-      const snapshot = await snapshotOf(connection);
-
-      // The trigger hangs on customers; the comments and the view on parcels
-      expect({
-        customers: partsOf(snapshot, 'customers'),
-        parcels: partsOf(snapshot, 'parcels')
-      }).toEqual({
-        customers: {
-          constraints: ['customers_email_key', 'customers_pkey', 'customers_referred_by_fkey'],
-          indexes: ['customers_email_lower_idx', 'customers_open_email_idx']
-        },
-        parcels: {
-          constraints: [
-            'parcels_customer_id_fkey',
-            'parcels_declared_value_check',
-            'parcels_destination_id_fkey',
-            'parcels_dims_check',
-            'parcels_origin_id_fkey',
-            'parcels_pkey',
-            'parcels_route_stop_fkey',
-            'parcels_tracking_code_check',
-            'parcels_tracking_code_key',
-            'parcels_weight_g_check'
+        expect(listing).toEqual(
+          await catalogListingWithoutCopies(sql, ['public.flyway_schema_history'])
+        );
+        expect({
+          tables: listing.tables,
+          columns: listing.columns.length,
+          constraints: listing.constraints.length,
+          indexes: listing.indexes.length,
+          enums: listing.enums.length
+        }).toEqual({
+          tables: [
+            'billing.invoices',
+            'billing.payments',
+            'public.LabelTemplate',
+            'public.addresses',
+            'public.audit_entries',
+            'public.customers',
+            'public.delivery_notes',
+            'public.depots',
+            'public.discounts',
+            'public.drivers',
+            'public.notifications',
+            'public.notifications_email',
+            'public.notifications_other',
+            'public.parcels',
+            'public.routes',
+            'public.scans',
+            'public.scans_2026_09',
+            'public.scans_2026_10',
+            'public.scans_2026_11',
+            'public.stops',
+            'public.vehicles'
           ],
-          indexes: [
-            'parcels_created_at_idx',
-            'parcels_created_brin_idx',
-            'parcels_customer_idx',
-            'parcels_eta_idx',
-            'parcels_fragile_idx',
-            'parcels_search_idx',
-            'parcels_status_created_idx',
-            'parcels_tracking_prefix_idx'
-          ]
-        }
+          columns: 144,
+          constraints: 48,
+          indexes: 19,
+          enums: 5
+        });
       });
     });
-  });
 
-  describe('the snapshot after the migration', () => {
-    test('holds every table, column, constraint, index and enum the catalog holds', async () => {
-      const { connection, sql } = await databaseWith('plain-sql', 'base.sql', 'migration.sql');
+    describe('after the migration', () => {
+      test('holds every table, column, constraint, index and enum the catalog holds', async () => {
+        const { connection, sql } = await databaseWith('plain-sql', 'base.sql', 'migration.sql');
 
-      const listing = listingOf(await snapshotOf(connection));
+        const listing = listingOf(await snapshotOf(connection));
 
-      expect(listing).toEqual(
-        await catalogListingWithoutCopies(sql, ['public.flyway_schema_history'])
-      );
-      expect({
-        tables: listing.tables.length,
-        columns: listing.columns.length,
-        constraints: listing.constraints.length,
-        indexes: listing.indexes.length,
-        enums: listing.enums.length
-      }).toEqual({ tables: 23, columns: 156, constraints: 53, indexes: 20, enums: 6 });
+        expect(listing).toEqual(
+          await catalogListingWithoutCopies(sql, ['public.flyway_schema_history'])
+        );
+        expect({
+          tables: listing.tables.length,
+          columns: listing.columns.length,
+          constraints: listing.constraints.length,
+          indexes: listing.indexes.length,
+          enums: listing.enums.length
+        }).toEqual({ tables: 23, columns: 156, constraints: 53, indexes: 20, enums: 6 });
+      });
     });
-  });
-
-  describe('a database read twice', () => {
-    test('shows no change after the migration', async () => {
-      const { connection } = await databaseWith('plain-sql', 'base.sql', 'migration.sql');
-
-      const first = await snapshotOf(connection);
-      const second = await snapshotOf(connection);
-
-      expect(diffSnapshots(first, second, { sameDatabase: true })).toEqual([]);
-    });
-  });
-
-  describe('two databases made from the same SQL', () => {
-    test('show no difference after the migration', async () => {
-      const one = await databaseWith('plain-sql', 'base.sql', 'migration.sql');
-      const other = await databaseWith('plain-sql', 'base.sql', 'migration.sql');
-
-      const changes = diffSnapshots(
-        await snapshotOf(one.connection),
-        await snapshotOf(other.connection),
-        { sameDatabase: false }
-      );
-
-      expect(changes).toEqual([]);
-    });
-  });
-
-  describe('the migration', () => {
-    test('is told exactly, by PostgreSQL’s ids, in the database it ran in', async () => {
-      const { connection, sql } = await databaseWith('plain-sql', 'base.sql');
-      const before = await snapshotOf(connection);
-      await sql.query(stackSql('plain-sql', 'migration.sql'));
-      const after = await snapshotOf(connection);
-
-      const changes = diffSnapshots(before, after, { sameDatabase: true });
-
-      // Typed as unknown so the expected list may hold matchers where a field is an oid
-      expect<unknown>(changes).toEqual(MIGRATION_BY_IDS);
-    });
-
-    test('is told by name across a database at the base and one with the migration run', async () => {
-      const base = await databaseWith('plain-sql', 'base.sql');
-      const migrated = await databaseWith('plain-sql', 'base.sql', 'migration.sql');
-
-      const changes = diffSnapshots(
-        await snapshotOf(base.connection),
-        await snapshotOf(migrated.connection),
-        { sameDatabase: false }
-      );
-
-      expect<unknown>(changes).toEqual(MIGRATION_BY_NAME);
-    });
-  });
-});
+  },
+  { versions: 'every' }
+);

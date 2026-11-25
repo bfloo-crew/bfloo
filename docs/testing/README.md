@@ -14,7 +14,7 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
   outside it: no file written, no child process, no database, no network, no real time, and no
   environment the test didn't build. Milliseconds each. [How to write one](unit.md).
 - **Integration tests** ask: **does our code agree with the real thing?** Our modules against real
-  files in a throwaway folder, a real git, and a real PostgreSQL 16 in Docker. A test takes
+  files in a throwaway folder, a real git, and a real PostgreSQL in Docker (15 to 18 for the specs that depend on the version). A test takes
   milliseconds once the real things are up; starting them costs seconds, once per run.
   [How to write one](integration.md).
 - **Binary tests** ask: **does `bfloo`, as it ships, do what a person sees?** The compiled binary,
@@ -237,7 +237,7 @@ The script lists the package's spec files itself and runs them in two lanes, eac
   `--pass-with-no-tests` to both lanes: a lane the pattern matches nothing in passes. The cost: a
   pattern that matches no test anywhere also exits with 0, so read the counts Bun prints.
 - **Every spec file runs at the same time as others**, so it shares nothing with them but the
-  package's one PostgreSQL server and the machine: see
+  package's PostgreSQL server of the pass and the machine: see
   [integration.md](integration.md#speed-and-flakiness) for what that asks of a spec.
 
 ### The log of a failed run

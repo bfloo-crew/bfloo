@@ -81,9 +81,10 @@ async function refusal(connection: DatabaseConnection, settings: ClientConfig) {
   return failure;
 }
 
-// openssl and the server's TLS, skipped where the run has no openssl
+// The certificates openssl makes, which no server's version changes: once, on the primary major.
+// Skipped where the run has no openssl
 describePostgres(
-  'TLS',
+  'TLS certificates',
   () => {
     describe('makeCertificates', () => {
       test('makes a certificate for localhost and 127.0.0.1, signed by the authority', () => {
@@ -171,7 +172,15 @@ describePostgres(
         expect(readdirSync(parent)).toEqual([]);
       });
     });
+  },
+  { tls: true }
+);
 
+// The server's TLS, the access rule and the group it names: on every major, as what the server
+// does with a connection and a role is the server's version's. Skipped where the run has no openssl
+describePostgres(
+  'TLS server',
+  () => {
     describe('the server', () => {
       // The server is on 127.0.0.1 alone, so the name localhost is asked of TLS by `servername`
       // rather than reached through DNS, which may give ::1 first: pg names no server to TLS
@@ -288,7 +297,7 @@ describePostgres(
       });
     });
   },
-  { tls: true }
+  { tls: true, versions: 'every' }
 );
 
 describe('makeCertificates, with an openssl that fails', () => {

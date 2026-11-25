@@ -1,7 +1,7 @@
 # Integration tests
 
 An integration test answers one question: **does our code agree with the real thing?** That means
-real files in a real folder, a real git and a real PostgreSQL 16. It runs our code against
+real files in a real folder, a real git and a real PostgreSQL. It runs our code against
 throwaway copies of each on this machine, so a run pays seconds to start them, once, and the
 PostgreSQL specs need Docker. In return it proves what no unit test can: that the file system, git,
 the driver, TLS and the server do what our code expects of them.
@@ -78,9 +78,9 @@ its tests need TLS, so a run without openssl skips only those. Tests that need n
 a plain `describe`, so they run without Docker too. Lint knows a suite by `describe` alone, so the
 titles and the tests are checked there.
 
-- the test script of a package whose specs use `describePostgres` starts **one PostgreSQL 16
-  container** for that package's run, before the first spec file, and removes it after the last,
-  also when the run fails or is interrupted (a run that has suites for every major,
+- the test script of a package whose specs use `describePostgres` starts **one PostgreSQL
+  container** per pass for that package's run, before the pass's first spec file, and removes it
+  after its last, also when the run fails or is interrupted (a run that has suites for every major,
   `{ versions: 'every' }`, then starts a server for each other major in turn, one at a time, as
   README.md's "Lanes and workers" says); a package with no such spec starts nothing;
 - the image is `postgres:16-alpine`, pinned by digest in
@@ -116,6 +116,64 @@ container it starts). Beside them, `playground.ts` holds the playground script's
 folders.
 
 **Files and git** need no Docker: their specs always run.
+
+## Choosing the versions a spec runs on
+
+Most specs do not care which PostgreSQL major answers, so a suite runs once, on 16. A spec whose
+result depends on the server's version says so, and the test script runs it on 15 to 18, each pass
+on a server of its own and under the same lane rules:
+
+```ts
+// Plain: runs once, on 16
+describePostgres('what a pooled connection does', () => { … });
+
+// Every major: runs on 15, 16, 17 and 18, each title ending with its version
+describePostgres('what the catalog holds', () => { … }, { versions: 'every' });
+
+// Every major in principle, but waiting: runs on 16 only, and is skipped and logged on the others
+describePostgres('what a report names', () => { … }, {
+  versions: 'every',
+  waits: 'TODO(postgres-versions): the CLI accepts only PostgreSQL 16 until it reads 15 to 18'
+});
+```
+
+When the expected value itself differs by major, a test states each one with `forMajor`, called
+inside the test body (the connection exists only there), never in a `test.each` table, which is
+built before any server is up:
+
+```ts
+test('names the clones of a foreign key', async () => {
+  const { connection } = await freshDatabase();
+
+  expect(await clonesOf(connection)).toEqual(
+    forMajor(connection, {
+      15: ['src_t_fkey1'],
+      16: ['src_t_fkey1'],
+      17: ['src_t_fkey1'],
+      18: ['src_t_fkey_1']
+    })
+  );
+});
+```
+
+The cost: a whole run takes about 3m 09s (it took 2m 23s with one major, as of 2026-11-25). A run
+given a path or `-t` takes one pass, on 16, and says so when a file it runs has `every` suites. To
+see one version's result, name it (or `all` for the four):
+
+```sh
+BFLOO_TEST_POSTGRES_VERSIONS=15 bun run --filter @bfloo/cli test <file>
+```
+
+When a test fails on one major, there are two cases, and no third:
+
+- **The expected value differs by version and the code is right:** state each version's value with
+  `forMajor`.
+- **The code reads or tells something wrongly on that version:** move the test into its own suite
+  declared `{ versions: 'every', waits }`, so it runs on 16 only until the code is fixed. The
+  `waits` is a `TODO(scope): …`: `TODO(postgres-18-kinds)` for a PostgreSQL 18 kind the snapshot
+  does not read, `TODO(postgres-versions)` for anything else.
+
+Never weaken an assertion to make it pass on every major, and never skip a test any other way.
 
 ## Every test starts from empty
 

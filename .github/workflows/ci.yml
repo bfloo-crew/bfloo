@@ -30,7 +30,11 @@ jobs:
     # skipped on a draft counts as passed, and a draft can't merge anyway
     if: ${{ github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # The PostgreSQL specs whose result depends on the server's version run on four majors, 15 to
+    # 18, each on a server of its own, one after the other. `bun run verify` took 3m 8s on a laptop
+    # with them, against 2m 23s with one major (measured on 2026-11-25); the runner was not
+    # measured, and has fewer cores than the laptop
+    timeout-minutes: 15
     permissions:
       contents: read
     env:

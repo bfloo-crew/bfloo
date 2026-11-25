@@ -1,4 +1,4 @@
-// `readServer` and `readOnly` against the run's PostgreSQL 16 and the stand-in: what a server says
+// `readServer` and `readOnly` against the run's PostgreSQL and the stand-in: what a server says
 // of itself with and without TLS, as a superuser or not, a session that can write nothing, and
 // each failure in words: a certificate authority's file, a closed port, a session ended halfway
 
@@ -68,284 +68,295 @@ async function withConnection<Result>(
   }
 }
 
-describePostgres("the run's server", () => {
-  describe('readOnly', () => {
-    // A transaction left open after a failure would refuse the next statement (25P02)
-    test('refuses a write in its transaction, and rolls it back, the connection still usable', async () => {
-      const { connection, sql } = await freshDatabase();
-      await sql.query('CREATE TABLE kept (n int)');
+describePostgres(
+  "the run's server",
+  () => {
+    describe('readOnly', () => {
+      // A transaction left open after a failure would refuse the next statement (25P02)
+      test('refuses a write in its transaction, and rolls it back, the connection still usable', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE kept (n int)');
 
-      const tried = await withConnection(connection, async (client) => ({
-        refused: await readOnly(
-          client,
-          (session) => session.query('INSERT INTO kept VALUES (1)'),
-          LIMIT
-        ).then(
-          () => undefined,
-          (error: unknown) => error
-        ),
-        after: (await client.query<{ n: number }>('SELECT 1 AS n')).rows
-      }));
+        const tried = await withConnection(connection, async (client) => ({
+          refused: await readOnly(
+            client,
+            (session) => session.query('INSERT INTO kept VALUES (1)'),
+            LIMIT
+          ).then(
+            () => undefined,
+            (error: unknown) => error
+          ),
+          after: (await client.query<{ n: number }>('SELECT 1 AS n')).rows
+        }));
 
-      expect({
-        ...tried,
-        rows: (await sql.query('SELECT count(*)::int AS n FROM kept')).rows
-      }).toEqual({
-        refused: expect.objectContaining({ code: '25006' }),
-        after: [{ n: 1 }],
-        rows: [{ n: 0 }]
+        expect({
+          ...tried,
+          rows: (await sql.query('SELECT count(*)::int AS n FROM kept')).rows
+        }).toEqual({
+          refused: expect.objectContaining({ code: '25006' }),
+          after: [{ n: 1 }],
+          rows: [{ n: 0 }]
+        });
       });
-    });
 
-    // Another session drops a table and adds a column between two reads of one transaction; read
-    // committed would show the second read the new state, a structure that never existed
-    test('gives every query one moment of the database', async () => {
-      const { connection, sql } = await freshDatabase();
-      await sql.query('CREATE TABLE dropped (n int); CREATE TABLE widened (n int)');
-      // The tables with their columns, as one text
-      const structure = `SELECT string_agg(c.relname || '.' || a.attname, ',' ORDER BY c.relname, a.attnum) AS s
+      // Another session drops a table and adds a column between two reads of one transaction; read
+      // committed would show the second read the new state, a structure that never existed
+      test('gives every query one moment of the database', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE dropped (n int); CREATE TABLE widened (n int)');
+        // The tables with their columns, as one text
+        const structure = `SELECT string_agg(c.relname || '.' || a.attname, ',' ORDER BY c.relname, a.attnum) AS s
         FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0
         WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'`;
 
-      const seen = await withConnection(connection, (client) =>
-        readOnly(
-          client,
-          async (session) => {
-            const before = await session.query<{ s: string }>(structure);
-            await sql.query('DROP TABLE dropped; ALTER TABLE widened ADD COLUMN extra int');
-            const after = await session.query<{ s: string }>(structure);
-            return { before: before.rows[0]?.s, after: after.rows[0]?.s };
-          },
-          LIMIT
-        )
-      );
-
-      expect({
-        ...seen,
-        now: (await sql.query<{ s: string }>(structure)).rows[0]?.s
-      }).toEqual({
-        before: 'dropped.n,widened.n',
-        after: 'dropped.n,widened.n',
-        now: 'widened.n,widened.extra'
-      });
-    });
-
-    // The server's own limit on each statement is set for the transaction only: inside it the
-    // limit is the one given, and after it the session has its own again
-    test('holds each statement to the time limit inside the transaction only', async () => {
-      const { connection } = await freshDatabase();
-
-      const seen = await withConnection(connection, async (client) => {
-        const limit = "SELECT current_setting('statement_timeout') AS t";
-        const before = await client.query<{ t: string }>(limit);
-        const inside = await readOnly(
-          client,
-          async (session) => {
-            const shown = await session.query<{ t: string }>(limit);
-            return shown.rows[0]?.t;
-          },
-          LIMIT
+        const seen = await withConnection(connection, (client) =>
+          readOnly(
+            client,
+            async (session) => {
+              const before = await session.query<{ s: string }>(structure);
+              await sql.query('DROP TABLE dropped; ALTER TABLE widened ADD COLUMN extra int');
+              const after = await session.query<{ s: string }>(structure);
+              return { before: before.rows[0]?.s, after: after.rows[0]?.s };
+            },
+            LIMIT
+          )
         );
-        const after = await client.query<{ t: string }>(limit);
-        return { before: before.rows[0]?.t, inside, after: after.rows[0]?.t };
+
+        expect({
+          ...seen,
+          now: (await sql.query<{ s: string }>(structure)).rows[0]?.s
+        }).toEqual({
+          before: 'dropped.n,widened.n',
+          after: 'dropped.n,widened.n',
+          now: 'widened.n,widened.extra'
+        });
       });
 
-      expect(seen).toEqual({ before: '0', inside: '10s', after: '0' });
+      // The server's own limit on each statement is set for the transaction only: inside it the
+      // limit is the one given, and after it the session has its own again
+      test('holds each statement to the time limit inside the transaction only', async () => {
+        const { connection } = await freshDatabase();
+
+        const seen = await withConnection(connection, async (client) => {
+          const limit = "SELECT current_setting('statement_timeout') AS t";
+          const before = await client.query<{ t: string }>(limit);
+          const inside = await readOnly(
+            client,
+            async (session) => {
+              const shown = await session.query<{ t: string }>(limit);
+              return shown.rows[0]?.t;
+            },
+            LIMIT
+          );
+          const after = await client.query<{ t: string }>(limit);
+          return { before: before.rows[0]?.t, inside, after: after.rows[0]?.t };
+        });
+
+        expect(seen).toEqual({ before: '0', inside: '10s', after: '0' });
+      });
+
+      // A statement that outlasts the limit given is stopped by the server (57014)
+      test('stops a statement that outlasts the limit given', async () => {
+        const { connection } = await freshDatabase();
+
+        const thrown = await withConnection(connection, (client) =>
+          readOnly(client, (session) => session.query('SELECT pg_sleep(0.5)'), 100).then(
+            () => undefined,
+            (error: unknown) => error
+          )
+        );
+
+        expect(thrown).toEqual(expect.objectContaining({ code: '57014' }));
+      });
+
+      // PostgreSQL reads 0 as "no timeout", so a limit of 0 sets none: it shows as 0, and a
+      // statement that takes a while runs to its end
+      test('sets no limit for 0, which PostgreSQL reads as none', async () => {
+        const { connection } = await freshDatabase();
+        const sleep = (session: Client) => session.query('SELECT pg_sleep(0.5)');
+
+        const seen = await withConnection(connection, async (client) => ({
+          shown: await readOnly(
+            client,
+            async (session) =>
+              (
+                await session.query<{ t: string }>(
+                  "SELECT current_setting('statement_timeout') AS t"
+                )
+              ).rows[0]?.t,
+            0
+          ),
+          unlimited: await readOnly(client, async (session) => (await sleep(session)).rowCount, 0)
+        }));
+
+        expect(seen).toEqual({ shown: '0', unlimited: 1 });
+      });
+
+      // The largest limit PostgreSQL takes goes through as it is, as does 0 above
+      test('takes the largest limit PostgreSQL takes', async () => {
+        const { connection } = await freshDatabase();
+
+        const seen = await withConnection(connection, (client) =>
+          readOnly(client, async () => 'ran', 2_147_483_647)
+        );
+
+        expect(seen).toBe('ran');
+      });
+
+      // The harness's own connection ends the session halfway, as an administrator would; the server
+      // says so with 57P01, or pg finds the connection gone, as the timing falls
+      test('gives what a session ended halfway threw, which explain says in words', async () => {
+        const { connection, sql } = await freshDatabase();
+
+        const thrown = await withConnection(connection, (client) =>
+          readOnly(
+            client,
+            async (session) => {
+              const { rows } = await session.query<{ pid: number }>(
+                'SELECT pg_backend_pid() AS pid'
+              );
+              await sql.query('SELECT pg_terminate_backend($1)', [rows[0]?.pid]);
+              return session.query('SELECT 1');
+            },
+            LIMIT
+          ).then(
+            () => undefined,
+            (error: unknown) => error
+          )
+        );
+
+        expect(plain(failureSentence(explain(thrown, settingsOf(connection), 'reading')))).toMatch(
+          /^127\.0\.0\.1:\d+ (ended the session, as an administrator or a shutdown stopped it|closed the connection partway): try again\.$/
+        );
+      });
+
+      test('gives what its work gave, and leaves the connection open', async () => {
+        const { connection } = await freshDatabase();
+
+        const read = await withConnection(connection, async (client) => ({
+          only: await readOnly(
+            client,
+            async (session) => {
+              const { rows } = await session.query<{ only: string }>(
+                "SELECT current_setting('transaction_read_only') AS only"
+              );
+              return rows[0]?.only;
+            },
+            LIMIT
+          ),
+          after: (await client.query<{ n: number }>('SELECT 1 AS n')).rows
+        }));
+
+        expect(read).toEqual({ only: 'on', after: [{ n: 1 }] });
+      });
     });
 
-    // A statement that outlasts the limit given is stopped by the server (57014)
-    test('stops a statement that outlasts the limit given', async () => {
-      const { connection } = await freshDatabase();
+    describe('readServer', () => {
+      // The server is told the settings' query limit, not their connect limit, which differs here
+      test('holds the read to the settings query limit, not the connect limit', async () => {
+        const { connection } = await freshDatabase();
+        const spy = spyOn(Client.prototype, 'query');
+        onTestFinished(() => spy.mockRestore());
 
-      const thrown = await withConnection(connection, (client) =>
-        readOnly(client, (session) => session.query('SELECT pg_sleep(0.5)'), 100).then(
-          () => undefined,
-          (error: unknown) => error
-        )
-      );
+        await readServer({ ...settingsOf(connection), limits: { connect: 20_000, query: 3_000 } });
 
-      expect(thrown).toEqual(expect.objectContaining({ code: '57014' }));
-    });
+        const statements = spy.mock.calls.map(([statement]) => statement);
 
-    // PostgreSQL reads 0 as "no timeout", so a limit of 0 sets none: it shows as 0, and a
-    // statement that takes a while runs to its end
-    test('sets no limit for 0, which PostgreSQL reads as none', async () => {
-      const { connection } = await freshDatabase();
-      const sleep = (session: Client) => session.query('SELECT pg_sleep(0.5)');
+        expect(statements).toContain('SET LOCAL statement_timeout = 3000');
+      });
 
-      const seen = await withConnection(connection, async (client) => ({
-        shown: await readOnly(
-          client,
-          async (session) =>
-            (await session.query<{ t: string }>("SELECT current_setting('statement_timeout') AS t"))
-              .rows[0]?.t,
-          0
-        ),
-        unlimited: await readOnly(client, async (session) => (await sleep(session)).rowCount, 0)
-      }));
+      // A relay ends the connection as the facts are asked for (it cuts on the statement that
+      // mentions `pg_stat_ssl`), with no word from the server, as a dropped network does; the
+      // server's own `57P01` is the session spec's above
+      test('says a connection closed partway through the read, and to try again', async () => {
+        const { connection } = await freshDatabase();
+        const relay = await cuttingRelay(connection, 'pg_stat_ssl');
 
-      expect(seen).toEqual({ shown: '0', unlimited: 1 });
-    });
+        expect(await readServer({ ...settingsOf(connection), ...relay })).toEqual({
+          problem: {
+            what: [`127.0.0.1:${relay.port} closed the connection partway`],
+            next: ['try again']
+          }
+        });
+      });
 
-    // The largest limit PostgreSQL takes goes through as it is, as does 0 above
-    test('takes the largest limit PostgreSQL takes', async () => {
-      const { connection } = await freshDatabase();
+      test('reads the version, the role, the database and no TLS from a server reached without it', async () => {
+        const { connection } = await freshDatabase();
 
-      const seen = await withConnection(connection, (client) =>
-        readOnly(client, async () => 'ran', 2_147_483_647)
-      );
+        expect(await readServer(settingsOf(connection))).toEqual({
+          server: {
+            versionNumber: expect.any(Number),
+            version: expect.stringMatching(new RegExp(`^${connection.major}\\.\\d+$`)),
+            role: 'postgres',
+            database: connection.database,
+            superuser: true,
+            tls: null
+          }
+        });
+      });
 
-      expect(seen).toBe('ran');
-    });
+      test("reads the version number of the server's major", async () => {
+        const { connection } = await freshDatabase();
+        const read = await readServer(settingsOf(connection));
 
-    // The harness's own connection ends the session halfway, as an administrator would; the server
-    // says so with 57P01, or pg finds the connection gone, as the timing falls
-    test('gives what a session ended halfway threw, which explain says in words', async () => {
-      const { connection, sql } = await freshDatabase();
+        expect('server' in read && Math.floor(read.server.versionNumber / 10_000)).toBe(
+          connection.major
+        );
+      });
 
-      const thrown = await withConnection(connection, (client) =>
-        readOnly(
-          client,
-          async (session) => {
-            const { rows } = await session.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
-            await sql.query('SELECT pg_terminate_backend($1)', [rows[0]?.pid]);
-            return session.query('SELECT 1');
-          },
-          LIMIT
-        ).then(
-          () => undefined,
-          (error: unknown) => error
-        )
-      );
+      test('reads the TLS in use over a connection the server is verified for', async () => {
+        const { connection } = await freshDatabase();
+        const tls: TlsSettings = {
+          mode: 'verify-full',
+          chosen: false,
+          caFile: authorityFile(connection)
+        };
 
-      expect(plain(failureSentence(explain(thrown, settingsOf(connection), 'reading')))).toMatch(
-        /^127\.0\.0\.1:\d+ (ended the session, as an administrator or a shutdown stopped it|closed the connection partway): try again\.$/
-      );
-    });
+        expect(await readServer(settingsOf(connection, tls))).toMatchObject({
+          server: { tls: expect.stringMatching(/^TLSv1\.[23]$/) }
+        });
+      });
 
-    test('gives what its work gave, and leaves the connection open', async () => {
-      const { connection } = await freshDatabase();
+      test('reads that a role of its own is no superuser', async () => {
+        const { connection, sql } = await freshDatabase();
+        const role = await testRole(connection, sql, 'app');
 
-      const read = await withConnection(connection, async (client) => ({
-        only: await readOnly(
-          client,
-          async (session) => {
-            const { rows } = await session.query<{ only: string }>(
-              "SELECT current_setting('transaction_read_only') AS only"
-            );
-            return rows[0]?.only;
-          },
-          LIMIT
-        ),
-        after: (await client.query<{ n: number }>('SELECT 1 AS n')).rows
-      }));
+        expect(await readServer(settingsOf(connection, undefined, role))).toMatchObject({
+          server: { role: role.user, superuser: false }
+        });
+      });
 
-      expect(read).toEqual({ only: 'on', after: [{ n: 1 }] });
-    });
-  });
-
-  describe('readServer', () => {
-    // The server is told the settings' query limit, not their connect limit, which differs here
-    test('holds the read to the settings query limit, not the connect limit', async () => {
-      const { connection } = await freshDatabase();
-      const spy = spyOn(Client.prototype, 'query');
-      onTestFinished(() => spy.mockRestore());
-
-      await readServer({ ...settingsOf(connection), limits: { connect: 20_000, query: 3_000 } });
-
-      const statements = spy.mock.calls.map(([statement]) => statement);
-
-      expect(statements).toContain('SET LOCAL statement_timeout = 3000');
-    });
-
-    // A relay ends the connection as the facts are asked for (it cuts on the statement that
-    // mentions `pg_stat_ssl`), with no word from the server, as a dropped network does; the
-    // server's own `57P01` is the session spec's above
-    test('says a connection closed partway through the read, and to try again', async () => {
-      const { connection } = await freshDatabase();
-      const relay = await cuttingRelay(connection, 'pg_stat_ssl');
-
-      expect(await readServer({ ...settingsOf(connection), ...relay })).toEqual({
-        problem: {
-          what: [`127.0.0.1:${relay.port} closed the connection partway`],
-          next: ['try again']
+      test.each([
+        {
+          failure: 'a wrong password',
+          settings: (connection: DatabaseConnection) =>
+            settingsOf(connection, undefined, { password: 'wrong' }),
+          said: () => ({
+            what: say`the server refused the password for ${asName('postgres')}, or has no role by that name`,
+            code: '28P01'
+          })
+        },
+        {
+          failure: 'a database the server lacks',
+          settings: (connection: DatabaseConnection) => ({
+            ...settingsOf(connection),
+            database: 'nowhere'
+          }),
+          said: (connection: DatabaseConnection) => ({
+            what: say`${connection.host}:${String(connection.port)} has no database ${asName('nowhere')}`,
+            next: ["create it, or check the database's name"],
+            code: '3D000'
+          })
         }
+      ])('says $failure in words', async ({ settings, said }) => {
+        const { connection } = await freshDatabase();
+
+        expect(await readServer(settings(connection))).toEqual({ problem: said(connection) });
       });
     });
-
-    test('reads the version, the role, the database and no TLS from a server reached without it', async () => {
-      const { connection } = await freshDatabase();
-
-      expect(await readServer(settingsOf(connection))).toEqual({
-        server: {
-          versionNumber: expect.any(Number),
-          version: expect.stringMatching(/^16\.\d+$/),
-          role: 'postgres',
-          database: connection.database,
-          superuser: true,
-          tls: null
-        }
-      });
-    });
-
-    test('reads the version number of PostgreSQL 16', async () => {
-      const { connection } = await freshDatabase();
-      const read = await readServer(settingsOf(connection));
-
-      expect('server' in read && Math.floor(read.server.versionNumber / 10_000)).toBe(16);
-    });
-
-    test('reads the TLS in use over a connection the server is verified for', async () => {
-      const { connection } = await freshDatabase();
-      const tls: TlsSettings = {
-        mode: 'verify-full',
-        chosen: false,
-        caFile: authorityFile(connection)
-      };
-
-      expect(await readServer(settingsOf(connection, tls))).toMatchObject({
-        server: { tls: expect.stringMatching(/^TLSv1\.[23]$/) }
-      });
-    });
-
-    test('reads that a role of its own is no superuser', async () => {
-      const { connection, sql } = await freshDatabase();
-      const role = await testRole(connection, sql, 'app');
-
-      expect(await readServer(settingsOf(connection, undefined, role))).toMatchObject({
-        server: { role: role.user, superuser: false }
-      });
-    });
-
-    test.each([
-      {
-        failure: 'a wrong password',
-        settings: (connection: DatabaseConnection) =>
-          settingsOf(connection, undefined, { password: 'wrong' }),
-        said: () => ({
-          what: say`the server refused the password for ${asName('postgres')}, or has no role by that name`,
-          code: '28P01'
-        })
-      },
-      {
-        failure: 'a database the server lacks',
-        settings: (connection: DatabaseConnection) => ({
-          ...settingsOf(connection),
-          database: 'nowhere'
-        }),
-        said: (connection: DatabaseConnection) => ({
-          what: say`${connection.host}:${String(connection.port)} has no database ${asName('nowhere')}`,
-          next: ["create it, or check the database's name"],
-          code: '3D000'
-        })
-      }
-    ])('says $failure in words', async ({ settings, said }) => {
-      const { connection } = await freshDatabase();
-
-      expect(await readServer(settings(connection))).toEqual({ problem: said(connection) });
-    });
-  });
-});
+  },
+  { versions: 'every' }
+);
 
 describePostgres(
   'readServer, over TLS',
@@ -441,7 +452,7 @@ describePostgres(
       });
     });
   },
-  { tls: true }
+  { tls: true, versions: 'every' }
 );
 
 // What needs no server of the run's: a stand-in, or a port nothing listens on

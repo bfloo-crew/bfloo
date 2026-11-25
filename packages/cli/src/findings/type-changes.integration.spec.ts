@@ -25,7 +25,7 @@ interface Measured {
 // succeeds with another value, or `fits` when there is no such row
 type Outcome = string;
 
-// The type changes the rules know, each with the outcome PostgreSQL 16 gives its misfit row: an
+// The type changes the rules know, each with the outcome PostgreSQL gives its misfit row: an
 // integer or numeric out of range is 22003, a string too long 22001, text that is no number 22P02
 const MEASURED: [Measured, Outcome][] = [
   [row('varchar(10)', 'varchar(20)', `'a'`), 'fits'],
@@ -113,66 +113,75 @@ async function measure(change: Measured): Promise<{ rewrites: boolean | null; ou
   return { rewrites, outcome: kept.rows[0].kept ? 'fits' : 'rounded' };
 }
 
-describePostgres("the run's server", () => {
-  describe('typeChangeFacts', () => {
-    // Each measured change with its own title, so a failing row names its types
-    const rows = MEASURED.map(
-      ([change, outcome]) => [`${change.before} to ${change.after}`, change, outcome] as const
-    );
-
-    test.each(rows)('%s: says what PostgreSQL does, measured', async (_title, change, outcome) => {
-      const facts = typeChangeFacts(printed(change.before), printed(change.after));
-
-      expect(await measure(change)).toEqual({ rewrites: facts.rewrites, outcome });
-      expect(facts.canLoseData).toBe(outcome !== 'fits');
-    });
-
-    test('says nothing of a type outside the measured lists', () => {
-      expect(typeChangeFacts('timestamp without time zone', 'timestamp with time zone')).toEqual({
-        rewrites: null,
-        canLoseData: null
-      });
-    });
-  });
-
-  describe('what the other findings state', () => {
-    test('SET NOT NULL fails on a row holding NULL, with 23502', async () => {
-      const { sql } = await freshDatabase();
-      await sql.query('CREATE TABLE t (c integer); INSERT INTO t VALUES (NULL)');
-
-      await expect(sql.query('ALTER TABLE t ALTER COLUMN c SET NOT NULL')).rejects.toMatchObject({
-        code: '23502'
-      });
-    });
-
-    test('ADD COLUMN NOT NULL with no default fails on a table with a row, with 23502', async () => {
-      const { sql } = await freshDatabase();
-      await sql.query('CREATE TABLE t (a integer); INSERT INTO t VALUES (1)');
-
-      await expect(sql.query('ALTER TABLE t ADD COLUMN b integer NOT NULL')).rejects.toMatchObject({
-        code: '23502'
-      });
-    });
-
-    test('a table moved to another schema is no longer found by its name', async () => {
-      const { sql } = await freshDatabase();
-      await sql.query('CREATE TABLE mv (a integer); CREATE SCHEMA other');
-      await sql.query('ALTER TABLE mv SET SCHEMA other');
-
-      const found = await sql.query(
-        "SELECT to_regclass('mv') AS old, to_regclass('other.mv') AS moved"
+describePostgres(
+  "the run's server",
+  () => {
+    describe('typeChangeFacts', () => {
+      // Each measured change with its own title, so a failing row names its types
+      const rows = MEASURED.map(
+        ([change, outcome]) => [`${change.before} to ${change.after}`, change, outcome] as const
       );
 
-      expect(found.rows[0].old).toBeNull();
-      expect(found.rows[0].moved).not.toBeNull();
+      test.each(rows)(
+        '%s: says what PostgreSQL does, measured',
+        async (_title, change, outcome) => {
+          const facts = typeChangeFacts(printed(change.before), printed(change.after));
+
+          expect(await measure(change)).toEqual({ rewrites: facts.rewrites, outcome });
+          expect(facts.canLoseData).toBe(outcome !== 'fits');
+        }
+      );
+
+      test('says nothing of a type outside the measured lists', () => {
+        expect(typeChangeFacts('timestamp without time zone', 'timestamp with time zone')).toEqual({
+          rewrites: null,
+          canLoseData: null
+        });
+      });
     });
 
-    test('a dropped column’s data is gone, also when one of its name is added again', async () => {
-      const { sql } = await freshDatabase();
-      await sql.query('CREATE TABLE t (c integer); INSERT INTO t VALUES (7)');
-      await sql.query('ALTER TABLE t DROP COLUMN c; ALTER TABLE t ADD COLUMN c integer');
+    describe('what the other findings state', () => {
+      test('SET NOT NULL fails on a row holding NULL, with 23502', async () => {
+        const { sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (c integer); INSERT INTO t VALUES (NULL)');
 
-      expect((await sql.query('SELECT c FROM t')).rows).toEqual([{ c: null }]);
+        await expect(sql.query('ALTER TABLE t ALTER COLUMN c SET NOT NULL')).rejects.toMatchObject({
+          code: '23502'
+        });
+      });
+
+      test('ADD COLUMN NOT NULL with no default fails on a table with a row, with 23502', async () => {
+        const { sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (a integer); INSERT INTO t VALUES (1)');
+
+        await expect(
+          sql.query('ALTER TABLE t ADD COLUMN b integer NOT NULL')
+        ).rejects.toMatchObject({
+          code: '23502'
+        });
+      });
+
+      test('a table moved to another schema is no longer found by its name', async () => {
+        const { sql } = await freshDatabase();
+        await sql.query('CREATE TABLE mv (a integer); CREATE SCHEMA other');
+        await sql.query('ALTER TABLE mv SET SCHEMA other');
+
+        const found = await sql.query(
+          "SELECT to_regclass('mv') AS old, to_regclass('other.mv') AS moved"
+        );
+
+        expect(found.rows[0].old).toBeNull();
+        expect(found.rows[0].moved).not.toBeNull();
+      });
+
+      test('a dropped column’s data is gone, also when one of its name is added again', async () => {
+        const { sql } = await freshDatabase();
+        await sql.query('CREATE TABLE t (c integer); INSERT INTO t VALUES (7)');
+        await sql.query('ALTER TABLE t DROP COLUMN c; ALTER TABLE t ADD COLUMN c integer');
+
+        expect((await sql.query('SELECT c FROM t')).rows).toEqual([{ c: null }]);
+      });
     });
-  });
-});
+  },
+  { versions: 'every' }
+);

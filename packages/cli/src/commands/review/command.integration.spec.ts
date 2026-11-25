@@ -29,7 +29,12 @@ import { VERSION } from '../../program/version.ts';
 import { FINDINGS_DOCS } from '../../review/constants.ts';
 import { fakeDocker } from '../../test/docker.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
-import { MASKED_VERSION, maskedVersion, versionOf } from '../../test/server-version.fixtures.ts';
+import {
+  CLI_VERSION_WAIT,
+  MASKED_VERSION,
+  maskedVersion,
+  versionOf
+} from '../../test/server-version.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
 // The rule above and below the entries to paste, as a pipe shows it: 30 columns, two spaces in
@@ -630,246 +635,280 @@ describePostgres("the run's server", () => {
       });
     });
   });
+});
 
-  describe('bfloo review, a rename told from a drop', () => {
-    test('passes a pull request that only renames a column, with a warning', async () => {
-      const { connection } = await freshDatabase();
-      const repo = changingWith('ALTER TABLE users RENAME COLUMN email TO mail;');
+// The tests that read the catalog through the CLI, which refuses any server but PostgreSQL 16 until
+// it reads 15 to 18 (CLI_VERSION_WAIT): on every major once it does
+describePostgres(
+  "the run's server, the catalog read through the CLI",
+  () => {
+    describe('bfloo review, a rename told from a drop', () => {
+      test('passes a pull request that only renames a column, with a warning', async () => {
+        const { connection } = await freshDatabase();
+        const repo = changingWith('ALTER TABLE users RENAME COLUMN email TO mail;');
 
-      const outcome = await review(argsOf('--json'), repo, shellOf(connection));
-      const printed = recordIn(outcome.stdout);
+        const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+        const printed = recordIn(outcome.stdout);
 
-      expect(outcome.exitCode).toBe(0);
-      expect(printed.outcome).toBe('passed');
-      expect(printed.changes).toMatchObject([{ type: 'column-renamed' }]);
-      expect(printed.findings).toMatchObject([{ code: 'column-renamed', severity: 'warning' }]);
+        expect(outcome.exitCode).toBe(0);
+        expect(printed.outcome).toBe('passed');
+        expect(printed.changes).toMatchObject([{ type: 'column-renamed' }]);
+        expect(printed.findings).toMatchObject([{ code: 'column-renamed', severity: 'warning' }]);
+      });
+
+      test('passes a pull request that only renames a table, with a warning', async () => {
+        const { connection } = await freshDatabase();
+        const repo = changingWith('ALTER TABLE users RENAME TO members;');
+
+        const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+        const printed = recordIn(outcome.stdout);
+
+        expect(outcome.exitCode).toBe(0);
+        expect(printed.outcome).toBe('passed');
+        expect(printed.changes).toMatchObject([{ type: 'table-renamed' }]);
+        expect(printed.findings).toMatchObject([{ code: 'table-renamed', severity: 'warning' }]);
+      });
+
+      test('fails a pull request that drops a column and adds another by its name', async () => {
+        const { connection } = await freshDatabase();
+        const repo = changingWith(
+          "ALTER TABLE users DROP COLUMN email; ALTER TABLE users ADD COLUMN email text NOT NULL DEFAULT '';"
+        );
+
+        const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+        const printed = recordIn(outcome.stdout);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(printed.outcome).toBe('failed');
+        expect(printed.findings).toMatchObject([{ code: 'column-replaced', severity: 'danger' }]);
+      });
     });
 
-    test('passes a pull request that only renames a table, with a warning', async () => {
-      const { connection } = await freshDatabase();
-      const repo = changingWith('ALTER TABLE users RENAME TO members;');
+    describe('bfloo review, indexes, constraints and enum types', () => {
+      // The base: two enum types, a unique constraint to drop, a column over one of the types
+      const BASE = [
+        "CREATE TYPE appointment_status AS ENUM ('BOOKED', 'DONE');",
+        "CREATE TYPE staff_role AS ENUM ('VET', 'NURSE', 'INTERN');",
+        'CREATE TABLE clinic (id integer PRIMARY KEY, name text NOT NULL, CONSTRAINT clinic_name_key UNIQUE (name));',
+        'CREATE TABLE pet (id integer PRIMARY KEY, clinic_id integer NOT NULL, species text);',
+        "CREATE TABLE staff (id integer PRIMARY KEY, role staff_role NOT NULL DEFAULT 'VET');"
+      ].join('\n');
 
-      const outcome = await review(argsOf('--json'), repo, shellOf(connection));
-      const printed = recordIn(outcome.stdout);
+      // The pull request's migration: an index and a foreign key added, a unique constraint dropped,
+      // a label added, and a label removed the way Prisma does it (a new type takes the column and
+      // the old name; the migrator already wraps the file in a transaction)
+      const MIGRATION = [
+        'CREATE INDEX pet_species_idx ON pet (species);',
+        'ALTER TABLE pet ADD CONSTRAINT pet_clinic_id_fkey FOREIGN KEY (clinic_id) REFERENCES clinic (id) ON DELETE CASCADE;',
+        'ALTER TABLE clinic DROP CONSTRAINT clinic_name_key;',
+        "ALTER TYPE appointment_status ADD VALUE 'NO_SHOW';",
+        "CREATE TYPE staff_role_new AS ENUM ('VET', 'NURSE');",
+        'ALTER TABLE staff ALTER COLUMN role DROP DEFAULT;',
+        'ALTER TABLE staff ALTER COLUMN role TYPE staff_role_new USING (role::text::staff_role_new);',
+        'ALTER TYPE staff_role RENAME TO staff_role_old;',
+        'ALTER TYPE staff_role_new RENAME TO staff_role;',
+        'DROP TYPE staff_role_old;',
+        "ALTER TABLE staff ALTER COLUMN role SET DEFAULT 'VET';"
+      ].join('\n');
 
-      expect(outcome.exitCode).toBe(0);
-      expect(printed.outcome).toBe('passed');
-      expect(printed.changes).toMatchObject([{ type: 'table-renamed' }]);
-      expect(printed.findings).toMatchObject([{ code: 'table-renamed', severity: 'warning' }]);
+      test('lists each change in the diff order, shows the removed label as a danger, and fails', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith({ 'migrations/001.sql': BASE }, { 'migrations/002.sql': MIGRATION });
+        const comment = join(tempFolder(), 'comment.md');
+
+        const outcome = await review(argsOf('--comment', comment), repo, shellOf(connection));
+
+        expect(outcome.exitCode).toBe(1);
+        expect(maskedVersion(readFileSync(comment, 'utf8'))).toBe(
+          linesOf(
+            '<!-- bfloo:review -->',
+            '## ❌ bfloo review: failed: 1 danger blocks this pull request',
+            '',
+            `\`main~1\` ${shortOf(repo, 'main~1')} → \`main\` ${shortOf(repo, 'main')}`,
+            '',
+            '_from where `main` branched off `main~1`_',
+            '',
+            '| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |',
+            '| ------- | ---------- | ----------- | -------- |',
+            '| 5       | 1          | 2           | 1        |',
+            '',
+            '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,',
+            `triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL ${MASKED_VERSION}._`,
+            '',
+            '### type `staff_role`',
+            '',
+            '- ❌ **`INTERN`**: label removed: the migration fails if any row still holds it',
+            `  ${codeLink('enum-label-removed')}`,
+            '',
+            '### `clinic`',
+            '',
+            '- ⚠️ **`clinic_name_key`**: unique constraint removed: the database no longer enforces it',
+            `  ${codeLink('constraint-removed')}`,
+            '',
+            '### `pet`',
+            '',
+            '- ⚠️ **`pet_clinic_id_fkey`**: foreign key added: the migration fails if a row points at no row of',
+            '  `clinic`. Unless it was added NOT VALID and validated after, writes to both tables wait while the',
+            '  rows are checked',
+            `  ${codeLink('constraint-added')}`,
+            '- ℹ️ **`pet_species_idx`**: index added: writes to `pet` wait while it is built, unless it is built',
+            '  CONCURRENTLY',
+            `  ${codeLink('index-added')}`,
+            '',
+            '**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.',
+            '',
+            '```yaml',
+            'dangers:',
+            '  - code: enum-label-removed',
+            '    schema: public',
+            '    enum: staff_role',
+            '    label: INTERN',
+            '    reason: <why it is safe>',
+            '```',
+            '',
+            `[How to accept a danger](${ACCEPTED_DANGERS_DOCS})`,
+            '',
+            '<details>',
+            '<summary>All changes (5)</summary>',
+            '',
+            '### type `appointment_status`',
+            '',
+            '- `+` **`NO_SHOW`**: label added after `DONE`',
+            '',
+            '### type `staff_role`',
+            '',
+            '- `-` **`INTERN`**: label removed',
+            '',
+            '### `clinic`',
+            '',
+            '- `-` **`clinic_name_key`**: unique constraint removed',
+            '',
+            '### `pet`',
+            '',
+            '- `+` **`pet_clinic_id_fkey`**: foreign key added',
+            '- `+` **`pet_species_idx`**: index added',
+            '',
+            '</details>',
+            '',
+            '<details>',
+            '<summary>Not compared (1)</summary>',
+            '',
+            'bfloo did not compare these tables.',
+            '',
+            "- `schema_migrations`: named as a migration tool's own table",
+            '  (`Rails, golang-migrate, dbmate and Ecto`).',
+            '',
+            '</details>'
+          )
+        );
+      });
     });
 
-    test('fails a pull request that drops a column and adds another by its name', async () => {
-      const { connection } = await freshDatabase();
-      const repo = changingWith(
-        "ALTER TABLE users DROP COLUMN email; ALTER TABLE users ADD COLUMN email text NOT NULL DEFAULT '';"
-      );
+    describe('bfloo review, a unique key and a foreign key', () => {
+      // The pull request's migration: a unique constraint over an existing column, and a foreign key
+      // over a column the same migration adds (every row holds NULL there, which the key passes,
+      // but PostgreSQL still scans the table)
+      const MIGRATION = [
+        'ALTER TABLE users ADD CONSTRAINT users_email_key UNIQUE (email);',
+        'CREATE TABLE teams (id integer PRIMARY KEY);',
+        'ALTER TABLE users ADD COLUMN team_id integer REFERENCES teams (id);'
+      ].join('\n');
 
-      const outcome = await review(argsOf('--json'), repo, shellOf(connection));
-      const printed = recordIn(outcome.stdout);
+      test('warns of the unique constraint, notes the foreign key over a new column, and passes', async () => {
+        const { connection } = await freshDatabase();
+        const repo = changingWith(MIGRATION);
+        const comment = join(tempFolder(), 'comment.md');
 
-      expect(outcome.exitCode).toBe(1);
-      expect(printed.outcome).toBe('failed');
-      expect(printed.findings).toMatchObject([{ code: 'column-replaced', severity: 'danger' }]);
-    });
-  });
+        const outcome = await review(argsOf('--comment', comment), repo, shellOf(connection));
+        const written = readFileSync(comment, 'utf8');
 
-  describe('bfloo review, indexes, constraints and enum types', () => {
-    // The base: two enum types, a unique constraint to drop, a column over one of the types
-    const BASE = [
-      "CREATE TYPE appointment_status AS ENUM ('BOOKED', 'DONE');",
-      "CREATE TYPE staff_role AS ENUM ('VET', 'NURSE', 'INTERN');",
-      'CREATE TABLE clinic (id integer PRIMARY KEY, name text NOT NULL, CONSTRAINT clinic_name_key UNIQUE (name));',
-      'CREATE TABLE pet (id integer PRIMARY KEY, clinic_id integer NOT NULL, species text);',
-      "CREATE TABLE staff (id integer PRIMARY KEY, role staff_role NOT NULL DEFAULT 'VET');"
-    ].join('\n');
+        expect(outcome.exitCode).toBe(0);
+        expect(written).toContain(
+          '## ✅ bfloo review: passed: no dangers; 1 warning and 1 note to read\n'
+        );
+        expect(written).toContain('| 4       | 0          | 1           | 1        |');
+        expect(flat(written)).toContain(
+          '- ⚠️ **`users_email_key`**: unique constraint added: the migration fails if two rows share a value. Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built ([constraint-added]'
+        );
+        expect(flat(written)).toContain(
+          '- ℹ️ **`users_team_id_fkey`**: foreign key added over only new columns: a row can break it only if the migration fills them first. Unless it was added NOT VALID and validated after, writes to both tables wait while `users` is scanned ([constraint-added-on-new-columns]'
+        );
+      });
 
-    // The pull request's migration: an index and a foreign key added, a unique constraint dropped,
-    // a label added, and a label removed the way Prisma does it (a new type takes the column and
-    // the old name; the migrator already wraps the file in a transaction)
-    const MIGRATION = [
-      'CREATE INDEX pet_species_idx ON pet (species);',
-      'ALTER TABLE pet ADD CONSTRAINT pet_clinic_id_fkey FOREIGN KEY (clinic_id) REFERENCES clinic (id) ON DELETE CASCADE;',
-      'ALTER TABLE clinic DROP CONSTRAINT clinic_name_key;',
-      "ALTER TYPE appointment_status ADD VALUE 'NO_SHOW';",
-      "CREATE TYPE staff_role_new AS ENUM ('VET', 'NURSE');",
-      'ALTER TABLE staff ALTER COLUMN role DROP DEFAULT;',
-      'ALTER TABLE staff ALTER COLUMN role TYPE staff_role_new USING (role::text::staff_role_new);',
-      'ALTER TYPE staff_role RENAME TO staff_role_old;',
-      'ALTER TYPE staff_role_new RENAME TO staff_role;',
-      'DROP TYPE staff_role_old;',
-      "ALTER TABLE staff ALTER COLUMN role SET DEFAULT 'VET';"
-    ].join('\n');
+      test('tells a unique index as a unique index, and a plain one as a note', async () => {
+        const { connection } = await freshDatabase();
+        const repo = changingWith(
+          [
+            'CREATE UNIQUE INDEX users_email_idx ON users (email);',
+            'CREATE INDEX users_id_idx ON users (id);'
+          ].join('\n')
+        );
 
-    test('lists each change in the diff order, shows the removed label as a danger, and fails', async () => {
-      const { connection } = await freshDatabase();
-      const repo = repoWith({ 'migrations/001.sql': BASE }, { 'migrations/002.sql': MIGRATION });
-      const comment = join(tempFolder(), 'comment.md');
+        const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+        const printed = recordIn(outcome.stdout);
 
-      const outcome = await review(argsOf('--comment', comment), repo, shellOf(connection));
+        expect(printed.findings).toMatchObject([
+          { code: 'unique-index-added', severity: 'warning', index: 'users_email_idx' },
+          { code: 'index-added', severity: 'note', index: 'users_id_idx' }
+        ]);
+      });
 
-      expect(outcome.exitCode).toBe(1);
-      expect(maskedVersion(readFileSync(comment, 'utf8'))).toBe(
-        linesOf(
-          '<!-- bfloo:review -->',
-          '## ❌ bfloo review: failed: 1 danger blocks this pull request',
-          '',
-          `\`main~1\` ${shortOf(repo, 'main~1')} → \`main\` ${shortOf(repo, 'main')}`,
-          '',
-          '_from where `main` branched off `main~1`_',
-          '',
-          '| Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |',
-          '| ------- | ---------- | ----------- | -------- |',
-          '| 5       | 1          | 2           | 1        |',
-          '',
-          '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,',
-          `triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL ${MASKED_VERSION}._`,
-          '',
-          '### type `staff_role`',
-          '',
-          '- ❌ **`INTERN`**: label removed: the migration fails if any row still holds it',
-          `  ${codeLink('enum-label-removed')}`,
-          '',
-          '### `clinic`',
-          '',
-          '- ⚠️ **`clinic_name_key`**: unique constraint removed: the database no longer enforces it',
-          `  ${codeLink('constraint-removed')}`,
-          '',
-          '### `pet`',
-          '',
-          '- ⚠️ **`pet_clinic_id_fkey`**: foreign key added: the migration fails if a row points at no row of',
-          '  `clinic`. Unless it was added NOT VALID and validated after, writes to both tables wait while the',
-          '  rows are checked',
-          `  ${codeLink('constraint-added')}`,
-          '- ℹ️ **`pet_species_idx`**: index added: writes to `pet` wait while it is built, unless it is built',
-          '  CONCURRENTLY',
-          `  ${codeLink('index-added')}`,
-          '',
-          '**Next:** fix the danger, or accept it: create `bfloo/accepted-dangers.yaml` with these lines.',
-          '',
-          '```yaml',
-          'dangers:',
-          '  - code: enum-label-removed',
-          '    schema: public',
-          '    enum: staff_role',
-          '    label: INTERN',
-          '    reason: <why it is safe>',
-          '```',
-          '',
-          `[How to accept a danger](${ACCEPTED_DANGERS_DOCS})`,
-          '',
-          '<details>',
-          '<summary>All changes (5)</summary>',
-          '',
-          '### type `appointment_status`',
-          '',
-          '- `+` **`NO_SHOW`**: label added after `DONE`',
-          '',
-          '### type `staff_role`',
-          '',
-          '- `-` **`INTERN`**: label removed',
-          '',
-          '### `clinic`',
-          '',
-          '- `-` **`clinic_name_key`**: unique constraint removed',
-          '',
-          '### `pet`',
-          '',
-          '- `+` **`pet_clinic_id_fkey`**: foreign key added',
-          '- `+` **`pet_species_idx`**: index added',
-          '',
-          '</details>',
-          '',
-          '<details>',
-          '<summary>Not compared (1)</summary>',
-          '',
-          'bfloo did not compare these tables.',
-          '',
-          "- `schema_migrations`: named as a migration tool's own table",
-          '  (`Rails, golang-migrate, dbmate and Ecto`).',
-          '',
-          '</details>'
-        )
-      );
-    });
-  });
+      test('carries the constraint and the facts in the record with --json', async () => {
+        const { connection } = await freshDatabase();
+        const repo = changingWith(MIGRATION);
 
-  describe('bfloo review, a unique key and a foreign key', () => {
-    // The pull request's migration: a unique constraint over an existing column, and a foreign key
-    // over a column the same migration adds (every row holds NULL there, which the key passes,
-    // but PostgreSQL still scans the table)
-    const MIGRATION = [
-      'ALTER TABLE users ADD CONSTRAINT users_email_key UNIQUE (email);',
-      'CREATE TABLE teams (id integer PRIMARY KEY);',
-      'ALTER TABLE users ADD COLUMN team_id integer REFERENCES teams (id);'
-    ].join('\n');
+        const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+        const printed = recordIn(outcome.stdout);
 
-    test('warns of the unique constraint, notes the foreign key over a new column, and passes', async () => {
-      const { connection } = await freshDatabase();
-      const repo = changingWith(MIGRATION);
-      const comment = join(tempFolder(), 'comment.md');
-
-      const outcome = await review(argsOf('--comment', comment), repo, shellOf(connection));
-      const written = readFileSync(comment, 'utf8');
-
-      expect(outcome.exitCode).toBe(0);
-      expect(written).toContain(
-        '## ✅ bfloo review: passed: no dangers; 1 warning and 1 note to read\n'
-      );
-      expect(written).toContain('| 4       | 0          | 1           | 1        |');
-      expect(flat(written)).toContain(
-        '- ⚠️ **`users_email_key`**: unique constraint added: the migration fails if two rows share a value. Unless it was added from an index built CONCURRENTLY, reads and writes of `users` wait while its index is built ([constraint-added]'
-      );
-      expect(flat(written)).toContain(
-        '- ℹ️ **`users_team_id_fkey`**: foreign key added over only new columns: a row can break it only if the migration fills them first. Unless it was added NOT VALID and validated after, writes to both tables wait while `users` is scanned ([constraint-added-on-new-columns]'
-      );
-    });
-
-    test('tells a unique index as a unique index, and a plain one as a note', async () => {
-      const { connection } = await freshDatabase();
-      const repo = changingWith(
-        [
-          'CREATE UNIQUE INDEX users_email_idx ON users (email);',
-          'CREATE INDEX users_id_idx ON users (id);'
-        ].join('\n')
-      );
-
-      const outcome = await review(argsOf('--json'), repo, shellOf(connection));
-      const printed = recordIn(outcome.stdout);
-
-      expect(printed.findings).toMatchObject([
-        { code: 'unique-index-added', severity: 'warning', index: 'users_email_idx' },
-        { code: 'index-added', severity: 'note', index: 'users_id_idx' }
-      ]);
-    });
-
-    test('carries the constraint and the facts in the record with --json', async () => {
-      const { connection } = await freshDatabase();
-      const repo = changingWith(MIGRATION);
-
-      const outcome = await review(argsOf('--json'), repo, shellOf(connection));
-      const printed = recordIn(outcome.stdout);
-
-      expect(printed.findings).toMatchObject([
-        {
-          code: 'constraint-added',
-          severity: 'warning',
-          constraint: 'users_email_key',
-          facts: { kind: 'unique', definition: 'UNIQUE (email)' }
-        },
-        {
-          code: 'constraint-added-on-new-columns',
-          severity: 'note',
-          constraint: 'users_team_id_fkey',
-          facts: {
-            kind: 'foreign-key',
-            references_namespace: 'public',
-            references_name: 'teams'
+        expect(printed.findings).toMatchObject([
+          {
+            code: 'constraint-added',
+            severity: 'warning',
+            constraint: 'users_email_key',
+            facts: { kind: 'unique', definition: 'UNIQUE (email)' }
+          },
+          {
+            code: 'constraint-added-on-new-columns',
+            severity: 'note',
+            constraint: 'users_team_id_fkey',
+            facts: {
+              kind: 'foreign-key',
+              references_namespace: 'public',
+              references_name: 'teams'
+            }
           }
-        }
-      ]);
+        ]);
+      });
     });
-  });
 
+    describe('bfloo review, the PostgreSQL it replayed on', () => {
+      test('says the server’s own version in full in the footer, the comment and the record', async () => {
+        const { connection } = await freshDatabase();
+        const out = tempFolder();
+        const comment = join(out, 'comment.md');
+        const record = join(out, 'record.json');
+
+        const outcome = await run(
+          ['review', ...argsOf('--comment', comment, '--record', record)],
+          COMMANDS,
+          { cwd: addingATable(), shell: shellOf(connection) }
+        );
+        const version = await versionOf(connection);
+
+        expect(version).toMatch(new RegExp(`^${connection.major}\\.\\d+$`));
+        expect(render(outcome.stdout, 0)).toContain(
+          `\n  Replayed on PostgreSQL ${version}.\n  Checked:`
+        );
+        expect(readFileSync(comment, 'utf8')).toContain(` Replayed on PostgreSQL ${version}._\n`);
+        expect(JSON.parse(readFileSync(record, 'utf8')).postgres_version).toBe(version);
+      });
+    });
+  },
+  { versions: 'every', waits: CLI_VERSION_WAIT }
+);
+
+// The rest of the command's tests, which depend on no version: once, on the primary major
+describePostgres("the run's server", () => {
   describe('bfloo review, the files it writes', () => {
     test('writes a relative path in the folder it ran in, and says it as typed', async () => {
       const { connection } = await freshDatabase();
@@ -1097,29 +1136,6 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(4);
       expect(outcome.stderr).toContain('the migrate command made no tables');
       expect(outcome.stderr).not.toContain('  environment   ');
-    });
-  });
-
-  describe('bfloo review, the PostgreSQL it replayed on', () => {
-    test('says the server’s own version in full in the footer, the comment and the record', async () => {
-      const { connection } = await freshDatabase();
-      const out = tempFolder();
-      const comment = join(out, 'comment.md');
-      const record = join(out, 'record.json');
-
-      const outcome = await run(
-        ['review', ...argsOf('--comment', comment, '--record', record)],
-        COMMANDS,
-        { cwd: addingATable(), shell: shellOf(connection) }
-      );
-      const version = await versionOf(connection);
-
-      expect(version).toMatch(/^16\.\d+$/);
-      expect(render(outcome.stdout, 0)).toContain(
-        `\n  Replayed on PostgreSQL ${version}.\n  Checked:`
-      );
-      expect(readFileSync(comment, 'utf8')).toContain(` Replayed on PostgreSQL ${version}._\n`);
-      expect(JSON.parse(readFileSync(record, 'utf8')).postgres_version).toBe(version);
     });
   });
 

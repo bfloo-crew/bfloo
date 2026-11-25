@@ -36,7 +36,12 @@ import { VERSION } from '../../program/version.ts';
 import { FINDINGS_DOCS } from '../../review/constants.ts';
 import { fakeDocker } from '../../test/docker.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
-import { MASKED_VERSION, maskedVersion, versionOf } from '../../test/server-version.fixtures.ts';
+import {
+  CLI_VERSION_WAIT,
+  MASKED_VERSION,
+  maskedVersion,
+  versionOf
+} from '../../test/server-version.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
 // The rule above and below the entries to paste, as a pipe shows it: 30 columns, two spaces in
@@ -1276,171 +1281,203 @@ describePostgres("the run's server", () => {
       );
     });
   });
+});
 
-  describe('bfloo gate, drift told by name', () => {
-    test('tells a column renamed on the target as one removed and one added, never a rename', async () => {
-      const { repo, shell, target } = await addingATable();
-      await target.sql.query('ALTER TABLE users RENAME COLUMN email TO mail');
+// The tests that read the catalog through the CLI, which refuses any server but PostgreSQL 16 until
+// it reads 15 to 18 (CLI_VERSION_WAIT): on every major once it does
+describePostgres(
+  "the run's server, the catalog read through the CLI",
+  () => {
+    describe('bfloo gate, drift told by name', () => {
+      test('tells a column renamed on the target as one removed and one added, never a rename', async () => {
+        const { repo, shell, target } = await addingATable();
+        await target.sql.query('ALTER TABLE users RENAME COLUMN email TO mail');
 
-      const outcome = await gate(argsOf('--json'), repo, shell);
-      const printed = JSON.parse(outcome.stdout);
+        const outcome = await gate(argsOf('--json'), repo, shell);
+        const printed = JSON.parse(outcome.stdout);
 
-      expect(outcome.exitCode).toBe(1);
-      expect(printed.outcome).toBe('blocked');
-      expect(printed.drift).toHaveLength(2);
-      expect(printed.drift).toContainEqual(
-        expect.objectContaining({
-          type: 'column-removed',
-          column: expect.objectContaining({ name: 'email' })
-        })
-      );
-      expect(printed.drift).toContainEqual(
-        expect.objectContaining({
-          type: 'column-added',
-          column: expect.objectContaining({ name: 'mail' })
-        })
-      );
-    });
+        expect(outcome.exitCode).toBe(1);
+        expect(printed.outcome).toBe('blocked');
+        expect(printed.drift).toHaveLength(2);
+        expect(printed.drift).toContainEqual(
+          expect.objectContaining({
+            type: 'column-removed',
+            column: expect.objectContaining({ name: 'email' })
+          })
+        );
+        expect(printed.drift).toContainEqual(
+          expect.objectContaining({
+            type: 'column-added',
+            column: expect.objectContaining({ name: 'mail' })
+          })
+        );
+      });
 
-    test('tells a table renamed on the target as one removed and one added, never a rename', async () => {
-      const { repo, shell, target } = await addingATable();
-      await target.sql.query('ALTER TABLE users RENAME TO people');
+      test('tells a table renamed on the target as one removed and one added, never a rename', async () => {
+        const { repo, shell, target } = await addingATable();
+        await target.sql.query('ALTER TABLE users RENAME TO people');
 
-      const outcome = await gate(argsOf('--json'), repo, shell);
-      const types = JSON.parse(outcome.stdout).drift.map((change: { type: string }) => change.type);
+        const outcome = await gate(argsOf('--json'), repo, shell);
+        const types = JSON.parse(outcome.stdout).drift.map(
+          (change: { type: string }) => change.type
+        );
 
-      expect(types.toSorted()).toEqual(['table-added', 'table-removed']);
-    });
+        expect(types.toSorted()).toEqual(['table-added', 'table-removed']);
+      });
 
-    test('passes a head that only warns: a table renamed is shown and never blocks', async () => {
-      const { repo, shell } = await deploy(
-        { 'migrations/001.sql': USERS },
-        { 'migrations/002.sql': 'ALTER TABLE users RENAME TO people;' }
-      );
+      test('passes a head that only warns: a table renamed is shown and never blocks', async () => {
+        const { repo, shell } = await deploy(
+          { 'migrations/001.sql': USERS },
+          { 'migrations/002.sql': 'ALTER TABLE users RENAME TO people;' }
+        );
 
-      const outcome = await gate(argsOf('--json'), repo, shell);
-      const printed = JSON.parse(outcome.stdout);
+        const outcome = await gate(argsOf('--json'), repo, shell);
+        const printed = JSON.parse(outcome.stdout);
 
-      expect(outcome.exitCode).toBe(0);
-      expect(printed.outcome).toBe('passed');
-      expect(printed.counts).toMatchObject({ danger: 0 });
-      expect(printed.counts.warning).toBeGreaterThan(0);
-    });
+        expect(outcome.exitCode).toBe(0);
+        expect(printed.outcome).toBe('passed');
+        expect(printed.counts).toMatchObject({ danger: 0 });
+        expect(printed.counts.warning).toBeGreaterThan(0);
+      });
 
-    test('gives no drift for a sequence default named after the table before it was renamed', async () => {
-      // The base creates `orders` directly (orders_id_seq); the target made it as `old_orders` and
-      // renamed it, which leaves its default on old_orders_id_seq
-      const { repo, shell, target } = await deploy(
-        { 'migrations/001.sql': 'CREATE TABLE orders (id bigserial);' },
-        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
-      );
-      await target.sql.query('DROP TABLE orders');
-      await target.sql.query('CREATE TABLE old_orders (id bigserial)');
-      await target.sql.query('ALTER TABLE old_orders RENAME TO orders');
+      test('gives no drift for a sequence default named after the table before it was renamed', async () => {
+        // The base creates `orders` directly (orders_id_seq); the target made it as `old_orders` and
+        // renamed it, which leaves its default on old_orders_id_seq
+        const { repo, shell, target } = await deploy(
+          { 'migrations/001.sql': 'CREATE TABLE orders (id bigserial);' },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+        await target.sql.query('DROP TABLE orders');
+        await target.sql.query('CREATE TABLE old_orders (id bigserial)');
+        await target.sql.query('ALTER TABLE old_orders RENAME TO orders');
 
-      const outcome = await gate(argsOf('--json'), repo, shell);
-      const printed = JSON.parse(outcome.stdout);
+        const outcome = await gate(argsOf('--json'), repo, shell);
+        const printed = JSON.parse(outcome.stdout);
 
-      expect(printed.drift).toEqual([]);
-      expect(outcome.exitCode).toBe(0);
-    });
+        expect(printed.drift).toEqual([]);
+        expect(outcome.exitCode).toBe(0);
+      });
 
-    test('lists the tables the target leaves out in the record, and gives no drift for them', async () => {
-      const { repo, shell, target } = await addingATable();
-      await target.sql.query('CREATE TABLE _prisma_migrations (id text PRIMARY KEY)');
+      test('lists the tables the target leaves out in the record, and gives no drift for them', async () => {
+        const { repo, shell, target } = await addingATable();
+        await target.sql.query('CREATE TABLE _prisma_migrations (id text PRIMARY KEY)');
 
-      const outcome = await gate(argsOf('--json'), repo, shell);
-      const printed = JSON.parse(outcome.stdout);
+        const outcome = await gate(argsOf('--json'), repo, shell);
+        const printed = JSON.parse(outcome.stdout);
 
-      expect(outcome.exitCode).toBe(0);
-      expect(printed.drift).toEqual([]);
-      expect(printed.left_out).toContainEqual({
-        namespace: 'public',
-        name: '_prisma_migrations',
-        why: 'bookkeeping',
-        tool: 'Prisma'
+        expect(outcome.exitCode).toBe(0);
+        expect(printed.drift).toEqual([]);
+        expect(printed.left_out).toContainEqual({
+          namespace: 'public',
+          name: '_prisma_migrations',
+          why: 'bookkeeping',
+          tool: 'Prisma'
+        });
       });
     });
-  });
 
-  describe('bfloo gate, drift in indexes, constraints and enum types', () => {
-    // The text of a blocked gate whose only drift is the given tree, over a head that adds `posts`
-    function blockedBy(repo: string, drift: string[]): string {
-      return linesOf(
-        'bfloo gate · blocked · production has drifted from what main~1 deploys',
-        '',
-        `  production ≠ main~1 ${shortOf(repo, 'main~1')}  ✗ 1 difference`,
-        `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
-        '',
-        '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
-        '',
-        '  Drift on production',
-        ...drift.map((line) => `  ${line}`),
-        '',
-        '  Changes',
-        '  + posts   table added',
-        '',
-        `  Next: put production right, or deploy what it holds. Nothing lets drift through. If production is not at main~1 ${shortOf(repo, 'main~1')}, give the commit deployed there with --deployed.`,
-        '',
-        ...SCOPE_LINES,
-        LEFT_OUT_LINE
-      );
-    }
+    describe('bfloo gate, drift in indexes, constraints and enum types', () => {
+      // The text of a blocked gate whose only drift is the given tree, over a head that adds `posts`
+      function blockedBy(repo: string, drift: string[]): string {
+        return linesOf(
+          'bfloo gate · blocked · production has drifted from what main~1 deploys',
+          '',
+          `  production ≠ main~1 ${shortOf(repo, 'main~1')}  ✗ 1 difference`,
+          `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
+          '',
+          '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
+          '',
+          '  Drift on production',
+          ...drift.map((line) => `  ${line}`),
+          '',
+          '  Changes',
+          '  + posts   table added',
+          '',
+          `  Next: put production right, or deploy what it holds. Nothing lets drift through. If production is not at main~1 ${shortOf(repo, 'main~1')}, give the commit deployed there with --deployed.`,
+          '',
+          ...SCOPE_LINES,
+          LEFT_OUT_LINE
+        );
+      }
 
-    // A deploy whose base makes the given SQL after `users`, and whose head adds `posts`
-    function baseWith(sql: string) {
-      return deploy(
-        { 'migrations/001.sql': `${USERS}\n${sql}` },
-        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
-      );
-    }
+      // A deploy whose base makes the given SQL after `users`, and whose head adds `posts`
+      function baseWith(sql: string) {
+        return deploy(
+          { 'migrations/001.sql': `${USERS}\n${sql}` },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+      }
 
-    test('blocks a target that lacks an index the commit makes, telling it', async () => {
-      const { repo, shell, target } = await baseWith(
-        'CREATE INDEX users_email_idx ON users (email);'
-      );
-      await target.sql.query('DROP INDEX users_email_idx');
+      test('blocks a target that lacks an index the commit makes, telling it', async () => {
+        const { repo, shell, target } = await baseWith(
+          'CREATE INDEX users_email_idx ON users (email);'
+        );
+        await target.sql.query('DROP INDEX users_email_idx');
 
-      const outcome = await gate(argsOf(), repo, shell);
+        const outcome = await gate(argsOf(), repo, shell);
 
-      expect(outcome.exitCode).toBe(1);
-      expect(outcome.stderr).toBe('');
-      expect(outcome.stdout).toBe(
-        blockedBy(repo, ['users', '└─ ✗ users_email_idx   index missing on production'])
-      );
+        expect(outcome.exitCode).toBe(1);
+        expect(outcome.stderr).toBe('');
+        expect(outcome.stdout).toBe(
+          blockedBy(repo, ['users', '└─ ✗ users_email_idx   index missing on production'])
+        );
+      });
+
+      test('blocks a target with a constraint the commit does not make, telling it', async () => {
+        const { repo, shell, target } = await baseWith('');
+        await target.sql.query('ALTER TABLE users ADD CONSTRAINT users_email_key UNIQUE (email)');
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(outcome.stderr).toBe('');
+        expect(outcome.stdout).toBe(
+          blockedBy(repo, ['users', '└─ ✗ users_email_key   unique constraint only on production'])
+        );
+      });
+
+      test('blocks a target whose enum type lacks a label the commit makes, telling it', async () => {
+        const { repo, shell, target } = await baseWith(
+          "CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');"
+        );
+        // PostgreSQL cannot drop a label in place: the type is made again without one
+        await target.sql.query('DROP TYPE mood');
+        await target.sql.query("CREATE TYPE mood AS ENUM ('sad', 'ok')");
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(1);
+        expect(outcome.stderr).toBe('');
+        expect(outcome.stdout).toBe(
+          blockedBy(repo, ['type mood', '└─ ✗ happy   label missing on production'])
+        );
+      });
     });
 
-    test('blocks a target with a constraint the commit does not make, telling it', async () => {
-      const { repo, shell, target } = await baseWith('');
-      await target.sql.query('ALTER TABLE users ADD CONSTRAINT users_email_key UNIQUE (email)');
+    describe('bfloo gate, the PostgreSQL it replayed on', () => {
+      test('says the throwaway server’s own version in full in the footer and the record', async () => {
+        const { repo, shell, throwaway } = await addingATable();
+        const record = join(tempFolder(), 'record.json');
 
-      const outcome = await gate(argsOf(), repo, shell);
+        const outcome = await run(['gate', ...argsOf('--record', record)], COMMANDS, {
+          cwd: repo,
+          shell
+        });
+        const version = await versionOf(throwaway.connection);
 
-      expect(outcome.exitCode).toBe(1);
-      expect(outcome.stderr).toBe('');
-      expect(outcome.stdout).toBe(
-        blockedBy(repo, ['users', '└─ ✗ users_email_key   unique constraint only on production'])
-      );
+        expect(version).toMatch(new RegExp(`^${throwaway.connection.major}\\.\\d+$`));
+        expect(render(outcome.stdout, 0)).toContain(
+          `\n  Replayed on PostgreSQL ${version}.\n  Checked:`
+        );
+        expect(JSON.parse(readFileSync(record, 'utf8')).postgres_version).toBe(version);
+      });
     });
+  },
+  { versions: 'every', waits: CLI_VERSION_WAIT }
+);
 
-    test('blocks a target whose enum type lacks a label the commit makes, telling it', async () => {
-      const { repo, shell, target } = await baseWith(
-        "CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');"
-      );
-      // PostgreSQL cannot drop a label in place: the type is made again without one
-      await target.sql.query('DROP TYPE mood');
-      await target.sql.query("CREATE TYPE mood AS ENUM ('sad', 'ok')");
-
-      const outcome = await gate(argsOf(), repo, shell);
-
-      expect(outcome.exitCode).toBe(1);
-      expect(outcome.stderr).toBe('');
-      expect(outcome.stdout).toBe(
-        blockedBy(repo, ['type mood', '└─ ✗ happy   label missing on production'])
-      );
-    });
-  });
-
+// The rest of the command's tests, which depend on no version: once, on the primary major
+describePostgres("the run's server", () => {
   describe('bfloo gate, a throwaway that is not to be used', () => {
     test('refuses the target as the throwaway when it is empty, writing nothing to it', async () => {
       const { repo, shell } = await addingATable();
@@ -1636,25 +1673,6 @@ describePostgres("the run's server", () => {
       expect(outcome.stderr).not.toContain('hunter2secret');
       expect(outcome.stderr).not.toContain('secret-pw');
       expect(outcome.wrote).toBe(false);
-    });
-  });
-
-  describe('bfloo gate, the PostgreSQL it replayed on', () => {
-    test('says the throwaway server’s own version in full in the footer and the record', async () => {
-      const { repo, shell, throwaway } = await addingATable();
-      const record = join(tempFolder(), 'record.json');
-
-      const outcome = await run(['gate', ...argsOf('--record', record)], COMMANDS, {
-        cwd: repo,
-        shell
-      });
-      const version = await versionOf(throwaway.connection);
-
-      expect(version).toMatch(/^16\.\d+$/);
-      expect(render(outcome.stdout, 0)).toContain(
-        `\n  Replayed on PostgreSQL ${version}.\n  Checked:`
-      );
-      expect(JSON.parse(readFileSync(record, 'utf8')).postgres_version).toBe(version);
     });
   });
 

@@ -1,6 +1,6 @@
 // The Rails stack: a public library's schema written as Active Record's migrations write it
 // (src/test/stacks/rails/base.sql), and a pull request's migration on it (migration.sql), read as
-// snapshots from the run's PostgreSQL 16 and compared: what the snapshot holds of the schema, that
+// snapshots from the run's PostgreSQL and compared: what the snapshot holds of the schema, that
 // the same database or the same SQL shows no difference, and what the migration did, told by
 // PostgreSQL's ids in one database and by name across two
 
@@ -9,6 +9,7 @@ import { describe, expect, test } from 'bun:test';
 import { describePostgres } from '@bfloo/test-harness';
 
 import type { SnapshotTable } from '../snapshot/types.ts';
+import { onServer } from '../test/node-trees.fixtures.ts';
 import {
   catalogListing,
   columnFact,
@@ -1290,518 +1291,540 @@ const MIGRATION_BY_NAME = [
   }
 ];
 
-describePostgres('the Rails stack', () => {
-  describe('the snapshot of the base', () => {
-    test('holds every table, column, constraint, index and enum the catalog holds', async () => {
-      const { connection, sql } = await databaseWith('rails', 'base.sql');
+describePostgres(
+  'the Rails stack',
+  () => {
+    describe('the snapshot of the base', () => {
+      test('reads the columns Active Record writes as PostgreSQL holds them', async () => {
+        const { connection } = await databaseWith('rails', 'base.sql');
+        const snapshot = await snapshotOf(connection);
+        const names = [
+          'public.members.id',
+          'public.authors.id',
+          'archive.retired_copies.id',
+          'public.sign_ups.event_id',
+          'public.members.created_at',
+          'public.branches.code',
+          'public.members.card_number',
+          'public.authors.bio',
+          'public.loans.renewals',
+          'public.books.pages',
+          'public.authors.born_year',
+          'public.books.price',
+          'public.fines.amount',
+          'public.books.published_at',
+          'public.books.rating',
+          'public.members.verified',
+          'public.branches.opened_on',
+          'public.branches.opens_at',
+          'public.loans.loaned_at',
+          'public.members.preferences',
+          'public.members.interests',
+          'public.books.tags',
+          'public.books.shelf_numbers',
+          'public.members.handle',
+          'public.members.last_seen_ip',
+          'public.copies.condition',
+          'public.loans.status',
+          'public.books.title_lower',
+          'public.members.sort_name'
+        ];
 
-      const listing = listingOf(await snapshotOf(connection));
+        const facts = factsOf(snapshot, names, columnFact);
 
-      expect(listing).toEqual(
-        await catalogListing(sql, ['public.schema_migrations', 'public.ar_internal_metadata'])
-      );
-      expect({
-        tables: listing.tables,
-        columns: listing.columns.length,
-        constraints: listing.constraints.length,
-        indexes: listing.indexes.length,
-        enums: listing.enums.length
-      }).toEqual({
-        tables: [
-          'archive.retired_copies',
-          'public.authors',
-          'public.authors_books',
-          'public.books',
-          'public.branches',
-          'public.copies',
-          'public.events',
-          'public.fines',
-          'public.holds',
-          'public.loans',
-          'public.members',
-          'public.notices',
-          'public.sign_ups',
-          'public.subjects'
-        ],
-        columns: 107,
-        constraints: 33,
-        indexes: 21,
-        enums: 3
+        // Each as type | notNull | default | identity | generated | collation
+        expect(facts).toEqual({
+          'public.members.id': `bigint | true | nextval('public.members_id_seq'::regclass) | null | null | null`,
+          'public.authors.id': 'uuid | true | gen_random_uuid() | null | null | null',
+          'archive.retired_copies.id': `bigint | true | nextval('archive.retired_copies_id_seq'::regclass) | null | null | null`,
+          'public.sign_ups.event_id': 'bigint | true | null | null | null | null',
+          'public.members.created_at':
+            'timestamp(6) without time zone | true | null | null | null | null',
+          'public.branches.code': 'character varying(8) | true | null | null | null | null',
+          'public.members.card_number': 'character varying(20) | true | null | null | null | null',
+          'public.authors.bio': 'text | false | null | null | null | null',
+          'public.loans.renewals': 'integer | true | 0 | null | null | null',
+          'public.books.pages': 'integer | false | null | null | null | null',
+          'public.authors.born_year': 'smallint | false | null | null | null | null',
+          'public.books.price': 'numeric(10,2) | false | null | null | null | null',
+          'public.fines.amount': 'numeric(10,2) | true | 0.0 | null | null | null',
+          'public.books.published_at':
+            'timestamp with time zone | false | null | null | null | null',
+          'public.books.rating': 'double precision | false | null | null | null | null',
+          'public.members.verified': 'boolean | true | false | null | null | null',
+          'public.branches.opened_on': 'date | false | null | null | null | null',
+          'public.branches.opens_at': 'time without time zone | false | null | null | null | null',
+          'public.loans.loaned_at': 'timestamp with time zone | true | null | null | null | null',
+          'public.members.preferences': `jsonb | true | '{}'::jsonb | null | null | null`,
+          'public.members.interests': `character varying[] | false | '{}'::character varying[] | null | null | null`,
+          'public.books.tags': `character varying[] | false | '{}'::character varying[] | null | null | null`,
+          'public.books.shelf_numbers': 'integer[] | false | null | null | null | null',
+          'public.members.handle': 'public.citext | false | null | null | null | null',
+          'public.members.last_seen_ip': 'inet | false | null | null | null | null',
+          'public.copies.condition': `public.copy_condition | true | 'good'::public.copy_condition | null | null | null`,
+          'public.loans.status': `public.loan_status | true | 'active'::public.loan_status | null | null | null`,
+          'public.books.title_lower':
+            'character varying | false | null | null | lower((title)::text) | null',
+          'public.members.sort_name': 'character varying | false | null | null | null | "C"'
+        });
+      });
+
+      test('reads the stored form of a default and of a generated column', async () => {
+        const { connection } = await databaseWith('rails', 'base.sql');
+        const names = [
+          'public.members.id',
+          'public.members.verified',
+          'public.members.interests',
+          'public.copies.condition',
+          'public.books.title_lower',
+          'public.books.pages'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, storedColumnFact);
+
+        // Each as the default | the generation expression, both stored; null for none
+        expect<unknown>(facts).toEqual(
+          onServer(connection, {
+            'public.members.id': SERIAL_DEFAULT_STORED,
+            'public.members.verified':
+              '{CONST :consttype 16 :consttypmod -1 :constcollid 0 :constlen 1 :constbyval true :constisnull false  :constvalue 1 [ 0 0 0 0 0 0 0 0 ]} | null',
+            'public.members.interests':
+              '{CONST :consttype 1015 :consttypmod -1 :constcollid 100 :constlen -1 :constbyval false :constisnull false  :constvalue 16 [ 64 0 0 0 0 0 0 0 0 0 0 0 19 4 0 0 ]} | null',
+            'public.copies.condition': ENUM_DEFAULT_STORED,
+            'public.books.title_lower':
+              'null | {RELABELTYPE :arg {FUNCEXPR :funcid 870 :funcresulttype 25 :funcretset false :funcvariadic false :funcformat 0 :funccollid 100 :inputcollid 100 :args ({RELABELTYPE :arg {VAR :varno 1 :varattno 2 :vartype 1043 :vartypmod -1 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 2 } :resulttype 25 :resulttypmod -1 :resultcollid 100 :relabelformat 2 }) } :resulttype 1043 :resulttypmod -1 :resultcollid 100 :relabelformat 2 }',
+            'public.books.pages': 'null | null'
+          })
+        );
+      });
+
+      test('reads a join table with no id and no key', async () => {
+        const { connection } = await databaseWith('rails', 'base.sql');
+        const snapshot = await snapshotOf(connection);
+
+        const columns = factsOf(
+          snapshot,
+          [
+            'public.authors_books.id',
+            'public.authors_books.author_id',
+            'public.authors_books.book_id'
+          ],
+          columnFact
+        );
+        const table = snapshot.tables.find(
+          (candidate) => candidate.namespace === 'public' && candidate.name === 'authors_books'
+        );
+
+        expect(columns).toEqual({
+          'public.authors_books.id': 'missing',
+          'public.authors_books.author_id': 'uuid | true | null | null | null | null',
+          'public.authors_books.book_id': 'bigint | true | null | null | null | null'
+        });
+        expect(table?.constraints).toEqual([]);
+      });
+
+      test('reads primary keys, a composite one, a unique and an exclusion constraint', async () => {
+        const { connection } = await databaseWith('rails', 'base.sql');
+        const names = [
+          'public.members.members_pkey',
+          'public.authors.authors_pkey',
+          'public.sign_ups.sign_ups_pkey',
+          'public.holds.uniq_rails_7a4d1e9c33',
+          'public.events.events_no_overlap'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, constraintFact);
+
+        // Each as kind | columns (0 for an expression) | referenced table | referenced columns | on
+        // update | on delete | definition
+        expect(facts).toEqual({
+          'public.members.members_pkey':
+            'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
+          'public.authors.authors_pkey':
+            'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
+          'public.sign_ups.sign_ups_pkey':
+            'primary-key | 1,2 | null | null | null | null | PRIMARY KEY (event_id, member_id)',
+          'public.holds.uniq_rails_7a4d1e9c33':
+            'unique | 2,3 | null | null | null | null | UNIQUE (member_id, book_id) DEFERRABLE INITIALLY DEFERRED',
+          'public.events.events_no_overlap':
+            'exclusion | 2,0 | null | null | null | null | EXCLUDE USING gist (branch_id WITH =, tsrange(starts_at, ends_at) WITH &&)'
+        });
+      });
+
+      test('reads each foreign key Active Record adds, the self-reference and the other schema', async () => {
+        const { connection } = await databaseWith('rails', 'base.sql');
+        const names = [
+          'public.loans.fk_rails_3d0c2a9f1b',
+          'public.holds.fk_rails_5e6f708192',
+          'public.holds.fk_rails_6f70819203',
+          'public.subjects.fk_rails_c5d6e7f809',
+          'public.fines.fk_rails_8192a3b4c5',
+          'public.fines.fk_rails_708192a3b4',
+          'public.sign_ups.fk_rails_a3b4c5d6e7',
+          'archive.retired_copies.fk_rails_e7f8091a2b'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, constraintFact);
+
+        // Each as kind | columns | referenced table | referenced columns | on update | on delete |
+        // definition
+        expect(facts).toEqual({
+          'public.loans.fk_rails_3d0c2a9f1b':
+            'foreign-key | 2 | public.members | 1 | no action | no action | FOREIGN KEY (member_id) REFERENCES public.members(id)',
+          'public.holds.fk_rails_5e6f708192':
+            'foreign-key | 2 | public.members | 1 | no action | cascade | FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE',
+          'public.holds.fk_rails_6f70819203':
+            'foreign-key | 3 | public.books | 1 | no action | set null | FOREIGN KEY (book_id) REFERENCES public.books(id) ON DELETE SET NULL',
+          'public.subjects.fk_rails_c5d6e7f809':
+            'foreign-key | 3 | public.subjects | 1 | no action | no action | FOREIGN KEY (parent_id) REFERENCES public.subjects(id)',
+          'public.fines.fk_rails_8192a3b4c5':
+            'foreign-key | 3 | public.members | 3 | no action | no action | FOREIGN KEY (member_card) REFERENCES public.members(card_number)',
+          'public.fines.fk_rails_708192a3b4':
+            'foreign-key | 2 | public.loans | 1 | no action | no action | FOREIGN KEY (loan_id) REFERENCES public.loans(id) NOT VALID',
+          'public.sign_ups.fk_rails_a3b4c5d6e7':
+            'foreign-key | 1 | public.events | 1 | no action | no action | FOREIGN KEY (event_id) REFERENCES public.events(id) DEFERRABLE INITIALLY DEFERRED',
+          'archive.retired_copies.fk_rails_e7f8091a2b':
+            'foreign-key | 4 | public.branches | 1 | no action | no action | FOREIGN KEY (branch_id) REFERENCES public.branches(id)'
+        });
+      });
+
+      test('reads whether a constraint is deferrable, deferred and validated', async () => {
+        const { connection } = await databaseWith('rails', 'base.sql');
+        const names = [
+          'public.holds.uniq_rails_7a4d1e9c33',
+          'public.sign_ups.fk_rails_a3b4c5d6e7',
+          'public.fines.fk_rails_708192a3b4',
+          'public.fines.chk_rails_5d7b1c9e02',
+          'public.holds.fk_rails_5e6f708192',
+          'public.members.members_pkey',
+          'public.events.events_no_overlap'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, constraintFlagsFact);
+
+        // Each as deferrable | deferred | validated | match (null unless a foreign key)
+        expect(facts).toEqual({
+          'public.holds.uniq_rails_7a4d1e9c33': 'true | true | true | null',
+          'public.sign_ups.fk_rails_a3b4c5d6e7': 'true | true | true | simple',
+          'public.fines.fk_rails_708192a3b4': 'false | false | false | simple',
+          'public.fines.chk_rails_5d7b1c9e02': 'false | false | false | null',
+          'public.holds.fk_rails_5e6f708192': 'false | false | true | simple',
+          'public.members.members_pkey': 'false | false | true | null',
+          'public.events.events_no_overlap': 'false | false | true | null'
+        });
+      });
+
+      test('reads the checks: the hashed name, the given name and the one not validated', async () => {
+        const { connection } = await databaseWith('rails', 'base.sql');
+        const names = [
+          'public.loans.chk_rails_b1c4e8f2a0',
+          'public.fines.fines_amount_nonnegative',
+          'public.fines.chk_rails_5d7b1c9e02'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, constraintFact);
+
+        // Each as kind | columns | referenced table | referenced columns | on update | on delete |
+        // definition
+        expect(facts).toEqual({
+          'public.loans.chk_rails_b1c4e8f2a0':
+            'check | 8 | null | null | null | null | CHECK ((renewals >= 0))',
+          'public.fines.fines_amount_nonnegative':
+            'check | 4 | null | null | null | null | CHECK ((amount >= (0)::numeric))',
+          'public.fines.chk_rails_5d7b1c9e02':
+            'check | 4 | null | null | null | null | CHECK ((amount < (1000)::numeric)) NOT VALID'
+        });
+      });
+
+      test('reads unique, composite, join-table and polymorphic indexes as PostgreSQL holds them', async () => {
+        const { connection } = await databaseWith('rails', 'base.sql');
+        const names = [
+          'public.members.index_members_on_email',
+          'public.copies.index_copies_on_barcode',
+          'public.loans.index_loans_on_member_id_and_status',
+          'public.authors_books.index_authors_books_on_author_id_and_book_id',
+          'public.events.index_events_on_subject_type_and_subject_id'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, indexFact);
+
+        // Each as unique | method | columns | definition
+        expect(facts).toEqual({
+          'public.members.index_members_on_email':
+            'true | btree | 2 | CREATE UNIQUE INDEX index_members_on_email ON public.members USING btree (email)',
+          'public.copies.index_copies_on_barcode':
+            'true | btree | 4 | CREATE UNIQUE INDEX index_copies_on_barcode ON public.copies USING btree (barcode)',
+          'public.loans.index_loans_on_member_id_and_status':
+            'false | btree | 2,4 | CREATE INDEX index_loans_on_member_id_and_status ON public.loans USING btree (member_id, status)',
+          'public.authors_books.index_authors_books_on_author_id_and_book_id':
+            'false | btree | 1,2 | CREATE INDEX index_authors_books_on_author_id_and_book_id ON public.authors_books USING btree (author_id, book_id)',
+          'public.events.index_events_on_subject_type_and_subject_id':
+            'false | btree | 9,10 | CREATE INDEX index_events_on_subject_type_and_subject_id ON public.events USING btree (subject_type, subject_id)'
+        });
+      });
+
+      test('reads indexes: partial, on an expression, ordered, with an operator class, gin', async () => {
+        const { connection } = await databaseWith('rails', 'base.sql');
+        const names = [
+          'public.books.index_books_on_isbn',
+          'public.members.index_members_on_lower_email',
+          'public.loans.index_loans_on_loaned_at',
+          'public.books.index_books_on_title',
+          'public.events.index_events_on_metadata',
+          'public.loans.index_loans_on_copy_id'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, indexFact);
+
+        // Each as unique | method | columns (0 for an expression) | definition
+        expect(facts).toEqual({
+          'public.books.index_books_on_isbn':
+            'true | btree | 3 | CREATE UNIQUE INDEX index_books_on_isbn ON public.books USING btree (isbn) WHERE (isbn IS NOT NULL)',
+          'public.members.index_members_on_lower_email':
+            'false | btree | 0 | CREATE INDEX index_members_on_lower_email ON public.members USING btree (lower((email)::text))',
+          'public.loans.index_loans_on_loaned_at':
+            'false | btree | 5 | CREATE INDEX index_loans_on_loaned_at ON public.loans USING btree (loaned_at DESC)',
+          'public.books.index_books_on_title':
+            'false | btree | 2 | CREATE INDEX index_books_on_title ON public.books USING btree (title varchar_pattern_ops)',
+          'public.events.index_events_on_metadata':
+            'false | gin | 8 | CREATE INDEX index_events_on_metadata ON public.events USING gin (metadata)',
+          'public.loans.index_loans_on_copy_id':
+            'false | btree | 3 | CREATE INDEX index_loans_on_copy_id ON public.loans USING btree (copy_id) INCLUDE (due_on)'
+        });
+      });
+
+      test('reads the columns an index includes and whether it treats nulls as distinct', async () => {
+        const { connection } = await databaseWith('rails', 'base.sql');
+        const names = [
+          'public.loans.index_loans_on_copy_id',
+          'public.loans.index_loans_on_member_id_and_status',
+          'public.books.index_books_on_isbn'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, indexFlagsFact);
+
+        // Each as the included columns (none is empty) | nulls not distinct
+        expect(facts).toEqual({
+          'public.loans.index_loans_on_copy_id': '6 | false',
+          'public.loans.index_loans_on_member_id_and_status': ' | false',
+          'public.books.index_books_on_isbn': ' | false'
+        });
+      });
+
+      test('reads the stored form of an index’s expression and condition', async () => {
+        const { connection } = await databaseWith('rails', 'base.sql');
+        const names = [
+          'public.books.index_books_on_isbn',
+          'public.members.index_members_on_lower_email',
+          'public.loans.index_loans_on_member_id_and_status'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, storedIndexFact);
+
+        // Each as expressions | WHERE condition, both stored; null for an index with neither
+        expect<unknown>(facts).toEqual(
+          onServer(connection, {
+            'public.books.index_books_on_isbn':
+              'null | {NULLTEST :arg {VAR :varno 1 :varattno 3 :vartype 1043 :vartypmod 17 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 3 } :nulltesttype 1 :argisrow false }',
+            'public.members.index_members_on_lower_email':
+              '({FUNCEXPR :funcid 870 :funcresulttype 25 :funcretset false :funcvariadic false :funcformat 0 :funccollid 100 :inputcollid 100 :args ({RELABELTYPE :arg {VAR :varno 1 :varattno 2 :vartype 1043 :vartypmod -1 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 2 } :resulttype 25 :resulttypmod -1 :resultcollid 100 :relabelformat 2 }) }) | null',
+            'public.loans.index_loans_on_member_id_and_status': 'null | null'
+          })
+        );
+      });
+
+      test('reads the stored form of a check and the index behind a key', async () => {
+        const { connection } = await databaseWith('rails', 'base.sql');
+        const names = [
+          'public.loans.chk_rails_b1c4e8f2a0',
+          'public.fines.fines_amount_nonnegative',
+          'public.fines.chk_rails_5d7b1c9e02',
+          'public.holds.uniq_rails_7a4d1e9c33',
+          'public.events.events_no_overlap',
+          'public.members.members_pkey',
+          'public.loans.fk_rails_3d0c2a9f1b'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, storedConstraintFact);
+
+        // Each as the check's stored expression | whether the constraint has an index behind it
+        expect<unknown>(facts).toEqual(
+          onServer(connection, {
+            'public.loans.chk_rails_b1c4e8f2a0': `${RENEWALS_CHECK_STORED} | none`,
+            'public.fines.fines_amount_nonnegative': `${AMOUNT_CHECK_STORED} | none`,
+            'public.fines.chk_rails_5d7b1c9e02': AMOUNT_LIMIT_CHECK_STORED,
+            'public.holds.uniq_rails_7a4d1e9c33': 'null | an index',
+            'public.events.events_no_overlap': 'null | an index',
+            'public.members.members_pkey': 'null | an index',
+            'public.loans.fk_rails_3d0c2a9f1b': 'null | none'
+          })
+        );
+      });
+
+      test('reads the three enum types Active Record makes, with their labels in order', async () => {
+        const { connection } = await databaseWith('rails', 'base.sql');
+
+        const labels = enumLabels(await snapshotOf(connection));
+
+        expect(labels).toEqual({
+          'public.copy_condition': ['new', 'good', 'worn', 'lost'],
+          'public.hold_state': ['pending', 'ready', 'expired', 'cancelled'],
+          'public.loan_status': ['active', 'returned', 'lost']
+        });
       });
     });
 
-    test('reads the columns Active Record writes as PostgreSQL holds them', async () => {
-      const { connection } = await databaseWith('rails', 'base.sql');
-      const snapshot = await snapshotOf(connection);
-      const names = [
-        'public.members.id',
-        'public.authors.id',
-        'archive.retired_copies.id',
-        'public.sign_ups.event_id',
-        'public.members.created_at',
-        'public.branches.code',
-        'public.members.card_number',
-        'public.authors.bio',
-        'public.loans.renewals',
-        'public.books.pages',
-        'public.authors.born_year',
-        'public.books.price',
-        'public.fines.amount',
-        'public.books.published_at',
-        'public.books.rating',
-        'public.members.verified',
-        'public.branches.opened_on',
-        'public.branches.opens_at',
-        'public.loans.loaned_at',
-        'public.members.preferences',
-        'public.members.interests',
-        'public.books.tags',
-        'public.books.shelf_numbers',
-        'public.members.handle',
-        'public.members.last_seen_ip',
-        'public.copies.condition',
-        'public.loans.status',
-        'public.books.title_lower',
-        'public.members.sort_name'
-      ];
+    describe('the snapshot after the migration', () => {
+      test('reads what the migration adds as PostgreSQL holds it', async () => {
+        const { connection } = await databaseWith('rails', 'base.sql', 'migration.sql');
+        const snapshot = await snapshotOf(connection);
 
-      const facts = factsOf(snapshot, names, columnFact);
+        const columns = factsOf(
+          snapshot,
+          [
+            'public.reservations.status',
+            'public.patrons.id',
+            'public.books.language',
+            'archive.notices.id',
+            'public.holds.state'
+          ],
+          columnFact
+        );
+        const stored = factsOf(snapshot, ['public.reservations.status'], storedColumnFact);
 
-      // Each as type | notNull | default | identity | generated | collation
-      expect(facts).toEqual({
-        'public.members.id': `bigint | true | nextval('public.members_id_seq'::regclass) | null | null | null`,
-        'public.authors.id': 'uuid | true | gen_random_uuid() | null | null | null',
-        'archive.retired_copies.id': `bigint | true | nextval('archive.retired_copies_id_seq'::regclass) | null | null | null`,
-        'public.sign_ups.event_id': 'bigint | true | null | null | null | null',
-        'public.members.created_at':
-          'timestamp(6) without time zone | true | null | null | null | null',
-        'public.branches.code': 'character varying(8) | true | null | null | null | null',
-        'public.members.card_number': 'character varying(20) | true | null | null | null | null',
-        'public.authors.bio': 'text | false | null | null | null | null',
-        'public.loans.renewals': 'integer | true | 0 | null | null | null',
-        'public.books.pages': 'integer | false | null | null | null | null',
-        'public.authors.born_year': 'smallint | false | null | null | null | null',
-        'public.books.price': 'numeric(10,2) | false | null | null | null | null',
-        'public.fines.amount': 'numeric(10,2) | true | 0.0 | null | null | null',
-        'public.books.published_at': 'timestamp with time zone | false | null | null | null | null',
-        'public.books.rating': 'double precision | false | null | null | null | null',
-        'public.members.verified': 'boolean | true | false | null | null | null',
-        'public.branches.opened_on': 'date | false | null | null | null | null',
-        'public.branches.opens_at': 'time without time zone | false | null | null | null | null',
-        'public.loans.loaned_at': 'timestamp with time zone | true | null | null | null | null',
-        'public.members.preferences': `jsonb | true | '{}'::jsonb | null | null | null`,
-        'public.members.interests': `character varying[] | false | '{}'::character varying[] | null | null | null`,
-        'public.books.tags': `character varying[] | false | '{}'::character varying[] | null | null | null`,
-        'public.books.shelf_numbers': 'integer[] | false | null | null | null | null',
-        'public.members.handle': 'public.citext | false | null | null | null | null',
-        'public.members.last_seen_ip': 'inet | false | null | null | null | null',
-        'public.copies.condition': `public.copy_condition | true | 'good'::public.copy_condition | null | null | null`,
-        'public.loans.status': `public.loan_status | true | 'active'::public.loan_status | null | null | null`,
-        'public.books.title_lower':
-          'character varying | false | null | null | lower((title)::text) | null',
-        'public.members.sort_name': 'character varying | false | null | null | null | "C"'
+        expect(columns).toEqual({
+          'public.reservations.status': `public.reservation_status | true | 'requested'::public.reservation_status | null | null | null`,
+          'public.patrons.id': `bigint | true | nextval('public.patrons_id_seq'::regclass) | null | null | null`,
+          'public.books.language': `character varying | true | 'en'::character varying | null | null | null`,
+          'archive.notices.id': `bigint | true | nextval('archive.notices_id_seq'::regclass) | null | null | null`,
+          'public.holds.state': `public.hold_state | true | 'pending'::public.hold_state | null | null | null`
+        });
+        expect(stored).toEqual({
+          'public.reservations.status': ENUM_DEFAULT_STORED
+        });
       });
     });
 
-    test('reads the stored form of a default and of a generated column', async () => {
-      const { connection } = await databaseWith('rails', 'base.sql');
-      const names = [
-        'public.members.id',
-        'public.members.verified',
-        'public.members.interests',
-        'public.copies.condition',
-        'public.books.title_lower',
-        'public.books.pages'
-      ];
+    describe('a database read twice', () => {
+      test('shows no change after the migration', async () => {
+        const { connection } = await databaseWith('rails', 'base.sql', 'migration.sql');
 
-      const facts = factsOf(await snapshotOf(connection), names, storedColumnFact);
+        const first = await snapshotOf(connection);
+        const second = await snapshotOf(connection);
 
-      // Each as the default | the generation expression, both stored; null for none
-      expect(facts).toEqual({
-        'public.members.id': SERIAL_DEFAULT_STORED,
-        'public.members.verified':
-          '{CONST :consttype 16 :consttypmod -1 :constcollid 0 :constlen 1 :constbyval true :constisnull false  :constvalue 1 [ 0 0 0 0 0 0 0 0 ]} | null',
-        'public.members.interests':
-          '{CONST :consttype 1015 :consttypmod -1 :constcollid 100 :constlen -1 :constbyval false :constisnull false  :constvalue 16 [ 64 0 0 0 0 0 0 0 0 0 0 0 19 4 0 0 ]} | null',
-        'public.copies.condition': ENUM_DEFAULT_STORED,
-        'public.books.title_lower':
-          'null | {RELABELTYPE :arg {FUNCEXPR :funcid 870 :funcresulttype 25 :funcretset false :funcvariadic false :funcformat 0 :funccollid 100 :inputcollid 100 :args ({RELABELTYPE :arg {VAR :varno 1 :varattno 2 :vartype 1043 :vartypmod -1 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 2 } :resulttype 25 :resulttypmod -1 :resultcollid 100 :relabelformat 2 }) } :resulttype 1043 :resulttypmod -1 :resultcollid 100 :relabelformat 2 }',
-        'public.books.pages': 'null | null'
+        expect(diffSnapshots(first, second, { sameDatabase: true })).toEqual([]);
       });
     });
 
-    test('reads a join table with no id and no key', async () => {
-      const { connection } = await databaseWith('rails', 'base.sql');
-      const snapshot = await snapshotOf(connection);
+    describe('two databases made from the same SQL', () => {
+      test('show no difference after the migration', async () => {
+        const one = await databaseWith('rails', 'base.sql', 'migration.sql');
+        const other = await databaseWith('rails', 'base.sql', 'migration.sql');
 
-      const columns = factsOf(
-        snapshot,
-        [
-          'public.authors_books.id',
-          'public.authors_books.author_id',
-          'public.authors_books.book_id'
-        ],
-        columnFact
-      );
-      const table = snapshot.tables.find(
-        (candidate) => candidate.namespace === 'public' && candidate.name === 'authors_books'
-      );
+        const changes = diffSnapshots(
+          await snapshotOf(one.connection),
+          await snapshotOf(other.connection),
+          { sameDatabase: false }
+        );
 
-      expect(columns).toEqual({
-        'public.authors_books.id': 'missing',
-        'public.authors_books.author_id': 'uuid | true | null | null | null | null',
-        'public.authors_books.book_id': 'bigint | true | null | null | null | null'
-      });
-      expect(table?.constraints).toEqual([]);
-    });
-
-    test('reads primary keys, a composite one, a unique and an exclusion constraint', async () => {
-      const { connection } = await databaseWith('rails', 'base.sql');
-      const names = [
-        'public.members.members_pkey',
-        'public.authors.authors_pkey',
-        'public.sign_ups.sign_ups_pkey',
-        'public.holds.uniq_rails_7a4d1e9c33',
-        'public.events.events_no_overlap'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, constraintFact);
-
-      // Each as kind | columns (0 for an expression) | referenced table | referenced columns | on
-      // update | on delete | definition
-      expect(facts).toEqual({
-        'public.members.members_pkey':
-          'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
-        'public.authors.authors_pkey':
-          'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
-        'public.sign_ups.sign_ups_pkey':
-          'primary-key | 1,2 | null | null | null | null | PRIMARY KEY (event_id, member_id)',
-        'public.holds.uniq_rails_7a4d1e9c33':
-          'unique | 2,3 | null | null | null | null | UNIQUE (member_id, book_id) DEFERRABLE INITIALLY DEFERRED',
-        'public.events.events_no_overlap':
-          'exclusion | 2,0 | null | null | null | null | EXCLUDE USING gist (branch_id WITH =, tsrange(starts_at, ends_at) WITH &&)'
+        expect(changes).toEqual([]);
       });
     });
 
-    test('reads each foreign key Active Record adds, the self-reference and the other schema', async () => {
-      const { connection } = await databaseWith('rails', 'base.sql');
-      const names = [
-        'public.loans.fk_rails_3d0c2a9f1b',
-        'public.holds.fk_rails_5e6f708192',
-        'public.holds.fk_rails_6f70819203',
-        'public.subjects.fk_rails_c5d6e7f809',
-        'public.fines.fk_rails_8192a3b4c5',
-        'public.fines.fk_rails_708192a3b4',
-        'public.sign_ups.fk_rails_a3b4c5d6e7',
-        'archive.retired_copies.fk_rails_e7f8091a2b'
-      ];
+    describe('the migration', () => {
+      test('is told exactly, by PostgreSQL’s ids, in the database it ran in', async () => {
+        const { connection, sql } = await databaseWith('rails', 'base.sql');
+        const before = await snapshotOf(connection);
+        await sql.query(stackSql('rails', 'migration.sql'));
+        const after = await snapshotOf(connection);
 
-      const facts = factsOf(await snapshotOf(connection), names, constraintFact);
+        const changes = diffSnapshots(before, after, { sameDatabase: true });
 
-      // Each as kind | columns | referenced table | referenced columns | on update | on delete |
-      // definition
-      expect(facts).toEqual({
-        'public.loans.fk_rails_3d0c2a9f1b':
-          'foreign-key | 2 | public.members | 1 | no action | no action | FOREIGN KEY (member_id) REFERENCES public.members(id)',
-        'public.holds.fk_rails_5e6f708192':
-          'foreign-key | 2 | public.members | 1 | no action | cascade | FOREIGN KEY (member_id) REFERENCES public.members(id) ON DELETE CASCADE',
-        'public.holds.fk_rails_6f70819203':
-          'foreign-key | 3 | public.books | 1 | no action | set null | FOREIGN KEY (book_id) REFERENCES public.books(id) ON DELETE SET NULL',
-        'public.subjects.fk_rails_c5d6e7f809':
-          'foreign-key | 3 | public.subjects | 1 | no action | no action | FOREIGN KEY (parent_id) REFERENCES public.subjects(id)',
-        'public.fines.fk_rails_8192a3b4c5':
-          'foreign-key | 3 | public.members | 3 | no action | no action | FOREIGN KEY (member_card) REFERENCES public.members(card_number)',
-        'public.fines.fk_rails_708192a3b4':
-          'foreign-key | 2 | public.loans | 1 | no action | no action | FOREIGN KEY (loan_id) REFERENCES public.loans(id) NOT VALID',
-        'public.sign_ups.fk_rails_a3b4c5d6e7':
-          'foreign-key | 1 | public.events | 1 | no action | no action | FOREIGN KEY (event_id) REFERENCES public.events(id) DEFERRABLE INITIALLY DEFERRED',
-        'archive.retired_copies.fk_rails_e7f8091a2b':
-          'foreign-key | 4 | public.branches | 1 | no action | no action | FOREIGN KEY (branch_id) REFERENCES public.branches(id)'
+        // Typed as unknown so the expected list may hold matchers where a field is an oid
+        expect<unknown>(changes).toEqual(onServer(connection, MIGRATION_BY_IDS));
+        expect(changes).toHaveLength(52);
+      });
+
+      test('is told by name across a database at the base and one with the migration run', async () => {
+        const base = await databaseWith('rails', 'base.sql');
+        const migrated = await databaseWith('rails', 'base.sql', 'migration.sql');
+
+        const changes = diffSnapshots(
+          await snapshotOf(base.connection),
+          await snapshotOf(migrated.connection),
+          { sameDatabase: false }
+        );
+
+        expect<unknown>(changes).toEqual(onServer(base.connection, MIGRATION_BY_NAME));
+        expect(changes).toHaveLength(54);
+      });
+    });
+  },
+  { versions: 'every' }
+);
+
+// The snapshot against the catalog's own listing, on every major
+describePostgres(
+  'the Rails stack, against the catalog',
+  () => {
+    describe('the base', () => {
+      test('holds every table, column, constraint, index and enum the catalog holds', async () => {
+        const { connection, sql } = await databaseWith('rails', 'base.sql');
+
+        const listing = listingOf(await snapshotOf(connection));
+
+        expect(listing).toEqual(
+          await catalogListing(sql, ['public.schema_migrations', 'public.ar_internal_metadata'])
+        );
+        expect({
+          tables: listing.tables,
+          columns: listing.columns.length,
+          constraints: listing.constraints.length,
+          indexes: listing.indexes.length,
+          enums: listing.enums.length
+        }).toEqual({
+          tables: [
+            'archive.retired_copies',
+            'public.authors',
+            'public.authors_books',
+            'public.books',
+            'public.branches',
+            'public.copies',
+            'public.events',
+            'public.fines',
+            'public.holds',
+            'public.loans',
+            'public.members',
+            'public.notices',
+            'public.sign_ups',
+            'public.subjects'
+          ],
+          columns: 107,
+          constraints: 33,
+          indexes: 21,
+          enums: 3
+        });
       });
     });
 
-    test('reads whether a constraint is deferrable, deferred and validated', async () => {
-      const { connection } = await databaseWith('rails', 'base.sql');
-      const names = [
-        'public.holds.uniq_rails_7a4d1e9c33',
-        'public.sign_ups.fk_rails_a3b4c5d6e7',
-        'public.fines.fk_rails_708192a3b4',
-        'public.fines.chk_rails_5d7b1c9e02',
-        'public.holds.fk_rails_5e6f708192',
-        'public.members.members_pkey',
-        'public.events.events_no_overlap'
-      ];
+    describe('after the migration', () => {
+      test('holds every table, column, constraint, index and enum the catalog holds', async () => {
+        const { connection, sql } = await databaseWith('rails', 'base.sql', 'migration.sql');
 
-      const facts = factsOf(await snapshotOf(connection), names, constraintFlagsFact);
+        const listing = listingOf(await snapshotOf(connection));
 
-      // Each as deferrable | deferred | validated | match (null unless a foreign key)
-      expect(facts).toEqual({
-        'public.holds.uniq_rails_7a4d1e9c33': 'true | true | true | null',
-        'public.sign_ups.fk_rails_a3b4c5d6e7': 'true | true | true | simple',
-        'public.fines.fk_rails_708192a3b4': 'false | false | false | simple',
-        'public.fines.chk_rails_5d7b1c9e02': 'false | false | false | null',
-        'public.holds.fk_rails_5e6f708192': 'false | false | true | simple',
-        'public.members.members_pkey': 'false | false | true | null',
-        'public.events.events_no_overlap': 'false | false | true | null'
+        expect(listing).toEqual(
+          await catalogListing(sql, ['public.schema_migrations', 'public.ar_internal_metadata'])
+        );
+        expect({
+          tables: listing.tables.length,
+          columns: listing.columns.length,
+          constraints: listing.constraints.length,
+          indexes: listing.indexes.length,
+          enums: listing.enums.length
+        }).toEqual({ tables: 15, columns: 112, constraints: 34, indexes: 22, enums: 4 });
       });
     });
-
-    test('reads the checks: the hashed name, the given name and the one not validated', async () => {
-      const { connection } = await databaseWith('rails', 'base.sql');
-      const names = [
-        'public.loans.chk_rails_b1c4e8f2a0',
-        'public.fines.fines_amount_nonnegative',
-        'public.fines.chk_rails_5d7b1c9e02'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, constraintFact);
-
-      // Each as kind | columns | referenced table | referenced columns | on update | on delete |
-      // definition
-      expect(facts).toEqual({
-        'public.loans.chk_rails_b1c4e8f2a0':
-          'check | 8 | null | null | null | null | CHECK ((renewals >= 0))',
-        'public.fines.fines_amount_nonnegative':
-          'check | 4 | null | null | null | null | CHECK ((amount >= (0)::numeric))',
-        'public.fines.chk_rails_5d7b1c9e02':
-          'check | 4 | null | null | null | null | CHECK ((amount < (1000)::numeric)) NOT VALID'
-      });
-    });
-
-    test('reads unique, composite, join-table and polymorphic indexes as PostgreSQL holds them', async () => {
-      const { connection } = await databaseWith('rails', 'base.sql');
-      const names = [
-        'public.members.index_members_on_email',
-        'public.copies.index_copies_on_barcode',
-        'public.loans.index_loans_on_member_id_and_status',
-        'public.authors_books.index_authors_books_on_author_id_and_book_id',
-        'public.events.index_events_on_subject_type_and_subject_id'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, indexFact);
-
-      // Each as unique | method | columns | definition
-      expect(facts).toEqual({
-        'public.members.index_members_on_email':
-          'true | btree | 2 | CREATE UNIQUE INDEX index_members_on_email ON public.members USING btree (email)',
-        'public.copies.index_copies_on_barcode':
-          'true | btree | 4 | CREATE UNIQUE INDEX index_copies_on_barcode ON public.copies USING btree (barcode)',
-        'public.loans.index_loans_on_member_id_and_status':
-          'false | btree | 2,4 | CREATE INDEX index_loans_on_member_id_and_status ON public.loans USING btree (member_id, status)',
-        'public.authors_books.index_authors_books_on_author_id_and_book_id':
-          'false | btree | 1,2 | CREATE INDEX index_authors_books_on_author_id_and_book_id ON public.authors_books USING btree (author_id, book_id)',
-        'public.events.index_events_on_subject_type_and_subject_id':
-          'false | btree | 9,10 | CREATE INDEX index_events_on_subject_type_and_subject_id ON public.events USING btree (subject_type, subject_id)'
-      });
-    });
-
-    test('reads indexes: partial, on an expression, ordered, with an operator class, gin', async () => {
-      const { connection } = await databaseWith('rails', 'base.sql');
-      const names = [
-        'public.books.index_books_on_isbn',
-        'public.members.index_members_on_lower_email',
-        'public.loans.index_loans_on_loaned_at',
-        'public.books.index_books_on_title',
-        'public.events.index_events_on_metadata',
-        'public.loans.index_loans_on_copy_id'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, indexFact);
-
-      // Each as unique | method | columns (0 for an expression) | definition
-      expect(facts).toEqual({
-        'public.books.index_books_on_isbn':
-          'true | btree | 3 | CREATE UNIQUE INDEX index_books_on_isbn ON public.books USING btree (isbn) WHERE (isbn IS NOT NULL)',
-        'public.members.index_members_on_lower_email':
-          'false | btree | 0 | CREATE INDEX index_members_on_lower_email ON public.members USING btree (lower((email)::text))',
-        'public.loans.index_loans_on_loaned_at':
-          'false | btree | 5 | CREATE INDEX index_loans_on_loaned_at ON public.loans USING btree (loaned_at DESC)',
-        'public.books.index_books_on_title':
-          'false | btree | 2 | CREATE INDEX index_books_on_title ON public.books USING btree (title varchar_pattern_ops)',
-        'public.events.index_events_on_metadata':
-          'false | gin | 8 | CREATE INDEX index_events_on_metadata ON public.events USING gin (metadata)',
-        'public.loans.index_loans_on_copy_id':
-          'false | btree | 3 | CREATE INDEX index_loans_on_copy_id ON public.loans USING btree (copy_id) INCLUDE (due_on)'
-      });
-    });
-
-    test('reads the columns an index includes and whether it treats nulls as distinct', async () => {
-      const { connection } = await databaseWith('rails', 'base.sql');
-      const names = [
-        'public.loans.index_loans_on_copy_id',
-        'public.loans.index_loans_on_member_id_and_status',
-        'public.books.index_books_on_isbn'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, indexFlagsFact);
-
-      // Each as the included columns (none is empty) | nulls not distinct
-      expect(facts).toEqual({
-        'public.loans.index_loans_on_copy_id': '6 | false',
-        'public.loans.index_loans_on_member_id_and_status': ' | false',
-        'public.books.index_books_on_isbn': ' | false'
-      });
-    });
-
-    test('reads the stored form of an index’s expression and condition', async () => {
-      const { connection } = await databaseWith('rails', 'base.sql');
-      const names = [
-        'public.books.index_books_on_isbn',
-        'public.members.index_members_on_lower_email',
-        'public.loans.index_loans_on_member_id_and_status'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, storedIndexFact);
-
-      // Each as expressions | WHERE condition, both stored; null for an index with neither
-      expect(facts).toEqual({
-        'public.books.index_books_on_isbn':
-          'null | {NULLTEST :arg {VAR :varno 1 :varattno 3 :vartype 1043 :vartypmod 17 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 3 } :nulltesttype 1 :argisrow false }',
-        'public.members.index_members_on_lower_email':
-          '({FUNCEXPR :funcid 870 :funcresulttype 25 :funcretset false :funcvariadic false :funcformat 0 :funccollid 100 :inputcollid 100 :args ({RELABELTYPE :arg {VAR :varno 1 :varattno 2 :vartype 1043 :vartypmod -1 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 2 } :resulttype 25 :resulttypmod -1 :resultcollid 100 :relabelformat 2 }) }) | null',
-        'public.loans.index_loans_on_member_id_and_status': 'null | null'
-      });
-    });
-
-    test('reads the stored form of a check and the index behind a key', async () => {
-      const { connection } = await databaseWith('rails', 'base.sql');
-      const names = [
-        'public.loans.chk_rails_b1c4e8f2a0',
-        'public.fines.fines_amount_nonnegative',
-        'public.fines.chk_rails_5d7b1c9e02',
-        'public.holds.uniq_rails_7a4d1e9c33',
-        'public.events.events_no_overlap',
-        'public.members.members_pkey',
-        'public.loans.fk_rails_3d0c2a9f1b'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, storedConstraintFact);
-
-      // Each as the check's stored expression | whether the constraint has an index behind it
-      expect(facts).toEqual({
-        'public.loans.chk_rails_b1c4e8f2a0': `${RENEWALS_CHECK_STORED} | none`,
-        'public.fines.fines_amount_nonnegative': `${AMOUNT_CHECK_STORED} | none`,
-        'public.fines.chk_rails_5d7b1c9e02': AMOUNT_LIMIT_CHECK_STORED,
-        'public.holds.uniq_rails_7a4d1e9c33': 'null | an index',
-        'public.events.events_no_overlap': 'null | an index',
-        'public.members.members_pkey': 'null | an index',
-        'public.loans.fk_rails_3d0c2a9f1b': 'null | none'
-      });
-    });
-
-    test('reads the three enum types Active Record makes, with their labels in order', async () => {
-      const { connection } = await databaseWith('rails', 'base.sql');
-
-      const labels = enumLabels(await snapshotOf(connection));
-
-      expect(labels).toEqual({
-        'public.copy_condition': ['new', 'good', 'worn', 'lost'],
-        'public.hold_state': ['pending', 'ready', 'expired', 'cancelled'],
-        'public.loan_status': ['active', 'returned', 'lost']
-      });
-    });
-  });
-
-  describe('the snapshot after the migration', () => {
-    test('holds every table, column, constraint, index and enum the catalog holds', async () => {
-      const { connection, sql } = await databaseWith('rails', 'base.sql', 'migration.sql');
-
-      const listing = listingOf(await snapshotOf(connection));
-
-      expect(listing).toEqual(
-        await catalogListing(sql, ['public.schema_migrations', 'public.ar_internal_metadata'])
-      );
-      expect({
-        tables: listing.tables.length,
-        columns: listing.columns.length,
-        constraints: listing.constraints.length,
-        indexes: listing.indexes.length,
-        enums: listing.enums.length
-      }).toEqual({ tables: 15, columns: 112, constraints: 34, indexes: 22, enums: 4 });
-    });
-
-    test('reads what the migration adds as PostgreSQL holds it', async () => {
-      const { connection } = await databaseWith('rails', 'base.sql', 'migration.sql');
-      const snapshot = await snapshotOf(connection);
-
-      const columns = factsOf(
-        snapshot,
-        [
-          'public.reservations.status',
-          'public.patrons.id',
-          'public.books.language',
-          'archive.notices.id',
-          'public.holds.state'
-        ],
-        columnFact
-      );
-      const stored = factsOf(snapshot, ['public.reservations.status'], storedColumnFact);
-
-      expect(columns).toEqual({
-        'public.reservations.status': `public.reservation_status | true | 'requested'::public.reservation_status | null | null | null`,
-        'public.patrons.id': `bigint | true | nextval('public.patrons_id_seq'::regclass) | null | null | null`,
-        'public.books.language': `character varying | true | 'en'::character varying | null | null | null`,
-        'archive.notices.id': `bigint | true | nextval('archive.notices_id_seq'::regclass) | null | null | null`,
-        'public.holds.state': `public.hold_state | true | 'pending'::public.hold_state | null | null | null`
-      });
-      expect(stored).toEqual({
-        'public.reservations.status': ENUM_DEFAULT_STORED
-      });
-    });
-  });
-
-  describe('a database read twice', () => {
-    test('shows no change after the migration', async () => {
-      const { connection } = await databaseWith('rails', 'base.sql', 'migration.sql');
-
-      const first = await snapshotOf(connection);
-      const second = await snapshotOf(connection);
-
-      expect(diffSnapshots(first, second, { sameDatabase: true })).toEqual([]);
-    });
-  });
-
-  describe('two databases made from the same SQL', () => {
-    test('show no difference after the migration', async () => {
-      const one = await databaseWith('rails', 'base.sql', 'migration.sql');
-      const other = await databaseWith('rails', 'base.sql', 'migration.sql');
-
-      const changes = diffSnapshots(
-        await snapshotOf(one.connection),
-        await snapshotOf(other.connection),
-        { sameDatabase: false }
-      );
-
-      expect(changes).toEqual([]);
-    });
-  });
-
-  describe('the migration', () => {
-    test('is told exactly, by PostgreSQL’s ids, in the database it ran in', async () => {
-      const { connection, sql } = await databaseWith('rails', 'base.sql');
-      const before = await snapshotOf(connection);
-      await sql.query(stackSql('rails', 'migration.sql'));
-      const after = await snapshotOf(connection);
-
-      const changes = diffSnapshots(before, after, { sameDatabase: true });
-
-      // Typed as unknown so the expected list may hold matchers where a field is an oid
-      expect<unknown>(changes).toEqual(MIGRATION_BY_IDS);
-      expect(changes).toHaveLength(52);
-    });
-
-    test('is told by name across a database at the base and one with the migration run', async () => {
-      const base = await databaseWith('rails', 'base.sql');
-      const migrated = await databaseWith('rails', 'base.sql', 'migration.sql');
-
-      const changes = diffSnapshots(
-        await snapshotOf(base.connection),
-        await snapshotOf(migrated.connection),
-        { sameDatabase: false }
-      );
-
-      expect<unknown>(changes).toEqual(MIGRATION_BY_NAME);
-      expect(changes).toHaveLength(54);
-    });
-  });
-});
+  },
+  { versions: 'every' }
+);

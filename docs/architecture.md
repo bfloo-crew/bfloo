@@ -708,7 +708,11 @@ this list: a change that adds, moves or removes a file updates it.
   processes shows (as of 2026-11-12).
 - **`test`**, test only: the fixtures shared across folders, such as `stacks.fixtures.ts`
   (what every stack's spec shares: a stack's SQL read as text, and a listing of what a database
-  holds, made from the catalog and from a snapshot). A stack's two SQL files, its schema at a
+  holds, made from the catalog and from a snapshot), `server-version.fixtures.ts`
+  (the version of the run's server for the command specs, masked out of their expected texts, and
+  `CLI_VERSION_WAIT`, why the command specs that read the catalog wait to run on 16 only), and
+  `node-trees.fixtures.ts` with `node-trees.unit.spec.ts` (a node tree written on 16 rewritten to
+  read on another major, for the specs that pin stored forms). A stack's two SQL files, its schema at a
   pull request's base and its migration, are in `test/stacks/<tool>/` (folders `prisma/`,
   `drizzle/`, `rails/`, `django/` and `plain-sql/`, each with `base.sql` and `migration.sql`, as of 2026-11-12).
 - **`lib/yaml`**: `constants.ts` (the depth limit), `refusals.ts` (what is never read), `keys.ts`
@@ -1018,7 +1022,7 @@ imports (`client-config.ts`) has no key. The fixtures file is exposed as
 `./test/postgres.fixtures`, for specs and test-only files, which lint lets import it as it lets
 them import any test-only file.
 
-**Its tests.** `bun run --filter @bfloo/database test` starts its own PostgreSQL 16 container,
+**Its tests.** `bun run --filter @bfloo/database test` starts its own PostgreSQL container for each major its specs ask for,
 as the CLI's does, because `connection/session.integration.spec.ts` imports `describePostgres`
 (and has a `{ tls: true }` suite); each package whose specs import `describePostgres` starts its
 own container when its tests run, and `bun run test` runs the packages one after the other.
