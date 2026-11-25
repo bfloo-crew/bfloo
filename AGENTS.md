@@ -10,7 +10,8 @@ A Bun workspace for the `bfloo` CLI, compiled into one `bfloo` binary. Its packa
 - `error-code` (`@bfloo/error-code`): reads the code an error carries and says it in words.
 - `database` (`@bfloo/database`, private): the connecting code, TLS and read-only sessions included, and `connection/lock.ts`, an advisory lock on a session of its own.
 - `eslint-config` and `typescript-config`: the lint rules and the tsconfig bases every package uses.
-- `test-harness`: what every package's tests run with, and the playground script.
+- `test-harness`: what every package's tests run with, the playground script, and `bfloo-dev`, which
+  runs the CLI of any branch or folder.
 - `verify`: runs every check, and holds the specs of the credential and sign-off checks
   (`.husky/checks`) and the workflow-safety rules.
 
@@ -55,6 +56,11 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   its own, bfloo built first, to try the binary by hand; development only, never in the binary
   (`packages/test-harness/src/playground.ts`). `bun run playground --clean` removes every
   playground's container and deletes the folders it marked as its own.
+- `bun run dev-cli install` — `bfloo-dev`, one command that runs a real build of the CLI of any
+  branch, commit or folder of this repository, in any project, as `bfloo` (`bfloo-dev use`,
+  `which` and `clean` point it, say what it runs and empty its cache); development only, never in
+  the binary (`packages/test-harness/src/dev-cli.ts`, `CONTRIBUTING.md`). It builds in a cache of
+  its own, never in a folder it runs, and never fetches.
 - `bun run verify` — the checks of the code and the lockfile, one at a time: the Bun version
   against `packageManager`, the lockfile (`bun.lock` only, every package from the npm registry, in
   step with each package.json), formatting, types, lint and the tests. A line per check, and on a
@@ -161,9 +167,10 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   (`import './setup.ts'`) stays where it is, and the imports on each side of it are sorted apart.
 - Test-only code lives in `src/test/`, a `*.fixtures.ts` file or `@bfloo/test-harness`, and opens
   with a `// Test only:` line saying what uses it; the harness's playground script and its
-  machinery, used by no test, open with `// Development only:` instead. No other code under
-  `src/` imports test-only files, `bun:test` or the harness, statically or with `import()`; specs
-  and other test-only files may. A spec leaves no `.only` behind. `@bfloo/eslint-config` enforces both.
+  machinery, used by no test, and `bfloo-dev`, which only its own specs import, open with
+  `// Development only:` instead. No other code under `src/` imports test-only files, `bun:test`
+  or the harness, statically or with `import()`; specs and other test-only files may. A spec
+  leaves no `.only` behind. `@bfloo/eslint-config` enforces both.
 - The CLI is built by `packages/cli/scripts/build.ts`, never a bare `bun build --compile`. It
   passes `--no-compile-autoload-dotenv` and `--no-compile-autoload-bunfig`: a binary built with
   Bun's defaults reads `.env` and `bunfig.toml` from the folder it runs in, so a project's

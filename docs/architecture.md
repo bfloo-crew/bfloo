@@ -1025,8 +1025,9 @@ own container when its tests run, and `bun run test` runs the packages one after
 
 ## @bfloo/test-harness
 
-`packages/test-harness`, test only: the `bfloo-test` script every package's `test` script runs, and
-what its specs share (docs/testing/). Its files, the script's first, in the order the work flows:
+`packages/test-harness`, test and development only: the `bfloo-test` script every package's `test`
+script runs, what its specs share (docs/testing/), and the development scripts that try the CLI by
+hand, the playground and bfloo-dev. Its files, the script's first, in the order the work flows:
 
 - **The script**: `run.ts` (builds the binary where binary specs need it, starts the package's one
   PostgreSQL container, runs the spec files in two lanes, removes the container; its overview
@@ -1040,6 +1041,22 @@ what its specs share (docs/testing/). Its files, the script's first, in the orde
   Bun's output, the file's name, its text, the pruning to the newest 20, the commit and the
   root), `package-name.ts` (the package's name, which the progress lines begin with) and the playground's
   own `playground.ts` with `runner/playground.ts`.
+- **bfloo-dev** (`dev-cli.ts` and `dev-cli/`, development only: the CLI never imports it, only
+  its own specs in `dev-cli/` do, and it is independent of `runner/`): the command that runs the
+  CLI of any branch or folder (CONTRIBUTING.md). `dev-cli.ts` is the launcher's entry, the only file that sets an exit code
+  (125 for a call it cannot carry out): `install` and `uninstall`, `resolve` (what the installed
+  shell script asks for), `use`, `which`, `clean` and `--dev-help`. In `dev-cli/`, in the order the
+  work flows: `args.ts` (the words and a target's shape, pure), `target.ts` (a target located,
+  checked against the repository, and kept in `$XDG_CONFIG_HOME/bfloo-dev`), `fingerprint.ts` (the
+  key of a build, a SHA-256 of Bun's version, the platform and every non-ignored file's hash, from
+  git's read-only plumbing, and `readGit`), `build.ts` (a tree made in the cache, installed from
+  the frozen lockfile, built by the repository's own `bun run build`, the binary published; the
+  process runner injected), `cache.ts` (`$XDG_CACHE_HOME/bfloo-dev`: finding, publishing by
+  rename, pruning to the 5 last used, sweeping old trees, emptying; it removes only inside its
+  cache), `shim.ts` (the shell script's text, `install` with the bundled launcher and its
+  bunfig.toml, `uninstall`), `words.ts` (every message, in the CLI's look through
+  `@bfloo/terminal`), with `constants.ts` and `types.ts`; `checkout.fixtures.ts` (test only) is
+  the specs' throwaway checkout.
 - **What the specs import** (`index.ts`): `setup.ts` (the hooks every file gets, and the lines it
   adds to the progress file), `harness-env.ts` (the variables between the script, the specs and
   verify, and the role prefix), `test-state.ts`, `temp-folder.ts`, `postgres.ts`

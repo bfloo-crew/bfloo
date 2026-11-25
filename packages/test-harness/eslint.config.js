@@ -1,6 +1,6 @@
 // The test harness's lint: the shared config, its own code free to import bun:test, the test
-// script and the playground script as its entry points, and the line between the specs' helpers
-// and the scripts' machinery
+// script, the playground script and bfloo-dev's launcher as its entry points, and the line between
+// the specs' helpers and the scripts' machinery
 
 import { baseConfig } from '@bfloo/eslint-config/base';
 import { entryPoints } from '@bfloo/eslint-config/entry-points';
@@ -22,12 +22,12 @@ const importOf = (pattern) =>
   `ImportExpression[source.value=/${pattern.replace(/\//g, '\\u002F')}/]`;
 
 // Everything in this package runs only under the tests or in development, so its own code may
-// import bun:test. The test script, `bfloo-test`, ends with the tests' exit code, and the
-// playground script with its own
+// import bun:test. The test script, `bfloo-test`, ends with the tests' exit code, the playground
+// script with its own, and bfloo-dev's launcher (dev-cli.ts) with 125 when it can't run the CLI
 export default [
   ...baseConfig,
   testToolingConfig,
-  entryPoints('src/run.ts', 'src/playground.ts'),
+  entryPoints('src/run.ts', 'src/playground.ts', 'src/dev-cli.ts'),
   // What the specs import never reaches into the scripts' machinery, statically or by `import()`,
   // which `no-restricted-imports` doesn't look at
   {

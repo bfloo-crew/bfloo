@@ -36,6 +36,7 @@
     "test": "bun run --workspaces --if-present test",
     "verify": "bun packages/verify/src/main.ts",
     "playground": "bun --no-env-file packages/test-harness/src/playground.ts",
+    "dev-cli": "bun --no-env-file packages/test-harness/src/dev-cli.ts",
     "lint": "eslint .",
     "format": "prettier --write . --cache --list-different",
     "format:check": "prettier --check . --cache",
