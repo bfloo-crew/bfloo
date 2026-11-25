@@ -97,6 +97,14 @@ const ROWS: [FindingCode, string][] = [
   ['column-replaced', '`users.email` is dropped and added again: its data is lost.'],
   ['not-null-added', '`users.age` gets NOT NULL: the migration fails if any row holds NULL.'],
   [
+    'not-null-added-not-valid',
+    '`users.age` gets NOT NULL NOT VALID: new rows may not hold NULL, and an update of a row that still holds NULL fails until it holds a value; the rows already there are not checked until it is validated.'
+  ],
+  [
+    'not-null-validated',
+    "`users.age`'s NOT NULL is validated: the migration fails if any row holds NULL."
+  ],
+  [
     'type-changed',
     '`users.id` changes from `integer` to `bigint`: PostgreSQL rewrites the table under a full lock.'
   ],

@@ -35,6 +35,8 @@ export const FINDINGS = {
   'column-dropped': { about: 'table', severity: 'danger', danger: true },
   'column-replaced': { about: 'table', severity: 'danger', danger: true },
   'not-null-added': { about: 'table', severity: 'danger', danger: true },
+  'not-null-added-not-valid': { about: 'table', severity: 'note', danger: false },
+  'not-null-validated': { about: 'table', severity: 'warning', danger: false },
   'type-changed': { about: 'table', severity: 'depends', danger: true },
   'type-changed-unknown': { about: 'table', severity: 'danger', danger: true },
   'table-renamed': { about: 'table', severity: 'warning', danger: false },

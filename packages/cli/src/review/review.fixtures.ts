@@ -147,6 +147,8 @@ export const FINDINGS: Record<FindingCode, Finding> = {
   'column-dropped': found('column-dropped', 'danger', 'email', { type: 'text' }),
   'column-replaced': found('column-replaced', 'danger', 'email', { before: 'text', after: 'text' }),
   'not-null-added': found('not-null-added', 'danger', 'age'),
+  'not-null-added-not-valid': found('not-null-added-not-valid', 'note', 'age'),
+  'not-null-validated': found('not-null-validated', 'warning', 'age'),
   'type-changed': found('type-changed', 'warning', 'id', {
     before: 'integer',
     after: 'bigint',

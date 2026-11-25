@@ -124,6 +124,14 @@ function identityAdded(finding: TableFinding): string {
   return `${subject(finding)} becomes an identity column, GENERATED ${kind}: ${effect}.`;
 }
 
+/**
+ * What a NOT NULL added NOT VALID does, as measured on PostgreSQL 18: the part after the colon of
+ * the sentence of `not-null-added-not-valid` and of its row in the tree. No lock is named, as the
+ * locks of NOT NULL were not measured.
+ */
+export const NOT_NULL_NOT_VALID_EFFECT =
+  'new rows may not hold NULL, and an update of a row that still holds NULL fails until it holds a value; the rows already there are not checked until it is validated';
+
 // The sentences of the findings about a table or column, one function per code. A `Record` over
 // every code, so a code added to the findings without words here is a type error, and a test holds
 // each one's sentence
@@ -142,6 +150,10 @@ const TABLE_SENTENCES: Record<TableFindingCode, (finding: TableFinding) => strin
   },
   'not-null-added': (finding) =>
     `${subject(finding)} gets NOT NULL: the migration fails if any row holds NULL.`,
+  'not-null-added-not-valid': (finding) =>
+    `${subject(finding)} gets NOT NULL NOT VALID: ${NOT_NULL_NOT_VALID_EFFECT}.`,
+  'not-null-validated': (finding) =>
+    `${subject(finding)}'s NOT NULL is validated: the migration fails if any row holds NULL.`,
   'type-changed': typeChanged,
   'type-changed-unknown': (finding) =>
     `${subject(finding)} changes from ${factCode(finding, 'before')} to ${factCode(finding, 'after')}: bfloo cannot tell whether this loses data or rewrites the table.`,

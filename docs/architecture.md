@@ -662,7 +662,9 @@ this list: a change that adds, moves or removes a file updates it.
   finding),
   `index-rules.ts` (an index added, removed, made INVALID
   or replaced), `rules.ts` (`findingsOf`: a table or column dropped, a column replaced, a NOT NULL
-  added (on an existing column, or on a column added with no default to fill it), a type changed,
+  added (on an existing column, or on a column added with no default to fill it; told as the note
+  `not-null-added-not-valid` when added NOT VALID, and a NOT NULL validated later as the warning
+  `not-null-validated`), a type changed,
   a rename or a move to another schema, identity or generation added or removed, a default taken
   away; an enum label removed or renamed, an enum type renamed or moved, labels reordered; a
   partition attached, detached or with other bounds; the constraint and index rules above. None of

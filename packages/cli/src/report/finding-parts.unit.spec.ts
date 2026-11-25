@@ -39,6 +39,17 @@ const PARTS: Record<FindingCode, FindingParts> = {
     object: 'age',
     predicate: 'gets NOT NULL: the migration fails if any row holds NULL'
   },
+  'not-null-added-not-valid': {
+    group: table('users'),
+    object: 'age',
+    predicate:
+      'gets NOT NULL NOT VALID: new rows may not hold NULL, and an update of a row that still holds NULL fails until it holds a value; the rows already there are not checked until it is validated'
+  },
+  'not-null-validated': {
+    group: table('users'),
+    object: 'age',
+    predicate: 'has its NOT NULL validated: the migration fails if any row holds NULL'
+  },
   'type-changed': {
     group: table('users'),
     object: 'id',

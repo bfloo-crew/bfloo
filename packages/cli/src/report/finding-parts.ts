@@ -13,7 +13,7 @@ import type {
 } from '../findings/types.ts';
 import { fact } from '../review/finding-facts.ts';
 import type { Marks } from '../review/finding-marks.ts';
-import { identityEffect, typeEffect } from '../review/finding-words.ts';
+import { identityEffect, NOT_NULL_NOT_VALID_EFFECT, typeEffect } from '../review/finding-words.ts';
 import { tableText } from '../review/names.ts';
 import { constraintPredicate } from './constraint-finding-parts.ts';
 import { indexPredicate } from './index-finding-parts.ts';
@@ -79,6 +79,9 @@ const TABLE_PREDICATES: Record<TableFindingCode, (finding: TableFinding, marks: 
       return `dropped and added again${typed}: its data is lost`;
     },
     'not-null-added': () => 'gets NOT NULL: the migration fails if any row holds NULL',
+    'not-null-added-not-valid': () => `gets NOT NULL NOT VALID: ${NOT_NULL_NOT_VALID_EFFECT}`,
+    'not-null-validated': () =>
+      'has its NOT NULL validated: the migration fails if any row holds NULL',
     'type-changed': (finding, marks) =>
       `type changes from ${marks.text(fact(finding, 'before'))} to ${marks.text(fact(finding, 'after'))}: ${typeEffect(finding)}`,
     'type-changed-unknown': (finding, marks) =>

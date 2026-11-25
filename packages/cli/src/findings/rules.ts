@@ -68,7 +68,7 @@ function typeFinding(change: ColumnChanged, before: string, after: string): Tabl
 
 // The findings of one changed column, one per field that is a risk, in the fields' order
 function changedFindings(change: ColumnChanged): TableFinding[] {
-  const { type, notNull, default: fallback, identity, generated } = change.fields;
+  const { type, notNull, notNullValidated, default: fallback, identity, generated } = change.fields;
   const found: TableFinding[] = [];
   const at = (code: TableFindingCode, facts: FindingFacts = {}) =>
     finding(code, change.table, change.column, [change], facts);
@@ -76,19 +76,29 @@ function changedFindings(change: ColumnChanged): TableFinding[] {
   // 1. The type
   if (type !== undefined) found.push(typeFinding(change, type.before, type.after));
 
-  // 2. NOT NULL added (removing it is no risk). TODO(postgres-18-kinds): one added NOT VALID
-  // (`change.notNullNotValid`) checks no row already there and is told as a plain NOT NULL here,
-  // and `notNullValidated` and `generatedKind` are not read yet; the card's later commits do.
-  // A virtual column now counts as filled (its `generated` is read), so a virtual expression added
-  // or dropped fires `generated-added` or `generated-removed`, which a stored one did already
-  if (notNull?.after === true) found.push(at('not-null-added'));
+  // 2. NOT NULL added (removing it is no risk): one added NOT VALID (`change.notNullNotValid`)
+  // checks no row already there, so it is a note of its own and never also the danger. A virtual
+  // column counts as filled (its `generated` is read), so a virtual expression added or dropped
+  // fires `generated-added` or `generated-removed`, which a stored one did already.
+  // TODO(postgres-18-kinds): `generatedKind` is not told yet; the card's last commit does
+  if (notNull?.after === true) {
+    found.push(at(change.notNullNotValid === true ? 'not-null-added-not-valid' : 'not-null-added'));
+  }
 
-  // 3. A default taken away
+  // 3. A NOT NULL that was NOT VALID is validated (listed only while the column stays NOT NULL):
+  // the migration fails on a row that holds NULL. The snapshots cannot tell VALIDATE CONSTRAINT
+  // from SET NOT NULL. A validation taken away (true to false) comes only of drift or of two
+  // databases, never of a migration, and gives no finding
+  if (notNullValidated?.before === false && notNullValidated.after) {
+    found.push(at('not-null-validated'));
+  }
+
+  // 4. A default taken away
   if (fallback !== undefined && fallback.after === null) {
     found.push(at('default-removed', { before: fallback.before }));
   }
 
-  // 4. Identity and generation, added or removed
+  // 5. Identity and generation, added or removed
   if (identity !== undefined && identity.before === null) {
     found.push(at('identity-added', { kind: identity.after }));
   } else if (identity !== undefined && identity.after === null) {
@@ -103,16 +113,21 @@ function changedFindings(change: ColumnChanged): TableFinding[] {
 }
 
 // The findings of a column added: a NOT NULL one with nothing to fill it (no default, identity or
-// expression, stored or virtual) fails on any table that has rows; any other is no risk of its own.
+// expression, stored or virtual) fails on any table that has rows, unless it was added NOT VALID
+// (PostgreSQL 18: `ADD CONSTRAINT … NOT NULL col NOT VALID`, which can be in the statement that
+// adds the column), which checks no row already there and is a note of its own; any other is no
+// risk of its own.
 // TODO(postgres-18-kinds): a virtual column now counts as filled (its `generated` is read), so a
 // virtual NOT NULL column added with no default no longer fires `not-null-added` (it did, wrongly,
 // before 2026-11-25), and a virtual expression added or dropped fires `generated-added` or
 // `generated-removed`, which a stored one did already; commit 6 gives virtual columns their own
-// code. A column added NOT NULL NOT VALID is told as before until commit 4
+// code
 function addedFindings(change: ColumnAdded): TableFinding[] {
-  const { notNull, default: fallback, identity, generated, name } = change.column;
+  const { notNull, notNullValidated, default: fallback, identity, generated, name } = change.column;
   const unfilled = notNull && fallback === null && identity === null && generated === null;
-  return unfilled ? [finding('not-null-added', change.table, name, [change])] : [];
+  if (!unfilled) return [];
+  const code = notNullValidated ? 'not-null-added' : 'not-null-added-not-valid';
+  return [finding(code, change.table, name, [change])];
 }
 
 // A column as one key across the diff: its table's later name and its own
@@ -245,8 +260,11 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * under the same name in the same table are one `column-replaced` finding at the removal's place,
  * as in one database that is a column dropped and added again. A column added NOT NULL with no
  * default, identity or expression to fill it is a `not-null-added` finding, as it fails on a
- * table with rows. The five `enum-` codes are about an enum type, not a table: their finding has
- * an `enumType` and no `table` or `column`. No finding comes of a table added, or changed in
+ * table with rows, or `not-null-added-not-valid` when it is NOT VALID (PostgreSQL 18). A NOT NULL
+ * validated later (`notNullValidated`, false to true) is `not-null-validated`; one that stops
+ * being validated (true to false, only through drift or two databases) gives no finding. The five
+ * `enum-` codes are about an enum type, not a table: their finding has an `enumType` and no
+ * `table` or `column`. No finding comes of a table added, or changed in
  * kind, a column added (unless it replaces a removed one, or is that NOT NULL one), NOT NULL
  * removed, a default added or changed, a collation change, an identity or generation changed from
  * one kind to another, an enum type added or removed, a label added, a constraint or an index
@@ -270,6 +288,8 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * | `column-dropped` | danger | the column's `type` |
  * | `column-replaced` | danger | the `before` and `after` types |
  * | `not-null-added` | danger | none |
+ * | `not-null-added-not-valid` | note | none |
+ * | `not-null-validated` | warning | none |
  * | `type-changed` | danger, warning or note | `before`, `after`, `rewrites`, `canLoseData` |
  * | `type-changed-unknown` | danger | as `type-changed` |
  * | `table-renamed`, `column-renamed` | warning | `before` and `after` names |

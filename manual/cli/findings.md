@@ -138,8 +138,9 @@ to it, and drop the old column in a later deploy.
 
 The migration fails if any row holds NULL in the column, and `SET NOT NULL` scans the table under
 ACCESS EXCLUSIVE, so reads and writes wait. Safe way: fill the NULLs first. To skip the long scan,
-add `CHECK (col IS NOT NULL) NOT VALID`, `VALIDATE CONSTRAINT` it, then `SET NOT NULL` (PostgreSQL
-sees the valid check and skips the scan), then drop the check in a later command:
+on PostgreSQL 15 to 17 add `CHECK (col IS NOT NULL) NOT VALID`, `VALIDATE CONSTRAINT` it, then
+`SET NOT NULL` (PostgreSQL sees the valid check and skips the scan), then drop the check in a later
+command:
 
 ```sql
 ALTER TABLE t ADD CONSTRAINT t_c_nn CHECK (c IS NOT NULL) NOT VALID;
@@ -149,10 +150,46 @@ ALTER TABLE t ALTER COLUMN c SET NOT NULL;
 ALTER TABLE t DROP CONSTRAINT t_c_nn;
 ```
 
+On PostgreSQL 18 only, the NOT NULL itself can be added NOT VALID, so no check constraint is
+needed: new rows may not hold NULL from then on, and the rows already there are checked later, by a
+step that may go in a later migration or deploy:
+
+```sql
+ALTER TABLE t ADD CONSTRAINT t_c_nn NOT NULL c NOT VALID;
+-- fill the NULLs, then, in a later migration or deploy:
+ALTER TABLE t VALIDATE CONSTRAINT t_c_nn;
+```
+
+The first step shows up as [`not-null-added-not-valid`](#not-null-added-not-valid), and the second
+as [`not-null-validated`](#not-null-validated).
+
 The finding is also raised for a column added NOT NULL with no default, identity or generation
 expression to fill it: the migration fails on any table that has rows, as the new column holds NULL
 in each. Safe way: add the column as nullable, fill it, then follow the steps above. Adding the
 column with a constant default needs no recipe: the default is a fill and raises no finding.
+
+### `not-null-added-not-valid`
+
+- Severity: note
+
+A column gets NOT NULL NOT VALID (PostgreSQL 18 and later): new rows may not hold NULL, and an
+update of a row that still holds NULL fails, even an update of another column, until the row holds
+a value. The rows already there are not checked until the constraint is validated, so the
+migration does not fail on them. It is a note and not the danger of
+[`not-null-added`](#not-null-added) because no row is checked. A column added with no default,
+identity or generation expression, and with its NOT NULL added NOT VALID in the same statement,
+gets this finding too. Safe way: fill the NULLs of the rows already there, in batches, before the
+step that validates; until then, code that updates old rows must expect the failure. Validating
+shows up as [`not-null-validated`](#not-null-validated).
+
+### `not-null-validated`
+
+- Severity: warning
+
+A column's NOT NULL, which was NOT VALID, is now validated: the migration fails if any row holds
+NULL. The Bfloo CLI cannot tell `VALIDATE CONSTRAINT` from `SET NOT NULL` on the column, which
+validates a NOT NULL that was NOT VALID too: both leave the same structure. Safe way: make sure no
+row holds NULL before the migration, by filling the NULLs first.
 
 ### `type-changed`
 

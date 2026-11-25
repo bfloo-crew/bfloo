@@ -23,6 +23,8 @@ const EXPECTED: Record<FindingCode, FindingSeverity | 'own-rule'> = {
   'column-dropped': 'danger',
   'column-replaced': 'danger',
   'not-null-added': 'danger',
+  'not-null-added-not-valid': 'note',
+  'not-null-validated': 'warning',
   'type-changed': 'own-rule',
   'type-changed-unknown': 'danger',
   'table-renamed': 'warning',

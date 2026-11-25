@@ -246,10 +246,25 @@ describe('findingsOf', () => {
       expect(findingsOf([virtual])).toEqual([]);
     });
 
-    test('that is NOT VALID with nothing to fill it is still a danger', () => {
+    test('that is NOT VALID with nothing to fill it is a note, and not also the danger', () => {
       const change = addedNotNull({ notNullValidated: false });
 
-      expect(findingsOf([change]).map((found) => found.code)).toEqual(['not-null-added']);
+      expect(findingsOf([change])).toEqual([
+        {
+          code: 'not-null-added-not-valid',
+          severity: 'note',
+          table: at('users'),
+          column: 'b',
+          changes: [change],
+          facts: {}
+        }
+      ]);
+    });
+
+    test('that is NOT VALID with a default is no finding, as it counts as filled', () => {
+      const change = addedNotNull({ notNullValidated: false, default: '0' });
+
+      expect(findingsOf([change])).toEqual([]);
     });
 
     test('that replaces a removed column is told once, as the replacement', () => {
@@ -277,8 +292,24 @@ describe('findingsOf', () => {
     expect(findingsOf([changed({ notNull: { before: true, after: false } })])).toEqual([]);
   });
 
-  test('a change of only the validity of a NOT NULL is no finding yet', () => {
+  test('a NOT NULL validated is a warning: the migration fails on a row that holds NULL', () => {
     const change = changed({ notNullValidated: { before: false, after: true } });
+
+    expect(findingsOf([change])).toEqual([
+      {
+        code: 'not-null-validated',
+        severity: 'warning',
+        table: at('users'),
+        column: 'qty',
+        changes: [change],
+        facts: {}
+      }
+    ]);
+  });
+
+  // Only drift or two databases move a validated NOT NULL back to not validated
+  test('a NOT NULL that stops being validated is no finding', () => {
+    const change = changed({ notNullValidated: { before: true, after: false } });
 
     expect(findingsOf([change])).toEqual([]);
   });
@@ -289,7 +320,7 @@ describe('findingsOf', () => {
     expect(findingsOf([change])).toEqual([]);
   });
 
-  test('a NOT NULL added NOT VALID is still told as a NOT NULL added', () => {
+  test('a NOT NULL added NOT VALID is a note, and not also a NOT NULL added', () => {
     const change: Change = {
       type: 'column-changed',
       table: at('users'),
@@ -298,7 +329,16 @@ describe('findingsOf', () => {
       notNullNotValid: true
     };
 
-    expect(findingsOf([change]).map((found) => found.code)).toEqual(['not-null-added']);
+    expect(findingsOf([change])).toEqual([
+      {
+        code: 'not-null-added-not-valid',
+        severity: 'note',
+        table: at('users'),
+        column: 'qty',
+        changes: [change],
+        facts: {}
+      }
+    ]);
   });
 
   describe('a table moved to another schema', () => {
