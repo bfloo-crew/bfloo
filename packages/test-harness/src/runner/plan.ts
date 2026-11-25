@@ -1,7 +1,7 @@
 // Test only: what the test script (run.ts) decides, apart from the running it does: which spec files
 // there are, which of two lanes each runs in, what its `bun test` commands are and how many workers
 // the quick lane gets; and the facts the playground script (playground.ts) shares with it: the
-// image, the labels, the binary's path
+// Dockerfile that pins the images, the labels, the binary's path
 
 import { Glob } from 'bun';
 import { readFileSync } from 'node:fs';
@@ -12,7 +12,7 @@ import { WORKERS_VARIABLE } from '../harness-env.ts';
 /** The harness package's own folder. */
 export const HARNESS_FOLDER = join(import.meta.dirname, '..', '..');
 
-/** The file that names the PostgreSQL image the specs run against, pinned by digest. */
+/** The file that names the PostgreSQL images the specs run against, pinned by digest. */
 export const POSTGRES_DOCKERFILE = join(HARNESS_FOLDER, 'postgres.Dockerfile');
 
 /**
@@ -318,23 +318,6 @@ export function findPostgresSpecs(folder: string): string[] {
     )
     .filter((path) => DESCRIBE_POSTGRES_IMPORT.test(readFileSync(join(folder, path), 'utf8')))
     .sort();
-}
-
-/**
- * Reads the image a Dockerfile names on its `FROM` line.
- *
- * @param text - The Dockerfile's text.
- * @returns The image, such as `postgres:16-alpine@sha256:…`.
- * @throws {Error} When the text has no `FROM` line, or more than one.
- */
-export function imageFrom(text: string): string {
-  // Every image a `FROM` line names, of which there must be exactly one
-  const images = [...text.matchAll(/^FROM\s+(\S+)\s*$/gm)].map((match) => match[1]);
-  const [image] = images;
-  if (images.length !== 1 || image === undefined) {
-    throw new Error(`The Dockerfile names ${images.length} images on FROM lines, not one.`);
-  }
-  return image;
 }
 
 /**

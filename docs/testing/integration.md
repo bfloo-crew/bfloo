@@ -82,9 +82,11 @@ titles and the tests are checked there.
   container** for that package's run, before the first spec file, and removes it after the last,
   also when the run fails or is interrupted; a package with no such spec starts nothing;
 - the image is `postgres:16-alpine`, pinned by digest in
-  `packages/test-harness/postgres.Dockerfile`, which Dependabot keeps current; the container
-  listens on a port Docker picks on `127.0.0.1`, never 5432, so a development database there is
-  never touched;
+  `packages/test-harness/postgres.Dockerfile`, the primary major's stage (`pg16`) of the four it
+  pins, PostgreSQL 15 to 18, which the harness reads with `imagesFrom` and which Dependabot keeps
+  current; once the server answers, the script checks that it reports that major, and a pull is
+  tried up to three times; the container listens on a port Docker picks on `127.0.0.1`, never
+  5432, so a development database there is never touched;
 - a spec reaches it only through the harness ([Every test starts from empty](#every-test-starts-from-empty)),
   never through `.env` or a fixed port;
 - **locally, without Docker**, the specs inside `describePostgres` are skipped and everything else
@@ -100,9 +102,10 @@ titles and the tests are checked there.
 
 The container is labelled with the run that owns it, and the test script removes a labelled
 container only when the run that started it is gone: a crashed run's leftover goes, another run's
-live server stays. The image is pulled in a step of its own, with its own time limit, so a slow
-first download isn't mistaken for a server that won't start. A playground's container
-(`bun run playground`, CONTRIBUTING.md) carries a label of its own, so the sweep never touches it.
+live server stays. The image is pulled in a step of its own, with its own time limit (tried up to
+three times, each with five minutes), so a slow first download isn't mistaken for a server that
+won't start. A playground's container (`bun run playground`, CONTRIBUTING.md) carries a label of
+its own, so the sweep never touches it.
 The scripts' machinery is the harness's `src/runner/`, which of the harness's code only the two
 scripts and runner's own specs import. In the order a test run goes through it: `plan.ts` (what
 the run decides from facts), `tls.ts` (the certificates made for the run) and `container.ts` (the

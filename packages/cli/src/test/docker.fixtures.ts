@@ -7,20 +7,20 @@
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { gitEnvironment, tempFolder } from '@bfloo/test-harness';
+import { gitEnvironment, imagesFrom, PRIMARY_MAJOR, tempFolder } from '@bfloo/test-harness';
 
 import { runDocker } from '../lib/docker.ts';
 import { THROWAWAY_LABEL } from '../pipeline/constants.ts';
 
-// The harness's Dockerfile, which pins the PostgreSQL image the integration specs run against
+// The harness's Dockerfile, which pins the PostgreSQL images the integration specs run against
 const DOCKERFILE = join(import.meta.dirname, '../../../test-harness/postgres.Dockerfile');
 
 /**
- * The image the harness runs its PostgreSQL from, pinned by digest, read from its Dockerfile's
- * `FROM` line, so the specs pull no image of their own: the harness has pulled this one already.
+ * The image the harness runs its PostgreSQL from, pinned by digest, the primary major's, read from
+ * its Dockerfile by the harness's own reader (`imagesFrom`), so the specs pull no image of their
+ * own: the harness has pulled this one already.
  */
-export const PINNED_IMAGE: string =
-  /^FROM\s+(\S+)/m.exec(readFileSync(DOCKERFILE, 'utf8'))?.[1] ?? '';
+export const PINNED_IMAGE: string = imagesFrom(readFileSync(DOCKERFILE, 'utf8'))[PRIMARY_MAJOR];
 
 /**
  * Builds the environment a run needs to reach docker as the test script reaches it: git's

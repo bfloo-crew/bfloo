@@ -10,9 +10,10 @@ import { availableParallelism, hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
 import { eventually } from './eventually.ts';
+import { imagesFrom, PRIMARY_MAJOR } from './harness-env.ts';
 import { describePostgres } from './postgres.ts';
 import { runProcess } from './process.ts';
-import { HARNESS_FOLDER, imageFrom, POSTGRES_DOCKERFILE, RUN_LABEL } from './runner/plan.ts';
+import { HARNESS_FOLDER, POSTGRES_DOCKERFILE, RUN_LABEL } from './runner/plan.ts';
 import { tempFolder } from './temp-folder.ts';
 import { project } from './test/project.fixtures.ts';
 import { RUN_SCRIPT, SLOW, testScript } from './test/run-script.fixtures.ts';
@@ -267,7 +268,7 @@ describePostgres('the test script, in a package whose specs use PostgreSQL, with
   test(
     "removes the containers finished runs left behind, and keeps a running run's",
     async () => {
-      const image = imageFrom(readFileSync(POSTGRES_DOCKERFILE, 'utf8'));
+      const image = imagesFrom(readFileSync(POSTGRES_DOCKERFILE, 'utf8'))[PRIMARY_MAJOR];
       // A process that has ended, so its run is gone; this test's own is still running
       const ended = Bun.spawnSync(['true']).pid;
       const [left, running] = [`${hostname()}/${ended}`, `${hostname()}/${process.pid}`];

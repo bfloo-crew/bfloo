@@ -4,7 +4,9 @@ export { eventually, type EventuallyOptions } from './eventually.ts';
 export { createRepo, git, gitEnvironment } from './git.ts';
 export {
   type ExpiredCertificate,
+  imagesFrom,
   NOTES_VARIABLE,
+  PRIMARY_MAJOR,
   PROGRESS_FAILURE_LOG,
   PROGRESS_FILE,
   PROGRESS_FILES,

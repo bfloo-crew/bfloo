@@ -5,11 +5,12 @@
 //    then runs it once with `--version`, its output not shown, so the first launch of a freshly
 //    built binary (the slow one) isn't a test's. That run has a generous limit of its own, not a
 //    test's, and a binary that doesn't start ends the run;
-// 2. in a package whose specs import describePostgres, it starts one PostgreSQL 16 container for the
-//    run, after removing the ones crashed runs left behind, with TLS from certificates this
-//    machine's openssl makes for the run. Without Docker, those suites are skipped locally, and
-//    listed after the run; without openssl, so are the suites that ask for TLS; in CI, the run
-//    fails instead;
+// 2. in a package whose specs import describePostgres, it starts one PostgreSQL container for the
+//    run, of the primary major (`PRIMARY_MAJOR`) of the four the Dockerfile pins, checked to be
+//    that major once it answers, after removing the ones crashed runs left behind, with TLS from
+//    certificates this machine's openssl makes for the run. Without Docker, those suites are
+//    skipped locally, and listed after the run; without openssl, so are the suites that ask for
+//    TLS; in CI, the run fails instead;
 // 3. it runs `bun test` in two lanes, each spec file in a fresh process state, a time limit of 20
 //    seconds a test, no `.env` file read, no libpq `PG*` variable, and the harness's setup. It
 //    lists the files itself and passes them as explicit paths. The quick lane comes first: every
@@ -49,10 +50,12 @@ import { join } from 'node:path';
 import {
   BINARY_VARIABLE,
   HARNESS_VARIABLE,
+  imagesFrom,
   NOTES_VARIABLE,
   POSTGRES_SKIPPED_VARIABLE,
   POSTGRES_VARIABLE,
   type PostgresServer,
+  PRIMARY_MAJOR,
   PROGRESS_FAILURE_LOG,
   PROGRESS_FILES,
   PROGRESS_VARIABLE,
@@ -67,6 +70,7 @@ import {
   lastLines,
   pullImage,
   removeRunContainers,
+  requireMajor,
   startPostgres,
   sweepLeftovers,
   waitUntilReady
@@ -78,7 +82,6 @@ import {
   findBinarySpecs,
   findPostgresSpecs,
   findSpecFiles,
-  imageFrom,
   inCi,
   lanesOf,
   parallelProblem,
@@ -416,16 +419,18 @@ if (findPostgresSpecs(folder).length > 0) {
     }
 
     // The server: certificates, crashed runs' containers swept, the pinned image pulled, the
-    // container started and waited for; any failure ends the run, its container gone
+    // container started and waited for, and its major checked against its image's stage; any
+    // failure ends the run, its container gone
     let server: PostgresServer;
     try {
       // Before the pull, so a broken openssl fails the run without waiting for a download
       const certificates = tlsProblem === undefined ? makeCertificates() : undefined;
       sweepLeftovers(host);
-      const image = imageFrom(readFileSync(POSTGRES_DOCKERFILE, 'utf8'));
+      const image = imagesFrom(readFileSync(POSTGRES_DOCKERFILE, 'utf8'))[PRIMARY_MAJOR];
       await pullImage(image);
       server = await startPostgres(image, name, certificates);
       await waitUntilReady(server, () => hasStopped(name));
+      await requireMajor(server, PRIMARY_MAJOR);
     } catch (error) {
       // A container that stopped says why in its last lines, read before it is removed
       const said = hasStopped(name) ? lastLines(name) : '';

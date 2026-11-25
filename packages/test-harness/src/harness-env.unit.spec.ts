@@ -1,0 +1,115 @@
+// `imagesFrom`, the one reader of the Dockerfile that pins the PostgreSQL images: the four stages
+// read, and each way a Dockerfile can fail to hold exactly pg15 to pg18, refused with a message
+// that says which
+
+import { describe, expect, test } from 'bun:test';
+
+import { imagesFrom } from './harness-env.ts';
+
+// A digest of 64 hexadecimal digits, made of one digit repeated, so a stage's image is told apart
+const digest = (digit: string) => `sha256:${digit.repeat(64)}`;
+
+// The image a stage pins for a major, its tag and its digest of the digit given
+const image = (major: number, digit = String(major % 10)) =>
+  `postgres:${major}-alpine@${digest(digit)}`;
+
+// A stage's `FROM` line
+const stage = (major: number, name = `pg${major}`, pinned = image(major)) =>
+  `FROM ${pinned} AS ${name}`;
+
+// The four stages with the image given under pg17, whatever it is
+const withPg17 = (pinned: string) =>
+  [stage(15), stage(16), stage(17, 'pg17', pinned), stage(18)].join('\n');
+
+// A Dockerfile of the four stages, past a comment, as the harness's own reads
+const FOUR = ['# Images', ...[15, 16, 17, 18].map((major) => stage(major))].join('\n');
+
+describe('imagesFrom', () => {
+  test('reads the image of each of the four stages, past the comments', () => {
+    expect(imagesFrom(`${FOUR}\n`)).toEqual({
+      15: image(15),
+      16: image(16),
+      17: image(17),
+      18: image(18)
+    });
+  });
+
+  test.each([
+    { form: 'no FROM line', text: '# nothing\n', count: 0 },
+    {
+      form: 'a missing stage',
+      text: [15, 16, 17].map((major) => stage(major)).join('\n'),
+      count: 3
+    },
+    {
+      form: 'a fifth stage',
+      text: `${FOUR}\n${stage(19)}`,
+      count: 5
+    }
+  ])('refuses a Dockerfile with $form', ({ text, count }) => {
+    expect(() => imagesFrom(text)).toThrow(
+      new Error(
+        `The Dockerfile names ${count} stages on FROM lines, not 4: one for each of PostgreSQL ` +
+          '15, 16, 17, 18, named pg15, pg16, pg17, pg18.'
+      )
+    );
+  });
+
+  test.each([
+    {
+      form: 'out of order',
+      text: [16, 15, 17, 18].map((major) => stage(major)).join('\n'),
+      message: 'Stage 1 of the Dockerfile is named pg16, not pg15'
+    },
+    {
+      form: 'duplicated',
+      text: [15, 16, 16, 18].map((major) => stage(major)).join('\n'),
+      message: 'Stage 3 of the Dockerfile is named pg16, not pg17'
+    },
+    {
+      form: 'unnamed',
+      text: [stage(15), `FROM ${image(16)}`, stage(17), stage(18)].join('\n'),
+      message: 'Stage 2 of the Dockerfile is unnamed, not pg16'
+    }
+  ])('refuses stages $form', ({ text, message }) => {
+    expect(() => imagesFrom(text)).toThrow(
+      new Error(`${message}: the stages come in order, pg15 to pg18, each once.`)
+    );
+  });
+
+  test.each([
+    { form: 'no digest', pinned: 'postgres:17-alpine' },
+    { form: 'a short digest', pinned: `postgres:17-alpine@sha256:${'a'.repeat(63)}` },
+    { form: 'another image', pinned: `mysql:17-alpine@${digest('a')}` },
+    { form: 'a tag that is not alpine', pinned: `postgres:17@${digest('a')}` }
+  ])('refuses a stage whose image has $form', ({ pinned }) => {
+    const text = withPg17(pinned);
+
+    expect(() => imagesFrom(text)).toThrow(
+      new Error(
+        `Stage pg17 names ${pinned}, not postgres:17-alpine@sha256:<64 hexadecimal digits>.`
+      )
+    );
+  });
+
+  test("refuses a stage whose tag is another major than the stage's", () => {
+    const text = withPg17(image(18));
+
+    expect(() => imagesFrom(text)).toThrow(
+      new Error(
+        `Stage pg17 names ${image(18)}, an image of PostgreSQL 18: a stage's tag is its own major.`
+      )
+    );
+  });
+
+  test("refuses a zero-padded tag, which only reads as the stage's major", () => {
+    const padded = `postgres:017-alpine@${digest('a')}`;
+    const text = withPg17(padded);
+
+    expect(() => imagesFrom(text)).toThrow(
+      new Error(
+        `Stage pg17 names ${padded}, an image of PostgreSQL 017: a stage's tag is its own major.`
+      )
+    );
+  });
+});

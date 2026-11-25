@@ -1034,8 +1034,9 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   lists the steps and the exit codes), `runner/plan.ts` (what it decides from facts: the spec files
   found, the lane of each by its name, the person's path filters and flags, the `bun test`
   commands, the number of workers, the PostgreSQL specs found by their import of
-  `describePostgres`, the image, the skip report), `runner/docker-guard.ts` (the stand-in `docker`
-  first on the quick lane's `PATH`), `runner/container.ts` (the PostgreSQL container through the
+  `describePostgres`, the path of the Dockerfile that pins the images, the skip report),
+  `runner/docker-guard.ts` (the stand-in `docker` first on the quick lane's `PATH`),
+  `runner/container.ts` (the PostgreSQL container through the
   `docker` command, started with 300 connections), `runner/tls.ts` (the run's certificates),
   `runner/failure-log.ts` (the log of a failed run in `.test-failures/`: the failed tests found in
   Bun's output, the file's name, its text, the pruning to the newest 20, the commit and the

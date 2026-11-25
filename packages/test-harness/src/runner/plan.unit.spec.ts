@@ -1,13 +1,12 @@
 // What the test script decides from facts: its `bun test` commands, the lanes the spec files run
-// in, the path filters and flags a person passes, the number of workers, where the binary is, the
-// image pinned, whether it runs in CI, a run's name, the leftovers to sweep, and the skip report
+// in, the path filters and flags a person passes, the number of workers, where the binary is,
+// whether it runs in CI, a run's name, the leftovers to sweep, and the skip report
 
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
 import {
   binaryPath,
-  imageFrom,
   inCi,
   lanesOf,
   leftovers,
@@ -255,23 +254,6 @@ describe('binaryPath', () => {
     { platform: 'win32', path: '/repo/packages/cli/dist/bfloo.exe' }
   ] as const)('finds the binary the build leaves on $platform', ({ platform, path }) => {
     expect(binaryPath('/repo/packages/cli', platform)).toBe(path);
-  });
-});
-
-describe('imageFrom', () => {
-  test('reads the image from the FROM line, past the comments', () => {
-    const dockerfile = '# The image\n# pinned\nFROM postgres:16-alpine@sha256:abc\n';
-
-    expect(imageFrom(dockerfile)).toBe('postgres:16-alpine@sha256:abc');
-  });
-
-  test.each([
-    { form: 'no FROM line', text: '# nothing\n', count: 0 },
-    { form: 'two FROM lines', text: 'FROM a:1\nFROM b:2\n', count: 2 }
-  ])('refuses a Dockerfile with $form', ({ text, count }) => {
-    expect(() => imageFrom(text)).toThrow(
-      new Error(`The Dockerfile names ${count} images on FROM lines, not one.`)
-    );
   });
 });
 

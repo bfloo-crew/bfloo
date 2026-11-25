@@ -64,8 +64,8 @@ updates:
       github-actions:
         patterns: ['*']
 
-  # The image in packages/test-harness/postgres.Dockerfile, which only names it: a new build of
-  # the same tag comes as a new digest
+  # The four images in packages/test-harness/postgres.Dockerfile (PostgreSQL 15 to 18), which only
+  # names them: a new build of the same tag comes as a new digest
   - package-ecosystem: 'docker'
     directory: '/packages/test-harness'
     schedule:
@@ -79,6 +79,7 @@ updates:
     commit-message:
       prefix: 'deps'
     ignore:
-      # PostgreSQL 16 is the version the CLI supports (as of 2026-10-18): another is a decision
+      # The stages are chosen majors (as of 2026-11-25): only their digests are updated, and a
+      # major is added or dropped by a decision, never by a bump
       - dependency-name: 'postgres'
         update-types: ['version-update:semver-major']
