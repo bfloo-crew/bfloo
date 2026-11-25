@@ -6,6 +6,8 @@ import type { VersionRange } from '@bfloo/database/connection/session';
 import type { Limits, Names } from '@bfloo/database/connection/settings';
 import { asKey, say } from '@bfloo/words';
 
+import { POSTGRES_VERSIONS } from '../config/constants.ts';
+
 /** The `.env` file of this machine's own values, which frameworks keep out of git. */
 export const LOCAL_ENV_FILE = '.env.local';
 
@@ -50,9 +52,11 @@ export const CONNECTION_LIMITS: Limits = { connect: 10_000, query: 10_000 };
  * The PostgreSQL major versions the CLI works with, the ends included: a server running another
  * is refused, as what bfloo reads from it can't be trusted there. Bfloo's choice, not
  * PostgreSQL's (15 to 18, as of 2026-11-25; 16 alone before). Every major in it has an image
- * (`POSTGRES_IMAGES`).
+ * (`POSTGRES_IMAGES`). It is the range a database's `postgres_version` takes in the config
+ * (`POSTGRES_VERSIONS`, which `config` can hold as it can't import this area), so the two cannot
+ * differ (as of 2026-11-25).
  */
-export const SUPPORTED_VERSIONS: VersionRange = { from: 15, to: 18 };
+export const SUPPORTED_VERSIONS: VersionRange = POSTGRES_VERSIONS;
 
 /**
  * The words of `bfloo/config.yaml`'s keys as the connection's messages name them: the keys marked,

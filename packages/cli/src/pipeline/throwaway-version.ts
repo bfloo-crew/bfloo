@@ -5,9 +5,14 @@
 
 import { majorOf, type ServerFacts } from '@bfloo/database/connection/session';
 import { placeOf, type Settings } from '@bfloo/database/connection/settings';
-import { asCommand, asName, asVariable, say, type Words } from '@bfloo/words';
+import { asCommand, asName, asPath, asVariable, joinedWords, say, type Words } from '@bfloo/words';
 
+import { CONFIG_PROBLEM_DOCS } from '../config/constants.ts';
+import { CONFIG_FILE } from '../project/constants.ts';
+import { SUPPORTED_VERSIONS } from '../variables/constants.ts';
+import { versionRangeWords } from '../variables/version-range.ts';
 import { DATABASE_VARIABLE } from './constants.ts';
+import { postgresMajorOf } from './expected-major.ts';
 import type { ExpectedMajor, RunProblem } from './types.ts';
 
 /**
@@ -26,9 +31,17 @@ export type ThrowawaySource =
       found: 'given';
     };
 
-// Why the major is the one expected, as the sentence's end: the database a gate checks runs it, or
-// nothing said otherwise
-function becauseWords(expected: ExpectedMajor): Words {
+/**
+ * Why the major is the one expected, as the sentence's end (as of 2026-11-25): the database a gate
+ * checks runs it, a review was asked for it with `--postgres-version`, the config says it for the
+ * databases named, the database given runs it, or nothing said otherwise.
+ *
+ * @param expected - The major a replay is expected to run on, and why.
+ * @returns The words: `production runs PostgreSQL 17`, `you asked for PostgreSQL 17`,
+ * `bfloo/config.yaml says PostgreSQL 17 for main`, `the database in BFLOO_REPLAY_DATABASE_URL
+ * runs PostgreSQL 17` or `bfloo replays on PostgreSQL 16 unless told otherwise`.
+ */
+export function becauseWords(expected: ExpectedMajor): Words {
   const { major, because } = expected;
   // No `default` clause, so a cause added to `MajorCause` fails to compile until it is said here
   switch (because.found) {
@@ -36,7 +49,48 @@ function becauseWords(expected: ExpectedMajor): Words {
       return say`${asName(because.environment)} runs PostgreSQL ${String(major)}`;
     case 'default':
       return say`bfloo replays on PostgreSQL ${String(major)} unless told otherwise`;
+    case 'option':
+      return say`you asked for PostgreSQL ${String(major)}`;
+    case 'config':
+      return say`${asPath(CONFIG_FILE)} says PostgreSQL ${String(major)} for ${joinedWords(because.databases.map((name) => asName(name)))}`;
+    case 'given':
+      return say`the database in ${asVariable(DATABASE_VARIABLE)} runs PostgreSQL ${String(major)}`;
   }
+}
+
+/**
+ * Reads the major a throwaway database given by a person runs, when nothing else named one, as
+ * the major the replay follows (`ReplayExpectation`, as of 2026-11-25): a team that gives a
+ * database of a major has said which. The range check is `postgresMajorOf`'s, which
+ * answers for the majors bfloo has an image for alone (`versionProblem` refuses a target or a
+ * `ping` on a version it does not work with).
+ *
+ * @param server - What the throwaway said of itself (`readServer`).
+ * @param settings - How it is reached, for its address in the problem.
+ * @returns The expected major, because the database runs it; or the problem of a version bfloo
+ * has no image for, `the throwaway database is PostgreSQL 14.12, and bfloo works with PostgreSQL
+ * 15 to 18`, with its address and what to give instead.
+ */
+export function followedMajor(
+  server: ServerFacts,
+  settings: Settings
+): { expected: ExpectedMajor } | { problem: RunProblem } {
+  // 1. A major inside the range, which has an image (`POSTGRES_IMAGES` holds every major of it):
+  // `postgresMajorOf` answers only for the range's own majors
+  const major = postgresMajorOf(majorOf(server));
+  if (major !== undefined) {
+    return { expected: { major, because: { found: 'given' } } };
+  }
+
+  // 2. Any other: said as the mismatch is, with where it runs and what to do
+  const works = versionRangeWords(SUPPORTED_VERSIONS);
+  return {
+    problem: {
+      what: say`the throwaway database is PostgreSQL ${server.version}, and bfloo works with PostgreSQL ${works}`,
+      fields: [{ label: 'address', value: [`${placeOf(settings)}/${settings.database}`] }],
+      next: say`give a PostgreSQL ${works} database in ${asVariable(DATABASE_VARIABLE)}, or leave it unset so bfloo starts one.`
+    }
+  };
 }
 
 /**
@@ -69,17 +123,21 @@ export function throwawayVersionProblem(
   // 2. The major the server runs, and the one expected with its cause, as a person says them
   const what = say`the throwaway database is PostgreSQL ${String(major)}, and ${becauseWords(expected)}`;
 
-  // 3. Where it came from, and the way to change that
+  // 3. Where it came from, and the way to change that; a major the config said links the page
+  // that tells the key
   const wanted = String(expected.major);
+  const see = expected.because.found === 'config' ? { see: CONFIG_PROBLEM_DOCS } : {};
   return source.found === 'started'
     ? {
         what,
         fields: [{ label: 'image', value: [source.image] }],
-        next: say`use a PostgreSQL ${wanted} image with ${asCommand('--postgres-image')}, or leave the option out and bfloo starts one.`
+        next: say`use a PostgreSQL ${wanted} image with ${asCommand('--postgres-image')}, or leave the option out and bfloo starts one.`,
+        ...see
       }
     : {
         what,
         fields: [{ label: 'address', value: [`${placeOf(settings)}/${settings.database}`] }],
-        next: say`give a PostgreSQL ${wanted} database in ${asVariable(DATABASE_VARIABLE)}, or leave it unset so bfloo starts one.`
+        next: say`give a PostgreSQL ${wanted} database in ${asVariable(DATABASE_VARIABLE)}, or leave it unset so bfloo starts one.`,
+        ...see
       };
 }

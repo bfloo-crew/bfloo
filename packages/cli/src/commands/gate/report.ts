@@ -16,6 +16,7 @@ import type { ExitCode, Line, Text } from '../../output/types.ts';
 import { verdictLine } from '../../output/verdict.ts';
 import { acceptingAdvice, uncommittedNote } from '../../report/accepting.ts';
 import { assembled, type FlushLine } from '../../report/assemble.ts';
+import { gateMajorNoteLine } from '../../report/config-notes.ts';
 import { SHOWN_FINDINGS } from '../../report/constants.ts';
 import { recordCounts } from '../../report/counts.ts';
 import { findingsLink } from '../../report/findings-link.ts';
@@ -24,6 +25,7 @@ import { listed } from '../../report/listing.ts';
 import { placeOf } from '../../report/place.ts';
 import { howMany } from '../../report/plural.ts';
 import { acceptedWords } from '../../report/review-words.ts';
+import type { GateMajorNote } from '../../report/scope-words.ts';
 import { changeEntries, driftEntries, findingEntries } from '../../report/tree-entries.ts';
 import type { GateRecord } from '../../review/types.ts';
 import { SHOWN_DRIFT } from './constants.ts';
@@ -202,13 +204,18 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * as `HEAD`; left out, the head's ref as typed.
  * @param accepting - What is told of the accepted dangers, see {@link Accepting}; left out: the
  * usual file and nothing more.
+ * @param note - Set when the target's database has a `postgres_version` that differs from the major
+ * the target runs (as of 2026-11-25): one dim `•` line under the footer, `bfloo/config.yaml says
+ * PostgreSQL 17 for main; production runs 16, which the gate replayed on.`, with the link to every
+ * config option; left out: no line.
  * @returns The lines to print.
  */
 export function renderGate(
   record: GateRecord,
   written?: string,
   headName: string = record.head.ref,
-  accepting: Accepting = NO_ACCEPTING
+  accepting: Accepting = NO_ACCEPTING,
+  note?: GateMajorNote
 ): Text {
   // 1. The verdict
   const verdict = verdictLine('gate', verdictLabel(record), verdictSentence(record));
@@ -225,7 +232,8 @@ export function renderGate(
       record.leftOut,
       written === undefined ? [] : [say`Wrote the record to ${asPath(written)}.`],
       record.postgresVersion,
-      record.submodules
+      record.submodules,
+      note === undefined ? {} : { after: [gateMajorNoteLine(note)] }
     )
   ]);
 }

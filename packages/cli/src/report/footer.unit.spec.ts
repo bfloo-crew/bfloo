@@ -5,6 +5,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { asCommand, say } from '@bfloo/words';
+
 import { render } from '../output/terminal.ts';
 import { SHOWN_LEFT_OUT } from './constants.ts';
 import { reportFooter } from './footer.ts';
@@ -62,6 +64,52 @@ describe('reportFooter', () => {
 
     expect(line).toStartWith('\x1b[33m⚠\x1b[39m');
     expect(line).toContain(`\x1b[2m${WARNING.slice(2)}\x1b[22m`);
+  });
+
+  test('says where the major came from after the version, when the command says it', () => {
+    const lines = render(
+      reportFooter([], [], '17.4', false, { source: say`(${asCommand('--postgres-version')})` }),
+      0
+    ).split('\n');
+
+    expect(lines[0]).toBe('Replayed on PostgreSQL 17.4 (--postgres-version).');
+    expect(lines[1]).toStartWith('Checked:');
+  });
+
+  test('says the warning of a config not read under the submodules’ warning, above the version', () => {
+    const lines = render(reportFooter([], [], VERSION, true, { configProblems: true }), 0).split(
+      '\n'
+    );
+
+    expect(lines[0]).toBe(WARNING);
+    expect(lines[1]).toStartWith(
+      '⚠ bfloo/config.yaml has problems, so it was not read: run bfloo to see them. https://'
+    );
+    expect(lines[2]).toBe(SCOPE[0]);
+  });
+
+  test('says the warning of a config not read alone, in the slot of the submodules’ warning', () => {
+    const lines = render(reportFooter([], [], VERSION, false, { configProblems: true }), 0).split(
+      '\n'
+    );
+
+    expect(lines[0]).toStartWith('⚠ bfloo/config.yaml has problems');
+    expect(lines.slice(1, 4)).toEqual(SCOPE);
+  });
+
+  test('says no word of a config when it was read', () => {
+    expect(render(reportFooter([], [], VERSION, false, {}), 0)).not.toContain('config');
+  });
+
+  test('ends with the lines the command gives, after the files written', () => {
+    const lines = render(
+      reportFooter([], [['Wrote the record to out.json.']], VERSION, false, {
+        after: [['• a note']]
+      }),
+      0
+    ).split('\n');
+
+    expect(lines.slice(-3)).toEqual(['Wrote the record to out.json.', '• a note', '']);
   });
 
   test('says the version as the server named it, directly before the Checked line', () => {

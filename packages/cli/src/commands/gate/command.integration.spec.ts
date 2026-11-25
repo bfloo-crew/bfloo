@@ -168,6 +168,19 @@ function addingATable() {
   );
 }
 
+// A PostgreSQL major other than this one, so a config can name one the target does not run
+function otherMajor(major: number): number {
+  return major === 18 ? 15 : major + 1;
+}
+
+// The project's config with `main` given this major, written over the working folder's (the gate
+// reads the config from the folder it runs in, not from a commit)
+function keyed(repo: string, major: number): void {
+  writeFiles(repo, {
+    'bfloo/config.yaml': CONFIG.replace('  main: {}', `  main:\n    postgres_version: ${major}`)
+  });
+}
+
 // A deploy that drops a column
 function droppingAColumn() {
   return deploy(
@@ -1487,6 +1500,70 @@ describePostgres(
         expect(JSON.parse(readFileSync(record, 'utf8')).postgres_version).toMatch(
           new RegExp(`^${target.connection.major}\\.\\d+$`)
         );
+      });
+
+      test('says in one note line under the footer that the config names another major than the target runs, and replays on the target’s', async () => {
+        const { repo, shell, target } = await addingATable();
+        const other = otherMajor(target.connection.major);
+        keyed(repo, other);
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).toEndWith(
+          linesOf(
+            ...SCOPE_LINES,
+            LEFT_OUT_LINE,
+            `  • bfloo/config.yaml says PostgreSQL ${other} for main; production runs ${target.connection.major}, which the gate replayed on. ${MANUAL_FOLDER}config.md`
+          )
+        );
+      });
+
+      test('says nothing when the config names the major the target runs', async () => {
+        const { repo, shell, target } = await addingATable();
+        keyed(repo, target.connection.major);
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).not.toContain('bfloo/config.yaml says');
+        expect(outcome.stdout).toEndWith(linesOf(...SCOPE_LINES, LEFT_OUT_LINE));
+      });
+
+      test('says nothing, and keeps the record as it is, when the config has no key', async () => {
+        const { repo, shell } = await addingATable();
+        const record = join(tempFolder(), 'record.json');
+
+        const outcome = await gate(argsOf('--record', record), repo, shell);
+
+        expect(outcome.stdout).not.toContain('bfloo/config.yaml says');
+        expect(Object.keys(JSON.parse(readFileSync(record, 'utf8'))).sort()).toEqual([
+          'bfloo_version',
+          'changes',
+          'checked',
+          'counts',
+          'database',
+          'deployed',
+          'drift',
+          'environment',
+          'findings',
+          'format_version',
+          'head',
+          'left_out',
+          'not_checked',
+          'outcome',
+          'postgres_version',
+          'submodules'
+        ]);
+      });
+
+      test('refuses --postgres-version as an unknown option, as the database decides', async () => {
+        const { repo, shell } = await addingATable();
+
+        const outcome = await gate(argsOf('--postgres-version', '17'), repo, shell);
+
+        expect(outcome.exitCode).toBe(2);
+        expect(outcome.stderr).toStartWith('✗ bfloo gate has no option --postgres-version\n');
       });
     });
   },

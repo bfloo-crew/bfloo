@@ -83,6 +83,37 @@ describe('wrongCall', () => {
     );
   });
 
+  test('closes a problem with the page it links, under the next step, and adds it to its --json message', () => {
+    const linked = {
+      ...LIMIT,
+      see: { see: 'See every config option:', url: 'https://x.test/c.md' }
+    };
+
+    const text = wrongCall([linked], optionsHelp('gate'));
+    const json = wrongCall([linked], optionsHelp('gate'), 'json');
+
+    expect(render(text.stderr, 0)).toBe(
+      [
+        '✗ --time-limit must be a whole number of minutes',
+        '',
+        '  Next: bfloo gate --help lists every option.',
+        '  See every config option: https://x.test/c.md',
+        ''
+      ].join('\n')
+    );
+    expect(render(json.stdout, 0)).toBe(
+      `${JSON.stringify({
+        problems: [
+          {
+            kind: 'invalid_option',
+            message:
+              '--time-limit must be a whole number of minutes. See every config option: https://x.test/c.md'
+          }
+        ]
+      })}\n`
+    );
+  });
+
   test('says each message of a problem as a --json problem of its own, on stdout', () => {
     const outcome = wrongCall([MISSING, LIMIT], optionsHelp('gate'), 'json');
 

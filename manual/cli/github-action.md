@@ -13,8 +13,8 @@ mode for [`bfloo gate`](gate.md): the gate belongs in your deploy pipeline, whic
 On each run, in your job:
 
 1. It builds the Bfloo CLI from the Action's own code (the version you name in `uses:`).
-2. It starts an empty PostgreSQL 16 in Docker, reachable from the runner only, with a password
-   made for the run. It is removed when the job ends. If your job already sets
+2. It starts an empty PostgreSQL in Docker (16 unless you name another image), reachable from the
+   runner only, with a password made for the run. It is removed when the job ends. If your job already sets
    `BFLOO_REPLAY_DATABASE_URL` (to a service container, say), it uses that database instead.
 3. It runs `bfloo review`: your `install` and `migrate` commands, in a checkout of the point where
    the pull request branched off its base (the merge base of the base and the head, not the tip of
@@ -175,7 +175,9 @@ The Bfloo CLI sees only the database's structure at the merge base and at the he
 done in two steps is told as one change: see
 [what the Bfloo CLI sees and does not](findings.md#what-the-bfloo-cli-sees-and-what-it-does-not).
 
-The review replays on PostgreSQL 16 here. It reads structure, never rows.
+The review replays on PostgreSQL 16 here, unless the `bfloo/config.yaml` of the project says
+another major with [`postgres_version`](config.md#databases) (the Action's own image is PostgreSQL
+16: give the `postgres-image` of that major too). It reads structure, never rows.
 
 ## An example for a Prisma project
 
@@ -255,7 +257,7 @@ changes, but note that the fork's migrations are code that runs in your job (see
 | `head`              | the pull request's head commit      | The commit the pull request ends at                                        |
 | `working-directory` | the workspace                       | The folder holding your repository                                         |
 | `comment`           | `true`                              | `true` posts or updates the pull request comment; anything else posts none |
-| `postgres-image`    | `postgres:16-alpine`, by its digest | The image of the throwaway database; it must be PostgreSQL 16              |
+| `postgres-image`    | `postgres:16-alpine`, by its digest | The throwaway database's image: PostgreSQL 15 to 18, as the config says    |
 | `database`          | none                                | The database this run checks, by its name in the config (`--db`)           |
 | `github-token`      | the job's token                     | The token that posts the comment; it needs `pull-requests: write`          |
 
@@ -263,9 +265,9 @@ The default of `postgres-image` is also the image `bfloo review` and `bfloo gate
 hand with no `--postgres-image`, so a review on your machine and one in CI use the same database.
 The Action starts that database itself and gives its address to the review in
 `BFLOO_REPLAY_DATABASE_URL`, so when the review says the throwaway database is another PostgreSQL
-major than the one the review replays on (16) and tells you to give a database in that variable,
-change the `postgres-image` input instead (or the service container, if you set the variable
-yourself).
+major than the one the review replays on (16 unless the config's `postgres_version` says another)
+and tells you to give a database in that variable, change the `postgres-image` input instead (or
+the service container, if you set the variable yourself).
 The base's history must be fetched: set `fetch-depth: 0` on the checkout, as the example does.
 
 ## Outputs

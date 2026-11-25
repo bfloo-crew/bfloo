@@ -1,8 +1,8 @@
 // The PostgreSQL major a replay is expected to run on, read from a number and turned into the image
 // bfloo starts for it (as of 2026-11-25)
 
-import { POSTGRES_IMAGES } from './constants.ts';
-import type { PostgresMajor } from './types.ts';
+import { DEFAULT_POSTGRES_MAJOR, POSTGRES_IMAGES } from './constants.ts';
+import type { PostgresMajor, ReplayExpectation } from './types.ts';
 
 /**
  * Reads a PostgreSQL major from the number a server's version gives (`majorOf`), as one of the
@@ -28,10 +28,12 @@ export function postgresMajorOf(value: number): PostgresMajor | undefined {
  * Chooses the image of the throwaway PostgreSQL bfloo starts: the one the person gave with
  * `--postgres-image`, else the pinned image of the expected major.
  *
- * @param major - The major the replay is expected to run on.
+ * @param expected - What the replay is told of the major. One that follows a database given has
+ * no major before that database answers, and starts nothing (a database is given, so bfloo starts
+ * none): the default major's image stands in, which nothing starts.
  * @param given - The image `--postgres-image` gave; left out for none.
  * @returns The image to start the throwaway from.
  */
-export function replayImageOf(major: PostgresMajor, given: string | undefined): string {
-  return given ?? POSTGRES_IMAGES[major];
+export function replayImageOf(expected: ReplayExpectation, given: string | undefined): string {
+  return given ?? POSTGRES_IMAGES['follows' in expected ? DEFAULT_POSTGRES_MAJOR : expected.major];
 }

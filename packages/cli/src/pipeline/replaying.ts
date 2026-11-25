@@ -13,9 +13,9 @@ import { type Checklist, stepped, type StepWords } from './checklist.ts';
 import { DATABASE_VARIABLE, REPLAY_LOCK_KEY } from './constants.ts';
 import { replayProblemOf } from './replay-problem.ts';
 import { lockedProblem } from './throwaway-lock.ts';
-import { throwawayVersionProblem } from './throwaway-version.ts';
+import { followedMajor, throwawayVersionProblem } from './throwaway-version.ts';
 import { type StartedThrowaway, startThrowaway } from './throwaway.ts';
-import type { EnvironmentGiven, ExpectedMajor, ReplayNames, RunProblem } from './types.ts';
+import type { EnvironmentGiven, ReplayExpectation, ReplayNames, RunProblem } from './types.ts';
 
 /** What reads the server's facts, as `@bfloo/database`'s `readServer` does; a spec gives a fake. */
 export type ServerReader = typeof readServer;
@@ -94,7 +94,9 @@ function migratingAt(name: string): StepWords {
  * start one.
  * @param on - What the throwaway must be: `image`, the Docker image to start the database from,
  * used with `start`; and `expected`, the PostgreSQL major it must run and why it is expected
- * (`ExpectedMajor`), which the server's own is held to.
+ * (`ReplayExpectation`), which the server's own is held to: for a database given with no major
+ * named it is that database's own, read in step 2a, so it is no mismatch and only a major bfloo
+ * has no image for is refused (`followedMajor`).
  * @param shown - The run's checklist; left out, as for `--json` or in a spec: none is shown.
  * @param names - What the base's and the head's steps are called.
  * @param readVersion - What reads the server's version, `readServer`; a spec gives a fake, as no
@@ -108,7 +110,7 @@ function migratingAt(name: string): StepWords {
 export async function replayShown(
   input: Omit<ReplayInput, 'settings' | 'url' | 'onStart'>,
   throwaway: { url: string; settings: Settings } | { start: true },
-  on: { image: string; expected: ExpectedMajor },
+  on: { image: string; expected: ReplayExpectation },
   shown: Checklist | undefined,
   names: ReplayNames,
   readVersion: ServerReader = readServer,
@@ -165,11 +167,21 @@ export async function replayShown(
         problem: replayProblemOf({ found: 'unreadable', why: asked.problem.what }, names)
       };
     }
+    // For a database given with no major named, the expected major is its own, read here
+    // (`followedMajor`): bfloo has no image for another, and nothing is a mismatch
+    const major =
+      'follows' in on.expected
+        ? followedMajor(asked.server, database.settings)
+        : { expected: on.expected };
+    if ('problem' in major) {
+      shown?.task(PREPARING.running).fail(PREPARING.failed);
+      return { kind: 'no_database', problem: major.problem };
+    }
     const wrongMajor = throwawayVersionProblem(
       asked.server,
       database.settings,
       started === undefined ? { found: 'given' } : { found: 'started', image: on.image },
-      on.expected
+      major.expected
     );
     if (wrongMajor !== undefined) {
       shown?.task(PREPARING.running).fail(PREPARING.failed);

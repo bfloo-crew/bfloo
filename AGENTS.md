@@ -126,8 +126,9 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   (`commands/options-docs.unit.spec.ts`), `exit-codes.md` against the exit codes
   (`output/exit-codes-docs.unit.spec.ts`), the findings page against the finding codes
   (`review/findings-docs.unit.spec.ts`), what a snapshot reads and does not read against the
-  snapshot's two lists (`report/scope-docs.unit.spec.ts`), and every page's links, anchors and
-  headings (`packages/verify`, `manual.integration.spec.ts`).
+  snapshot's two lists (`report/scope-docs.unit.spec.ts`), the config page's Databases section
+  against the keys a database takes (`config/schema/databases-docs.unit.spec.ts`), and every
+  page's links, anchors and headings (`packages/verify`, `manual.integration.spec.ts`).
 - Names under a package's `src/` are kebab-case, folders and files alike (`client-config.ts`),
   each named for its one topic or operation: never `helpers`, `misc`, `common`, `shared` or
   `core`. `lib` is only `src/lib`, the code that knows nothing of the product, and `utils` only

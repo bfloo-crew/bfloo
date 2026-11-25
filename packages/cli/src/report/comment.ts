@@ -9,6 +9,7 @@ import { plain } from '@bfloo/words';
 
 import { type Accepting, NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS } from '../acceptance/constants.ts';
+import { CONFIG_DOCS } from '../config/constants.ts';
 import { shortCommit } from '../lib/git.ts';
 import { FINDINGS_DOCS } from '../review/constants.ts';
 import { CODE_MARKS } from '../review/finding-marks.ts';
@@ -25,6 +26,7 @@ import {
   COMMENT_WRAP_WIDTH
 } from './constants.ts';
 import type { FindingGroup } from './finding-parts.ts';
+import type { FooterNotes } from './footer.ts';
 import type { TreeEntry } from './grouped-tree.ts';
 import { codeFence, markdownText, markdownWords } from './markdown-words.ts';
 import { wrappedMarkdown } from './markdown-wrap.ts';
@@ -32,7 +34,13 @@ import { placeOf } from './place.ts';
 import { howMany } from './plural.ts';
 import { LEFT_OUT_INTRO, leftOutSentence } from './report-words.ts';
 import { acceptedTally, branchNote, nextWords, verdictSentence } from './review-words.ts';
-import { checkedWords, notCheckedWords, replayedWords, submodulesWords } from './scope-words.ts';
+import {
+  checkedWords,
+  configProblemsWords,
+  notCheckedWords,
+  replayedWords,
+  submodulesWords
+} from './scope-words.ts';
 import { changeEntries, findingEntries } from './tree-entries.ts';
 
 // One bullet of a list, wrapped, with the table it is under. Its fields: `key`, which table or enum
@@ -189,15 +197,38 @@ function changeRow(entry: TreeEntry): Row {
 // comment's lines are (as of 2026-11-23): the terminal's two sentences, which the footer says too,
 // and last the one that says which PostgreSQL the replay ran on. A repository with git submodules
 // has the footer's warning under them, as an italic line of its own after a blank line, its mark
-// the comment's (as of 2026-11-23)
-function scopeLines(record: ReviewRecord): string[] {
-  const text = `_${plain(checkedWords())} ${plain(notCheckedWords())} ${plain(replayedWords(record.postgresVersion))}_`;
-  const scope = wrappedMarkdown(text, COMMENT_WRAP_WIDTH, '');
-  if (!record.submodules) {
-    return scope;
-  }
-  const warning = `_${COMMENT_MARKS.warn} ${plain(submodulesWords())}_`;
-  return [...scope, '', ...wrappedMarkdown(warning, COMMENT_WRAP_WIDTH, '')];
+// the comment's (as of 2026-11-23); so has a config the review could not read, with a link to the
+// page of every config option on the line under it (as of 2026-11-25). The version says where its
+// major came from when it was not the default
+function scopeLines(record: ReviewRecord, notes: FooterNotes): string[] {
+  const text = `_${plain(checkedWords())} ${plain(notCheckedWords())} ${plain(replayedWords(record.postgresVersion, notes.source))}_`;
+  const warnings = [
+    ...(record.submodules
+      ? [
+          wrappedMarkdown(
+            `_${COMMENT_MARKS.warn} ${plain(submodulesWords())}_`,
+            COMMENT_WRAP_WIDTH,
+            ''
+          )
+        ]
+      : []),
+    ...(notes.configProblems === true
+      ? [
+          [
+            ...wrappedMarkdown(
+              `_${COMMENT_MARKS.warn} ${plain(configProblemsWords())}_`,
+              COMMENT_WRAP_WIDTH,
+              ''
+            ),
+            `[Every config option](${CONFIG_DOCS})`
+          ]
+        ]
+      : [])
+  ];
+  return [
+    ...wrappedMarkdown(text, COMMENT_WRAP_WIDTH, ''),
+    ...warnings.flatMap((warning) => ['', ...warning])
+  ];
 }
 
 // The rows as lines: each table's heading, a blank line, its bullets, a blank line after the last.
@@ -361,12 +392,17 @@ function countsTable(record: ReviewRecord): string[] {
  * @param accepting - What is told of the project's accepted dangers beyond the record, see
  * {@link Accepting}; its file is a path from the repository's root, which a project in a
  * subfolder has (`apps/api/bfloo/accepted-dangers.yaml`).
+ * @param notes - What the run adds beyond the record (as of 2026-11-25): where the PostgreSQL
+ * major came from, said in parentheses after the version, and whether the config had problems, a
+ * second italic warning under the first with a link to every config option ({@link FooterNotes},
+ * of which the comment takes `source` and `configProblems`); left out: none.
  * @returns The comment's Markdown, ending with a newline.
  */
 export function commentOf(
   record: ReviewRecord,
   headName: string = record.head.ref,
-  accepting: Accepting = NO_ACCEPTING
+  accepting: Accepting = NO_ACCEPTING,
+  notes: FooterNotes = {}
 ): string {
   // 1. The marker, the heading, the direction and the counts
   const lines = [
@@ -377,7 +413,7 @@ export function commentOf(
     '',
     ...countsTable(record),
     '',
-    ...scopeLines(record),
+    ...scopeLines(record, notes),
     ''
   ];
 

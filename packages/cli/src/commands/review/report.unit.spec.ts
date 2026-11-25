@@ -5,12 +5,15 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { asCommand, say } from '@bfloo/words';
+
 import { type Accepting, acceptingOf, NO_ACCEPTING } from '../../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
 import { DANGERS, entryFor } from '../../acceptance/match.fixtures.ts';
 import { matchDangers } from '../../acceptance/match.ts';
 import { readAcceptances } from '../../acceptance/read.ts';
 import type { AcceptedDanger } from '../../acceptance/types.ts';
+import { CONFIG_DOCS } from '../../config/constants.ts';
 import type { Change } from '../../diff/types.ts';
 import { FINDING_CODES } from '../../findings/codes.fixtures.ts';
 import type { Finding } from '../../findings/types.ts';
@@ -787,6 +790,37 @@ describe('renderReview: the footer', () => {
 
     expect(replayed).toBeGreaterThan(0);
     expect(lines[replayed + 1]).toStartWith('  Checked:');
+  });
+
+  test('says where the major came from after the version, when the run says it', () => {
+    const lines = render(
+      renderReview(recordOf({ postgresVersion: '17.4' }), {}, undefined, undefined, {
+        source: say`(${asCommand('--postgres-version')})`
+      }),
+      0
+    ).split('\n');
+
+    expect(lines).toContain('  Replayed on PostgreSQL 17.4 (--postgres-version).');
+  });
+
+  test('says in one warning line, above the version, that a config with problems was not read', () => {
+    const lines = render(
+      renderReview(recordOf(), {}, undefined, undefined, { configProblems: true }),
+      0
+    ).split('\n');
+    const replayed = lines.indexOf('  Replayed on PostgreSQL 16.11.');
+
+    expect(lines[replayed - 1]).toBe(
+      `  ⚠ bfloo/config.yaml has problems, so it was not read: run bfloo to see them. ${CONFIG_DOCS}`
+    );
+    expect(lines.filter((line) => line.includes('has problems'))).toHaveLength(1);
+  });
+
+  test('says no word of a config, and no source, for a run that read it and replayed on the default', () => {
+    const text = shown(recordOf());
+
+    expect(text).not.toContain('config');
+    expect(text).not.toContain('(--postgres-version)');
   });
 
   test('puts the three lines after a blank line, below the link and above the tables left out', () => {

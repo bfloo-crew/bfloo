@@ -99,6 +99,19 @@ a view, a function, a trigger, a sequence, a row-security policy, a role, a gran
 neither drift nor a finding
 ([what a snapshot reads and does not read](how-it-works.md#what-a-snapshot-reads)).
 
+The gate replays on the PostgreSQL major its target runs, and takes no `--postgres-version` (the
+database decides; `bfloo gate --postgres-version 17` is refused as an unknown option). A
+[`postgres_version`](config.md#databases) the config gives the target's database never changes
+that, but when it says another major, one dim line under the footer says so, with a link to every
+config option:
+
+```text
+• bfloo/config.yaml says PostgreSQL 17 for main; production runs 16, which the gate replayed on. https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+```
+
+`production` is the environment's name. The line is left out when the key is, or when it says the
+major the target runs; the record and `--json` do not hold it.
+
 **Drift is never accepted.** Your head's migrations and their findings are judged against the
 structure the deployed commit makes. If the target is not that structure, the findings say nothing
 reliable about what the migrations will do to it: a column the migration drops may hold other data

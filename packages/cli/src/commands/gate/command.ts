@@ -250,7 +250,19 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // 12. A write that failed ends the run with 4, as a gate that could not be made, and is said
   // (as a `--json` document, instead of the record, with --json); else the report or the record,
   // and the code: 1 when it blocked. The report shows the branch's name for a head given as
-  // `HEAD`; the record keeps the ref as typed
+  // `HEAD`; the record keeps the ref as typed. A `postgres_version` the config gives the target's
+  // database that differs from the major the target runs is said in one line under the report's
+  // footer: the gate replayed on the target's, as always (as of 2026-11-25)
+  const configured = config.databases[target.database]?.postgres_version;
+  const majorNote =
+    configured === undefined || configured === checked.major
+      ? undefined
+      : {
+          configured,
+          running: checked.major,
+          database: target.database,
+          environment: options.environment
+        };
   const unwritten =
     failures.length === 0
       ? undefined
@@ -261,7 +273,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     stdout:
       format === 'json'
         ? json(recordJson(record))
-        : renderGate(record, written, headName, accepting),
+        : renderGate(record, written, headName, accepting, majorNote),
     stderr: unwritten?.stderr ?? []
   };
 }
@@ -288,6 +300,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * another database than the target: a run whose two addresses name the same host, port and
  * database is refused before anything runs (a best effort, as `localhost` and `127.0.0.1`, or an
  * alias, look different).
+ *
+ * The gate takes no `--postgres-version`: its target decides the major it replays on. A
+ * `postgres_version` the config gives the target's database that differs from the target's major
+ * changes nothing but one dim `•` line under the footer saying so (as of 2026-11-25).
  *
  * The team's commands start from a small environment, not the deploy job's shell, which holds
  * what deploys (as of 2026-11-23): `PATH`, `HOME`, `USER`, `SHELL`, `LANG`, every `LC_*`, `TZ`,
@@ -333,13 +349,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * not be made: no project or a config with problems, the target not set up here, unusable,
  * unreachable, refused or not PostgreSQL 15 to 18, no git repository, the throwaway database's
  * variable unusable (or naming the target), or unset with Docker not installed or not running or
- * an image that can't be started, a ref that names no commit, a `bfloo/accepted-dangers.yaml` in the
- * project's folder at the commit being deployed that breaks a rule (read and checked after the
- * target and before the throwaway database starts or a migration runs; as of 2026-11-23; a file
- * of more than 1 MiB is such a problem), a database that isn't
- * empty, a given database another bfloo run holds the lock of (`no_database`; as of 2026-11-23), a
- * throwaway on a PostgreSQL other than 16 (read once it answers, before any command runs, and kept
- * in the record as `postgres_version`; as of 2026-11-23), a command that failed or timed out, a
+ * an image that can't be started, a ref that names no commit, a
+ * `bfloo/accepted-dangers.yaml` in the project's folder at the commit being deployed that breaks
+ * a rule (read and checked after the target and before the throwaway database starts or a
+ * migration runs; as of 2026-11-23; a file of more than 1 MiB is such a problem), a database that
+ * isn't empty, a given database another bfloo run holds the lock of (`no_database`; as of
+ * 2026-11-23), a throwaway on a PostgreSQL major other than the target's (read once it answers,
+ * before any command runs, and kept in the record as `postgres_version`; as of 2026-11-25), a
+ * command that failed or timed out, a
  * migrate command that ended with exit code 0 and made no tables at either commit (before the
  * target is read; as of 2026-11-23), or a record that can't be written (after the report is
  * printed; with `--json`, the problem is printed instead of the record). A pipeline thus tells a

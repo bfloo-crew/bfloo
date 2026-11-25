@@ -72,6 +72,24 @@ export type MajorCause =
       found: 'database';
       /** The environment's name, which the words call that database by: `production`. */
       environment: string;
+    }
+  | {
+      /** Which cause it is: a review's `--postgres-version` (as of 2026-11-25). */
+      found: 'option';
+    }
+  | {
+      /** Which cause it is: the `postgres_version` of the config's databases a review replays. */
+      found: 'config';
+      /** The databases whose key says it, by name, in the config's order; at least one. */
+      databases: readonly string[];
+    }
+  | {
+      /**
+       * Which cause it is: the database given in `BFLOO_REPLAY_DATABASE_URL`, whose own major is
+       * the one expected, since a team that gives a database of a major has said which. Said only
+       * once the replay has read it (`ReplayExpectation`), so no mismatch is worded with it.
+       */
+      found: 'given';
     };
 
 /** The major a replay is expected to run on, and why it is expected (`replayOrRefuse`). */
@@ -81,6 +99,20 @@ export interface ExpectedMajor {
   /** Where the major came from. */
   because: MajorCause;
 }
+
+/**
+ * What a replay is told of the major it runs on: an {@link ExpectedMajor} known before the
+ * throwaway is reached, or `follows`, for a throwaway database a person gave and nothing else
+ * named a major, which runs the major the replay then follows: it is read from that database
+ * once it answers, before any command runs (`replayShown`, step 2a), and refused only when
+ * bfloo has no image for it, never as a mismatch (as of 2026-11-25).
+ */
+export type ReplayExpectation =
+  | ExpectedMajor
+  | {
+      /** The major is the given database's own, read when it answers. */
+      follows: 'given';
+    };
 
 /**
  * Why a run could not be made, as the parts an error is drawn from (`errorBlock`) and a `--json`

@@ -1,7 +1,9 @@
 // `throwawayVersionProblem`: a throwaway on the major the replay is expected to run on is no
 // problem; on another it is a problem that names the major it runs and the one expected with its
-// cause (the database a gate checks, or the default), the image when bfloo started it or the
-// address when it was given (never its user or password), and the way to change that
+// cause (the database a gate checks, the option, the config, or the default), the image when bfloo
+// started it or the address when it was given (never its user or password), and the way to change
+// that; `becauseWords`, each cause as the words say it; and `followedMajor`, the major of a
+// database given taken as the one expected, or refused when bfloo has no image for it
 
 import { describe, expect, test } from 'bun:test';
 
@@ -9,8 +11,8 @@ import type { ServerFacts } from '@bfloo/database/connection/session';
 import type { Settings } from '@bfloo/database/connection/settings';
 import { plain } from '@bfloo/words';
 
-import { throwawayVersionProblem } from './throwaway-version.ts';
-import type { ExpectedMajor } from './types.ts';
+import { becauseWords, followedMajor, throwawayVersionProblem } from './throwaway-version.ts';
+import type { ExpectedMajor, RunProblem } from './types.ts';
 
 // What a server of the given version says of itself: only the version matters to the check
 function serverOf(version: string): ServerFacts {
@@ -48,8 +50,17 @@ const BY_DATABASE: ExpectedMajor = {
   because: { found: 'database', environment: 'production' }
 };
 
+// A review asked for 17 with `--postgres-version`
+const BY_OPTION: ExpectedMajor = { major: 17, because: { found: 'option' } };
+
+// A review whose config says 17 for two databases, `main` and `analytics`
+const BY_CONFIG: ExpectedMajor = {
+  major: 17,
+  because: { found: 'config', databases: ['main', 'analytics'] }
+};
+
 // The problem's fields as label and plain text pairs
-function fieldsOf(problem: ReturnType<typeof throwawayVersionProblem>): string[][] {
+function fieldsOf(problem: RunProblem | undefined): string[][] {
   return (problem?.fields ?? []).map(({ label, value }) => [label, plain(value)]);
 }
 
@@ -164,4 +175,91 @@ describe('throwawayVersionProblem', () => {
 
     expect(fieldsOf(problem)).toEqual([['address', '[::1]:55440/replay']]);
   });
+
+  test('says the option as the cause of a review that was asked for a major, with no page to see', () => {
+    const problem = throwawayVersionProblem(serverOf('16.2'), GIVEN, { found: 'given' }, BY_OPTION);
+
+    expect(plain(problem?.what ?? [])).toBe(
+      'the throwaway database is PostgreSQL 16, and you asked for PostgreSQL 17'
+    );
+    expect(problem?.see).toBeUndefined();
+  });
+
+  test('says the config as the cause, its file marked as a path and each database as a name, with the page of the key', () => {
+    const problem = throwawayVersionProblem(serverOf('16.2'), GIVEN, { found: 'given' }, BY_CONFIG);
+
+    expect(plain(problem?.what ?? [])).toBe(
+      'the throwaway database is PostgreSQL 16, and bfloo/config.yaml says PostgreSQL 17 for main and analytics'
+    );
+    expect(problem?.what).toContainEqual({ text: 'bfloo/config.yaml', style: 'path' });
+    expect(problem?.what).toContainEqual({ text: 'analytics', style: 'name' });
+    expect(problem?.see).toEqual({
+      see: 'See every config option:',
+      url: 'https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md'
+    });
+  });
+
+  test('says a single database of the config by its name alone', () => {
+    const problem = throwawayVersionProblem(
+      serverOf('18.1'),
+      GIVEN,
+      { found: 'started', image: 'postgres:18' },
+      { major: 17, because: { found: 'config', databases: ['main'] } }
+    );
+
+    expect(plain(problem?.what ?? [])).toBe(
+      'the throwaway database is PostgreSQL 18, and bfloo/config.yaml says PostgreSQL 17 for main'
+    );
+    expect(problem?.see?.see).toBe('See every config option:');
+  });
+});
+
+describe('becauseWords', () => {
+  test.each([
+    { expected: BY_DEFAULT, says: 'bfloo replays on PostgreSQL 16 unless told otherwise' },
+    { expected: BY_DATABASE, says: 'production runs PostgreSQL 17' },
+    { expected: BY_OPTION, says: 'you asked for PostgreSQL 17' },
+    { expected: BY_CONFIG, says: 'bfloo/config.yaml says PostgreSQL 17 for main and analytics' },
+    {
+      expected: { major: 18, because: { found: 'given' } } satisfies ExpectedMajor,
+      says: 'the database in BFLOO_REPLAY_DATABASE_URL runs PostgreSQL 18'
+    }
+  ])('says $expected.because.found as $says', ({ expected, says }) => {
+    expect(plain(becauseWords(expected))).toBe(says);
+  });
+});
+
+// The problem `followedMajor` refuses a server of this version with; the test fails when it did
+function refusedMajor(version: string): RunProblem {
+  const followed = followedMajor(serverOf(version), GIVEN);
+  if (!('problem' in followed)) {
+    throw new Error('The major was not refused.');
+  }
+  return followed.problem;
+}
+
+describe('followedMajor', () => {
+  test.each([15, 16, 17, 18])(
+    'takes the major %i of a database given as the one expected',
+    (major) => {
+      expect(followedMajor(serverOf(`${major}.2`), GIVEN)).toEqual({
+        expected: { major, because: { found: 'given' } }
+      });
+    }
+  );
+
+  test.each(['14.12', '19.0'])(
+    'refuses PostgreSQL %s, which bfloo has no image for, with its address',
+    (version) => {
+      const problem = refusedMajor(version);
+
+      expect(plain(problem.what)).toBe(
+        `the throwaway database is PostgreSQL ${version}, and bfloo works with PostgreSQL 15 to 18`
+      );
+      expect(fieldsOf(problem)).toEqual([['address', '127.0.0.1:55440/replay']]);
+      expect(plain(problem.next)).toBe(
+        'give a PostgreSQL 15 to 18 database in BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.'
+      );
+    }
+  );
 });

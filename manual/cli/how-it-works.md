@@ -16,8 +16,10 @@ The Bfloo CLI does not read your migration files. It runs your own migrate comma
 2. It checks that the throwaway database holds no tables. It refuses to replay on a database that
    does, because your migrations would run on someone's data. It also reads the server's version,
    in full (`16.15`), before any of your commands runs, and refuses a major version other than the
-   one the replay is meant for: the database's own for `bfloo gate`, PostgreSQL 16 for
-   `bfloo review`, so a change is judged by the PostgreSQL it will meet. The version is shown in
+   one the replay is meant for: the database's own for `bfloo gate`; for `bfloo review`, the one
+   `--postgres-version`, the config's `postgres_version` or the database given names, else 16
+   ([which major a review replays on](review.md#which-postgresql-major-it-replays-on)), so a change
+   is judged by the PostgreSQL it will meet. The version is shown in
    the report (`Replayed on PostgreSQL 16.15.`) and kept in the record as `postgres_version`.
 3. It checks out that commit and the head in two temporary git worktrees, so your working folder is
    not touched. The worktrees hold the repository's own files only: git submodules are not checked

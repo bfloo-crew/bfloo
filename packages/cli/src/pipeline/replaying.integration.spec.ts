@@ -20,7 +20,7 @@ import {
 import { plain } from '@bfloo/words';
 
 import { replayShown, type ServerReader } from './replaying.ts';
-import type { RunProblem } from './types.ts';
+import type { ReplayExpectation, RunProblem } from './types.ts';
 
 // What a replay gave
 type Replay = Awaited<ReturnType<typeof replayShown>>;
@@ -49,7 +49,8 @@ function replayOn(
   repo: string,
   given: ReturnType<typeof givenOf>,
   readVersion?: ServerReader,
-  command = 'true'
+  command = 'true',
+  expected: ReplayExpectation = { major: 16, because: { found: 'default' } }
 ): Promise<Replay> {
   return replayShown(
     {
@@ -62,7 +63,7 @@ function replayOn(
       timeLimit: 30_000
     },
     given,
-    { image: 'postgres:16', expected: { major: 16, because: { found: 'default' } } },
+    { image: 'postgres:16', expected },
     undefined,
     { base: 'main', startWord: 'base', head: 'feat/x' },
     readVersion
@@ -106,7 +107,95 @@ function refusalOf(replayed: Replay): { kind: string; problem: RunProblem } {
   return replayed;
 }
 
+// What reads a server that runs the version given whatever it runs
+function readsAs(versionNumber: number, version: string): ServerReader {
+  return async (settings) => {
+    const read = await readServer(settings);
+    return 'server' in read ? { server: { ...read.server, versionNumber, version } } : read;
+  };
+}
+
 describePostgres("the run's server", () => {
+  describe('replayShown on a database given with no major named', () => {
+    // What a review that was told no major is given: the database's own, read when it answers
+    const FOLLOWS: ReplayExpectation = { follows: 'given' };
+
+    test('takes the major the database runs as the one expected, whatever it is, and replays', async () => {
+      const { connection } = await freshDatabase();
+
+      const replayed = await replayOn(
+        twoCommits(),
+        givenOf(connection),
+        undefined,
+        'true',
+        FOLLOWS
+      );
+
+      expect(replayed).not.toHaveProperty('problem');
+      expect(replayed).toHaveProperty('postgresVersion');
+    });
+
+    test.each([
+      { version: '15.4', number: 150_004 },
+      { version: '17.2', number: 170_002 },
+      { version: '18.0', number: 180_000 }
+    ])('takes PostgreSQL $version as a major that is no mismatch', async ({ version, number }) => {
+      const { connection } = await freshDatabase();
+
+      const replayed = await replayOn(
+        twoCommits(),
+        givenOf(connection),
+        readsAs(number, version),
+        'true',
+        FOLLOWS
+      );
+
+      expect(replayed).not.toHaveProperty('problem');
+      expect(replayed).toMatchObject({ postgresVersion: version });
+    });
+
+    test.each([
+      { version: '14.12', number: 140_012 },
+      { version: '19.0', number: 190_000 }
+    ])(
+      'refuses PostgreSQL $version, which bfloo has no image for, before any command runs',
+      async ({ version, number }) => {
+        const { connection } = await freshDatabase();
+        const repo = twoCommits();
+
+        const replayed = await replayOn(
+          repo,
+          givenOf(connection),
+          readsAs(number, version),
+          'exit 3',
+          FOLLOWS
+        );
+        const { kind, problem } = refusalOf(replayed);
+
+        expect(kind).toBe('no_database');
+        expect(plain(problem.what)).toBe(
+          `the throwaway database is PostgreSQL ${version}, and bfloo works with PostgreSQL 15 to 18`
+        );
+      }
+    );
+
+    test('refuses a database of another major than an expected one, as a mismatch', async () => {
+      const { connection } = await freshDatabase();
+
+      const replayed = await replayOn(
+        twoCommits(),
+        givenOf(connection),
+        readsAs(170_000, '17.0'),
+        'true',
+        { major: 18, because: { found: 'option' } }
+      );
+
+      expect(plain(refusalOf(replayed).problem.what)).toBe(
+        'the throwaway database is PostgreSQL 17, and you asked for PostgreSQL 18'
+      );
+    });
+  });
+
   describe('replayShown on a given database, locked', () => {
     test('refuses a second run on the address while the first runs, and lets a third in after', async () => {
       const { connection } = await freshDatabase();

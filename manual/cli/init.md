@@ -126,8 +126,9 @@ environments:
         url: { env: DATABASE_URL }
 ```
 
-The database is written as its name, `shop: {}`: it has no settings of its own, so `{}` is all that
-follows the name.
+The database is written as its name, `shop: {}`: `bfloo init` does not connect to your database, so
+it writes none of the database's own keys (`postgres_version`, which tells `bfloo review` the
+PostgreSQL major to replay on, is yours to add, see [the config file](config.md#databases)).
 
 An address in parts is written as `host`, `port`, `name`, `user` and `password` keys, each reading
 its variable. When the variables come from your shell alone, no `env_files` key is written. For

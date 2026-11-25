@@ -171,9 +171,7 @@ When a test fails on one major, there are two cases, and no third:
 - **The code reads or tells something wrongly on that version:** move the test into its own suite
   declared `{ versions: 'every', waits }`, so it runs on 16 only until the code is fixed. The
   `waits` is a `TODO(scope): …`: `TODO(postgres-18-kinds)` for a PostgreSQL 18 kind the snapshot
-  does not read, `TODO(postgres-review-major)` for the `review` tests that wait for
-  `--postgres-version` (as of 2026-11-25, removed with it), `TODO(postgres-versions)` for anything
-  else.
+  does not read, `TODO(postgres-versions)` for anything else.
 
 Never weaken an assertion to make it pass on every major, and never skip a test any other way.
 

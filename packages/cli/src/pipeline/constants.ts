@@ -44,7 +44,8 @@ export const POSTGRES_IMAGES: Record<PostgresMajor, string> = {
 
 /**
  * The major a replay runs on when nothing names one (as of 2026-11-25): 16, which a `review`
- * replays on unless told otherwise; a `gate` replays on its database's own major.
+ * replays on when it has neither `--postgres-version`, a config key nor a database given to say
+ * otherwise (`chooseReviewMajor`); a `gate` replays on its database's own major.
  */
 export const DEFAULT_POSTGRES_MAJOR: PostgresMajor = 16;
 

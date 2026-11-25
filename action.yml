@@ -59,9 +59,10 @@ inputs:
     default: 'true'
   postgres-image:
     description: >-
-      The PostgreSQL 16 image the throwaway database runs, pinned by digest. Unused when
-      BFLOO_REPLAY_DATABASE_URL is already set in the job's environment (for example by a service
-      container).
+      The image the throwaway database runs, pinned by digest; the default is PostgreSQL 16. Any
+      major from 15 to 18 works if it agrees with the `postgres_version` of the project's config,
+      where one is set. Unused when BFLOO_REPLAY_DATABASE_URL is already set in the job's
+      environment (for example by a service container).
     required: false
     default: 'postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea'
   database:

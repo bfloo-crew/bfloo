@@ -1,6 +1,7 @@
 // `optionsOf`, read whole: the options a run needs, the time limit's every boundary and the text
-// that is refused, the empty text read as left out, the milliseconds a limit comes to, and the two
-// files that may not be one
+// that is refused, the empty text read as left out, the milliseconds a limit comes to, the
+// PostgreSQL major of `--postgres-version` (15 to 18 taken, anything else refused and echoed as
+// typed) and the two files that may not be one
 
 import { describe, expect, test } from 'bun:test';
 
@@ -189,6 +190,50 @@ describe('optionsOf', () => {
       ...LIMIT_PROBLEM,
       "--db 'Main' isn't a name bfloo takes"
     ]);
+  });
+
+  test.each(['15', '16', '17', '18'])('takes --postgres-version %p as the major it is', (major) => {
+    expect(checked({ ...NEEDED, 'postgres-version': major })).toMatchObject({
+      postgresVersion: Number(major)
+    });
+  });
+
+  test('leaves the major out when --postgres-version is not given', () => {
+    expect(checked(NEEDED)).not.toHaveProperty('postgresVersion');
+  });
+
+  test.each(['14', '19', '17.4', 'x', '', '0', '016', '+17', '-17', '1e1', '17 ', 'v17'])(
+    'refuses --postgres-version %p as no major from 15 to 18, echoing the value as typed',
+    (value) => {
+      expect(checked({ ...NEEDED, 'postgres-version': value })).toEqual([
+        `--postgres-version must be a PostgreSQL major from 15 to 18, not '${value}'`
+      ]);
+    }
+  );
+
+  test('refuses --postgres-version given as a switch with no text, echoing what was given', () => {
+    expect(checked({ ...NEEDED, 'postgres-version': true })).toEqual([
+      "--postgres-version must be a PostgreSQL major from 15 to 18, not 'true'"
+    ]);
+  });
+
+  test('says a bad major as one sentence, with no fields beside it', () => {
+    expect(shown({ ...NEEDED, 'postgres-version': '19' })).toEqual([
+      {
+        summary: "--postgres-version must be a PostgreSQL major from 15 to 18, not '19'",
+        fields: []
+      }
+    ]);
+  });
+
+  test('says a bad major beside the other problems of the call, in the order of the call', () => {
+    expect(checked({ ...NEEDED, 'time-limit': '0', 'postgres-version': '19', db: 'Main' })).toEqual(
+      [
+        ...LIMIT_PROBLEM,
+        "--postgres-version must be a PostgreSQL major from 15 to 18, not '19'",
+        "--db 'Main' isn't a name bfloo takes"
+      ]
+    );
   });
 
   test('refuses one file named for both the comment and the record, however it is written', () => {

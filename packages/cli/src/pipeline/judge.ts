@@ -20,7 +20,7 @@ import type { PipelineOptions } from './options.ts';
 import { refusal } from './refusal.ts';
 import { noTablesProblem } from './replay-problem.ts';
 import { type ReplayedOn, replayShown, type ServerReader } from './replaying.ts';
-import type { EnvironmentGiven, ExpectedMajor, ReplayNames, RunCommand } from './types.ts';
+import type { EnvironmentGiven, ReplayExpectation, ReplayNames, RunCommand } from './types.ts';
 
 // How entries are matched to findings, as `acceptingOf` takes it (`exact` or `final_type`): read
 // from it because `pipeline` may not import `review`, where `MatchKind` is declared (the table in
@@ -71,9 +71,10 @@ export function madeNoTables(replayed: Replayed): boolean {
  * @param input.options - The options both commands share: the team's commands, the time limit, the
  * variable for the address and the image, if one was given (else the pinned image of the expected
  * major is started, `replayImageOf`); `start` is the name the first step is shown by.
- * @param input.expected - The PostgreSQL major the throwaway must run, and why it is expected: the
- * database a gate checks, or the default for a review (`ExpectedMajor`). It chooses the image
- * bfloo starts and is what the throwaway's own major is held to.
+ * @param input.expected - What the replay is told of the PostgreSQL major the throwaway must run,
+ * and why (`ReplayExpectation`): the database a gate checks, or for a review what
+ * `chooseReviewMajor` chose, which a database given may leave to that database's own major. It
+ * chooses the image bfloo starts and is what the throwaway's own major is held to.
  * @param input.repo - The repository's root.
  * @param input.startCommit - Where the replay starts: the merge base for a review, the commit
  * deployed for a gate.
@@ -101,7 +102,7 @@ export async function replayOrRefuse(input: {
     PipelineOptions,
     'start' | 'startOption' | 'migrate' | 'install' | 'urlVariable' | 'timeLimit' | 'postgresImage'
   >;
-  expected: ExpectedMajor;
+  expected: ReplayExpectation;
   repo: string;
   startCommit: string;
   headCommit: string;
@@ -136,7 +137,7 @@ export async function replayOrRefuse(input: {
       ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
     },
     input.throwaway,
-    { image: replayImageOf(input.expected.major, options.postgresImage), expected: input.expected },
+    { image: replayImageOf(input.expected, options.postgresImage), expected: input.expected },
     shown,
     names,
     input.readVersion,

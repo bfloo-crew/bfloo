@@ -18,11 +18,21 @@ describe('postgresMajorOf', () => {
 
 describe('replayImageOf', () => {
   test('is the pinned image of the major when none was given', () => {
-    expect(replayImageOf(15, undefined)).toBe(POSTGRES_IMAGES[15]);
-    expect(replayImageOf(18, undefined)).toBe(POSTGRES_IMAGES[18]);
+    expect(replayImageOf({ major: 15, because: { found: 'default' } }, undefined)).toBe(
+      POSTGRES_IMAGES[15]
+    );
+    expect(replayImageOf({ major: 18, because: { found: 'option' } }, undefined)).toBe(
+      POSTGRES_IMAGES[18]
+    );
   });
 
   test('is the image given, whatever the major', () => {
-    expect(replayImageOf(16, 'postgis/postgis:16-3.4')).toBe('postgis/postgis:16-3.4');
+    expect(
+      replayImageOf({ major: 16, because: { found: 'default' } }, 'postgis/postgis:16-3.4')
+    ).toBe('postgis/postgis:16-3.4');
+  });
+
+  test('is the default major’s image for a replay that follows a database given, which starts none', () => {
+    expect(replayImageOf({ follows: 'given' }, undefined)).toBe(POSTGRES_IMAGES[16]);
   });
 });

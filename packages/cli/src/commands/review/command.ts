@@ -7,7 +7,7 @@ import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { acceptedDangersOf } from '../../pipeline/accepted-dangers.ts';
 import { checklistOf } from '../../pipeline/checklist.ts';
-import { DEFAULT_POSTGRES_MAJOR } from '../../pipeline/constants.ts';
+import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';
 import { judge, replayOrRefuse } from '../../pipeline/judge.ts';
 import { refusal } from '../../pipeline/refusal.ts';
 import {
@@ -17,6 +17,11 @@ import {
   repositoryOf,
   throwawayOf
 } from '../../pipeline/repository.ts';
+import {
+  chooseReviewMajor,
+  databaseKeysOf,
+  majorSourceWords
+} from '../../pipeline/review-major.ts';
 import { hasSubmodules } from '../../pipeline/submodules.ts';
 import type { RunProblem } from '../../pipeline/types.ts';
 import { writeOutput } from '../../pipeline/write.ts';
@@ -28,6 +33,7 @@ import { optionsHelp, wrongCall } from '../../program/wrong-call.ts';
 import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
 import { commentOf } from '../../report/comment.ts';
+import type { FooterNotes } from '../../report/footer.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
 import { reviewRecordOf } from '../../review/record.ts';
 import { optionsOf, REVIEW_OPTIONS } from './options.ts';
@@ -45,8 +51,11 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   }
 
   // 2. The project's config, when the folder has a sound one: a review needs none, so a folder
-  // without one, or one with problems, is passed over. With one, the database `--db` names must be
-  // one it covers, and the names the accepted dangers give are checked against its databases
+  // without one, or one with problems or that can't be read, is passed over (and a config passed
+  // over for either is said in the footer, as it may hold a `postgres_version` the replay did not
+  // follow). With one, the database
+  // `--db` names must be one it covers, and the names the accepted dangers give are checked
+  // against its databases
   const loaded = loadConfig(cwd);
   const databases = loaded.found === 'config' ? Object.keys(loaded.config.databases) : undefined;
   if (loaded.found === 'config' && options.database !== undefined) {
@@ -55,6 +64,27 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
       return unknownTarget(chosen, format);
     }
   }
+
+  // 2a. The PostgreSQL major the replay runs on, from what the person and the config said, before
+  // anything slow: the option, else the `postgres_version` of the databases this run replays (every
+  // database, or the one `--db` names), which must agree, else the major of a database given in
+  // the variable, else the default. A call whose keys disagree is a wrong call
+  const major = chooseReviewMajor({
+    ...(options.postgresVersion === undefined ? {} : { option: options.postgresVersion }),
+    databases:
+      loaded.found === 'config' ? databaseKeysOf(loaded.config.databases, options.database) : [],
+    given: (shell[DATABASE_VARIABLE] ?? '') !== ''
+  });
+  if ('problem' in major) {
+    return wrongCall([major.problem], major.next, format);
+  }
+  const source = majorSourceWords(major.expected);
+  const notes: FooterNotes = {
+    ...(source === undefined ? {} : { source }),
+    ...(loaded.found === 'problems' || loaded.found === 'unreadable'
+      ? { configProblems: true }
+      : {})
+  };
 
   // 3. The git repository the folder is in; why there is none, said by what git answered
   const repository = repositoryOf(cwd, shell);
@@ -106,14 +136,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   }
 
   // 7. The migrations replayed from the merge base on the database given or started, a checklist
-  // for a person while they run, each step kept as a line. A review has no database to learn the
-  // major from, so it replays on the default (as of 2026-11-25). The head is named as the report
-  // names it
+  // for a person while they run, each step kept as a line, on the major chosen in step 2a (the
+  // database given may leave it to that database's own, which the replay reads when it answers, as
+  // of 2026-11-25). The head is named as the report names it
   const headName = headNameOf(root, options.head, shell);
   const shown = checklistOf(format, progress);
   const replayed = await replayOrRefuse({
     options,
-    expected: { major: DEFAULT_POSTGRES_MAJOR, because: { found: 'default' } },
+    expected: major.expected,
     repo: root,
     startCommit: mergeBase,
     headCommit: commits.headCommit,
@@ -155,7 +185,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     wanted.push({
       kind: 'comment',
       path: options.comment,
-      text: commentOf(record, headName, { ...accepting, file: acceptedFile.path })
+      text: commentOf(record, headName, { ...accepting, file: acceptedFile.path }, notes)
     });
   }
   if (options.record !== undefined) {
@@ -190,7 +220,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     stdout:
       format === 'json'
         ? json(recordJson(record))
-        : renderReview(record, written, headName, accepting),
+        : renderReview(record, written, headName, accepting, notes),
     stderr: unwritten?.stderr ?? []
   };
 }
@@ -201,10 +231,16 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * of the base and then of the head (`--head`, `HEAD` when left out) on one empty throwaway
  * PostgreSQL database, whose address is in the variable `BFLOO_REPLAY_DATABASE_URL` (never an
  * option, as an option shows in the list of processes). With no address, bfloo starts a throwaway
- * PostgreSQL with Docker itself (from `--postgres-image`, the pinned image of the default major,
- * 16, when left out), on a port of localhost alone with a password made for the run, and removes it
+ * PostgreSQL with Docker itself (from `--postgres-image`, the pinned image of the major chosen,
+ * when left out), on a port of localhost alone with a password made for the run, and removes it
  * when the run ends, whatever way it ends; it first removes the containers an interrupted run
- * left. The base is the point where the head branched off `--base` (`git merge-base`), not
+ * left. The major it replays on is chosen in this order (`chooseReviewMajor`, as of 2026-11-25):
+ * `--postgres-version` (15 to 18); else the `postgres_version` of the config's databases the run
+ * replays (all of them, or the one `--db` names), which must agree where they are set; else the
+ * major of a database given in the variable; else 16. The footer says where the major came from
+ * when it is not the default, and a config with problems or that can't be read, which the run
+ * passes over, in a warning.
+ * The base is the point where the head branched off `--base` (`git merge-base`), not
  * `--base`'s tip: a base that gained migrations since is not judged against what the pull request
  * never changed. The team's tool is given the address in `--url-variable` (`DATABASE_URL` when
  * left out). Each command may run `--time-limit` minutes (10 when left out, 35791 at most). The
@@ -223,16 +259,20 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  *
  * Exit code 0 when the check passes; 1 when it fails (a danger finding no entry accepts), and for
  * that alone; 2 when `--base` or `--migrate` is left out, `--time-limit` is no whole number of
- * minutes from 1 to 35791, `--db` is no name by the config's rule or (where the folder's config is
- * sound) names a database it doesn't cover, or `--comment` and `--record` are one file; 4 when the
+ * minutes from 1 to 35791, `--postgres-version` is no whole number from 15 to 18 (its value
+ * echoed), the `postgres_version` of the databases the run replays are set to different majors and
+ * no `--postgres-version` is given, `--db` is no name by the config's rule or (where the folder's
+ * config is sound) names a database it doesn't cover, or `--comment` and `--record` are one file;
+ * 4 when the
  * review could not be made: no git repository, the database's variable unusable, or unset with
  * Docker not installed or not running or an image that can't be started, a ref that names no
  * commit or two with no commit in common, a `bfloo/accepted-dangers.yaml` at the head commit that
  * breaks a rule (read and checked before the throwaway database starts or a migration runs; as of
  * 2026-11-23; a file of more than 1 MiB is such a problem), a database that isn't empty, a given
  * database another bfloo run holds the lock of (`no_database`; as of 2026-11-23), a throwaway on a
- * PostgreSQL other than 16 (its version is read once it answers, before any command runs, and kept
- * in the record as `postgres_version`; as of 2026-11-23), a command that failed or timed out, a
+ * PostgreSQL major other than the one chosen, or a database given on one bfloo has no image for
+ * (its version is read once it answers, before any command runs, and kept in the record as
+ * `postgres_version`; as of 2026-11-25), a command that failed or timed out, a
  * migrate command that ended with exit code 0 and made no tables at either commit
  * (`replay_failed`, so a command that does nothing is no pass; as of 2026-11-23), or a file that
  * can't be written (after the review is printed and the other file written; with `--json`, the

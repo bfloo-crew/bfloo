@@ -5,6 +5,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { asCommand, say } from '@bfloo/words';
+
 import { type Accepting, acceptingOf, NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS } from '../acceptance/constants.ts';
 import { DANGERS, entryFor } from '../acceptance/match.fixtures.ts';
@@ -340,6 +342,45 @@ describe('commentOf', () => {
       expect(warning.every((line) => line.length <= COMMENT_WRAP_WIDTH)).toBe(true);
       expect(lines[scope + SCOPE.length + 3]).toBe('');
       expect(comment.split('git submodules')).toHaveLength(2);
+    });
+
+    test('says where the major came from after the version, when the run says it', () => {
+      const comment = commentOf(recordOf({ postgresVersion: '17.4' }), undefined, undefined, {
+        source: say`(${asCommand('--postgres-version')})`
+      });
+
+      // The line is wrapped, so the sentence may break at any of its spaces
+      expect(comment.replaceAll('\n', ' ')).toContain(
+        ' Replayed on PostgreSQL 17.4 (--postgres-version)._ '
+      );
+    });
+
+    test('says nothing of a config when it was read, nor of where the major came from by default', () => {
+      const comment = commentOf(recordOf());
+
+      expect(comment).not.toContain('config');
+      expect(comment).not.toContain('(--postgres-version)');
+    });
+
+    test('says in italics, under the checks, that a config with problems was not read, with the link', () => {
+      const comment = commentOf(recordOf(), undefined, undefined, { configProblems: true });
+      const lines = comment.split('\n');
+      const scope = lines.indexOf(SCOPE[0] ?? '');
+      const warning = lines.slice(scope + SCOPE.length + 1, scope + SCOPE.length + 3);
+
+      expect(warning.join(' ')).toBe(
+        '_⚠️ bfloo/config.yaml has problems, so it was not read: run bfloo to see them._ [Every config option](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md)'
+      );
+      expect(comment.split('has problems')).toHaveLength(2);
+    });
+
+    test('says the submodules’ warning first and the config’s under it, both in italics', () => {
+      const comment = commentOf(recordOf({ submodules: true }), undefined, undefined, {
+        configProblems: true
+      });
+
+      expect(comment.indexOf('git submodules')).toBeGreaterThan(0);
+      expect(comment.indexOf('git submodules')).toBeLessThan(comment.indexOf('has problems'));
     });
 
     test.each([

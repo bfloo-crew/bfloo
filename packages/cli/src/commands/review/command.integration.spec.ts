@@ -1,9 +1,11 @@
-// `bfloo review` against the run's PostgreSQL 16 (as of 2026-11-25: the tests that read the catalog
-// are meant for each of 15 to 18 and wait for `--postgres-version`) and real git repositories,
-// with a small migrator standing in for the team's tool: a pull request that passes and one that fails, one whose base
-// moved on, a rename told from a drop, the comment and the record it writes (and where), `--json`,
-// each problem with its exit code and nothing written, the install command, the checklist, and the
-// address kept out of everything printed or written
+// `bfloo review` against the run's PostgreSQL (the tests that read the catalog run on each of 15
+// to 18, as of 2026-11-25, the review replaying on the major of the database it is given, or the
+// one `--postgres-version` or the config's `postgres_version` names) and real git repositories,
+// with a small migrator standing in for the team's tool: a pull request that passes and one that
+// fails, one whose base moved on, a rename told from a drop, the comment and the record it writes
+// (and where), `--json`, each problem with its exit code and nothing written, the install command,
+// the checklist, the major it replays on (the option, the config's key, the keys that disagree, a
+// config with problems) and the address kept out of everything printed or written
 
 import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -84,6 +86,24 @@ const REVIEW_CONFIG = [
   '      analytics: { url: { env: ANALYTICS_DATABASE_URL } }',
   ''
 ].join('\n');
+
+// The config of a project with two databases, `main` and `analytics`, each with the
+// `postgres_version` given (left out for none), in one environment
+function configOf(main?: number, analytics?: number): string {
+  const keyed = (name: string, major: number | undefined) =>
+    major === undefined ? [`  ${name}: {}`] : [`  ${name}:`, `    postgres_version: ${major}`];
+  return [
+    'databases:',
+    ...keyed('main', main),
+    ...keyed('analytics', analytics),
+    'environments:',
+    '  production:',
+    '    connections:',
+    '      main: { url: { env: PRODUCTION_DATABASE_URL } }',
+    '      analytics: { url: { env: ANALYTICS_DATABASE_URL } }',
+    ''
+  ].join('\n');
+}
 
 // A sound file of accepted dangers, accepting one danger
 const SOUND_TEXT = [
@@ -633,9 +653,9 @@ describePostgres("the run's server", () => {
   });
 });
 
-// The tests that read the catalog through the CLI, which accepts PostgreSQL 15 to 18: meant for
-// every major, but waiting (as of 2026-11-25): `review` replays on 16 alone until it is told the
-// major, and refuses a throwaway database of another
+// The tests that read the catalog through the CLI, which accepts PostgreSQL 15 to 18, on every
+// major: `review` replays on the major of the database it is given (as of 2026-11-25), or the one
+// `--postgres-version` or the config's `postgres_version` names
 describePostgres(
   "the run's server, the catalog read through the CLI",
   () => {
@@ -878,6 +898,227 @@ describePostgres(
       });
     });
 
+    describe('bfloo review, the major it replays on', () => {
+      // The major after this one, wrapping at 18: one the run's server is not
+      const otherThan = (major: number) => (major === 18 ? 15 : major + 1);
+
+      test('replays on the database given with no major named, and says no source', async () => {
+        const { connection } = await freshDatabase();
+
+        const outcome = await review(argsOf(), addingATable(), shellOf(connection));
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).toContain(`\n  Replayed on PostgreSQL ${MASKED_VERSION}.\n`);
+        expect(outcome.stdout).not.toContain('(--postgres-version)');
+        expect(outcome.stdout).not.toContain('(bfloo/config.yaml)');
+      });
+
+      test('replays on the major --postgres-version names when the server runs it, and says so', async () => {
+        const { connection } = await freshDatabase();
+
+        const outcome = await review(
+          argsOf('--postgres-version', String(connection.major)),
+          addingATable(),
+          shellOf(connection)
+        );
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).toContain(
+          `\n  Replayed on PostgreSQL ${MASKED_VERSION} (--postgres-version).\n`
+        );
+      });
+
+      test('says the option in the comment too, and leaves the record as it is', async () => {
+        const { connection } = await freshDatabase();
+        const out = tempFolder();
+        const comment = join(out, 'comment.md');
+        const record = join(out, 'record.json');
+
+        await review(
+          argsOf(
+            '--postgres-version',
+            String(connection.major),
+            '--comment',
+            comment,
+            '--record',
+            record
+          ),
+          addingATable(),
+          shellOf(connection)
+        );
+
+        // The scope line is wrapped, so the sentence may break at any of its spaces
+        expect(maskedVersion(readFileSync(comment, 'utf8')).replaceAll('\n', ' ')).toContain(
+          `Replayed on PostgreSQL ${MASKED_VERSION} (--postgres-version)._`
+        );
+        expect(Object.keys(JSON.parse(readFileSync(record, 'utf8'))).sort()).toEqual([
+          'base',
+          'bfloo_version',
+          'changes',
+          'checked',
+          'counts',
+          'database',
+          'findings',
+          'format_version',
+          'head',
+          'left_out',
+          'not_checked',
+          'outcome',
+          'postgres_version',
+          'submodules'
+        ]);
+        expect(JSON.parse(readFileSync(record, 'utf8')).postgres_version).toBe(
+          await versionOf(connection)
+        );
+      });
+
+      test('refuses a server of another major than --postgres-version names, before any command runs', async () => {
+        const { connection } = await freshDatabase();
+        const asked = otherThan(connection.major);
+
+        const outcome = await review(
+          argsOf('--postgres-version', String(asked)),
+          addingATable(),
+          shellOf(connection)
+        );
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stderr).toStartWith(
+          `✗ bfloo review could not be made: the throwaway database is PostgreSQL ${connection.major}, and you asked for PostgreSQL ${asked}\n`
+        );
+        expect(outcome.stdout).toBe('');
+      });
+
+      test('replays on the major the config says when the server runs it, and says so', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          { 'migrations/001.sql': USERS, 'bfloo/config.yaml': configOf(connection.major) },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+
+        const outcome = await review(argsOf(), repo, shellOf(connection));
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).toContain(
+          `\n  Replayed on PostgreSQL ${MASKED_VERSION} (bfloo/config.yaml).\n`
+        );
+      });
+
+      test('refuses a server of another major than the config says, naming the config and its page', async () => {
+        const { connection } = await freshDatabase();
+        const asked = otherThan(connection.major);
+        const repo = repoWith(
+          { 'migrations/001.sql': USERS, 'bfloo/config.yaml': configOf(asked) },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+
+        const outcome = await review(argsOf(), repo, shellOf(connection));
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stderr).toStartWith(
+          `✗ bfloo review could not be made: the throwaway database is PostgreSQL ${connection.major}, and bfloo/config.yaml says PostgreSQL ${asked} for main\n`
+        );
+        expect(outcome.stderr).toContain(`See every config option: ${MANUAL_FOLDER}config.md`);
+      });
+
+      test('takes the option before a config that says another major', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          {
+            'migrations/001.sql': USERS,
+            'bfloo/config.yaml': configOf(otherThan(connection.major))
+          },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+
+        const outcome = await review(
+          argsOf('--postgres-version', String(connection.major)),
+          repo,
+          shellOf(connection)
+        );
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).toContain(` (--postgres-version).\n`);
+      });
+
+      test('reads only the database --db names, so the key of another has no say', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          {
+            'migrations/001.sql': USERS,
+            'bfloo/config.yaml': configOf(connection.major, otherThan(connection.major))
+          },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+
+        const outcome = await review(argsOf('--db', 'main'), repo, shellOf(connection));
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).toContain(` (bfloo/config.yaml).\n`);
+      });
+
+      test('says in the footer that a config with problems was not read, and replays as if it were not there', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          {
+            'migrations/001.sql': USERS,
+            'bfloo/config.yaml': configOf(connection.major).replace(
+              `postgres_version: ${connection.major}`,
+              'postgres_version: 19'
+            )
+          },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+
+        const outcome = await review(argsOf(), repo, shellOf(connection));
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).toContain(
+          `\n  ⚠ bfloo/config.yaml has problems, so it was not read: run bfloo to see them. ${MANUAL_FOLDER}config.md\n  Replayed on PostgreSQL ${MASKED_VERSION}.\n`
+        );
+      });
+
+      test('says it too when --postgres-version is given and --db names a database: the config was not read all the same', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          {
+            'migrations/001.sql': USERS,
+            'bfloo/config.yaml': configOf(connection.major).replace(
+              `postgres_version: ${connection.major}`,
+              'postgres_version: 19'
+            )
+          },
+          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+        );
+
+        const outcome = await review(
+          argsOf('--postgres-version', String(connection.major), '--db', 'main'),
+          repo,
+          shellOf(connection)
+        );
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).toContain(
+          `\n  ⚠ bfloo/config.yaml has problems, so it was not read: run bfloo to see them. ${MANUAL_FOLDER}config.md\n  Replayed on PostgreSQL ${MASKED_VERSION} (--postgres-version).\n`
+        );
+      });
+
+      test('says it too when the config can’t be read, as the key it holds is not followed either', async () => {
+        const { connection } = await freshDatabase();
+        const repo = addingATable();
+        // A file the system won't read: it holds a key, and no permission to read it
+        mkdirSync(join(repo, 'bfloo'), { recursive: true });
+        writeFileSync(join(repo, 'bfloo/config.yaml'), configOf(connection.major), { mode: 0o000 });
+
+        const outcome = await review(argsOf(), repo, shellOf(connection));
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).toContain(
+          `\n  ⚠ bfloo/config.yaml has problems, so it was not read: run bfloo to see them. ${MANUAL_FOLDER}config.md\n  Replayed on PostgreSQL ${MASKED_VERSION}.\n`
+        );
+      });
+    });
+
     describe('bfloo review, the PostgreSQL it replayed on', () => {
       test('says the server’s own version in full in the footer, the comment and the record', async () => {
         const { connection } = await freshDatabase();
@@ -901,11 +1142,7 @@ describePostgres(
       });
     });
   },
-  {
-    versions: 'every',
-    waits:
-      'TODO(postgres-review-major): bfloo review replays on PostgreSQL 16 until --postgres-version (the next commit) lets it name the major of the database it is given'
-  }
+  { versions: 'every' }
 );
 
 // The rest of the command's tests, which depend on no version: once, on the primary major
@@ -2789,5 +3026,150 @@ describe('bfloo review, --db', () => {
     expect(render(outcome.stdout, 0)).toContain(
       'The database this run checks, by its name in the config'
     );
+  });
+});
+
+describe('bfloo review, --postgres-version and the config’s postgres_version', () => {
+  // A review of a repository with these files, with a docker that fails, so a review that goes on
+  // to start its database ends there and one that is a wrong call ends before it
+  async function reviewed(
+    args: string[],
+    files: Files = {},
+    extraShell: Record<string, string> = {}
+  ) {
+    const repo = repoWith(
+      { 'migrations/001.sql': USERS, ...files },
+      { 'migrations/002.sql': 'SELECT 1;' }
+    );
+    const docker = fakeDocker('exit 1');
+    const shell = {
+      ...gitEnvironment(),
+      PATH: `${docker.folder}:${gitEnvironment().PATH}`,
+      ...extraShell
+    };
+
+    const outcome = await review(argsOf(...args), repo, shell);
+
+    return { ...outcome, docker: docker.calls() };
+  }
+
+  test('refuses a major outside 15 to 18, echoed as typed, with exit code 2 and nothing started', async () => {
+    expect(await reviewed(['--postgres-version', '19'])).toEqual({
+      exitCode: 2,
+      stdout: '',
+      stderr: linesOf(
+        "✗ --postgres-version must be a PostgreSQL major from 15 to 18, not '19'",
+        '',
+        '  Next: bfloo review --help lists every option.'
+      ),
+      docker: []
+    });
+  });
+
+  test.each(['14', '17.4', 'x', ''])(
+    'refuses %p in the same sentence, as JSON too',
+    async (value) => {
+      const text = await reviewed(['--postgres-version', value]);
+      const json = await reviewed(['--postgres-version', value, '--json']);
+
+      expect(text.exitCode).toBe(2);
+      expect(text.stderr).toStartWith(
+        `✗ --postgres-version must be a PostgreSQL major from 15 to 18, not '${value}'\n`
+      );
+      expect(JSON.parse(json.stdout)).toEqual({
+        problems: [
+          {
+            kind: 'invalid_option',
+            message: `--postgres-version must be a PostgreSQL major from 15 to 18, not '${value}'.`
+          }
+        ]
+      });
+      expect(text.docker).toEqual([]);
+    }
+  );
+
+  test('takes a major from 15 to 18 and goes on to start its database', async () => {
+    const outcome = await reviewed(['--postgres-version', '17']);
+
+    expect(outcome.exitCode).toBe(4);
+    expect(outcome.docker.length).toBeGreaterThan(0);
+  });
+
+  test('refuses databases that name different majors, naming each with both ways out, before anything runs', async () => {
+    expect(await reviewed([], { 'bfloo/config.yaml': configOf(16, 17) })).toEqual({
+      exitCode: 2,
+      stdout: '',
+      stderr: linesOf(
+        '✗ bfloo/config.yaml names different PostgreSQL versions for the databases a review replays on one throwaway database',
+        '',
+        '  main        PostgreSQL 16',
+        '  analytics   PostgreSQL 17',
+        '',
+        '  Next: replay one database with --db <name>, or say the version with --postgres-version.',
+        `  See every config option: ${MANUAL_FOLDER}config.md`
+      ),
+      docker: []
+    });
+  });
+
+  test('says the disagreement as one message with --json', async () => {
+    const outcome = await reviewed(['--json'], { 'bfloo/config.yaml': configOf(16, 17) });
+
+    expect(outcome.exitCode).toBe(2);
+    expect(JSON.parse(outcome.stdout)).toEqual({
+      problems: [
+        {
+          kind: 'invalid_option',
+          message: `bfloo/config.yaml names different PostgreSQL versions for the databases a review replays on one throwaway database (main 16, analytics 17). Next: replay one database with --db <name>, or say the version with --postgres-version. See every config option: ${MANUAL_FOLDER}config.md`
+        }
+      ]
+    });
+  });
+
+  test.each<{ way: string; args: string[] }>([
+    { way: '--db names one of the databases', args: ['--db', 'main'] },
+    { way: '--postgres-version says the version', args: ['--postgres-version', '18'] }
+  ])('goes on where $way', async ({ args }) => {
+    const outcome = await reviewed(args, { 'bfloo/config.yaml': configOf(16, 17) });
+
+    expect(outcome.exitCode).toBe(4);
+    expect(outcome.stderr).not.toContain('different PostgreSQL versions');
+    expect(outcome.docker.length).toBeGreaterThan(0);
+  });
+
+  test('lets a database without the key have no say, and starts the image of the key’s major', async () => {
+    const outcome = await reviewed([], { 'bfloo/config.yaml': configOf(undefined, 17) });
+
+    expect(outcome.exitCode).toBe(4);
+    expect(outcome.docker.join('\n')).toContain('postgres:17-alpine@sha256:');
+  });
+
+  test('starts the image of the default major when nothing says one', async () => {
+    const outcome = await reviewed([], { 'bfloo/config.yaml': configOf() });
+
+    expect(outcome.docker.join('\n')).toContain('postgres:16-alpine@sha256:');
+  });
+
+  test('starts the image of the option’s major, before a config that says another', async () => {
+    const outcome = await reviewed(['--postgres-version', '15'], {
+      'bfloo/config.yaml': configOf(17, 17)
+    });
+
+    expect(outcome.docker.join('\n')).toContain('postgres:15-alpine@sha256:');
+  });
+
+  test('passes over a config with problems, as before, and starts the default image', async () => {
+    const outcome = await reviewed([], {
+      'bfloo/config.yaml': configOf(19)
+    });
+
+    expect(outcome.exitCode).toBe(4);
+    expect(outcome.docker.join('\n')).toContain('postgres:16-alpine@sha256:');
+  });
+
+  test('lists --postgres-version in the help of the command, as the manual does', async () => {
+    const outcome = await run(['review', '--help'], COMMANDS, { cwd: tempFolder(), shell: {} });
+
+    expect(render(outcome.stdout, 0)).toContain('--postgres-version <major>');
   });
 });
