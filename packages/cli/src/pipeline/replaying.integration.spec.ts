@@ -62,7 +62,7 @@ function replayOn(
       timeLimit: 30_000
     },
     given,
-    'postgres:16',
+    { image: 'postgres:16', expected: { major: 16, because: { found: 'default' } } },
     undefined,
     { base: 'main', startWord: 'base', head: 'feat/x' },
     readVersion

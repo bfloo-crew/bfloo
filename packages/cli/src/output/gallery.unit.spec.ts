@@ -537,7 +537,7 @@ describe('the gallery of help', () => {
         "      --install <command>        A command to run first in each checkout, such as 'npm ci'",
         '      --url-variable <name>      The variable your tool reads the database address from; DATABASE_URL when left out',
         '      --time-limit <minutes>     Minutes each command may run; 10 when left out',
-        "      --postgres-image <image>   The throwaway PostgreSQL's image; a pinned postgres:16-alpine when left out",
+        "      --postgres-image <image>   The throwaway PostgreSQL's image; the pinned postgres image of the major the replay needs when left out",
         '      --db <name>                The database this run checks, by its name in the config; only accepted dangers naming it, or no database, apply',
         "      --comment <file>           Write the pull request comment's Markdown to this file",
         "      --record <file>            Write the review record's JSON to this file",
@@ -715,12 +715,14 @@ const SERVER_18: ServerFacts = {
   tls: null
 };
 
-// What a run ends with when its throwaway runs PostgreSQL 18 and bfloo reads 16, as a text for the
-// command given; a version bfloo reads is a bug of the spec
+// What a run ends with when its throwaway runs PostgreSQL 18 and the replay is expected on 16, as a
+// text for the command given: a review by default, a gate because `production` runs 16; an
+// expected major the throwaway runs is a bug of the spec
 function versionRefusal(source: ThrowawaySource, command: 'review' | 'gate'): Outcome {
   const problem = throwawayVersionProblem(SERVER_18, GIVEN_THROWAWAY, source, {
-    from: 16,
-    to: 16
+    major: 16,
+    because:
+      command === 'gate' ? { found: 'database', environment: 'production' } : { found: 'default' }
   });
   if (problem === undefined) throw new Error('the version should be refused');
   return refusal('no_database', [problem], 'text', command);
@@ -822,11 +824,11 @@ describe('the gallery of a run that could not be made', () => {
       render(versionRefusal({ found: 'started', image: 'postgres:18' }, 'review').stderr, 0)
     ).toBe(
       [
-        '✗ bfloo review could not be made: the throwaway database is PostgreSQL 18, and bfloo reads 16',
+        '✗ bfloo review could not be made: the throwaway database is PostgreSQL 18, and bfloo replays on PostgreSQL 16 unless told otherwise',
         '',
         '  image   postgres:18',
         '',
-        '  Next: use a PostgreSQL 16 image with --postgres-image, or leave the option out.',
+        '  Next: use a PostgreSQL 16 image with --postgres-image, or leave the option out and bfloo starts one.',
         ''
       ].join('\n')
     );
@@ -835,6 +837,9 @@ describe('the gallery of a run that could not be made', () => {
   test('draws it with the address when the throwaway was given, never its password', () => {
     const text = render(versionRefusal({ found: 'given' }, 'gate').stderr, 0);
 
+    expect(text).toContain(
+      'the throwaway database is PostgreSQL 18, and production runs PostgreSQL 16'
+    );
     expect(text).toContain('  address   127.0.0.1:55440/replay');
     expect(text).toContain(
       '  Next: give a PostgreSQL 16 database in BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.'

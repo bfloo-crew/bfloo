@@ -15,11 +15,12 @@ import type { Format } from '../program/types.ts';
 import type { Replayed } from '../replay/types.ts';
 import type { AcceptedFile } from './accepted-dangers.ts';
 import type { Checklist } from './checklist.ts';
+import { replayImageOf } from './expected-major.ts';
 import type { PipelineOptions } from './options.ts';
 import { refusal } from './refusal.ts';
 import { noTablesProblem } from './replay-problem.ts';
 import { type ReplayedOn, replayShown, type ServerReader } from './replaying.ts';
-import type { EnvironmentGiven, ReplayNames, RunCommand } from './types.ts';
+import type { EnvironmentGiven, ExpectedMajor, ReplayNames, RunCommand } from './types.ts';
 
 // How entries are matched to findings, as `acceptingOf` takes it (`exact` or `final_type`): read
 // from it because `pipeline` may not import `review`, where `MatchKind` is declared (the table in
@@ -68,7 +69,11 @@ export function madeNoTables(replayed: Replayed): boolean {
  *
  * @param input - What the replay is given.
  * @param input.options - The options both commands share: the team's commands, the time limit, the
- * variable for the address and the image; `start` is the name the first step is shown by.
+ * variable for the address and the image, if one was given (else the pinned image of the expected
+ * major is started, `replayImageOf`); `start` is the name the first step is shown by.
+ * @param input.expected - The PostgreSQL major the throwaway must run, and why it is expected: the
+ * database a gate checks, or the default for a review (`ExpectedMajor`). It chooses the image
+ * bfloo starts and is what the throwaway's own major is held to.
  * @param input.repo - The repository's root.
  * @param input.startCommit - Where the replay starts: the merge base for a review, the commit
  * deployed for a gate.
@@ -88,7 +93,7 @@ export function madeNoTables(replayed: Replayed): boolean {
  * out); a spec gives a fake.
  * @returns The database after each commit and the PostgreSQL version it ran on; or what the run
  * ends with: a run that could not be made, said in the form asked for, as a replay that stopped,
- * a throwaway on a version bfloo does not work with, or a migrate command that made no tables
+ * a throwaway on another PostgreSQL major than expected, or a migrate command that made no tables
  * (`madeNoTables`: exit 4, `replay_failed`).
  */
 export async function replayOrRefuse(input: {
@@ -96,6 +101,7 @@ export async function replayOrRefuse(input: {
     PipelineOptions,
     'start' | 'startOption' | 'migrate' | 'install' | 'urlVariable' | 'timeLimit' | 'postgresImage'
   >;
+  expected: ExpectedMajor;
   repo: string;
   startCommit: string;
   headCommit: string;
@@ -130,7 +136,7 @@ export async function replayOrRefuse(input: {
       ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
     },
     input.throwaway,
-    options.postgresImage,
+    { image: replayImageOf(input.expected.major, options.postgresImage), expected: input.expected },
     shown,
     names,
     input.readVersion,

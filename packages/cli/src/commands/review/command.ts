@@ -7,6 +7,7 @@ import { json } from '../../output/json.ts';
 import type { Outcome } from '../../output/types.ts';
 import { acceptedDangersOf } from '../../pipeline/accepted-dangers.ts';
 import { checklistOf } from '../../pipeline/checklist.ts';
+import { DEFAULT_POSTGRES_MAJOR } from '../../pipeline/constants.ts';
 import { judge, replayOrRefuse } from '../../pipeline/judge.ts';
 import { refusal } from '../../pipeline/refusal.ts';
 import {
@@ -105,11 +106,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   }
 
   // 7. The migrations replayed from the merge base on the database given or started, a checklist
-  // for a person while they run, each step kept as a line. The head is named as the report names it
+  // for a person while they run, each step kept as a line. A review has no database to learn the
+  // major from, so it replays on the default (as of 2026-11-25). The head is named as the report
+  // names it
   const headName = headNameOf(root, options.head, shell);
   const shown = checklistOf(format, progress);
   const replayed = await replayOrRefuse({
     options,
+    expected: { major: DEFAULT_POSTGRES_MAJOR, because: { found: 'default' } },
     repo: root,
     startCommit: mergeBase,
     headCommit: commits.headCommit,
@@ -197,8 +201,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * of the base and then of the head (`--head`, `HEAD` when left out) on one empty throwaway
  * PostgreSQL database, whose address is in the variable `BFLOO_REPLAY_DATABASE_URL` (never an
  * option, as an option shows in the list of processes). With no address, bfloo starts a throwaway
- * PostgreSQL with Docker itself (from `--postgres-image`, `postgres:16-alpine` pinned by digest
- * when left out), on a port of localhost alone with a password made for the run, and removes it
+ * PostgreSQL with Docker itself (from `--postgres-image`, the pinned image of the default major,
+ * 16, when left out), on a port of localhost alone with a password made for the run, and removes it
  * when the run ends, whatever way it ends; it first removes the containers an interrupted run
  * left. The base is the point where the head branched off `--base` (`git merge-base`), not
  * `--base`'s tip: a base that gained migrations since is not judged against what the pull request

@@ -1,19 +1,14 @@
-// Whether the throwaway database runs a PostgreSQL bfloo works with, said as a problem of the run
-// when it doesn't (as of 2026-11-23): the rules the findings are judged by were measured on one
-// version, so a replay on another would be judged by them without anyone knowing
+// Whether the throwaway database runs the PostgreSQL major the replay is expected to run on, said
+// as a problem of the run when it doesn't (as of 2026-11-25): the replay follows the major of the
+// database it stands for, so a throwaway of another major would be judged by rules measured on
+// that other one without anyone knowing
 
-import {
-  majorOf,
-  type ServerFacts,
-  versionProblem,
-  type VersionRange
-} from '@bfloo/database/connection/session';
+import { majorOf, type ServerFacts } from '@bfloo/database/connection/session';
 import { placeOf, type Settings } from '@bfloo/database/connection/settings';
-import { asCommand, asVariable, say } from '@bfloo/words';
+import { asCommand, asName, asVariable, say, type Words } from '@bfloo/words';
 
-import { versionRangeWords } from '../variables/version-range.ts';
 import { DATABASE_VARIABLE } from './constants.ts';
-import type { RunProblem } from './types.ts';
+import type { ExpectedMajor, RunProblem } from './types.ts';
 
 /**
  * Where the throwaway came from, which the problem names the way to change: bfloo started it, or
@@ -23,7 +18,7 @@ export type ThrowawaySource =
   | {
       /** Which source it is: a container bfloo started with Docker. */
       found: 'started';
-      /** The image it was started from, as `--postgres-image` gave it. */
+      /** The image it was started from, as `--postgres-image` gave it or the table pinned it. */
       image: string;
     }
   | {
@@ -31,45 +26,60 @@ export type ThrowawaySource =
       found: 'given';
     };
 
+// Why the major is the one expected, as the sentence's end: the database a gate checks runs it, or
+// nothing said otherwise
+function becauseWords(expected: ExpectedMajor): Words {
+  const { major, because } = expected;
+  // No `default` clause, so a cause added to `MajorCause` fails to compile until it is said here
+  switch (because.found) {
+    case 'database':
+      return say`${asName(because.environment)} runs PostgreSQL ${String(major)}`;
+    case 'default':
+      return say`bfloo replays on PostgreSQL ${String(major)} unless told otherwise`;
+  }
+}
+
 /**
- * Says that the throwaway database runs a PostgreSQL bfloo does not work with, as a problem of the
- * run: `the throwaway database is PostgreSQL 18, and bfloo reads 16` (`15 to 18` for a range), the
- * image when bfloo started it, or its address (`host:port/database`, never the user or the
- * password) when it was given, and what to change. The check is `versionProblem`'s, the same one
- * a target is held to.
+ * Says that the throwaway database runs another PostgreSQL major than the replay is expected to
+ * run on, as a problem of the run: `the throwaway database is PostgreSQL 16, and production runs
+ * PostgreSQL 17` for a gate, `the throwaway database is PostgreSQL 18, and bfloo replays on
+ * PostgreSQL 16 unless told otherwise` for the default, the image when bfloo started it, or its
+ * address (`host:port/database`, never the user or the password) when it was given, and what to
+ * change. The one check of the major; the range of the versions bfloo works with is
+ * `versionProblem`'s, for targets and `ping`.
  *
  * @param server - What the throwaway said of itself (`readServer`).
  * @param settings - How it is reached, for the address of a given one.
  * @param source - Where the throwaway came from ({@link ThrowawaySource}).
- * @param supported - The major versions bfloo works with.
- * @returns The problem; `undefined` for a server bfloo works with.
+ * @param expected - The major it must run, and why ({@link ExpectedMajor}).
+ * @returns The problem; `undefined` for a server of the expected major.
  */
 export function throwawayVersionProblem(
   server: ServerFacts,
   settings: Settings,
   source: ThrowawaySource,
-  supported: VersionRange
+  expected: ExpectedMajor
 ): RunProblem | undefined {
-  // 1. A version bfloo works with is no problem
-  if (versionProblem(server, settings, supported) === undefined) {
+  // 1. The expected major is no problem
+  const major = majorOf(server);
+  if (major === expected.major) {
     return undefined;
   }
 
-  // 2. The major version the server runs, and the ones bfloo reads, as a person says them
-  const major = majorOf(server);
-  const works = versionRangeWords(supported);
-  const what = say`the throwaway database is PostgreSQL ${String(major)}, and bfloo reads ${works}`;
+  // 2. The major the server runs, and the one expected with its cause, as a person says them
+  const what = say`the throwaway database is PostgreSQL ${String(major)}, and ${becauseWords(expected)}`;
 
   // 3. Where it came from, and the way to change that
+  const wanted = String(expected.major);
   return source.found === 'started'
     ? {
         what,
         fields: [{ label: 'image', value: [source.image] }],
-        next: say`use a PostgreSQL ${works} image with ${asCommand('--postgres-image')}, or leave the option out.`
+        next: say`use a PostgreSQL ${wanted} image with ${asCommand('--postgres-image')}, or leave the option out and bfloo starts one.`
       }
     : {
         what,
         fields: [{ label: 'address', value: [`${placeOf(settings)}/${settings.database}`] }],
-        next: say`give a PostgreSQL ${works} database in ${asVariable(DATABASE_VARIABLE)}, or leave it unset so bfloo starts one.`
+        next: say`give a PostgreSQL ${wanted} database in ${asVariable(DATABASE_VARIABLE)}, or leave it unset so bfloo starts one.`
       };
 }

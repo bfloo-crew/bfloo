@@ -65,7 +65,8 @@ updates:
         patterns: ['*']
 
   # The four images in packages/test-harness/postgres.Dockerfile (PostgreSQL 15 to 18), which only
-  # names them: a new build of the same tag comes as a new digest
+  # names them: a new build of the same tag comes as a new digest, and fails the CLI's
+  # POSTGRES_IMAGES spec until that table moves with it, on purpose
   - package-ecosystem: 'docker'
     directory: '/packages/test-harness'
     schedule:

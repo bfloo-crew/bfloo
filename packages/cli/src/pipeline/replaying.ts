@@ -1,7 +1,7 @@
 // The replay as `bfloo review` and `bfloo gate` run it: the throwaway database found (and locked
-// against another run's use) or started, its PostgreSQL version read and held to the versions
-// bfloo works with, the migrations replayed on it, each step shown on the run's checklist while it
-// runs, and the database removed after when bfloo started it
+// against another run's use) or started, its PostgreSQL version read and held to the major the
+// replay is expected to run on, the migrations replayed on it, each step shown on the run's
+// checklist while it runs, and the database removed after when bfloo started it
 
 import { type HeldLock, takeLock } from '@bfloo/database/connection/lock';
 import { readServer } from '@bfloo/database/connection/session';
@@ -9,14 +9,13 @@ import type { Settings } from '@bfloo/database/connection/settings';
 
 import { replayMigrations } from '../replay/replay.ts';
 import type { Replayed, ReplayInput, ReplayProblem, Side } from '../replay/types.ts';
-import { SUPPORTED_VERSIONS } from '../variables/constants.ts';
 import { type Checklist, stepped, type StepWords } from './checklist.ts';
 import { DATABASE_VARIABLE, REPLAY_LOCK_KEY } from './constants.ts';
 import { replayProblemOf } from './replay-problem.ts';
 import { lockedProblem } from './throwaway-lock.ts';
 import { throwawayVersionProblem } from './throwaway-version.ts';
 import { type StartedThrowaway, startThrowaway } from './throwaway.ts';
-import type { EnvironmentGiven, ReplayNames, RunProblem } from './types.ts';
+import type { EnvironmentGiven, ExpectedMajor, ReplayNames, RunProblem } from './types.ts';
 
 /** What reads the server's facts, as `@bfloo/database`'s `readServer` does; a spec gives a fake. */
 export type ServerReader = typeof readServer;
@@ -32,8 +31,8 @@ export interface ReplayedOn extends Replayed {
 
 /**
  * Why a replay could not be made: `no_database` when there was no throwaway database to replay on,
- * one on a PostgreSQL bfloo does not work with or one another bfloo run is using, `replay_failed`
- * when the replay itself stopped (the `--json` kinds of `JsonProblem`).
+ * one on another PostgreSQL major than the replay is expected to run on or one another bfloo run
+ * is using, `replay_failed` when the replay itself stopped (the `--json` kinds of `JsonProblem`).
  */
 export interface ReplayFailure {
   /** What kind of problem it is. */
@@ -71,8 +70,8 @@ function migratingAt(name: string): StepWords {
  * Replays the team's migrations at a base and a head commit on the throwaway database, each step a
  * line on the checklist while it runs (`checklistOf`): the database started (or the one given
  * said), the migrations at the base, the migrations at the head. A step that fails ends as failed
- * and the replay stops; one that stops before its first run (the database runs a PostgreSQL bfloo
- * does not work with, holds a table, or a ref names no commit) ends a line of its own as failed.
+ * and the replay stops; one that stops before its first run (the database runs another PostgreSQL
+ * major than expected, holds a table, or a ref names no commit) ends a line of its own as failed.
  * The server's version is read once it answers and before any command runs (as of 2026-11-23).
  * It does not finish the checklist: the command does, after its own steps, and prints the
  * replay's problem, which this only returns.
@@ -93,7 +92,9 @@ function migratingAt(name: string): StepWords {
  * replay, and its `environment` what the team's commands start from (as of 2026-11-23).
  * @param throwaway - The database's address and settings (`throwawayOf`); or `start`, for bfloo to
  * start one.
- * @param image - The Docker image to start the database from, used with `start`.
+ * @param on - What the throwaway must be: `image`, the Docker image to start the database from,
+ * used with `start`; and `expected`, the PostgreSQL major it must run and why it is expected
+ * (`ExpectedMajor`), which the server's own is held to.
  * @param shown - The run's checklist; left out, as for `--json` or in a spec: none is shown.
  * @param names - What the base's and the head's steps are called.
  * @param readVersion - What reads the server's version, `readServer`; a spec gives a fake, as no
@@ -101,13 +102,13 @@ function migratingAt(name: string): StepWords {
  * @param given - What a gate's commands were given, told as data so an error naming one says
  * what it had (`replayProblemOf`); left out for a review's, which says nothing of it.
  * @returns The database after each commit and the PostgreSQL version it ran on; or why the replay
- * stopped, a throwaway on a version bfloo does not work with (`throwawayVersionProblem`), or a
+ * stopped, a throwaway on another major than expected (`throwawayVersionProblem`), or a
  * given one another run holds the lock of (`lockedProblem`), said as `no_database`.
  */
 export async function replayShown(
   input: Omit<ReplayInput, 'settings' | 'url' | 'onStart'>,
   throwaway: { url: string; settings: Settings } | { start: true },
-  image: string,
+  on: { image: string; expected: ExpectedMajor },
   shown: Checklist | undefined,
   names: ReplayNames,
   readVersion: ServerReader = readServer,
@@ -120,7 +121,7 @@ export async function replayShown(
   let lock: HeldLock | undefined;
   let database: { url: string; settings: Settings };
   if ('start' in throwaway) {
-    const made = await stepped(shown, STARTING, () => startThrowaway(input.shell, image));
+    const made = await stepped(shown, STARTING, () => startThrowaway(input.shell, on.image));
     if ('problem' in made) {
       return { kind: 'no_database', problem: made.problem };
     }
@@ -153,9 +154,9 @@ export async function replayShown(
   let replayed: Replayed | { problem: ReplayProblem };
   let postgresVersion: string;
   try {
-    // 2a. The server asked what it is before a team's command runs, and held to the versions bfloo
-    // works with, as a target is; a server that can't be asked is a database that can't be read,
-    // and a line of its own ends as failed for either, as no run began
+    // 2a. The server asked what it is before a team's command runs, and held to the major the
+    // replay is expected to run on (`throwawayVersionProblem`); a server that can't be asked is a
+    // database that can't be read, and a line of its own ends as failed for either, as no run began
     const asked = await readVersion(database.settings);
     if ('problem' in asked) {
       shown?.task(PREPARING.running).fail(PREPARING.failed);
@@ -164,15 +165,15 @@ export async function replayShown(
         problem: replayProblemOf({ found: 'unreadable', why: asked.problem.what }, names)
       };
     }
-    const unsupported = throwawayVersionProblem(
+    const wrongMajor = throwawayVersionProblem(
       asked.server,
       database.settings,
-      started === undefined ? { found: 'given' } : { found: 'started', image },
-      SUPPORTED_VERSIONS
+      started === undefined ? { found: 'given' } : { found: 'started', image: on.image },
+      on.expected
     );
-    if (unsupported !== undefined) {
+    if (wrongMajor !== undefined) {
       shown?.task(PREPARING.running).fail(PREPARING.failed);
-      return { kind: 'no_database', problem: unsupported };
+      return { kind: 'no_database', problem: wrongMajor };
     }
     postgresVersion = asked.server.version;
 

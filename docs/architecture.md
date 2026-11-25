@@ -176,7 +176,8 @@ this list: a change that adds, moves or removes a file updates it.
   which `--pass-env` asked for that the shell does not set, and `targetVariableProblems` the
   wrong call naming a variable the target is reached by),
   `target.ts` (the one database of the environment `--env` names: its settings made as `bfloo ping`
-  makes them, the server checked first (`checkTarget`) and its structure read through
+  makes them, the server checked first (`checkTarget`, which gives its major, the one the replay
+  runs on; as of 2026-11-25) and its structure read through
   `@bfloo/database` and `snapshot` in a read-only transaction), `steps.ts` (the words of the two
   steps the gate adds to the checklist: the target checked, the target read), `report.ts` (the
   text of a gate, built from the `output` and `report` pieces: the verdict, the two direction
@@ -202,12 +203,17 @@ this list: a change that adds, moves or removes a file updates it.
   `pipeline`.
 - **`pipeline`**: `constants.ts` (the variable the throwaway database's address is read from,
   `BFLOO_REPLAY_DATABASE_URL`, the defaults of the options left out, the time limit's bounds, the
-  label, image and time limits of the throwaway PostgreSQL bfloo starts; its image is the
-  Action's, a spec holds the two equal; the `.gitmodules` file name and the key of the advisory
-  lock on a given throwaway database, as of 2026-11-23; the lines of a tool's output an error shows,
+  label and time limits of the throwaway PostgreSQL bfloo starts, and its images: `POSTGRES_IMAGES`,
+  one pinned by digest for each major, 15 to 18, which a spec holds equal, digest for digest, to
+  the test harness's Dockerfile (a Dependabot bump of it fails that spec until the table moves
+  with it, on purpose), and `DEFAULT_POSTGRES_MAJOR`, 16, whose image the Action's
+  `postgres-image` default equals, held by a spec too (as of 2026-11-25); the `.gitmodules` file
+  name and the key of the advisory lock on a given throwaway database, as of 2026-11-23; the lines of a tool's output an error shows,
   `LINES_SHOWN` and `DOCKER_LINES_SHOWN`, and the headings over them), `options.ts` (the options
   both commands take, declared once for the help and checked: the head, which each command words
-  for itself, the team's commands, the time limit, the image; the long name of the option that
+  for itself, the team's commands, the time limit, the image, which is left out of the checked
+  options when not given: `replayOrRefuse` chooses the pinned image of the major the replay needs;
+  the long name of the option that
   gives the start commit, passed in (`startOption`: `base` for a review, `deployed` for a gate),
   which messages name that commit by; and the options a call left out,
   read from the command's own option table so an error says what the help says), `repository.ts`
@@ -235,9 +241,15 @@ this list: a change that adds, moves or removes a file updates it.
   database as a `RunProblem` with its address, never its user or password, and the two ways out;
   as of 2026-11-23), `submodules.ts` (`hasSubmodules`: whether the base or the head holds a
   `.gitmodules` file at its root, read through `lib/git.ts`'s `showFile`; the commands put the
-  answer in the record, as of 2026-11-23), `throwaway-version.ts` (pure: the throwaway on a version outside `SUPPORTED_VERSIONS`, by
-  `versionProblem`'s own check, said as a `RunProblem` naming the image bfloo started it from or
-  the address it was given, never its password; as of 2026-11-23), `types.ts` (`RunProblem`: a run
+  answer in the record, as of 2026-11-23), `throwaway-version.ts` (pure: the throwaway on another
+  major than the replay is expected to run on, said as a `RunProblem` naming the cause (the database a gate checks, by its
+  environment's name, or the default) and the image bfloo started it from or the address it was
+  given, never its password; the one check of the major, the range stays in `versionProblem`, for
+  targets and `ping`; as of 2026-11-25), `expected-major.ts` (pure: `postgresMajorOf`, a number
+  read as one of the four majors with an image, and `replayImageOf`, the image given with
+  `--postgres-image` or else the table's; as of 2026-11-25), `types.ts` (`PostgresMajor`, the four
+  majors; `ExpectedMajor`, the major a replay must run on and its `MajorCause`, a tagged union;
+  as of 2026-11-25; `RunProblem`: a run
   that could not be made as a short summary, labelled fields, a tool's output, one next step and
   a closing `see` link, built where the cause is found, as of 2026-11-21; `RunCommand`,
   `ReplayNames` and `EnvironmentGiven`, what a gate's commands were given, as of 2026-11-23),
@@ -259,8 +271,10 @@ this list: a change that adds, moves or removes a file updates it.
   commit's, through `lib/git.ts`'s `differsFromCommit`; as of 2026-11-23)), and `judge.ts`, the
   steps both commands take after they have found the commits, in the two halves the gate's target
   read separates (as of 2026-11-23): `replayOrRefuse`, the migrations replayed through
-  `replaying.ts` or the run ended as one that could not be made (a replay that stopped, a
-  throwaway on another PostgreSQL, or one that made no tables at either commit, `madeNoTables`:
+  `replaying.ts` on the major it is given (`expected`: the major and why, the gate's database or
+  the default for a review, as of 2026-11-25; it chooses the image: the person's, else the
+  table's) or the run ended as one that could not be made (a replay that stopped, a throwaway on
+  another major than expected, or one that made no tables at either commit, `madeNoTables`:
   neither snapshot holds a table or a left-out table; as of 2026-11-23), with the checklist
   finished (it is given the shell bfloo's own programs run with and the environment the team's
   commands start from apart, and, for a gate, the names it gave as data, which an error that

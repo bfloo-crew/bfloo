@@ -45,9 +45,10 @@ The throwaway database is one of two:
 
 - The one at the address in `BFLOO_REPLAY_DATABASE_URL`, if you set it. It must be empty and
   separate from your target. The Bfloo CLI leaves it as the migrations made it.
-- Otherwise a PostgreSQL the Bfloo CLI starts with Docker (`--postgres-image`, `postgres:16-alpine`
-  pinned by a digest when left out). It listens on `127.0.0.1` only, with a password made for the
-  run, and is removed when the run ends.
+- Otherwise a PostgreSQL the Bfloo CLI starts with Docker (`--postgres-image`, the pinned image
+  of the major the replay needs when left out: 16 for a review, your database's major for a gate).
+  It listens on `127.0.0.1` only, with a password made for the run, and is removed when the run
+  ends.
 
 ## What a snapshot reads
 

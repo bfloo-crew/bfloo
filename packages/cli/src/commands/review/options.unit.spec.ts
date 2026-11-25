@@ -7,7 +7,6 @@ import { describe, expect, test } from 'bun:test';
 import { plain } from '@bfloo/words';
 
 import { render } from '../../output/terminal.ts';
-import { DEFAULT_POSTGRES_IMAGE } from '../../pipeline/constants.ts';
 import { optionsOf, type ReviewOptions } from './options.ts';
 
 // The folder the options are checked in
@@ -57,8 +56,7 @@ describe('optionsOf', () => {
       startOption: 'base',
       head: 'HEAD',
       migrate: 'bun run migrate',
-      timeLimit: 600_000,
-      postgresImage: DEFAULT_POSTGRES_IMAGE
+      timeLimit: 600_000
     });
   });
 
@@ -114,15 +112,12 @@ describe('optionsOf', () => {
       startOption: 'base',
       head: 'HEAD',
       migrate: 'bun run migrate',
-      timeLimit: 600_000,
-      postgresImage: DEFAULT_POSTGRES_IMAGE
+      timeLimit: 600_000
     });
   });
 
   test('reads --postgres-image given as a switch with no text as left out', () => {
-    expect(checked({ ...NEEDED, 'postgres-image': true })).toMatchObject({
-      postgresImage: DEFAULT_POSTGRES_IMAGE
-    });
+    expect(checked({ ...NEEDED, 'postgres-image': true })).not.toHaveProperty('postgresImage');
   });
 
   test.each([

@@ -263,8 +263,9 @@ The default of `postgres-image` is also the image `bfloo review` and `bfloo gate
 hand with no `--postgres-image`, so a review on your machine and one in CI use the same database.
 The Action starts that database itself and gives its address to the review in
 `BFLOO_REPLAY_DATABASE_URL`, so when the review says the throwaway database is another PostgreSQL
-version than the one bfloo reads and tells you to give a database in that variable, change the
-`postgres-image` input instead (or the service container, if you set the variable yourself).
+major than the one the review replays on (16) and tells you to give a database in that variable,
+change the `postgres-image` input instead (or the service container, if you set the variable
+yourself).
 The base's history must be fetched: set `fetch-depth: 0` on the checkout, as the example does.
 
 ## Outputs

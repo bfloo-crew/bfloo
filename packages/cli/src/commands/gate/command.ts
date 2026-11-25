@@ -165,8 +165,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // The team's commands start from a small environment (`gateEnvironmentOf`), not the shell of a
   // deploy job, which holds what deploys; it has none of the variables the target's connection
   // reads either, as a tool reading them would run the migrations on the target. bfloo's own
-  // programs, docker and git, keep the process's shell whole. The head is named as the report
-  // names it
+  // programs, docker and git, keep the process's shell whole. The throwaway must run the major the
+  // target runs (`checked.major`, as of 2026-11-25). The head is named as the report names it
   const headName = headNameOf(root, options.head, shell);
   const { environment, given } = gateEnvironmentOf({
     shell,
@@ -176,6 +176,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   });
   const replayed = await replayOrRefuse({
     options,
+    expected: {
+      major: checked.major,
+      because: { found: 'database', environment: options.environment }
+    },
     repo: root,
     startCommit: commits.startCommit,
     headCommit: commits.headCommit,
@@ -270,8 +274,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * (not a merge base), and then of `--head` (`HEAD` when left out) on one empty throwaway
  * PostgreSQL database, whose address is in `BFLOO_REPLAY_DATABASE_URL` (as for `bfloo review`,
  * which replays from where the head branched off its base instead). With no address, bfloo
- * starts a throwaway PostgreSQL with Docker itself (from `--postgres-image`, `postgres:16-alpine`
- * pinned by digest when left out) and removes it when the run ends, whatever way it ends. The
+ * starts a throwaway PostgreSQL with Docker itself (from `--postgres-image`, the pinned image of
+ * the target's major when left out) and removes it when the run ends, whatever way it ends. The
  * target is the one database of the environment
  * `--env` names in `bfloo/config.yaml`, read as `bfloo ping` reads one, in a transaction that can
  * change nothing; an environment with several databases is refused, as the gate checks one per

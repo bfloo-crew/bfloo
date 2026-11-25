@@ -1,9 +1,11 @@
 // `startThrowaway` against the real docker: a PostgreSQL that answers on localhost and is removed,
 // the password given through the environment and never in the command, the image reaching docker,
 // the containers of runs that ended swept and those of live ones left, and the problems when
-// Docker is missing or the image can't be started, and `replayShown` refusing a started throwaway
-// whose version is one bfloo does not read, with the image named and the container removed (a
-// fake reader says the version, as no spec starts another PostgreSQL). Each test removes the containers it started.
+// Docker is missing or the image can't be started, `replayShown` refusing a started throwaway
+// whose major is not the one expected, with the image named and the container removed (a fake
+// reader says the version), and `replayOrRefuse` doing the same for a real PostgreSQL 18 image
+// given with `--postgres-image` while 16 is expected, before any migration runs. Each test removes
+// the containers it started.
 // A second part runs with a fake docker program and no daemon, for the failures a real docker
 // does not give on demand: a start that prints nothing or times out, a port never named, a server
 // that never answers, a list that fails, and the cleanup after each. A start that timed out is
@@ -12,7 +14,7 @@
 
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { readServer } from '@bfloo/database/connection/session';
@@ -20,14 +22,18 @@ import { describePostgres, tempFolder } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
 import { runDocker } from '../lib/docker.ts';
+import { render } from '../output/terminal.ts';
+import type { Outcome } from '../output/types.ts';
 import {
   dockerShell,
   fakeDocker,
   PINNED_IMAGE,
+  PINNED_IMAGES,
   removeContainers,
   throwawayContainers
 } from '../test/docker.fixtures.ts';
 import { DEFAULT_POSTGRES_IMAGE } from './constants.ts';
+import { replayOrRefuse } from './judge.ts';
 import { replayShown } from './replaying.ts';
 import { type StartedThrowaway, startThrowaway } from './throwaway.ts';
 import type { RunProblem } from './types.ts';
@@ -119,7 +125,7 @@ function endedProcess(): number {
   return spawnSync(process.execPath, ['-e', '']).pid;
 }
 
-describePostgres('replayShown, a started throwaway on a version bfloo does not read', () => {
+describePostgres('replayShown, a started throwaway on another major than expected', () => {
   test(
     'names the image it started and removes the container, with no command run',
     async () => {
@@ -134,7 +140,7 @@ describePostgres('replayShown, a started throwaway on a version bfloo does not r
           timeLimit: 5000
         },
         { start: true },
-        PINNED_IMAGE,
+        { image: PINNED_IMAGE, expected: { major: 16, because: { found: 'default' } } },
         undefined,
         { base: 'main', startWord: 'base', head: 'feature' },
         () =>
@@ -155,6 +161,55 @@ describePostgres('replayShown, a started throwaway on a version bfloo does not r
       expect('problem' in replayed && replayed.problem.fields).toEqual([
         { label: 'image', value: [PINNED_IMAGE] }
       ]);
+      expect(left).toEqual([]);
+    },
+    START
+  );
+});
+
+// What a review's replay ends with when `--postgres-image` is the pinned PostgreSQL 18 while 16 is
+// expected, and a migrate command that would leave a file at `marker` if it ran; a replay that was
+// not refused is a bug of the spec
+async function refusedOnEighteen(marker: string): Promise<Outcome> {
+  const result = await replayOrRefuse({
+    options: {
+      start: 'main',
+      startOption: 'base',
+      migrate: `touch ${marker}`,
+      timeLimit: 60_000,
+      postgresImage: PINNED_IMAGES[18]
+    },
+    expected: { major: 16, because: { found: 'default' } },
+    repo: '/',
+    startCommit: 'a'.repeat(40),
+    headCommit: 'b'.repeat(40),
+    headName: 'feature',
+    shell: dockerShell(),
+    environment: {},
+    throwaway: { start: true },
+    shown: undefined,
+    format: 'text',
+    command: 'review'
+  });
+  if (!('outcome' in result)) throw new Error('the replay should have been refused');
+  return result.outcome;
+}
+
+describePostgres('replayOrRefuse, --postgres-image on another major than expected', () => {
+  test(
+    'starts the PostgreSQL 18 image it is given while 16 is expected, and refuses it before any migration runs',
+    async () => {
+      const marker = join(tempFolder(), 'migrated');
+      const outcome = await refusedOnEighteen(marker);
+      const left = await throwawayContainers();
+      const text = render(outcome.stderr, 0);
+
+      expect(outcome.exitCode).toBe(4);
+      expect(text).toContain(
+        'the throwaway database is PostgreSQL 18, and bfloo replays on PostgreSQL 16 unless told otherwise'
+      );
+      expect(text).toContain(`image   ${PINNED_IMAGES[18]}`);
+      expect(existsSync(marker)).toBe(false);
       expect(left).toEqual([]);
     },
     START

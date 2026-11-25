@@ -26,7 +26,12 @@ import {
 import { render } from '../../output/terminal.ts';
 import { DEFAULT_POSTGRES_IMAGE } from '../../pipeline/constants.ts';
 import { run } from '../../program/run.ts';
-import { dockerShell, PINNED_IMAGE, throwawayContainers } from '../../test/docker.fixtures.ts';
+import {
+  dockerShell,
+  PINNED_IMAGE,
+  PINNED_IMAGES,
+  throwawayContainers
+} from '../../test/docker.fixtures.ts';
 import { type RecordedProgress, recordedProgress } from '../../test/progress.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
@@ -323,6 +328,29 @@ describePostgres('bfloo gate with no throwaway database address', () => {
           'fail Could not check production',
           'finish'
         ]);
+        expect(await throwawayContainers()).toEqual([]);
+      },
+      START
+    );
+
+    test(
+      'ends with 4 on a throwaway of another major than the target’s, naming the target’s environment',
+      async () => {
+        const { repo, shell } = await addingATable();
+        const ran = join(tempFolder(), 'ran');
+
+        const outcome = await gate(
+          ['--migrate', `echo ran > "${ran}"`, '--postgres-image', PINNED_IMAGES[18]],
+          repo,
+          shell
+        );
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stderr).toContain(
+          'the throwaway database is PostgreSQL 18, and production runs PostgreSQL 16'
+        );
+        // No migrate command ran, and the container the refusal followed is gone
+        expect(existsSync(ran)).toBe(false);
         expect(await throwawayContainers()).toEqual([]);
       },
       START

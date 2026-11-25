@@ -16,20 +16,20 @@ bfloo review --base <ref> --migrate <command> [options]
 
 ## Options
 
-| Option             | Value       | Default                                  | What it does                                                                                                                                                                            |
-| ------------------ | ----------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--base`           | `<ref>`     | required                                 | The pull request's base, a branch or a commit. The review starts where the head branched off it.                                                                                        |
-| `--head`           | `<ref>`     | `HEAD`                                   | The pull request's head.                                                                                                                                                                |
-| `--migrate`        | `<command>` | required                                 | The command that runs your migrations, run in a shell in each checkout.                                                                                                                 |
-| `--install`        | `<command>` |                                          | A command to run first in each checkout, such as `npm ci`.                                                                                                                              |
-| `--url-variable`   | `<name>`    | `DATABASE_URL`                           | The variable your tool reads the database address from.                                                                                                                                 |
-| `--time-limit`     | `<minutes>` | `10`                                     | Minutes each command may run, 1 to 35791.                                                                                                                                               |
-| `--postgres-image` | `<image>`   | `postgres:16-alpine`, pinned by a digest | The Docker image of the throwaway PostgreSQL, used when the Bfloo CLI starts the database itself (`BFLOO_REPLAY_DATABASE_URL` not set). It must run a supported version, PostgreSQL 16. |
-| `--db`             | `<name>`    |                                          | The database this run checks, by its name in the config; only accepted dangers naming it, or no database, apply.                                                                        |
-| `--comment`        | `<file>`    |                                          | Writes the pull request comment's Markdown to this file.                                                                                                                                |
-| `--record`         | `<file>`    |                                          | Writes the review record's JSON to this file.                                                                                                                                           |
-| `--json`           |             |                                          | Prints the review record as JSON, for scripts and agents.                                                                                                                               |
-| `-h`, `--help`     |             |                                          | Shows the help.                                                                                                                                                                         |
+| Option             | Value       | Default                                  | What it does                                                                                                                                                                                                                    |
+| ------------------ | ----------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--base`           | `<ref>`     | required                                 | The pull request's base, a branch or a commit. The review starts where the head branched off it.                                                                                                                                |
+| `--head`           | `<ref>`     | `HEAD`                                   | The pull request's head.                                                                                                                                                                                                        |
+| `--migrate`        | `<command>` | required                                 | The command that runs your migrations, run in a shell in each checkout.                                                                                                                                                         |
+| `--install`        | `<command>` |                                          | A command to run first in each checkout, such as `npm ci`.                                                                                                                                                                      |
+| `--url-variable`   | `<name>`    | `DATABASE_URL`                           | The variable your tool reads the database address from.                                                                                                                                                                         |
+| `--time-limit`     | `<minutes>` | `10`                                     | Minutes each command may run, 1 to 35791.                                                                                                                                                                                       |
+| `--postgres-image` | `<image>`   | `postgres:16-alpine`, pinned by a digest | The Docker image of the throwaway PostgreSQL, used when the Bfloo CLI starts the database itself (`BFLOO_REPLAY_DATABASE_URL` not set). It must run PostgreSQL 16, the major version a review replays on unless told otherwise. |
+| `--db`             | `<name>`    |                                          | The database this run checks, by its name in the config; only accepted dangers naming it, or no database, apply.                                                                                                                |
+| `--comment`        | `<file>`    |                                          | Writes the pull request comment's Markdown to this file.                                                                                                                                                                        |
+| `--record`         | `<file>`    |                                          | Writes the review record's JSON to this file.                                                                                                                                                                                   |
+| `--json`           |             |                                          | Prints the review record as JSON, for scripts and agents.                                                                                                                                                                       |
+| `-h`, `--help`     |             |                                          | Shows the help.                                                                                                                                                                                                                 |
 
 `--comment` and `--record` must name two different files. An empty text counts as left out for
 every option except `--time-limit` and `--db`, which refuse it.
@@ -348,9 +348,10 @@ The review could not be made (`4`) when:
 - the throwaway database is not empty or cannot be reached;
 - another run of the Bfloo CLI is using the throwaway database at the address in
   `BFLOO_REPLAY_DATABASE_URL` (the error names the address and says to give each run its own);
-- the throwaway database runs another major version than PostgreSQL 16, whether it is the address in
-  `BFLOO_REPLAY_DATABASE_URL` or the container started from `--postgres-image` (the error says
-  which version it runs, and the image or the address, never its password);
+- the throwaway database runs another major version than PostgreSQL 16, the one a review replays on
+  unless told otherwise, whether it is the address in `BFLOO_REPLAY_DATABASE_URL` or the container
+  started from `--postgres-image` (the error says which version it runs, and the image or the
+  address, never its password);
 - your install or migrate command exits with any code but 0, runs past `--time-limit`, or is ended
   by a signal. The error names the command, the commit and the last 20 lines of its output;
 - your migrate command ends with exit code 0 at both commits and made no tables: neither commit
@@ -768,18 +769,19 @@ bfloo review --base main --migrate 'bun run scripts/migrate.ts' --postgres-image
 ```
 
 ```text
-✗ bfloo review could not be made: the throwaway database is PostgreSQL 18, and bfloo reads 16
+✗ bfloo review could not be made: the throwaway database is PostgreSQL 18, and bfloo replays on PostgreSQL 16 unless told otherwise
 
   image   postgres:18
 
-  Next: use a PostgreSQL 16 image with --postgres-image, or leave the option out.
+  Next: use a PostgreSQL 16 image with --postgres-image, or leave the option out and bfloo starts one.
 ```
 
 The Bfloo CLI reads the server's version as soon as it answers, before your commands run, and the
 container it started is removed as on every exit. For an address in `BFLOO_REPLAY_DATABASE_URL` the
 field is `address` (`127.0.0.1:55440/replay`, the host, the port and the database, never a user or
 a password) and the step is `give a PostgreSQL 16 database in BFLOO_REPLAY_DATABASE_URL, or leave
-it unset so bfloo starts one.` The exit code is `4`, and with `--json` the problem has the kind
+it unset so bfloo starts one.` [`bfloo gate`](gate.md) says the same of its own database, naming
+the environment: `production runs PostgreSQL 17`. The exit code is `4`, and with `--json` the problem has the kind
 `no_database`.
 
 ### Another run is using the throwaway database

@@ -6,7 +6,12 @@
 import type { z } from 'zod';
 
 import type { Failure } from '@bfloo/database/connection/explain';
-import { readServer, versionProblem, type VersionRange } from '@bfloo/database/connection/session';
+import {
+  majorOf,
+  readServer,
+  versionProblem,
+  type VersionRange
+} from '@bfloo/database/connection/session';
 import { placeOf, type Settings } from '@bfloo/database/connection/settings';
 import {
   asCommand,
@@ -21,7 +26,8 @@ import {
 import type { Config_Schema } from '../../config/schema/file.ts';
 import { variablesIn } from '../../config/schema/values.ts';
 import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';
-import type { RunProblem } from '../../pipeline/types.ts';
+import { postgresMajorOf } from '../../pipeline/expected-major.ts';
+import type { PostgresMajor, RunProblem } from '../../pipeline/types.ts';
 import { readSnapshot } from '../../snapshot/read.ts';
 import type { Snapshot } from '../../snapshot/types.ts';
 import { connectionSettings, unsetVariables } from '../../variables/connection-settings.ts';
@@ -223,14 +229,16 @@ export function targetSettingsOf(
  * @param settings - How the target is reached ({@link targetSettingsOf}).
  * @param supported - The PostgreSQL versions the target may run; the ones bfloo works with when
  * left out (a spec gives others, as the run has one server only).
- * @returns `checked` when it can be reached and runs a supported PostgreSQL; or why not, with
- * `unsupported: true` when it answered and runs another version (so it is not said as a target
- * that could not be reached).
+ * @returns `checked` when it can be reached and runs a supported PostgreSQL, with that `major`: the
+ * one the replay runs on (as of 2026-11-25); or why not, with `unsupported: true` when it answered
+ * and runs another version (so it is not said as a target that could not be reached).
+ * @throws {Error} When `supported` holds a major bfloo has no image for (`POSTGRES_IMAGES`): a bug
+ * of the range, which `SUPPORTED_VERSIONS` keeps inside the four.
  */
 export async function checkTarget(
   settings: Settings,
   supported: VersionRange = SUPPORTED_VERSIONS
-): Promise<{ checked: true } | { problem: Failure; unsupported?: true }> {
+): Promise<{ checked: true; major: PostgresMajor } | { problem: Failure; unsupported?: true }> {
   // 1. The server, reached read-only and asked what it is
   const server = await readServer(settings);
   if ('problem' in server) {
@@ -239,9 +247,19 @@ export async function checkTarget(
 
   // 2. It must run the PostgreSQL bfloo works with
   const unsupported = versionProblem(server.server, settings, supported);
-  return unsupported === undefined
-    ? { checked: true }
-    : { problem: { what: [unsupported] }, unsupported: true };
+  if (unsupported !== undefined) {
+    return { problem: { what: [unsupported] }, unsupported: true };
+  }
+
+  // 3. Its major, which the replay runs on: a range wider than the majors bfloo has an image for
+  // is a bug of the range, not a person's mistake
+  const major = postgresMajorOf(majorOf(server.server));
+  if (major === undefined) {
+    throw new Error(
+      `The supported versions hold PostgreSQL ${majorOf(server.server)}, which has no image.`
+    );
+  }
+  return { checked: true, major };
 }
 
 /**

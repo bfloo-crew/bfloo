@@ -3,7 +3,8 @@
 // listens on said in words without a password. A server that runs
 // another PostgreSQL than 16 is tried by asking for another version than the run's, as the run
 // has no other server; `versionProblem`'s own cases are in the `@bfloo/database` package's
-// `session.unit.spec.ts`
+// `session.unit.spec.ts`. The major `checkTarget` gives is held on every major of the run's
+// servers, in a suite of its own
 
 import { describe, expect, test } from 'bun:test';
 
@@ -11,7 +12,7 @@ import { failureSentence } from '@bfloo/database/connection/explain';
 import type { VersionRange } from '@bfloo/database/connection/session';
 import type { Settings } from '@bfloo/database/connection/settings';
 import { closedPort, settingsOf } from '@bfloo/database/test/postgres.fixtures';
-import { describePostgres, freshDatabase } from '@bfloo/test-harness';
+import { describePostgres, forMajor, freshDatabase } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
 import { checkTarget, readTarget } from './target.ts';
@@ -39,10 +40,10 @@ async function problemOf(settings: Settings): Promise<string> {
 
 describePostgres("the run's server", () => {
   describe('checkTarget', () => {
-    test('says a database it can reach, on the PostgreSQL bfloo works with, is checked', async () => {
+    test('says a database it can reach, on the PostgreSQL bfloo works with, is checked, with its major', async () => {
       const { connection } = await freshDatabase();
 
-      expect(await checkTarget(settingsOf(connection))).toEqual({ checked: true });
+      expect(await checkTarget(settingsOf(connection))).toEqual({ checked: true, major: 16 });
     });
 
     test('says a server that runs a PostgreSQL outside the supported versions refused', async () => {
@@ -122,3 +123,20 @@ describePostgres("the run's server", () => {
     });
   });
 });
+
+describePostgres(
+  "the run's server, whatever its major",
+  () => {
+    describe('checkTarget, its major', () => {
+      test('gives the major the server runs, as the range lets it', async () => {
+        const { connection } = await freshDatabase();
+
+        expect(await checkTarget(settingsOf(connection), { from: 15, to: 18 })).toEqual({
+          checked: true,
+          major: forMajor(connection, { 15: 15, 16: 16, 17: 17, 18: 18 })
+        });
+      });
+    });
+  },
+  { versions: 'every' }
+);

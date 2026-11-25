@@ -50,6 +50,39 @@ export interface EnvironmentGiven {
 }
 
 /**
+ * A PostgreSQL major the throwaway database can run: the four of `POSTGRES_IMAGES`, each with an
+ * image bfloo pins (as of 2026-11-25). The product's own type: it cannot import the test
+ * harness's `PostgresMajor`, and a spec holds the table equal, digest for digest, to the harness's
+ * four images (`imagesFrom`).
+ */
+export type PostgresMajor = 15 | 16 | 17 | 18;
+
+/**
+ * Where the major a replay is expected to run on came from, which the refusal of a throwaway on
+ * another major names the cause by. A tagged union, so that a cause added later names itself
+ * without a change to the callers that already name one.
+ */
+export type MajorCause =
+  | {
+      /** Which cause it is: nothing named a major, so the default (`DEFAULT_POSTGRES_MAJOR`). */
+      found: 'default';
+    }
+  | {
+      /** Which cause it is: the database a gate checks, which runs the major. */
+      found: 'database';
+      /** The environment's name, which the words call that database by: `production`. */
+      environment: string;
+    };
+
+/** The major a replay is expected to run on, and why it is expected (`replayOrRefuse`). */
+export interface ExpectedMajor {
+  /** The major the throwaway database must run. */
+  major: PostgresMajor;
+  /** Where the major came from. */
+  because: MajorCause;
+}
+
+/**
  * Why a run could not be made, as the parts an error is drawn from (`errorBlock`) and a `--json`
  * message is written from (`refusal`), built where the cause is found (as of 2026-11-21). Every
  * part is words, so a name, a command, a path or a variable keeps its mark.
