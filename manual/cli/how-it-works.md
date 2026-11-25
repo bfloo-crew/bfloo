@@ -15,9 +15,10 @@ The Bfloo CLI does not read your migration files. It runs your own migrate comma
    `bfloo gate`, it is `--deployed`, the commit running on the target, used as given.
 2. It checks that the throwaway database holds no tables. It refuses to replay on a database that
    does, because your migrations would run on someone's data. It also reads the server's version,
-   in full (`16.15`), before any of your commands runs, and refuses a major version other than 16:
-   the rules that judge a change were measured on PostgreSQL 16. The version is shown in the
-   report (`Replayed on PostgreSQL 16.15.`) and kept in the record as `postgres_version`.
+   in full (`16.15`), before any of your commands runs, and refuses a major version other than the
+   one the replay is meant for: the database's own for `bfloo gate`, PostgreSQL 16 for
+   `bfloo review`, so a change is judged by the PostgreSQL it will meet. The version is shown in
+   the report (`Replayed on PostgreSQL 16.15.`) and kept in the record as `postgres_version`.
 3. It checks out that commit and the head in two temporary git worktrees, so your working folder is
    not touched. The worktrees hold the repository's own files only: git submodules are not checked
    out, so a migration inside one is not run, and the report says so when a commit has any
@@ -136,7 +137,7 @@ its snapshot after the replay. It opens a transaction that is `READ ONLY` and `R
 sets a time limit for each statement, reads, and rolls back. PostgreSQL itself refuses a write in
 that transaction, and `REPEATABLE READ` gives every query in the read one moment of the database.
 The read takes no lock on your tables beyond the shared lock any query takes. The target must run
-PostgreSQL 16.
+PostgreSQL 15 to 18.
 
 Drift is a difference between the target and what your deployed commit (`--deployed`) makes. The
 gate compares the snapshot of the throwaway after the deployed commit's migrations with the

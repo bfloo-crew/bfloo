@@ -90,23 +90,23 @@ that made no tables ends with `See what a migrate command must do:` and the link
 
 Every `kind`:
 
-| `kind`                | When                                                                                                                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `no_project`          | No `bfloo/config.yaml` in the folder or any folder above it                                                                                                                           |
-| `unreadable`          | The config, or a folder on the way to it, can't be read                                                                                                                               |
-| `config`              | The config breaks a rule                                                                                                                                                              |
-| `invalid_acceptances` | `review` or `gate` found `bfloo/accepted-dangers.yaml` at the head commit breaking a rule                                                                                             |
-| `unknown_environment` | `--env` names an environment the config doesn't have                                                                                                                                  |
-| `unknown_database`    | `--db` names a database no environment covered lists                                                                                                                                  |
-| `invalid_option`      | An option's value breaks its rule, as a name or a folder, or a required option is left out                                                                                            |
-| `project_exists`      | `bfloo init` where a project is already                                                                                                                                               |
-| `inside_project`      | `bfloo init` in a folder of another project, above                                                                                                                                    |
-| `write_failed`        | `bfloo init` couldn't write the config; `review` or `gate` a file                                                                                                                     |
-| `no_repository`       | `review` or `gate` where no git repository is, or git can't say                                                                                                                       |
-| `no_database`         | `review` or `gate` where the throwaway database's address is unusable or in use by another run, or unset and Docker can't start one, or the throwaway runs another PostgreSQL than 16 |
-| `unknown_ref`         | `review` or `gate` where `--base`, `--deployed` or `--head` names no commit                                                                                                           |
-| `replay_failed`       | The replay stopped: a database that isn't empty, a command that failed, or a migrate command that made no tables                                                                      |
-| `target_failed`       | `gate` couldn't read its target: not set up here, unusable settings, unreachable, or another PostgreSQL than 16                                                                       |
+| `kind`                | When                                                                                                                                                                                                                                                       |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `no_project`          | No `bfloo/config.yaml` in the folder or any folder above it                                                                                                                                                                                                |
+| `unreadable`          | The config, or a folder on the way to it, can't be read                                                                                                                                                                                                    |
+| `config`              | The config breaks a rule                                                                                                                                                                                                                                   |
+| `invalid_acceptances` | `review` or `gate` found `bfloo/accepted-dangers.yaml` at the head commit breaking a rule                                                                                                                                                                  |
+| `unknown_environment` | `--env` names an environment the config doesn't have                                                                                                                                                                                                       |
+| `unknown_database`    | `--db` names a database no environment covered lists                                                                                                                                                                                                       |
+| `invalid_option`      | An option's value breaks its rule, as a name or a folder, or a required option is left out                                                                                                                                                                 |
+| `project_exists`      | `bfloo init` where a project is already                                                                                                                                                                                                                    |
+| `inside_project`      | `bfloo init` in a folder of another project, above                                                                                                                                                                                                         |
+| `write_failed`        | `bfloo init` couldn't write the config; `review` or `gate` a file                                                                                                                                                                                          |
+| `no_repository`       | `review` or `gate` where no git repository is, or git can't say                                                                                                                                                                                            |
+| `no_database`         | `review` or `gate` where the throwaway database's address is unusable or in use by another run, or unset and Docker can't start one, or the throwaway runs another PostgreSQL major than the database's (`gate`) or the one a review replays on (`review`) |
+| `unknown_ref`         | `review` or `gate` where `--base`, `--deployed` or `--head` names no commit                                                                                                                                                                                |
+| `replay_failed`       | The replay stopped: a database that isn't empty, a command that failed, or a migrate command that made no tables                                                                                                                                           |
+| `target_failed`       | `gate` couldn't read its target: not set up here, unusable settings, unreachable, or a PostgreSQL other than 15 to 18                                                                                                                                      |
 
 The exit code goes with the problem. A wrong call (`unknown_environment`, `unknown_database`,
 `invalid_option`) ends with `2`. Any other problem of `review` or `gate`, `invalid_acceptances`
@@ -321,8 +321,9 @@ tool's own table, with its `tool`).
 
 `postgres_version` is the full version of the throwaway server the migrations were replayed on, as
 the server names it (`16.15`, a string), read before the team's commands ran, so a record says which
-PostgreSQL judged the change. The Bfloo CLI refuses a major version other than 16 (a run that could
-not be made, `no_database`), so the major is 16 for now.
+PostgreSQL judged the change. The throwaway runs the major the replay is meant for: the database's
+own for `gate`, 16 for `review` for now. A throwaway of another major is refused (a run that could
+not be made, `no_database`), so the major of `postgres_version` is that one.
 
 `submodules` is `true` when the base commit or the head commit holds a `.gitmodules` file at the
 repository's root, read as the commit holds it. The replay checks the two commits out as git

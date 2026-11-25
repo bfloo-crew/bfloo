@@ -1,4 +1,5 @@
-// `bfloo gate` against the run's PostgreSQL 16, real git repositories with a `bfloo/config.yaml`
+// `bfloo gate` against the run's PostgreSQL (16, and each of 15 to 18 for the tests that read the
+// catalog or name the version), real git repositories with a `bfloo/config.yaml`
 // in them, and a small migrator standing in for the team's tool: a deploy that passes, drift that
 // blocks, a danger that blocks and that `--accept-danger` lets through (drift never), the problems
 // with their exit codes, `--json` and `--record`, a target that is only read (its catalog
@@ -36,12 +37,7 @@ import { VERSION } from '../../program/version.ts';
 import { FINDINGS_DOCS } from '../../review/constants.ts';
 import { fakeDocker } from '../../test/docker.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
-import {
-  CLI_VERSION_WAIT,
-  MASKED_VERSION,
-  maskedVersion,
-  versionOf
-} from '../../test/server-version.fixtures.ts';
+import { MASKED_VERSION, maskedVersion, versionOf } from '../../test/server-version.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
 // The rule above and below the entries to paste, as a pipe shows it: 30 columns, two spaces in
@@ -1283,8 +1279,8 @@ describePostgres("the run's server", () => {
   });
 });
 
-// The tests that read the catalog through the CLI, which refuses any server but PostgreSQL 16 until
-// it reads 15 to 18 (CLI_VERSION_WAIT): on every major once it does
+// The tests that read the catalog through the CLI, which accepts PostgreSQL 15 to 18: on every
+// major (as of 2026-11-25)
 describePostgres(
   "the run's server, the catalog read through the CLI",
   () => {
@@ -1471,9 +1467,30 @@ describePostgres(
         );
         expect(JSON.parse(readFileSync(record, 'utf8')).postgres_version).toBe(version);
       });
+
+      test('replays on the major its target runs, which checkTarget gives it, and passes', async () => {
+        const { repo, shell, target } = await addingATable();
+        const record = join(tempFolder(), 'record.json');
+
+        const outcome = await run(['gate', ...argsOf('--record', record)], COMMANDS, {
+          cwd: repo,
+          shell
+        });
+
+        // The target's major, not the default's: on any major but 16 a replay that took the
+        // default would be refused as a throwaway of another major
+        expect(outcome.exitCode).toBe(0);
+        expect(render(outcome.stderr, 0)).toBe('');
+        expect(render(outcome.stdout, 0)).toMatch(
+          new RegExp(`\\n {2}Replayed on PostgreSQL ${target.connection.major}\\.\\d+\\.\\n`)
+        );
+        expect(JSON.parse(readFileSync(record, 'utf8')).postgres_version).toMatch(
+          new RegExp(`^${target.connection.major}\\.\\d+$`)
+        );
+      });
     });
   },
-  { versions: 'every', waits: CLI_VERSION_WAIT }
+  { versions: 'every' }
 );
 
 // The rest of the command's tests, which depend on no version: once, on the primary major

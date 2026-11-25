@@ -280,14 +280,14 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * `--env` names in `bfloo/config.yaml`, read as `bfloo ping` reads one, in a transaction that can
  * change nothing; an environment with several databases is refused, as the gate checks one per
  * run. The target is reached first (as of 2026-11-20): one that can't be reached, refuses the
- * password or is not PostgreSQL 16 ends the run with 4 before the throwaway is started or a
- * migration runs; its structure is read after the replay, in a transaction of its own. On a
- * terminal, each step is a line of a checklist on stderr as it finishes (`Checked production`, the
- * throwaway started, the migrations at each commit, `Read production`). It keeps no history and
- * writes nothing to the target. The throwaway must be another
- * database than the target: a run whose two addresses name the same host, port and database is
- * refused before anything runs (a best effort, as `localhost` and `127.0.0.1`, or an alias, look
- * different).
+ * password or is not PostgreSQL 15 to 18 (as of 2026-11-25) ends the run with 4 before the
+ * throwaway is started or a migration runs; its structure is read after the replay, in a
+ * transaction of its own. On a terminal, each step is a line of a checklist on stderr as it
+ * finishes (`Checked production`, the throwaway started, the migrations at each commit,
+ * `Read production`). It keeps no history and writes nothing to the target. The throwaway must be
+ * another database than the target: a run whose two addresses name the same host, port and
+ * database is refused before anything runs (a best effort, as `localhost` and `127.0.0.1`, or an
+ * alias, look different).
  *
  * The team's commands start from a small environment, not the deploy job's shell, which holds
  * what deploys (as of 2026-11-23): `PATH`, `HOME`, `USER`, `SHELL`, `LANG`, every `LC_*`, `TZ`,
@@ -331,9 +331,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * or a libpq variable's (as of 2026-11-23), or `--env` names an environment the config doesn't
  * have, or `--pass-env` names a variable the target's connection reads; 4 when the gate could
  * not be made: no project or a config with problems, the target not set up here, unusable,
- * unreachable, refused or not PostgreSQL 16, no git repository, the throwaway database's variable
- * unusable (or naming the target), or unset with Docker not installed or not running or an image
- * that can't be started, a ref that names no commit, a `bfloo/accepted-dangers.yaml` in the
+ * unreachable, refused or not PostgreSQL 15 to 18, no git repository, the throwaway database's
+ * variable unusable (or naming the target), or unset with Docker not installed or not running or
+ * an image that can't be started, a ref that names no commit, a `bfloo/accepted-dangers.yaml` in the
  * project's folder at the commit being deployed that breaks a rule (read and checked after the
  * target and before the throwaway database starts or a migration runs; as of 2026-11-23; a file
  * of more than 1 MiB is such a problem), a database that isn't

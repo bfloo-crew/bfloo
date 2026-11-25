@@ -91,11 +91,12 @@ pass without it. When the base or the head holds a `.gitmodules` file, the revie
 the footer of the text and under the checks in the comment, and the record has `submodules: true`.
 Nothing else changes: the exit code is the same.
 
-Only PostgreSQL 16 is supported, for the address in `BFLOO_REPLAY_DATABASE_URL` and for the image
+A review replays on PostgreSQL 16, for the address in `BFLOO_REPLAY_DATABASE_URL` and for the image
 of `--postgres-image` alike: the Bfloo CLI reads the server's version once it answers, before any
-of your commands runs, and stops when it is another major version, as the rules that judge a change
-were measured on PostgreSQL 16. A team whose migrations need extensions names an image that has
-them with `--postgres-image`, a PostgreSQL 16 one.
+of your commands runs, and stops when it is another major version. A team whose migrations need
+extensions names an image that has them with `--postgres-image`, a PostgreSQL 16 one. (The Bfloo
+CLI works with PostgreSQL 15 to 18 in all: [`bfloo gate`](gate.md) replays on the major of the
+database it checks.)
 
 **What it compares.** Tables, columns, constraints, indexes and enum types. It leaves out the
 tables it cannot judge as your schema, and lists them at the end of its report:

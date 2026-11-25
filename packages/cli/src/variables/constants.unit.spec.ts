@@ -26,22 +26,27 @@ function running(versionNumber: number, version: string): ServerFacts {
 }
 
 describe('SUPPORTED_VERSIONS', () => {
-  test('is PostgreSQL 16 alone', () => {
-    expect(SUPPORTED_VERSIONS).toEqual({ from: 16, to: 16 });
-  });
-
-  test('passes PostgreSQL 16 through versionProblem', () => {
-    expect(versionProblem(running(160_000, '16.0'), SETTINGS, SUPPORTED_VERSIONS)).toBeUndefined();
+  test('is PostgreSQL 15 to 18', () => {
+    expect(SUPPORTED_VERSIONS).toEqual({ from: 15, to: 18 });
   });
 
   test.each([
-    { version: '15.8', number: 150_008 },
-    { version: '17.2', number: 170_002 }
+    { version: '15.0', number: 150_000 },
+    { version: '16.0', number: 160_000 },
+    { version: '17.0', number: 170_000 },
+    { version: '18.0', number: 180_000 }
+  ])('passes PostgreSQL $version through versionProblem', ({ version, number }) => {
+    expect(versionProblem(running(number, version), SETTINGS, SUPPORTED_VERSIONS)).toBeUndefined();
+  });
+
+  test.each([
+    { version: '14.12', number: 140_012 },
+    { version: '19.0', number: 190_000 }
   ])(
     'makes versionProblem refuse PostgreSQL $version as the CLI says it',
     ({ version, number }) => {
       expect(versionProblem(running(number, version), SETTINGS, SUPPORTED_VERSIONS)).toBe(
-        `db.example.com:5432 runs PostgreSQL ${version}: Bfloo supports PostgreSQL 16.`
+        `db.example.com:5432 runs PostgreSQL ${version}: Bfloo supports PostgreSQL 15 to 18.`
       );
     }
   );

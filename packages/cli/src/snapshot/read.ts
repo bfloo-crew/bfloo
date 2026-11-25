@@ -115,8 +115,8 @@ function cloneOf(row: CloneRow): SnapshotClone {
  * DDL committed after the snapshot was taken. bfloo takes no lock on a team's tables to prevent
  * it: the gate must never make a production database wait (as of 2026-11-13).
  *
- * It reads PostgreSQL 16's catalogs and doesn't check the version: the caller does
- * (`versionProblem`).
+ * It reads the catalogs of PostgreSQL 15 to 18 (as of 2026-11-25) and doesn't check the version:
+ * the caller does (`versionProblem`).
  *
  * @param client - An open connection, which stays open, in a read-only transaction that sees one
  * moment.
@@ -229,7 +229,8 @@ export async function readSnapshotIn(client: Client): Promise<Snapshot> {
  * Reads the snapshot of a database: the connection opened (`openConnection`), the snapshot read in
  * a transaction that changes nothing ({@link readOnly}), and the connection ended, whatever
  * happened. Like {@link readSnapshotIn}, which it gives the read-only transaction that function
- * requires, it reads PostgreSQL 16's catalogs and leaves the version to the caller.
+ * requires, it reads the catalogs of PostgreSQL 15 to 18 (as of 2026-11-25) and leaves the version
+ * to the caller.
  *
  * @param settings - How the database is reached (`connectionSettings`).
  * @returns The snapshot; or why it couldn't be read, in a person's words (`explain`: a

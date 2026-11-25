@@ -1,5 +1,6 @@
-// `bfloo review` against the run's PostgreSQL 16 and real git repositories, with a small migrator
-// standing in for the team's tool: a pull request that passes and one that fails, one whose base
+// `bfloo review` against the run's PostgreSQL 16 (as of 2026-11-25: the tests that read the catalog
+// are meant for each of 15 to 18 and wait for `--postgres-version`) and real git repositories,
+// with a small migrator standing in for the team's tool: a pull request that passes and one that fails, one whose base
 // moved on, a rename told from a drop, the comment and the record it writes (and where), `--json`,
 // each problem with its exit code and nothing written, the install command, the checklist, and the
 // address kept out of everything printed or written
@@ -29,12 +30,7 @@ import { VERSION } from '../../program/version.ts';
 import { FINDINGS_DOCS } from '../../review/constants.ts';
 import { fakeDocker } from '../../test/docker.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
-import {
-  CLI_VERSION_WAIT,
-  MASKED_VERSION,
-  maskedVersion,
-  versionOf
-} from '../../test/server-version.fixtures.ts';
+import { MASKED_VERSION, maskedVersion, versionOf } from '../../test/server-version.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
 // The rule above and below the entries to paste, as a pipe shows it: 30 columns, two spaces in
@@ -637,8 +633,9 @@ describePostgres("the run's server", () => {
   });
 });
 
-// The tests that read the catalog through the CLI, which refuses any server but PostgreSQL 16 until
-// it reads 15 to 18 (CLI_VERSION_WAIT): on every major once it does
+// The tests that read the catalog through the CLI, which accepts PostgreSQL 15 to 18: meant for
+// every major, but waiting (as of 2026-11-25): `review` replays on 16 alone until it is told the
+// major, and refuses a throwaway database of another
 describePostgres(
   "the run's server, the catalog read through the CLI",
   () => {
@@ -904,7 +901,11 @@ describePostgres(
       });
     });
   },
-  { versions: 'every', waits: CLI_VERSION_WAIT }
+  {
+    versions: 'every',
+    waits:
+      'TODO(postgres-review-major): bfloo review replays on PostgreSQL 16 until --postgres-version (the next commit) lets it name the major of the database it is given'
+  }
 );
 
 // The rest of the command's tests, which depend on no version: once, on the primary major

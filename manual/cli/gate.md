@@ -13,21 +13,21 @@ bfloo gate --env <name> --deployed <ref> --migrate <command> [options]
 
 ## Options
 
-| Option             | Value       | Default                                                       | What it does                                                                                                                                                                                                                                       |
-| ------------------ | ----------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--env`            | `<name>`    | required                                                      | The environment in the config whose database is the target.                                                                                                                                                                                        |
-| `--deployed`       | `<ref>`     | required                                                      | The commit deployed to the target now, whose migrations the target should hold. It must be the commit running on the target.                                                                                                                       |
-| `--head`           | `<ref>`     | `HEAD`                                                        | The commit to deploy.                                                                                                                                                                                                                              |
-| `--migrate`        | `<command>` | required                                                      | The command that runs your migrations, run in a shell in each checkout.                                                                                                                                                                            |
-| `--install`        | `<command>` |                                                               | A command to run first in each checkout, such as `npm ci`.                                                                                                                                                                                         |
-| `--url-variable`   | `<name>`    | `DATABASE_URL`                                                | The variable your tool reads the database address from.                                                                                                                                                                                            |
-| `--time-limit`     | `<minutes>` | `10`                                                          | Minutes each command may run, 1 to 35791.                                                                                                                                                                                                          |
-| `--postgres-image` | `<image>`   | the pinned `postgres:<major>-alpine` of your database's major | The Docker image of the throwaway PostgreSQL, used when the Bfloo CLI starts the database itself (`BFLOO_REPLAY_DATABASE_URL` not set). It must run the same major version as your database, which today is PostgreSQL 16, the only one supported. |
-| `--pass-env`       | `<names>`   |                                                               | Variables your commands also get, by name, separated by commas. [What your commands are given](#what-your-commands-are-given) says which they get without it.                                                                                      |
-| `--accept-danger`  |             |                                                               | Lets through the dangers the project's file does not accept. Set it only in a job a person approved. Drift is never let through.                                                                                                                   |
-| `--record`         | `<file>`    |                                                               | Writes the gate record's JSON to this file.                                                                                                                                                                                                        |
-| `--json`           |             |                                                               | Prints the gate record as JSON, for scripts and agents.                                                                                                                                                                                            |
-| `-h`, `--help`     |             |                                                               | Shows the help.                                                                                                                                                                                                                                    |
+| Option             | Value       | Default                                                       | What it does                                                                                                                                                                                                               |
+| ------------------ | ----------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--env`            | `<name>`    | required                                                      | The environment in the config whose database is the target.                                                                                                                                                                |
+| `--deployed`       | `<ref>`     | required                                                      | The commit deployed to the target now, whose migrations the target should hold. It must be the commit running on the target.                                                                                               |
+| `--head`           | `<ref>`     | `HEAD`                                                        | The commit to deploy.                                                                                                                                                                                                      |
+| `--migrate`        | `<command>` | required                                                      | The command that runs your migrations, run in a shell in each checkout.                                                                                                                                                    |
+| `--install`        | `<command>` |                                                               | A command to run first in each checkout, such as `npm ci`.                                                                                                                                                                 |
+| `--url-variable`   | `<name>`    | `DATABASE_URL`                                                | The variable your tool reads the database address from.                                                                                                                                                                    |
+| `--time-limit`     | `<minutes>` | `10`                                                          | Minutes each command may run, 1 to 35791.                                                                                                                                                                                  |
+| `--postgres-image` | `<image>`   | the pinned `postgres:<major>-alpine` of your database's major | The Docker image of the throwaway PostgreSQL, used when the Bfloo CLI starts the database itself (`BFLOO_REPLAY_DATABASE_URL` not set). It must run the same major version as your database (PostgreSQL 15, 16, 17 or 18). |
+| `--pass-env`       | `<names>`   |                                                               | Variables your commands also get, by name, separated by commas. [What your commands are given](#what-your-commands-are-given) says which they get without it.                                                              |
+| `--accept-danger`  |             |                                                               | Lets through the dangers the project's file does not accept. Set it only in a job a person approved. Drift is never let through.                                                                                           |
+| `--record`         | `<file>`    |                                                               | Writes the gate record's JSON to this file.                                                                                                                                                                                |
+| `--json`           |             |                                                               | Prints the gate record as JSON, for scripts and agents.                                                                                                                                                                    |
+| `-h`, `--help`     |             |                                                               | Shows the help.                                                                                                                                                                                                            |
 
 An empty text counts as left out for every option except `--time-limit`, which refuses it.
 
@@ -45,7 +45,7 @@ address is written in the config is in [the config file](config.md).
 
 **It reads the target without writing.** The Bfloo CLI makes the connection as
 [`bfloo ping`](ping.md) does (variables from your shell first, then the `.env` files the
-environment lists), checks that the server runs PostgreSQL 16, and reads the structure in a
+environment lists), checks that the server runs PostgreSQL 15 to 18, and reads the structure in a
 read-only transaction. It keeps no history and writes nothing to the target, and the address and
 password are never printed.
 
@@ -691,7 +691,7 @@ The gate could not be made (`4`) when:
 
 - there is no project, or its config has problems;
 - the environment lists no database or several, or a variable its connection reads is not set;
-- the target cannot be reached, refuses the connection, or is not PostgreSQL 16;
+- the target cannot be reached, refuses the connection, or is not PostgreSQL 15 to 18;
 - the folder is in no git repository, or `--deployed` or `--head` names no commit;
 - `BFLOO_REPLAY_DATABASE_URL` is unusable or names the target, or it is not set and Docker is not
   installed, not running or cannot start the image;
@@ -1148,9 +1148,9 @@ The target answers but runs a PostgreSQL version the gate does not work with:
 
   database   main
   address    localhost:54999
-  why        localhost:54999 runs PostgreSQL 17.12: Bfloo supports PostgreSQL 16.
+  why        localhost:54999 runs PostgreSQL 14.12: Bfloo supports PostgreSQL 15 to 18.
 
-  Next: use a database on PostgreSQL 16, the versions the gate works with.
+  Next: use a database on PostgreSQL 15 to 18, the versions the gate works with.
 ```
 
 The throwaway database is the target:

@@ -37,7 +37,8 @@ order. For each database:
 2. The connection's settings are checked before anything is sent: an address that cannot be read,
    a port that is not a port, a weak TLS mode (see [TLS](#tls)).
 3. It connects, and runs one read-only transaction.
-4. It checks the server runs PostgreSQL 16.
+4. It checks the server runs PostgreSQL 15 to 18 (see
+   [Supported PostgreSQL versions](#supported-postgresql-versions)).
 
 ### What read-only means
 
@@ -61,12 +62,17 @@ It names itself to the server as `bfloo` (`application_name`), so you can see it
 - It never connects over a Unix socket. It connects over TCP.
 - It never retries.
 
-### PostgreSQL 16 only
+### Supported PostgreSQL versions
 
-A server that reports another major version fails, and its line says which version it runs and
-that PostgreSQL 16 is the one supported: `127.0.0.1:54704 runs PostgreSQL 17.12: Bfloo supports
-PostgreSQL 16.` There is no option to change this. The version is read
-from the server's own answer, so a provider that runs PostgreSQL 16 passes.
+The Bfloo CLI works with PostgreSQL 15, 16, 17 and 18. A server that reports another major version
+fails, and its line says which version it runs and which are supported:
+
+```text
+127.0.0.1:54704 runs PostgreSQL 14.12: Bfloo supports PostgreSQL 15 to 18.
+```
+
+There is no option to change this. The version is read from the server's own answer, so a provider
+that runs one of the four passes.
 
 ### Time limits
 

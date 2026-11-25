@@ -61,10 +61,7 @@ const NOTHING_FOUND = '• No PostgreSQL address in .env.local, .env.development
 const DONE = 'bfloo init · done · wrote bfloo/config.yaml';
 
 // The rows every summary of the common plan shows
-const ROWS = [
-  '  database      shop, PostgreSQL 16',
-  '  environment   local, reads DATABASE_URL from .env.local'
-];
+const ROWS = ['  database      shop', '  environment   local, reads DATABASE_URL from .env.local'];
 
 // What to run next once an address was found
 const NEXT = [
@@ -195,7 +192,7 @@ describe('planLines', () => {
 
     expect(planLines(plan)).toEqual([
       say`bfloo init will write ${asPath('bfloo/config.yaml')}`,
-      ['  ', 'database', '      ', HANG, asName('shop'), ', PostgreSQL 16'],
+      ['  ', 'database', '      ', HANG, asName('shop')],
       [
         '  ',
         'environment',
@@ -220,7 +217,7 @@ describe('planLines', () => {
   test('leaves the notes out when asked to', () => {
     expect(shown(planLines(planWithNothingFound(), false))).toEqual([
       'bfloo init will write bfloo/config.yaml',
-      '  database      shop, PostgreSQL 16',
+      '  database      shop',
       '  environment   local, reads DATABASE_URL from .env.local (not set yet)',
       '  .gitignore    gets .env.local'
     ]);
@@ -257,7 +254,7 @@ describe('renderInit', () => {
         asPath('bfloo/config.yaml')
       ],
       [],
-      ['  ', 'database', '      ', HANG, asName('shop'), ', PostgreSQL 16'],
+      ['  ', 'database', '      ', HANG, asName('shop')],
       [
         '  ',
         'environment',
@@ -381,7 +378,7 @@ describe('renderInit', () => {
     expect(summary({ ...planWithNothingFound(), git: KEPT_OUT }, WRITTEN)).toEqual([
       DONE,
       '',
-      '  database      shop, PostgreSQL 16',
+      '  database      shop',
       '  environment   local, reads DATABASE_URL from .env.local (not set yet)',
       `  ${NOTHING_FOUND}`,
       '  ✓ .env.local is kept out of git',
@@ -406,7 +403,7 @@ describe('renderInit', () => {
       '',
       "  ⚠ .env can't be read: permission denied, so it wasn't looked in",
       '',
-      '  database      shop, PostgreSQL 16',
+      '  database      shop',
       "  environment   local, reads DATABASE_URL from .env (can't be read)",
       '  • No PostgreSQL address in the files bfloo could read, or your shell',
       '  ✓ .env is kept out of git',
@@ -630,7 +627,7 @@ describe('initJson', () => {
       project: '/work/shop',
       config: 'bfloo/config.yaml',
       written: true,
-      engine: { name: 'postgresql', version: '16' },
+      engine: { name: 'postgresql' },
       database: 'shop',
       environment: 'local',
       connection: {

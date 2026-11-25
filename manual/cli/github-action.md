@@ -175,7 +175,7 @@ The Bfloo CLI sees only the database's structure at the merge base and at the he
 done in two steps is told as one change: see
 [what the Bfloo CLI sees and does not](findings.md#what-the-bfloo-cli-sees-and-what-it-does-not).
 
-Only PostgreSQL 16 is supported. The review reads structure, never rows.
+The review replays on PostgreSQL 16 here. It reads structure, never rows.
 
 ## An example for a Prisma project
 

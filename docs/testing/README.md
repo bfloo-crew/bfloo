@@ -83,7 +83,7 @@ Ask each command seven questions, and each answer that names a refusal is a test
   doesn't exist, a password pasted where a variable belongs, a file whose aliases would expand into
   gigabytes, a `.env` line with odd quoting.
 - **When?** Expired or out of date: a server certificate past its date, a server that runs
-  PostgreSQL 17 when Bfloo supports 16.
+  PostgreSQL 14 when Bfloo supports 15 to 18.
 - **How many?** Every environment and every database, each reported: one connection that fails
   doesn't hide the others, and doesn't stop them being checked.
 - **Twice, or together?** `bfloo init` run a second time refuses, and leaves the first file as it

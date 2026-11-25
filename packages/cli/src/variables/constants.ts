@@ -47,14 +47,12 @@ export const PART_NAMES = [
 export const CONNECTION_LIMITS: Limits = { connect: 10_000, query: 10_000 };
 
 /**
- * The PostgreSQL major version bfloo works with: a server running another is refused, as what
- * bfloo reads from it can't be trusted there. Bfloo's choice, not PostgreSQL's (16 alone, as of
- * 2026-10-19).
+ * The PostgreSQL major versions the CLI works with, the ends included: a server running another
+ * is refused, as what bfloo reads from it can't be trusted there. Bfloo's choice, not
+ * PostgreSQL's (15 to 18, as of 2026-11-25; 16 alone before). Every major in it has an image
+ * (`POSTGRES_IMAGES`).
  */
-export const SUPPORTED_MAJOR = 16;
-
-/** The PostgreSQL major versions the CLI works with, the ends included: `SUPPORTED_MAJOR` alone. */
-export const SUPPORTED_VERSIONS: VersionRange = { from: SUPPORTED_MAJOR, to: SUPPORTED_MAJOR };
+export const SUPPORTED_VERSIONS: VersionRange = { from: 15, to: 18 };
 
 /**
  * The words of `bfloo/config.yaml`'s keys as the connection's messages name them: the keys marked,

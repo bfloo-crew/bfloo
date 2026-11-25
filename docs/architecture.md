@@ -610,7 +610,7 @@ this list: a change that adds, moves or removes a file updates it.
   codes whose severity depends on a fact: a type change by what PostgreSQL does, a constraint or
   an index replaced by whether a rule is enforced, a constraint made again by whether its name
   changed),
-  `type-changes.ts` (what PostgreSQL 16 does when a column's type changes: whether it rewrites the
+  `type-changes.ts` (what PostgreSQL 15 to 18 do when a column's type changes: whether it rewrites the
   table and whether it can fail on a row, for the pairs measured, else unknown), `new-columns.ts`
   (the columns a diff adds with nothing to fill them, which a new foreign key or unique key over
   only them cannot be broken by, assuming the migration does not fill them first, which the diff
@@ -723,8 +723,7 @@ this list: a change that adds, moves or removes a file updates it.
 - **`test`**, test only: the fixtures shared across folders, such as `stacks.fixtures.ts`
   (what every stack's spec shares: a stack's SQL read as text, and a listing of what a database
   holds, made from the catalog and from a snapshot), `server-version.fixtures.ts`
-  (the version of the run's server for the command specs, masked out of their expected texts, and
-  `CLI_VERSION_WAIT`, why the command specs that read the catalog wait to run on 16 only), and
+  (the version of the run's server for the command specs, masked out of their expected texts), and
   `node-trees.fixtures.ts` with `node-trees.unit.spec.ts` (a node tree written on 16 rewritten to
   read on another major, for the specs that pin stored forms). A stack's two SQL files, its schema at a
   pull request's base and its migration, are in `test/stacks/<tool>/` (folders `prisma/`,

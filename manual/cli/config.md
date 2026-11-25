@@ -19,7 +19,7 @@ Which commands read the file:
 - [`bfloo review`](review.md) needs no config. It runs in any git repository.
 - [`bfloo init`](init.md) writes it.
 
-The Bfloo CLI works with PostgreSQL 16 only.
+The Bfloo CLI works with PostgreSQL 15 to 18.
 
 ## The file `bfloo init` writes
 
@@ -447,7 +447,7 @@ Comments are welcome anywhere.
 - `bfloo env` shows where each variable the file reads comes from.
 - `bfloo ping` connects to each database, read-only, in a transaction it rolls back, and says
   whether it can be reached, safely: the server's version, the role, whether it is a superuser,
-  and the connection's TLS. Each query has 10 seconds. A server other than PostgreSQL 16 fails.
+  and the connection's TLS. Each query has 10 seconds. A server other than PostgreSQL 15 to 18 fails.
 
 Every command takes `--json`, for scripts and agents; with it, `env`, `ping` and `gate` list every
 problem of the file, not only the first 20. The shapes are on [the JSON page](json.md).

@@ -450,7 +450,7 @@ const CONFIG_PROBLEMS: Problem[] = [
 const INIT: Text = [
   verdictLine('init', { label: 'done', tone: 'green' }, ['wrote ', asPath('bfloo/config.yaml')]),
   [],
-  indented(columnLine(['database'], 14, [asName('shop'), ', PostgreSQL 16']), 2),
+  indented(columnLine(['database'], 14, [asName('shop')]), 2),
   indented(
     columnLine(['environment'], 14, [
       asName('local'),
@@ -669,7 +669,7 @@ describe('the gallery of ping, env and init', () => {
       [
         'bfloo init · done · wrote bfloo/config.yaml',
         '',
-        '  database      shop, PostgreSQL 16',
+        '  database      shop',
         '  environment   local, reads DATABASE_URL from .env',
         '  ✓ .env added to .gitignore',
         '',

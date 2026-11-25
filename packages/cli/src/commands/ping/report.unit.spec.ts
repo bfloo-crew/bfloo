@@ -573,9 +573,9 @@ describe('pingJson, the message of a failed connection', () => {
     expect(
       messageOf({
         kind: 'unsupported_version',
-        message: ['h:1 runs PostgreSQL 17.2: Bfloo supports PostgreSQL 16.']
+        message: ['h:1 runs PostgreSQL 14.12: Bfloo supports PostgreSQL 15 to 18.']
       })
-    ).toBe('h:1 runs PostgreSQL 17.2: Bfloo supports PostgreSQL 16.');
+    ).toBe('h:1 runs PostgreSQL 14.12: Bfloo supports PostgreSQL 15 to 18.');
     expect(messageOf({ kind: 'settings', message: ['it asks for x, with:'] })).toBe(
       'it asks for x, with:'
     );

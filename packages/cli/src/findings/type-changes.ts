@@ -1,6 +1,7 @@
 // What PostgreSQL does when a column's type changes: whether it rewrites the table, and whether it
-// can fail on, or alter, a row that exists. Only the cases measured against PostgreSQL 16 are
-// known; any other pair is unknown (as of 2026-11-14)
+// can fail on, or alter, a row that exists. Only the cases measured against PostgreSQL 15 to 18 are
+// known (as of 2026-11-25: the spec holds each on all four; 16 alone before); any other pair is
+// unknown
 
 /** What `ALTER COLUMN … TYPE` does for one pair of types; `null` for what is not known. */
 export interface TypeChangeFacts {
@@ -53,8 +54,8 @@ const INTEGER_DIGITS = new Map<string, number>([
 
 /**
  * What a change from a `numeric` type to `smallint`, `integer` or `bigint` can do to a value
- * (measured against PostgreSQL 16, which always rewrites the table for it): it rounds a value that
- * has decimals, and fails (22003) on a value out of the integer type's range. A `NaN`, which any
+ * (measured against PostgreSQL 15 to 18, which always rewrite the table for it, as of 2026-11-25):
+ * it rounds a value that has decimals, and fails (22003) on a value out of the integer type's range. A `NaN`, which any
  * numeric column can hold, is not counted: PostgreSQL refuses to make `NaN` an integer, so the
  * change fails on a row that holds it (as of 2026-11-14).
  *

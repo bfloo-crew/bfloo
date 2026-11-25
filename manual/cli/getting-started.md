@@ -383,7 +383,7 @@ bfloo init
 ```text
 bfloo init · done · wrote bfloo/config.yaml
 
-  database      shop, PostgreSQL 16
+  database      shop
   environment   local, reads DATABASE_URL from .env
   ✓ .env added to .gitignore
 
@@ -392,7 +392,7 @@ bfloo init · done · wrote bfloo/config.yaml
   2. bfloo ping   connect, read-only, and check it
 ```
 
-It made the folder `bfloo/`, holding `config.yaml`. In `database   shop, PostgreSQL 16`, `shop` is
+It made the folder `bfloo/`, holding `config.yaml`. In `database   shop`, `shop` is
 the database's name in the config: `bfloo init` took it from the project's folder.
 
 The config holds the name of the variable, never its value. [The config file](config.md) tells
