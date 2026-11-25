@@ -4,10 +4,10 @@
 // for each failed test, and the `N pass` summary when a lane of a package ends), and the progress
 // file the test script and its setup add lines to (`PROGRESS_VARIABLE` in the harness): the
 // package's name, a tab and `files`, a tab and a number as a run starts, which says how many spec
-// files its lanes will run, then `test` as each test ends and `file` as each spec file ends, and,
-// when a run failed, `failure-log` and the path of its log (as of 2026-11-23). The files
-// done are counted against the sum of the numbers announced, so the total is the run's own (as of
-// 2026-11-21)
+// files the lanes of all passes will run, then `test` as each test ends and `file` as each spec
+// file ends, and, when a run failed, `failure-log` and the path of its log (as of 2026-11-23). The
+// files done are counted against the sum of the numbers announced, so the total is the run's own
+// (as of 2026-11-21)
 
 import { withoutControlCodes } from './plain-text.ts';
 import {
@@ -44,9 +44,9 @@ export interface TestProgress {
   output: (source: 'stdout' | 'stderr', text: string) => void;
   /**
    * Takes the progress file as it stands: a line for the files a package's run will run (the
-   * package's name, `files` and their number, both lanes', as the run starts), for each test that ended (the name and `test`)
-   * and for each spec file that ended (the name and `file`), the fields separated by a tab. A last
-   * line not yet ended is left out.
+   * package's name, `files` and their number, the lanes' of all passes, as the run starts), for
+   * each test that ended (the name and `test`) and for each spec file that ended (the name and
+   * `file`), the fields separated by a tab. A last line not yet ended is left out.
    *
    * @param text - The whole file so far.
    */

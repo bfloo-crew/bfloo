@@ -1,8 +1,9 @@
 // Test only: what the test script (run.ts) tells the spec files it runs, and what verify tells the
 // test script, through their environment, and the check the helpers make before they rely on it;
-// and what the scripts and the specs share about the PostgreSQL images (the majors the tests run on,
-// the primary one, and the reader of the Dockerfile that pins them), here because runner/ reads
-// nothing else of the harness and the specs' helpers read nothing of runner/
+// and what the scripts and the specs share about the PostgreSQL images (the majors the tests run
+// on, the primary one, the reader of the Dockerfile that pins them, and the variable that picks the
+// majors a run takes), here because runner/ reads nothing else of the harness and the specs'
+// helpers read nothing of runner/
 
 /** The variable the test script sets to `1` for every spec file it runs. */
 export const HARNESS_VARIABLE = 'BFLOO_TEST_HARNESS';
@@ -12,8 +13,9 @@ export const BINARY_VARIABLE = 'BFLOO_TEST_BINARY';
 
 /**
  * The variable holding the PostgreSQL server the test script started for this run, as JSON:
- * `{ "host": "127.0.0.1", "port": 55830, "user": "postgres", "password": "…" }`, and `"tls"` with
- * `"authority"`, `"otherAuthority"`, `"names"` and `"expired"` when it has TLS.
+ * `{ "host": "127.0.0.1", "port": 55830, "user": "postgres", "password": "…", "major": 16 }`, and
+ * `"tls"` with `"authority"`, `"otherAuthority"`, `"names"` and `"expired"` when it has TLS. A run
+ * of several passes describes the server of the pass each spec file runs in.
  */
 export const POSTGRES_VARIABLE = 'BFLOO_TEST_POSTGRES';
 
@@ -50,6 +52,8 @@ export interface PostgresServer {
   user: string;
   /** The superuser's password, made for the run or the playground. */
   password: string;
+  /** The PostgreSQL major it runs, the one its container was started for. */
+  major: PostgresMajor;
   /** Its TLS, when it has it: left out when the run had no openssl to make the certificates. */
   tls?: ServerTls;
 }
@@ -71,6 +75,23 @@ export const TLS_SKIPPED_VARIABLE = 'BFLOO_TEST_TLS_SKIPPED';
  * `<spec file> > <suite>` per line, for the test script to list after the run.
  */
 export const SKIP_LOG_VARIABLE = 'BFLOO_TEST_SKIP_LOG';
+
+/**
+ * The variable holding the file where `describePostgres` adds each suite that waits, one
+ * `<spec file> > <suite>: <TODO text>` per line (the text is the suite's `waits` option), for the
+ * test script to list once, apart from the suites skipped, at the end of the run. A suite waits
+ * when it runs on every PostgreSQL major but cannot yet, and so is skipped on every major but the
+ * primary one.
+ */
+export const WAITING_LOG_VARIABLE = 'BFLOO_TEST_WAITING_LOG';
+
+/**
+ * The variable that sets which PostgreSQL majors the run takes: `all` for every one of
+ * {@link POSTGRES_MAJORS}, or one major (`15`, `16`, `17` or `18`). Left out, a whole run (no path
+ * filter and no test name pattern among the person's arguments) takes all of them, and a run
+ * given either takes the primary major only. Any other value ends the run with exit code 1.
+ */
+export const VERSIONS_VARIABLE = 'BFLOO_TEST_POSTGRES_VERSIONS';
 
 /**
  * The variable holding the file where the test script adds a line about the run that `verify`
@@ -120,10 +141,12 @@ export const WORKERS_VARIABLE = 'BFLOO_TEST_WORKERS';
 export const TEST_ROLE_PREFIX = 'bfloo_test_';
 
 /**
- * What the name of a role begins with for the server to refuse it without TLS, the test script's
- * access rules: `testRole`'s kind `tls_only`.
+ * The name of the group role the server refuses without TLS, in the test script's access rules
+ * (`hostnossl all +<group> all reject`, which every major reads): `testRole`'s kind `tls_only`
+ * makes its role a member. The container creates the group once, when it starts with TLS; it begins
+ * with {@link TEST_ROLE_PREFIX}, so a spec that reads every role leaves it out.
  */
-export const TLS_ONLY_ROLE_PREFIX = `${TEST_ROLE_PREFIX}tls_only_`;
+export const TLS_ONLY_GROUP = `${TEST_ROLE_PREFIX}tls_only`;
 
 /**
  * The PostgreSQL majors the tests run on, in the order the Dockerfile's stages (`pg15` to `pg18`)
@@ -139,6 +162,17 @@ export type PostgresMajor = (typeof POSTGRES_MAJORS)[number];
  * 2026-11-25), which the specs run on by default.
  */
 export const PRIMARY_MAJOR: PostgresMajor = 16;
+
+/**
+ * Reads a major from a value that comes from outside the code (the server's JSON, a variable).
+ *
+ * @param value - The value, such as `17` or `'17'`; any other text, number or type is no major.
+ * @returns The major of {@link POSTGRES_MAJORS} it names, or `undefined` when it names none.
+ */
+export function postgresMajorOf(value: unknown): PostgresMajor | undefined {
+  // Compared with each major's own text, so `'017'` or `'17.0'` name none
+  return POSTGRES_MAJORS.find((major) => major === value || String(major) === value);
+}
 
 // What a stage's image reads as: PostgreSQL's alpine image, its tag's major, pinned by digest
 const STAGE_IMAGE = /^postgres:(\d+)-alpine@sha256:[0-9a-f]{64}$/;

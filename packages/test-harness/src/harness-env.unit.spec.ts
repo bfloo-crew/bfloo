@@ -1,10 +1,10 @@
 // `imagesFrom`, the one reader of the Dockerfile that pins the PostgreSQL images: the four stages
 // read, and each way a Dockerfile can fail to hold exactly pg15 to pg18, refused with a message
-// that says which
+// that says which; and `postgresMajorOf`, which reads a major from a value that comes from outside
 
 import { describe, expect, test } from 'bun:test';
 
-import { imagesFrom } from './harness-env.ts';
+import { imagesFrom, postgresMajorOf } from './harness-env.ts';
 
 // A digest of 64 hexadecimal digits, made of one digit repeated, so a stage's image is told apart
 const digest = (digit: string) => `sha256:${digit.repeat(64)}`;
@@ -111,5 +111,32 @@ describe('imagesFrom', () => {
         `Stage pg17 names ${padded}, an image of PostgreSQL 017: a stage's tag is its own major.`
       )
     );
+  });
+});
+
+describe('postgresMajorOf', () => {
+  test.each([
+    { value: 15, major: 15 },
+    { value: 18, major: 18 },
+    { value: '16', major: 16 },
+    { value: '17', major: 17 }
+  ])('reads $value as the major $major', ({ value, major }) => {
+    expect(postgresMajorOf(value)).toBe(major);
+  });
+
+  test.each([
+    { value: 14 },
+    { value: 19 },
+    { value: '016' },
+    { value: '17.0' },
+    { value: ' 17' },
+    { value: '' },
+    { value: 'all' },
+    { value: 16.5 },
+    { value: null },
+    { value: undefined },
+    { value: [16] }
+  ])('reads $value as no major', ({ value }) => {
+    expect(postgresMajorOf(value)).toBeUndefined();
   });
 });

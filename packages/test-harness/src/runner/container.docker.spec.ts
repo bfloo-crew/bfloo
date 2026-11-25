@@ -45,7 +45,7 @@ describePostgres('a container labelled apart from the test runs', () => {
     onTestFinished(() => {
       removeRunContainers(name, LABEL);
     });
-    await startPostgres(IMAGE, name, undefined, LABEL);
+    await startPostgres(IMAGE, PRIMARY_MAJOR, name, undefined, LABEL);
     const [started] = labelledContainers(LABEL).filter(({ value }) => value === name);
 
     sweepLeftovers(hostname());
@@ -72,7 +72,7 @@ describePostgres('a container started without certificates', () => {
     onTestFinished(() => {
       removeRunContainers(name, LABEL);
     });
-    const server = await startPostgres(IMAGE, name, undefined, LABEL);
+    const server = await startPostgres(IMAGE, PRIMARY_MAJOR, name, undefined, LABEL);
     await waitUntilReady(server, () => hasStopped(name, LABEL));
     const client = new Client({ ...server, database: 'postgres' });
     await client.connect();
@@ -88,7 +88,7 @@ describePostgres('a container started without certificates', () => {
     onTestFinished(() => {
       removeRunContainers(name, LABEL);
     });
-    const server = await startPostgres(IMAGE, name, undefined, LABEL);
+    const server = await startPostgres(IMAGE, PRIMARY_MAJOR, name, undefined, LABEL);
     await waitUntilReady(server, () => hasStopped(name, LABEL));
 
     const accepted = await requireMajor(server, PRIMARY_MAJOR);
@@ -125,7 +125,7 @@ describePostgres('a removed container', () => {
     onTestFinished(() => {
       removeRunContainers(name, LABEL);
     });
-    await startPostgres(IMAGE, name, undefined, LABEL);
+    await startPostgres(IMAGE, PRIMARY_MAJOR, name, undefined, LABEL);
     const [started] = labelledContainers(LABEL).filter(({ value }) => value === name);
     const volumes = volumesOf(started?.id ?? '');
 

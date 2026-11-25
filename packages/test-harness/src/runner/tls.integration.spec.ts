@@ -1,6 +1,6 @@
 // The run's TLS: the certificates openssl makes and what they are for, the server taking TLS with
-// them and refusing a `tls_only` role (`testRole`'s kind) without, and an openssl that fails or
-// isn't there
+// them and refusing a `tls_only` role (`testRole`'s kind, a member of the group the container
+// makes) without, and an openssl that fails or isn't there
 
 import { describe, expect, test } from 'bun:test';
 import { createPrivateKey, X509Certificate } from 'node:crypto';
@@ -38,8 +38,8 @@ function bin(openssl?: string): string {
 const BROKEN = '[ "$1" = version ] && exit 0\necho "unable to load the key" >&2\nexit 1\n';
 
 // Runs JavaScript that has the module under test as `tls` in a process of its own, with the PATH
-// given, as this process's own PATH, through which openssl is found, can't change. The code reads anything else
-// it needs from the environment given, never from text pasted into it
+// given, as this process's own PATH, through which openssl is found, can't change. The code reads
+// anything else it needs from the environment given, never from text pasted into it
 function withPath(path: string, code: string, env: Record<string, string> = {}) {
   return runProcess(
     [
@@ -218,6 +218,26 @@ describePostgres(
 
         expect(await refusal(connection, { ...role, ssl: false })).toMatchObject({
           code: '28000'
+        });
+      });
+
+      test('makes the group once, as the container starts, and only a tls_only role its member', async () => {
+        const { connection, sql } = await freshDatabase();
+        const tlsOnly = await testRole(connection, sql, 'tls_only');
+        const app = await testRole(connection, sql, 'app');
+
+        const { rows } = await sql.query<{ member: string }>(
+          'SELECT m.rolname AS member FROM pg_auth_members a JOIN pg_roles g ON g.oid = a.roleid JOIN pg_roles m ON m.oid = a.member WHERE g.rolname = $1 AND m.rolname = ANY($2)',
+          ['bfloo_test_tls_only', [tlsOnly.user, app.user]]
+        );
+        const groups = await sql.query<{ canlogin: boolean }>(
+          'SELECT rolcanlogin AS canlogin FROM pg_roles WHERE rolname = $1',
+          ['bfloo_test_tls_only']
+        );
+
+        expect({ members: rows, groups: groups.rows }).toEqual({
+          members: [{ member: tlsOnly.user }],
+          groups: [{ canlogin: false }]
         });
       });
 

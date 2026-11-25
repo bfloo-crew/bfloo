@@ -35,7 +35,8 @@ comment that you're on it, and open a draft pull request early.
   another number, such as the 2 of CI's runner, set `BFLOO_TEST_WORKERS` to a positive whole number:
   `BFLOO_TEST_WORKERS=2 bun run test`. The results never depend on it, only the time. A spec that
   runs `docker` itself is named `*.docker.spec.ts` (`docs/testing/README.md`, "Lanes and
-  workers").
+  workers"). `BFLOO_TEST_POSTGRES_VERSIONS` (`all` or one major, `15` to `18`) picks the
+  PostgreSQL majors a run takes (`docs/testing/README.md`, "Lanes and workers").
 
 ## Making a change
 

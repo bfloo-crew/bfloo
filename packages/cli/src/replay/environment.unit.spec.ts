@@ -22,6 +22,7 @@ function inputWith(rest: Partial<ReplayInput> = {}): ReplayInput {
       port: 5432,
       user: 'u',
       password: 'secret-password',
+      major: 16,
       database: 'd'
     }),
     url: 'postgresql://u:secret-password@localhost:5432/d',

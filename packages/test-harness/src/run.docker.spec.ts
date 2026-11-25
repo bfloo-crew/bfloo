@@ -5,7 +5,7 @@
 // itself, so it is a `*.docker.spec.ts` and runs in the container lane
 
 import { describe, expect, onTestFinished, test } from 'bun:test';
-import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism, hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
@@ -14,6 +14,7 @@ import { imagesFrom, PRIMARY_MAJOR } from './harness-env.ts';
 import { describePostgres } from './postgres.ts';
 import { runProcess } from './process.ts';
 import { HARNESS_FOLDER, POSTGRES_DOCKERFILE, RUN_LABEL } from './runner/plan.ts';
+import { primaryOnlyNote } from './runner/versions.ts';
 import { tempFolder } from './temp-folder.ts';
 import { project } from './test/project.fixtures.ts';
 import { RUN_SCRIPT, SLOW, testScript } from './test/run-script.fixtures.ts';
@@ -23,6 +24,14 @@ const HARNESS_INDEX = join(HARNESS_FOLDER, 'src', 'index.ts');
 
 // pg as the harness has it: a project in a temporary folder has no node_modules of its own
 const PG_MODULE = Bun.resolveSync('pg', HARNESS_FOLDER);
+
+// How long a nested run over all four majors may take, in milliseconds (as of 2026-11-25): four
+// servers started one after another, each ready in under a second where the images are on the
+// machine, and a pull of the images that are not
+const FOUR_SERVERS = 90_000;
+
+// A test's own limit for such a nested run, above the run's, so the run's own message comes first
+const FOUR_SERVERS_TEST = 100_000;
 
 // How long a test waits for a nested run to have its PostgreSQL started and its first spec
 // running: up to 6.4 s on CI's two-core runner with the CLI's tests beside it (measured on
@@ -375,6 +384,41 @@ describePostgres('the test script, in a package whose specs use PostgreSQL, with
   );
 
   test(
+    'makes a tls_only role a plain one where the run had no openssl, so no group is there to refuse it',
+    async () => {
+      const folder = project({
+        'src/a.integration.spec.ts':
+          "import { expect, test } from 'bun:test';\n" +
+          "import { writeFileSync } from 'node:fs';\n" +
+          `import { Client } from '${PG_MODULE}';\n` +
+          `import { describePostgres, freshDatabase, testRole } from '${HARNESS_INDEX}';\n` +
+          "describePostgres('roles', () => {\n" +
+          "  test('connects', async () => {\n" +
+          '    const { connection, sql } = await freshDatabase();\n' +
+          "    const role = await testRole(connection, sql, 'tls_only');\n" +
+          '    const client = new Client({ ...connection, ...role, ssl: false });\n' +
+          '    await client.connect();\n' +
+          "    expect((await client.query('SELECT 1 AS one')).rows).toEqual([{ one: 1 }]);\n" +
+          '    await client.end();\n' +
+          "    writeFileSync('connected.txt', '');\n" +
+          '  });\n' +
+          '});\n'
+      });
+
+      const run = await testScript(folder, [], { ...dockerEnvironment(), PATH: withoutOpenssl() });
+
+      expect({
+        exitCode: run.exitCode,
+        connected: existsSync(join(folder, 'connected.txt'))
+      }).toEqual({
+        exitCode: 0,
+        connected: true
+      });
+    },
+    SLOW
+  );
+
+  test(
     'fails a test that leaves a connection to its database open',
     async () => {
       const folder = project({
@@ -398,6 +442,379 @@ describePostgres('the test script, in a package whose specs use PostgreSQL, with
       expect(run.stderr).toContain(
         "A connection to the test's database was still open when the test ended: the code under test, or the test, left one behind."
       );
+    },
+    SLOW
+  );
+});
+
+// The option that declares a suite for every major, written in two pieces: the test script reads a
+// spec file's text loosely and refuses `*.docker.spec.ts` files that hold it (versions.ts), as this
+// one is
+const EVERY_OPTION = "versions: 'ev" + "ery'";
+
+// A spec file of three suites, each of whose tests notes the suite's kind, the major and the port
+// of its server in ran.log: one declared for every major, a plain one, and one declared for every
+// major that waits. `inEvery` is more code for the test of the suite for every major
+const versionsSpec = (inEvery = '') =>
+  "import { expect, test } from 'bun:test';\n" +
+  "import { appendFileSync } from 'node:fs';\n" +
+  `import { describePostgres, freshDatabase } from '${HARNESS_INDEX}';\n` +
+  'async function noted(kind: string) {\n' +
+  '  const { connection } = await freshDatabase();\n' +
+  '  appendFileSync("ran.log", `${kind} ${connection.major} ${connection.port}\\n`);\n' +
+  '  expect([15, 16, 17, 18]).toContain(connection.major);\n' +
+  '  return connection;\n' +
+  '}\n' +
+  "describePostgres('everywhere', () => {\n" +
+  "  test('works', async () => {\n" +
+  "    const connection = await noted('every');\n" +
+  `    ${inEvery}\n` +
+  '  });\n' +
+  `}, { ${EVERY_OPTION} });\n` +
+  "describePostgres('plain', () => {\n" +
+  "  test('works', async () => { await noted('plain'); });\n" +
+  '});\n' +
+  "describePostgres('waiting', () => {\n" +
+  "  test('works', async () => { await noted('waiting'); });\n" +
+  `}, { ${EVERY_OPTION}, waits: 'TODO(spec): later' });\n`;
+
+// What ran.log of a nested run says ran, as `<kind> <major>`, in order, and the ports of the
+// servers it ran against
+function ranIn(folder: string): { ran: string[]; ports: string[] } {
+  const lines = readFileSync(join(folder, 'ran.log'), 'utf8').split('\n').filter(Boolean);
+  return {
+    ran: lines.map((line) => line.split(' ').slice(0, 2).join(' ')),
+    ports: lines.map((line) => line.split(' ')[2] ?? '')
+  };
+}
+
+// The IDs of the containers, running or not, that publish a port
+function publishing(port: string): string {
+  return Bun.spawnSync([
+    'docker',
+    'ps',
+    '--all',
+    '--quiet',
+    '--filter',
+    `publish=${port}`
+  ]).stdout.toString();
+}
+
+// These run the script over all four servers, which Docker starts one after another
+describePostgres('the test script, over the PostgreSQL majors', () => {
+  // What a whole run over all four majors left, read once for the three tests below: a nested run
+  // takes a minute, and its folder is removed when the test that made it ends, so what they check
+  // is read from it before
+  let whole:
+    | Promise<{
+        run: Awaited<ReturnType<typeof testScript>>;
+        announced: string[];
+        ran: string[];
+        containersLeft: string;
+      }>
+    | undefined;
+
+  // The whole run, made by the first test that asks and shared with the others
+  const wholeRun = () =>
+    (whole ??= (async () => {
+      const folder = project({ 'src/a.integration.spec.ts': versionsSpec() });
+      const progress = join(tempFolder(), 'progress.txt');
+
+      const run = await testScript(
+        folder,
+        [],
+        { ...dockerEnvironment(), BFLOO_TEST_WORKERS: '2', BFLOO_TEST_PROGRESS: progress },
+        FOUR_SERVERS
+      );
+      const { ran, ports } = ranIn(folder);
+      return {
+        run,
+        announced: readFileSync(progress, 'utf8')
+          .split('\n')
+          .filter((line) => line.includes('\tfiles\t'))
+          .map((line) => line.replace(`${basename(folder)}\t`, '')),
+        ran,
+        containersLeft: ports.map(publishing).join('')
+      };
+    })());
+
+  test(
+    'runs a whole run in a pass for each major, with a lane for each, announces the files of all of them once, and leaves no container',
+    async () => {
+      const { run, announced, containersLeft } = await wholeRun();
+
+      expect({
+        exitCode: run.exitCode,
+        announced,
+        containersLeft,
+        lanes: run.stderr.split('\n').filter((line) => line.startsWith('Quick lane')),
+        primaryOnly: run.stderr.includes('PostgreSQL 16 only')
+      }).toEqual({
+        exitCode: 0,
+        announced: ['files\t4'],
+        containersLeft: '',
+        lanes: [
+          'Quick lane: 1 spec file, 2 workers',
+          'Quick lane, PostgreSQL 15: 1 spec file, 2 workers',
+          'Quick lane, PostgreSQL 17: 1 spec file, 2 workers',
+          'Quick lane, PostgreSQL 18: 1 spec file, 2 workers'
+        ],
+        primaryOnly: false
+      });
+    },
+    FOUR_SERVERS_TEST
+  );
+
+  test(
+    'runs a suite for every major on each of the four, and a plain one and the one that waits on the primary only',
+    async () => {
+      const { ran } = await wholeRun();
+
+      expect(ran).toEqual([
+        'every 16',
+        'plain 16',
+        'waiting 16',
+        'every 15',
+        'every 17',
+        'every 18'
+      ]);
+    },
+    FOUR_SERVERS_TEST
+  );
+
+  test(
+    'lists the suite that waits once, though three passes skipped it',
+    async () => {
+      const { run } = await wholeRun();
+
+      const heading =
+        '1 PostgreSQL suite waits to run on every major (they run on PostgreSQL 16 only):';
+      const lines = run.stdout.split('\n');
+
+      expect({
+        headings: lines.filter((line) => line === heading).length,
+        suites: lines.filter((line) => line.startsWith('  src/a.integration.spec.ts > waiting'))
+      }).toEqual({
+        headings: 1,
+        suites: ['  src/a.integration.spec.ts > waiting: TODO(spec): later']
+      });
+    },
+    FOUR_SERVERS_TEST
+  );
+
+  test(
+    'runs a run given a path over the primary major only, and says so before its lanes',
+    async () => {
+      const folder = project({ 'src/a.integration.spec.ts': versionsSpec() });
+
+      const run = await testScript(folder, ['src/a.integration'], dockerEnvironment());
+      const { ran, ports } = ranIn(folder);
+
+      expect({
+        exitCode: run.exitCode,
+        ran,
+        containersLeft: ports.map(publishing).join(''),
+        said: run.stderr.startsWith(`${primaryOnlyNote()}\nQuick lane: 1 spec file`),
+        waiting: run.stdout.includes('suite waits to run')
+      }).toEqual({
+        exitCode: 0,
+        ran: ['every 16', 'plain 16', 'waiting 16'],
+        containersLeft: '',
+        said: true,
+        waiting: false
+      });
+    },
+    SLOW
+  );
+
+  test(
+    "runs only the suite for every major when the variable names one major, on that major's server alone",
+    async () => {
+      const folder = project({ 'src/a.integration.spec.ts': versionsSpec() });
+
+      const run = await testScript(folder, [], {
+        ...dockerEnvironment(),
+        BFLOO_TEST_POSTGRES_VERSIONS: '17',
+        BFLOO_TEST_WORKERS: '2'
+      });
+      const { ran, ports } = ranIn(folder);
+
+      expect({
+        exitCode: run.exitCode,
+        ran,
+        containersLeft: ports.map(publishing).join(''),
+        lanes: run.stderr.split('\n').filter((line) => line.startsWith('Quick lane')),
+        waiting: run.stdout.includes(
+          '1 PostgreSQL suite waits to run on every major (they run on PostgreSQL 16 only):\n  src/a.integration.spec.ts > waiting: TODO(spec): later\n'
+        )
+      }).toEqual({
+        exitCode: 0,
+        ran: ['every 17'],
+        containersLeft: '',
+        lanes: ['Quick lane, PostgreSQL 17: 1 spec file, 2 workers'],
+        waiting: true
+      });
+    },
+    SLOW
+  );
+
+  test(
+    "names the version of a suite for every major that fails on one, in the output and in the run's log, and runs the passes after it",
+    async () => {
+      const folder = project({
+        'src/a.integration.spec.ts': versionsSpec('expect(connection.major).not.toBe(17);')
+      });
+
+      const run = await testScript(folder, [], dockerEnvironment(), FOUR_SERVERS);
+      const logs = readdirSync(join(folder, '.test-failures'));
+      const log = readFileSync(join(folder, '.test-failures', logs[0] ?? ''), 'utf8');
+
+      expect({
+        exitCode: run.exitCode,
+        output: run.stderr.includes('(fail) everywhere (PostgreSQL 17) > works'),
+        logs: logs.length,
+        logNamesLane: log.includes('Quick lane, PostgreSQL 17: failed'),
+        logNamesTest: log.includes('(fail) everywhere (PostgreSQL 17) > works'),
+        laterPass: ranIn(folder).ran.at(-1)
+      }).toEqual({
+        exitCode: 1,
+        output: true,
+        logs: 1,
+        logNamesLane: true,
+        logNamesTest: true,
+        laterPass: 'every 18'
+      });
+    },
+    FOUR_SERVERS_TEST
+  );
+});
+
+// These end the run before a server starts, or need none, so no Docker is needed
+describe('the test script, given the PostgreSQL majors to take', () => {
+  test.each([{ value: '' }, { value: '14' }, { value: 'every' }, { value: '17,18' }])(
+    'refuses the value $value of BFLOO_TEST_POSTGRES_VERSIONS before any build or container, with exit code 1',
+    async ({ value }) => {
+      const folder = project({
+        ...BUILDS,
+        'src/a.integration.spec.ts': postgresSpec()
+      });
+
+      const run = await testScript(folder, [], {
+        ...NO_DOCKER,
+        BFLOO_TEST_POSTGRES_VERSIONS: value
+      });
+
+      expect({
+        exitCode: run.exitCode,
+        stderr: run.stderr,
+        built: existsSync(join(folder, 'builds.log'))
+      }).toEqual({
+        exitCode: 1,
+        stderr: `BFLOO_TEST_POSTGRES_VERSIONS must be all, 15, 16, 17, 18: it holds ${JSON.stringify(value)}.\n`,
+        built: false
+      });
+    },
+    SLOW
+  );
+
+  test(
+    'refuses a suite for every major declared outside a spec file, before any build or container',
+    async () => {
+      const folder = project({
+        ...BUILDS,
+        'src/a.integration.spec.ts': postgresSpec(),
+        'src/test/suites.fixtures.ts':
+          `import { describePostgres } from '${HARNESS_INDEX}';\n` +
+          `describePostgres('shared', () => {}, { ${EVERY_OPTION} });\n`
+      });
+
+      const run = await testScript(folder, [], NO_DOCKER);
+
+      expect({ exitCode: run.exitCode, stderr: run.stderr }).toEqual({
+        exitCode: 1,
+        stderr:
+          "A suite for every PostgreSQL major is declared in its spec file, not in src/test/suites.fixtures.ts: the test script finds the files for the other majors' passes by their spec files.\n"
+      });
+    },
+    SLOW
+  );
+
+  test(
+    'refuses a suite for every major declared in a *.docker.spec.ts file, before any build or container',
+    async () => {
+      const folder = project({
+        ...BUILDS,
+        'src/a.integration.spec.ts': postgresSpec(),
+        'src/b.docker.spec.ts':
+          `import { describePostgres } from '${HARNESS_INDEX}';\n` +
+          `describePostgres('shared', () => {}, { ${EVERY_OPTION} });\n`
+      });
+
+      const run = await testScript(folder, [], NO_DOCKER);
+
+      expect({
+        exitCode: run.exitCode,
+        stderr: run.stderr,
+        built: existsSync(join(folder, 'builds.log'))
+      }).toEqual({
+        exitCode: 1,
+        stderr:
+          'A suite for every PostgreSQL major cannot be declared in a *.docker.spec.ts file: only the quick lane runs on the other majors: src/b.docker.spec.ts\n',
+        built: false
+      });
+    },
+    SLOW
+  );
+
+  test(
+    'says there is nothing to run when one major is asked for and no spec holds a suite for every major, and exits 0',
+    async () => {
+      const folder = project({
+        'src/a.integration.spec.ts': postgresSpec(),
+        'src/b.unit.spec.ts': markingSpec('unit')
+      });
+
+      const run = await testScript(folder, [], {
+        ...NO_DOCKER,
+        BFLOO_TEST_POSTGRES_VERSIONS: '18'
+      });
+
+      expect({
+        exitCode: run.exitCode,
+        stdout: run.stdout,
+        stderr: run.stderr,
+        ran: existsSync(join(folder, 'unit.ran'))
+      }).toEqual({
+        exitCode: 0,
+        stdout:
+          'No spec file holds a suite for every PostgreSQL major, so PostgreSQL 18 has nothing to run here.\n',
+        stderr: '',
+        ran: false
+      });
+    },
+    SLOW
+  );
+
+  test(
+    'runs only the first pass, and lists the suites it skips once, where no Docker runs',
+    async () => {
+      const folder = project({ 'src/a.integration.spec.ts': versionsSpec() });
+
+      const run = await testScript(folder, [], { ...NO_DOCKER, BFLOO_TEST_WORKERS: '2' });
+
+      expect({
+        exitCode: run.exitCode,
+        lanes: run.stderr.split('\n').filter((line) => line.startsWith('Quick lane')),
+        listed: run.stdout.slice(run.stdout.indexOf('\n3 PostgreSQL'))
+      }).toEqual({
+        exitCode: 0,
+        lanes: ['Quick lane: 1 spec file, 2 workers'],
+        listed:
+          "\n3 PostgreSQL suites skipped: Docker isn't running. They run when Docker does:\n" +
+          '  src/a.integration.spec.ts > everywhere\n' +
+          '  src/a.integration.spec.ts > plain\n' +
+          '  src/a.integration.spec.ts > waiting\n'
+      });
     },
     SLOW
   );
@@ -1359,7 +1776,7 @@ describe('a bare bun test, which bypasses the test script', () => {
 // A run that described its server wrong, which must not pass as one that skipped the suite
 describe('describePostgres asking for TLS, given a server described wrong', () => {
   // A server described rightly, but for its TLS, which no test reaches
-  const server = { host: '127.0.0.1', port: 1, user: 'postgres', password: 'unused' };
+  const server = { host: '127.0.0.1', port: 1, user: 'postgres', password: 'unused', major: 16 };
 
   test.each([
     {
@@ -1371,6 +1788,21 @@ describe('describePostgres asking for TLS, given a server described wrong', () =
       situation: 'TLS without its names',
       described: { ...server, tls: { authority: 'a', otherAuthority: 'b' } },
       said: "BFLOO_TEST_POSTGRES doesn't describe a server's TLS: "
+    },
+    {
+      situation: 'no major',
+      described: { host: server.host, port: server.port, user: server.user, password: 'unused' },
+      said: "BFLOO_TEST_POSTGRES doesn't describe a server's major: "
+    },
+    {
+      situation: 'a major the harness does not run',
+      described: { ...server, major: 14 },
+      said: "BFLOO_TEST_POSTGRES doesn't describe a server's major: "
+    },
+    {
+      situation: "a major written as text, which only the variable's own value may be",
+      described: { ...server, major: '16' },
+      said: "BFLOO_TEST_POSTGRES doesn't describe a server's major: "
     }
   ])(
     'fails the suite for $situation',

@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
-import { type PostgresMajor, type PostgresServer, TLS_ONLY_ROLE_PREFIX } from '../harness-env.ts';
+import { type PostgresMajor, type PostgresServer, TLS_ONLY_GROUP } from '../harness-env.ts';
 import { leftovers, RUN_LABEL } from './plan.ts';
 import { type Certificates, SERVER_NAMES } from './tls.ts';
 
@@ -28,21 +28,29 @@ const PORT_WAIT = 5000;
 const SERVER_SETTINGS = ['-c', `max_connections=${MAX_CONNECTIONS}`];
 
 // The access rules of a server with TLS. The image's setup connects over the container's own
-// socket; a role named bfloo_test_tls_only_… (`testRole`'s kind `tls_only`) is refused without TLS,
-// for the specs of a server that only takes encrypted connections (PostgreSQL 16 matches a role by
-// a pattern after `/`); every other login, with or without TLS, is checked by password, as the
-// image's own rules check it
+// socket; a member of the group `bfloo_test_tls_only` (`testRole`'s kind `tls_only`) is refused
+// without TLS, for the specs of a server that only takes encrypted connections (a `+group` in the
+// user field, which every major reads: a pattern after `/` is read only from PostgreSQL 16);
+// every other login, with or without TLS, is checked by password, as the image's own rules check it
 const TLS_ACCESS = [
   'local all all trust',
-  `hostnossl all /^${TLS_ONLY_ROLE_PREFIX} all reject`,
+  `hostnossl all +${TLS_ONLY_GROUP} all reject`,
   'host all all all scram-sha-256'
 ].join('\n');
 
+// Where the image runs the SQL files it finds, once, as it sets its first server up
+const INITDB_FOLDER = '/docker-entrypoint-initdb.d';
+
+// The SQL file that makes the group the access rules refuse without TLS, written into the image's
+// setup folder: it runs once per server, so the group is there before any spec connects, and no
+// spec makes it (the quick lane's workers would race to)
+const TLS_GROUP_FILE = `${INITDB_FOLDER}/bfloo-tls-only-group.sql`;
+
 // The container's first command when it has TLS, run as root as the image starts: writes the
-// certificate, the key and the access rules from its environment, owned by PostgreSQL's user, as
-// PostgreSQL refuses a key another user owns, then hands over to the image's own entrypoint,
-// which sets the server up as that user. The files come as text, so no folder of this machine
-// has to be shared with Docker's
+// certificate, the key, the access rules and the group's SQL from its environment or its own text,
+// owned by PostgreSQL's user, as PostgreSQL refuses a key another user owns and its setup reads
+// the SQL as that user, then hands over to the image's own entrypoint, which sets the server up
+// as that user. The files come as text, so no folder of this machine has to be shared with Docker's
 const TLS_START = [
   'set -e',
   'umask 077',
@@ -51,6 +59,12 @@ const TLS_START = [
   `printf %s "$BFLOO_TLS_KEY" | base64 -d > ${TLS_FOLDER}/server.key`,
   `printf %s "$BFLOO_TLS_ACCESS" | base64 -d > ${TLS_FOLDER}/pg_hba.conf`,
   `chown -R postgres:postgres ${TLS_FOLDER}`,
+  `printf %s 'CREATE ROLE ${TLS_ONLY_GROUP} NOLOGIN;' > ${TLS_GROUP_FILE}`,
+  `chown postgres:postgres ${TLS_GROUP_FILE}`,
+  // The umask back to the usual, as the entrypoint inherits it: it makes the folders above the
+  // data (PostgreSQL 18's /var/lib/postgresql/18) as root, which under 077 PostgreSQL's user
+  // can't enter
+  'umask 022',
   [
     'exec docker-entrypoint.sh postgres -c ssl=on',
     `-c ssl_cert_file=${TLS_FOLDER}/server.crt`,
@@ -226,8 +240,8 @@ export async function pullWithRetries(
   );
 }
 
-// One try of `docker pull`, five minutes at most: `undefined` when it worked, else what Docker said.
-// Unless quiet, Docker's progress goes to the terminal; quiet, its words are kept
+// One try of `docker pull`, five minutes at most: `undefined` when it worked, else what Docker
+// said. Unless quiet, Docker's progress goes to the terminal; quiet, its words are kept
 async function pullOnce(image: string, quiet: boolean): Promise<string | undefined> {
   // 1. The pull, five minutes at most
   const pull = Bun.spawn(['docker', 'pull', image], {
@@ -285,9 +299,11 @@ export async function pullImage(
  * for want of its ID.
  *
  * Given certificates, the server takes TLS connections with them, and plain ones as before,
- * except for a role named `bfloo_test_tls_only_…`, which it refuses without TLS.
+ * except for a member of the group {@link TLS_ONLY_GROUP}, which it refuses without TLS. The
+ * group is made once, as the container sets its server up.
  *
  * @param image - The image, pinned by digest, already pulled.
+ * @param major - The major the image was chosen for: the server's `major`.
  * @param run - The run's name, for the container's label.
  * @param certificates - The run's certificates, for a server with TLS; left out for one without.
  * @param label - The label's key: the test script's {@link RUN_LABEL} unless given.
@@ -296,6 +312,7 @@ export async function pullImage(
  */
 export async function startPostgres(
   image: string,
+  major: PostgresMajor,
   run: string,
   certificates?: Certificates,
   label = RUN_LABEL
@@ -339,6 +356,7 @@ export async function startPostgres(
         port: Number(port),
         user: 'postgres',
         password,
+        major,
         ...(certificates === undefined
           ? {}
           : {
@@ -461,7 +479,8 @@ export function majorProblem(versionNumber: number, major: PostgresMajor): strin
  * @throws {Error} When the answer is not a whole number, naming it.
  */
 export function versionNumberFrom(reported: unknown): number {
-  // A whole number, or the answer said in the message (an empty answer reads as 0, so it is refused)
+  // A whole number, or the answer said in the message (an empty answer reads as 0, so it is
+  // refused)
   const number = Number(reported);
   if (reported === '' || !Number.isInteger(number)) {
     throw new Error(
@@ -502,8 +521,8 @@ export async function requireMajor(server: PostgresServer, major: PostgresMajor)
 
 /**
  * Stops and removes every container labelled with a run or a playground, at once, with its data
- * volume, waiting for Docker: fit for a handler of the process's end. A test run's container that stays is left to a
- * later run's sweep; a playground's, to the next `bun run playground --clean`.
+ * volume, waiting for Docker: fit for a handler of the process's end. A test run's container that
+ * stays is left to a later run's sweep; a playground's, to the next `bun run playground --clean`.
  *
  * @param run - The run's or the playground's name, as its containers' label holds it.
  * @param label - The label's key: the test script's {@link RUN_LABEL} unless given.

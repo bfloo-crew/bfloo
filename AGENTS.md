@@ -39,7 +39,8 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   bare `bun test`: it keeps `.env` files and libpq's `PG*` variables out, runs each spec file in a
   fresh process state with the harness's setup, in two lanes (the quick lane: every file that
   starts no container of its own, together in worker processes, one per core or
-  `BFLOO_TEST_WORKERS`; then the container lane: the `*.docker.spec.ts` files, one at a time; a
+  `BFLOO_TEST_WORKERS`; `BFLOO_TEST_POSTGRES_VERSIONS` (`all` or one major) picks the PostgreSQL
+  majors; then the container lane: the `*.docker.spec.ts` files, one at a time; a
   stand-in `docker` first on the quick lane's `PATH` fails a spec that runs docker, saying to
   rename it; `docs/testing/README.md`, "Lanes and workers"), builds the binary first where binary
   specs need it, and starts one PostgreSQL 16 container where specs import `describePostgres` (as

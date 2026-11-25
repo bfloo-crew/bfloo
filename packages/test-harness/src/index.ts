@@ -11,12 +11,14 @@ export {
   PROGRESS_FILE,
   PROGRESS_FILES,
   PROGRESS_TEST,
+  type PostgresMajor,
   PROGRESS_VARIABLE,
   type ServerTls,
   TEST_ROLE_PREFIX
 } from './harness-env.ts';
 export {
   describePostgres,
+  forMajor,
   freshDatabase,
   serverTls,
   testRole,

@@ -143,7 +143,7 @@ async function create(): Promise<void> {
     // 7. The database, labelled with the playground's name, waited for, and checked to be the
     // major its image was chosen for
     begin(`Starting ${words}…`);
-    const server = await startPostgres(image, name, undefined, PLAYGROUND_LABEL);
+    const server = await startPostgres(image, PRIMARY_MAJOR, name, undefined, PLAYGROUND_LABEL);
     await waitUntilReady(server, () => hasStopped(name, PLAYGROUND_LABEL));
     await requireMajor(server, PRIMARY_MAJOR);
     succeed(`${words} on ${server.host}:${server.port}`);

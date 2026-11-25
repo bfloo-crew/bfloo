@@ -80,7 +80,9 @@ titles and the tests are checked there.
 
 - the test script of a package whose specs use `describePostgres` starts **one PostgreSQL 16
   container** for that package's run, before the first spec file, and removes it after the last,
-  also when the run fails or is interrupted; a package with no such spec starts nothing;
+  also when the run fails or is interrupted (a run that has suites for every major,
+  `{ versions: 'every' }`, then starts a server for each other major in turn, one at a time, as
+  README.md's "Lanes and workers" says); a package with no such spec starts nothing;
 - the image is `postgres:16-alpine`, pinned by digest in
   `packages/test-harness/postgres.Dockerfile`, the primary major's stage (`pg16`) of the four it
   pins, PostgreSQL 15 to 18, which the harness reads with `imagesFrom` and which Dependabot keeps
@@ -108,8 +110,9 @@ won't start. A playground's container (`bun run playground`, CONTRIBUTING.md) ca
 its own, so the sweep never touches it.
 The scripts' machinery is the harness's `src/runner/`, which of the harness's code only the two
 scripts and runner's own specs import. In the order a test run goes through it: `plan.ts` (what
-the run decides from facts), `tls.ts` (the certificates made for the run) and `container.ts` (the
-PostgreSQL container it starts). Beside them, `playground.ts` holds the playground script's
+the run decides from facts), `versions.ts` (which PostgreSQL majors it takes, and the files each
+pass runs), `tls.ts` (the certificates made for the run) and `container.ts` (the PostgreSQL
+container it starts). Beside them, `playground.ts` holds the playground script's
 folders.
 
 **Files and git** need no Docker: their specs always run.
@@ -263,9 +266,10 @@ and each is real and cheap:
   expired certificate, as PEM text and strings; a test writes an authority where the code under
   test reads it, such as the project's `certs/ca.pem` in its temporary folder.
 - **The server takes plain connections too**, as the harness connects without TLS, except for a
-  role of the kind `tls_only`, named `bfloo_test_tls_only_…` by `testRole`, which it refuses
-  without TLS: a test creates one to
-  meet a server that only takes encrypted connections.
+  role of the kind `tls_only`, which `testRole` makes a member of the group `bfloo_test_tls_only`
+  (the container makes the group once, as it starts; the access rule refuses a group's members
+  without TLS, on every PostgreSQL major): a test creates one to meet a server that only takes
+  encrypted connections.
 - **Another host name needs no other certificate:** a test reaches `127.0.0.1` and has the
   certificate checked for a name it isn't for, such as `tls.server_name: db.other`.
 - **A server without TLS, or with an expired certificate**, is a stand-in, as the real server
