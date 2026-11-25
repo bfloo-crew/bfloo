@@ -127,6 +127,7 @@ const KEYS = [
   'valid',
   'validated',
   'warning',
+  'was_not_enforced',
   'why'
 ];
 

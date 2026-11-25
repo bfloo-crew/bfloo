@@ -5,10 +5,14 @@
 
 import type { ConstraintFinding, ConstraintFindingCode } from '../findings/types.ts';
 import {
+  ADDED_NOT_ENFORCED_EFFECT,
   addedEffect,
   deferralRest,
+  enforcedRest,
   madeAgainRenamedWait,
   madeAgainWait,
+  notEnforcedRest,
+  notValidRest,
   onNewColumnsEffect,
   replacedRest,
   retypedRest
@@ -46,10 +50,15 @@ const CONSTRAINT_PREDICATES: Record<
     `${noun(finding)} added over only new columns: ${unstopped(onNewColumnsEffect(finding, marks))}`,
   'constraint-added-not-valid': (finding) =>
     `${noun(finding)} added NOT VALID: inserts and updates are checked, the rows already there are not until it is validated`,
+  'constraint-added-not-enforced': (finding) =>
+    `${noun(finding)} added NOT ENFORCED: ${ADDED_NOT_ENFORCED_EFFECT}`,
   'constraint-validated': (finding) =>
     `${noun(finding)} validated: the migration fails if a row breaks it`,
-  'constraint-not-valid': (finding) =>
-    `${noun(finding)} becomes NOT VALID: the rows already there are no longer known to hold it`,
+  'constraint-enforced': (finding, marks) =>
+    `${noun(finding)} ${unstopped(enforcedRest(finding, marks))}`,
+  'constraint-not-valid': (finding) => `${noun(finding)} ${unstopped(notValidRest(finding))}`,
+  'constraint-not-enforced': (finding, marks) =>
+    `${noun(finding)} ${unstopped(notEnforcedRest(finding, marks))}`,
   'constraint-made-again': madeAgainPredicate,
   'constraint-replaced': (finding, marks) =>
     `${noun(finding)} ${unstopped(replacedRest(finding, marks))}`,

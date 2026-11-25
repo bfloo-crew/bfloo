@@ -2,6 +2,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { severityOf } from '../findings/severity.ts';
 import type { FindingCode } from '../findings/types.ts';
 import { findingSentence } from './finding-words.ts';
 import { at, FINDINGS, found, foundConstraint, foundIndex } from './review.fixtures.ts';
@@ -12,8 +13,9 @@ function addedSentence(kind: string, facts: Record<string, string> = {}): string
 }
 
 // The longest a sentence may be, in characters, for names and definitions of ordinary length: a
-// finding is at most two short sentences, so ten of them fit a pull request comment
-const LONGEST_SENTENCE = 260;
+// finding is at most two short sentences, so ten of them fit a pull request comment. 290 since a
+// foreign key enforced again says its three locks, as a condition (2026-11-26); it was 260
+const LONGEST_SENTENCE = 290;
 
 // The sentence of `constraint-made-again` for a constraint of the given kind, under the later name
 // `y` and the earlier one given (`y` for one name, a note; another, a warning), on the ordinary
@@ -176,12 +178,24 @@ const ROWS: [FindingCode, string][] = [
     'Check constraint `c` on `users` is added NOT VALID: inserts and updates are checked, the rows already there are not until it is validated.'
   ],
   [
+    'constraint-added-not-enforced',
+    'Check constraint `c` on `users` is added NOT ENFORCED: no row, new or old, is checked against it.'
+  ],
+  [
     'constraint-validated',
     'Check constraint `c` on `users` is validated: the migration fails if a row breaks it.'
   ],
   [
+    'constraint-enforced',
+    'Check constraint `c` on `users` is enforced again: PostgreSQL checks every row, and the migration fails if one breaks it.'
+  ],
+  [
     'constraint-not-valid',
     'Check constraint `c` on `users` becomes NOT VALID: the rows already there are no longer known to hold it.'
+  ],
+  [
+    'constraint-not-enforced',
+    'Check constraint `c` on `users` becomes NOT ENFORCED: the database no longer checks any row against it.'
   ],
   [
     'constraint-replaced',
@@ -283,10 +297,17 @@ describe('findingSentence', () => {
       madeAgainSentence(kind, 'y'),
       madeAgainSentence(kind, 'x')
     ]);
+    // A foreign key turned NOT ENFORCED and enforced again, the longest of those two codes
+    const locks = (['constraint-not-enforced', 'constraint-enforced'] as const).map((code) =>
+      findingSentence(
+        foundConstraint(code, severityOf(code), { kind: 'foreign-key', ...references })
+      )
+    );
     const sentences = [
       ...ROWS.map(([code]) => findingSentence(FINDINGS[code])),
       ...variants,
-      ...again
+      ...again,
+      ...locks
     ];
 
     expect(sentences.filter((sentence) => sentence.length > LONGEST_SENTENCE)).toEqual([]);
@@ -744,14 +765,111 @@ describe('findingSentence', () => {
     });
   });
 
+  describe('a constraint that is NOT ENFORCED', () => {
+    // The facts of a foreign key from `users` to `audit.teams`
+    const key = {
+      kind: 'foreign-key',
+      referencesNamespace: 'audit',
+      referencesName: 'teams'
+    };
+
+    test('tells a foreign key added NOT ENFORCED by its kind', () => {
+      const finding = foundConstraint('constraint-added-not-enforced', 'note', key);
+
+      expect(findingSentence(finding)).toBe(
+        'Foreign key `c` on `users` is added NOT ENFORCED: no row, new or old, is checked against it.'
+      );
+    });
+
+    test('names the measured locks of a foreign key turned NOT ENFORCED, as a condition', () => {
+      const finding = foundConstraint('constraint-not-enforced', 'note', key);
+
+      expect(findingSentence(finding)).toBe(
+        'Foreign key `c` on `users` becomes NOT ENFORCED: the database no longer checks any row against it. If written as ALTER CONSTRAINT, it takes ACCESS EXCLUSIVE on both `users` and `audit.teams` for a moment, with no scan.'
+      );
+    });
+
+    test('names the measured locks of a foreign key enforced again, as a condition', () => {
+      const finding = foundConstraint('constraint-enforced', 'warning', key);
+
+      expect(findingSentence(finding)).toBe(
+        'Foreign key `c` on `users` is enforced again: PostgreSQL checks every row, and the migration fails if one breaks it. If written as ALTER CONSTRAINT, it takes SHARE ROW EXCLUSIVE on both `users` and `audit.teams` while it checks, and ACCESS EXCLUSIVE on `users`, which holds the key.'
+      );
+    });
+
+    test('says that new rows are checked again of one that was NOT ENFORCED and is NOT VALID', () => {
+      const finding = foundConstraint('constraint-not-valid', 'note', {
+        kind: 'check',
+        wasNotEnforced: true
+      });
+
+      expect(findingSentence(finding)).toBe(
+        'Check constraint `c` on `users` is enforced again, but NOT VALID: new rows are checked again, and the rows already there are not.'
+      );
+    });
+
+    test('keeps the words of NOT VALID for a record that holds no `wasNotEnforced`', () => {
+      const finding = foundConstraint('constraint-not-valid', 'note', { kind: 'check' });
+
+      expect(findingSentence(finding)).toBe(
+        'Check constraint `c` on `users` becomes NOT VALID: the rows already there are no longer known to hold it.'
+      );
+    });
+  });
+
   describe('a constraint replaced', () => {
     // The facts of a check replaced, validated or not
-    const facts = (validated: boolean, after: string, fields = 'check,definition') => ({
+    const facts = (
+      validated: boolean,
+      after: string,
+      fields = 'check,definition',
+      enforced = true
+    ) => ({
       kind: 'check',
       before: 'CHECK ((a > 0))',
       after,
       validated,
+      enforced,
       fields
+    });
+
+    test('says no row at all is checked when the new rule is NOT ENFORCED', () => {
+      const finding = foundConstraint(
+        'constraint-replaced',
+        'note',
+        facts(false, 'CHECK ((a > 1)) NOT ENFORCED', 'check,definition,enforced', false)
+      );
+
+      expect(findingSentence(finding)).toBe(
+        'Check constraint `c` on `users` changes from `CHECK ((a > 0))` to `CHECK ((a > 1)) NOT ENFORCED`: no row, new or old, is checked against the new rule.'
+      );
+    });
+
+    test('tells a rule replaced by a NOT ENFORCED one by its cause when the forms print alike', () => {
+      const finding = foundConstraint(
+        'constraint-replaced',
+        'note',
+        facts(false, 'CHECK ((a > 0))', 'check', false)
+      );
+
+      expect(findingSentence(finding)).toBe(
+        'Check constraint `c` on `users` changes, because its check expression changes, and it is NOT ENFORCED: no row, new or old, is checked against the new rule.'
+      );
+    });
+
+    test('tells a record from before `enforced` was a fact, with `validated` false, as NOT VALID', () => {
+      const old = {
+        kind: 'check',
+        before: 'CHECK ((a > 0))',
+        after: 'CHECK ((a > 1)) NOT VALID',
+        validated: false,
+        fields: 'check,definition'
+      };
+      const finding = foundConstraint('constraint-replaced', 'note', old);
+
+      expect(findingSentence(finding)).toBe(
+        'Check constraint `c` on `users` changes from `CHECK ((a > 0))` to `CHECK ((a > 1)) NOT VALID`: the rows already there are not checked against the new rule.'
+      );
     });
 
     test('warns of a failing row when the new rule is validated', () => {

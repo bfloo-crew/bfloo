@@ -37,8 +37,8 @@ const RULES: Record<DependentCode, [FindingSeverity, () => FindingSeverity][]> =
 const DEPENDENT: string[] = FINDING_CODES.filter((code) => FINDINGS[code].severity === 'depends');
 
 describe('FINDINGS', () => {
-  test('holds 40 codes, each once', () => {
-    expect(FINDING_CODES).toHaveLength(40);
+  test('holds 43 codes, each once', () => {
+    expect(FINDING_CODES).toHaveLength(43);
     expect(new Set(FINDING_CODES).size).toBe(FINDING_CODES.length);
   });
 
@@ -78,7 +78,7 @@ describe('FINDINGS', () => {
 
     expect(aboutOf('table')).toHaveLength(19);
     expect(aboutOf('enum')).toHaveLength(5);
-    expect(aboutOf('constraint')).toHaveLength(10);
+    expect(aboutOf('constraint')).toHaveLength(13);
     expect(aboutOf('index')).toHaveLength(6);
   });
 });

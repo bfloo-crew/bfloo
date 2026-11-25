@@ -652,14 +652,19 @@ this list: a change that adds, moves or removes a file updates it.
   (the columns a diff adds with nothing to fill them, which a new foreign key or unique key over
   only them cannot be broken by, assuming the migration does not fill them first, which the diff
   cannot see, as of 2026-11-13), `dropped-with.ts` (the constraints and indexes PostgreSQL drops
-  with a column or table the same diff drops, which tell no finding), `constraint-rules.ts` (a constraint added,
-  removed, validated, made NOT VALID, changed in when it is checked or replaced, or made again as
-  the same rule (a warning under two names, for the wait a drop and an add causes: PostgreSQL
-  checks its rows or builds its index again; a note under one name, which may be PostgreSQL
-  making it again by itself with no wait, as a column set to the type it has does, and says the
-  wait as a condition; none for a NOT VALID foreign key or check); a change marked `retyped` is a
-  `constraint-retyped` note of its own, not a replaced rule; a rename in place is no
-  finding),
+  with a column or table the same diff drops, which tell no finding), `constraint-rules.ts` (a
+  constraint added (a note when NOT VALID or NOT ENFORCED, the latter even over only new columns,
+  as no new row is checked either), removed, changed in when it is checked or replaced (a rule
+  replaced by a NOT ENFORCED one is a note, as by a NOT VALID one), or made again as the same rule
+  (a warning under two names, for the wait a drop and an add causes: PostgreSQL checks its rows or
+  builds its index again; a note under one name, which may be PostgreSQL making it again by itself
+  with no wait, as a column set to the type it has does, and says the wait as a condition; none
+  for a NOT VALID or NOT ENFORCED foreign key or check). A constraint is in one of three states
+  (enforced and valid, enforced and NOT VALID, NOT ENFORCED), and one table, `STATE_MOVES`, says
+  what a move from one state to another is: `constraint-validated`, `constraint-not-valid`,
+  `constraint-not-enforced` (a note), `constraint-enforced` (a warning, as every row is checked),
+  as of 2026-11-26; a change marked `retyped` is a `constraint-retyped` note of its own, not a
+  replaced rule; a rename in place is no finding),
   `index-rules.ts` (an index added, removed, made INVALID
   or replaced), `rules.ts` (`findingsOf`: a table or column dropped, a column replaced, a NOT NULL
   added (on an existing column, or on a column added with no default to fill it; told as the note

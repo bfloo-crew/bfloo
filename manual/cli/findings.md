@@ -428,8 +428,11 @@ from the index. Safe ways are those of `constraint-added`, including the partiti
 CONCURRENTLY is refused on a partitioned parent, so add the key on each partition from its own
 CONCURRENTLY index, then add it on the parent with `ALTER TABLE ONLY` and attach the indexes, or
 add it on the parent and accept the wait. It is a note and not a warning because the table's rows
-pass. A foreign key added NOT VALID over such columns has no finding. A unique constraint that
-counts NULLs as equal (`NULLS NOT DISTINCT`) is not exempt and gets `constraint-added`.
+pass. A foreign key added NOT VALID over such columns has no finding. A foreign key added NOT
+ENFORCED over such columns is not exempt: it is
+[`constraint-added-not-enforced`](#constraint-added-not-enforced), as no new row is checked either.
+A unique constraint that counts NULLs as equal (`NULLS NOT DISTINCT`) is not exempt and gets
+`constraint-added`.
 
 ### `constraint-added-not-valid`
 
@@ -439,7 +442,25 @@ The constraint is NOT VALID: inserts and updates are checked against it, and the
 are not until it is validated. `VALIDATE CONSTRAINT` takes SHARE UPDATE EXCLUSIVE, so reads and
 writes go on while it scans (a foreign key also takes ROW SHARE on the referenced table). It may go
 in a later migration or deploy. Validating shows up as
-[`constraint-validated`](#constraint-validated).
+[`constraint-validated`](#constraint-validated). A constraint added NOT ENFORCED is not this: no
+new row is checked either, and it is
+[`constraint-added-not-enforced`](#constraint-added-not-enforced).
+
+### `constraint-added-not-enforced`
+
+- Severity: note
+
+A check constraint or a foreign key is added NOT ENFORCED (PostgreSQL 18 and later): no row, new or
+old, is checked against it, so it is no rule the database holds, though its definition is kept.
+Nothing fails and nothing waits on rows, which is why it is a note. A foreign key over only columns
+this pull request adds is told too, unlike one added NOT VALID: that one has no finding because the
+rows already there hold NULL, which it passes, and every new row is checked, while a NOT ENFORCED
+key checks no new row either. Safe way: use it only for a rule that is checked elsewhere or
+enforced later, and say so where the schema is kept. To make it a rule, enforce it later: a foreign
+key with `ALTER TABLE ... ALTER CONSTRAINT ... ENFORCED`, which shows up as
+[`constraint-enforced`](#constraint-enforced); a check cannot change its enforcement with
+`ALTER CONSTRAINT` (PostgreSQL 18 refuses it, error 42809), so a check is dropped and added again
+enforced.
 
 ### `constraint-validated`
 
@@ -451,14 +472,55 @@ writes go on during the scan when it is written as `VALIDATE CONSTRAINT`. If the
 from dropping and adding the constraint again, the table was locked instead: see
 `constraint-added` for the waits, and `constraint-made-again` for a rule that is dropped and added
 again unchanged. A change that moves both validation and deferral gives both findings. If a rule
-field also changed, only `constraint-replaced` is raised.
+field also changed, only `constraint-replaced` is raised. A constraint that was NOT ENFORCED and is
+now enforced and valid is [`constraint-enforced`](#constraint-enforced), not this: PostgreSQL has
+no `VALIDATE CONSTRAINT` for it.
+
+### `constraint-enforced`
+
+- Severity: warning
+
+A constraint that was NOT ENFORCED (PostgreSQL 18 and later) is enforced again and valid: PostgreSQL
+checks every row, and the migration fails if one breaks it. For a foreign key written as
+`ALTER TABLE ... ALTER CONSTRAINT ... ENFORCED`, as measured on PostgreSQL 18, it takes SHARE ROW
+EXCLUSIVE on both tables while it checks, and ACCESS EXCLUSIVE on the table that holds the key, so
+reads and writes of that table wait for the whole check. A failing row fails the statement with
+error 23503, and the key stays NOT ENFORCED. If the migration drops and adds the key again, the
+locks are those of the drop and the add (see [`constraint-added`](#constraint-added)). A check
+cannot be turned on with `ALTER CONSTRAINT`, so it is dropped and added again, which checks every
+row too under the locks of `constraint-added`. Safe way: check, before the migration, that no row
+breaks it (for a foreign key, a query for rows whose key has no row in the referenced table), and
+fix those rows first. For a foreign key with many rows the locks matter: the wait lasts as long as
+the check, on both tables, and the table that holds the key waits for reads too, so run it in a
+quiet window, or take the wait out by adding a new NOT VALID foreign key and validating it (see
+`constraint-added`), then dropping the NOT ENFORCED one. A foreign key that was only NOT VALID,
+given `ALTER CONSTRAINT ... ENFORCED`, stays as it is: PostgreSQL does nothing, and no finding is
+raised.
 
 ### `constraint-not-valid`
 
 - Severity: note
 
 The constraint is now NOT VALID: the rows already there are no longer known to hold it, though new
-inserts and updates are checked.
+inserts and updates are checked. One that was NOT ENFORCED and is now enforced again but NOT VALID
+(dropped and added again that way) says so: new rows are checked again, and the rows already there
+are not.
+
+### `constraint-not-enforced`
+
+- Severity: note
+
+The constraint is now NOT ENFORCED (PostgreSQL 18 and later): the database no longer checks any row
+against it, new or old, though its definition is kept, so rows that break it can come in. A foreign
+key turned NOT ENFORCED with `ALTER TABLE ... ALTER CONSTRAINT ... NOT ENFORCED`, as measured on
+PostgreSQL 18, takes ACCESS EXCLUSIVE on both tables for a moment, with no scan, so reads and
+writes of both wait for that moment. If the migration drops and adds the key again, the locks are
+those of the drop and the add (see [`constraint-added`](#constraint-added)). A check cannot be
+turned off in place (PostgreSQL 18 refuses `ALTER CONSTRAINT` for it, error 42809): it is dropped
+and added again NOT ENFORCED, which is told as this too. Safe way: make sure nothing relies on the
+rule, such as code that expects no orphan rows, and set a short `lock_timeout` for the foreign
+key's moment so a long transaction does not queue everything behind it. Turning it enforced again
+shows up as [`constraint-enforced`](#constraint-enforced).
 
 ### `constraint-replaced`
 
@@ -468,12 +530,13 @@ The constraint's rule changed: its columns, the table it points at, its actions,
 whether it counts NULLs as equal, or its check. It is a warning when the new rule is validated, as
 the migration fails if a row breaks it and PostgreSQL checks every row under the lock of
 `constraint-added`; it is a note when the new rule is NOT VALID, as the rows already there are not
-checked. The Bfloo CLI says the change as the rule before and after, or, where those print the same
-(a column or table made again under its name), by what differs in the stored form. The safe ways
-are those of `constraint-added`. On a partitioned table, CONCURRENTLY is refused on the parent: add
-the key on each partition from its own CONCURRENTLY index, then add it on the parent with
-`ALTER TABLE ONLY` and attach the indexes, or add it on the parent and accept the wait. A check
-that PostgreSQL only re-wrote for its column's new type is `constraint-retyped`, not this.
+checked, or NOT ENFORCED, as no row is checked, new or old, and the sentence says which. The Bfloo
+CLI says the change as the rule before and after, or, where those print the same (a column or
+table made again under its name), by what differs in the stored form. The safe ways are those of
+`constraint-added`. On a partitioned table, CONCURRENTLY is refused on the parent: add the key on
+each partition from its own CONCURRENTLY index, then add it on the parent with `ALTER TABLE ONLY`
+and attach the indexes, or add it on the parent and accept the wait. A check that PostgreSQL only
+re-wrote for its column's new type is `constraint-retyped`, not this.
 
 ### `constraint-retyped`
 
@@ -517,12 +580,12 @@ validated after, or the key was added from a CONCURRENTLY index.
 It is a note when the name is the same, as the Bfloo CLI cannot tell from the two snapshots
 whether the migration dropped and added the constraint, so it says the wait as a condition.
 
-There is no finding for a foreign key or a check that is NOT VALID, as it checks no row, nor for a
-constraint made again by PostgreSQL for a column whose type changed: the column's own change
-reports that. Safe ways are those of `constraint-added`, including the partitioned table case:
-CONCURRENTLY is refused on a partitioned parent, and `USING INDEX` is not supported there. Add the
-key on each partition from its own CONCURRENTLY index, then add it on the parent with
-`ALTER TABLE ONLY` and attach the indexes, or add it on the parent and accept the wait.
+There is no finding for a foreign key or a check that is NOT VALID or NOT ENFORCED, as it checks no
+row already there, nor for a constraint made again by PostgreSQL for a column whose type changed:
+the column's own change reports that. Safe ways are those of `constraint-added`, including the
+partitioned table case: CONCURRENTLY is refused on a partitioned parent, and `USING INDEX` is not
+supported there. Add the key on each partition from its own CONCURRENTLY index, then add it on the
+parent with `ALTER TABLE ONLY` and attach the indexes, or add it on the parent and accept the wait.
 
 ### `constraint-removed`
 

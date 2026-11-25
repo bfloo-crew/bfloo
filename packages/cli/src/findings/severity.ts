@@ -75,8 +75,9 @@ export function typeChangedSeverity(rewrites: boolean, canLoseData: boolean): Fi
  * an index that is unique), and a rule the database enforced before and no longer does is lost,
  * so a rule enforced before or after warns; else it is worth a look.
  *
- * @param enforced - Whether a rule is enforced before or after: the new constraint validated, or
- *   the old or new index unique.
+ * @param enforced - Whether a rule is enforced before or after: the new constraint validated (one
+ *   that is NOT VALID or NOT ENFORCED is not, and checks no row already there), or the old or new
+ *   index unique.
  * @returns `warning` when it is enforced, else `note`.
  */
 export function replacedSeverity(enforced: boolean): FindingSeverity {

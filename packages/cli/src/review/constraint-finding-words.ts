@@ -141,21 +141,89 @@ function madeAgainRenamed(finding: ConstraintFinding): string {
 }
 
 /**
+ * What a constraint that is added NOT ENFORCED does, as measured on PostgreSQL 18: the part after
+ * the colon of the sentence of `constraint-added-not-enforced` and of its row in the tree.
+ */
+export const ADDED_NOT_ENFORCED_EFFECT = 'no row, new or old, is checked against it';
+
+/**
+ * What a constraint made NOT ENFORCED says after its name, and for a foreign key the locks the
+ * `ALTER CONSTRAINT` takes, as measured on PostgreSQL 18 (ACCESS EXCLUSIVE on both tables, with no
+ * scan), told only as a condition ("If written as ALTER CONSTRAINT"): bfloo sees two snapshots, so
+ * a key dropped and added again under its name reaches the same finding with other locks. It
+ * follows the constraint in the sentence of `constraint-not-enforced` and in its row in the tree.
+ *
+ * @param finding - A `constraint-not-enforced` finding.
+ * @param marks - How a table is shown: in a code span for the sentence, as text for the tree.
+ * @returns What happens to the constraint, ended with its stop.
+ */
+export function notEnforcedRest(finding: ConstraintFinding, marks: Marks = CODE_MARKS): string {
+  const first = 'becomes NOT ENFORCED: the database no longer checks any row against it.';
+  if (fact(finding, 'kind') !== 'foreign-key') return first;
+  const both = `${marks.table(finding.table)} and ${marks.table(referencedOf(finding))}`;
+  return `${first} If written as ALTER CONSTRAINT, it takes ACCESS EXCLUSIVE on both ${both} for a moment, with no scan.`;
+}
+
+/**
+ * What a constraint that goes from NOT ENFORCED to enforced says after its name, and for a foreign
+ * key the locks of the `ALTER CONSTRAINT` while it checks, as measured on PostgreSQL 18, told only
+ * as a condition ("If written as ALTER CONSTRAINT"): a key dropped and added again under its name
+ * reaches the same finding with other locks. It follows the constraint in the sentence of
+ * `constraint-enforced` and in its row in the tree.
+ *
+ * @param finding - A `constraint-enforced` finding.
+ * @param marks - How a table is shown.
+ * @returns What happens to the constraint, ended with its stop.
+ */
+export function enforcedRest(finding: ConstraintFinding, marks: Marks = CODE_MARKS): string {
+  const first =
+    'is enforced again: PostgreSQL checks every row, and the migration fails if one breaks it.';
+  if (fact(finding, 'kind') !== 'foreign-key') return first;
+  const table = marks.table(finding.table);
+  const both = `${table} and ${marks.table(referencedOf(finding))}`;
+  return `${first} If written as ALTER CONSTRAINT, it takes SHARE ROW EXCLUSIVE on both ${both} while it checks, and ACCESS EXCLUSIVE on ${table}, which holds the key.`;
+}
+
+/**
+ * What a constraint that becomes NOT VALID says after its name. One that was NOT ENFORCED and is
+ * dropped and added again NOT VALID is checked against new rows again, which it was not before. It
+ * follows the constraint in the sentence of `constraint-not-valid` and in its row in the tree.
+ *
+ * @param finding - A `constraint-not-valid` finding.
+ * @returns What happens to the constraint, ended with its stop.
+ */
+export function notValidRest(finding: ConstraintFinding): string {
+  if (finding.facts.wasNotEnforced === true) {
+    return 'is enforced again, but NOT VALID: new rows are checked again, and the rows already there are not.';
+  }
+  return 'becomes NOT VALID: the rows already there are no longer known to hold it.';
+}
+
+/**
  * What a constraint replaced by another rule says after its name: the definition before and after;
  * where those print the same (a column or table made again under its name) the cause the change's
- * line names. A rule that is NOT VALID checks no row already there. It follows the constraint in
- * the sentence of `constraint-replaced` and in its row in the tree.
+ * line names. A rule that is NOT VALID checks no row already there, and one that is NOT ENFORCED
+ * checks no row at all. It follows the constraint in the sentence of `constraint-replaced` and in
+ * its row in the tree.
  *
  * @param finding - A `constraint-replaced` finding.
  * @param marks - How a definition is shown.
  * @returns What happens to the constraint, ended with its stop.
  */
 export function replacedRest(finding: ConstraintFinding, marks: Marks = CODE_MARKS): string {
-  // 1. What the migration does to the rows
+  // 1. What the migration does to the rows, and the state of the new rule if it checks none of
+  // them (a record from before `enforced` was a fact has none, and is enforced)
   const validated = finding.facts.validated === true;
-  const effect = validated
-    ? 'the migration fails if a row breaks the new rule'
-    : 'the rows already there are not checked against the new rule';
+  const unenforced = finding.facts.enforced === false;
+  let effect = 'the migration fails if a row breaks the new rule';
+  let state = '';
+  if (unenforced) {
+    effect = 'no row, new or old, is checked against the new rule';
+    state = ', and it is NOT ENFORCED';
+  } else if (!validated) {
+    effect = 'the rows already there are not checked against the new rule';
+    state = ', and it is NOT VALID';
+  }
 
   // 2. The change, as the two printed forms, or as its cause when they are the same
   const before = fact(finding, 'before');
@@ -166,8 +234,7 @@ export function replacedRest(finding: ConstraintFinding, marks: Marks = CODE_MAR
   const fields = fact(finding, 'fields').split(',');
   const causes = storedCauses(fields);
   const cause = causes.length > 0 ? causes.join('; ') : STORED_CHANGE;
-  const notValid = validated ? '' : ', and it is NOT VALID';
-  return `changes, because ${cause}${notValid}: ${effect}.`;
+  return `changes, because ${cause}${state}: ${effect}.`;
 }
 
 /**
@@ -235,10 +302,13 @@ const CONSTRAINT_SENTENCES: Record<ConstraintFindingCode, (finding: ConstraintFi
       `${subject(finding)} is added over only new columns: ${onNewColumnsEffect(finding)}`,
     'constraint-added-not-valid': (finding) =>
       `${subject(finding)} is added NOT VALID: inserts and updates are checked, the rows already there are not until it is validated.`,
+    'constraint-added-not-enforced': (finding) =>
+      `${subject(finding)} is added NOT ENFORCED: ${ADDED_NOT_ENFORCED_EFFECT}.`,
     'constraint-validated': (finding) =>
       `${subject(finding)} is validated: the migration fails if a row breaks it.`,
-    'constraint-not-valid': (finding) =>
-      `${subject(finding)} becomes NOT VALID: the rows already there are no longer known to hold it.`,
+    'constraint-enforced': (finding) => `${subject(finding)} ${enforcedRest(finding)}`,
+    'constraint-not-valid': (finding) => `${subject(finding)} ${notValidRest(finding)}`,
+    'constraint-not-enforced': (finding) => `${subject(finding)} ${notEnforcedRest(finding)}`,
     'constraint-made-again': madeAgain,
     'constraint-replaced': (finding) => `${subject(finding)} ${replacedRest(finding)}`,
     'constraint-retyped': (finding) => `${subject(finding)} ${retypedRest(finding)}`,

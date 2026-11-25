@@ -268,16 +268,17 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * kind, a column added (unless it replaces a removed one, or is that NOT NULL one), NOT NULL
  * removed, a default added or changed, a collation change, an identity or generation changed from
  * one kind to another, an enum type added or removed, a label added, a constraint or an index
- * renamed, a NOT VALID foreign key or check made again, a constraint changed in none of the rule,
- * validity or deferral, an index changed in only its storage options or made valid again, or a
- * NOT VALID foreign key added over columns the same diff adds with no default, identity or
- * expression (every row holds NULL there, which it passes). A validated foreign key or unique constraint, or a unique index, over only such
- * columns is a note, as PostgreSQL still scans the table or builds the index; a unique key that
- * counts NULLs as equal is not exempt at all. That exemption assumes the migration does not fill
- * the column before adding the key, which the diff cannot see (as of 2026-11-13). Nor does a
- * constraint or index removed together with a column or table it covers, or a foreign key
- * removed with the table or column it points at: PostgreSQL drops it with them (a replaced
- * column's are told with it; `isDroppedWith` says what is missed).
+ * renamed, a NOT VALID or NOT ENFORCED foreign key or check made again, a constraint changed in
+ * none of the rule, state or deferral, an index changed in only its storage options or made valid
+ * again, or a NOT VALID foreign key added over columns the same diff adds with no default,
+ * identity or expression (every row holds NULL there, which it passes). A validated foreign key or
+ * unique constraint, or a unique index, over only such columns is a note, as PostgreSQL still
+ * scans the table or builds the index; a unique key that counts NULLs as equal is not exempt at
+ * all. That exemption assumes the migration does not fill the column before adding the key, which
+ * the diff cannot see (as of 2026-11-13). Nor does a constraint or index removed together with a
+ * column or table it covers, or a foreign key removed with the table or column it points at:
+ * PostgreSQL drops it with them (a replaced column's are told with it; `isDroppedWith` says what
+ * is missed).
  *
  * **Findings** (no constraint, index or partition finding is a `danger` yet, as of 2026-11-13; the
  * severities are in `registry.ts`, and the rules of those that depend on a fact in `severity.ts`):
@@ -307,11 +308,14 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * | `constraint-added` | warning | `kind`, `definition`, `referencesNamespace`, `referencesName` |
  * | `constraint-added-on-new-columns` | note | as `constraint-added` |
  * | `constraint-added-not-valid` | note | `kind`, `definition` |
+ * | `constraint-added-not-enforced` | note | `kind`, `definition` |
  * | `constraint-validated` | warning | `kind`, `definition` |
- * | `constraint-not-valid` | note | `kind`, `definition` |
+ * | `constraint-enforced` | warning | `kind`, `definition`, `referencesNamespace`, `referencesName` |
+ * | `constraint-not-valid` | note | `kind`, `definition`, `wasNotEnforced` |
+ * | `constraint-not-enforced` | note | as `constraint-enforced` |
  * | `constraint-made-again` | warning or note | `kind`, `beforeName`, `afterName`, `referencesNamespace`, `referencesName` |
  * | `constraint-removed` | warning | `kind`, `definition` |
- * | `constraint-replaced` | warning or note | `kind`, `before`, `after`, `validated`, `fields` |
+ * | `constraint-replaced` | warning or note | `kind`, `before`, `after`, `validated`, `enforced`, `fields` |
  * | `constraint-retyped` | note | `kind`, `before`, `after` |
  * | `constraint-deferral-changed` | note | `kind`, `before`, `after`, and four flags (below) |
  * | `unique-index-added` | warning | the `definition` |
@@ -324,7 +328,11 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * `rewrites` and `canLoseData` are `null` for `type-changed-unknown`, `referencesNamespace` and
  * `referencesName` for a constraint that is not a foreign key. `fields` are the changed fields,
  * comma separated. The four flags of `constraint-deferral-changed` are `deferrableBefore`,
- * `deferrableAfter`, `deferredBefore` and `deferredAfter`, each `true` or `false`.
+ * `deferrableAfter`, `deferredBefore` and `deferredAfter`, each `true` or `false`. A
+ * `constraint-not-valid` has `wasNotEnforced` `true` when the constraint was NOT ENFORCED and is
+ * enforced again but NOT VALID. A constraint is in one of three states (valid, NOT VALID, NOT
+ * ENFORCED) and its move is the code of `STATE_MOVES` in `constraint-rules.ts`: a constraint
+ * added NOT ENFORCED is told even over only new columns, as no new row is checked either.
  * `constraint-replaced` is a warning when the new constraint is validated, but not for a check
  * the diff marks `retyped` (made again for its column's new type, only its stored form
  * changed): PostgreSQL re-writes such a check itself, as far as the diff can tell, so that is one

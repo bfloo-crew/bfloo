@@ -795,11 +795,25 @@ describe('findingsOf', () => {
       });
     });
 
-    test('one added NOT ENFORCED is told as NOT VALID until commit 5 of the card', () => {
-      const change = constraintAdded({ kind: 'check', enforced: false, validated: false });
+    test.each(['check', 'foreign-key'] as const)(
+      'a %s added NOT ENFORCED is a note of its own, and not told as NOT VALID',
+      (kind) => {
+        const change = constraintAdded({
+          kind,
+          enforced: false,
+          validated: false,
+          definition: 'D'
+        });
 
-      expect(codes([change])).toEqual(['constraint-added-not-valid']);
-    });
+        expect(findingsOf([change])).toMatchObject([
+          {
+            code: 'constraint-added-not-enforced',
+            severity: 'note',
+            facts: { kind, definition: 'D' }
+          }
+        ]);
+      }
+    );
 
     test('a validated foreign key or unique constraint over only new unfilled columns is a note', () => {
       const foreignKey = codes([added(2), constraintAdded({ kind: 'foreign-key' })]);
@@ -893,6 +907,18 @@ describe('findingsOf', () => {
       );
     });
 
+    // A NOT ENFORCED key checks no new row either, which the new columns do not close, so unlike a
+    // NOT VALID one it is not exempt
+    test('a NOT ENFORCED foreign key over only new unfilled columns is still a note', () => {
+      const change = constraintAdded({
+        kind: 'foreign-key',
+        enforced: false,
+        validated: false
+      });
+
+      expect(codes([added(2), change])).toEqual(['constraint-added-not-enforced']);
+    });
+
     test('a NOT VALID foreign key over an old column is still a note of its own', () => {
       const change = constraintAdded({ kind: 'foreign-key', validated: false, columns: [1] });
 
@@ -937,12 +963,48 @@ describe('findingsOf', () => {
             table: at('users'),
             constraint: 'c',
             changes: [checked],
-            facts: { kind: 'check', before: 'B', after: 'A', validated: true, fields: field }
+            facts: {
+              kind: 'check',
+              before: 'B',
+              after: 'A',
+              validated: true,
+              enforced: true,
+              fields: field
+            }
           }
         ]);
         expect(findingsOf([unchecked]).map((found) => found.severity)).toEqual(['note']);
       }
     );
+
+    // A rule replaced by one that is NOT ENFORCED checks no row at all: a note, as a NOT VALID one
+    // is (nothing can fail on a row), with the fact the words tell it by
+    test('a rule replaced by a NOT ENFORCED one is a note that says it is not enforced', () => {
+      const change = constraintChanged(['check', 'enforced'], {
+        enforced: false,
+        validated: false
+      });
+
+      expect(findingsOf([change])).toMatchObject([
+        {
+          code: 'constraint-replaced',
+          severity: 'note',
+          facts: { validated: false, enforced: false, fields: 'check,enforced' }
+        }
+      ]);
+    });
+
+    test('a NOT ENFORCED rule replaced by an enforced and valid one is a warning', () => {
+      const change = constraintChanged(
+        ['check', 'enforced'],
+        {},
+        { enforced: false, validated: false }
+      );
+
+      expect(findingsOf([change])).toMatchObject([
+        { code: 'constraint-replaced', severity: 'warning', facts: { enforced: true } }
+      ]);
+    });
 
     test.each([true, false])(
       'a change marked retyped is one constraint-retyped note when validated is %o',
@@ -976,7 +1038,7 @@ describe('findingsOf', () => {
     });
 
     test('validating is a warning, and becoming NOT VALID a note', () => {
-      const validated = constraintChanged(['validated'], { validated: true });
+      const validated = constraintChanged(['validated'], { validated: true }, { validated: false });
       const notValid = constraintChanged(['validated'], { validated: false });
 
       expect(findingsOf([validated])).toEqual([
@@ -989,8 +1051,15 @@ describe('findingsOf', () => {
           facts: { kind: 'check', definition: 'A' }
         }
       ]);
-      expect(findingsOf([notValid])).toMatchObject([
-        { code: 'constraint-not-valid', severity: 'note' }
+      expect(findingsOf([notValid])).toEqual([
+        {
+          code: 'constraint-not-valid',
+          severity: 'note',
+          table: at('users'),
+          constraint: 'c',
+          changes: [notValid],
+          facts: { kind: 'check', definition: 'A', wasNotEnforced: false }
+        }
       ]);
     });
 
@@ -1067,7 +1136,7 @@ describe('findingsOf', () => {
     );
 
     test('validated moving too gives the validity finding and this one beside it', () => {
-      const change = constraintChanged(['deferred', 'validated']);
+      const change = constraintChanged(['deferred', 'validated'], {}, { validated: false });
 
       expect(findingsOf([change]).map((found) => found.code)).toEqual([
         'constraint-validated',
@@ -1085,33 +1154,137 @@ describe('findingsOf', () => {
       expect(findingsOf([constraintChanged([])])).toEqual([]);
     });
 
-    // The codes of a constraint moved between two of its states, which are told imprecisely until
-    // commit 5 of the card (TODO(postgres-18-kinds))
+    // The three states of a constraint, as the two flags the snapshot holds
+    const VALID = { enforced: true, validated: true };
+    const NOT_VALID = { enforced: true, validated: false };
+    const NOT_ENFORCED = { enforced: false, validated: false };
+
+    // The change of a constraint from one state to another, as the diff tells it: `enforced` alone
+    // for a move into or out of NOT ENFORCED, `validated` alone between the enforced states
     const stateMoved = (
       before: Pick<SnapshotConstraint, 'enforced' | 'validated'>,
-      after: Pick<SnapshotConstraint, 'enforced' | 'validated'>
-    ) => findingsOf([constraintChanged(['enforced'], after, before)]).map((found) => found.code);
+      after: Pick<SnapshotConstraint, 'enforced' | 'validated'>,
+      parts: Partial<SnapshotConstraint> = {}
+    ): Change =>
+      constraintChanged(
+        [before.enforced === after.enforced ? 'validated' : 'enforced'],
+        { ...after, ...parts },
+        { ...before, ...parts }
+      );
 
-    test('a constraint turned NOT ENFORCED is told as NOT VALID', () => {
-      const enforced = { enforced: true, validated: true };
-      const unenforced = { enforced: false, validated: false };
+    // Each of the six cells of the table of states: the state a constraint leaves, the one it ends
+    // in, and the finding that says it
+    test.each([
+      {
+        from: 'valid',
+        to: 'NOT ENFORCED',
+        before: VALID,
+        after: NOT_ENFORCED,
+        code: 'constraint-not-enforced',
+        severity: 'note'
+      },
+      {
+        from: 'NOT VALID',
+        to: 'NOT ENFORCED',
+        before: NOT_VALID,
+        after: NOT_ENFORCED,
+        code: 'constraint-not-enforced',
+        severity: 'note'
+      },
+      {
+        from: 'NOT ENFORCED',
+        to: 'valid',
+        before: NOT_ENFORCED,
+        after: VALID,
+        code: 'constraint-enforced',
+        severity: 'warning'
+      },
+      {
+        from: 'NOT ENFORCED',
+        to: 'NOT VALID',
+        before: NOT_ENFORCED,
+        after: NOT_VALID,
+        code: 'constraint-not-valid',
+        severity: 'note'
+      },
+      {
+        from: 'valid',
+        to: 'NOT VALID',
+        before: VALID,
+        after: NOT_VALID,
+        code: 'constraint-not-valid',
+        severity: 'note'
+      },
+      {
+        from: 'NOT VALID',
+        to: 'valid',
+        before: NOT_VALID,
+        after: VALID,
+        code: 'constraint-validated',
+        severity: 'warning'
+      }
+    ])(
+      'a constraint moved from $from to $to is one $severity, $code',
+      ({ before, after, code, severity }) => {
+        const change = stateMoved(before, after);
 
-      expect(stateMoved(enforced, unenforced)).toEqual(['constraint-not-valid']);
+        expect(findingsOf([change])).toMatchObject([
+          { code, severity, table: at('users'), constraint: 'c', changes: [change] }
+        ]);
+      }
+    );
+
+    test.each([
+      { to: 'NOT ENFORCED', before: VALID, after: NOT_ENFORCED },
+      { to: 'enforced again', before: NOT_ENFORCED, after: VALID }
+    ])('a foreign key moved to $to holds the table it points at, for the locks', (move) => {
+      const references: ConstraintReference = {
+        tableOid: 5,
+        namespace: 'audit',
+        name: 'teams',
+        columns: [1],
+        onUpdate: 'no action',
+        onDelete: 'no action',
+        onDeleteColumns: [],
+        match: 'simple'
+      };
+      const parts: Partial<SnapshotConstraint> = { kind: 'foreign-key', references };
+
+      expect(findingsOf([stateMoved(move.before, move.after, parts)])).toMatchObject([
+        {
+          facts: {
+            kind: 'foreign-key',
+            definition: 'A',
+            referencesNamespace: 'audit',
+            referencesName: 'teams'
+          }
+        }
+      ]);
     });
 
-    test('a constraint enforced again and validated is told as validated', () => {
-      const enforced = { enforced: true, validated: true };
-      const unenforced = { enforced: false, validated: false };
+    test('a constraint enforced again but NOT VALID says it was NOT ENFORCED, as a fact', () => {
+      const fromNotEnforced = stateMoved(NOT_ENFORCED, NOT_VALID);
+      const fromValid = stateMoved(VALID, NOT_VALID);
 
-      expect(stateMoved(unenforced, enforced)).toEqual(['constraint-validated']);
+      expect(findingsOf([fromNotEnforced])).toMatchObject([{ facts: { wasNotEnforced: true } }]);
+      expect(findingsOf([fromValid])).toMatchObject([{ facts: { wasNotEnforced: false } }]);
     });
 
-    test('a move between NOT VALID and NOT ENFORCED is told not at all', () => {
-      const notValid = { enforced: true, validated: false };
-      const unenforced = { enforced: false, validated: false };
+    test('a constraint that stays in its state is told by its deferral alone', () => {
+      const change = constraintChanged(['deferrable'], NOT_ENFORCED, NOT_ENFORCED);
 
-      expect(stateMoved(notValid, unenforced)).toEqual([]);
-      expect(stateMoved(unenforced, notValid)).toEqual([]);
+      expect(findingsOf([change]).map((found) => found.code)).toEqual([
+        'constraint-deferral-changed'
+      ]);
+    });
+
+    test('a move of state and of deferral together gives both findings, the state first', () => {
+      const change = constraintChanged(['enforced', 'deferred'], NOT_ENFORCED, VALID);
+
+      expect(findingsOf([change]).map((found) => found.code)).toEqual([
+        'constraint-not-enforced',
+        'constraint-deferral-changed'
+      ]);
     });
   });
 
@@ -1268,6 +1441,18 @@ describe('findingsOf', () => {
         (kind) => {
           expect(findingsOf([again(kind, { validated: false })])).toEqual([]);
           expect(findingsOf([again(kind, { validated: false }, 'old')])).toEqual([]);
+        }
+      );
+
+      // A made-again constraint keeps its state, so one NOT ENFORCED checks no row, as a NOT VALID
+      // one does not, and is as silent
+      test.each(['foreign-key', 'check'] as const)(
+        'a %s that is NOT ENFORCED is no finding either, under one name or two',
+        (kind) => {
+          const parts = { enforced: false, validated: false };
+
+          expect(findingsOf([again(kind, parts)])).toEqual([]);
+          expect(findingsOf([again(kind, parts, 'old')])).toEqual([]);
         }
       );
 

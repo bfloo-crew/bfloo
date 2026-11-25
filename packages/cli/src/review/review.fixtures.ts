@@ -223,19 +223,37 @@ export const FINDINGS: Record<FindingCode, Finding> = {
     kind: 'check',
     definition: 'CHECK ((age > 0)) NOT VALID'
   }),
+  'constraint-added-not-enforced': foundConstraint('constraint-added-not-enforced', 'note', {
+    kind: 'check',
+    definition: 'CHECK ((age > 0)) NOT ENFORCED'
+  }),
   'constraint-validated': foundConstraint('constraint-validated', 'warning', {
     kind: 'check',
     definition: 'CHECK ((age > 0))'
   }),
+  'constraint-enforced': foundConstraint('constraint-enforced', 'warning', {
+    kind: 'check',
+    definition: 'CHECK ((age > 0))',
+    referencesNamespace: null,
+    referencesName: null
+  }),
   'constraint-not-valid': foundConstraint('constraint-not-valid', 'note', {
     kind: 'check',
-    definition: 'CHECK ((age > 0)) NOT VALID'
+    definition: 'CHECK ((age > 0)) NOT VALID',
+    wasNotEnforced: false
+  }),
+  'constraint-not-enforced': foundConstraint('constraint-not-enforced', 'note', {
+    kind: 'check',
+    definition: 'CHECK ((age > 0)) NOT ENFORCED',
+    referencesNamespace: null,
+    referencesName: null
   }),
   'constraint-replaced': foundConstraint('constraint-replaced', 'warning', {
     kind: 'check',
     before: 'CHECK ((age > 0))',
     after: 'CHECK ((age > 18))',
     validated: true,
+    enforced: true,
     fields: 'check,definition'
   }),
   'constraint-retyped': foundConstraint('constraint-retyped', 'note', {

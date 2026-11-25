@@ -164,16 +164,33 @@ const PARTS: Record<FindingCode, FindingParts> = {
     predicate:
       'check constraint added NOT VALID: inserts and updates are checked, the rows already there are not until it is validated'
   },
+  'constraint-added-not-enforced': {
+    group: table('users'),
+    object: 'c',
+    predicate: 'check constraint added NOT ENFORCED: no row, new or old, is checked against it'
+  },
   'constraint-validated': {
     group: table('users'),
     object: 'c',
     predicate: 'check constraint validated: the migration fails if a row breaks it'
+  },
+  'constraint-enforced': {
+    group: table('users'),
+    object: 'c',
+    predicate:
+      'check constraint is enforced again: PostgreSQL checks every row, and the migration fails if one breaks it'
   },
   'constraint-not-valid': {
     group: table('users'),
     object: 'c',
     predicate:
       'check constraint becomes NOT VALID: the rows already there are no longer known to hold it'
+  },
+  'constraint-not-enforced': {
+    group: table('users'),
+    object: 'c',
+    predicate:
+      'check constraint becomes NOT ENFORCED: the database no longer checks any row against it'
   },
   'constraint-replaced': {
     group: table('users'),
@@ -327,6 +344,30 @@ describe('findingParts', () => {
     });
 
     expect(findingParts(finding).predicate).toContain(`CHECK (${'x'.repeat(293)}… to CHECK (y)`);
+  });
+
+  test('tells the locks of a foreign key turned NOT ENFORCED and enforced again, both tables named', () => {
+    const facts = { kind: 'foreign-key', referencesNamespace: 'audit', referencesName: 'teams' };
+    const off = foundConstraint('constraint-not-enforced', 'note', facts);
+    const on = foundConstraint('constraint-enforced', 'warning', facts);
+
+    expect(findingParts(off).predicate).toBe(
+      'foreign key becomes NOT ENFORCED: the database no longer checks any row against it. If written as ALTER CONSTRAINT, it takes ACCESS EXCLUSIVE on both users and audit.teams for a moment, with no scan'
+    );
+    expect(findingParts(on).predicate).toBe(
+      'foreign key is enforced again: PostgreSQL checks every row, and the migration fails if one breaks it. If written as ALTER CONSTRAINT, it takes SHARE ROW EXCLUSIVE on both users and audit.teams while it checks, and ACCESS EXCLUSIVE on users, which holds the key'
+    );
+  });
+
+  test('tells a constraint enforced again but NOT VALID as one that checks new rows again', () => {
+    const finding = foundConstraint('constraint-not-valid', 'note', {
+      kind: 'foreign-key',
+      wasNotEnforced: true
+    });
+
+    expect(findingParts(finding).predicate).toBe(
+      'foreign key is enforced again, but NOT VALID: new rows are checked again, and the rows already there are not'
+    );
   });
 
   describe('with the comment’s marks', () => {
