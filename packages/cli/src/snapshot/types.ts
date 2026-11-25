@@ -9,6 +9,13 @@ export type TableKind = 'table' | 'partitioned';
 export type IdentityKind = 'always' | 'by default';
 
 /**
+ * How a generated column holds its value, from `attgenerated`: `stored` is written with the row,
+ * `virtual` (PostgreSQL 18 and later) is computed when read and stores nothing. `null` for a
+ * column that is not generated.
+ */
+export type GeneratedKind = 'stored' | 'virtual';
+
+/**
  * One column of a table, as PostgreSQL holds it. The printed fields (`type`, `default`,
  * `generated`, `collation`) are what a person is shown; the stored ones (`typeOid` and the fields
  * after it) are what a comparison within one database uses, as the printed text follows the
@@ -28,14 +35,34 @@ export interface SnapshotColumn {
    * `format_type` does so.
    */
   type: string;
-  /** Whether the column refuses null (`attnotnull`). */
+  /**
+   * Whether the column refuses null (`attnotnull`). PostgreSQL 18 sets it for a NOT NULL added
+   * NOT VALID too: `notNullValidated` tells those apart (as of 2026-11-25).
+   */
   notNull: boolean;
+  /**
+   * Whether PostgreSQL has checked the rows already there against the column's NOT NULL (the
+   * `convalidated` of its NOT NULL constraint row, `pg_constraint` `contype` `n`); false only for
+   * a NOT NULL added NOT VALID (PostgreSQL 18 and later). True for a column that is not NOT NULL,
+   * and on 15 to 17, which keep no such row. NOT NULL is never a constraint of the snapshot.
+   */
+  notNullValidated: boolean;
   /** The default as `pg_get_expr` writes it; `null` for none, and for a generated column. */
   default: string | null;
   /** How it is an identity column; `null` for a column that is not one. */
   identity: IdentityKind | null;
-  /** The expression a stored generated column is computed from, as `pg_get_expr` writes it. */
+  /**
+   * The expression a generated column is computed from, as `pg_get_expr` writes it, for a stored
+   * and a virtual one alike (a virtual column's is read since 2026-11-25); `null` for a column
+   * that is not generated. `generatedKind` says which.
+   */
   generated: string | null;
+  /**
+   * How a generated column holds its value (`attgenerated`): `stored` or `virtual`; `null` for a
+   * column that is not generated, so it is `null` exactly when `generated` is. Not the stored form
+   * of the expression, which is `generatedStored`.
+   */
+  generatedKind: GeneratedKind | null;
   /** The column's collation, only where it differs from its type's default; else `null`. */
   collation: string | null;
   /**
@@ -62,15 +89,18 @@ export interface SnapshotColumn {
    */
   defaultStored: string | null;
   /**
-   * The generated column's expression as PostgreSQL stores it, in the form of `defaultStored`;
-   * `null` for a column that is not generated. Compares only within one database.
+   * The generated column's expression as PostgreSQL stores it (the stored form of `generated`,
+   * not the `stored` kind of `generatedKind`), in the form of `defaultStored`, for a stored and a
+   * virtual column alike; `null` for a column that is not generated. Compares only within one
+   * database.
    */
   generatedStored: string | null;
 }
 
 /**
  * The kind of a constraint, from `contype`. NOT NULL is not one: PostgreSQL 15 to 17 keep it
- * apart.
+ * apart, and 18 keeps a row for it in `pg_constraint` that the snapshot leaves out and reads as a
+ * property of its column (`SnapshotColumn.notNull` and `notNullValidated`, as of 2026-11-25).
  */
 export type ConstraintKind = 'primary-key' | 'unique' | 'foreign-key' | 'check' | 'exclusion';
 
@@ -133,9 +163,17 @@ export interface SnapshotConstraint {
   /** Whether it is deferred until then by default (`condeferred`). */
   deferred: boolean;
   /**
-   * Whether PostgreSQL has checked the rows already there (`convalidated`); false for NOT VALID.
+   * Whether PostgreSQL has checked the rows already there (`convalidated`); false for NOT VALID,
+   * and for NOT ENFORCED, which is never validated.
    */
   validated: boolean;
+  /**
+   * Whether PostgreSQL checks rows against it (`conenforced`, PostgreSQL 18 and later); false for
+   * a NOT ENFORCED constraint. True for every constraint on 15 to 17, which have no such column.
+   * With `validated` it makes three states: enforced and validated, enforced and NOT VALID, and
+   * NOT ENFORCED (`validated` false too).
+   */
+  enforced: boolean;
   /** The table a foreign key points at; `null` for any other kind. */
   references: ConstraintReference | null;
   /**

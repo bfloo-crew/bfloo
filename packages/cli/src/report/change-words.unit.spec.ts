@@ -5,7 +5,12 @@ import { describe, expect, test } from 'bun:test';
 import { diffSnapshots } from '../diff/compare.ts';
 import type { Change, ConstraintField } from '../diff/types.ts';
 import { at, CHANGES, column, constraint, enumAt, indexOf } from '../review/review.fixtures.ts';
-import type { Snapshot, SnapshotConstraint, SnapshotIndex } from '../snapshot/types.ts';
+import type {
+  Snapshot,
+  SnapshotColumn,
+  SnapshotConstraint,
+  SnapshotIndex
+} from '../snapshot/types.ts';
 import { changeLine } from './change-words.ts';
 
 // Each change type's fixture and the line it is told as
@@ -380,6 +385,105 @@ describe('changeLine', () => {
     ]);
   });
 
+  // A snapshot of the table `pet` with the one column given
+  function petWithColumn(only: SnapshotColumn): Snapshot {
+    const { tables, enums, leftOut } = petWith([], []);
+    return { tables: tables.map((table) => ({ ...table, columns: [only] })), enums, leftOut };
+  }
+
+  // Each change of the column `a`, from one state to another, as the diff tells it and then the
+  // line: the diff must hold one change and the line must be a sentence, never empty
+  test.each([
+    {
+      name: 'a NOT NULL validated',
+      before: { notNull: true, notNullValidated: false },
+      after: { notNull: true },
+      line: 'Column `pet.a` changes: NOT NULL is validated.'
+    },
+    {
+      name: 'a NOT NULL that becomes NOT VALID',
+      before: { notNull: true },
+      after: { notNull: true, notNullValidated: false },
+      line: 'Column `pet.a` changes: NOT NULL becomes NOT VALID.'
+    },
+    {
+      name: 'a NOT NULL added NOT VALID, with no second change of its validity',
+      before: {},
+      after: { notNull: true, notNullValidated: false },
+      line: 'Column `pet.a` changes: NOT NULL is added as NOT VALID.'
+    },
+    {
+      name: 'a NOT NULL dropped from a column that was NOT VALID',
+      before: { notNull: true, notNullValidated: false },
+      after: {},
+      line: 'Column `pet.a` changes: NOT NULL is dropped.'
+    },
+    {
+      name: 'a stored column made virtual with the same expression',
+      before: { generated: '(a * 2)', generatedKind: 'stored' as const },
+      after: { generated: '(a * 2)', generatedKind: 'virtual' as const },
+      line: 'Column `pet.a` changes: generation changes from stored to virtual.'
+    },
+    {
+      name: 'a column made virtual generated',
+      before: {},
+      after: { generated: '(a * 2)', generatedStored: '{A}', generatedKind: 'virtual' as const },
+      line: 'Column `pet.a` changes: virtual expression is added: `(a * 2)`.'
+    }
+  ])('tells $name as one sentence, from the diff of two snapshots', ({ before, after, line }) => {
+    const changes = diffSnapshots(
+      petWithColumn({ ...column('a'), ...before }),
+      petWithColumn({ ...column('a'), ...after }),
+      { sameDatabase: true }
+    );
+
+    expect(changes.map(changeLine)).toEqual([line]);
+  });
+
+  // The constraint `c` of `pet` with the state it is in, as the diff and the line need it
+  test.each([
+    {
+      name: 'a foreign key turned NOT ENFORCED',
+      before: {},
+      after: { enforced: false, validated: false },
+      line: 'Foreign key `c` on `pet` changes: it becomes NOT ENFORCED.'
+    },
+    {
+      name: 'a foreign key enforced again',
+      before: { enforced: false, validated: false },
+      after: {},
+      line: 'Foreign key `c` on `pet` changes: it is enforced again.'
+    },
+    {
+      name: 'a NOT ENFORCED constraint made enforced and NOT VALID',
+      before: { enforced: false, validated: false },
+      after: { validated: false },
+      line: 'Foreign key `c` on `pet` changes: it is enforced again and NOT VALID.'
+    },
+    {
+      name: 'a NOT VALID constraint turned NOT ENFORCED',
+      before: { validated: false },
+      after: { enforced: false, validated: false },
+      line: 'Foreign key `c` on `pet` changes: it becomes NOT ENFORCED.'
+    }
+  ])(
+    'tells $name by the state it ends in, from the diff of two snapshots',
+    ({ before, after, line }) => {
+      const base = { oid: 7, kind: 'foreign-key' as const };
+      const earlier = constraint('c', 'FOREIGN KEY (a) REFERENCES t(id)', { ...base, ...before });
+      const later = constraint('c', 'FOREIGN KEY (a) REFERENCES t(id) NOT ENFORCED', {
+        ...base,
+        ...after
+      });
+
+      const changes = diffSnapshots(petWith([earlier], []), petWith([later], []), {
+        sameDatabase: true
+      });
+
+      expect(changes.map(changeLine)).toEqual([line]);
+    }
+  );
+
   test('tells a unique constraint made again DEFERRABLE, from the diff of two snapshots', () => {
     const plain = constraint('u', 'UNIQUE (a)', { oid: 7 });
     const deferrable = constraint('u', 'UNIQUE (a) DEFERRABLE', { oid: 8, deferrable: true });
@@ -668,6 +772,21 @@ describe('changeLine', () => {
     );
   });
 
+  test('says NOT ENFORCED for a constraint added, as NOT ENFORCED and not as NOT VALID, and not for one removed', () => {
+    const notEnforced = constraint('ck', 'CHECK ((a > 0)) NOT ENFORCED', {
+      kind: 'check',
+      enforced: false,
+      validated: false
+    });
+
+    expect(changeLine({ type: 'constraint-added', table: at('t'), constraint: notEnforced })).toBe(
+      'Check constraint `ck` on `t` is added as NOT ENFORCED: `CHECK ((a > 0)) NOT ENFORCED`.'
+    );
+    expect(
+      changeLine({ type: 'constraint-removed', table: at('t'), constraint: notEnforced })
+    ).toBe('Check constraint `ck` on `t` is removed: `CHECK ((a > 0)) NOT ENFORCED`.');
+  });
+
   test('says NOT VALID for a constraint added, not for one removed, whose definition has it', () => {
     const notValid = constraint('fk', 'FOREIGN KEY (p) REFERENCES p(id) NOT VALID', {
       kind: 'foreign-key',
@@ -769,6 +888,147 @@ describe('changeLine', () => {
     expect(lines).toEqual([
       'Unique constraint `new` on `pet` changes: it becomes deferrable.',
       'Index `new` on `pet` changes: it becomes INVALID.'
+    ]);
+  });
+
+  test('shows a column added NOT NULL NOT VALID, and one virtual, in its traits', () => {
+    const lines = [
+      changeLine({
+        type: 'column-added',
+        table: at('users'),
+        column: { ...column('age'), notNull: true, notNullValidated: false }
+      }),
+      changeLine({
+        type: 'column-added',
+        table: at('users'),
+        column: { ...column('total'), generated: 'a + b', generatedKind: 'virtual' }
+      }),
+      changeLine({
+        type: 'column-added',
+        table: at('users'),
+        column: {
+          ...column('both'),
+          notNull: true,
+          notNullValidated: false,
+          generated: 'a + b',
+          generatedKind: 'virtual'
+        }
+      }),
+      changeLine({
+        type: 'column-added',
+        table: at('users'),
+        column: { ...column('kept'), generated: 'a + b', generatedKind: 'stored' }
+      })
+    ];
+
+    expect(lines).toEqual([
+      'Column `users.age` is added (`integer`, NOT NULL (NOT VALID)).',
+      'Column `users.total` is added (`integer`, generated, virtual).',
+      'Column `users.both` is added (`integer`, NOT NULL (NOT VALID), generated, virtual).',
+      'Column `users.kept` is added (`integer`).'
+    ]);
+  });
+
+  test('tells a NOT NULL added NOT VALID as such, and one added plain without it', () => {
+    const notValid = changeLine({
+      type: 'column-changed',
+      table: at('users'),
+      column: 'age',
+      fields: { notNull: { before: false, after: true } },
+      notNullNotValid: true
+    });
+    const plain = changeLine({
+      type: 'column-changed',
+      table: at('users'),
+      column: 'age',
+      fields: { notNull: { before: false, after: true } }
+    });
+
+    expect([notValid, plain]).toEqual([
+      'Column `users.age` changes: NOT NULL is added as NOT VALID.',
+      'Column `users.age` changes: NOT NULL is added.'
+    ]);
+  });
+
+  test('tells the validity of a NOT NULL that moves while the column stays NOT NULL', () => {
+    const lines = [true, false].map((after) =>
+      changeLine({
+        type: 'column-changed',
+        table: at('users'),
+        column: 'age',
+        fields: { notNullValidated: { before: !after, after } }
+      })
+    );
+
+    expect(lines).toEqual([
+      'Column `users.age` changes: NOT NULL is validated.',
+      'Column `users.age` changes: NOT NULL becomes NOT VALID.'
+    ]);
+  });
+
+  test('tells a generation that goes from stored to virtual, a sentence of its own', () => {
+    const line = changeLine({
+      type: 'column-changed',
+      table: at('orders'),
+      column: 'total',
+      fields: { generatedKind: { before: 'stored', after: 'virtual' } }
+    });
+
+    expect(line).toBe('Column `orders.total` changes: generation changes from stored to virtual.');
+  });
+
+  test('tells an expression added or dropped as virtual where the column is, and one changed plainly', () => {
+    const lines = [
+      changeLine({
+        type: 'column-changed',
+        table: at('orders'),
+        column: 'total',
+        fields: {
+          generated: { before: null, after: 'a + b' },
+          generatedKind: { before: null, after: 'virtual' }
+        }
+      }),
+      changeLine({
+        type: 'column-changed',
+        table: at('orders'),
+        column: 'total',
+        fields: {
+          generated: { before: 'a + b', after: null },
+          generatedKind: { before: 'virtual', after: null }
+        }
+      }),
+      changeLine({
+        type: 'column-changed',
+        table: at('orders'),
+        column: 'total',
+        fields: {
+          generated: { before: null, after: 'a + b' },
+          generatedKind: { before: null, after: 'stored' }
+        }
+      }),
+      changeLine({
+        type: 'column-changed',
+        table: at('orders'),
+        column: 'total',
+        fields: { generated: { before: 'a + b', after: 'a * b' } }
+      }),
+      changeLine({
+        type: 'column-changed',
+        table: at('orders'),
+        column: 'total',
+        fields: {
+          generated: { before: 'a + b', after: 'a * b' },
+          generatedKind: { before: 'stored', after: 'virtual' }
+        }
+      })
+    ];
+
+    expect(lines).toEqual([
+      'Column `orders.total` changes: virtual expression is added: `a + b`.',
+      'Column `orders.total` changes: virtual expression is dropped: `a + b`.',
+      'Column `orders.total` changes: expression is added: `a + b`.',
+      'Column `orders.total` changes: expression changes from `a + b` to `a * b`.',
+      'Column `orders.total` changes: expression changes from `a + b` to `a * b`; generation changes from stored to virtual.'
     ]);
   });
 

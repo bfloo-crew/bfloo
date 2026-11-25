@@ -4,13 +4,14 @@
 // shows its names as plain text, the comment in code spans (as of 2026-11-22). The longer line the
 // record's readers get is `change-words.ts`'s
 
-import type { Change, ColumnFieldChanges, EnumName, TableName } from '../diff/types.ts';
-import { constraintNoun } from '../review/constraint-words.ts';
+import type { Change, ColumnChanged, EnumName, TableName } from '../diff/types.ts';
+import { addedAs, constraintNoun } from '../review/constraint-words.ts';
 import type { Marks } from '../review/finding-marks.ts';
 import { tableText } from '../review/names.ts';
 import {
   columnTraits,
   constraintChangeTold,
+  expressionNoun,
   indexChangeTold,
   kindNoun,
   kindPhrase,
@@ -69,7 +70,8 @@ function fieldWords(
 
 // What a changed column's fields come to, one part for each, in the order a column's keys are
 // written
-function columnFieldWords(fields: ColumnFieldChanges, marks: Marks): string {
+function columnFieldWords(change: ColumnChanged, marks: Marks): string {
+  const { fields } = change;
   const parts: string[] = [];
   if (fields.type !== undefined) {
     parts.push(
@@ -77,7 +79,13 @@ function columnFieldWords(fields: ColumnFieldChanges, marks: Marks): string {
     );
   }
   if (fields.notNull !== undefined) {
-    parts.push(fields.notNull.after ? 'NOT NULL added' : 'NOT NULL dropped');
+    // A NOT NULL added NOT VALID checks no row already there, as a constraint added so
+    const added =
+      change.notNullNotValid === true ? 'NOT NULL added as NOT VALID' : 'NOT NULL added';
+    parts.push(fields.notNull.after ? added : 'NOT NULL dropped');
+  }
+  if (fields.notNullValidated !== undefined) {
+    parts.push(fields.notNullValidated.after ? 'NOT NULL validated' : 'NOT NULL made NOT VALID');
   }
   if (fields.default !== undefined) {
     parts.push(fieldWords('default', fields.default.before, fields.default.after, marks));
@@ -85,8 +93,16 @@ function columnFieldWords(fields: ColumnFieldChanges, marks: Marks): string {
   if (fields.identity !== undefined) {
     parts.push(fieldWords('identity', fields.identity.before, fields.identity.after, marks));
   }
+  const kinds = fields.generatedKind;
   if (fields.generated !== undefined) {
-    parts.push(fieldWords('expression', fields.generated.before, fields.generated.after, marks));
+    const { before, after } = fields.generated;
+    // An expression added or dropped names how the column holds it; one that changes does not
+    const noun = before === null || after === null ? expressionNoun(kinds) : 'expression';
+    parts.push(fieldWords(noun, before, after, marks));
+  }
+  // A column that stays generated and changes how it holds its value
+  if (kinds !== undefined && kinds.before !== null && kinds.after !== null) {
+    parts.push(`generation changed: ${kinds.before} to ${kinds.after}`);
   }
   if (fields.collation !== undefined) {
     parts.push(fieldWords('collation', fields.collation.before, fields.collation.after, marks));
@@ -161,7 +177,7 @@ export function changeParts(change: Change, marks: Marks = PLAIN_MARKS): ChangeP
     case 'column-renamed':
       return inTable(change.table, '~', change.after, `renamed from ${marks.text(change.before)}`);
     case 'column-changed':
-      return inTable(change.table, '~', change.column, columnFieldWords(change.fields, marks));
+      return inTable(change.table, '~', change.column, columnFieldWords(change, marks));
     case 'enum-added':
       return inType(change.enumType, '+', null, `added with ${labelList(change.labels, marks)}`);
     case 'enum-removed':
@@ -202,13 +218,14 @@ export function changeParts(change: Change, marks: Marks = PLAIN_MARKS): ChangeP
       const { constraint } = change;
       const added = change.type === 'constraint-added';
       const noun = constraintNoun(constraint.kind).toLowerCase();
-      // A constraint added NOT VALID checks no row already there; a removed one's definition says so
-      const notValid = !constraint.validated && added ? ' as NOT VALID' : '';
+      // A constraint added NOT ENFORCED checks no row, and one added NOT VALID none already there;
+      // a removed one's definition says so
+      const checked = added ? addedAs(constraint) : '';
       return inTable(
         change.table,
         added ? '+' : '-',
         constraint.name,
-        `${noun} ${added ? 'added' : 'removed'}${notValid}`
+        `${noun} ${added ? 'added' : 'removed'}${checked}`
       );
     }
     case 'constraint-renamed':

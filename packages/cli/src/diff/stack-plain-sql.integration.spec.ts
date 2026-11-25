@@ -398,7 +398,8 @@ const MIGRATION_BY_IDS = [
       generated: {
         before: '(((length_cm * width_cm) * height_cm) / (1000)::numeric)',
         after: null
-      }
+      },
+      generatedKind: { before: 'stored', after: null }
     }
   },
   {
@@ -990,7 +991,8 @@ const MIGRATION_BY_NAME = [
       generated: {
         before: '(((length_cm * width_cm) * height_cm) / (1000)::numeric)',
         after: null
-      }
+      },
+      generatedKind: { before: 'stored', after: null }
     }
   },
   {

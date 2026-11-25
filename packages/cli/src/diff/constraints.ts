@@ -42,7 +42,7 @@ function referenceFieldsChanged(
 
 // The fields of a constraint that differ between its two snapshots; empty when none does. Within
 // one database they are told by what PostgreSQL stores, so a definition reprinted because a column
-// it uses was renamed is no change; across two, by the printed definition and the three flags
+// it uses was renamed is no change; across two, by the printed definition and the flags
 function fieldsChanged(
   before: SnapshotConstraint,
   after: SnapshotConstraint,
@@ -60,10 +60,19 @@ function fieldsChanged(
     fields.push('definition');
   }
 
-  // Whether it may be deferred, whether it is, and whether it was checked: stored either way
+  // Whether it may be deferred, whether it is, whether it checks rows and whether it was checked:
+  // stored either way
   if (before.deferrable !== after.deferrable) fields.push('deferrable');
   if (before.deferred !== after.deferred) fields.push('deferred');
-  if (before.validated !== after.validated) fields.push('validated');
+  // Whether PostgreSQL checks rows against it, and whether it checked the rows already there. A
+  // constraint is in one of three states (enforced and validated, enforced and NOT VALID, NOT
+  // ENFORCED, never validated), so a move into or out of NOT ENFORCED is `enforced` alone, and
+  // `validated` only a move between the two enforced states, never a second change beside it
+  if (before.enforced !== after.enforced) {
+    fields.push('enforced');
+  } else if (before.validated !== after.validated) {
+    fields.push('validated');
+  }
   return fields;
 }
 
@@ -83,6 +92,7 @@ function sameMadeAgain(before: SnapshotConstraint, after: SnapshotConstraint): b
     before.deferrable !== after.deferrable ||
     before.deferred !== after.deferred ||
     before.validated !== after.validated ||
+    before.enforced !== after.enforced ||
     before.noInherit !== after.noInherit
   ) {
     return false;

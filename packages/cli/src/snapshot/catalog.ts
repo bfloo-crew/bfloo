@@ -78,14 +78,28 @@ export interface ColumnRow {
   name: string;
   /** `format_type` of its type and modifier. */
   type: string;
-  /** `attnotnull`. */
+  /** `attnotnull`; true too for a NOT NULL added NOT VALID (as of 2026-11-25). */
   not_null: boolean;
+  /**
+   * Whether the column's NOT NULL constraint row (`pg_constraint`, `contype` `n`) is validated
+   * (`convalidated`); true when there is no such row: always before PostgreSQL 18, and for a
+   * column that is not NOT NULL.
+   */
+  not_null_validated: boolean;
   /** The default expression; null for none and for a generated column. */
   default: string | null;
   /** `always` or `by default` for an identity column; null for any other. */
   identity: string | null;
-  /** The expression of a stored generated column; null for any other. */
+  /**
+   * The expression of a stored or virtual generated column; null for any other (as of
+   * 2026-11-25).
+   */
   generated: string | null;
+  /**
+   * `attgenerated` as a word: `stored` (`s`) or `virtual` (`v`, PostgreSQL 18 and later); null for
+   * a column that is not generated.
+   */
+  generated_kind: string | null;
   /**
    * The collation's name where it isn't its type's own, schema-qualified outside `pg_catalog`;
    * null otherwise.
@@ -99,7 +113,10 @@ export interface ColumnRow {
   collation_oid: number;
   /** The default's stored form; null for none and for a generated column. */
   default_stored: string | null;
-  /** The stored form of a stored generated column's expression; null for any other. */
+  /**
+   * The stored form of a stored or virtual generated column's expression; null for any other (as
+   * of 2026-11-25).
+   */
   generated_stored: string | null;
 }
 
@@ -116,24 +133,34 @@ const STORED = stored('d.adbin');
 /**
  * Every live column of every covered table, by table and column number. A column's default and
  * its generation expression both sit in `pg_attrdef`, told apart by `attgenerated`, each printed
- * and in its stored form; its collation is named only where it isn't its type's own,
+ * and in its stored form, for a stored and a virtual generated column alike (`attgenerated` `s`
+ * and `v`, the second from PostgreSQL 18; it never matches before, as of 2026-11-25), with the
+ * kind named beside it; its collation is named only where it isn't its type's own,
  * schema-qualified outside `pg_catalog`, and its type, modifier and collation are also given by
- * oid, which a comparison within one database uses. Types and
+ * oid, which a comparison within one database uses. Whether its NOT NULL is validated comes from
+ * its NOT NULL constraint row, which PostgreSQL 18 keeps in `pg_constraint` (`contype` `n`, a
+ * subquery that finds none on 15 to 17, where it answers true); the row is never a constraint of
+ * the snapshot ({@link CONSTRAINTS} leaves it out). Types and
  * defaults are written by `format_type` and `pg_get_expr` by the session's `search_path`, so the
  * caller pins it (`readSnapshotIn`).
  */
 export const COLUMNS = `SELECT a.attrelid AS table_oid, a.attnum, a.attname AS name,
   format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull AS not_null,
+  COALESCE((
+    SELECT bool_and(nn.convalidated) FROM pg_constraint nn
+    WHERE nn.conrelid = a.attrelid AND nn.contype = 'n' AND nn.conkey = ARRAY[a.attnum]
+  ), true) AS not_null_validated,
   CASE WHEN a.attgenerated = '' THEN pg_get_expr(d.adbin, d.adrelid) END AS default,
   CASE a.attidentity WHEN 'a' THEN 'always' WHEN 'd' THEN 'by default' END AS identity,
-  CASE WHEN a.attgenerated = 's' THEN pg_get_expr(d.adbin, d.adrelid) END AS generated,
+  CASE WHEN a.attgenerated IN ('s', 'v') THEN pg_get_expr(d.adbin, d.adrelid) END AS generated,
+  CASE a.attgenerated WHEN 's' THEN 'stored' WHEN 'v' THEN 'virtual' END AS generated_kind,
   CASE WHEN a.attcollation <> t.typcollation THEN
     CASE WHEN kn.nspname = 'pg_catalog' THEN quote_ident(k.collname)
       ELSE quote_ident(kn.nspname) || '.' || quote_ident(k.collname) END
   END AS collation,
   a.atttypid AS type_oid, a.atttypmod AS type_modifier, a.attcollation AS collation_oid,
   CASE WHEN a.attgenerated = '' THEN ${STORED} END AS default_stored,
-  CASE WHEN a.attgenerated = 's' THEN ${STORED} END AS generated_stored
+  CASE WHEN a.attgenerated IN ('s', 'v') THEN ${STORED} END AS generated_stored
 FROM pg_attribute a
 JOIN pg_class c ON c.oid = a.attrelid
 JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -164,8 +191,13 @@ export interface ConstraintRow {
   deferrable: boolean;
   /** `condeferred`. */
   deferred: boolean;
-  /** `convalidated`. */
+  /** `convalidated`; false for a NOT VALID constraint and for a NOT ENFORCED one. */
   validated: boolean;
+  /**
+   * `conenforced`: whether PostgreSQL checks rows against it; false for a NOT ENFORCED constraint
+   * (PostgreSQL 18 and later), true on 15 to 17, where the column does not exist.
+   */
+  enforced: boolean;
   /** `confrelid`, a number to pg; 0 for a constraint that is not a foreign key. */
   ref_oid: number;
   /** The referenced table's schema; null for a constraint that is not a foreign key. */
@@ -197,11 +229,19 @@ export interface ConstraintRow {
   backing_index_oid: number | null;
 }
 
+// Whether a constraint is enforced. `pg_constraint.conenforced` exists only from PostgreSQL 18
+// (as of 2026-11-25), so naming it would fail the whole query with "undefined column" on 15 to 17;
+// the row read as JSON has the key only where the column exists, and a missing key is true there,
+// where every constraint is enforced. One query text so serves every supported major
+const ENFORCED = `COALESCE((to_jsonb(k) ->> 'conenforced')::boolean, true)`;
+
 /**
  * Every constraint of every covered table (primary key, unique, foreign key, check and exclusion;
  * NOT NULL is not kept in `pg_constraint` by PostgreSQL 15 to 17; 18 keeps it there, and the query
- * leaves it out as of 2026-11-25), by table and then name in byte order, each printed by `pg_get_constraintdef` and also by what is stored: its columns, the
- * foreign key's table, columns and actions, and a check's expression and whether it is NO INHERIT.
+ * leaves it out, as a property of its column ({@link COLUMNS} reads its validity), as of
+ * 2026-11-25), by table and then name in byte order, each printed by `pg_get_constraintdef` and
+ * also by what is stored: its columns, the foreign key's table, columns and actions, and a check's
+ * expression and whether it is NO INHERIT.
  * The per-partition clones PostgreSQL makes of a constraint a person wrote (`conparentid` set) are
  * left out (as of 2026-11-12): a partition's copy of its parent's primary key, unique key or
  * foreign key, and the foreign key a referencing table gets for each partition of the table it
@@ -213,7 +253,7 @@ export interface ConstraintRow {
 export const CONSTRAINTS = `SELECT k.conrelid AS table_oid, k.oid, k.conname AS name, k.contype,
   pg_get_constraintdef(k.oid) AS definition, k.conkey AS columns,
   k.condeferrable AS deferrable, k.condeferred AS deferred, k.convalidated AS validated,
-  k.confrelid AS ref_oid, fn.nspname AS ref_namespace, fc.relname AS ref_name,
+  ${ENFORCED} AS enforced, k.confrelid AS ref_oid, fn.nspname AS ref_namespace, fc.relname AS ref_name,
   k.confkey AS ref_columns, NULLIF(k.confupdtype, ' ') AS on_update,
   NULLIF(k.confdeltype, ' ') AS on_delete, k.confdelsetcols AS on_delete_columns,
   NULLIF(k.confmatchtype, ' ') AS match_type,

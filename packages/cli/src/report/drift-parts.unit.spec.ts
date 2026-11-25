@@ -166,6 +166,49 @@ describe('driftParts', () => {
     );
   });
 
+  test('tells one state per side for a constraint that is NOT ENFORCED on one of them', () => {
+    const base = constraint('c', 'CHECK (a > 0)', { kind: 'check' });
+    // PostgreSQL prints a NOT ENFORCED check with the words, so the printed definitions differ
+    const off = {
+      ...base,
+      enforced: false,
+      validated: false,
+      definition: 'CHECK ((a > 0)) NOT ENFORCED'
+    };
+    const told = (before: typeof base, after: typeof base) =>
+      driftParts(
+        { type: 'constraint-changed', table: at('t'), before, after, fields: ['enforced'] },
+        'production'
+      ).text;
+
+    expect(told(base, off)).toBe(
+      'check constraint differs: NOT ENFORCED on production, enforced expected'
+    );
+    expect(told(off, { ...base, validated: false })).toBe(
+      'check constraint differs: enforced, NOT VALID on production, NOT ENFORCED expected'
+    );
+  });
+
+  test('tells a column whose NOT NULL, generation kind or virtual expression differs', () => {
+    const told = (change: Extract<Change, { type: 'column-changed' }>) =>
+      driftParts(change, 'production').text;
+    const column = { type: 'column-changed', table: at('t'), column: 'c' } as const;
+
+    expect(
+      told({
+        ...column,
+        fields: { notNull: { before: false, after: true } },
+        notNullNotValid: true
+      })
+    ).toBe('differs: NOT NULL (NOT VALID) on production, nullable expected');
+    expect(told({ ...column, fields: { notNullValidated: { before: true, after: false } } })).toBe(
+      'differs: NOT NULL (NOT VALID) on production, validated expected'
+    );
+    expect(
+      told({ ...column, fields: { generatedKind: { before: 'virtual', after: 'stored' } } })
+    ).toBe('differs: generation stored on production, virtual expected');
+  });
+
   test.each(FALLBACK_TYPES)('tells %s as the change it is', (type) => {
     const { group, object, text } = changeParts(CHANGES[type]);
 

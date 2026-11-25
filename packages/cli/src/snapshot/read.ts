@@ -29,6 +29,7 @@ import { enumsOf } from './enums.ts';
 import { indexOf } from './indexes.ts';
 import { leftOutWhy } from './left-out.ts';
 import type {
+  GeneratedKind,
   IdentityKind,
   Snapshot,
   SnapshotClone,
@@ -45,6 +46,11 @@ function identityOf(word: string | null): IdentityKind | null {
   return word === 'always' || word === 'by default' ? word : null;
 }
 
+// The generation kind a column's row names; the query writes only these two words or null
+function generatedKindOf(word: string | null): GeneratedKind | null {
+  return word === 'stored' || word === 'virtual' ? word : null;
+}
+
 // A column row as the snapshot holds it, its number converted explicitly as pg may type it
 function columnOf(row: ColumnRow): SnapshotColumn {
   return {
@@ -52,9 +58,11 @@ function columnOf(row: ColumnRow): SnapshotColumn {
     name: row.name,
     type: row.type,
     notNull: row.not_null,
+    notNullValidated: row.not_null_validated,
     default: row.default,
     identity: identityOf(row.identity),
     generated: row.generated,
+    generatedKind: generatedKindOf(row.generated_kind),
     collation: row.collation,
     typeOid: Number(row.type_oid),
     typeModifier: Number(row.type_modifier),

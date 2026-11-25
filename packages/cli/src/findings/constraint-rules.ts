@@ -17,7 +17,7 @@ import { madeAgainSeverity, replacedSeverity, severityOf } from './severity.ts';
 import type { ConstraintFinding, ConstraintFindingCode, FindingFacts } from './types.ts';
 
 // The fields of a constraint whose change is a new rule: the rows already there may break it. The
-// others are flags (`deferrable`, `deferred`, `validated`), told by what they do
+// others are flags (`deferrable`, `deferred`, `enforced`, `validated`), told by what they do
 const RULE_FIELDS = new Set<ConstraintField>([
   'columns',
   'references',
@@ -73,7 +73,9 @@ function addedFindings(change: ConstraintAdded, unfilled: Set<string>): Constrai
     ];
   }
 
-  // 3. NOT VALID: the rows already there are not checked
+  // 3. NOT VALID: the rows already there are not checked. TODO(postgres-18-kinds): a constraint
+  // added NOT ENFORCED has `validated: false` and is told here as NOT VALID; commit 5 gives it
+  // codes of its own
   if (!constraint.validated) {
     const notValidFacts = { kind, definition };
     return [
@@ -139,13 +141,22 @@ function changedFindings(change: ConstraintChanged): ConstraintFinding[] {
       validated: after.validated,
       fields: fields.join(',')
     };
+    // TODO(postgres-18-kinds): a constraint replaced NOT ENFORCED has `validated: false` and takes
+    // the severity of a NOT VALID one; commit 5 gives it codes of its own
     const severity = replacedSeverity(after.validated);
     return [constraintFinding('constraint-replaced', table, name, change, facts, severity)];
   }
 
-  // Only flags: validity first, then when it is checked
+  // Only flags: validity first, then when it is checked. A move into or out of NOT ENFORCED is
+  // the field `enforced` alone (never `validated` too) and still moves `validated`, which this
+  // told before the diff named it, so it is told as before. TODO(postgres-18-kinds): some moves
+  // are told as NOT VALID or validated, and a move between NOT VALID and NOT ENFORCED is told not
+  // at all, which is imprecise; the card's later commits give them codes of their own
   const found: ConstraintFinding[] = [];
-  if (fields.includes('validated')) {
+  const validityMoved =
+    fields.includes('validated') ||
+    (fields.includes('enforced') && before.validated !== after.validated);
+  if (validityMoved) {
     const code = after.validated ? 'constraint-validated' : 'constraint-not-valid';
     found.push(constraintFinding(code, table, name, change, { kind, definition }));
   }

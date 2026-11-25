@@ -20,6 +20,7 @@ function row(rest: Partial<ConstraintRow> = {}): ConstraintRow {
     deferrable: false,
     deferred: false,
     validated: true,
+    enforced: true,
     ref_oid: 0,
     ref_namespace: null,
     ref_name: null,
@@ -187,11 +188,27 @@ describe('constraintOf', () => {
       deferrable: true,
       deferred: true,
       validated: false,
+      enforced: true,
       references: null,
       checkStored: '{OPEXPR}',
       noInherit: true,
       backingIndexOid: null
     });
+  });
+
+  test('carries whether the constraint is enforced beside whether it is validated', () => {
+    const notEnforced = constraintOf(row({ enforced: false, validated: false }));
+    const notValid = constraintOf(row({ enforced: true, validated: false }));
+
+    expect([
+      [notEnforced.enforced, notEnforced.validated],
+      [notValid.enforced, notValid.validated],
+      [constraintOf(row()).enforced, constraintOf(row()).validated]
+    ]).toEqual([
+      [false, false],
+      [true, false],
+      [true, true]
+    ]);
   });
 
   test('carries the oid of the backing index, converted when pg types it as a string', () => {

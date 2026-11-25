@@ -147,9 +147,11 @@ drops a column, from a real run (written over several lines here):
         "name": "nickname",
         "type": "text",
         "not_null": false,
+        "not_null_validated": true,
         "default": null,
         "identity": null,
         "generated": null,
+        "generated_kind": null,
         "collation": null,
         "type_oid": 25,
         "type_modifier": -1,
@@ -180,9 +182,11 @@ drops a column, from a real run (written over several lines here):
             "name": "nickname",
             "type": "text",
             "not_null": false,
+            "not_null_validated": true,
             "default": null,
             "identity": null,
             "generated": null,
+            "generated_kind": null,
             "collation": null,
             "type_oid": 25,
             "type_modifier": -1,
@@ -378,6 +382,31 @@ Every entry of `changes` has a `type`. The kinds, one line each:
 > `column`), and treat the rest as detail. Fields that name a record field, such as the `fields` of
 > a changed constraint, are written in snake_case too (`on_delete`).
 
+### Columns and constraints in a change
+
+A change that holds a column (`column-added`, `column-removed`) holds this object, and a change
+that holds a constraint (`constraint-added`, `constraint-removed`, `constraint-made-again`,
+`constraint-changed`) holds one with the same fields. These are the fields that tell how a column
+is generated, whether its `NOT NULL` was checked, and whether a constraint is enforced:
+
+| Field                | Type           | Holds                                                                                                                                                           |
+| -------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not_null`           | boolean        | Whether the column refuses null; `true` for a `NOT NULL` added `NOT VALID` too                                                                                  |
+| `not_null_validated` | boolean        | Whether PostgreSQL has checked what the table already held against the column's `NOT NULL`; `false` only for one added `NOT VALID`, `true` before PostgreSQL 18 |
+| `generated`          | string or null | The expression of a generated column, stored or virtual, as PostgreSQL prints it; `null` for a column that is not generated                                     |
+| `generated_kind`     | string or null | `stored` or `virtual` (PostgreSQL 18 and later) for a generated column; `null` for any other                                                                    |
+| `validated`          | boolean        | Of a constraint: whether PostgreSQL has checked what the table already held; `false` for `NOT VALID`, and for `NOT ENFORCED`                                    |
+| `enforced`           | boolean        | Of a constraint: whether PostgreSQL checks data against it; `false` for `NOT ENFORCED` (PostgreSQL 18 and later), `true` before                                 |
+
+A `column-changed` that adds `NOT NULL` as `NOT VALID` also has `not_null_not_valid`, `true`; it is
+left out in every other case. A `NOT NULL` is a property of its column: it is never an entry of a
+table's constraints.
+
+The `fields` of a `column-changed` can hold `not_null_validated` and `generated_kind` (each as
+`{before, after}`), and the `fields` of a `constraint-changed`, a list of names, can hold `enforced`.
+`not_null_validated` changes only while the column is `NOT NULL` before and after; a `NOT NULL`
+added or dropped carries its validity in `not_null_not_valid`, not as a second field.
+
 ## The gate record
 
 [`bfloo gate --json`](gate.md#json-output) prints the gate record, and `--record <file>` writes it.
@@ -402,9 +431,11 @@ before `counts` are left out):
         "name": "phone",
         "type": "text",
         "not_null": false,
+        "not_null_validated": true,
         "default": null,
         "identity": null,
         "generated": null,
+        "generated_kind": null,
         "collation": null,
         "type_oid": 25,
         "type_modifier": -1,

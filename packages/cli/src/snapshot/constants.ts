@@ -9,7 +9,10 @@ import type { BookkeepingTable, PrintSetting, SnapshotScopeItem } from './types.
  * partitions they are made of, their columns, constraints and indexes, and enum types. Each is a
  * query of `read.ts` (`TABLES`, `COLUMNS`, `CONSTRAINTS`, `INDEXES` and `ENUMS`, in
  * `catalog.ts`); the review and gate records name these and the reports say them, and
- * `how-it-works.md`'s section on the snapshot holds the same list (held by a spec).
+ * `how-it-works.md`'s section on the snapshot holds the same list (held by a spec). The three
+ * things PostgreSQL 18 adds are read under two of these words, not as items of their own (as of
+ * 2026-11-25): a column's generation kind (stored or virtual) and the validity of its NOT NULL
+ * under `columns`, and whether a constraint is enforced under `constraints`.
  */
 export const SNAPSHOT_CHECKED: readonly SnapshotScopeItem[] = [
   { word: 'tables', name: 'tables' },

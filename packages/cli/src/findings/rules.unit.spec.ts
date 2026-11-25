@@ -35,9 +35,11 @@ function column(name: string, type = 'integer'): SnapshotColumn {
     name,
     type,
     notNull: false,
+    notNullValidated: true,
     default: null,
     identity: null,
     generated: null,
+    generatedKind: null,
     collation: null,
     typeOid: 23,
     typeModifier: -1,
@@ -82,6 +84,7 @@ function constraintWith(
     deferrable: false,
     deferred: false,
     validated: true,
+    enforced: true,
     references: null,
     checkStored: null,
     noInherit: false,
@@ -237,6 +240,18 @@ describe('findingsOf', () => {
       expect(findingsOf([addedNotNull({ generated: 'a * 2' })])).toEqual([]);
     });
 
+    test('with a virtual expression is no finding, as it counts as filled', () => {
+      const virtual = addedNotNull({ generated: '(a * 2)', generatedKind: 'virtual' });
+
+      expect(findingsOf([virtual])).toEqual([]);
+    });
+
+    test('that is NOT VALID with nothing to fill it is still a danger', () => {
+      const change = addedNotNull({ notNullValidated: false });
+
+      expect(findingsOf([change]).map((found) => found.code)).toEqual(['not-null-added']);
+    });
+
     test('that replaces a removed column is told once, as the replacement', () => {
       const removed: Change = { type: 'column-removed', table: at('users'), column: column('b') };
 
@@ -260,6 +275,30 @@ describe('findingsOf', () => {
       }
     ]);
     expect(findingsOf([changed({ notNull: { before: true, after: false } })])).toEqual([]);
+  });
+
+  test('a change of only the validity of a NOT NULL is no finding yet', () => {
+    const change = changed({ notNullValidated: { before: false, after: true } });
+
+    expect(findingsOf([change])).toEqual([]);
+  });
+
+  test('a change of only how a generated column is held is no finding yet', () => {
+    const change = changed({ generatedKind: { before: 'stored', after: 'virtual' } });
+
+    expect(findingsOf([change])).toEqual([]);
+  });
+
+  test('a NOT NULL added NOT VALID is still told as a NOT NULL added', () => {
+    const change: Change = {
+      type: 'column-changed',
+      table: at('users'),
+      column: 'qty',
+      fields: { notNull: { before: false, after: true } },
+      notNullNotValid: true
+    };
+
+    expect(findingsOf([change]).map((found) => found.code)).toEqual(['not-null-added']);
   });
 
   describe('a table moved to another schema', () => {
@@ -716,6 +755,12 @@ describe('findingsOf', () => {
       });
     });
 
+    test('one added NOT ENFORCED is told as NOT VALID until commit 5 of the card', () => {
+      const change = constraintAdded({ kind: 'check', enforced: false, validated: false });
+
+      expect(codes([change])).toEqual(['constraint-added-not-valid']);
+    });
+
     test('a validated foreign key or unique constraint over only new unfilled columns is a note', () => {
       const foreignKey = codes([added(2), constraintAdded({ kind: 'foreign-key' })]);
       const unique = codes([added(2), constraintAdded({ kind: 'unique' })]);
@@ -998,6 +1043,35 @@ describe('findingsOf', () => {
 
     test('a change with no field is no finding', () => {
       expect(findingsOf([constraintChanged([])])).toEqual([]);
+    });
+
+    // The codes of a constraint moved between two of its states, which are told imprecisely until
+    // commit 5 of the card (TODO(postgres-18-kinds))
+    const stateMoved = (
+      before: Pick<SnapshotConstraint, 'enforced' | 'validated'>,
+      after: Pick<SnapshotConstraint, 'enforced' | 'validated'>
+    ) => findingsOf([constraintChanged(['enforced'], after, before)]).map((found) => found.code);
+
+    test('a constraint turned NOT ENFORCED is told as NOT VALID', () => {
+      const enforced = { enforced: true, validated: true };
+      const unenforced = { enforced: false, validated: false };
+
+      expect(stateMoved(enforced, unenforced)).toEqual(['constraint-not-valid']);
+    });
+
+    test('a constraint enforced again and validated is told as validated', () => {
+      const enforced = { enforced: true, validated: true };
+      const unenforced = { enforced: false, validated: false };
+
+      expect(stateMoved(unenforced, enforced)).toEqual(['constraint-validated']);
+    });
+
+    test('a move between NOT VALID and NOT ENFORCED is told not at all', () => {
+      const notValid = { enforced: true, validated: false };
+      const unenforced = { enforced: false, validated: false };
+
+      expect(stateMoved(notValid, unenforced)).toEqual([]);
+      expect(stateMoved(unenforced, notValid)).toEqual([]);
     });
   });
 

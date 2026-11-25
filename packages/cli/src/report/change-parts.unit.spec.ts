@@ -277,6 +277,76 @@ describe('changeParts', () => {
     expect(changeParts(added).text).toBe('column added (text)');
   });
 
+  test('tells a NOT NULL added NOT VALID and its validity moving, a virtual column and its kind', () => {
+    const changed = (extra: Partial<Extract<Change, { type: 'column-changed' }>>): Change => ({
+      type: 'column-changed',
+      table: at('users'),
+      column: 'total',
+      fields: {},
+      ...extra
+    });
+
+    expect(
+      changeParts(
+        changed({ fields: { notNull: { before: false, after: true } }, notNullNotValid: true })
+      ).text
+    ).toBe('NOT NULL added as NOT VALID');
+    expect(changeParts(changed({ fields: { notNull: { before: false, after: true } } })).text).toBe(
+      'NOT NULL added'
+    );
+    expect(
+      changeParts(changed({ fields: { notNullValidated: { before: false, after: true } } })).text
+    ).toBe('NOT NULL validated');
+    expect(
+      changeParts(changed({ fields: { notNullValidated: { before: true, after: false } } })).text
+    ).toBe('NOT NULL made NOT VALID');
+    expect(
+      changeParts(changed({ fields: { generatedKind: { before: 'stored', after: 'virtual' } } }))
+        .text
+    ).toBe('generation changed: stored to virtual');
+    expect(
+      changeParts(
+        changed({
+          fields: {
+            generated: { before: null, after: 'a + b' },
+            generatedKind: { before: null, after: 'virtual' }
+          }
+        })
+      ).text
+    ).toBe('virtual expression added: a + b');
+  });
+
+  test('tells a constraint added NOT ENFORCED, and one that changes its enforcement', () => {
+    const notEnforced = constraint('ck', 'CHECK (a > 0) NOT ENFORCED', {
+      kind: 'check',
+      enforced: false,
+      validated: false
+    });
+    const enforced = constraint('ck', 'CHECK (a > 0)', { kind: 'check' });
+
+    expect(
+      changeParts({ type: 'constraint-added', table: at('t'), constraint: notEnforced }).text
+    ).toBe('check constraint added as NOT ENFORCED');
+    expect(
+      changeParts({
+        type: 'constraint-changed',
+        table: at('t'),
+        before: enforced,
+        after: notEnforced,
+        fields: ['enforced']
+      }).text
+    ).toBe('check constraint changes: it becomes NOT ENFORCED');
+    expect(
+      changeParts({
+        type: 'constraint-changed',
+        table: at('t'),
+        before: notEnforced,
+        after: enforced,
+        fields: ['enforced']
+      }).text
+    ).toBe('check constraint changes: it is enforced again');
+  });
+
   describe('with the comment’s marks', () => {
     test.each(Object.values(CHANGES).map((change) => ({ type: change.type, change })))(
       'tells $type in the same words, the names inside it in code spans, the place unchanged',

@@ -60,8 +60,13 @@ The throwaway database is one of two:
 A snapshot is the structure of a database, read from PostgreSQL's catalogs, in memory:
 
 - Tables, plain and partitioned, and each partition's parent and bound.
-- Columns, with their type, `NOT NULL`, default, identity, generated expression and collation.
-- Constraints: primary keys, foreign keys, unique, check and exclusion constraints.
+- Columns, with their type, `NOT NULL` (and whether PostgreSQL has checked what is already there:
+  a `NOT NULL` added `NOT VALID`, PostgreSQL 18 and later), default, identity, generated expression
+  (and whether the column is stored or virtual, PostgreSQL 18 and later) and collation.
+- Constraints: primary keys, foreign keys, unique, check and exclusion constraints, each with
+  whether PostgreSQL enforces it (`NOT ENFORCED`, PostgreSQL 18 and later) and whether it has
+  checked what is already there (`NOT VALID`). A `NOT NULL` is a property of its column, not a
+  constraint of its own.
 - Indexes.
 - Enum types and their labels.
 

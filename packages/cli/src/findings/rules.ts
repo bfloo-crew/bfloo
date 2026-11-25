@@ -76,7 +76,11 @@ function changedFindings(change: ColumnChanged): TableFinding[] {
   // 1. The type
   if (type !== undefined) found.push(typeFinding(change, type.before, type.after));
 
-  // 2. NOT NULL added (removing it is no risk)
+  // 2. NOT NULL added (removing it is no risk). TODO(postgres-18-kinds): one added NOT VALID
+  // (`change.notNullNotValid`) checks no row already there and is told as a plain NOT NULL here,
+  // and `notNullValidated` and `generatedKind` are not read yet; the card's later commits do.
+  // A virtual column now counts as filled (its `generated` is read), so a virtual expression added
+  // or dropped fires `generated-added` or `generated-removed`, which a stored one did already
   if (notNull?.after === true) found.push(at('not-null-added'));
 
   // 3. A default taken away
@@ -99,7 +103,12 @@ function changedFindings(change: ColumnChanged): TableFinding[] {
 }
 
 // The findings of a column added: a NOT NULL one with nothing to fill it (no default, identity or
-// expression) fails on any table that has rows; any other is no risk of its own
+// expression, stored or virtual) fails on any table that has rows; any other is no risk of its own.
+// TODO(postgres-18-kinds): a virtual column now counts as filled (its `generated` is read), so a
+// virtual NOT NULL column added with no default no longer fires `not-null-added` (it did, wrongly,
+// before 2026-11-25), and a virtual expression added or dropped fires `generated-added` or
+// `generated-removed`, which a stored one did already; commit 6 gives virtual columns their own
+// code. A column added NOT NULL NOT VALID is told as before until commit 4
 function addedFindings(change: ColumnAdded): TableFinding[] {
   const { notNull, default: fallback, identity, generated, name } = change.column;
   const unfilled = notNull && fallback === null && identity === null && generated === null;

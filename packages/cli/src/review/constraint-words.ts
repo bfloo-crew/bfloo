@@ -32,6 +32,32 @@ const STORED_CAUSES = new Map<ConstraintField, string>([
 export const STORED_CHANGE = 'its stored form changes';
 
 /**
+ * Tells what a constraint added says of how it checks rows, for the line that adds it: NOT
+ * ENFORCED when no row is checked against it, NOT VALID when new rows are and the ones already
+ * there are not, and nothing for an enforced, validated one. PostgreSQL's printed definition says
+ * it too, but a removal's line shows only that.
+ *
+ * @param constraint - The constraint's `enforced` and `validated`.
+ * @returns ` as NOT ENFORCED`, ` as NOT VALID` or an empty string.
+ */
+export function addedAs(constraint: { enforced: boolean; validated: boolean }): string {
+  if (!constraint.enforced) return ' as NOT ENFORCED';
+  return constraint.validated ? '' : ' as NOT VALID';
+}
+
+/**
+ * Names the one of a constraint's three states it is in: enforced and validated, enforced and NOT
+ * VALID, or NOT ENFORCED (never validated), so a drift says one state per side (as of 2026-11-25).
+ *
+ * @param constraint - The constraint's `enforced` and `validated`.
+ * @returns `enforced`, `enforced, NOT VALID` or `NOT ENFORCED`.
+ */
+export function constraintState(constraint: { enforced: boolean; validated: boolean }): string {
+  if (!constraint.enforced) return 'NOT ENFORCED';
+  return constraint.validated ? 'enforced' : 'enforced, NOT VALID';
+}
+
+/**
  * Names a constraint kind as a noun.
  *
  * @param kind - The kind, as the snapshot writes it (`primary-key`); text a record from elsewhere

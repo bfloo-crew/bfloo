@@ -79,6 +79,7 @@ export function constraintOf(row: ConstraintRow): SnapshotConstraint {
     deferrable: row.deferrable,
     deferred: row.deferred,
     validated: row.validated,
+    enforced: row.enforced,
     references: referenceOf(row),
     checkStored: row.check_stored,
     noInherit: row.no_inherit,
