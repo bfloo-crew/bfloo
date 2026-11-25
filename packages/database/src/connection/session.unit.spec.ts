@@ -1,3 +1,4 @@
+// `majorOf`: the major read from `server_version_num`, a two-digit minor included; and
 // `versionProblem`: the PostgreSQL bfloo works with passes, and a server running another, older or
 // newer, is refused, named by where it is and the version it runs; and `readOnly`'s refusal of a
 // time limit that isn't a whole number of milliseconds PostgreSQL takes
@@ -5,7 +6,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { Client } from 'pg';
 
-import { readOnly, type ServerFacts, versionProblem } from './session.ts';
+import { majorOf, readOnly, type ServerFacts, versionProblem } from './session.ts';
 import type { Settings } from './settings.ts';
 
 // A server reached at db.example.com:5432
@@ -30,6 +31,19 @@ const FIFTEEN_TO_EIGHTEEN = { from: 15, to: 18 };
 function running(versionNumber: number, version: string): ServerFacts {
   return { versionNumber, version, role: 'app', database: 'app', superuser: false, tls: null };
 }
+
+describe('majorOf', () => {
+  test.each([
+    { version: '15.0', number: 150_000, major: 15 },
+    { version: '16.4', number: 160_004, major: 16 },
+    { version: '16.12', number: 160_012, major: 16 },
+    { version: '17.4', number: 170_004, major: 17 },
+    { version: '18.1', number: 180_001, major: 18 },
+    { version: '18.99', number: 180_099, major: 18 }
+  ])('reads the major of PostgreSQL $version as $major', ({ version, number, major }) => {
+    expect(majorOf(running(number, version))).toBe(major);
+  });
+});
 
 describe('versionProblem', () => {
   test.each([

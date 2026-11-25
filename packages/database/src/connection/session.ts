@@ -68,6 +68,18 @@ export interface VersionRange {
 }
 
 /**
+ * Reads the major version a server runs from its `server_version_num`: `17` for 17.4, and `16` for
+ * 16.12 (`160012`), the minor never running into it.
+ *
+ * @param server - What the server said of itself ({@link readServer}).
+ * @returns The major version, such as `17`.
+ */
+export function majorOf(server: ServerFacts): number {
+  // PostgreSQL 10 and later number a version as major * 10000 + minor
+  return Math.floor(server.versionNumber / 10_000);
+}
+
+/**
  * Says why bfloo won't work with a server, when it runs a PostgreSQL outside the versions given:
  * what bfloo reads from it can't be trusted there.
  *
@@ -84,7 +96,7 @@ export function versionProblem(
   supported: VersionRange
 ): string | undefined {
   // 1. The server's major version, within the range or not
-  const major = Math.floor(server.versionNumber / 10_000);
+  const major = majorOf(server);
   if (major >= supported.from && major <= supported.to) {
     return undefined;
   }

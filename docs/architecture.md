@@ -996,7 +996,9 @@ needs.
   `client-config.ts` (the settings as `pg`'s options), `open.ts` (the certificate authority's file
   read, the connection opened), `session.ts` (what the server says of itself, read in a
   transaction that changes nothing and sees the database at one moment: repeatable read and read
-  only, as of 2026-11-13; and whether bfloo works with a version, among the versions it is given),
+  only, as of 2026-11-13; `majorOf`, the major a server runs, the one place in product code that
+  reads it from `server_version_num`; and whether bfloo works with a version, among the versions
+  it is given),
   `lock.ts` (a session-level advisory lock tried for, never waited for, on a connection of its own
   kept open until it is released, so two runs of a program keep off one database; as of
   2026-11-23),

@@ -3,6 +3,7 @@
 // version, so a replay on another would be judged by them without anyone knowing
 
 import {
+  majorOf,
   type ServerFacts,
   versionProblem,
   type VersionRange
@@ -55,7 +56,7 @@ export function throwawayVersionProblem(
   }
 
   // 2. The major version the server runs, and the ones bfloo reads, as a person says them
-  const major = Math.floor(server.versionNumber / 10_000);
+  const major = majorOf(server);
   const works = versionRangeWords(supported);
   const what = say`the throwaway database is PostgreSQL ${String(major)}, and bfloo reads ${works}`;
 
