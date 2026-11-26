@@ -506,7 +506,7 @@ that drops one column, formatted here for reading:
           }
         }
       ],
-      "facts": { "type": "text" },
+      "facts": { "type": "text", "virtual": false },
       "sentence": "`users.nickname` is dropped: its data is lost.",
       "docs": "https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped",
       "accepted": null

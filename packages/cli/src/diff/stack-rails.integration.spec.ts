@@ -824,7 +824,8 @@ const MIGRATION_BY_NAME = [
     column: 'title_lower',
     fields: {
       generated: { before: 'lower((title)::text)', after: 'lower(btrim((title)::text))' }
-    }
+    },
+    generation: { kind: 'stored', expression: 'lower(btrim((title)::text))', notNull: false }
   },
   {
     type: 'constraint-added',

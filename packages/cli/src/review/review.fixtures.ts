@@ -144,22 +144,35 @@ export function foundIndex(
 /** One finding of every code: the specs hold each code's words to it. */
 export const FINDINGS: Record<FindingCode, Finding> = {
   'table-dropped': found('table-dropped', 'danger', null, { kind: 'table' }),
-  'column-dropped': found('column-dropped', 'danger', 'email', { type: 'text' }),
-  'column-replaced': found('column-replaced', 'danger', 'email', { before: 'text', after: 'text' }),
-  'not-null-added': found('not-null-added', 'danger', 'age'),
-  'not-null-added-not-valid': found('not-null-added-not-valid', 'note', 'age'),
+  'column-dropped': found('column-dropped', 'danger', 'email', { type: 'text', virtual: false }),
+  'column-replaced': found('column-replaced', 'danger', 'email', {
+    before: 'text',
+    after: 'text',
+    virtual: false,
+    afterVirtual: false,
+    beforeExpression: null,
+    afterExpression: null
+  }),
+  'not-null-added': found('not-null-added', 'danger', 'age', { expression: null }),
+  'not-null-added-not-valid': found('not-null-added-not-valid', 'note', 'age', {
+    expression: null
+  }),
   'not-null-validated': found('not-null-validated', 'warning', 'age'),
   'type-changed': found('type-changed', 'warning', 'id', {
     before: 'integer',
     after: 'bigint',
     rewrites: true,
-    canLoseData: false
+    canLoseData: false,
+    virtual: false,
+    readsCanFail: false
   }),
   'type-changed-unknown': found('type-changed-unknown', 'danger', 'score', {
     before: 'point',
     after: 'box',
     rewrites: null,
-    canLoseData: null
+    canLoseData: null,
+    virtual: false,
+    readsCanFail: false
   }),
   'table-renamed': found(
     'table-renamed',
@@ -186,8 +199,19 @@ export const FINDINGS: Record<FindingCode, Finding> = {
   }),
   'identity-added': found('identity-added', 'note', 'id', { kind: 'by default' }),
   'identity-removed': found('identity-removed', 'note', 'id', { kind: 'always' }),
-  'generated-added': found('generated-added', 'note', 'total', { expression: 'a + b' }),
-  'generated-removed': found('generated-removed', 'note', 'total', { expression: 'a + b' }),
+  'generated-added': found('generated-added', 'note', 'total', {
+    expression: 'a + b',
+    virtual: false
+  }),
+  'generated-removed': found('generated-removed', 'note', 'total', {
+    expression: 'a + b',
+    virtual: false
+  }),
+  'generated-changed': found('generated-changed', 'note', 'total', {
+    before: '(a + b)',
+    after: '(a * b)',
+    notNull: false
+  }),
   'default-removed': found('default-removed', 'note', 'status', { before: "'new'::text" }),
   'partition-detached': found(
     'partition-detached',
@@ -378,7 +402,8 @@ export const CHANGES: Record<Change['type'], Change> = {
       type: { before: 'integer', after: 'bigint' },
       notNull: { before: false, after: true },
       default: { before: null, after: '0' }
-    }
+    },
+    generation: { kind: 'virtual', expression: '(a + 1)', notNull: false }
   },
   'enum-added': { type: 'enum-added', enumType: enumAt('status'), labels: ['NEW', 'DONE'] },
   'enum-removed': { type: 'enum-removed', enumType: enumAt('status'), labels: ['NEW', 'DONE'] },

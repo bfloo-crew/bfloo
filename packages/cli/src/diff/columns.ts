@@ -147,6 +147,14 @@ export function diffColumns(
       if (fields.notNull?.after === true && !column.notNullValidated) {
         changed.notNullNotValid = true;
       }
+      // A generated column says how it is held and computed now, as `fields` lists only a move
+      if (column.generatedKind !== null && column.generated !== null) {
+        changed.generation = {
+          kind: column.generatedKind,
+          expression: column.generated,
+          notNull: column.notNull
+        };
+      }
       placed.push({ ...at, change: changed });
     }
   }

@@ -15,12 +15,16 @@ import { FINDINGS_DOCS } from './constants.ts';
 const PAGE_PATH = join(import.meta.dirname, '../../../../manual/cli/findings.md');
 
 // The codes whose severity depends on their facts, with the words the page uses for each: a type
-// change is told by what PostgreSQL does, a constraint or index replaced by whether a rule is
-// enforced, a constraint made again by whether its name changed. A `Record` over the codes the
-// table of findings says depend on their facts, so one added there without its words is a type
-// error
+// change is told by what PostgreSQL does, a column dropped or replaced by whether it was virtual
+// (it stores no data), a virtual column's expression changed by whether it is NOT NULL, a
+// constraint or index replaced by whether a rule is enforced, a constraint made again by whether
+// its name changed. A `Record` over the codes the table of findings says depend on their facts, so
+// one added there without its words is a type error
 const VARIABLE_WORDS: Record<DependentCode, string> = {
   'type-changed': 'danger, warning or note',
+  'column-dropped': 'danger or warning',
+  'column-replaced': 'danger, warning or note',
+  'generated-changed': 'warning or note',
   'constraint-replaced': 'warning or note',
   'constraint-made-again': 'warning or note',
   'index-replaced': 'warning or note'

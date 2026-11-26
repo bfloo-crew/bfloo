@@ -16,26 +16,36 @@ import { constraintFindingsOf } from './constraint-rules.ts';
 import { droppedIn, isDroppedWith } from './dropped-with.ts';
 import { indexFindingsOf } from './index-rules.ts';
 import { newUnfilledColumns } from './new-columns.ts';
-import { severityOf, typeChangedSeverity } from './severity.ts';
+import {
+  droppedSeverity,
+  generatedChangedSeverity,
+  replacedColumnSeverity,
+  severityOf,
+  typeChangedSeverity,
+  virtualTypeChangedSeverity
+} from './severity.ts';
 import { typeChangeFacts } from './type-changes.ts';
 import type {
   EnumFinding,
   EnumFindingCode,
   Finding,
   FindingFacts,
+  FindingSeverity,
   TableFinding,
   TableFindingCode
 } from './types.ts';
 
-// A finding about a table or column, with the severity its code has
+// A finding about a table or column, with the severity its code has, or the one its facts give
+// where the code's severity depends on them
 function finding(
   code: TableFindingCode,
   table: TableName,
   column: string | null,
   changes: Change[],
-  facts: FindingFacts = {}
+  facts: FindingFacts = {},
+  severity: FindingSeverity = severityOf(code)
 ): TableFinding {
-  return { code, severity: severityOf(code), table, column, changes, facts };
+  return { code, severity, table, column, changes, facts };
 }
 
 // A finding about an enum type, with the severity its code has
@@ -48,11 +58,44 @@ function enumFinding(
   return { code, severity: severityOf(code), enumType, changes: [change], facts };
 }
 
+// Whether a changed column is virtual on both sides (PostgreSQL 18): virtual in the later snapshot
+// (`generation`), and its kind not among the fields that moved
+function isVirtualThroughout(change: ColumnChanged): boolean {
+  return change.generation?.kind === 'virtual' && change.fields.generatedKind === undefined;
+}
+
 // The findings of a column's type change, by what PostgreSQL does with it: it can lose data
-// (danger), rewrites the table (warning), or does neither (note); unknown is a danger
+// (danger), rewrites the table (warning), or does neither (note); unknown is a danger. A virtual
+// column stores nothing, so nothing is rewritten or lost and the migration never fails on a row
+// (measured on PostgreSQL 18.7, `snapshot/postgres-18.integration.spec.ts`): it is a note, or a
+// warning when a read of it can fail afterwards, where the cast can lose data or is not known. A
+// cast PostgreSQL refuses for a generated column (`text` to `integer`) is no step a migration can
+// take, so such a change comes only of two databases compared, and is told the same way
 function typeFinding(change: ColumnChanged, before: string, after: string): TableFinding {
+  // 1. A virtual column, told as `type-changed` whatever the table of casts knows
   const { rewrites, canLoseData } = typeChangeFacts(before, after);
-  const facts = { before, after, rewrites, canLoseData };
+  if (isVirtualThroughout(change)) {
+    const readsCanFail = canLoseData !== false;
+    const virtualFacts = {
+      before,
+      after,
+      rewrites: false,
+      canLoseData: false,
+      virtual: true,
+      readsCanFail
+    };
+    return finding(
+      'type-changed',
+      change.table,
+      change.column,
+      [change],
+      virtualFacts,
+      virtualTypeChangedSeverity(readsCanFail)
+    );
+  }
+
+  // 2. Any other column: a failing cast fails the migration, so a read never fails afterwards
+  const facts = { before, after, rewrites, canLoseData, virtual: false, readsCanFail: false };
   if (rewrites === null || canLoseData === null) {
     return finding('type-changed-unknown', change.table, change.column, [change], facts);
   }
@@ -77,12 +120,12 @@ function changedFindings(change: ColumnChanged): TableFinding[] {
   if (type !== undefined) found.push(typeFinding(change, type.before, type.after));
 
   // 2. NOT NULL added (removing it is no risk): one added NOT VALID (`change.notNullNotValid`)
-  // checks no row already there, so it is a note of its own and never also the danger. A virtual
-  // column counts as filled (its `generated` is read), so a virtual expression added or dropped
-  // fires `generated-added` or `generated-removed`, which a stored one did already.
-  // TODO(postgres-18-kinds): `generatedKind` is not told yet; the card's last commit does
+  // checks no row already there, so it is a note of its own and never also the danger. A column
+  // that is generated, stored or virtual, is checked too, and fails on a row that computes NULL
+  // (PostgreSQL 15 to 18): its expression is a fact of the finding, null for any other column
   if (notNull?.after === true) {
-    found.push(at(change.notNullNotValid === true ? 'not-null-added-not-valid' : 'not-null-added'));
+    const code = change.notNullNotValid === true ? 'not-null-added-not-valid' : 'not-null-added';
+    found.push(at(code, { expression: change.generation?.expression ?? null }));
   }
 
   // 3. A NOT NULL that was NOT VALID is validated (listed only while the column stays NOT NULL):
@@ -105,29 +148,50 @@ function changedFindings(change: ColumnChanged): TableFinding[] {
     found.push(at('identity-removed', { kind: identity.before }));
   }
   if (generated !== undefined && generated.before === null) {
-    found.push(at('generated-added', { expression: generated.after }));
+    // A virtual column added to a plain one comes only of drift or two databases (PostgreSQL has
+    // no way to add an expression to a column)
+    const virtual = change.generation?.kind === 'virtual';
+    found.push(at('generated-added', { expression: generated.after, virtual }));
   } else if (generated !== undefined && generated.after === null) {
-    found.push(at('generated-removed', { expression: generated.before }));
+    const virtual = change.fields.generatedKind?.before === 'virtual';
+    found.push(at('generated-removed', { expression: generated.before, virtual }));
+  } else if (
+    generated !== undefined &&
+    change.generation !== undefined &&
+    isVirtualThroughout(change)
+  ) {
+    // A virtual expression changed: nothing is rewritten, but a NOT NULL column has every row
+    // checked against the new expression
+    found.push(
+      finding(
+        'generated-changed',
+        change.table,
+        change.column,
+        [change],
+        { before: generated.before, after: generated.after, notNull: change.generation.notNull },
+        generatedChangedSeverity(change.generation.notNull)
+      )
+    );
   }
+  // TODO(stored-generated-changed): a stored column's expression change gives no finding yet;
+  // PostgreSQL 17 and later rewrite the table for SET EXPRESSION on a stored column, which is not
+  // told (as of 2026-11-26)
   return found;
 }
 
-// The findings of a column added: a NOT NULL one with nothing to fill it (no default, identity or
-// expression, stored or virtual) fails on any table that has rows, unless it was added NOT VALID
-// (PostgreSQL 18: `ADD CONSTRAINT … NOT NULL col NOT VALID`, which can be in the statement that
-// adds the column), which checks no row already there and is a note of its own; any other is no
-// risk of its own.
-// TODO(postgres-18-kinds): a virtual column now counts as filled (its `generated` is read), so a
-// virtual NOT NULL column added with no default no longer fires `not-null-added` (it did, wrongly,
-// before 2026-11-25), and a virtual expression added or dropped fires `generated-added` or
-// `generated-removed`, which a stored one did already; commit 6 gives virtual columns their own
-// code
+// The findings of a column added: a NOT NULL one that no default or identity fills fails on any
+// table that has rows, unless it was added NOT VALID (PostgreSQL 18: `ADD CONSTRAINT … NOT NULL
+// col NOT VALID`, which can be in the statement that adds the column), which checks no row
+// already there and is a note of its own; any other is no risk of its own. A generation
+// expression, stored or virtual, does not fill it: PostgreSQL checks the NOT NULL against what the
+// expression computes for each row (PostgreSQL 15 to 18) and the migration fails if one computes
+// NULL, so the finding names the expression (null for a column that has none)
 function addedFindings(change: ColumnAdded): TableFinding[] {
   const { notNull, notNullValidated, default: fallback, identity, generated, name } = change.column;
-  const unfilled = notNull && fallback === null && identity === null && generated === null;
+  const unfilled = notNull && fallback === null && identity === null;
   if (!unfilled) return [];
   const code = notNullValidated ? 'not-null-added' : 'not-null-added-not-valid';
-  return [finding(code, change.table, name, [change])];
+  return [finding(code, change.table, name, [change], { expression: generated })];
 }
 
 // A column as one key across the diff: its table's later name and its own
@@ -246,39 +310,71 @@ function parentFacts(
 // A removed column's finding: a replaced column when one of its name was added in its table
 function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined): TableFinding {
   const { table, column } = removed;
+  // 1. A virtual column stores no data, so dropping it loses none
+  const virtual = column.generatedKind === 'virtual';
+
+  // 2. Dropped only: `column-dropped`
   if (added === undefined) {
-    return finding('column-dropped', table, column.name, [removed], { type: column.type });
+    return finding(
+      'column-dropped',
+      table,
+      column.name,
+      [removed],
+      { type: column.type, virtual },
+      droppedSeverity(virtual)
+    );
   }
-  return finding('column-replaced', table, column.name, [removed, added], {
-    before: column.type,
-    after: added.column.type
-  });
+
+  // 3. Replaced: the new column is the same when it is virtual too, of the same type and
+  // expression
+  const afterVirtual = added.column.generatedKind === 'virtual';
+  const same =
+    virtual &&
+    afterVirtual &&
+    column.type === added.column.type &&
+    column.generated === added.column.generated;
+  return finding(
+    'column-replaced',
+    table,
+    column.name,
+    [removed, added],
+    {
+      before: column.type,
+      after: added.column.type,
+      virtual,
+      afterVirtual,
+      beforeExpression: column.generated,
+      afterExpression: added.column.generated
+    },
+    replacedColumnSeverity(virtual, same)
+  );
 }
 
 /**
- * The destructive and risky steps among a diff's changes. A column removed and a column added
- * under the same name in the same table are one `column-replaced` finding at the removal's place,
- * as in one database that is a column dropped and added again. A column added NOT NULL with no
- * default, identity or expression to fill it is a `not-null-added` finding, as it fails on a
- * table with rows, or `not-null-added-not-valid` when it is NOT VALID (PostgreSQL 18). A NOT NULL
- * validated later (`notNullValidated`, false to true) is `not-null-validated`; one that stops
- * being validated (true to false, only through drift or two databases) gives no finding. The five
- * `enum-` codes are about an enum type, not a table: their finding has an `enumType` and no
- * `table` or `column`. No finding comes of a table added, or changed in
- * kind, a column added (unless it replaces a removed one, or is that NOT NULL one), NOT NULL
- * removed, a default added or changed, a collation change, an identity or generation changed from
- * one kind to another, an enum type added or removed, a label added, a constraint or an index
- * renamed, a NOT VALID or NOT ENFORCED foreign key or check made again, a constraint changed in
- * none of the rule, state or deferral, an index changed in only its storage options or made valid
- * again, or a NOT VALID foreign key added over columns the same diff adds with no default,
- * identity or expression (every row holds NULL there, which it passes). A validated foreign key or
- * unique constraint, or a unique index, over only such columns is a note, as PostgreSQL still
- * scans the table or builds the index; a unique key that counts NULLs as equal is not exempt at
- * all. That exemption assumes the migration does not fill the column before adding the key, which
- * the diff cannot see (as of 2026-11-13). Nor does a constraint or index removed together with a
- * column or table it covers, or a foreign key removed with the table or column it points at:
- * PostgreSQL drops it with them (a replaced column's are told with it; `isDroppedWith` says what
- * is missed).
+ * The destructive and risky steps among a diff's changes. A column removed and a column added under
+ * the same name in the same table are one `column-replaced` finding at the removal's place, as in
+ * one database that is a column dropped and added again. A column added NOT NULL with no default or
+ * identity to fill it is a `not-null-added` finding, as it fails on a table with rows, or
+ * `not-null-added-not-valid` when it is NOT VALID (PostgreSQL 18); a generation expression, stored
+ * or virtual, does not fill it, as a row can compute NULL. A NOT NULL validated later
+ * (`notNullValidated`, false to true) is `not-null-validated`; one that stops being validated (true
+ * to false, only through drift or two databases) gives no finding. The five `enum-` codes are about
+ * an enum type, not a table: their finding has an `enumType` and no `table` or `column`. No finding
+ * comes of a table added, or changed in kind, a column added (unless it replaces a removed one, or
+ * is that NOT NULL one), NOT NULL removed, a default added or changed, a collation change, an
+ * identity or generation changed from one kind to another, a stored column's expression changed
+ * (`generated-changed` is for a virtual column's only, as of 2026-11-26), an enum type added or
+ * removed, a label added, a constraint or an index renamed, a NOT VALID or NOT ENFORCED foreign key
+ * or check made again, a constraint changed in none of the rule, state or deferral, an index
+ * changed in only its storage options or made valid again, or a NOT VALID foreign key added over
+ * columns the same diff adds with no default, identity or expression (every row holds NULL there,
+ * which it passes). A validated foreign key or unique constraint, or a unique index, over only such
+ * columns is a note, as PostgreSQL still scans the table or builds the index; a unique key that
+ * counts NULLs as equal is not exempt at all. That exemption assumes the migration does not fill
+ * the column before adding the key, which the diff cannot see (as of 2026-11-13). Nor does a
+ * constraint or index removed together with a column or table it covers, or a foreign key removed
+ * with the table or column it points at: PostgreSQL drops it with them (a replaced column's are
+ * told with it; `isDroppedWith` says what is missed).
  *
  * **Findings** (no constraint, index or partition finding is a `danger` yet, as of 2026-11-13; the
  * severities are in `registry.ts`, and the rules of those that depend on a fact in `severity.ts`):
@@ -286,17 +382,18 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * | Code | Severity | Facts |
  * | --- | --- | --- |
  * | `table-dropped` | danger | the table's `kind` |
- * | `column-dropped` | danger | the column's `type` |
- * | `column-replaced` | danger | the `before` and `after` types |
- * | `not-null-added` | danger | none |
- * | `not-null-added-not-valid` | note | none |
+ * | `column-dropped` | danger, or warning for a virtual column | the column's `type`, and whether it was `virtual` |
+ * | `column-replaced` | danger, or warning or note for a virtual column | the `before` and `after` types, `virtual` (the dropped column was), `afterVirtual`, `beforeExpression`, `afterExpression` |
+ * | `not-null-added` | danger | the generation `expression`, null for a column that has none |
+ * | `not-null-added-not-valid` | note | as `not-null-added` |
  * | `not-null-validated` | warning | none |
- * | `type-changed` | danger, warning or note | `before`, `after`, `rewrites`, `canLoseData` |
+ * | `type-changed` | danger, warning or note | `before`, `after`, `rewrites`, `canLoseData`, `virtual`, `readsCanFail` |
  * | `type-changed-unknown` | danger | as `type-changed` |
  * | `table-renamed`, `column-renamed` | warning | `before` and `after` names |
  * | `table-moved` | warning | `beforeNamespace`, `beforeName`, `afterNamespace`, `afterName` |
  * | `identity-added`, `identity-removed` | note | the `kind` |
- * | `generated-added`, `generated-removed` | note | the `expression` |
+ * | `generated-added`, `generated-removed` | note | the `expression`, and whether the column is `virtual` |
+ * | `generated-changed` | warning or note | the expressions `before` and `after`, and whether it is `notNull` |
  * | `default-removed` | note | the default `before` |
  * | `partition-detached` | warning | `parentNamespace`, `parentName` |
  * | `partition-attached` | warning | the parent's, and the `bound` |
@@ -326,21 +423,29 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * | `index-replaced` | warning or note | `before`, `after`, `unique`, `uniqueBefore`, `fields` |
  *
  * `rewrites` and `canLoseData` are `null` for `type-changed-unknown`, `referencesNamespace` and
- * `referencesName` for a constraint that is not a foreign key. `fields` are the changed fields,
- * comma separated. The four flags of `constraint-deferral-changed` are `deferrableBefore`,
- * `deferrableAfter`, `deferredBefore` and `deferredAfter`, each `true` or `false`. A
- * `constraint-not-valid` has `wasNotEnforced` `true` when the constraint was NOT ENFORCED and is
- * enforced again but NOT VALID. A constraint is in one of three states (valid, NOT VALID, NOT
- * ENFORCED) and its move is the code of `STATE_MOVES` in `constraint-rules.ts`: a constraint
- * added NOT ENFORCED is told even over only new columns, as no new row is checked either.
- * `constraint-replaced` is a warning when the new constraint is validated, but not for a check
- * the diff marks `retyped` (made again for its column's new type, only its stored form
- * changed): PostgreSQL re-writes such a check itself, as far as the diff can tell, so that is one
- * `constraint-retyped` note, validated or not, and no `constraint-replaced`. `index-replaced` is
- * a warning when the old or new index is unique. `constraint-made-again` is a warning when the
- * constraint's name changed (it was dropped and added), else a note, as PostgreSQL also makes a
- * constraint again under its name, with no wait, when a column it covers is set to the type it
- * has, which the snapshots cannot tell from a drop and an add (as of 2026-11-13); see
+ * `referencesName` for a constraint that is not a foreign key. A virtual generated column stores
+ * nothing, so a type change of one that is virtual before and after is always a `type-changed` with
+ * `rewrites` and `canLoseData` `false` and `virtual` `true`: a warning when `readsCanFail` (the
+ * cast can lose data, or is not known, and a later read of the column fails where a row computes a
+ * value the new type cannot hold), else a note; `virtual` and `readsCanFail` are `false` for any
+ * other column. A column dropped that was virtual is a warning, and one replaced a note when the
+ * new column is virtual of the same type and expression, else a warning. The `expression` of
+ * `not-null-added` and `not-null-added-not-valid` is the column's generation expression, `null`
+ * when it has none. `generated-changed` is told for a column virtual before and after, and is a
+ * warning when `notNull`. `fields` are the changed fields, comma separated. The four flags of
+ * `constraint-deferral-changed` are `deferrableBefore`, `deferrableAfter`, `deferredBefore` and
+ * `deferredAfter`, each `true` or `false`. A `constraint-not-valid` has `wasNotEnforced` `true`
+ * when the constraint was NOT ENFORCED and is enforced again but NOT VALID. A constraint is in one
+ * of three states (valid, NOT VALID, NOT ENFORCED) and its move is the code of `STATE_MOVES` in
+ * `constraint-rules.ts`: a constraint added NOT ENFORCED is told even over only new columns, as no
+ * new row is checked either. `constraint-replaced` is a warning when the new constraint is
+ * validated, but not for a check the diff marks `retyped` (made again for its column's new type,
+ * only its stored form changed): PostgreSQL re-writes such a check itself, as far as the diff can
+ * tell, so that is one `constraint-retyped` note, validated or not, and no `constraint-replaced`.
+ * `index-replaced` is a warning when the old or new index is unique. `constraint-made-again` is a
+ * warning when the constraint's name changed (it was dropped and added), else a note, as PostgreSQL
+ * also makes a constraint again under its name, with no wait, when a column it covers is set to the
+ * type it has, which the snapshots cannot tell from a drop and an add (as of 2026-11-13); see
  * `madeAgainSeverity`.
  *
  * A constraint finding (`ConstraintFinding`) has the `table` and `constraint` name, an index

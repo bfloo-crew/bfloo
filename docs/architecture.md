@@ -590,7 +590,9 @@ this list: a change that adds, moves or removes a file updates it.
   its stored form in one database and by its printed text across two; a generation kind and a
   NOT NULL are plain values, and the NOT NULL's validity is compared only while the column stays
   NOT NULL, a NOT NULL added NOT VALID being the change's own fact, `notNullNotValid`, as of
-  2026-11-25), `constraints.ts` (one
+  2026-11-25; a change whose later column is generated also carries `generation`, its kind,
+  expression and NOT NULL as the later snapshot has them, as `fields` lists only what moved and a
+  finding about a column that stayed virtual needs them, as of 2026-11-26), `constraints.ts` (one
   table's constraints compared, matched by oid or by name, a field told changed by its stored form
   in one database and by the printed definition across two; `enforced` and `validated` are never
   both told, a constraint being in one of three states; one dropped and added again under its
@@ -646,7 +648,8 @@ this list: a change that adds, moves or removes a file updates it.
   `severity.ts` (a code's severity read from the table, `isFindingCode`, and the rules of the
   codes whose severity depends on a fact: a type change by what PostgreSQL does, a constraint or
   an index replaced by whether a rule is enforced, a constraint made again by whether its name
-  changed),
+  changed, a virtual column's type change by whether a read can fail, a column dropped or replaced
+  by whether it was virtual, a virtual expression changed by whether it is NOT NULL),
   `type-changes.ts` (what PostgreSQL 15 to 18 do when a column's type changes: whether it rewrites the
   table and whether it can fail on a row, for the pairs measured, else unknown), `new-columns.ts`
   (the columns a diff adds with nothing to fill them, which a new foreign key or unique key over
@@ -666,23 +669,26 @@ this list: a change that adds, moves or removes a file updates it.
   as of 2026-11-26; a change marked `retyped` is a `constraint-retyped` note of its own, not a
   replaced rule; a rename in place is no finding),
   `index-rules.ts` (an index added, removed, made INVALID
-  or replaced), `rules.ts` (`findingsOf`: a table or column dropped, a column replaced, a NOT NULL
-  added (on an existing column, or on a column added with no default to fill it; told as the note
-  `not-null-added-not-valid` when added NOT VALID, and a NOT NULL validated later as the warning
-  `not-null-validated`), a type changed,
-  a rename or a move to another schema, identity or generation added or removed, a default taken
-  away; an enum label removed or renamed, an enum type renamed or moved, labels reordered; a
-  partition attached, detached or with other bounds; the constraint and index rules above. None of
-  the constraint, index or partition findings is a danger, as of 2026-11-13). It sits after `diff`
-  in the flow: replay
-  the migrations, read a snapshot, compare, then tell the destructive and risky steps (as of
-  2026-11-12).
+  or replaced), `rules.ts` (`findingsOf`: a table or column dropped, a column replaced (a danger,
+  but a warning or a note for a virtual generated column, which stores no data), a NOT NULL added
+  (on an existing column, or on a column added with no default or identity to fill it, a generation
+  expression filling nothing; told as the note `not-null-added-not-valid` when added NOT VALID, and
+  a NOT NULL validated later as the warning `not-null-validated`), a type changed (a virtual
+  column's is never `type-changed-unknown`: a note, or a warning where a later read can fail), a
+  rename or a move to another schema, identity or generation added or removed, a virtual column's
+  expression changed (`generated-changed`; a stored column's is not told yet), a default taken away,
+  as of 2026-11-26; an enum label removed or renamed, an enum type renamed or moved, labels
+  reordered; a partition attached, detached or with other bounds; the constraint and index rules
+  above. None of the constraint, index or partition findings is a danger, as of 2026-11-13). It sits
+  after `diff` in the flow: replay the migrations, read a snapshot, compare, then tell the
+  destructive and risky steps (as of 2026-11-12).
   **Adding a finding: the files to touch** (as of 2026-11-23; found by adding a pretend danger to
   the table and listing what the compiler and the specs refused, then undoing it). The compiler
   names the first group and the specs the second; a danger adds the third.
   1. A row in `findings/registry.ts`; the rule that makes the finding (`rules.ts`,
      `constraint-rules.ts` or `index-rules.ts`), and where its severity depends on a fact, its
-     rule in `findings/severity.ts` and its words in `findings-docs.unit.spec.ts`.
+     rule in `findings/severity.ts`, its rows in `findings/registry.unit.spec.ts` and its words in
+     `findings-docs.unit.spec.ts`.
   2. By the compiler, a `Record` over every code: its sentence in `review/finding-words.ts` (or
      `constraint-finding-words.ts`, `index-finding-words.ts`), its parts in `report/finding-parts.ts`
      (or `constraint-finding-parts.ts`, `index-finding-parts.ts`), its finding in

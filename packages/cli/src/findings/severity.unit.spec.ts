@@ -1,27 +1,31 @@
-// `severityOf`, `severityNamed`, `isFindingCode` and the three rules of the severities that depend
-// on a fact: the severity of every finding code, written out here once more apart from the table
-// of `registry.ts`, so a row of the table changed by mistake is caught
+// `severityOf`, `severityNamed`, `isFindingCode` and the rules of the severities that depend on a
+// fact: the severity of every finding code, written out here once more apart from the table of
+// `registry.ts`, so a row of the table changed by mistake is caught
 
 import { describe, expect, test } from 'bun:test';
 
 import { FINDING_CODES } from './codes.fixtures.ts';
 import {
+  droppedSeverity,
+  generatedChangedSeverity,
   isFindingCode,
   madeAgainSeverity,
+  replacedColumnSeverity,
   replacedSeverity,
   severityNamed,
   severityOf,
-  typeChangedSeverity
+  typeChangedSeverity,
+  virtualTypeChangedSeverity
 } from './severity.ts';
 import type { FindingCode, FindingSeverity } from './types.ts';
 
 // What each code's severity must be. A `Record` over every code, so a code added to the findings
-// without a row here is a type error. The four codes whose severity comes from their facts are
+// without a row here is a type error. The codes whose severity comes from their facts are
 // `own-rule`: `severityOf` knows none for them and answers `note`
 const EXPECTED: Record<FindingCode, FindingSeverity | 'own-rule'> = {
   'table-dropped': 'danger',
-  'column-dropped': 'danger',
-  'column-replaced': 'danger',
+  'column-dropped': 'own-rule',
+  'column-replaced': 'own-rule',
   'not-null-added': 'danger',
   'not-null-added-not-valid': 'note',
   'not-null-validated': 'warning',
@@ -34,6 +38,7 @@ const EXPECTED: Record<FindingCode, FindingSeverity | 'own-rule'> = {
   'identity-removed': 'note',
   'generated-added': 'note',
   'generated-removed': 'note',
+  'generated-changed': 'own-rule',
   'default-removed': 'note',
   'partition-detached': 'warning',
   'partition-attached': 'warning',
@@ -86,12 +91,14 @@ describe('severityOf', () => {
 });
 
 describe('severityNamed', () => {
-  // What a code written as text is: its severity, `type-changed` a danger whatever the facts, and
-  // the three other codes of their own rule a warning or a note
+  // What a code written as text is: its severity; `type-changed`, `column-dropped` and
+  // `column-replaced` a danger whatever the facts (they can be one); the other codes of their own
+  // rule a warning or a note
+  const canBeDanger = ['type-changed', 'column-dropped', 'column-replaced'];
   const named = Object.entries(EXPECTED).map(
     ([code, expected]): [string, FindingSeverity | 'warning or note'] => [
       code,
-      code === 'type-changed' ? 'danger' : expected === 'own-rule' ? 'warning or note' : expected
+      canBeDanger.includes(code) ? 'danger' : expected === 'own-rule' ? 'warning or note' : expected
     ]
   );
 
@@ -140,6 +147,41 @@ describe('typeChangedSeverity', () => {
       expect(typeChangedSeverity(rewrites, canLoseData)).toBe(expected);
     }
   );
+});
+
+describe('virtualTypeChangedSeverity', () => {
+  test('is a warning when a read can fail, and a note when it cannot', () => {
+    expect(virtualTypeChangedSeverity(true)).toBe('warning');
+    expect(virtualTypeChangedSeverity(false)).toBe('note');
+  });
+});
+
+describe('droppedSeverity', () => {
+  test('is a warning for a virtual column, which stores no data, and a danger for any other', () => {
+    expect(droppedSeverity(true)).toBe('warning');
+    expect(droppedSeverity(false)).toBe('danger');
+  });
+});
+
+describe('replacedColumnSeverity', () => {
+  test.each([
+    { virtual: false, same: false, expected: 'danger' },
+    { virtual: false, same: true, expected: 'danger' },
+    { virtual: true, same: true, expected: 'note' },
+    { virtual: true, same: false, expected: 'warning' }
+  ])(
+    'is a $expected for a dropped column that was virtual: $virtual, the new one the same: $same',
+    ({ virtual, same, expected }) => {
+      expect(replacedColumnSeverity(virtual, same)).toBe(expected);
+    }
+  );
+});
+
+describe('generatedChangedSeverity', () => {
+  test('is a warning for a column that is NOT NULL, and a note for one that is not', () => {
+    expect(generatedChangedSeverity(true)).toBe('warning');
+    expect(generatedChangedSeverity(false)).toBe('note');
+  });
 });
 
 describe('replacedSeverity', () => {

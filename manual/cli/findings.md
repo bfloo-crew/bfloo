@@ -118,19 +118,32 @@ drop the table in a later deploy, after taking a backup if the data may be neede
 
 ### `column-dropped`
 
-- Severity: danger
+- Severity: danger or warning
 
 The column's data is gone, and code that still reads or writes it fails. Safe way: deploy code
 that no longer uses the column, then drop it in a later deploy.
 
+A virtual generated column (PostgreSQL 18 and later) stores nothing, its value being computed each
+time it is read, so dropping it loses no data: that is a warning, not a danger, and needs no entry
+in `bfloo/accepted-dangers.yaml`. Code that still reads it fails all the same, so the safe way is
+the same: stop reading it first, then drop it in a later deploy.
+
 ### `column-replaced`
 
-- Severity: danger
+- Severity: danger, warning or note
 
 The column was dropped and added again under the same name (a changed type often does this to a
 tool's migration): the values it held are gone, and the new column starts empty or at its default.
 Safe way: add the new column under another name, copy the values over in batches, switch the code
 to it, and drop the old column in a later deploy.
+
+When the column dropped was a virtual generated column (PostgreSQL 18 and later), it held no
+values, so none is lost. It is a note when the new column is a virtual generated column of the
+same type and the same expression, as a read gives what it gave before. It is a warning when the
+new column differs: another type, another expression, a stored generated column or a plain column,
+as what a read of it gives changes and code that reads it may break. Safe way for a warning: add
+the new column under another name, move the code over, and drop the old column in a later deploy.
+A stored generated column that is dropped and added again holds data, so it is a danger.
 
 ### `not-null-added`
 
@@ -163,10 +176,19 @@ ALTER TABLE t VALIDATE CONSTRAINT t_c_nn;
 The first step shows up as [`not-null-added-not-valid`](#not-null-added-not-valid), and the second
 as [`not-null-validated`](#not-null-validated).
 
-The finding is also raised for a column added NOT NULL with no default, identity or generation
-expression to fill it: the migration fails on any table that has rows, as the new column holds NULL
-in each. Safe way: add the column as nullable, fill it, then follow the steps above. Adding the
-column with a constant default needs no recipe: the default is a fill and raises no finding.
+The finding is also raised for a column added NOT NULL with no default or identity to fill it: the
+migration fails on any table that has rows, as the new column holds NULL in each. Safe way: add the
+column as nullable, fill it, then follow the steps above. Adding the column with a constant
+default needs no recipe: the default is a fill and raises no finding.
+
+A generated column, stored or virtual, added NOT NULL or given NOT NULL later, is raised too, on
+every supported version of PostgreSQL: its expression does not fill the column, as PostgreSQL checks
+the NOT NULL against the value the expression computes for each row, and the migration fails if one
+row computes NULL. The sentence names the expression (`computed from (a + 1)`). The Bfloo CLI does
+not work out whether an expression can compute NULL, so the finding is raised even when it cannot,
+as for `a + 1` over a NOT NULL column `a`: accept it then with an entry in
+`bfloo/accepted-dangers.yaml`. Safe way: make sure the expression computes a value for every row the
+table holds, for instance by wrapping it in `COALESCE`, before adding the NOT NULL.
 
 ### `not-null-added-not-valid`
 
@@ -176,11 +198,12 @@ A column gets NOT NULL NOT VALID (PostgreSQL 18 and later): new rows may not hol
 update of a row that still holds NULL fails, even an update of another column, until the row holds
 a value. The rows already there are not checked until the constraint is validated, so the
 migration does not fail on them. It is a note and not the danger of
-[`not-null-added`](#not-null-added) because no row is checked. A column added with no default,
-identity or generation expression, and with its NOT NULL added NOT VALID in the same statement,
-gets this finding too. Safe way: fill the NULLs of the rows already there, in batches, before the
-step that validates; until then, code that updates old rows must expect the failure. Validating
-shows up as [`not-null-validated`](#not-null-validated).
+[`not-null-added`](#not-null-added) because no row is checked. A column added with no default or
+identity, and with its NOT NULL added NOT VALID in the same statement, gets this finding too; so
+does a generated column, whose sentence then names its expression. Safe way: fill the NULLs of the
+rows already there, in batches, before the step that validates; until then, code that updates old
+rows must expect the failure. Validating shows up as
+[`not-null-validated`](#not-null-validated).
 
 ### `not-null-validated`
 
@@ -202,6 +225,19 @@ EXCLUSIVE for as long as it copies the table. A danger includes rounding as well
 value. Only pairs measured against PostgreSQL 15 to 18 get a verdict; any other pair is
 `type-changed-unknown`. Safe way for a rewrite: add a column of the new type, copy the values in
 batches, switch the code over, and drop the old column in a later deploy.
+
+A virtual generated column (PostgreSQL 18 and later) stores nothing, so a change of its type
+rewrites nothing, loses no value and never fails the migration on a row: it is never a danger, and
+never `type-changed-unknown`. It is a note when the cast cannot lose data (`integer` to `bigint`).
+It is a warning when it can, or when the Bfloo CLI does not know: PostgreSQL makes the change
+whatever the rows compute, and afterwards every read of the column fails where a row computes a
+value the new type cannot hold (`smallint out of range`), while the table's other columns still
+read. A stored column's change is checked against every row it holds instead, so there a value that
+does not fit fails the migration. A change between types that PostgreSQL does not convert by itself
+(`text` to `integer`) is refused for a generated column whatever the rows hold, as `USING` is not
+accepted for one: a migration that tries it fails. Safe way for a warning: check, in the new type,
+the value the expression gives for every row before the change, or keep the old type and add a
+column.
 
 How to accept it: an entry for `type-changed` in `bfloo/accepted-dangers.yaml` with the `schema`,
 `table`, `column` and both types, `from` and `to`. A review compares both types, as a pull request
@@ -274,6 +310,26 @@ be given for it).
 - Severity: note
 
 The column keeps its values but is no longer computed, so writes now have to give it a value.
+
+A virtual generated column (PostgreSQL 18 and later) stored no values, so it has none to keep.
+PostgreSQL refuses to drop a virtual column's expression (`DROP EXPRESSION`) and has no way to give
+an existing column one, so for a virtual column this finding and
+[`generated-added`](#generated-added) come only of comparing two databases that differ, never of a
+migration.
+
+### `generated-changed`
+
+- Severity: warning or note
+
+A virtual generated column (PostgreSQL 18 and later) is computed from another expression. Nothing
+is rewritten, as the column stores nothing, and every read gives the new value at once, so code
+that reads the column sees the change as soon as the migration runs. It is a note. It is a warning
+when the column is NOT NULL: PostgreSQL then checks every row against the new expression, and the
+migration fails if one row computes NULL. Safe way: check, with the new expression, that no row
+computes NULL before the change, or keep the NOT NULL off until the expression is in place.
+
+The Bfloo CLI does not tell a stored generated column's expression change, for which PostgreSQL 17
+and later rewrite the table: check such a change by hand.
 
 ### `default-removed`
 

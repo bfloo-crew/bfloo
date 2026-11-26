@@ -133,7 +133,7 @@ describePostgres('what the catalog holds', () => { … }, { versions: 'every' })
 // Every major in principle, but waiting: runs on 16 only, and is skipped and logged on the others
 describePostgres('what a report names', () => { … }, {
   versions: 'every',
-  waits: 'TODO(postgres-18-kinds): the CLI reads PostgreSQL 18 virtual generated columns wrongly'
+  waits: 'TODO(postgres-versions): the CLI reads this on PostgreSQL 18 wrongly'
 });
 
 // Every major from one on: runs on 18 and later (the title ends with its version), and is skipped
@@ -182,8 +182,8 @@ When a test fails on one major, there are three cases, and no fourth:
   `forMajor`.
 - **The code reads or tells something wrongly on that version:** move the test into its own suite
   declared `{ versions: 'every', waits }`, so it runs on 16 only until the code is fixed. The
-  `waits` is a `TODO(scope): …`: `TODO(postgres-18-kinds)` for a PostgreSQL 18 kind the snapshot
-  does not read, `TODO(postgres-versions)` for anything else.
+  `waits` is a `TODO(scope): …`: `TODO(postgres-versions)` for whatever the code reads or tells
+  wrongly on one major.
 - **A feature that exists only from a major on:** `from`, not `waits`.
 
 Never weaken an assertion to make it pass on every major, and never skip a test any other way.

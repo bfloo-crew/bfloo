@@ -105,6 +105,17 @@ async function locksOf(sql: TestDatabase['sql'], statement: string, tables: stri
   }
 }
 
+// The printed expression a generated column is computed from, as `pg_get_expr` writes it
+async function expressionOf(sql: TestDatabase['sql'], table: string, column: string) {
+  const { rows } = await sql.query<{ expression: string }>(
+    `SELECT pg_get_expr(d.adbin, d.adrelid) AS expression
+     FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+     WHERE d.adrelid = $1::regclass AND a.attname = $2`,
+    [table, column]
+  );
+  return rows[0]?.expression;
+}
+
 describePostgres(
   'what PostgreSQL 18 does with its three new kinds',
   () => {
@@ -592,6 +603,19 @@ describePostgres(
         });
       });
 
+      // A stored one fails the same way, so a generated column's expression fills no NOT NULL
+      test('is no different from a STORED one in this: added NOT NULL, a row that makes it NULL fails with 23502', async () => {
+        const { sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int);
+        INSERT INTO t VALUES (1)`);
+
+        await expect(
+          sql.query(
+            'ALTER TABLE t ADD COLUMN d int GENERATED ALWAYS AS (NULL::int) STORED NOT NULL'
+          )
+        ).rejects.toMatchObject({ code: '23502', message: expect.stringContaining('null values') });
+      });
+
       // A changed expression is told by its own code: its readers see new values at once
       test('takes SET EXPRESSION without rewriting the table, and reads the new value at once', async () => {
         const { sql } = await freshDatabase();
@@ -670,6 +694,86 @@ describePostgres(
 
         expect(await filenodeOf(sql, 't')).toBe(before);
       });
+
+      // A narrowing type change checks no row, as the column holds none: a migration succeeds, and
+      // the failure is left to the reads that follow it
+      test.each([
+        { what: 'a nullable column', declared: '' },
+        { what: 'a NOT NULL column', declared: ' NOT NULL' }
+      ])(
+        'takes a narrowing type change on $what whose value does not fit, and fails every later read of it with 22003',
+        async ({ declared }) => {
+          const { sql } = await freshDatabase();
+          await sql.query(`CREATE TABLE t (a int, b int, c int GENERATED ALWAYS AS (a) VIRTUAL${declared});
+        INSERT INTO t VALUES (100000, 1)`);
+
+          await sql.query('ALTER TABLE t ALTER COLUMN c TYPE smallint');
+
+          await expect(sql.query('SELECT c FROM t')).rejects.toMatchObject({ code: '22003' });
+          await expect(sql.query('SELECT * FROM t')).rejects.toMatchObject({ code: '22003' });
+        }
+      );
+
+      test('reads the other columns of the table after a narrowing type change that no value fits', async () => {
+        const { sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, b int, c int GENERATED ALWAYS AS (a) VIRTUAL);
+        INSERT INTO t VALUES (100000, 1)`);
+        await sql.query('ALTER TABLE t ALTER COLUMN c TYPE smallint');
+
+        expect((await sql.query('SELECT a, b FROM t')).rows).toEqual([{ a: 100000, b: 1 }]);
+      });
+
+      // The same change on a stored column is checked against each row it holds, and fails there
+      test('is the difference from a STORED one, whose narrowing type change fails with 22003 on the value that does not fit', async () => {
+        const { sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, c int GENERATED ALWAYS AS (a) STORED);
+        INSERT INTO t VALUES (100000)`);
+
+        await expect(sql.query('ALTER TABLE t ALTER COLUMN c TYPE smallint')).rejects.toMatchObject(
+          { code: '22003' }
+        );
+      });
+
+      // A type with no automatic conversion is refused before any row is looked at
+      test.each([
+        { what: 'a table with no rows', rows: '' },
+        { what: 'a table whose rows would convert', rows: 'INSERT INTO t VALUES (1)' }
+      ])(
+        'refuses a type change with no automatic cast, text to integer, on $what: 42804',
+        async ({ rows }) => {
+          const { sql } = await freshDatabase();
+          await sql.query(`CREATE TABLE t (a int, c text GENERATED ALWAYS AS (a::text) VIRTUAL);
+          ${rows}`);
+
+          await expect(sql.query('ALTER TABLE t ALTER COLUMN c TYPE int')).rejects.toMatchObject({
+            code: '42804'
+          });
+        }
+      );
+
+      test('refuses USING in the type change of a generated column', async () => {
+        const { sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, c text GENERATED ALWAYS AS (a::text) VIRTUAL)`);
+
+        await expect(
+          sql.query('ALTER TABLE t ALTER COLUMN c TYPE int USING c::int')
+        ).rejects.toMatchObject({ code: '42611' });
+      });
+
+      // The printed expression is the one the finding of a changed expression compares
+      test.each(['bigint', 'text'])(
+        'prints the same expression after a type change to %s',
+        async (type) => {
+          const { sql } = await freshDatabase();
+          await sql.query(`CREATE TABLE t (a int, c int GENERATED ALWAYS AS (a + 1) VIRTUAL)`);
+          const before = await expressionOf(sql, 't', 'c');
+
+          await sql.query(`ALTER TABLE t ALTER COLUMN c TYPE ${type}`);
+
+          expect(before).toBe('(a + 1)');
+          expect(await expressionOf(sql, 't', 'c')).toBe(before);
+        }
+      );
 
       // There is nothing stored to keep, so a migration can not turn it into a plain column this way
       test('refuses DROP EXPRESSION: 0A000', async () => {

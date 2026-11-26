@@ -204,6 +204,20 @@ export interface ColumnFieldChanges {
   collation?: Before<string | null>;
 }
 
+/**
+ * What a kept column is as a generated column in the later snapshot, whether or not a field of it
+ * changed: `fields` lists only what moved, and a finding about a column whose kind or expression
+ * stayed needs both (as of 2026-11-26).
+ */
+export interface ColumnGeneration {
+  /** How the column holds its value in the later snapshot: `stored` or `virtual`. */
+  kind: GeneratedKind;
+  /** The expression the column is computed from in the later snapshot, as it is printed. */
+  expression: string;
+  /** Whether the column is NOT NULL in the later snapshot. */
+  notNull: boolean;
+}
+
 /** A kept column whose fields changed: one change for the column, with every changed field. */
 export interface ColumnChanged {
   /** The change's kind. */
@@ -220,6 +234,13 @@ export interface ColumnChanged {
    * but checks no row already there. Absent in every other case.
    */
   notNullNotValid?: true;
+  /**
+   * Present only when the later column is generated, stored or virtual: its kind, expression and
+   * NOT NULL as the later snapshot has them. `fields.generatedKind` says a kind only when it
+   * moved, so a column that stayed virtual is told virtual here. Absent for a column that is not
+   * generated.
+   */
+  generation?: ColumnGeneration;
 }
 
 /**

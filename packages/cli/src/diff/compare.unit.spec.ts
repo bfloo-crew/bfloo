@@ -899,7 +899,8 @@ describe('diffSnapshots', () => {
             generated: { before: null, after: '(1 + 1)' },
             generatedKind: { before: null, after: 'stored' },
             collation: { before: null, after: '"C"' }
-          }
+          },
+          generation: { kind: 'stored', expression: '(1 + 1)', notNull: true }
         }
       ]);
     });
@@ -1008,7 +1009,8 @@ describe('diffSnapshots', () => {
           type: 'column-changed',
           table: users,
           column: 'id',
-          fields: { generatedKind: { before: 'stored', after: 'virtual' } }
+          fields: { generatedKind: { before: 'stored', after: 'virtual' } },
+          generation: { kind: 'virtual', expression: '(a * 2)', notNull: false }
         }
       ]);
     });
@@ -1038,7 +1040,46 @@ describe('diffSnapshots', () => {
           type: 'column-changed',
           table: users,
           column: 'id',
-          fields: { generated: { before: '(a * 2)', after: '(a * 3)' } }
+          fields: { generated: { before: '(a * 2)', after: '(a * 3)' } },
+          // The kind did not move, so only `generation` says the column is still virtual
+          generation: { kind: 'virtual', expression: '(a * 3)', notNull: false }
+        }
+      ]);
+    });
+
+    test('tells a virtual column that is NOT NULL as such in what it says of its generation', () => {
+      const virtual = { generatedKind: 'virtual', notNull: true } as const;
+      const before = snapshot(
+        table(1, 'users', [column(1, 'id', { generated: '(a * 2)', ...virtual })])
+      );
+      const after = snapshot(
+        table(1, 'users', [column(1, 'id', { generated: '(a * 3)', ...virtual })])
+      );
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { generated: { before: '(a * 2)', after: '(a * 3)' } },
+          generation: { kind: 'virtual', expression: '(a * 3)', notNull: true }
+        }
+      ]);
+    });
+
+    test('says nothing of a generation for a column that is not generated after the change', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id', { generated: '(a * 2)' })]));
+      const after = snapshot(table(1, 'users', [column(1, 'id')]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: {
+            generated: { before: '(a * 2)', after: null },
+            generatedKind: { before: 'stored', after: null }
+          }
         }
       ]);
     });
@@ -1057,7 +1098,8 @@ describe('diffSnapshots', () => {
           fields: {
             generated: { before: null, after: '(a * 2)' },
             generatedKind: { before: null, after: 'virtual' }
-          }
+          },
+          generation: { kind: 'virtual', expression: '(a * 2)', notNull: false }
         }
       ]);
     });
@@ -1085,7 +1127,8 @@ describe('diffSnapshots', () => {
           type: 'column-changed',
           table: users,
           column: 'id',
-          fields: { generated: { before: '(1 + 1)', after: '(2 + 2)' } }
+          fields: { generated: { before: '(1 + 1)', after: '(2 + 2)' } },
+          generation: { kind: 'stored', expression: '(2 + 2)', notNull: false }
         }
       ]);
     });
@@ -1219,7 +1262,8 @@ describe('diffSnapshots', () => {
           type: 'column-changed',
           table: users,
           column: 'id',
-          fields: { generated: { before: '(a * 2)', after: '(a * 3)' } }
+          fields: { generated: { before: '(a * 2)', after: '(a * 3)' } },
+          generation: { kind: 'stored', expression: '(a * 3)', notNull: false }
         }
       ]);
     });
@@ -3293,7 +3337,8 @@ describe('diffSnapshots', () => {
             generated: { before: null, after: '(a * 2)' },
             generatedKind: { before: null, after: 'stored' },
             collation: { before: null, after: '"C"' }
-          }
+          },
+          generation: { kind: 'stored', expression: '(a * 2)', notNull: false }
         }
       ]);
     });
@@ -3321,7 +3366,8 @@ describe('diffSnapshots', () => {
           fields: {
             notNullValidated: { before: true, after: false },
             generatedKind: { before: 'stored', after: 'virtual' }
-          }
+          },
+          generation: { kind: 'virtual', expression: '(a * 2)', notNull: true }
         }
       ]);
     });

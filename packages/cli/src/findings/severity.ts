@@ -21,7 +21,8 @@ export function isFindingCode(text: string): text is FindingCode {
  * @param code - The finding's code.
  * @returns Its severity from the table; `note` for a code whose severity depends on the facts
  *   (`depends` in the table), which that code's own rule replaces (`typeChangedSeverity`,
- *   `replacedSeverity`, `madeAgainSeverity`).
+ *   `virtualTypeChangedSeverity`, `droppedSeverity`, `replacedColumnSeverity`,
+ *   `generatedChangedSeverity`, `replacedSeverity`, `madeAgainSeverity`).
  */
 export function severityOf(code: FindingCode): FindingSeverity {
   const { severity } = FINDINGS[code];
@@ -34,7 +35,9 @@ export function severityOf(code: FindingCode): FindingSeverity {
  *
  * @param name - A code, as written.
  * @returns `danger` for a code of a danger, whatever the facts (`type-changed`, which is a danger
- * or not by what PostgreSQL does, is one); `warning` or `note` for a code that is always that;
+ * or not by what PostgreSQL does, is one, and so are `column-dropped` and `column-replaced`, which
+ * are a warning or a note for a virtual column); `warning` or `note` for a code that is always
+ * that;
  * `warning or note` for a code whose severity depends on the facts and is never a danger;
  * `undefined` for text that is no finding's code.
  */
@@ -67,6 +70,58 @@ export function typeChangedSeverity(rewrites: boolean, canLoseData: boolean): Fi
     return 'danger';
   }
   return rewrites ? 'warning' : 'note';
+}
+
+/**
+ * The severity of a `type-changed` finding about a virtual generated column (PostgreSQL 18): it
+ * stores nothing, so the change rewrites nothing and loses nothing, and the migration never fails
+ * on a row. Only a later read can fail, where the expression computes a value the new type cannot
+ * hold (SQLSTATE 22003), which the change itself does not check (as of 2026-11-26).
+ *
+ * @param readsCanFail - Whether a read of the column can fail after the change: the cast can lose
+ *   data, or bfloo does not know whether it can.
+ * @returns `warning` when a read can fail, else `note`.
+ */
+export function virtualTypeChangedSeverity(readsCanFail: boolean): FindingSeverity {
+  return readsCanFail ? 'warning' : 'note';
+}
+
+/**
+ * The severity of a `column-dropped` finding: a column that stores data loses it, which is a
+ * danger; a virtual column stores none, so only code that still reads it fails.
+ *
+ * @param virtual - Whether the column dropped was a virtual generated column.
+ * @returns `warning` for a virtual column, else `danger`.
+ */
+export function droppedSeverity(virtual: boolean): FindingSeverity {
+  return virtual ? 'warning' : 'danger';
+}
+
+/**
+ * The severity of a `column-replaced` finding: a column that stored data loses it, which is a
+ * danger; a virtual column stored none, so it is a note when the new column is the same (a
+ * virtual column of the same type and expression) and a warning when a read of it gives something
+ * else.
+ *
+ * @param virtual - Whether the column dropped was a virtual generated column.
+ * @param same - Whether the new column is virtual with the same type and the same expression.
+ * @returns `danger` when the dropped column stored data, else `note` when `same`, else `warning`.
+ */
+export function replacedColumnSeverity(virtual: boolean, same: boolean): FindingSeverity {
+  if (!virtual) return 'danger';
+  return same ? 'note' : 'warning';
+}
+
+/**
+ * The severity of a `generated-changed` finding, a virtual column whose expression changed:
+ * nothing is rewritten, but a column that is NOT NULL has PostgreSQL check every row against the
+ * new expression, and the migration fails if one computes NULL.
+ *
+ * @param notNull - Whether the column is NOT NULL after the change.
+ * @returns `warning` when it is NOT NULL, else `note`.
+ */
+export function generatedChangedSeverity(notNull: boolean): FindingSeverity {
+  return notNull ? 'warning' : 'note';
 }
 
 /**

@@ -3,7 +3,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { severityOf } from '../findings/severity.ts';
-import type { FindingCode } from '../findings/types.ts';
+import type { FindingCode, FindingFacts } from '../findings/types.ts';
 import { findingSentence } from './finding-words.ts';
 import { at, FINDINGS, found, foundConstraint, foundIndex } from './review.fixtures.ts';
 
@@ -132,6 +132,10 @@ const ROWS: [FindingCode, string][] = [
   [
     'generated-removed',
     '`users.total` is no longer generated from `a + b`: it keeps its values but is not computed any more.'
+  ],
+  [
+    'generated-changed',
+    '`users.total` changes its expression from `(a + b)` to `(a * b)`: it stores no data, so nothing is rewritten, and every read gives the new value at once.'
   ],
   [
     'default-removed',
@@ -573,6 +577,155 @@ describe('findingSentence', () => {
     const finding = found('column-dropped', 'danger', 'a`b');
 
     expect(findingSentence(finding)).toBe('``users.a`b`` is dropped: its data is lost.');
+  });
+
+  describe('a virtual generated column', () => {
+    // The facts of a column replaced, the dropped one virtual and the new one as given
+    const replaced = (facts: FindingFacts) =>
+      found('column-replaced', 'warning', 'total', {
+        before: 'integer',
+        after: 'integer',
+        virtual: true,
+        afterVirtual: true,
+        beforeExpression: '(a + 1)',
+        afterExpression: '(a + 1)',
+        ...facts
+      });
+
+    test('tells a column dropped as one that stores no data, so none is lost', () => {
+      const dropped = found('column-dropped', 'warning', 'total', {
+        type: 'integer',
+        virtual: true
+      });
+
+      expect(findingSentence(dropped)).toBe(
+        '`users.total` is dropped: it stores no data, so none is lost, but code that still reads it fails.'
+      );
+    });
+
+    test('tells a column dropped and added again the same as one that loses nothing', () => {
+      expect(findingSentence(replaced({}))).toBe(
+        '`users.total` is dropped and added again the same: it stores no data, so none is lost.'
+      );
+    });
+
+    test.each<{ name: string; facts: FindingFacts; clause: string }>([
+      {
+        name: 'a new type',
+        facts: { after: 'bigint' },
+        clause: ', its type changing from `integer` to `bigint`'
+      },
+      {
+        name: 'a new expression',
+        facts: { afterExpression: '(a + 2)' },
+        clause: ', computed from `(a + 2)` instead of `(a + 1)`'
+      },
+      {
+        name: 'a stored generated column',
+        facts: { afterVirtual: false },
+        clause: ', now a stored generated column'
+      },
+      {
+        name: 'a plain column',
+        facts: { afterVirtual: false, afterExpression: null },
+        clause: ', now a plain column'
+      },
+      {
+        name: 'a new type and a new expression',
+        facts: { after: 'bigint', afterExpression: '(a + 2)' },
+        clause:
+          ', its type changing from `integer` to `bigint`, computed from `(a + 2)` instead of `(a + 1)`'
+      }
+    ])(
+      'tells a column added again as $name as a change in what a read gives',
+      ({ facts, clause }) => {
+        expect(findingSentence(replaced(facts))).toBe(
+          `\`users.total\` is dropped and added again${clause}: it stored no data, so none is lost, but what a read of it gives changes.`
+        );
+      }
+    );
+
+    test('tells a column that stored data and is replaced as before, whatever the new one is', () => {
+      const finding = found('column-replaced', 'danger', 'total', {
+        before: 'integer',
+        after: 'integer',
+        virtual: false,
+        afterVirtual: true,
+        beforeExpression: null,
+        afterExpression: '(a + 1)'
+      });
+
+      expect(findingSentence(finding)).toBe(
+        '`users.total` is dropped and added again: its data is lost.'
+      );
+    });
+
+    test('names the expression of a NOT NULL added to a generated column', () => {
+      const added = found('not-null-added', 'danger', 'total', { expression: '(a + 1)' });
+      const notValid = found('not-null-added-not-valid', 'note', 'total', {
+        expression: '(a + 1)'
+      });
+
+      expect(findingSentence(added)).toBe(
+        '`users.total` gets NOT NULL, computed from `(a + 1)`: the migration fails if any row computes NULL.'
+      );
+      expect(findingSentence(notValid)).toStartWith(
+        '`users.total` gets NOT NULL NOT VALID, computed from `(a + 1)`: '
+      );
+    });
+
+    test('tells a type change as a note when no read can fail', () => {
+      const finding = found('type-changed', 'note', 'total', {
+        before: 'integer',
+        after: 'bigint',
+        rewrites: false,
+        canLoseData: false,
+        virtual: true,
+        readsCanFail: false
+      });
+
+      expect(findingSentence(finding)).toBe(
+        "`users.total`'s type changes from `integer` to `bigint`: it stores no data, so nothing is rewritten or lost."
+      );
+    });
+
+    test('tells a type change as a warning when a read can fail', () => {
+      const finding = found('type-changed', 'warning', 'total', {
+        before: 'bigint',
+        after: 'smallint',
+        rewrites: false,
+        canLoseData: false,
+        virtual: true,
+        readsCanFail: true
+      });
+
+      expect(findingSentence(finding)).toBe(
+        "`users.total`'s type changes from `bigint` to `smallint`: it stores no data, so nothing is rewritten or lost, but a read of it fails where a row computes a value the new type cannot hold."
+      );
+    });
+
+    test('tells an expression changed on a NOT NULL column as a migration that can fail', () => {
+      const finding = found('generated-changed', 'warning', 'total', {
+        before: '(a + b)',
+        after: '(a * b)',
+        notNull: true
+      });
+
+      expect(findingSentence(finding)).toBe(
+        '`users.total` changes its expression from `(a + b)` to `(a * b)`: it stores no data, so nothing is rewritten, and every read gives the new value at once, and as it is NOT NULL, the migration fails if a row computes NULL.'
+      );
+    });
+
+    test('tells a generated column that was virtual as one that stored no values', () => {
+      const finding = found('generated-removed', 'note', 'total', {
+        expression: '(a + 1)',
+        virtual: true
+      });
+
+      expect(findingSentence(finding)).toBe(
+        '`users.total` is no longer generated from `(a + 1)`: it was virtual and stored no values.'
+      );
+    });
   });
 
   describe('a constraint added', () => {

@@ -13,7 +13,17 @@ import type {
 } from '../findings/types.ts';
 import { fact } from '../review/finding-facts.ts';
 import type { Marks } from '../review/finding-marks.ts';
-import { identityEffect, NOT_NULL_NOT_VALID_EFFECT, typeEffect } from '../review/finding-words.ts';
+import {
+  computedFrom,
+  DROPPED_VIRTUAL_EFFECT,
+  generatedChangedEffect,
+  generatedRemovedEffect,
+  identityEffect,
+  NOT_NULL_NOT_VALID_EFFECT,
+  notNullAddedEffect,
+  typeEffect,
+  virtualReplacedTail
+} from '../review/finding-words.ts';
 import { tableText } from '../review/names.ts';
 import { constraintPredicate } from './constraint-finding-parts.ts';
 import { indexPredicate } from './index-finding-parts.ts';
@@ -67,8 +77,15 @@ function renamedFrom(finding: { facts: FindingFacts }, marks: Marks): string {
 const TABLE_PREDICATES: Record<TableFindingCode, (finding: TableFinding, marks: Marks) => string> =
   {
     'table-dropped': () => 'dropped: its data is lost',
-    'column-dropped': () => 'dropped: its data is lost',
+    'column-dropped': (finding) =>
+      finding.facts.virtual === true
+        ? `dropped: ${DROPPED_VIRTUAL_EFFECT}`
+        : 'dropped: its data is lost',
     'column-replaced': (finding, marks) => {
+      // A column that was virtual stored no data
+      if (finding.facts.virtual === true) {
+        return `dropped and added again${virtualReplacedTail(finding, marks.text)}`;
+      }
       const before = fact(finding, 'before');
       const after = fact(finding, 'after');
       // The type's change, told only when the type differs
@@ -78,8 +95,10 @@ const TABLE_PREDICATES: Record<TableFindingCode, (finding: TableFinding, marks: 
           : `, its type changing from ${marks.text(before)} to ${marks.text(after)}`;
       return `dropped and added again${typed}: its data is lost`;
     },
-    'not-null-added': () => 'gets NOT NULL: the migration fails if any row holds NULL',
-    'not-null-added-not-valid': () => `gets NOT NULL NOT VALID: ${NOT_NULL_NOT_VALID_EFFECT}`,
+    'not-null-added': (finding, marks) =>
+      `gets NOT NULL${computedFrom(finding, marks.text)}: ${notNullAddedEffect(finding)}`,
+    'not-null-added-not-valid': (finding, marks) =>
+      `gets NOT NULL NOT VALID${computedFrom(finding, marks.text)}: ${NOT_NULL_NOT_VALID_EFFECT}`,
     'not-null-validated': () =>
       'has its NOT NULL validated: the migration fails if any row holds NULL',
     'type-changed': (finding, marks) =>
@@ -98,7 +117,9 @@ const TABLE_PREDICATES: Record<TableFindingCode, (finding: TableFinding, marks: 
     'generated-added': (finding, marks) =>
       `becomes a generated column, computed from ${marks.text(fact(finding, 'expression'))}: inserts and updates cannot set it`,
     'generated-removed': (finding, marks) =>
-      `is no longer generated from ${marks.text(fact(finding, 'expression'))}: it keeps its values but is not computed any more`,
+      `is no longer generated from ${marks.text(fact(finding, 'expression'))}: ${generatedRemovedEffect(finding)}`,
+    'generated-changed': (finding, marks) =>
+      `changes its expression from ${marks.text(fact(finding, 'before'))} to ${marks.text(fact(finding, 'after'))}: ${generatedChangedEffect(finding)}`,
     'default-removed': (finding, marks) =>
       `loses its default ${marks.text(fact(finding, 'before'))}: an insert that leaves it out no longer gets that value`,
     'partition-detached': (finding, marks) =>

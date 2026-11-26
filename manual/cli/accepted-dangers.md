@@ -84,6 +84,11 @@ write every one of them. `column-dropped` takes no `from`, and leaving out `sche
 it is never taken to be `public`. Each code has at most one finding for an object, so these keys
 tell one finding from another.
 
+Only a finding whose severity is `danger` is accepted. A virtual generated column (PostgreSQL 18 and
+later) stores no data, so one that is dropped or replaced is a warning or a note, not a danger, and
+needs no entry. An entry for `column-dropped` or `column-replaced` that names such a column is no
+error: like any entry that matches nothing, it is not mentioned (see [Old entries](#old-entries)).
+
 ### How a value is compared
 
 A value must equal the finding's exactly:

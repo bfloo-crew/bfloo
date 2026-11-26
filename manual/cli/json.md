@@ -197,7 +197,8 @@ drops a column, from a real run (written over several lines here):
         }
       ],
       "facts": {
-        "type": "text"
+        "type": "text",
+        "virtual": false
       },
       "sentence": "`users.nickname` is dropped: its data is lost.",
       "docs": "https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped",
@@ -399,8 +400,10 @@ is generated, whether its `NOT NULL` was checked, and whether a constraint is en
 | `enforced`           | boolean        | Of a constraint: whether PostgreSQL checks data against it; `false` for `NOT ENFORCED` (PostgreSQL 18 and later), `true` before                                 |
 
 A `column-changed` that adds `NOT NULL` as `NOT VALID` also has `not_null_not_valid`, `true`; it is
-left out in every other case. A `NOT NULL` is a property of its column: it is never an entry of a
-table's constraints.
+left out in every other case. A `column-changed` whose column is generated after the change also has
+`generation`, an object of `kind` (`stored` or `virtual`), `expression` and `not_null`, as the later
+snapshot has them, whether or not those changed; it is left out for a column that is not generated.
+A `NOT NULL` is a property of its column: it is never an entry of a table's constraints.
 
 The `fields` of a `column-changed` can hold `not_null_validated` and `generated_kind` (each as
 `{before, after}`), and the `fields` of a `constraint-changed`, a list of names, can hold `enforced`.
