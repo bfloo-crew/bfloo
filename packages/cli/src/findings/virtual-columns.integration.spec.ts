@@ -166,7 +166,8 @@ describePostgres(
         rewrites: false,
         canLoseData: false,
         virtual: true,
-        readsCanFail: true
+        readsCanFail: true,
+        notNull: false
       });
     });
 
@@ -193,7 +194,8 @@ describePostgres(
         rewrites: false,
         canLoseData: false,
         virtual: true,
-        readsCanFail: true
+        readsCanFail: true,
+        notNull: false
       });
     });
 

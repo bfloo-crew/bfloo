@@ -766,7 +766,8 @@ describe('findingsOf', () => {
         rewrites: null,
         canLoseData: null,
         virtual: false,
-        readsCanFail: false
+        readsCanFail: false,
+        notNull: false
       });
     });
 
@@ -779,8 +780,31 @@ describe('findingsOf', () => {
         rewrites: true,
         canLoseData: false,
         virtual: false,
-        readsCanFail: false
+        readsCanFail: false,
+        notNull: false
       });
+    });
+
+    test('carries whether the column is NOT NULL after, as the diff tells it', () => {
+      const change: Change = {
+        type: 'column-changed',
+        table: at('users'),
+        column: 'qty',
+        fields: { type: { before: 'integer', after: 'bigint' } },
+        notNull: true
+      };
+
+      expect(findingsOf([change]).map((found) => found.facts.notNull)).toEqual([true]);
+    });
+
+    test('carries a generated column’s own NOT NULL as the fact', () => {
+      const change = changed({ type: { before: 'bigint', after: 'integer' } }, 'total', {
+        kind: 'stored',
+        expression: '(a + 1)',
+        notNull: true
+      });
+
+      expect(findingsOf([change]).map((found) => found.facts.notNull)).toEqual([true]);
     });
 
     describe('of a column virtual before and after', () => {
@@ -801,7 +825,8 @@ describe('findingsOf', () => {
             rewrites: false,
             canLoseData: false,
             virtual: true,
-            readsCanFail: false
+            readsCanFail: false,
+            notNull: false
           }
         });
       });
@@ -816,9 +841,18 @@ describe('findingsOf', () => {
             rewrites: false,
             canLoseData: false,
             virtual: true,
-            readsCanFail: true
+            readsCanFail: true,
+            notNull: false
           }
         });
+      });
+
+      test('that is NOT NULL carries the fact notNull', () => {
+        const [found] = findingsOf([
+          virtualChanged({ type: { before: 'integer', after: 'smallint' } }, true)
+        ]);
+
+        expect(found?.facts).toMatchObject({ virtual: true, readsCanFail: true, notNull: true });
       });
 
       test('that bfloo has not measured is a warning of the same code, never the unknown one', () => {

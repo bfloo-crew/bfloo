@@ -232,12 +232,13 @@ never `type-changed-unknown`. It is a note when the cast cannot lose data (`inte
 It is a warning when it can, or when the Bfloo CLI does not know: PostgreSQL makes the change
 whatever the rows compute, and afterwards every read of the column fails where a row computes a
 value the new type cannot hold (`smallint out of range`), while the table's other columns still
-read. A stored column's change is checked against every row it holds instead, so there a value that
-does not fit fails the migration. A change between types that PostgreSQL does not convert by itself
-(`text` to `integer`) is refused for a generated column whatever the rows hold, as `USING` is not
-accepted for one: a migration that tries it fails. Safe way for a warning: check, in the new type,
-the value the expression gives for every row before the change, or keep the old type and add a
-column.
+read. For a NOT NULL virtual column, inserts and updates of such rows fail too, an update of
+another column of an existing such row included, while a nullable one still takes them. A stored
+column's change is checked against every row it holds instead, so there a value that does not fit
+fails the migration. A change between types that PostgreSQL does not convert by itself (`text` to
+`integer`) is refused for a generated column whatever the rows hold, as `USING` is not accepted for
+one: a migration that tries it fails. Safe way for a warning: check, in the new type, the value the
+expression gives for every row before the change, or keep the old type and add a column.
 
 How to accept it: an entry for `type-changed` in `bfloo/accepted-dangers.yaml` with the `schema`,
 `table`, `column` and both types, `from` and `to`. A review compares both types, as a pull request

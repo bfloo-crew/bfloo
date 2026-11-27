@@ -723,6 +723,37 @@ describePostgres(
         expect((await sql.query('SELECT a, b FROM t')).rows).toEqual([{ a: 100000, b: 1 }]);
       });
 
+      // A NOT NULL one is computed on a write to be checked, so the write of such a row fails
+      test('refuses an insert of a value that does not fit after a narrowing type change when it is NOT NULL: 22003', async () => {
+        const { sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, b int, c int GENERATED ALWAYS AS (a) VIRTUAL NOT NULL);
+        INSERT INTO t VALUES (1, 1)`);
+        await sql.query('ALTER TABLE t ALTER COLUMN c TYPE smallint');
+
+        await expect(sql.query('INSERT INTO t VALUES (100000, 1)')).rejects.toMatchObject({
+          code: '22003'
+        });
+      });
+
+      test('refuses an update of another column of an existing row whose value does not fit after a narrowing type change when it is NOT NULL: 22003', async () => {
+        const { sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, b int, c int GENERATED ALWAYS AS (a) VIRTUAL NOT NULL);
+        INSERT INTO t VALUES (100000, 1)`);
+        await sql.query('ALTER TABLE t ALTER COLUMN c TYPE smallint');
+
+        await expect(sql.query('UPDATE t SET b = 2')).rejects.toMatchObject({ code: '22003' });
+      });
+
+      test('takes an insert of a value that does not fit after a narrowing type change when it is nullable', async () => {
+        const { sql } = await freshDatabase();
+        await sql.query(`CREATE TABLE t (a int, b int, c int GENERATED ALWAYS AS (a) VIRTUAL)`);
+        await sql.query('ALTER TABLE t ALTER COLUMN c TYPE smallint');
+
+        await sql.query('INSERT INTO t VALUES (100000, 1)');
+
+        expect((await sql.query('SELECT a, b FROM t')).rows).toEqual([{ a: 100000, b: 1 }]);
+      });
+
       // The same change on a stored column is checked against each row it holds, and fails there
       test('is the difference from a STORED one, whose narrowing type change fails with 22003 on the value that does not fit', async () => {
         const { sql } = await freshDatabase();

@@ -593,28 +593,30 @@ this list: a change that adds, moves or removes a file updates it.
   expression and NOT NULL as the later snapshot has them, as `fields` lists only what moved and a
   finding about a column that stayed virtual needs them, as of 2026-11-26), `constraints.ts` (one
   table's constraints compared, matched by oid or by name, a field told changed by its stored form
-  in one database and by the printed definition across two; `enforced` and `validated` are never
-  both told, a constraint being in one of three states; one dropped and added again under its
-  name, as a drop and an add, `ALTER COLUMN ... TYPE` (also with the type the column has, which
-  Rails' `change_column` writes) or a Prisma model rename does, is one
-  `constraint-made-again` when it is the same rule (nothing when PostgreSQL made it again for a
-  retyped column, or for a retyped column a foreign key points at, which the column's own change
-  tells), else one `constraint-changed` (marked `retyped` for a check made again for a retyped
-  column whose only difference is its stored form, which PostgreSQL re-parses for the new type);
-  one dropped and added again under another name as the
-  same rule, as Django does to a foreign key after a table rename, is one `constraint-made-again`
-  too, each removal pairing with the first addition of the same rule in name order; a rename in
-  place (the same oid under another name) stays `constraint-renamed`; the three states of a
-  constraint (enforced and validated, NOT VALID, NOT ENFORCED) are told as of 2026-11-25.
-  `compare.ts` passes the
-  retyped columns down, their attnums by table oid), `indexes.ts` (one table's indexes
-  compared the same way; one dropped and created again under its name is no change when it is the
-  same one, else one change of it), `enums.ts` (the enum types compared, matched by oid
+  in one database and by the printed definition across two, taken without its trailing
+  ` NOT VALID` and ` NOT ENFORCED` (`definitions.ts`'s `withoutStateWords`), so a state is never
+  also a `definition` change; `enforced` and `validated` are never both told, a constraint being
+  in one of three states; one dropped and added again under its name, as a drop and an add,
+  `ALTER COLUMN ... TYPE` (also with the type the column has, which Rails' `change_column`
+  writes) or a Prisma model rename does, is one `constraint-made-again` when it is the same rule
+  (nothing when PostgreSQL made it again for a retyped column, or for a retyped column a foreign
+  key points at, which the column's own change tells), else one `constraint-changed` (marked
+  `retyped` for a check made again for a retyped column whose only difference is its stored form,
+  which PostgreSQL re-parses for the new type); one dropped and added again under another name as
+  the same rule, as Django does to a foreign key after a table rename, is one
+  `constraint-made-again` too, each removal pairing with the first addition of the same rule in
+  name order; a rename in place (the same oid under another name) stays `constraint-renamed`; the
+  three states of a constraint (enforced and validated, NOT VALID, NOT ENFORCED) are told as of
+  2026-11-25. `compare.ts` passes the retyped columns down, their attnums by table oid),
+  `indexes.ts` (one table's indexes compared the same way; one dropped and created again under its
+  name is no change when it is the same one, else one change of it), `enums.ts` (the enum types
+  compared, matched by oid
   or by schema and name, their labels by label oid or by text; one change kind per event, as a
   label added, renamed, removed or reordered each means something else to a reviewer. In one
   database a type dropped and made again under its name, as Prisma removes a label, is one kept
   type, its labels compared by text, and the columns moved to it, or to its array type, have not
   changed their type: a snapshot's enum type carries the oid of its array type for that),
+  `definitions.ts` (a printed constraint definition without its trailing state words),
   `numbers.ts` (two lists of attnums told the same, as a list or as a set), `strings.ts` (two
   lists of strings, as an index's storage options, told the same), `compare.ts` (two snapshots
   compared: tables matched by oid or by schema and name, the changes in a fixed order: the enum

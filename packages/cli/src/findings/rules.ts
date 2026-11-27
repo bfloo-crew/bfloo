@@ -74,6 +74,9 @@ function isVirtualThroughout(change: ColumnChanged): boolean {
 function typeFinding(change: ColumnChanged, before: string, after: string): TableFinding {
   // 1. A virtual column, told as `type-changed` whatever the table of casts knows
   const { rewrites, canLoseData } = typeChangeFacts(before, after);
+  // Whether the column is NOT NULL after the change: a generated column's own flag, else the one
+  // the diff gives a type change
+  const notNull = change.generation?.notNull ?? change.notNull ?? false;
   if (isVirtualThroughout(change)) {
     const readsCanFail = canLoseData !== false;
     const virtualFacts = {
@@ -82,7 +85,8 @@ function typeFinding(change: ColumnChanged, before: string, after: string): Tabl
       rewrites: false,
       canLoseData: false,
       virtual: true,
-      readsCanFail
+      readsCanFail,
+      notNull
     };
     return finding(
       'type-changed',
@@ -95,7 +99,15 @@ function typeFinding(change: ColumnChanged, before: string, after: string): Tabl
   }
 
   // 2. Any other column: a failing cast fails the migration, so a read never fails afterwards
-  const facts = { before, after, rewrites, canLoseData, virtual: false, readsCanFail: false };
+  const facts = {
+    before,
+    after,
+    rewrites,
+    canLoseData,
+    virtual: false,
+    readsCanFail: false,
+    notNull
+  };
   if (rewrites === null || canLoseData === null) {
     return finding('type-changed-unknown', change.table, change.column, [change], facts);
   }
@@ -387,7 +399,7 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * | `not-null-added` | danger | the generation `expression`, null for a column that has none |
  * | `not-null-added-not-valid` | note | as `not-null-added` |
  * | `not-null-validated` | warning | none |
- * | `type-changed` | danger, warning or note | `before`, `after`, `rewrites`, `canLoseData`, `virtual`, `readsCanFail` |
+ * | `type-changed` | danger, warning or note | `before`, `after`, `rewrites`, `canLoseData`, `virtual`, `readsCanFail`, `notNull` |
  * | `type-changed-unknown` | danger | as `type-changed` |
  * | `table-renamed`, `column-renamed` | warning | `before` and `after` names |
  * | `table-moved` | warning | `beforeNamespace`, `beforeName`, `afterNamespace`, `afterName` |
@@ -428,20 +440,22 @@ function droppedFinding(removed: ColumnRemoved, added: ColumnAdded | undefined):
  * `rewrites` and `canLoseData` `false` and `virtual` `true`: a warning when `readsCanFail` (the
  * cast can lose data, or is not known, and a later read of the column fails where a row computes a
  * value the new type cannot hold), else a note; `virtual` and `readsCanFail` are `false` for any
- * other column. A column dropped that was virtual is a warning, and one replaced a note when the
- * new column is virtual of the same type and expression, else a warning. The `expression` of
- * `not-null-added` and `not-null-added-not-valid` is the column's generation expression, `null`
- * when it has none. `generated-changed` is told for a column virtual before and after, and is a
- * warning when `notNull`. `fields` are the changed fields, comma separated. The four flags of
- * `constraint-deferral-changed` are `deferrableBefore`, `deferrableAfter`, `deferredBefore` and
- * `deferredAfter`, each `true` or `false`. A `constraint-not-valid` has `wasNotEnforced` `true`
- * when the constraint was NOT ENFORCED and is enforced again but NOT VALID. A constraint is in one
- * of three states (valid, NOT VALID, NOT ENFORCED) and its move is the code of `STATE_MOVES` in
- * `constraint-rules.ts`: a constraint added NOT ENFORCED is told even over only new columns, as no
- * new row is checked either. `constraint-replaced` is a warning when the new constraint is
- * validated, but not for a check the diff marks `retyped` (made again for its column's new type,
- * only its stored form changed): PostgreSQL re-writes such a check itself, as far as the diff can
- * tell, so that is one `constraint-retyped` note, validated or not, and no `constraint-replaced`.
+ * other column. `notNull` is whether the column is NOT NULL after the change, for every
+ * `type-changed` and `type-changed-unknown`. A column dropped that was virtual is a warning, and
+ * one replaced a note when the new column is virtual of the same type and expression, else a
+ * warning. The `expression` of `not-null-added` and `not-null-added-not-valid` is the column's
+ * generation expression, `null` when it has none. `generated-changed` is told for a column virtual
+ * before and after, and is a warning when `notNull`. `fields` are the changed fields, comma
+ * separated. The four flags of `constraint-deferral-changed` are `deferrableBefore`,
+ * `deferrableAfter`, `deferredBefore` and `deferredAfter`, each `true` or `false`. A
+ * `constraint-not-valid` has `wasNotEnforced` `true` when the constraint was NOT ENFORCED and is
+ * enforced again but NOT VALID. A constraint is in one of three states (valid, NOT VALID, NOT
+ * ENFORCED) and its move is the code of `STATE_MOVES` in `constraint-rules.ts`: a constraint added
+ * NOT ENFORCED is told even over only new columns, as no new row is checked either.
+ * `constraint-replaced` is a warning when the new constraint is validated, but not for a check the
+ * diff marks `retyped` (made again for its column's new type, only its stored form changed):
+ * PostgreSQL re-writes such a check itself, as far as the diff can tell, so that is one
+ * `constraint-retyped` note, validated or not, and no `constraint-replaced`.
  * `index-replaced` is a warning when the old or new index is unique. `constraint-made-again` is a
  * warning when the constraint's name changed (it was dropped and added), else a note, as PostgreSQL
  * also makes a constraint again under its name, with no wait, when a column it covers is set to the

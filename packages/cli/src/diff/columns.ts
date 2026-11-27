@@ -147,6 +147,8 @@ export function diffColumns(
       if (fields.notNull?.after === true && !column.notNullValidated) {
         changed.notNullNotValid = true;
       }
+      // A type change says whether the column is NOT NULL now, as `fields` lists only a move
+      if (fields.type !== undefined) changed.notNull = column.notNull;
       // A generated column says how it is held and computed now, as `fields` lists only a move
       if (column.generatedKind !== null && column.generated !== null) {
         changed.generation = {

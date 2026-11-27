@@ -6,31 +6,15 @@ import { describe, expect, test } from 'bun:test';
 
 import { diffSnapshots } from '../diff/compare.ts';
 import type { Change, ColumnFieldChanges, ConstraintField } from '../diff/types.ts';
-import { at, CHANGES, column, constraint, enumAt, indexOf } from '../review/review.fixtures.ts';
-import type { Snapshot, SnapshotConstraint, SnapshotTable } from '../snapshot/types.ts';
+import { at, CHANGES, constraint, enumAt, indexOf } from '../review/review.fixtures.ts';
+import type { SnapshotConstraint } from '../snapshot/types.ts';
 import { changeLine } from './change-words.ts';
 import { driftLine } from './drift-words.ts';
+import { withConstraints } from './drift.fixtures.ts';
 
 // A column of `t` that differs by the given fields
 function differs(fields: ColumnFieldChanges): Change {
   return { type: 'column-changed', table: at('t'), column: 'c', fields };
-}
-
-// A snapshot of the table `t` with one column and the constraints given
-function withConstraints(...constraints: SnapshotConstraint[]): Snapshot {
-  const table: SnapshotTable = {
-    oid: 1,
-    namespace: 'public',
-    name: 't',
-    kind: 'table',
-    partitionOf: null,
-    columns: [column('a')],
-    constraints,
-    indexes: [],
-    clonedConstraints: [],
-    clonedIndexes: []
-  };
-  return { tables: [table], enums: [], leftOut: [] };
 }
 
 // One row for each drift change of a table, a column, an enum type, a constraint, an index or a
@@ -301,14 +285,35 @@ describe('driftLine', () => {
       ...base,
       enforced: false,
       validated: false,
-      definition: 'CHECK ((a > 0)) NOT ENFORCED'
+      definition: `${base.definition} NOT ENFORCED`
     };
-    const changes = diffSnapshots(withConstraints(base), withConstraints(off), {
-      sameDatabase: true
-    });
+    const apart = { sameDatabase: false };
 
-    expect(changes.map(driftLine)).toEqual([
+    expect(
+      diffSnapshots(withConstraints(base), withConstraints(off), apart).map(driftLine)
+    ).toEqual([
       'Check constraint `c` on `t` differs: NOT ENFORCED on the target, enforced expected.'
+    ]);
+    expect(
+      diffSnapshots(withConstraints(off), withConstraints(base), apart).map(driftLine)
+    ).toEqual([
+      'Check constraint `c` on `t` differs: enforced on the target, NOT ENFORCED expected.'
+    ]);
+  });
+
+  test('never says a NOT VALID difference twice, from the diff of two constraints', () => {
+    const base = constraint('c', 'CHECK (a > 0)', { kind: 'check' });
+    const notValid = {
+      ...base,
+      validated: false,
+      definition: `${base.definition} NOT VALID`
+    };
+    const apart = { sameDatabase: false };
+
+    expect(
+      diffSnapshots(withConstraints(base), withConstraints(notValid), apart).map(driftLine)
+    ).toEqual([
+      'Check constraint `c` on `t` differs: NOT VALID on the target, validated expected.'
     ]);
   });
 

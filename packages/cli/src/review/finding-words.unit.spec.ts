@@ -704,6 +704,22 @@ describe('findingSentence', () => {
       );
     });
 
+    test('tells a type change of a NOT NULL virtual column as failing on a write too', () => {
+      const finding = found('type-changed', 'warning', 'total', {
+        before: 'bigint',
+        after: 'smallint',
+        rewrites: false,
+        canLoseData: false,
+        virtual: true,
+        readsCanFail: true,
+        notNull: true
+      });
+
+      expect(findingSentence(finding)).toBe(
+        "`users.total`'s type changes from `bigint` to `smallint`: it stores no data, so nothing is rewritten or lost, but a read of it fails where a row computes a value the new type cannot hold; as it is NOT NULL, an insert or update of such a row fails too."
+      );
+    });
+
     test('tells an expression changed on a NOT NULL column as a migration that can fail', () => {
       const finding = found('generated-changed', 'warning', 'total', {
         before: '(a + b)',
@@ -712,7 +728,7 @@ describe('findingSentence', () => {
       });
 
       expect(findingSentence(finding)).toBe(
-        '`users.total` changes its expression from `(a + b)` to `(a * b)`: it stores no data, so nothing is rewritten, and every read gives the new value at once, and as it is NOT NULL, the migration fails if a row computes NULL.'
+        '`users.total` changes its expression from `(a + b)` to `(a * b)`: it stores no data, so nothing is rewritten, and every read gives the new value at once; as it is NOT NULL, the migration fails if a row computes NULL.'
       );
     });
 

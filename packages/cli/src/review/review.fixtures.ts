@@ -164,7 +164,8 @@ export const FINDINGS: Record<FindingCode, Finding> = {
     rewrites: true,
     canLoseData: false,
     virtual: false,
-    readsCanFail: false
+    readsCanFail: false,
+    notNull: false
   }),
   'type-changed-unknown': found('type-changed-unknown', 'danger', 'score', {
     before: 'point',
@@ -172,7 +173,8 @@ export const FINDINGS: Record<FindingCode, Finding> = {
     rewrites: null,
     canLoseData: null,
     virtual: false,
-    readsCanFail: false
+    readsCanFail: false,
+    notNull: false
   }),
   'table-renamed': found(
     'table-renamed',

@@ -1101,7 +1101,9 @@ A difference names one state for each side, never the same fact twice: `NOT ENFO
 enforced expected` for a PostgreSQL 18 constraint turned off by hand, `NOT NULL (NOT VALID) on
 production, nullable expected` for a column whose `NOT NULL` was added without checking what was
 there, `generation virtual on production, stored expected` for a generated column that holds its
-value the other way.
+value the other way. A constraint's state is not repeated as a difference of its definition: a
+foreign key turned `NOT ENFORCED` by hand reads `foreign key differs: NOT ENFORCED on production,
+enforced expected`, and only another rule (another column, another check) adds its definition.
 
 ### The gate could not be made
 

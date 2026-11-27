@@ -235,6 +235,13 @@ export interface ColumnChanged {
    */
   notNullNotValid?: true;
   /**
+   * Present only when the column's type changed (`fields.type`): whether the later column is NOT
+   * NULL, which `fields.notNull` lists only when it moved. The finding of a type change needs it
+   * (a NOT NULL virtual column refuses an insert or update of a row whose value no longer fits).
+   * Absent in every other case.
+   */
+  notNull?: boolean;
+  /**
    * Present only when the later column is generated, stored or virtual: its kind, expression and
    * NOT NULL as the later snapshot has them. `fields.generatedKind` says a kind only when it
    * moved, so a column that stayed virtual is told virtual here. Absent for a column that is not
@@ -323,11 +330,12 @@ export interface ConstraintMadeAgain {
  * The fields of a constraint that can differ: its covered `columns`, the foreign key's
  * `references` (the table and its columns), `onUpdate`, `onDelete` (with the columns of
  * `ON DELETE SET NULL (...)`) and `match`, `deferrable`, `deferred`, `enforced`, `validated`, a
- * check's stored form (`check`), and its printed `definition`, which counts across two databases,
- * and in one for a constraint made again whose stored fields show no difference (NULLS NOT
- * DISTINCT). A constraint is in one of three states, enforced and validated, enforced and NOT
- * VALID, or NOT ENFORCED (never validated): `enforced` names a move into or out of NOT ENFORCED,
- * and `validated` only a move between the two enforced states, so one change never lists both.
+ * check's stored form (`check`), and its printed `definition` taken without its trailing state
+ * words, which counts across two databases, and in one for a constraint made again whose stored
+ * fields show no difference (NULLS NOT DISTINCT). A constraint is in one of three states, enforced
+ * and validated, enforced and NOT VALID, or NOT ENFORCED (never validated): `enforced` names a
+ * move into or out of NOT ENFORCED, and `validated` only a move between the two enforced states,
+ * so one change never lists both.
  */
 export type ConstraintField =
   | 'columns'
@@ -345,11 +353,12 @@ export type ConstraintField =
 /**
  * A kept constraint whose fields changed: one change for the constraint. Within one database a
  * field counts when what PostgreSQL stores for it differs, so a definition that was reprinted
- * because a column it uses was renamed is no change; across two, when the printed definition,
- * `deferrable`, `deferred`, `enforced` or `validated` differ. Also, in one database, the one change
- * of a constraint dropped and added again under its name with a new oid that is not the same one (a
- * check rebuilt for a retyped column, which cannot be told from one rewritten, is shown with both
- * printed forms, and marked `retyped` when only its stored form differs).
+ * because a column it uses was renamed is no change; across two, when the printed definition
+ * without its trailing state words (`withoutStateWords`), `deferrable`, `deferred`, `enforced` or
+ * `validated` differ. Also, in one database, the one change of a constraint dropped and added
+ * again under its name with a new oid that is not the same one (a check rebuilt for a retyped
+ * column, which cannot be told from one rewritten, is shown with both printed forms, and marked
+ * `retyped` when only its stored form differs).
  */
 export interface ConstraintChanged {
   /** The change's kind. */

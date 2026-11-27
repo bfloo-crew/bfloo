@@ -592,7 +592,7 @@ describe('changeLine', () => {
     );
   });
 
-  test('tells a constraint NOT VALID on one of two databases by the definition and the flag', () => {
+  test('tells a constraint NOT VALID on one of two databases by the flag alone', () => {
     const notValid = constraint('fk', 'FOREIGN KEY (a) REFERENCES t(id) NOT VALID', {
       oid: 7,
       kind: 'foreign-key',
@@ -608,7 +608,7 @@ describe('changeLine', () => {
     });
 
     expect(changes.map(changeLine)).toEqual([
-      'Foreign key `fk` on `pet` changes: definition changes from `FOREIGN KEY (a) REFERENCES t(id)` to `FOREIGN KEY (a) REFERENCES t(id) NOT VALID`; it becomes NOT VALID.'
+      'Foreign key `fk` on `pet` changes: it becomes NOT VALID.'
     ]);
   });
 

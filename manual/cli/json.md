@@ -412,6 +412,11 @@ The `fields` of a `column-changed` can hold `not_null_validated` and `generated_
 `not_null_validated` changes only while the column is `NOT NULL` before and after; a `NOT NULL`
 added or dropped carries its validity in `not_null_not_valid`, not as a second field.
 
+A constraint's state is told once. Its `definition` is as PostgreSQL prints it, and PostgreSQL ends
+it with `NOT VALID` or `NOT ENFORCED` when the constraint is in that state; between two databases
+that state is told by `validated` and `enforced`, and `definition` is listed in `fields` only when
+the rule itself differs (another column, another check), beside the state if that differs too.
+
 ## The gate record
 
 [`bfloo gate --json`](gate.md#json-output) prints the gate record, and `--record <file>` writes it.

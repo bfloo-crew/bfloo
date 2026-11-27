@@ -4,10 +4,12 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { diffSnapshots } from '../diff/compare.ts';
 import type { Change } from '../diff/types.ts';
 import { at, CHANGES, constraint, indexOf } from '../review/review.fixtures.ts';
 import { changeParts } from './change-parts.ts';
 import { driftParts } from './drift-parts.ts';
+import { withConstraints } from './drift.fixtures.ts';
 
 // One row for each drift change that appears across two databases: its type, its group's name, its
 // object and its words, with the target called `production`
@@ -187,6 +189,26 @@ describe('driftParts', () => {
     expect(told(off, { ...base, validated: false })).toBe(
       'check constraint differs: enforced, NOT VALID on production, NOT ENFORCED expected'
     );
+  });
+
+  test('says a foreign key turned NOT ENFORCED once', () => {
+    const key = constraint('orders_team_fk', 'FOREIGN KEY (team_id) REFERENCES public.teams(id)', {
+      kind: 'foreign-key'
+    });
+    // PostgreSQL prints the state words inside the definition
+    const keyOff = {
+      ...key,
+      enforced: false,
+      validated: false,
+      definition: 'FOREIGN KEY (team_id) REFERENCES public.teams(id) NOT ENFORCED'
+    };
+    const drift = diffSnapshots(withConstraints(key), withConstraints(keyOff), {
+      sameDatabase: false
+    });
+
+    expect(drift.map((change) => driftParts(change, 'production').text)).toEqual([
+      'foreign key differs: NOT ENFORCED on production, enforced expected'
+    ]);
   });
 
   test('tells a column whose NOT NULL, generation kind or virtual expression differs', () => {

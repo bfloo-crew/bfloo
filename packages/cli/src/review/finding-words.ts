@@ -156,7 +156,7 @@ export function generatedChangedEffect(finding: TableFinding): string {
   const effect =
     'it stores no data, so nothing is rewritten, and every read gives the new value at once';
   return finding.facts.notNull === true
-    ? `${effect}, and as it is NOT NULL, the migration fails if a row computes NULL`
+    ? `${effect}; as it is NOT NULL, the migration fails if a row computes NULL`
     : effect;
 }
 
@@ -182,14 +182,19 @@ export function generatedRemovedEffect(finding: TableFinding): string {
  * @returns The effect, without its stop: `values are rounded, and PostgreSQL rewrites the table
  * under a full lock`; for a virtual column (the fact `virtual`), that it stores no data so nothing
  * is rewritten or lost, and when the fact `readsCanFail` is true, that a read of it fails where a
- * row computes a value the new type cannot hold.
+ * row computes a value the new type cannot hold, and when the fact `notNull` is true too, that an
+ * insert or update of such a row fails as well.
  */
 export function typeEffect(finding: TableFinding): string {
-  // 1. A virtual column stores nothing, so nothing is rewritten or lost; only a later read can fail
+  // 1. A virtual column stores nothing, so nothing is rewritten or lost; a later read can fail, and
+  // a write too when it is NOT NULL
   if (finding.facts.virtual === true) {
-    return finding.facts.readsCanFail === true
-      ? `${VIRTUAL_TYPE_EFFECT}, but a read of it fails where a row computes a value the new type cannot hold`
-      : VIRTUAL_TYPE_EFFECT;
+    if (finding.facts.readsCanFail !== true) return VIRTUAL_TYPE_EFFECT;
+    const readFails = `${VIRTUAL_TYPE_EFFECT}, but a read of it fails where a row computes a value the new type cannot hold`;
+    // A NOT NULL one computes the value on a write too, so the write of such a row fails
+    return finding.facts.notNull === true
+      ? `${readFails}; as it is NOT NULL, an insert or update of such a row fails too`
+      : readFails;
   }
 
   // 2. What a row can suffer

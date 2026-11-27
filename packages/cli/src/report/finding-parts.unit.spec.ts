@@ -469,6 +469,16 @@ describe('findingParts', () => {
         readsCanFail: true
       });
 
+      const narrowedNotNull = found('type-changed', 'warning', 'total', {
+        ...facts,
+        virtual: true,
+        readsCanFail: true,
+        notNull: true
+      });
+
+      expect(findingParts(narrowedNotNull).predicate).toBe(
+        'type changes from integer to bigint: it stores no data, so nothing is rewritten or lost, but a read of it fails where a row computes a value the new type cannot hold; as it is NOT NULL, an insert or update of such a row fails too'
+      );
       expect(findingParts(widened).predicate).toBe(
         'type changes from integer to bigint: it stores no data, so nothing is rewritten or lost'
       );
@@ -485,7 +495,7 @@ describe('findingParts', () => {
       });
 
       expect(findingParts(changed).predicate).toBe(
-        'changes its expression from (a + b) to (a * b): it stores no data, so nothing is rewritten, and every read gives the new value at once, and as it is NOT NULL, the migration fails if a row computes NULL'
+        'changes its expression from (a + b) to (a * b): it stores no data, so nothing is rewritten, and every read gives the new value at once; as it is NOT NULL, the migration fails if a row computes NULL'
       );
     });
 
