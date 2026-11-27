@@ -165,8 +165,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // The team's commands start from a small environment (`gateEnvironmentOf`), not the shell of a
   // deploy job, which holds what deploys; it has none of the variables the target's connection
   // reads either, as a tool reading them would run the migrations on the target. bfloo's own
-  // programs, docker and git, keep the process's shell whole. The head is named as the report
-  // names it
+  // programs, docker and git, keep the process's shell whole. The throwaway must run the major the
+  // target runs (`checked.major`, as of 2026-11-25). The head is named as the report names it
   const headName = headNameOf(root, options.head, shell);
   const { environment, given } = gateEnvironmentOf({
     shell,
@@ -176,6 +176,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   });
   const replayed = await replayOrRefuse({
     options,
+    expected: {
+      major: checked.major,
+      because: { found: 'database', environment: options.environment }
+    },
     repo: root,
     startCommit: commits.startCommit,
     headCommit: commits.headCommit,
@@ -246,7 +250,19 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // 12. A write that failed ends the run with 4, as a gate that could not be made, and is said
   // (as a `--json` document, instead of the record, with --json); else the report or the record,
   // and the code: 1 when it blocked. The report shows the branch's name for a head given as
-  // `HEAD`; the record keeps the ref as typed
+  // `HEAD`; the record keeps the ref as typed. A `version` the config gives the target's
+  // database that differs from the major the target runs is said in one line under the report's
+  // footer: the gate replayed on the target's, as always (as of 2026-11-25)
+  const configured = config.databases[target.database]?.version;
+  const majorNote =
+    configured === undefined || configured === checked.major
+      ? undefined
+      : {
+          configured,
+          running: checked.major,
+          database: target.database,
+          environment: options.environment
+        };
   const unwritten =
     failures.length === 0
       ? undefined
@@ -257,7 +273,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     stdout:
       format === 'json'
         ? json(recordJson(record))
-        : renderGate(record, written, headName, accepting),
+        : renderGate(record, written, headName, accepting, majorNote),
     stderr: unwritten?.stderr ?? []
   };
 }
@@ -270,20 +286,24 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * (not a merge base), and then of `--head` (`HEAD` when left out) on one empty throwaway
  * PostgreSQL database, whose address is in `BFLOO_REPLAY_DATABASE_URL` (as for `bfloo review`,
  * which replays from where the head branched off its base instead). With no address, bfloo
- * starts a throwaway PostgreSQL with Docker itself (from `--postgres-image`, `postgres:16-alpine`
- * pinned by digest when left out) and removes it when the run ends, whatever way it ends. The
+ * starts a throwaway PostgreSQL with Docker itself (from `--engine-image`, the pinned image of
+ * the target's major when left out) and removes it when the run ends, whatever way it ends. The
  * target is the one database of the environment
  * `--env` names in `bfloo/config.yaml`, read as `bfloo ping` reads one, in a transaction that can
  * change nothing; an environment with several databases is refused, as the gate checks one per
  * run. The target is reached first (as of 2026-11-20): one that can't be reached, refuses the
- * password or is not PostgreSQL 16 ends the run with 4 before the throwaway is started or a
- * migration runs; its structure is read after the replay, in a transaction of its own. On a
- * terminal, each step is a line of a checklist on stderr as it finishes (`Checked production`, the
- * throwaway started, the migrations at each commit, `Read production`). It keeps no history and
- * writes nothing to the target. The throwaway must be another
- * database than the target: a run whose two addresses name the same host, port and database is
- * refused before anything runs (a best effort, as `localhost` and `127.0.0.1`, or an alias, look
- * different).
+ * password or is not PostgreSQL 15 to 18 (as of 2026-11-25) ends the run with 4 before the
+ * throwaway is started or a migration runs; its structure is read after the replay, in a
+ * transaction of its own. On a terminal, each step is a line of a checklist on stderr as it
+ * finishes (`Checked production`, the throwaway started, the migrations at each commit,
+ * `Read production`). It keeps no history and writes nothing to the target. The throwaway must be
+ * another database than the target: a run whose two addresses name the same host, port and
+ * database is refused before anything runs (a best effort, as `localhost` and `127.0.0.1`, or an
+ * alias, look different).
+ *
+ * The gate takes no `--engine-version`: its target decides the major it replays on. A
+ * `version` the config gives the target's database that differs from the target's major
+ * changes nothing but one dim `•` line under the footer saying so (as of 2026-11-25).
  *
  * The team's commands start from a small environment, not the deploy job's shell, which holds
  * what deploys (as of 2026-11-23): `PATH`, `HOME`, `USER`, `SHELL`, `LANG`, every `LC_*`, `TZ`,
@@ -327,15 +347,16 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * or a libpq variable's (as of 2026-11-23), or `--env` names an environment the config doesn't
  * have, or `--pass-env` names a variable the target's connection reads; 4 when the gate could
  * not be made: no project or a config with problems, the target not set up here, unusable,
- * unreachable, refused or not PostgreSQL 16, no git repository, the throwaway database's variable
- * unusable (or naming the target), or unset with Docker not installed or not running or an image
- * that can't be started, a ref that names no commit, a `bfloo/accepted-dangers.yaml` in the
- * project's folder at the commit being deployed that breaks a rule (read and checked after the
- * target and before the throwaway database starts or a migration runs; as of 2026-11-23; a file
- * of more than 1 MiB is such a problem), a database that isn't
- * empty, a given database another bfloo run holds the lock of (`no_database`; as of 2026-11-23), a
- * throwaway on a PostgreSQL other than 16 (read once it answers, before any command runs, and kept
- * in the record as `postgres_version`; as of 2026-11-23), a command that failed or timed out, a
+ * unreachable, refused or not PostgreSQL 15 to 18, no git repository, the throwaway database's
+ * variable unusable (or naming the target), or unset with Docker not installed or not running or
+ * an image that can't be started, a ref that names no commit, a
+ * `bfloo/accepted-dangers.yaml` in the project's folder at the commit being deployed that breaks
+ * a rule (read and checked after the target and before the throwaway database starts or a
+ * migration runs; as of 2026-11-23; a file of more than 1 MiB is such a problem), a database that
+ * isn't empty, a given database another bfloo run holds the lock of (`no_database`; as of
+ * 2026-11-23), a throwaway on a PostgreSQL major other than the target's (read once it answers,
+ * before any command runs, and kept in the record as `engine_version`; as of 2026-11-25), a
+ * command that failed or timed out, a
  * migrate command that ended with exit code 0 and made no tables at either commit (before the
  * target is read; as of 2026-11-23), or a record that can't be written (after the report is
  * printed; with `--json`, the problem is printed instead of the record). A pipeline thus tells a

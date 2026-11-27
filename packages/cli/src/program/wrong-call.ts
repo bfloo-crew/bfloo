@@ -7,6 +7,8 @@ import { asCommand, plain, say, type Words } from '@bfloo/words';
 import { withFullStop } from '../lib/utils/english.ts';
 import { errorBlock, type ErrorField } from '../output/error-block.ts';
 import { problemsJson } from '../output/json.ts';
+import { urlLink } from '../output/links.ts';
+import type { ProblemDocs } from '../output/problem-list.ts';
 import type { Line, Outcome } from '../output/types.ts';
 import type { Format } from './types.ts';
 
@@ -22,6 +24,12 @@ export interface CallProblem {
    * For a problem that holds several, such as options a call left out, a script gets each apart.
    */
   messages?: readonly string[];
+  /**
+   * Where the page that tells the thing is, the words and the link: drawn as the error's closing
+   * line (`See every config option: <link>`), and added to each `--json` message of the problem,
+   * as the words and the URL, so a script gets the link too; left out: none.
+   */
+  see?: ProblemDocs;
 }
 
 /**
@@ -65,10 +73,10 @@ export function wrongCall(
     return {
       exitCode: 2,
       stdout: problemsJson(
-        problems.flatMap(({ summary, messages }) =>
+        problems.flatMap(({ summary, messages, see }) =>
           (messages ?? [withFullStop(plain(summary))]).map((message) => ({
             kind: 'invalid_option',
-            message
+            message: see === undefined ? message : `${message} ${see.see} ${see.url}`
           }))
         )
       ),
@@ -77,10 +85,11 @@ export function wrongCall(
   }
 
   // 2. A person's: a block for each, the next step on the last, a blank line between them
-  const blocks = problems.map(({ summary, fields }, index): Line[] =>
+  const blocks = problems.map(({ summary, fields, see }, index): Line[] =>
     errorBlock({
       summary,
       ...(fields === undefined ? {} : { fields }),
+      ...(see === undefined ? {} : { see: [`${see.see} `, urlLink(see.url)] }),
       ...(index === problems.length - 1 ? { next } : {})
     })
   );

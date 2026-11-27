@@ -133,7 +133,7 @@ describePostgres('what the catalog holds', () => { … }, { versions: 'every' })
 // Every major in principle, but waiting: runs on 16 only, and is skipped and logged on the others
 describePostgres('what a report names', () => { … }, {
   versions: 'every',
-  waits: 'TODO(postgres-versions): the CLI accepts only PostgreSQL 16 until it reads 15 to 18'
+  waits: 'TODO(postgres-18-kinds): the CLI reads PostgreSQL 18 virtual generated columns wrongly'
 });
 ```
 

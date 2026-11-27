@@ -282,7 +282,7 @@ describe('unsupportedVersionProblem', () => {
       'production',
       'main',
       SETTINGS,
-      say`db.example.com:5432 runs PostgreSQL 17.2: Bfloo supports PostgreSQL 16.`
+      say`db.example.com:5432 runs PostgreSQL 14.12: Bfloo supports PostgreSQL 15 to 18.`
     );
 
     expect(textOf(problem)).toBe(
@@ -290,8 +290,8 @@ describe('unsupportedVersionProblem', () => {
         'production runs a PostgreSQL version bfloo does not support',
         'database: main',
         'address: db.example.com:5432',
-        'why: db.example.com:5432 runs PostgreSQL 17.2: Bfloo supports PostgreSQL 16.',
-        'next: use a database on PostgreSQL 16, the versions the gate works with.'
+        'why: db.example.com:5432 runs PostgreSQL 14.12: Bfloo supports PostgreSQL 15 to 18.',
+        'next: use a database on PostgreSQL 15 to 18, the versions the gate works with.'
       ].join('\n')
     );
     expect(problem.what).toContainEqual({ text: 'production', style: 'name' });

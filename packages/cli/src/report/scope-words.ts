@@ -1,11 +1,13 @@
 // What a report says about what the run checked and what it did not, once, for both of its texts:
 // the two sentences, told from the snapshot's two lists (`snapshot/constants.ts`), the sentence
-// that says which PostgreSQL the replay ran on, and the warning of a repository with git
-// submodules. The terminal's footer (`report/footer.ts`) and the
-// pull request comment (`report/comment.ts`) both take them from here (as of 2026-11-23)
+// that says which PostgreSQL the replay ran on and where its major came from, the warning of a
+// repository with git submodules and the note of a config key a gate did not follow. The
+// terminal's footer (`report/footer.ts`) and the pull request comment (`report/comment.ts`) both
+// take them from here (as of 2026-11-23)
 
-import { joinedWords, say, type Words } from '@bfloo/words';
+import { asName, asPath, joinedWords, say, type Words } from '@bfloo/words';
 
+import { CONFIG_FILE } from '../project/constants.ts';
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
 import type { SnapshotScopeItem } from '../snapshot/types.ts';
 
@@ -37,13 +39,45 @@ export function notCheckedWords(): Words {
 
 /**
  * Which PostgreSQL the replay ran on, said before what was checked: the version the throwaway
- * server named, in full, so a reader knows which server judged the change.
+ * server named, in full, so a reader knows which server judged the change, and, when the major
+ * was not the default, where it came from (as of 2026-11-25).
  *
- * @param postgresVersion - The server's version as it names it, such as `16.11`.
- * @returns The words, ended with a stop: `Replayed on PostgreSQL 16.11.`
+ * @param engineVersion - The server's version as it names it, such as `16.11`.
+ * @param source - Where the major came from, in parentheses (`majorSourceWords`); left out for the
+ * default's and a gate's, which say nothing.
+ * @returns The words, ended with a stop: `Replayed on PostgreSQL 16.11.`, or `Replayed on
+ * PostgreSQL 17.4 (--engine-version).`
  */
-export function replayedWords(postgresVersion: string): Words {
-  return say`Replayed on PostgreSQL ${postgresVersion}.`;
+export function replayedWords(engineVersion: string, source?: Words): Words {
+  return source === undefined
+    ? say`Replayed on PostgreSQL ${engineVersion}.`
+    : say`Replayed on PostgreSQL ${engineVersion} ${source}.`;
+}
+
+/** What a gate's note says: the major the config names for its target's database, and the target's. */
+export interface GateMajorNote {
+  /** The major the database's `version` says. */
+  configured: number;
+  /** The major the target runs, which the gate replayed on. */
+  running: number;
+  /** The database's name in the config. */
+  database: string;
+  /** The target's environment, which the words call the database's server by. */
+  environment: string;
+}
+
+/**
+ * What a gate says when the config names another PostgreSQL major for its target's database than
+ * the one the target runs: the gate replays on the target's, as it always does, and says so (as
+ * of 2026-11-25).
+ *
+ * @param note - What the config says and the target runs ({@link GateMajorNote}).
+ * @returns The words, with a stop and no mark: `bfloo/config.yaml says PostgreSQL 17 for main;
+ * production runs 16, which the gate replayed on.`
+ */
+export function gateMajorNoteWords(note: GateMajorNote): Words {
+  const { configured, running, database, environment } = note;
+  return say`${asPath(CONFIG_FILE)} says PostgreSQL ${String(configured)} for ${asName(database)}; ${asName(environment)} runs ${String(running)}, which the gate replayed on.`;
 }
 
 /**

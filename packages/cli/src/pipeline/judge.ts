@@ -15,11 +15,12 @@ import type { Format } from '../program/types.ts';
 import type { Replayed } from '../replay/types.ts';
 import type { AcceptedFile } from './accepted-dangers.ts';
 import type { Checklist } from './checklist.ts';
+import { replayImageOf } from './expected-major.ts';
 import type { PipelineOptions } from './options.ts';
 import { refusal } from './refusal.ts';
 import { noTablesProblem } from './replay-problem.ts';
 import { type ReplayedOn, replayShown, type ServerReader } from './replaying.ts';
-import type { EnvironmentGiven, ReplayNames, RunCommand } from './types.ts';
+import type { EnvironmentGiven, ReplayExpectation, ReplayNames, RunCommand } from './types.ts';
 
 // How entries are matched to findings, as `acceptingOf` takes it (`exact` or `final_type`): read
 // from it because `pipeline` may not import `review`, where `MatchKind` is declared (the table in
@@ -29,7 +30,7 @@ type Matching = Parameters<typeof acceptingOf>[0]['matching'];
 /** What judging the replay gives: the parts of a record that come from it, and the texts' own. */
 export interface Judged extends Acceptance {
   /** The throwaway server's version as it names it, such as `16.11`, which the record holds. */
-  postgresVersion: string;
+  engineVersion: string;
   /** What the head's migrations changed, from the database after the base to after the head. */
   changes: Change[];
   /** The destructive and risky steps among them. */
@@ -68,7 +69,12 @@ export function madeNoTables(replayed: Replayed): boolean {
  *
  * @param input - What the replay is given.
  * @param input.options - The options both commands share: the team's commands, the time limit, the
- * variable for the address and the image; `start` is the name the first step is shown by.
+ * variable for the address and the image, if one was given (else the pinned image of the expected
+ * major is started, `replayImageOf`); `start` is the name the first step is shown by.
+ * @param input.expected - What the replay is told of the PostgreSQL major the throwaway must run,
+ * and why (`ReplayExpectation`): the database a gate checks, or for a review what
+ * `chooseReviewMajor` chose, which a database given may leave to that database's own major. It
+ * chooses the image bfloo starts and is what the throwaway's own major is held to.
  * @param input.repo - The repository's root.
  * @param input.startCommit - Where the replay starts: the merge base for a review, the commit
  * deployed for a gate.
@@ -88,14 +94,15 @@ export function madeNoTables(replayed: Replayed): boolean {
  * out); a spec gives a fake.
  * @returns The database after each commit and the PostgreSQL version it ran on; or what the run
  * ends with: a run that could not be made, said in the form asked for, as a replay that stopped,
- * a throwaway on a version bfloo does not work with, or a migrate command that made no tables
+ * a throwaway on another PostgreSQL major than expected, or a migrate command that made no tables
  * (`madeNoTables`: exit 4, `replay_failed`).
  */
 export async function replayOrRefuse(input: {
   options: Pick<
     PipelineOptions,
-    'start' | 'startOption' | 'migrate' | 'install' | 'urlVariable' | 'timeLimit' | 'postgresImage'
+    'start' | 'startOption' | 'migrate' | 'install' | 'urlVariable' | 'timeLimit' | 'engineImage'
   >;
+  expected: ReplayExpectation;
   repo: string;
   startCommit: string;
   headCommit: string;
@@ -130,7 +137,7 @@ export async function replayOrRefuse(input: {
       ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
     },
     input.throwaway,
-    options.postgresImage,
+    { image: replayImageOf(input.expected, options.engineImage), expected: input.expected },
     shown,
     names,
     input.readVersion,
@@ -213,7 +220,7 @@ export function judge(input: {
     ...(input.matching === undefined ? {} : { matching: input.matching })
   });
   return {
-    postgresVersion: input.replayed.postgresVersion,
+    engineVersion: input.replayed.engineVersion,
     changes,
     findings,
     ...acceptance,

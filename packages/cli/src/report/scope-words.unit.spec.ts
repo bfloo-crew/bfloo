@@ -1,13 +1,20 @@
-// `checkedWords`, `notCheckedWords`, `replayedWords` and `submodulesWords`: the sentences that say
-// what a report checked and what it did not, told from the snapshot's two lists, which PostgreSQL
-// it ran on, and that git submodules are not checked out
+// `checkedWords`, `notCheckedWords`, `replayedWords`, `submodulesWords` and `gateMajorNoteWords`:
+// the sentences that say what a report checked and what it did not, told from the snapshot's two
+// lists, which PostgreSQL it ran on and where its major came from, that git submodules are not
+// checked out, and that a gate did not follow the config's key
 
 import { describe, expect, test } from 'bun:test';
 
-import { plain } from '@bfloo/words';
+import { asCommand, asPath, plain, say } from '@bfloo/words';
 
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
-import { checkedWords, notCheckedWords, replayedWords, submodulesWords } from './scope-words.ts';
+import {
+  checkedWords,
+  gateMajorNoteWords,
+  notCheckedWords,
+  replayedWords,
+  submodulesWords
+} from './scope-words.ts';
 
 describe('checkedWords', () => {
   test('lists what a snapshot reads, as a sentence lists things', () => {
@@ -29,6 +36,54 @@ describe('replayedWords', () => {
   test('says the version in full, as the server named it, ended with a stop', () => {
     expect(plain(replayedWords('16.11'))).toBe('Replayed on PostgreSQL 16.11.');
     expect(plain(replayedWords('16.4'))).toBe('Replayed on PostgreSQL 16.4.');
+  });
+});
+
+describe('replayedWords with a source', () => {
+  test('says where the major came from, in the words given, before the stop', () => {
+    expect(plain(replayedWords('17.4', say`(${asCommand('--engine-version')})`))).toBe(
+      'Replayed on PostgreSQL 17.4 (--engine-version).'
+    );
+    expect(plain(replayedWords('15.8', say`(${asPath('bfloo/config.yaml')})`))).toBe(
+      'Replayed on PostgreSQL 15.8 (bfloo/config.yaml).'
+    );
+  });
+
+  test('keeps the mark of a marked word in the source', () => {
+    expect(replayedWords('17.4', say`(${asCommand('--engine-version')})`)).toContainEqual({
+      text: '--engine-version',
+      style: 'command'
+    });
+  });
+});
+
+describe('gateMajorNoteWords', () => {
+  test('says what the config says for the database, and that the gate replayed on the target’s', () => {
+    expect(
+      plain(
+        gateMajorNoteWords({
+          configured: 17,
+          running: 16,
+          database: 'main',
+          environment: 'production'
+        })
+      )
+    ).toBe(
+      'bfloo/config.yaml says PostgreSQL 17 for main; production runs 16, which the gate replayed on.'
+    );
+  });
+
+  test('marks the file as a path, and the database and the environment as names', () => {
+    const words = gateMajorNoteWords({
+      configured: 15,
+      running: 18,
+      database: 'analytics',
+      environment: 'staging'
+    });
+
+    expect(words).toContainEqual({ text: 'bfloo/config.yaml', style: 'path' });
+    expect(words).toContainEqual({ text: 'analytics', style: 'name' });
+    expect(words).toContainEqual({ text: 'staging', style: 'name' });
   });
 });
 

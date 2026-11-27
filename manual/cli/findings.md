@@ -2,7 +2,7 @@
 
 A finding is one step of a pull request's migrations that destroys data, can fail on the rows a
 table holds, makes a busy table wait, or breaks code that is still running. `bfloo review` and
-`bfloo gate` replay the team's migrations on a throwaway PostgreSQL 16 database, compare the
+`bfloo gate` replay the team's migrations on a throwaway PostgreSQL database, compare the
 structure before and after, and report each risky step as one short sentence. This page says what
 each sentence means and the safe way to write the step. The Bfloo CLI ends each finding's line in
 the terminal with its code, and links the finding to its section here in the PR comment and in the
@@ -81,9 +81,11 @@ NOT VALID step skips the scan of the table, and the VALIDATE step takes a lock t
 writes go on. For check constraints, Django's documentation asks for two separate migrations
 (`AddConstraintNotValid`, then `ValidateConstraint`).
 
-## Locks and limits, in PostgreSQL 16
+## Locks and limits, as measured on PostgreSQL 16
 
-These are the locks and limits the recipes below rely on. ACCESS EXCLUSIVE blocks every read and
+These are the locks and limits the recipes below rely on. They were measured on PostgreSQL 16
+only: the Bfloo CLI has not measured them on 15, 17 or 18, so check the lock of a statement in
+your own version's documentation when it matters. ACCESS EXCLUSIVE blocks every read and
 write. SHARE blocks writes. SHARE UPDATE EXCLUSIVE blocks neither reads nor writes.
 
 - `ADD PRIMARY KEY`, `ADD UNIQUE`, `ADD CHECK` and `ADD EXCLUDE` take ACCESS EXCLUSIVE, so reads
@@ -97,8 +99,8 @@ write. SHARE blocks writes. SHARE UPDATE EXCLUSIVE blocks neither reads nor writ
 - `DROP INDEX` takes ACCESS EXCLUSIVE. `DROP INDEX CONCURRENTLY` does not block reads or writes.
 - `ADD CONSTRAINT ... USING INDEX` takes a unique index that is a b-tree with default sort order,
   not partial and with no expression columns. It is not supported on a partitioned table.
-- In PostgreSQL 16, NOT VALID is refused for a foreign key on a partitioned table, and a NOT VALID
-  constraint is only allowed for a foreign key or a check.
+- In PostgreSQL 16 (as measured), NOT VALID is refused for a foreign key on a partitioned table,
+  and a NOT VALID constraint is only allowed for a foreign key or a check.
 - `CREATE INDEX CONCURRENTLY` is refused on a partitioned parent. The way is
   `CREATE INDEX ... ON ONLY parent` (the parent's index stays INVALID), then
   `CREATE INDEX CONCURRENTLY` on each partition, then `ALTER INDEX ... ATTACH PARTITION` for each;
@@ -156,13 +158,13 @@ column with a constant default needs no recipe: the default is a fill and raises
 
 - Severity: danger, warning or note
 
-The severity follows what PostgreSQL 16 does with this pair of types. A change that can lose data
-or fail on a value is a danger; one that rewrites the table under a full lock is a warning; one
-that does neither is a note. A rewrite holds ACCESS EXCLUSIVE for as long as it copies the table.
-A danger includes rounding as well as failing on a value. Only pairs measured against PostgreSQL
-16 get a verdict; any other pair is `type-changed-unknown`. Safe way for a rewrite: add a column of
-the new type, copy the values in batches, switch the code over, and drop the old column in a later
-deploy.
+The severity follows what PostgreSQL does with this pair of types, as measured on each of
+PostgreSQL 15 to 18. A change that can lose data or fail on a value is a danger; one that rewrites
+the table under a full lock is a warning; one that does neither is a note. A rewrite holds ACCESS
+EXCLUSIVE for as long as it copies the table. A danger includes rounding as well as failing on a
+value. Only pairs measured against PostgreSQL 15 to 18 get a verdict; any other pair is
+`type-changed-unknown`. Safe way for a rewrite: add a column of the new type, copy the values in
+batches, switch the code over, and drop the old column in a later deploy.
 
 How to accept it: an entry for `type-changed` in `bfloo/accepted-dangers.yaml` with the `schema`,
 `table`, `column` and both types, `from` and `to`. A review compares both types, as a pull request
@@ -174,7 +176,7 @@ to the last: [a type changed twice](gate.md#a-type-changed-twice) shows it.
 
 - Severity: danger
 
-The Bfloo CLI does not know what PostgreSQL 16 does for this pair of types, so it cannot tell
+The Bfloo CLI does not know what PostgreSQL does for this pair of types, so it cannot tell
 whether the change loses data or rewrites the table. Assume the worst: it may lose data and
 rewrite the table. Safe way: add a column of the new type, copy the values in batches, switch the
 code over, and drop the old column in a later deploy.
@@ -330,8 +332,8 @@ Comparisons and `ORDER BY` on the type follow the new order.
 
 - Severity: warning
 
-The migration fails if a row breaks the new rule, and PostgreSQL 16 checks every row to find out.
-The wait depends on the kind:
+The migration fails if a row breaks the new rule, and PostgreSQL checks every row to find out (as
+measured on PostgreSQL 16). The wait depends on the kind:
 
 - Primary key: fails if a row holds NULL or two rows share a value. ADD PRIMARY KEY takes ACCESS
   EXCLUSIVE, so reads and writes of the table wait while its index is built, unless the index was
@@ -366,8 +368,9 @@ For a unique constraint or a primary key, the key must include the partition key
 `CREATE UNIQUE INDEX CONCURRENTLY` on each partition, add the key on each partition from its index,
 then add it on the parent with `ALTER TABLE ONLY parent ADD ...` and attach each partition's index
 with `ALTER INDEX ... ATTACH PARTITION`; or add it on the parent and accept the wait. In
-PostgreSQL 16, NOT VALID is refused for a foreign key on a partitioned table, so add the foreign
-key to each partition NOT VALID and validate it, or add it to the parent and accept the wait. A
+PostgreSQL 16 (as measured), NOT VALID is refused for a foreign key on a partitioned table, so add
+the foreign key to each partition NOT VALID and validate it, or add it to the parent and accept the
+wait. A
 foreign key on the partitions alone leaves the parent without one, so add it on the parent as
 well.
 

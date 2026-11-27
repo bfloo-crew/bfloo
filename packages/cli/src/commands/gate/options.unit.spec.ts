@@ -6,7 +6,6 @@ import { describe, expect, test } from 'bun:test';
 import { plain, type Words } from '@bfloo/words';
 
 import { render } from '../../output/terminal.ts';
-import { DEFAULT_POSTGRES_IMAGE } from '../../pipeline/constants.ts';
 import { type GateOptions, optionsOf } from './options.ts';
 
 // The least a call needs
@@ -58,7 +57,6 @@ describe('optionsOf', () => {
       head: 'HEAD',
       migrate: 'bun run migrate',
       timeLimit: 600_000,
-      postgresImage: DEFAULT_POSTGRES_IMAGE,
       passEnv: [],
       acceptDanger: false
     });
@@ -72,7 +70,7 @@ describe('optionsOf', () => {
         install: 'npm ci',
         'url-variable': 'APP_DB',
         'time-limit': '3',
-        'postgres-image': 'postgis/postgis:16-3.4',
+        'engine-image': 'postgis/postgis:16-3.4',
         'pass-env': 'NPM_TOKEN',
         'accept-danger': true,
         record: 'out/record.json'
@@ -86,7 +84,7 @@ describe('optionsOf', () => {
       install: 'npm ci',
       urlVariable: 'APP_DB',
       timeLimit: 180_000,
-      postgresImage: 'postgis/postgis:16-3.4',
+      engineImage: 'postgis/postgis:16-3.4',
       passEnv: ['NPM_TOKEN'],
       acceptDanger: true,
       record: 'out/record.json'
@@ -130,13 +128,9 @@ describe('optionsOf', () => {
     ]);
   });
 
-  test('reads an empty --postgres-image, or one given with no text, as left out', () => {
-    expect(checked({ ...NEEDED, 'postgres-image': '' })).toMatchObject({
-      postgresImage: DEFAULT_POSTGRES_IMAGE
-    });
-    expect(checked({ ...NEEDED, 'postgres-image': true })).toMatchObject({
-      postgresImage: DEFAULT_POSTGRES_IMAGE
-    });
+  test('reads an empty --engine-image, or one given with no text, as left out', () => {
+    expect(checked({ ...NEEDED, 'engine-image': '' })).not.toHaveProperty('engineImage');
+    expect(checked({ ...NEEDED, 'engine-image': true })).not.toHaveProperty('engineImage');
   });
 
   test('reads an empty --env as left out', () => {

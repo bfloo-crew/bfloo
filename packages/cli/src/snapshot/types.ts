@@ -68,7 +68,10 @@ export interface SnapshotColumn {
   generatedStored: string | null;
 }
 
-/** The kind of a constraint, from `contype`. NOT NULL is not one: PostgreSQL 16 keeps it apart. */
+/**
+ * The kind of a constraint, from `contype`. NOT NULL is not one: PostgreSQL 15 to 17 keep it
+ * apart.
+ */
 export type ConstraintKind = 'primary-key' | 'unique' | 'foreign-key' | 'check' | 'exclusion';
 
 /** What a foreign key does on update or delete, from `confupdtype` and `confdeltype`. */

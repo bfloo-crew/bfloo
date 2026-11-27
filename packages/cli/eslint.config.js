@@ -41,18 +41,33 @@ export default [
       // other, and how a record's findings, changes and drift are shown: the words, the tree's
       // parts, the marks and the comment's limits (as of 2026-11-23); `lib/git.ts` for a commit's short form, which the pull request comment (as of
       // 2026-11-22) shows beside each side's name; `acceptance` for the file's path and the near
-      // misses a danger's row tells (as of 2026-11-23)
-      report: ['output', 'review', 'findings', 'diff', 'snapshot', 'acceptance', 'lib/git.ts'],
+      // misses a danger's row tells (as of 2026-11-23); `config` for the link to every config
+      // option (its constants.ts) and `project` for the config's file name (its constants.ts),
+      // which a gate's note of a key it did not follow names (as of 2026-11-27)
+      report: [
+        'output',
+        'review',
+        'findings',
+        'diff',
+        'snapshot',
+        'acceptance',
+        'config',
+        'project',
+        'lib/git.ts'
+      ],
       // What `bfloo review` and `bfloo gate` share, as commands never import each other
       // `project` and `acceptance` for the accepted dangers a run reads before it replays: the
       // project's folder in the repository, and the file read and checked there (as of 2026-11-23);
       // `diff` and `findings` for the step both commands take after the replay, comparing the two
       // snapshots and judging the changes (`judge.ts`, as of 2026-11-23); `acceptance` also for
       // the entries it matches to those findings; `manual` for the link of the error a migrate
-      // command that made no tables ends with (as of 2026-11-23)
+      // command that made no tables ends with (as of 2026-11-23); `config` for the link to every
+      // config option (its constants.ts), which a refusal of a major the config chose ends with
+      // (as of 2026-11-25)
       pipeline: [
         'program',
         'manual',
+        'config',
         'variables',
         'replay',
         'diff',

@@ -1,5 +1,5 @@
 // `bfloo ping` in a project on disk: what it says without reaching a server (not set up, weak
-// TLS, a missing authority, `--env` and `--db` refused), then against the run's PostgreSQL 16 (a
+// TLS, a missing authority, `--env` and `--db` refused), then against the run's PostgreSQL (a
 // database reached with and without TLS, from the shell or a `.env`), the report and its JSON,
 // and the exit code of each outcome
 
@@ -70,8 +70,10 @@ const WEAK_SAID =
   'reaches your server. Use sslmode=verify-full, or allow it for this connection in the ' +
   'configuration file';
 
-// What the server's version is said as, in a line of the report
-const VERSION = String.raw`PostgreSQL 16\.\d+`;
+// What the server's version is said as, in a line of the report: the major the run's server runs,
+// and any minor
+const versionIn = (connection: DatabaseConnection) =>
+  String.raw`PostgreSQL ${connection.major}\.\d+`;
 
 // A place in a line of the report, its dots read as dots
 const placeIn = (connection: DatabaseConnection) =>
@@ -341,163 +343,170 @@ describe('bfloo ping, its progress', () => {
   });
 });
 
-describePostgres('bfloo ping', () => {
-  test('reaches a database without TLS on this machine, and lists the rest not set up, with exit code 0', async () => {
-    const { connection } = await freshDatabase();
+describePostgres(
+  'bfloo ping',
+  () => {
+    test('reaches a database without TLS on this machine, and lists the rest not set up, with exit code 0', async () => {
+      const { connection } = await freshDatabase();
 
-    const outcome = await ping([], project(), { DATABASE_URL: addressOf(connection) });
+      const outcome = await ping([], project(), { DATABASE_URL: addressOf(connection) });
 
-    expect(outcome).toEqual({
-      exitCode: 0,
-      stdout: expect.stringMatching(
-        new RegExp(
-          [
-            '^bfloo ping · reached · the database reached; 2 not set up here',
-            '',
-            '  local',
-            `  ├─ ✓ main        ${VERSION}   ${placeIn(connection)}   postgres \\(superuser\\)   no TLS, this machine`,
-            String.raw`  └─ – analytics   not set up here: ANALYTICS_URL isn't set`,
-            '  production',
-            String.raw`  └─ – main        not set up here: PRODUCTION_DATABASE_URL isn't set`,
-            '$'
-          ].join('\n')
+      expect(outcome).toEqual({
+        exitCode: 0,
+        stdout: expect.stringMatching(
+          new RegExp(
+            [
+              '^bfloo ping · reached · the database reached; 2 not set up here',
+              '',
+              '  local',
+              `  ├─ ✓ main        ${versionIn(connection)}   ${placeIn(connection)}   postgres \\(superuser\\)   no TLS, this machine`,
+              String.raw`  └─ – analytics   not set up here: ANALYTICS_URL isn't set`,
+              '  production',
+              String.raw`  └─ – main        not set up here: PRODUCTION_DATABASE_URL isn't set`,
+              '$'
+            ].join('\n')
+          )
+        ),
+        stderr: ''
+      });
+    });
+
+    test("reaches the databases of two environments at once, reported in the config's order", async () => {
+      const { connection } = await freshDatabase();
+      const address = addressOf(connection);
+
+      const outcome = await ping(['--db', 'main'], project(), {
+        DATABASE_URL: address,
+        PRODUCTION_DATABASE_URL: address
+      });
+
+      expect({
+        exitCode: outcome.exitCode,
+        verdict: outcome.stdout.split('\n')[0],
+        environments: outcome.stdout
+          .split('\n')
+          .filter((line) => /^ {2}\S/.test(line) && !/[├└]/.test(line))
+      }).toEqual({
+        exitCode: 0,
+        verdict: 'bfloo ping · reached · all 2 databases reached',
+        environments: ['  local', '  production']
+      });
+    });
+
+    test("takes a database's address from a .env file the config lists", async () => {
+      const { connection } = await freshDatabase();
+      const root = project(`env_files: [.env]\n${CONFIG}`);
+      writeFileSync(join(root, '.env'), `DATABASE_URL=${addressOf(connection)}\n`);
+
+      const outcome = await ping(['--env', 'local', '--db', 'main'], root);
+
+      expect({ exitCode: outcome.exitCode, line: outcome.stdout.split('\n')[3] }).toEqual({
+        exitCode: 0,
+        line: expect.stringMatching(
+          new RegExp(`^  └─ ✓ main   ${versionIn(connection)}   ${placeIn(connection)}   `)
         )
-      ),
-      stderr: ''
-    });
-  });
-
-  test("reaches the databases of two environments at once, reported in the config's order", async () => {
-    const { connection } = await freshDatabase();
-    const address = addressOf(connection);
-
-    const outcome = await ping(['--db', 'main'], project(), {
-      DATABASE_URL: address,
-      PRODUCTION_DATABASE_URL: address
+      });
     });
 
-    expect({
-      exitCode: outcome.exitCode,
-      verdict: outcome.stdout.split('\n')[0],
-      environments: outcome.stdout
-        .split('\n')
-        .filter((line) => /^ {2}\S/.test(line) && !/[├└]/.test(line))
-    }).toEqual({
-      exitCode: 0,
-      verdict: 'bfloo ping · reached · all 2 databases reached',
-      environments: ['  local', '  production']
-    });
-  });
+    test('fails with exit code 1 for a password the server refuses, never printing it', async () => {
+      const { connection } = await freshDatabase();
+      const password = 'not-the-password-7f3a';
 
-  test("takes a database's address from a .env file the config lists", async () => {
-    const { connection } = await freshDatabase();
-    const root = project(`env_files: [.env]\n${CONFIG}`);
-    writeFileSync(join(root, '.env'), `DATABASE_URL=${addressOf(connection)}\n`);
+      const outcome = await ping(['--db', 'main', '--env', 'local'], project(), {
+        DATABASE_URL: addressOf({ ...connection, password })
+      });
 
-    const outcome = await ping(['--env', 'local', '--db', 'main'], root);
-
-    expect({ exitCode: outcome.exitCode, line: outcome.stdout.split('\n')[3] }).toEqual({
-      exitCode: 0,
-      line: expect.stringMatching(
-        new RegExp(`^  └─ ✓ main   ${VERSION}   ${placeIn(connection)}   `)
-      )
-    });
-  });
-
-  test('fails with exit code 1 for a password the server refuses, never printing it', async () => {
-    const { connection } = await freshDatabase();
-    const password = 'not-the-password-7f3a';
-
-    const outcome = await ping(['--db', 'main', '--env', 'local'], project(), {
-      DATABASE_URL: addressOf({ ...connection, password })
+      expect({
+        ...outcome,
+        printed: `${outcome.stdout}${outcome.stderr}`.includes(password)
+      }).toEqual({
+        exitCode: 1,
+        stdout: [
+          'bfloo ping · 1 failed · 0 of 1 database reached',
+          '',
+          '  local',
+          '  └─ ✗ main   the server refused the password for postgres, or has no role by that name',
+          '              Next: check DATABASE_URL with bfloo env --env local',
+          ''
+        ].join('\n'),
+        stderr: '',
+        printed: false
+      });
     });
 
-    expect({
-      ...outcome,
-      printed: `${outcome.stdout}${outcome.stderr}`.includes(password)
-    }).toEqual({
-      exitCode: 1,
-      stdout: [
-        'bfloo ping · 1 failed · 0 of 1 database reached',
-        '',
-        '  local',
-        '  └─ ✗ main   the server refused the password for postgres, or has no role by that name',
-        '              Next: check DATABASE_URL with bfloo env --env local',
+    // A connection written in parts: the password's own variable is the one to check
+    test('names the password variable of a connection in parts for a password the server refuses', async () => {
+      const { connection } = await freshDatabase();
+      const config = [
+        'databases:',
+        '  main: {}',
+        'environments:',
+        '  local:',
+        '    connections:',
+        '      main:',
+        `        host: ${connection.host}`,
+        `        port: ${connection.port}`,
+        `        name: ${connection.database}`,
+        `        user: ${connection.user}`,
+        '        password: { env: DB_PASSWORD }',
+        '        tls: { mode: disable }',
         ''
-      ].join('\n'),
-      stderr: '',
-      printed: false
-    });
-  });
+      ].join('\n');
 
-  // A connection written in parts: the password's own variable is the one to check
-  test('names the password variable of a connection in parts for a password the server refuses', async () => {
-    const { connection } = await freshDatabase();
-    const config = [
-      'databases:',
-      '  main: {}',
-      'environments:',
-      '  local:',
-      '    connections:',
-      '      main:',
-      `        host: ${connection.host}`,
-      `        port: ${connection.port}`,
-      `        name: ${connection.database}`,
-      `        user: ${connection.user}`,
-      '        password: { env: DB_PASSWORD }',
-      '        tls: { mode: disable }',
-      ''
-    ].join('\n');
+      const outcome = await ping(['--env', 'local'], project(config), {
+        DB_PASSWORD: 'not-the-password-7f3a'
+      });
 
-    const outcome = await ping(['--env', 'local'], project(config), {
-      DB_PASSWORD: 'not-the-password-7f3a'
+      expect(outcome.stdout.split('\n').slice(3, 5)).toEqual([
+        `  └─ ✗ main   the server refused the password for ${connection.user}, or has no role by that name`,
+        '              Next: check DB_PASSWORD with bfloo env --env local'
+      ]);
     });
 
-    expect(outcome.stdout.split('\n').slice(3, 5)).toEqual([
-      `  └─ ✗ main   the server refused the password for ${connection.user}, or has no role by that name`,
-      '              Next: check DB_PASSWORD with bfloo env --env local'
-    ]);
-  });
+    test('gives the report as one line of JSON with --json, what the config reached apart from what the server said', async () => {
+      const { connection } = await freshDatabase();
 
-  test('gives the report as one line of JSON with --json, what the config reached apart from what the server said', async () => {
-    const { connection } = await freshDatabase();
+      const outcome = await ping(['--json', '--env', 'local', '--db', 'main'], project(), {
+        DATABASE_URL: addressOf(connection)
+      });
 
-    const outcome = await ping(['--json', '--env', 'local', '--db', 'main'], project(), {
-      DATABASE_URL: addressOf(connection)
+      expect({
+        ...outcome,
+        lines: outcome.stdout.split('\n').length,
+        stdout: JSON.parse(outcome.stdout)
+      }).toEqual({
+        exitCode: 0,
+        lines: 2,
+        stdout: {
+          environments: [
+            {
+              name: 'local',
+              connections: [
+                {
+                  database: 'main',
+                  status: 'reachable',
+                  target: {
+                    host: connection.host,
+                    port: connection.port,
+                    database: connection.database,
+                    role: 'postgres'
+                  },
+                  server: {
+                    version: expect.stringMatching(new RegExp(`^${connection.major}\\.\\d+$`)),
+                    superuser: true
+                  },
+                  tls: { mode: 'disable', default: true, version: null, allowed_unverified: false }
+                }
+              ]
+            }
+          ]
+        },
+        stderr: ''
+      });
     });
-
-    expect({
-      ...outcome,
-      lines: outcome.stdout.split('\n').length,
-      stdout: JSON.parse(outcome.stdout)
-    }).toEqual({
-      exitCode: 0,
-      lines: 2,
-      stdout: {
-        environments: [
-          {
-            name: 'local',
-            connections: [
-              {
-                database: 'main',
-                status: 'reachable',
-                target: {
-                  host: connection.host,
-                  port: connection.port,
-                  database: connection.database,
-                  role: 'postgres'
-                },
-                server: { version: expect.stringMatching(/^16\.\d+$/), superuser: true },
-                tls: { mode: 'disable', default: true, version: null, allowed_unverified: false }
-              }
-            ]
-          }
-        ]
-      },
-      stderr: ''
-    });
-  });
-});
+  },
+  { versions: 'every' }
+);
 
 describePostgres(
   'bfloo ping, over TLS',
@@ -518,5 +527,5 @@ describePostgres(
       });
     });
   },
-  { tls: true }
+  { tls: true, versions: 'every' }
 );

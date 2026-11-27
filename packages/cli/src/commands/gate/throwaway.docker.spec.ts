@@ -24,9 +24,14 @@ import {
 } from '@bfloo/test-harness';
 
 import { render } from '../../output/terminal.ts';
-import { DEFAULT_POSTGRES_IMAGE } from '../../pipeline/constants.ts';
+import { DEFAULT_POSTGRES_MAJOR, POSTGRES_IMAGES } from '../../pipeline/constants.ts';
 import { run } from '../../program/run.ts';
-import { dockerShell, PINNED_IMAGE, throwawayContainers } from '../../test/docker.fixtures.ts';
+import {
+  dockerShell,
+  PINNED_IMAGE,
+  PINNED_IMAGES,
+  throwawayContainers
+} from '../../test/docker.fixtures.ts';
 import { type RecordedProgress, recordedProgress } from '../../test/progress.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
@@ -38,7 +43,7 @@ const NO_DOCKER_TEXT = [
   '✗ bfloo gate could not be made: the throwaway PostgreSQL could not be started',
   '',
   '  why     there is no docker on the PATH',
-  `  image   ${DEFAULT_POSTGRES_IMAGE}`,
+  `  image   ${POSTGRES_IMAGES[DEFAULT_POSTGRES_MAJOR]}`,
   '',
   '  Next: start Docker, or set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database.',
   ''
@@ -179,7 +184,7 @@ describePostgres('bfloo gate with no throwaway database address', () => {
       const record = join(tempFolder(), 'record.json');
 
       const outcome = await gate(
-        ['--migrate', MIGRATE, '--postgres-image', PINNED_IMAGE, '--record', record],
+        ['--migrate', MIGRATE, '--engine-image', PINNED_IMAGE, '--record', record],
         repo,
         shell
       );
@@ -204,7 +209,7 @@ describePostgres('bfloo gate with no throwaway database address', () => {
     async () => {
       const { repo, shell, files } = await addingATable();
 
-      await gate(['--migrate', MIGRATE, '--postgres-image', PINNED_IMAGE], repo, shell);
+      await gate(['--migrate', MIGRATE, '--engine-image', PINNED_IMAGE], repo, shell);
 
       expect(textOf(files.inspected).trim()).toBe(PINNED_IMAGE);
     },
@@ -235,7 +240,7 @@ describePostgres('bfloo gate with no throwaway database address', () => {
         const shown = recordedProgress();
 
         await gate(
-          ['--migrate', MIGRATE, '--postgres-image', PINNED_IMAGE],
+          ['--migrate', MIGRATE, '--engine-image', PINNED_IMAGE],
           repo,
           shell,
           shown.start
@@ -266,7 +271,7 @@ describePostgres('bfloo gate with no throwaway database address', () => {
         const shown = recordedProgress();
 
         await gate(
-          ['--migrate', MIGRATE, '--postgres-image', PINNED_IMAGE, '--json'],
+          ['--migrate', MIGRATE, '--engine-image', PINNED_IMAGE, '--json'],
           repo,
           shell,
           shown.start
@@ -304,7 +309,7 @@ describePostgres('bfloo gate with no throwaway database address', () => {
         const unreachable = `postgresql://app:hunter2secret@127.0.0.1:${await closedPort()}/prod`;
 
         const outcome = await gate(
-          ['--migrate', `echo ran > "${ran}"`, '--postgres-image', PINNED_IMAGE],
+          ['--migrate', `echo ran > "${ran}"`, '--engine-image', PINNED_IMAGE],
           repo,
           { ...shell, PRODUCTION_DATABASE_URL: unreachable },
           shown.start
@@ -323,6 +328,29 @@ describePostgres('bfloo gate with no throwaway database address', () => {
           'fail Could not check production',
           'finish'
         ]);
+        expect(await throwawayContainers()).toEqual([]);
+      },
+      START
+    );
+
+    test(
+      'ends with 4 on a throwaway of another major than the target’s, naming the target’s environment',
+      async () => {
+        const { repo, shell } = await addingATable();
+        const ran = join(tempFolder(), 'ran');
+
+        const outcome = await gate(
+          ['--migrate', `echo ran > "${ran}"`, '--engine-image', PINNED_IMAGES[18]],
+          repo,
+          shell
+        );
+
+        expect(outcome.exitCode).toBe(4);
+        expect(outcome.stderr).toContain(
+          'the throwaway database is PostgreSQL 18, and production runs PostgreSQL 16'
+        );
+        // No migrate command ran, and the container the refusal followed is gone
+        expect(existsSync(ran)).toBe(false);
         expect(await throwawayContainers()).toEqual([]);
       },
       START
@@ -386,7 +414,7 @@ describePostgres('bfloo gate with no throwaway database address', () => {
         problems: [
           {
             kind: 'no_database',
-            message: `bfloo gate could not be made: the throwaway PostgreSQL could not be started. why: there is no docker on the PATH. image: ${DEFAULT_POSTGRES_IMAGE}. Start Docker, or set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database.`
+            message: `bfloo gate could not be made: the throwaway PostgreSQL could not be started. why: there is no docker on the PATH. image: ${POSTGRES_IMAGES[DEFAULT_POSTGRES_MAJOR]}. Start Docker, or set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database.`
           }
         ]
       });

@@ -47,7 +47,7 @@ describe('gateRecordOf', () => {
       deployed: { ref: 'main', commit: 'a'.repeat(40) },
       head: { ref: 'feat/x', commit: 'b'.repeat(40) },
       database: null,
-      postgresVersion: '16.11',
+      engineVersion: '16.11',
       submodules: false,
       changes: [],
       findings: [],

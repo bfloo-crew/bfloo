@@ -5,8 +5,9 @@
 
 import { z } from 'zod';
 
-import { asKey, asTyped, joinedWords, say } from '@bfloo/words';
+import { asKey, asTyped, say } from '@bfloo/words';
 
+import { POSTGRES_VERSIONS } from '../constants.ts';
 import { Config_ConnectionSchema } from './connection.ts';
 import { named, strict } from './mappings.ts';
 import { said } from './said.ts';
@@ -14,14 +15,69 @@ import { said } from './said.ts';
 // The text that writes one connection, for the fixes below
 const CONNECTION_FIX = ['connections:', '  main: { url: { env: DATABASE_URL } }'];
 
-// The text that writes one database
+// The text that writes one database with no keys
 const DATABASE_TEXT = 'main: {}';
+
+// The major the examples and fixes of `version` write: one value, inside the range
+const EXAMPLE_MAJOR = 17;
+
+// The text that writes one database that names the PostgreSQL major its team runs
+const DATABASE_KEYED_TEXT = `main: { version: ${EXAMPLE_MAJOR} }`;
 
 // The text that writes one database, under its key, for the fixes below
 const DATABASES_FIX = ['databases:', `  ${DATABASE_TEXT}`];
 
-// What an unknown key under a database is told, after the key: it has none
-const NO_KEYS = `a database has no keys, only its name: ${DATABASE_TEXT}.`;
+// A database's key for the version of the engine its team runs (a PostgreSQL major), as messages
+// name it
+const VERSION_KEY = asKey('version');
+
+// The text that writes the key, for the fixes of its messages
+const VERSION_KEY_FIX = [`version: ${EXAMPLE_MAJOR}`];
+
+// The majors a database's `version` takes, as a person reads them: `15 to 18`
+const POSTGRES_MAJORS = `${POSTGRES_VERSIONS.from} to ${POSTGRES_VERSIONS.to}`;
+
+// Whether a text is a whole number inside the majors, as `"17"` is: the quotes are its only fault
+function quotedMajor(written: unknown): written is string {
+  return (
+    typeof written === 'string' &&
+    /^\d{1,3}$/.test(written) &&
+    Number(written) >= POSTGRES_VERSIONS.from &&
+    Number(written) <= POSTGRES_VERSIONS.to
+  );
+}
+
+// What a `version` that is no major says, echoing the value as typed between single quotes (a
+// number or a text; a value of another kind has no echo), as `--engine-version` does. A major
+// written in quotes says that the quotes are the fault, with the number to write: one text, one
+// message, so the same text always carries the same fix
+function versionMessage(written: unknown): string {
+  // 1. A major in quotes: the quotes are the only fault
+  if (quotedMajor(written)) {
+    return said(say`${VERSION_KEY} is a number: "${written}" in quotes is text.`, [
+      `version: ${Number(written)}`
+    ]);
+  }
+
+  // 2. Any other value: the rule, with the value echoed when it is a scalar
+  const rule = say`${VERSION_KEY} must be a PostgreSQL major from ${POSTGRES_MAJORS}`;
+  const scalar = ['number', 'string', 'boolean'].includes(typeof written);
+  return said(
+    scalar ? say`${rule}, not ${asTyped(String(written))}.` : say`${rule}.`,
+    VERSION_KEY_FIX
+  );
+}
+
+// What every rule of a `version` says when it fails: the message of the value written
+const BAD_MAJOR = { error: (issue: { input?: unknown }) => versionMessage(issue.input) };
+
+// The PostgreSQL major a database's team runs: a whole number from the first major to the last,
+// whatever else is written (a decimal, text, a quoted number) refused with the value echoed
+const VersionSetting = z
+  .number(BAD_MAJOR)
+  .int(BAD_MAJOR)
+  .min(POSTGRES_VERSIONS.from, BAD_MAJOR)
+  .max(POSTGRES_VERSIONS.to, BAD_MAJOR);
 
 // The text that writes one environment, with its connection
 const ENVIRONMENTS_FIX = [
@@ -38,23 +94,27 @@ const EnvFiles = z.array(z.string({ error: FILE_RULE }).min(1, { error: FILE_RUL
   error: said(say`${asKey('env_files')} lists .env files.`, ['env_files: [.env]'])
 });
 
-// One database: no keys, so any key is unknown. An empty value, `main:`, reads as the empty
-// mapping, `main: {}`, so no caller deals with null
+// One database: the one key it takes, `version`, which may be left out. An empty value, `main:`,
+// reads as the empty mapping, `main: {}`, so no caller deals with null
 const Database = z.preprocess(
   (value) => (value === null ? {} : value),
   strict(
-    {},
+    { version: VersionSetting.optional() },
     {
-      wrong: said(`A database is written as its name: ${DATABASE_TEXT}.`, [DATABASE_TEXT]),
-      unknown: (keys) =>
-        said(
-          keys.length === 1 && keys[0] !== undefined
-            ? say`Unknown key ${asTyped(asKey(keys[0]))}: ${NO_KEYS}`
-            : say`Unknown keys ${joinedWords(keys.map((typed) => asTyped(asKey(typed))))}: ${NO_KEYS}`
-        )
+      wrong: said(
+        `A database is its keys under its name: ${DATABASE_TEXT}, or ${DATABASE_KEYED_TEXT}.`,
+        [DATABASE_TEXT]
+      )
     }
   )
 );
+
+/**
+ * Every key a database takes, as the schema declares them: the list the manual's Databases section
+ * is held to (`databases-docs.unit.spec.ts`), so the first key a database takes cannot go
+ * undocumented.
+ */
+export const Config_DatabaseKeys: readonly string[] = Object.keys(Database.out.shape);
 
 // An environment's key for its connections, as messages name it
 const CONNECTIONS = asKey('connections');
@@ -104,8 +164,17 @@ const Environment = strict(
  * | `databases`    | At least one, by name; each a {@link Database}                 |
  * | `environments` | At least one, by name; each an {@link Environment}             |
  *
- * **A database:** a name and no keys, `main: {}`: it has no settings of its own today, so any key
- * under it is refused. `main:` with nothing after it reads as `main: {}`.
+ * **A database:** a name and, optionally, its keys: `main: {}` or `main: { version: 17 }`.
+ * `main:` with nothing after it reads as `main: {}`. Every key a database takes is held to the
+ * manual's Databases section (`config/schema/databases-docs.unit.spec.ts`).
+ *
+ * | Key       | Rules                                                                   |
+ * | --------- | ----------------------------------------------------------------------- |
+ * | `version` | Optional: the PostgreSQL major the team runs, a whole number 15 to 18   |
+ *
+ * `version` is refused when it is a decimal (`17.4`), text (`"17"` or `x`) or outside 15 to 18,
+ * each with the value echoed and `version: 17` as the fix. What `bfloo review` does with it is
+ * `chooseReviewMajor`'s, and the gate only says when it differs from its target's.
  *
  * **An environment:** `connections`, at least one, by the name of a database, each a
  * {@link Config_ConnectionSchema}; and its own `env_files`, optional, as above.
@@ -120,7 +189,10 @@ export const Config_Schema = strict(
     env_files: EnvFiles.optional(),
     databases: named(Database, {
       missing: said(say`The config lists its databases under ${DATABASES}.`, DATABASES_FIX),
-      wrong: said(say`${DATABASES} maps each database's name to {}.`, DATABASES_FIX),
+      wrong: said(
+        say`${DATABASES} maps each database's name to its keys, {} for none.`,
+        DATABASES_FIX
+      ),
       empty: said(say`The config lists at least one database under ${DATABASES}.`, DATABASES_FIX)
     }),
     environments: named(Environment, {

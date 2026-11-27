@@ -84,7 +84,9 @@ to the code they read (`commands/options-docs.unit.spec.ts`: a command page's op
 `commands/exit-codes-help-docs.unit.spec.ts`: the exit codes each help lists, in its page and in
 `exit-codes.md`; `output/exit-codes-docs.unit.spec.ts`: `exit-codes.md`;
 `report/scope-docs.unit.spec.ts`: what `how-it-works.md` says a snapshot reads and does not read,
-as of 2026-11-23), and `packages/verify`
+as of 2026-11-23; `config/schema/databases-docs.unit.spec.ts`, with its
+`databases-docs.fixtures.ts`: the keys `config.md`'s Databases section lists, against the keys a
+database takes, as of 2026-11-25), and `packages/verify`
 holds every page to the rules that need no code (`manual.ts`, `manual.unit.spec.ts`,
 `manual.integration.spec.ts`: each
 relative link leads to a file, each anchor to a heading, one H1 a page, no dated note). What the
@@ -164,10 +166,14 @@ this list: a change that adds, moves or removes a file updates it.
   base, where the replay starts, then the replay and the judgment (`diff`, `findings` and the
   accepted dangers, `pipeline`'s `judge.ts`) and the record (`review`), the files written;
   the head's name shown is the current branch for a head given as `HEAD`; its checklist on stderr
-  is `pipeline`'s). It needs no config: one found from where it runs, if sound, is used only to
+  is `pipeline`'s). It needs no config: one found from where it runs, if sound, is used to
   check `--db` and the databases the accepted dangers name (as of 2026-11-23, with the option
-  `--db` in `options.ts`). The accepted dangers are read and checked after the commits are found
-  and before the replay. What its text shares with the gate's is in `report` (as of 2026-11-20).
+  `--db` in `options.ts`) and to supply each database's `version`, which `pipeline`'s
+  `review-major.ts` chooses the major from (`options.ts` also holds `--engine-version`; as of
+  2026-11-25); a config with problems or that can't be read ends the run at once as a wrong call,
+  exit code 2, said as every command says it (`program/without-config.ts`; as of 2026-11-27). The
+  accepted dangers are read and checked after the commits are found and before the replay. What
+  its text shares with the gate's is in `report` (as of 2026-11-20).
   `gate/` holds `constants.ts` (how many differences the text lists, the list of variables the
   team's commands start from, `GATE_ENVIRONMENT`), `options.ts` (the options checked, pure, on
   top of `pipeline`'s: `--env`, `--deployed`, `--pass-env`, `--accept-danger`, `--record`),
@@ -176,7 +182,8 @@ this list: a change that adds, moves or removes a file updates it.
   which `--pass-env` asked for that the shell does not set, and `targetVariableProblems` the
   wrong call naming a variable the target is reached by),
   `target.ts` (the one database of the environment `--env` names: its settings made as `bfloo ping`
-  makes them, the server checked first (`checkTarget`) and its structure read through
+  makes them, the server checked first (`checkTarget`, which gives its major, the one the replay
+  runs on; as of 2026-11-25) and its structure read through
   `@bfloo/database` and `snapshot` in a read-only transaction), `steps.ts` (the words of the two
   steps the gate adds to the checklist: the target checked, the target read), `report.ts` (the
   text of a gate, built from the `output` and `report` pieces: the verdict, the two direction
@@ -189,7 +196,9 @@ this list: a change that adds, moves or removes a file updates it.
   commit given in `--deployed` itself, the target read, the drift compared by name, the findings
   of the deployed commit to the head (the replay and the judgment as the review's, `pipeline`'s
   `judge.ts`, which take their start commit without knowing which command named it), the record,
-  whose `deployed` takes the place of the review record's `base`).
+  whose `deployed` takes the place of the review record's `base`; a `version` the config
+  gives the target's database that differs from the major the target runs is said in one note
+  line under the report's footer, `gateMajorNoteLine` of `report`, as of 2026-11-25).
   It needs a config for its target, and never writes to it: its team's commands start from a small
   environment, not the whole shell of a deploy job (as of 2026-11-23), which holds none of the
   variables the target's connection reads, `target.ts` naming them (a `.env` file a tool reads
@@ -202,12 +211,18 @@ this list: a change that adds, moves or removes a file updates it.
   `pipeline`.
 - **`pipeline`**: `constants.ts` (the variable the throwaway database's address is read from,
   `BFLOO_REPLAY_DATABASE_URL`, the defaults of the options left out, the time limit's bounds, the
-  label, image and time limits of the throwaway PostgreSQL bfloo starts; its image is the
-  Action's, a spec holds the two equal; the `.gitmodules` file name and the key of the advisory
-  lock on a given throwaway database, as of 2026-11-23; the lines of a tool's output an error shows,
+  label and time limits of the throwaway PostgreSQL bfloo starts, and its images: `POSTGRES_IMAGES`,
+  one pinned by digest for each major, 15 to 18, which a spec holds equal, digest for digest, to
+  the test harness's Dockerfile (a Dependabot bump of it fails that spec until the table moves
+  with it, on purpose), and `DEFAULT_POSTGRES_MAJOR`, 16 (the Action holds no image of its own, as
+  of 2026-11-25: its `engine-image` defaults to empty, and a spec holds `action.yml` free of
+  any `postgres:` image, so this table is the one place a digest lives); the `.gitmodules` file
+  name and the key of the advisory lock on a given throwaway database, as of 2026-11-23; the lines of a tool's output an error shows,
   `LINES_SHOWN` and `DOCKER_LINES_SHOWN`, and the headings over them), `options.ts` (the options
   both commands take, declared once for the help and checked: the head, which each command words
-  for itself, the team's commands, the time limit, the image; the long name of the option that
+  for itself, the team's commands, the time limit, the image, which is left out of the checked
+  options when not given: `replayOrRefuse` chooses the pinned image of the major the replay needs;
+  the long name of the option that
   gives the start commit, passed in (`startOption`: `base` for a review, `deployed` for a gate),
   which messages name that commit by; and the options a call left out,
   read from the command's own option table so an error says what the help says), `repository.ts`
@@ -235,9 +250,22 @@ this list: a change that adds, moves or removes a file updates it.
   database as a `RunProblem` with its address, never its user or password, and the two ways out;
   as of 2026-11-23), `submodules.ts` (`hasSubmodules`: whether the base or the head holds a
   `.gitmodules` file at its root, read through `lib/git.ts`'s `showFile`; the commands put the
-  answer in the record, as of 2026-11-23), `throwaway-version.ts` (pure: the throwaway on a version outside `SUPPORTED_VERSIONS`, by
-  `versionProblem`'s own check, said as a `RunProblem` naming the image bfloo started it from or
-  the address it was given, never its password; as of 2026-11-23), `types.ts` (`RunProblem`: a run
+  answer in the record, as of 2026-11-23), `throwaway-version.ts` (pure: the throwaway on another
+  major than the replay is expected to run on, said as a `RunProblem` naming the cause (the database a gate checks, by its
+  environment's name, the option, the config's key with the databases that say it, or the default,
+  `becauseWords`) and the image bfloo started it from or the address it was
+  given, never its password; the one check of the major, the range stays in `versionProblem`, for
+  targets and `ping`; and `followedMajor`, the major of a database given with none named, taken as
+  the one expected unless bfloo has no image for it; as of 2026-11-25), `expected-major.ts` (pure:
+  `postgresMajorOf`, a number
+  read as one of the four majors with an image, and `replayImageOf`, the image given with
+  `--engine-image` or else the table's; as of 2026-11-25), `review-major.ts` (pure: which major
+  a review replays on, by the option, the config's keys, the database given or the default, the
+  keys that disagree a wrong call, and where it came from as the footer's words;
+  `chooseReviewMajor`, `databaseKeysOf`, `majorSourceWords`; as of 2026-11-25), `types.ts`
+  (`PostgresMajor`, the four majors; `ExpectedMajor`, the major a replay must run on and its
+  `MajorCause`, a tagged union; `ReplayExpectation`, that or `follows` a database given, whose
+  major is read when it answers; as of 2026-11-25; `RunProblem`: a run
   that could not be made as a short summary, labelled fields, a tool's output, one next step and
   a closing `see` link, built where the cause is found, as of 2026-11-21; `RunCommand`,
   `ReplayNames` and `EnvironmentGiven`, what a gate's commands were given, as of 2026-11-23),
@@ -259,8 +287,10 @@ this list: a change that adds, moves or removes a file updates it.
   commit's, through `lib/git.ts`'s `differsFromCommit`; as of 2026-11-23)), and `judge.ts`, the
   steps both commands take after they have found the commits, in the two halves the gate's target
   read separates (as of 2026-11-23): `replayOrRefuse`, the migrations replayed through
-  `replaying.ts` or the run ended as one that could not be made (a replay that stopped, a
-  throwaway on another PostgreSQL, or one that made no tables at either commit, `madeNoTables`:
+  `replaying.ts` on the major it is given (`expected`: the major and why, the gate's database or
+  the default for a review, as of 2026-11-25; it chooses the image: the person's, else the
+  table's) or the run ended as one that could not be made (a replay that stopped, a throwaway on
+  another major than expected, or one that made no tables at either commit, `madeNoTables`:
   neither snapshot holds a table or a left-out table; as of 2026-11-23), with the checklist
   finished (it is given the shell bfloo's own programs run with and the environment the team's
   commands start from apart, and, for a gate, the names it gave as data, which an error that
@@ -325,10 +355,14 @@ this list: a change that adds, moves or removes a file updates it.
   fence; and the hint of changes not committed, `uncommittedNote`),
   `accepted-dangers-link.ts` (the line to the page that tells how to accept a danger, as of
   2026-11-24), `plural.ts` (a count and its word), `findings-link.ts` (the line to the page that
-  tells each finding), `footer.ts` (which PostgreSQL the replay ran on, what was checked and what
-  was not, the tables left out and the files written, dim), `scope-words.ts` (the sentences
+  tells each finding), `footer.ts` (which PostgreSQL the replay ran on and where its major came
+  from, what was checked and what was not, the tables left out, the files written and a gate's
+  note, dim; `FooterNotes`, what the command adds, as of 2026-11-25), `config-notes.ts` (the line
+  about the config's part in the major, with the link to every config option: `gateMajorNoteLine`,
+  as of 2026-11-25), `scope-words.ts` (the sentences
   `Replayed on PostgreSQL 16.11.`, `Checked: ...` and `Not checked: ...`, the last two told from
-  the snapshot's two lists, for the footer and the comment's italic line, as of 2026-11-23) and
+  the snapshot's two lists, for the footer and the comment's italic line, as of 2026-11-23; and,
+  as of 2026-11-25, the source after the version and `gateMajorNoteWords`) and
   `assemble.ts` (the verdict, then each part under it, set apart by a blank line, a line marked
   `flush` staying at the margin), `place.ts` (an end of the direction line, a name and the short
   hash of its commit, the hash once when the name is that hash, as of 2026-11-23). Added on
@@ -404,8 +438,11 @@ this list: a change that adds, moves or removes a file updates it.
   not be made (`pipeline/refusal.ts`, as of 2026-11-21); and the help is laid out from the same
   pieces (`program/help.ts`, as of 2026-11-21).
 - **`config`**, pure, text in and a config or every problem out, and a config out as text:
-  `constants.ts` (where every option is told, and the words that lead to it at the end of a
-  config's problems), `schema/` (the shape, mirroring the file's nesting:
+  `constants.ts` (where every option is told, the words that lead to it at the end of a
+  config's problems, and `POSTGRES_VERSIONS`, the majors a database's `version` takes,
+  which the CLI's `SUPPORTED_VERSIONS` is, as of 2026-11-25), `schema/` (the shape, mirroring the
+  file's nesting, with `databases-docs.unit.spec.ts` (and its `databases-docs.fixtures.ts`)
+  holding every key a database takes to the manual's Databases section, as of 2026-11-25:
   `said`, `mappings` (`strict`, `named`, and `unknownKeys`, what a mapping says of a key it doesn't
   know), `renamed` (the fix that renames an unknown key), `values`, `connection`, `file`, and
   `issues`, a schema's issues as problems placed where a person looks, which the accepted dangers'
@@ -596,7 +633,7 @@ this list: a change that adds, moves or removes a file updates it.
   codes whose severity depends on a fact: a type change by what PostgreSQL does, a constraint or
   an index replaced by whether a rule is enforced, a constraint made again by whether its name
   changed),
-  `type-changes.ts` (what PostgreSQL 16 does when a column's type changes: whether it rewrites the
+  `type-changes.ts` (what PostgreSQL 15 to 18 do when a column's type changes: whether it rewrites the
   table and whether it can fail on a row, for the pairs measured, else unknown), `new-columns.ts`
   (the columns a diff adds with nothing to fill them, which a new foreign key or unique key over
   only them cannot be broken by, assuming the migration does not fill them first, which the diff
@@ -683,11 +720,14 @@ this list: a change that adds, moves or removes a file updates it.
   findings and records for the specs of both areas. The version of bfloo is an input, as
   `program` is not imported.
 - **The GitHub Action** (as of 2026-11-12), outside `packages/cli/src`: `action.yml` at the root
-  (a composite action: build bfloo, start a throwaway PostgreSQL, run `bfloo review`, write the
+  (a composite action: build bfloo, start a throwaway PostgreSQL only when its `engine-image`
+  input names an image (else the Bfloo CLI starts its own, of the major it replays on), run
+  `bfloo review` (with `--engine-version` from its `engine-version` input), write the
   job summary, keep one PR comment up to date, remove the database, fail the job on a danger nothing accepts, `--db` from its `database`
   input; a review that could not be made gets the comment headed
   `## ⚠️ bfloo review: could not review this pull request`, with the error's text in a block),
-  self-tested by `.github/workflows/action.yml` and documented in `manual/cli/github-action.md`.
+  self-tested by `.github/workflows/action.yml` (its runs name no image, so each uses the Bfloo
+  CLI's own throwaway, one with `engine-version: '17'`; as of 2026-11-25) and documented in `manual/cli/github-action.md`.
   `packages/verify` holds it to the workflow-safety rules (`workflow-safety.ts`: pinned actions,
   no script injection; every GitHub Actions file passes them) and runs its shell steps under
   bash with stand-ins (`action.integration.spec.ts`).
@@ -709,8 +749,7 @@ this list: a change that adds, moves or removes a file updates it.
 - **`test`**, test only: the fixtures shared across folders, such as `stacks.fixtures.ts`
   (what every stack's spec shares: a stack's SQL read as text, and a listing of what a database
   holds, made from the catalog and from a snapshot), `server-version.fixtures.ts`
-  (the version of the run's server for the command specs, masked out of their expected texts, and
-  `CLI_VERSION_WAIT`, why the command specs that read the catalog wait to run on 16 only), and
+  (the version of the run's server for the command specs, masked out of their expected texts), and
   `node-trees.fixtures.ts` with `node-trees.unit.spec.ts` (a node tree written on 16 rewritten to
   read on another major, for the specs that pin stored forms). A stack's two SQL files, its schema at a
   pull request's base and its migration, are in `test/stacks/<tool>/` (folders `prisma/`,
@@ -996,7 +1035,9 @@ needs.
   `client-config.ts` (the settings as `pg`'s options), `open.ts` (the certificate authority's file
   read, the connection opened), `session.ts` (what the server says of itself, read in a
   transaction that changes nothing and sees the database at one moment: repeatable read and read
-  only, as of 2026-11-13; and whether bfloo works with a version, among the versions it is given),
+  only, as of 2026-11-13; `majorOf`, the major a server runs, the one place in product code that
+  reads it from `server_version_num`; and whether bfloo works with a version, among the versions
+  it is given),
   `lock.ts` (a session-level advisory lock tried for, never waited for, on a connection of its own
   kept open until it is released, so two runs of a program keep off one database; as of
   2026-11-23),

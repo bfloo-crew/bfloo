@@ -158,8 +158,8 @@ export const POSTGRES_MAJORS = [15, 16, 17, 18] as const;
 export type PostgresMajor = (typeof POSTGRES_MAJORS)[number];
 
 /**
- * The major a run takes where one server is meant: the version the CLI supports (as of
- * 2026-11-25), which the specs run on by default.
+ * The major a run takes where one server is meant: 16, the one a review replays on unless told
+ * otherwise (as of 2026-11-25; the CLI works with 15 to 18), which the specs run on by default.
  */
 export const PRIMARY_MAJOR: PostgresMajor = 16;
 

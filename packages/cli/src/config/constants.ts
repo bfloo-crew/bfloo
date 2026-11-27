@@ -1,7 +1,17 @@
 // The settings of bfloo/config.yaml's format: where every option is told
 
+import type { VersionRange } from '@bfloo/database/connection/session';
+
 import { MANUAL_FOLDER } from '../manual/constants.ts';
 import type { ProblemDocs } from '../output/problem-list.ts';
+
+/**
+ * The PostgreSQL majors bfloo works with, the ends included (15 to 18, as of 2026-11-25): the
+ * whole numbers a database's `version` takes, and the range `SUPPORTED_VERSIONS` hands
+ * `@bfloo/database`, which is this very value, so the key, the `--engine-version` option and a
+ * server's own major are held to one range. Every major in it has an image (`POSTGRES_IMAGES`).
+ */
+export const POSTGRES_VERSIONS: VersionRange = { from: 15, to: 18 };
 
 /**
  * Where every option of `bfloo/config.yaml` is told, for a person reading the file: the

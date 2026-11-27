@@ -16,10 +16,13 @@ Which commands read the file:
 - [`bfloo env`](env.md) and [`bfloo ping`](ping.md) read it, and need it.
 - [`bfloo gate`](gate.md) reads it too: `--env` names one of its environments, the same ones
   `env` and `ping` use, and the gate checks one database per run.
-- [`bfloo review`](review.md) needs no config. It runs in any git repository.
+- [`bfloo review`](review.md) needs no config. It runs in any git repository. It reads one key
+  where the file is sound: a database's [`version`](#databases), the PostgreSQL major it replays
+  on. A file with problems, or that can't be read, ends the review at once as
+  [a wrong call](review.md#a-config-with-problems) (exit code `2`), with the problems listed.
 - [`bfloo init`](init.md) writes it.
 
-The Bfloo CLI works with PostgreSQL 16 only.
+The Bfloo CLI works with PostgreSQL 15 to 18.
 
 ## The file `bfloo init` writes
 
@@ -52,8 +55,9 @@ environments:
 ```
 
 - `shop` is the database's name, here the name of the project's folder: `bfloo init` names the
-  database after it, unless `--db` gives another. The `{}` after it is empty because a database has
-  no settings of its own: where it runs, and how to reach it, are written under `environments`.
+  database after it, unless `--db` gives another. The `{}` after it holds the database's own keys,
+  none yet (`version` is [the one it takes](#databases)): where it runs, and how to reach it, are
+  written under `environments`.
 - `local` is an environment: a place the database runs, such as your machine, staging or
   production.
 - `{ env: DATABASE_URL }` means "read it from the variable `DATABASE_URL`": from your shell, or
@@ -179,11 +183,11 @@ The phrases about TLS:
 
 ## The file, key by key
 
-| Key            | Holds                                                                    |
-| -------------- | ------------------------------------------------------------------------ |
-| `env_files`    | Optional: `.env` files every environment reads ([Variables](#variables)) |
-| `databases`    | The project's databases, at least one, by name, each written `{}`        |
-| `environments` | Where they run, at least one, by name: how each reaches its databases    |
+| Key            | Holds                                                                      |
+| -------------- | -------------------------------------------------------------------------- |
+| `env_files`    | Optional: `.env` files every environment reads ([Variables](#variables))   |
+| `databases`    | The project's databases, at least one, by name, each with its keys or `{}` |
+| `environments` | Where they run, at least one, by name: how each reaches its databases      |
 
 **Names.** A database's or an environment's name is lowercase letters, digits, `-` and `_`,
 starting with a letter: `main`, `analytics`, `local`, `staging-eu`.
@@ -196,12 +200,48 @@ told `Unknown key 'env_file': did you mean env_files?` ([Checking it](#checking-
 ```yaml
 databases:
   main: {}
-  analytics: {}
+  analytics:
+    version: 17
 ```
 
-A database is its name, with `{}` after it, because it has no settings of its own: no key goes
-under it, and a key written there is refused as unknown. `main:` with nothing after it reads the
-same as `main: {}`. The names are the list each environment's `connections` are checked against.
+A database is its name, with its keys under it, or `{}` after it for none. `main:` with nothing
+after it reads the same as `main: {}`. The names are the list each environment's `connections` are
+checked against. A key a database doesn't know is refused, named with the one it most likely
+meant.
+
+| Key       | Holds                                                                       |
+| --------- | --------------------------------------------------------------------------- |
+| `version` | Optional: the PostgreSQL major your team runs, a whole number from 15 to 18 |
+
+**`version`** tells [`bfloo review`](review.md) which PostgreSQL to replay the migrations on, as a
+review has no database of yours to ask. It is the version of the database engine, which is
+PostgreSQL: the only engine the Bfloo CLI works with today. `bfloo init` never writes it, as it
+doesn't connect to your database; you add it. A review picks its major in this order, the first
+that says one:
+
+1. the option [`--engine-version`](review.md#options);
+2. the `version` of the databases the review replays: every database in the file, or the one `--db`
+   names. A database without the key has no say;
+3. the database you give in `BFLOO_REPLAY_DATABASE_URL`: it runs a major, so the review replays on
+   that one (15 to 18);
+4. PostgreSQL 16.
+
+A review replays every database of the project on one throwaway database, so the keys that are set
+must agree. Where they don't, the review is a wrong call (exit code `2`) that names each database
+with its major, and says to replay one database with `--db <name>`, or to say the version with
+`--engine-version`. [`bfloo gate`](gate.md) takes no such choice: it replays on the major its
+target database runs, and when this key says another for that database, it says so in one line
+under its report and replays on the target's major all the same.
+
+A value that is not a whole number from 15 to 18 is refused, as are a decimal and a number in
+quotes; the problem names the value written, points at it, and gives the line to write:
+
+```text
+  1  bfloo/config.yaml:3:14  databases.main.version
+     version must be a PostgreSQL major from 15 to 18, not '19'.
+     Fix:
+     │ version: 17
+```
 
 ### Environments
 
@@ -447,7 +487,7 @@ Comments are welcome anywhere.
 - `bfloo env` shows where each variable the file reads comes from.
 - `bfloo ping` connects to each database, read-only, in a transaction it rolls back, and says
   whether it can be reached, safely: the server's version, the role, whether it is a superuser,
-  and the connection's TLS. Each query has 10 seconds. A server other than PostgreSQL 16 fails.
+  and the connection's TLS. Each query has 10 seconds. A server other than PostgreSQL 15 to 18 fails.
 
 Every command takes `--json`, for scripts and agents; with it, `env`, `ping` and `gate` list every
 problem of the file, not only the first 20. The shapes are on [the JSON page](json.md).

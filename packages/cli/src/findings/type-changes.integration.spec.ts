@@ -1,5 +1,5 @@
-// What `typeChangeFacts` and the findings state of PostgreSQL, held against the run's PostgreSQL
-// 16: for each type change measured, whether `ALTER COLUMN … TYPE` rewrites the table
+// What `typeChangeFacts` and the findings state of PostgreSQL, held against the run's PostgreSQL,
+// each of 15 to 18: for each type change measured, whether `ALTER COLUMN … TYPE` rewrites the table
 // (`pg_class.relfilenode` changes) and whether it fails or alters a row that doesn't fit; that SET
 // NOT NULL and ADD COLUMN NOT NULL fail on a row; that a table moved to another schema is no
 // longer found by its name; that a dropped column's data is gone

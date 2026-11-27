@@ -69,7 +69,7 @@ export function countsOf(findings: readonly RecordFinding[]): RecordCounts {
 
 /**
  * Builds the record of one run: the pull request's two sides, the database it checked and the
- * PostgreSQL version it was replayed on (`postgresVersion`, as of 2026-11-23), whether the
+ * PostgreSQL version it was replayed on (`engineVersion`, as of 2026-11-23), whether the
  * repository has git submodules the replay did not check out (`submodules`, as of 2026-11-23),
  * every change as given, every finding with its sentence, its link and how it was accepted (the entry of
  * the file that accepts it, with whether the entry is new), what the snapshots left out, what a
@@ -98,7 +98,7 @@ export function reviewRecordOf(input: ReviewInput): ReviewRecord {
     base: input.base,
     head: input.head,
     database: input.database ?? null,
-    postgresVersion: input.postgresVersion,
+    engineVersion: input.engineVersion,
     submodules: input.submodules,
     changes: input.changes,
     findings,

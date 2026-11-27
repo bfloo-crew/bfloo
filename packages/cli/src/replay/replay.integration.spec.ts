@@ -607,7 +607,7 @@ describePostgres("the run's server", () => {
 
 // The tests that read the catalog, to tell what a replay changed and what a database holds: on
 // every major. `replayMigrations` itself checks no version (the pipeline's replaying step does,
-// with SUPPORTED_VERSIONS), so none waits for the CLI to read 15 to 18
+// with SUPPORTED_VERSIONS, 15 to 18)
 describePostgres(
   "the run's server, the catalog read by the replay",
   () => {

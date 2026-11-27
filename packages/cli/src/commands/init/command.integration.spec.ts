@@ -182,7 +182,7 @@ describe('bfloo init', () => {
       stdout: [
         'bfloo init · done · wrote bfloo/config.yaml',
         '',
-        '  database      shop, PostgreSQL 16',
+        '  database      shop',
         '  environment   local, reads DATABASE_URL from .env.local',
         '  ✓ .gitignore made, with .env.local',
         '',
@@ -220,7 +220,7 @@ describe('bfloo init', () => {
     const ran = await init([], repo);
 
     expect(ran.exitCode).toBe(0);
-    expect(ran.stdout).toContain(`  database      ${database}, PostgreSQL 16\n`);
+    expect(ran.stdout).toContain(`  database      ${database}\n`);
     expect(configIn(repo)).toEqual(
       configReading({ url: { env: 'DATABASE_URL' } }, ['.env.local'], database)
     );
@@ -235,7 +235,7 @@ describe('bfloo init', () => {
     const ran = await init(['--dir', 'apps/web.client'], repo);
 
     expect(ran.exitCode).toBe(0);
-    expect(ran.stdout).toContain('  database      web-client, PostgreSQL 16\n');
+    expect(ran.stdout).toContain('  database      web-client\n');
     expect(configIn(join(repo, 'apps', 'web.client'))).toEqual(
       configReading({ url: { env: 'DATABASE_URL' } }, ['.env'], 'web-client')
     );
@@ -246,7 +246,7 @@ describe('bfloo init', () => {
 
     const ran = await init(['--dry-run'], repo);
 
-    expect(ran.stdout).toContain('  database      my-shop, PostgreSQL 16\n');
+    expect(ran.stdout).toContain('  database      my-shop\n');
     expect(ran.stdout).toContain('  │ databases:\n  │   my-shop: {}\n');
     expect(ran.stdout).toContain('  │       my-shop:\n  │         url: { env: DATABASE_URL }\n');
   });
@@ -256,7 +256,7 @@ describe('bfloo init', () => {
 
     const ran = await init(['--db', 'orders'], repo);
 
-    expect(ran.stdout).toContain('  database      orders, PostgreSQL 16\n');
+    expect(ran.stdout).toContain('  database      orders\n');
     expect(configIn(repo)).toEqual(
       configReading({ url: { env: 'DATABASE_URL' } }, ['.env.local'], 'orders')
     );
@@ -441,7 +441,7 @@ describe('bfloo init', () => {
         project: repo,
         config: 'bfloo/config.yaml',
         written: true,
-        engine: { name: 'postgresql', version: '16' },
+        engine: { name: 'postgresql' },
         database: 'shop',
         environment: 'local',
         connection: {

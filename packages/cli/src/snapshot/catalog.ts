@@ -199,8 +199,8 @@ export interface ConstraintRow {
 
 /**
  * Every constraint of every covered table (primary key, unique, foreign key, check and exclusion;
- * NOT NULL is not kept in `pg_constraint` by PostgreSQL 16), by table and then name in byte
- * order, each printed by `pg_get_constraintdef` and also by what is stored: its columns, the
+ * NOT NULL is not kept in `pg_constraint` by PostgreSQL 15 to 17; 18 keeps it there, and the query
+ * leaves it out as of 2026-11-25), by table and then name in byte order, each printed by `pg_get_constraintdef` and also by what is stored: its columns, the
  * foreign key's table, columns and actions, and a check's expression and whether it is NO INHERIT.
  * The per-partition clones PostgreSQL makes of a constraint a person wrote (`conparentid` set) are
  * left out (as of 2026-11-12): a partition's copy of its parent's primary key, unique key or

@@ -5,6 +5,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { asCommand, asVariable, say } from '@bfloo/words';
+
 import { render } from '../output/terminal.ts';
 import { SHOWN_LEFT_OUT } from './constants.ts';
 import { reportFooter } from './footer.ts';
@@ -62,6 +64,42 @@ describe('reportFooter', () => {
 
     expect(line).toStartWith('\x1b[33m⚠\x1b[39m');
     expect(line).toContain(`\x1b[2m${WARNING.slice(2)}\x1b[22m`);
+  });
+
+  test('says where the major came from after the version, when the command says it', () => {
+    const lines = render(
+      reportFooter([], [], '17.4', false, { source: say`(${asCommand('--engine-version')})` }),
+      0
+    ).split('\n');
+
+    expect(lines[0]).toBe('Replayed on PostgreSQL 17.4 (--engine-version).');
+    expect(lines[1]).toStartWith('Checked:');
+  });
+
+  test('says the variable after the version when the database given chose the major', () => {
+    const lines = render(
+      reportFooter([], [], '15.20', false, {
+        source: say`(${asVariable('BFLOO_REPLAY_DATABASE_URL')})`
+      }),
+      0
+    ).split('\n');
+
+    expect(lines[0]).toBe('Replayed on PostgreSQL 15.20 (BFLOO_REPLAY_DATABASE_URL).');
+  });
+
+  test('says no word of a config when the command gives no note', () => {
+    expect(render(reportFooter([], [], VERSION, false, {}), 0)).not.toContain('config');
+  });
+
+  test('ends with the lines the command gives, after the files written', () => {
+    const lines = render(
+      reportFooter([], [['Wrote the record to out.json.']], VERSION, false, {
+        after: [['• a note']]
+      }),
+      0
+    ).split('\n');
+
+    expect(lines.slice(-3)).toEqual(['Wrote the record to out.json.', '• a note', '']);
   });
 
   test('says the version as the server named it, directly before the Checked line', () => {

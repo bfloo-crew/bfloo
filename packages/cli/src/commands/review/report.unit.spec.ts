@@ -5,6 +5,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { asCommand, asVariable, say } from '@bfloo/words';
+
 import { type Accepting, acceptingOf, NO_ACCEPTING } from '../../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
 import { DANGERS, entryFor } from '../../acceptance/match.fixtures.ts';
@@ -782,11 +784,40 @@ describe('renderReview: the footer', () => {
   });
 
   test('says the version the record holds, directly before the Checked line', () => {
-    const lines = shown(recordOf({ postgresVersion: '16.4' })).split('\n');
+    const lines = shown(recordOf({ engineVersion: '16.4' })).split('\n');
     const replayed = lines.indexOf('  Replayed on PostgreSQL 16.4.');
 
     expect(replayed).toBeGreaterThan(0);
     expect(lines[replayed + 1]).toStartWith('  Checked:');
+  });
+
+  test('says where the major came from after the version, when the run says it', () => {
+    const lines = render(
+      renderReview(recordOf({ engineVersion: '17.4' }), {}, undefined, undefined, {
+        source: say`(${asCommand('--engine-version')})`
+      }),
+      0
+    ).split('\n');
+
+    expect(lines).toContain('  Replayed on PostgreSQL 17.4 (--engine-version).');
+  });
+
+  test('says the variable after the version when the database given chose the major', () => {
+    const lines = render(
+      renderReview(recordOf({ engineVersion: '15.20' }), {}, undefined, undefined, {
+        source: say`(${asVariable('BFLOO_REPLAY_DATABASE_URL')})`
+      }),
+      0
+    ).split('\n');
+
+    expect(lines).toContain('  Replayed on PostgreSQL 15.20 (BFLOO_REPLAY_DATABASE_URL).');
+  });
+
+  test('says no word of a config, and no source, for a run that read it and replayed on the default', () => {
+    const text = shown(recordOf());
+
+    expect(text).not.toContain('config');
+    expect(text).not.toContain('(--engine-version)');
   });
 
   test('puts the three lines after a blank line, below the link and above the tables left out', () => {

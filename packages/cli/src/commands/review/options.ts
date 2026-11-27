@@ -1,5 +1,6 @@
 // The options of `bfloo review` checked, pure: the options it shares with `bfloo gate`
-// (`pipelineOptionsOf`), the database's name, and the two output files told apart. The run
+// (`pipelineOptionsOf`), the database's name, the PostgreSQL major to replay on and the two output
+// files told apart. The run
 // (`command.ts`) is given the result
 
 import { resolve } from 'node:path';
@@ -7,15 +8,20 @@ import { resolve } from 'node:path';
 import { asCommand, asName, asTyped, say } from '@bfloo/words';
 
 import { nameProblem } from '../../config/schema/mappings.ts';
+import { DEFAULT_POSTGRES_MAJOR } from '../../pipeline/constants.ts';
+import { postgresMajorOf } from '../../pipeline/expected-major.ts';
 import {
   type PipelineOptions,
   pipelineOptions,
   pipelineOptionsOf,
   textOf
 } from '../../pipeline/options.ts';
+import type { PostgresMajor } from '../../pipeline/types.ts';
 import { JSON_OPTION } from '../../program/options.ts';
 import type { CommandOptions, OptionValues } from '../../program/types.ts';
 import type { CallProblem } from '../../program/wrong-call.ts';
+import { SUPPORTED_VERSIONS } from '../../variables/constants.ts';
+import { versionRangeWords } from '../../variables/version-range.ts';
 
 /**
  * Every option `bfloo review` takes, in the order its help lists them: the base, the options it
@@ -31,6 +37,11 @@ export const REVIEW_OPTIONS: CommandOptions = {
     required: true
   },
   ...pipelineOptions("The pull request's head"),
+  'engine-version': {
+    type: 'string',
+    value: 'major',
+    description: `The PostgreSQL major to replay on, ${versionRangeWords(SUPPORTED_VERSIONS)}; when left out, the config's, the given database's, else ${DEFAULT_POSTGRES_MAJOR}`
+  },
   db: {
     type: 'string',
     value: 'name',
@@ -56,6 +67,11 @@ export const REVIEW_OPTIONS: CommandOptions = {
  */
 export interface ReviewOptions extends PipelineOptions {
   /**
+   * The PostgreSQL major `--engine-version` gave (15 to 18); left out when it was not given, and
+   * the config's keys, the given database or the default decide (`chooseReviewMajor`).
+   */
+  engineVersion?: PostgresMajor;
+  /**
    * The database the run checks, by the config's name rule; left out for none. Whether the config
    * has it is checked by the run. It is the database the accepted dangers' `database` is matched
    * to and the record's `database`.
@@ -67,11 +83,23 @@ export interface ReviewOptions extends PipelineOptions {
   record?: string;
 }
 
+// The major `--engine-version` gave: left out when the option is, a whole number from the first
+// supported major to the last (`15` to `18`) when it is, and `invalid` for any other text, an empty
+// one included, which is never read as left out
+function chosenMajorOf(value: string | boolean | undefined): PostgresMajor | 'invalid' | undefined {
+  if (value === undefined) return undefined;
+  const major = typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : Number.NaN;
+  return postgresMajorOf(major) ?? 'invalid';
+}
+
 /**
  * Checks the options of a run, every problem at once so a call is put right in one go. The shared
  * ones are checked by `pipelineOptionsOf`, `--db` must be a name by the config's rule (an empty
- * one is refused, never read as left out), and `--comment` and `--record` may not name the same
- * file. An empty text option besides `--db` reads as left out.
+ * one is refused, never read as left out), `--engine-version` a whole number of the majors
+ * bfloo works with (an empty one is refused too: `--engine-version must be a PostgreSQL major
+ * from 15 to 18, not '19'`, the value echoed as typed), and `--comment` and `--record` may not
+ * name the same file. An empty text option besides `--db` and `--engine-version` reads as left
+ * out.
  *
  * @param values - The options as given.
  * @param cwd - The folder the run is in, that the two output files' paths are told apart from.
@@ -86,10 +114,17 @@ export function optionsOf(
   const comment = textOf(values, 'comment');
   const record = textOf(values, 'record');
 
-  // 2. Every problem at once: the database's name by the config's rule, and the two files
+  // 2. Every problem at once: the database's name by the config's rule, the major, and the two
+  // files
   const database = typeof values.db === 'string' ? values.db : undefined;
   const rule = database === undefined ? undefined : nameProblem(database);
+  const engineVersion = chosenMajorOf(values['engine-version']);
   const problems = [...checked.problems];
+  if (engineVersion === 'invalid') {
+    problems.push({
+      summary: say`${asCommand('--engine-version')} must be a PostgreSQL major from ${versionRangeWords(SUPPORTED_VERSIONS)}, not ${asTyped(String(values['engine-version']))}`
+    });
+  }
   if (database !== undefined && rule !== undefined) {
     problems.push({
       summary:
@@ -108,13 +143,14 @@ export function optionsOf(
       summary: say`${asCommand('--comment')} and ${asCommand('--record')} name the same file: the second would replace the first`
     });
   }
-  if (checked.options === undefined || problems.length > 0) {
+  if (checked.options === undefined || problems.length > 0 || engineVersion === 'invalid') {
     return { problems };
   }
 
-  // 3. The files that may be left out
+  // 3. The major and the files that may be left out
   return {
     ...checked.options,
+    ...(engineVersion === undefined ? {} : { engineVersion }),
     ...(database === undefined ? {} : { database }),
     ...(comment === undefined ? {} : { comment }),
     ...(record === undefined ? {} : { record })
