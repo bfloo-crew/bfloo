@@ -354,6 +354,42 @@ describe('the test script, on a passing run', () => {
   );
 });
 
+// A spec that fails unless GITHUB_ACTIONS is unset in the tests' environment
+const NO_GITHUB_ACTIONS_SPEC =
+  "import { expect, test } from 'bun:test';\n" +
+  "test('GITHUB_ACTIONS is not set', () => { expect(process.env.GITHUB_ACTIONS).toBeUndefined(); });\n";
+
+describe("the test script, run with GitHub's GITHUB_ACTIONS in its environment", () => {
+  test(
+    'keeps it out of the tests, so a spec that asserts it is unset passes',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': NO_GITHUB_ACTIONS_SPEC });
+
+      const run = await testScript(folder, [], { GITHUB_ACTIONS: 'true' });
+
+      expect(run.exitCode).toBe(0);
+    },
+    SLOW
+  );
+
+  test(
+    "shows a failure in Bun's plain form, with none of GitHub's groups or annotations",
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': FAILING_SPEC });
+
+      const run = await testScript(folder, [], { GITHUB_ACTIONS: 'true' });
+
+      const output = run.stdout + run.stderr;
+
+      expect(run.exitCode).toBe(1);
+      expect(output).toContain('breaks here');
+      expect(output.match(/::(group|error|endgroup)/g)).toBeNull();
+      expect(theLog(folder).match(/::(group|error|endgroup)/g)).toBeNull();
+    },
+    SLOW
+  );
+});
+
 // A spec whose test ends the whole process with exit code 0, as a test that calls
 // `process.exit(0)` does
 const EXITING_SPEC =

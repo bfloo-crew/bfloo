@@ -24,8 +24,9 @@
 //    skipped locally, and listed after the run, once; without openssl, so are the suites that ask
 //    for TLS; in CI, the run fails instead;
 // 4. each pass runs `bun test` in lanes, each spec file in a fresh process state, a time limit of
-//    20 seconds a test, no `.env` file read, no libpq `PG*` variable, and the harness's setup. It
-//    lists the files itself and passes them as explicit paths. The quick lane comes first: every
+//    20 seconds a test, no `.env` file read, no libpq `PG*` variable, no `GITHUB_ACTIONS` (with it
+//    Bun prints a form of its own), and the harness's setup. It lists the files itself and passes
+//    them as explicit paths. The quick lane comes first: every
 //    file that starts no container of its own, run together by worker processes (one per core, or
 //    BFLOO_TEST_WORKERS), with a stand-in `docker` first on the PATH that fails any spec running
 //    docker, saying to name it `*.docker.spec.ts`. The container lane follows (the primary
@@ -281,9 +282,16 @@ const countOnly = process.env[COUNT_ONLY_VARIABLE] === '1';
 
 // The environment the build and the tests get: this script's, marked as the harness's. libpq's PG*
 // variables are left out: pg reads PGSSLMODE, PGPASSWORD and the rest for any option a connection
-// isn't given, so a developer's own would change how the specs reach the server
+// isn't given, so a developer's own would change how the specs reach the server. So is GitHub's
+// GITHUB_ACTIONS: with it, Bun prints a form of its own (`::group::` headers, an `::error`
+// annotation repeating each error, `::endgroup::`), where verify and the failure log expect the
+// same output on every machine (as of 2026-11-27)
 const env: Record<string, string | undefined> = {
-  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('PG'))),
+  ...Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([name]) => !name.startsWith('PG') && name !== 'GITHUB_ACTIONS'
+    )
+  ),
   [HARNESS_VARIABLE]: '1'
 };
 

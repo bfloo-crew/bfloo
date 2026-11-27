@@ -189,8 +189,10 @@ bun run verify types lint -q                        # only those checks, only th
 ```
 
 A package's `test` script is the harness's test script, never a bare `bun test`: it gives each
-spec file a fresh process state and keeps `.env` files out; in a package whose specs need them, it
-also builds the binary once and starts PostgreSQL once, before the first spec file
+spec file a fresh process state and keeps `.env` files, libpq's `PG*` variables and GitHub's
+`GITHUB_ACTIONS` out (with it Bun prints `::group::` and `::error` lines of its own, so the output
+is the same on every machine); in a package whose specs need them, it also builds the binary once
+and starts PostgreSQL once, before the first spec file
 ([integration.md](integration.md#where-tests-live-and-run)). A bare `bun test` skips all of that;
 the PostgreSQL and binary specs notice and fail with one message saying so.
 

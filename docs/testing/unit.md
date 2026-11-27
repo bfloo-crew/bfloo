@@ -88,6 +88,9 @@ Every spec file runs with the test harness's setup (`@bfloo/test-harness`):
   its own limit as its last argument;
 - **no `.env` files:** `bun test` would read the folder's `.env` and `.env.test` into
   `process.env` by itself; the script turns that off;
+- **no `PG*` or `GITHUB_ACTIONS` variable:** libpq's variables would change how a connection is
+  made, and with GitHub's `GITHUB_ACTIONS` Bun prints `::group::` and `::error` lines of its own;
+  the script leaves both out, so a spec that needs one sets its own;
 - **a test that runs no `expect` fails**, so a test can't pass by asserting nothing;
 - **every spy is restored and every double's calls cleared after each test**
   ([Nothing carries over](#nothing-carries-over)).
