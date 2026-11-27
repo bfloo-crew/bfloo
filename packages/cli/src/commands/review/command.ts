@@ -29,6 +29,7 @@ import { formatOf } from '../../program/options.ts';
 import type { Command, Context, OptionValues } from '../../program/types.ts';
 import { unknownTarget } from '../../program/unknown-target.ts';
 import { VERSION } from '../../program/version.ts';
+import { withoutConfig } from '../../program/without-config.ts';
 import { optionsHelp, wrongCall } from '../../program/wrong-call.ts';
 import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
@@ -50,13 +51,16 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     return wrongCall(options.problems, optionsHelp('review'), format);
   }
 
-  // 2. The project's config, when the folder has a sound one: a review needs none, so a folder
-  // without one, or one with problems or that can't be read, is passed over (and a config passed
-  // over for either is said in the footer, as it may hold a `postgres_version` the replay did not
-  // follow). With one, the database
-  // `--db` names must be one it covers, and the names the accepted dangers give are checked
-  // against its databases
+  // 2. The project's config: a review needs none, so a folder without one goes on without it. A
+  // config it can't use, with problems or that can't be read, is a wrong call, said as every
+  // command says it (`withoutConfig`) before anything slow starts, as a key it holds, such as a
+  // database's `postgres_version`, would not be followed. With a sound one, the database `--db`
+  // names must be one it covers, and the names the accepted dangers give are checked against its
+  // databases
   const loaded = loadConfig(cwd);
+  if (loaded.found === 'problems' || loaded.found === 'unreadable') {
+    return withoutConfig(loaded, cwd, format, 2);
+  }
   const databases = loaded.found === 'config' ? Object.keys(loaded.config.databases) : undefined;
   if (loaded.found === 'config' && options.database !== undefined) {
     const chosen = targetsOf(loaded.config, { database: options.database });
@@ -79,12 +83,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     return wrongCall([major.problem], major.next, format);
   }
   const source = majorSourceWords(major.expected);
-  const notes: FooterNotes = {
-    ...(source === undefined ? {} : { source }),
-    ...(loaded.found === 'problems' || loaded.found === 'unreadable'
-      ? { configProblems: true }
-      : {})
-  };
+  const notes: FooterNotes = source === undefined ? {} : { source };
 
   // 3. The git repository the folder is in; why there is none, said by what git answered
   const repository = repositoryOf(cwd, shell);
@@ -238,8 +237,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * `--postgres-version` (15 to 18); else the `postgres_version` of the config's databases the run
  * replays (all of them, or the one `--db` names), which must agree where they are set; else the
  * major of a database given in the variable; else 16. The footer says where the major came from
- * when it is not the default, and a config with problems or that can't be read, which the run
- * passes over, in a warning.
+ * when it is not the default (the option, the config, or the variable).
  * The base is the point where the head branched off `--base` (`git merge-base`), not
  * `--base`'s tip: a base that gained migrations since is not judged against what the pull request
  * never changed. The team's tool is given the address in `--url-variable` (`DATABASE_URL` when
@@ -262,9 +260,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * minutes from 1 to 35791, `--postgres-version` is no whole number from 15 to 18 (its value
  * echoed), the `postgres_version` of the databases the run replays are set to different majors and
  * no `--postgres-version` is given, `--db` is no name by the config's rule or (where the folder's
- * config is sound) names a database it doesn't cover, or `--comment` and `--record` are one file;
- * 4 when the
- * review could not be made: no git repository, the database's variable unusable, or unset with
+ * config is sound) names a database it doesn't cover, `--comment` and `--record` are one file, or
+ * the project's config has problems or can't be read (said as every command says it, with its
+ * problems and the link to the config's page, before anything starts; as of 2026-11-27); 4 when
+ * the review could not be made: no git repository, the database's variable unusable, or unset with
  * Docker not installed or not running or an image that can't be started, a ref that names no
  * commit or two with no commit in common, a `bfloo/accepted-dangers.yaml` at the head commit that
  * breaks a rule (read and checked before the throwaway database starts or a migration runs; as of
@@ -280,10 +279,9 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * (1) from a tool that could not check it (4).
  *
  * The project's config is not needed: where the folder has a sound one, `--db` and the `database`
- * of each accepted danger are checked against its databases; where it has none, or one with
- * problems, they are not. The accepted dangers are read from the project's folder at the head
- * commit: the nearest folder at or above where the review runs that holds a `bfloo/` folder, else
- * the repository's root.
+ * of each accepted danger are checked against its databases; where it has none, they are not. The
+ * accepted dangers are read from the project's folder at the head commit: the nearest folder at
+ * or above where the review runs that holds a `bfloo/` folder, else the repository's root.
  *
  * `--json` prints the review record as one line of JSON instead of the text, with the same exit
  * codes, and `--record` writes the same document: every key in snake_case (`recordJson`); a

@@ -26,8 +26,9 @@ export const NO_PROJECT = say`No Bfloo project here: no ${asPath(CONFIG_FILE)} i
 
 /**
  * Says why a command can't have its project's config, with exit code 1 (or `COULD_NOT_BE_MADE`,
- * for a command whose run that leaves unmade, `bfloo gate`): on stderr as text, or on stdout as a
- * `--json` document's `problems`.
+ * for a command whose run that leaves unmade, `bfloo gate`, or 2, for a call a config it can't
+ * use makes wrong, `bfloo review`): on stderr as text, or on stdout as a `--json` document's
+ * `problems`.
  *
  * | `found`      | Says                                                         | JSON `kind`  |
  * | ------------ | ------------------------------------------------------------ | ------------ |
@@ -38,14 +39,15 @@ export const NO_PROJECT = say`No Bfloo project here: no ${asPath(CONFIG_FILE)} i
  * @param loaded - What `loadConfig` found, short of a config ({@link LoadedConfig}).
  * @param cwd - The folder bfloo runs in, which the config's path is shown from.
  * @param format - `text` for a person, `json` when the command was given `--json`.
- * @param exitCode - What the command ends with: `1`, or `COULD_NOT_BE_MADE` for `bfloo gate`.
+ * @param exitCode - What the command ends with: `1`, `COULD_NOT_BE_MADE` for `bfloo gate`, or `2`
+ * for `bfloo review`, which a config it can't use makes a wrong call.
  * @returns What the command ends with.
  */
 export function withoutConfig(
   loaded: Exclude<LoadedConfig, { found: 'config' }>,
   cwd: string,
   format: Format = 'text',
-  exitCode: 1 | typeof COULD_NOT_BE_MADE = 1
+  exitCode: 1 | 2 | typeof COULD_NOT_BE_MADE = 1
 ): Outcome {
   // The same problems as a document, for a script to read
   if (format === 'json') {

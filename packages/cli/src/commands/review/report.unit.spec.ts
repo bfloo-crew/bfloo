@@ -5,7 +5,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asCommand, say } from '@bfloo/words';
+import { asCommand, asVariable, say } from '@bfloo/words';
 
 import { type Accepting, acceptingOf, NO_ACCEPTING } from '../../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
@@ -13,7 +13,6 @@ import { DANGERS, entryFor } from '../../acceptance/match.fixtures.ts';
 import { matchDangers } from '../../acceptance/match.ts';
 import { readAcceptances } from '../../acceptance/read.ts';
 import type { AcceptedDanger } from '../../acceptance/types.ts';
-import { CONFIG_DOCS } from '../../config/constants.ts';
 import type { Change } from '../../diff/types.ts';
 import { FINDING_CODES } from '../../findings/codes.fixtures.ts';
 import type { Finding } from '../../findings/types.ts';
@@ -803,17 +802,15 @@ describe('renderReview: the footer', () => {
     expect(lines).toContain('  Replayed on PostgreSQL 17.4 (--postgres-version).');
   });
 
-  test('says in one warning line, above the version, that a config with problems was not read', () => {
+  test('says the variable after the version when the database given chose the major', () => {
     const lines = render(
-      renderReview(recordOf(), {}, undefined, undefined, { configProblems: true }),
+      renderReview(recordOf({ postgresVersion: '15.20' }), {}, undefined, undefined, {
+        source: say`(${asVariable('BFLOO_REPLAY_DATABASE_URL')})`
+      }),
       0
     ).split('\n');
-    const replayed = lines.indexOf('  Replayed on PostgreSQL 16.11.');
 
-    expect(lines[replayed - 1]).toBe(
-      `  ⚠ bfloo/config.yaml has problems, so it was not read: run bfloo to see them. ${CONFIG_DOCS}`
-    );
-    expect(lines.filter((line) => line.includes('has problems'))).toHaveLength(1);
+    expect(lines).toContain('  Replayed on PostgreSQL 15.20 (BFLOO_REPLAY_DATABASE_URL).');
   });
 
   test('says no word of a config, and no source, for a run that read it and replayed on the default', () => {

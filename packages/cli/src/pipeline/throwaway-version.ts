@@ -99,8 +99,11 @@ export function followedMajor(
  * PostgreSQL 17` for a gate, `the throwaway database is PostgreSQL 18, and bfloo replays on
  * PostgreSQL 16 unless told otherwise` for the default, the image when bfloo started it, or its
  * address (`host:port/database`, never the user or the password) when it was given, and what to
- * change. The one check of the major; the range of the versions bfloo works with is
- * `versionProblem`'s, for targets and `ping`.
+ * change. For an image of a major bfloo works with, where nothing said a major (the default), the
+ * next step also offers the option that replays on that major, first: `say
+ * --postgres-version 18 to replay on it, use a PostgreSQL 16 image with --postgres-image, or
+ * leave the option out and bfloo starts one.` (as of 2026-11-27). The one check of the major;
+ * the range of the versions bfloo works with is `versionProblem`'s, for targets and `ping`.
  *
  * @param server - What the throwaway said of itself (`readServer`).
  * @param settings - How it is reached, for the address of a given one.
@@ -127,17 +130,26 @@ export function throwawayVersionProblem(
   // that tells the key
   const wanted = String(expected.major);
   const see = expected.because.found === 'config' ? { see: CONFIG_PROBLEM_DOCS } : {};
-  return source.found === 'started'
-    ? {
-        what,
-        fields: [{ label: 'image', value: [source.image] }],
-        next: say`use a PostgreSQL ${wanted} image with ${asCommand('--postgres-image')}, or leave the option out and bfloo starts one.`,
-        ...see
-      }
-    : {
-        what,
-        fields: [{ label: 'address', value: [`${placeOf(settings)}/${settings.database}`] }],
-        next: say`give a PostgreSQL ${wanted} database in ${asVariable(DATABASE_VARIABLE)}, or leave it unset so bfloo starts one.`,
-        ...see
-      };
+  if (source.found === 'started') {
+    // An image of a major bfloo works with, where nothing said a major, most likely means to
+    // replay on it: the first way out says that (as of 2026-11-27); any other cause already said
+    // a major, and an image of a major bfloo has no pinned image for has no such way
+    const meant = expected.because.found === 'default' ? postgresMajorOf(major) : undefined;
+    const images = say`use a PostgreSQL ${wanted} image with ${asCommand('--postgres-image')}, or leave the option out and bfloo starts one.`;
+    return {
+      what,
+      fields: [{ label: 'image', value: [source.image] }],
+      next:
+        meant === undefined
+          ? images
+          : say`say ${asCommand(`--postgres-version ${meant}`)} to replay on it, ${images}`,
+      ...see
+    };
+  }
+  return {
+    what,
+    fields: [{ label: 'address', value: [`${placeOf(settings)}/${settings.database}`] }],
+    next: say`give a PostgreSQL ${wanted} database in ${asVariable(DATABASE_VARIABLE)}, or leave it unset so bfloo starts one.`,
+    ...see
+  };
 }

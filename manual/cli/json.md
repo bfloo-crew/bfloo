@@ -109,10 +109,10 @@ Every `kind`:
 | `target_failed`       | `gate` couldn't read its target: not set up here, unusable settings, unreachable, or a PostgreSQL other than 15 to 18                                                                                                                                      |
 
 The exit code goes with the problem. A wrong call (`unknown_environment`, `unknown_database`,
-`invalid_option`) ends with `2`. Any other problem of `review` or `gate`, `invalid_acceptances`
-included, ends with `4`, and of the
-other commands with `1`. A script should treat a `kind` it doesn't know as a problem, not as a
-crash: more kinds may be added.
+`invalid_option`) ends with `2`, and so does a `config` or `unreadable` problem of `review`, which a
+config it can't use makes a wrong call. Any other problem of `review` or `gate`,
+`invalid_acceptances` included, ends with `4`, and of the other commands with `1`. A script should
+treat a `kind` it doesn't know as a problem, not as a crash: more kinds may be added.
 
 ## The review record
 

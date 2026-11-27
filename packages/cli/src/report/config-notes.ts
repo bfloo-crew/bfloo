@@ -1,23 +1,12 @@
-// The lines a report adds about the config's part in the replay's PostgreSQL major, each with the
-// link to the page that tells every config option (as of 2026-11-25): the warning of a config a
-// review passed over, and the note of a key a gate did not follow. The footer places them
+// The line a report adds about the config's part in the replay's PostgreSQL major, with the link to
+// the page that tells every config option (as of 2026-11-27): the note of a key a gate did not
+// follow. The footer places it
 
 import { CONFIG_DOCS } from '../config/constants.ts';
 import { urlLink } from '../output/links.ts';
 import { mark } from '../output/spans.ts';
 import type { Line } from '../output/types.ts';
-import { configProblemsWords, type GateMajorNote, gateMajorNoteWords } from './scope-words.ts';
-
-/**
- * The warning of a review that passed over a config with problems, to stand where the submodules'
- * warning does: `⚠ bfloo/config.yaml has problems, so it was not read: run bfloo to see them.` and
- * the link to the page that tells every config option.
- *
- * @returns The line.
- */
-export function configProblemsLine(): Line {
-  return [mark('warn'), ' ', ...configProblemsWords(), ' ', urlLink(CONFIG_DOCS)];
-}
+import { type GateMajorNote, gateMajorNoteWords } from './scope-words.ts';
 
 /**
  * The note of a gate whose target's database has a `postgres_version` that differs from the major

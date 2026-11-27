@@ -18,8 +18,8 @@ Which commands read the file:
   `env` and `ping` use, and the gate checks one database per run.
 - [`bfloo review`](review.md) needs no config. It runs in any git repository. It reads one key
   where the file is sound: a database's [`postgres_version`](#databases), the PostgreSQL major it
-  replays on. A file with problems, or that can't be read, is passed over, and the review says so
-  in its footer.
+  replays on. A file with problems, or that can't be read, ends the review at once as
+  [a wrong call](review.md#a-config-with-problems) (exit code `2`), with the problems listed.
 - [`bfloo init`](init.md) writes it.
 
 The Bfloo CLI works with PostgreSQL 15 to 18.

@@ -209,6 +209,9 @@ describePostgres('replayOrRefuse, --postgres-image on another major than expecte
         'the throwaway database is PostgreSQL 18, and bfloo replays on PostgreSQL 16 unless told otherwise'
       );
       expect(text).toContain(`image   ${PINNED_IMAGES[18]}`);
+      expect(text).toContain(
+        'Next: say --postgres-version 18 to replay on it, use a PostgreSQL 16'
+      );
       expect(existsSync(marker)).toBe(false);
       expect(left).toEqual([]);
     },

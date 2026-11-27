@@ -221,8 +221,9 @@ runs:
         if [ -n "$POSTGRES_VERSION" ]; then args+=(--postgres-version "$POSTGRES_VERSION"); fi
 
         # 3. The run, its exit code kept so the steps after it still run: 0 passed, 1 failed (a
-        # danger nothing accepts), 2 a bad option, 4 a review that could not be made. What it says
-        # on stderr goes to a file first, then to the log
+        # danger nothing accepts), 2 a wrong call (a bad option, a config with problems), 4 a
+        # review that could not be made. What it says on stderr goes to a file first, then to the
+        # log
         cd "$WORKING_DIRECTORY"
         code=0
         "$ACTION_PATH/packages/cli/dist/bfloo" "${args[@]}" 2> "$out/problem.txt" || code=$?

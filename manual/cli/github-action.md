@@ -5,8 +5,10 @@ migration tool (Prisma, Drizzle, Rails, Django, plain SQL); the Action replays y
 throwaway PostgreSQL, compares the database's structure before and after, and comments on the pull
 request what they do. A migration that loses data or can fail a deploy fails the check.
 
-The Action runs [`bfloo review`](review.md) for you. It needs no `bfloo/config.yaml`. It has no
-mode for [`bfloo gate`](gate.md): the gate belongs in your deploy pipeline, which you write.
+The Action runs [`bfloo review`](review.md) for you. It needs no `bfloo/config.yaml`, but one that
+is there must be sound: a config with problems ends the review at once as
+[a wrong call](review.md#a-config-with-problems), and the step fails with the problems listed. It
+has no mode for [`bfloo gate`](gate.md): the gate belongs in your deploy pipeline, which you write.
 
 ## What it does
 

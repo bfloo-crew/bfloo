@@ -2,13 +2,13 @@
 // option, else the config's keys, else the major of the database given, else the default, and
 // where it came from said as the words a footer puts after the version
 
-import { asCommand, asPath, plain, say, type Words } from '@bfloo/words';
+import { asCommand, asPath, asVariable, plain, say, type Words } from '@bfloo/words';
 
 import { CONFIG_PROBLEM_DOCS } from '../config/constants.ts';
 import { withFullStop } from '../lib/utils/english.ts';
 import type { CallProblem } from '../program/wrong-call.ts';
 import { CONFIG_FILE } from '../project/constants.ts';
-import { DEFAULT_POSTGRES_MAJOR } from './constants.ts';
+import { DATABASE_VARIABLE, DEFAULT_POSTGRES_MAJOR } from './constants.ts';
 import { postgresMajorOf } from './expected-major.ts';
 import type { PostgresMajor, ReplayExpectation } from './types.ts';
 
@@ -132,20 +132,24 @@ export function chooseReviewMajor(input: {
 }
 
 /**
- * Says where a major came from, for the footer to put after the version, when a person or the
- * config chose it: the option or the config's key. The default says nothing, a gate's database
- * says it by itself, and a database given says nothing either: the version the footer shows is
- * that database's own, so naming the variable would add a word to every run that gives one (a
- * choice, as of 2026-11-25).
+ * Says where a major came from, for the footer to put after the version, when something chose
+ * it: the option, the config's key, or the database given in the variable, whose own major the
+ * replay follows (as of 2026-11-27). The default says nothing, as nothing said it, and a gate's
+ * database says it by itself.
  *
  * @param expected - What the replay was told of the major.
- * @returns The words in parentheses: `(--postgres-version)` or `(bfloo/config.yaml)`; `undefined`
- * for the others.
+ * @returns The words in parentheses: `(--postgres-version)`, `(bfloo/config.yaml)` or
+ * `(BFLOO_REPLAY_DATABASE_URL)`; `undefined` for the others.
  */
 export function majorSourceWords(expected: ReplayExpectation): Words | undefined {
+  // 1. The words for the database given, whose major is read once it answers: said the same
+  // whether the replay follows it or it was the cause
+  const databaseWords = say`(${asVariable(DATABASE_VARIABLE)})`;
   if ('follows' in expected) {
-    return undefined;
+    return databaseWords;
   }
+
+  // 2. The cause of the others
   // No `default` clause, so a cause added to `MajorCause` fails to compile until it is said here
   switch (expected.because.found) {
     case 'option':
@@ -153,6 +157,7 @@ export function majorSourceWords(expected: ReplayExpectation): Words | undefined
     case 'config':
       return say`(${asPath(CONFIG_FILE)})`;
     case 'given':
+      return databaseWords;
     case 'default':
     case 'database':
       return undefined;

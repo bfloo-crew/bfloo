@@ -831,7 +831,7 @@ describe('the gallery of a run that could not be made', () => {
         '',
         '  image   postgres:18',
         '',
-        '  Next: use a PostgreSQL 16 image with --postgres-image, or leave the option out and bfloo starts one.',
+        '  Next: say --postgres-version 18 to replay on it, use a PostgreSQL 16 image with --postgres-image, or leave the option out and bfloo starts one.',
         ''
       ].join('\n')
     );

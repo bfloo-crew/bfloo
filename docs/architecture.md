@@ -170,9 +170,10 @@ this list: a change that adds, moves or removes a file updates it.
   check `--db` and the databases the accepted dangers name (as of 2026-11-23, with the option
   `--db` in `options.ts`) and to supply each database's `postgres_version`, which `pipeline`'s
   `review-major.ts` chooses the major from (`options.ts` also holds `--postgres-version`; as of
-  2026-11-25); a config with problems or that can't be read is passed over and says so in the
-  footer (`FooterNotes`' `configProblems`). The accepted dangers are read and checked after the commits are found
-  and before the replay. What its text shares with the gate's is in `report` (as of 2026-11-20).
+  2026-11-25); a config with problems or that can't be read ends the run at once as a wrong call,
+  exit code 2, said as every command says it (`program/without-config.ts`; as of 2026-11-27). The
+  accepted dangers are read and checked after the commits are found and before the replay. What
+  its text shares with the gate's is in `report` (as of 2026-11-20).
   `gate/` holds `constants.ts` (how many differences the text lists, the list of variables the
   team's commands start from, `GATE_ENVIRONMENT`), `options.ts` (the options checked, pure, on
   top of `pipeline`'s: `--env`, `--deployed`, `--pass-env`, `--accept-danger`, `--record`),
@@ -355,15 +356,13 @@ this list: a change that adds, moves or removes a file updates it.
   `accepted-dangers-link.ts` (the line to the page that tells how to accept a danger, as of
   2026-11-24), `plural.ts` (a count and its word), `findings-link.ts` (the line to the page that
   tells each finding), `footer.ts` (which PostgreSQL the replay ran on and where its major came
-  from, the warning of a config a review could not read, what was checked and what was not, the
-  tables left out, the files written and a gate's note, dim; `FooterNotes`, what the command adds,
-  as of 2026-11-25), `config-notes.ts` (the two lines about the config's part in the major, each
-  with the link to every config option: `configProblemsLine` and `gateMajorNoteLine`, as of
-  2026-11-25), `scope-words.ts` (the sentences
+  from, what was checked and what was not, the tables left out, the files written and a gate's
+  note, dim; `FooterNotes`, what the command adds, as of 2026-11-25), `config-notes.ts` (the line
+  about the config's part in the major, with the link to every config option: `gateMajorNoteLine`,
+  as of 2026-11-25), `scope-words.ts` (the sentences
   `Replayed on PostgreSQL 16.11.`, `Checked: ...` and `Not checked: ...`, the last two told from
   the snapshot's two lists, for the footer and the comment's italic line, as of 2026-11-23; and,
-  as of 2026-11-25, the source after the version, `configProblemsWords` and
-  `gateMajorNoteWords`) and
+  as of 2026-11-25, the source after the version and `gateMajorNoteWords`) and
   `assemble.ts` (the verdict, then each part under it, set apart by a blank line, a line marked
   `flush` staying at the margin), `place.ts` (an end of the direction line, a name and the short
   hash of its commit, the hash once when the name is that hash, as of 2026-11-23). Added on

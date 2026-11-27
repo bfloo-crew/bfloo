@@ -55,11 +55,12 @@ function flat(comment: string): string {
   return comment.replace(/\n {2}(?=\S)/g, ' ');
 }
 
-// What the footer says before the files written: which PostgreSQL it ran on (masked), what was
-// checked and what was not (as of 2026-11-23), then the tables left out, as every run here leaves
-// out the migration tool's table the test migrator keeps
+// What the footer says before the files written: which PostgreSQL it ran on (masked) and that the
+// database given in the variable chose the major (as of 2026-11-27), what was checked and what was
+// not (as of 2026-11-23), then the tables left out, as every run here leaves out the migration
+// tool's table the test migrator keeps
 const FOOTER_LINES = [
-  `  Replayed on PostgreSQL ${MASKED_VERSION}.`,
+  `  Replayed on PostgreSQL ${MASKED_VERSION} (BFLOO_REPLAY_DATABASE_URL).`,
   '  Checked: tables, columns, constraints, indexes and enum types.',
   '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.',
   "  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)"
@@ -321,7 +322,7 @@ describePostgres("the run's server", () => {
         '## ✅ bfloo review: passed: no destructive or risky steps found in what was checked\n'
       );
       expect(maskedVersion(readFileSync(comment, 'utf8'))).toContain(
-        `_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,\ntriggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL ${MASKED_VERSION}._\n`
+        `_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,\ntriggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL ${MASKED_VERSION}\n(BFLOO_REPLAY_DATABASE_URL)._\n`
       );
       expect(readFileSync(comment, 'utf8')).toContain('### `posts`\n\n- `+` table added\n');
 
@@ -750,7 +751,8 @@ describePostgres(
             '| 5       | 1          | 2           | 1        |',
             '',
             '_Checked: tables, columns, constraints, indexes and enum types. Not checked: views, functions,',
-            `triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL ${MASKED_VERSION}._`,
+            `triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL ${MASKED_VERSION}`,
+            '(BFLOO_REPLAY_DATABASE_URL)._',
             '',
             '### type `staff_role`',
             '',
@@ -902,13 +904,15 @@ describePostgres(
       // The major after this one, wrapping at 18: one the run's server is not
       const otherThan = (major: number) => (major === 18 ? 15 : major + 1);
 
-      test('replays on the database given with no major named, and says no source', async () => {
+      test('replays on the database given with no major named, and says the variable as the source', async () => {
         const { connection } = await freshDatabase();
 
         const outcome = await review(argsOf(), addingATable(), shellOf(connection));
 
         expect(outcome.exitCode).toBe(0);
-        expect(outcome.stdout).toContain(`\n  Replayed on PostgreSQL ${MASKED_VERSION}.\n`);
+        expect(outcome.stdout).toContain(
+          `\n  Replayed on PostgreSQL ${MASKED_VERSION} (BFLOO_REPLAY_DATABASE_URL).\n`
+        );
         expect(outcome.stdout).not.toContain('(--postgres-version)');
         expect(outcome.stdout).not.toContain('(bfloo/config.yaml)');
       });
@@ -1057,7 +1061,7 @@ describePostgres(
         expect(outcome.stdout).toContain(` (bfloo/config.yaml).\n`);
       });
 
-      test('says in the footer that a config with problems was not read, and replays as if it were not there', async () => {
+      test('ends a config with problems as a wrong call, even for a database given, and runs nothing', async () => {
         const { connection } = await freshDatabase();
         const repo = repoWith(
           {
@@ -1072,38 +1076,13 @@ describePostgres(
 
         const outcome = await review(argsOf(), repo, shellOf(connection));
 
-        expect(outcome.exitCode).toBe(0);
-        expect(outcome.stdout).toContain(
-          `\n  ⚠ bfloo/config.yaml has problems, so it was not read: run bfloo to see them. ${MANUAL_FOLDER}config.md\n  Replayed on PostgreSQL ${MASKED_VERSION}.\n`
-        );
+        expect(outcome.exitCode).toBe(2);
+        expect(outcome.stdout).toBe('');
+        expect(outcome.stderr).toStartWith('✗ bfloo/config.yaml has 1 problem\n');
+        expect(outcome.stderr).not.toContain('Replayed on');
       });
 
-      test('says it too when --postgres-version is given and --db names a database: the config was not read all the same', async () => {
-        const { connection } = await freshDatabase();
-        const repo = repoWith(
-          {
-            'migrations/001.sql': USERS,
-            'bfloo/config.yaml': configOf(connection.major).replace(
-              `postgres_version: ${connection.major}`,
-              'postgres_version: 19'
-            )
-          },
-          { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
-        );
-
-        const outcome = await review(
-          argsOf('--postgres-version', String(connection.major), '--db', 'main'),
-          repo,
-          shellOf(connection)
-        );
-
-        expect(outcome.exitCode).toBe(0);
-        expect(outcome.stdout).toContain(
-          `\n  ⚠ bfloo/config.yaml has problems, so it was not read: run bfloo to see them. ${MANUAL_FOLDER}config.md\n  Replayed on PostgreSQL ${MASKED_VERSION} (--postgres-version).\n`
-        );
-      });
-
-      test('says it too when the config can’t be read, as the key it holds is not followed either', async () => {
+      test('ends a config that can’t be read as a wrong call too, naming the file', async () => {
         const { connection } = await freshDatabase();
         const repo = addingATable();
         // A file the system won't read: it holds a key, and no permission to read it
@@ -1112,9 +1091,28 @@ describePostgres(
 
         const outcome = await review(argsOf(), repo, shellOf(connection));
 
-        expect(outcome.exitCode).toBe(0);
-        expect(outcome.stdout).toContain(
-          `\n  ⚠ bfloo/config.yaml has problems, so it was not read: run bfloo to see them. ${MANUAL_FOLDER}config.md\n  Replayed on PostgreSQL ${MASKED_VERSION}.\n`
+        expect(outcome.exitCode).toBe(2);
+        expect(outcome.stdout).toBe('');
+        expect(outcome.stderr).toStartWith("✗ bfloo/config.yaml can't be read: ");
+      });
+
+      test('says the variable in the footer when the database given chose the major, and the option when it did', async () => {
+        // A database each: a replay leaves its tables in the one it was given
+        const first = await freshDatabase();
+        const second = await freshDatabase();
+
+        const given = await review(argsOf(), addingATable(), shellOf(first.connection));
+        const asked = await review(
+          argsOf('--postgres-version', String(second.connection.major)),
+          addingATable(),
+          shellOf(second.connection)
+        );
+
+        expect(given.stdout).toContain(
+          `\n  Replayed on PostgreSQL ${MASKED_VERSION} (BFLOO_REPLAY_DATABASE_URL).\n`
+        );
+        expect(asked.stdout).toContain(
+          `\n  Replayed on PostgreSQL ${MASKED_VERSION} (--postgres-version).\n`
         );
       });
     });
@@ -1135,9 +1133,11 @@ describePostgres(
 
         expect(version).toMatch(new RegExp(`^${connection.major}\\.\\d+$`));
         expect(render(outcome.stdout, 0)).toContain(
-          `\n  Replayed on PostgreSQL ${version}.\n  Checked:`
+          `\n  Replayed on PostgreSQL ${version} (BFLOO_REPLAY_DATABASE_URL).\n  Checked:`
         );
-        expect(readFileSync(comment, 'utf8')).toContain(` Replayed on PostgreSQL ${version}._\n`);
+        expect(readFileSync(comment, 'utf8')).toContain(
+          ` Replayed on PostgreSQL ${version}\n(BFLOO_REPLAY_DATABASE_URL)._\n`
+        );
         expect(JSON.parse(readFileSync(record, 'utf8')).postgres_version).toBe(version);
       });
     });
@@ -1407,7 +1407,7 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(0);
       expect(outcome.stdout).toContain(
-        `\n  ⚠ ${WARNING}\n  Replayed on PostgreSQL ${MASKED_VERSION}.\n  Checked:`
+        `\n  ⚠ ${WARNING}\n  Replayed on PostgreSQL ${MASKED_VERSION} (BFLOO_REPLAY_DATABASE_URL).\n  Checked:`
       );
       expect(outcome.stdout.split('git submodules')).toHaveLength(2);
       expect(readFileSync(comment, 'utf8')).toContain(`\n\n_⚠️ ${WARNING.slice(0, 40)}`);
@@ -2196,7 +2196,19 @@ describePostgres("the run's server", () => {
       expect(outcome.exitCode).toBe(0);
     });
 
-    test('does not check --db against a config that has problems: a review needs no config', async () => {
+    test('does not check --db against a folder with no config: a review needs none', async () => {
+      const { connection } = await freshDatabase();
+      const repo = repoWith(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
+      );
+
+      const outcome = await review(argsOf('--db', 'whatever'), repo, shellOf(connection));
+
+      expect(outcome.exitCode).toBe(0);
+    });
+
+    test('ends a config with problems as a wrong call before --db is looked at', async () => {
       const { connection } = await freshDatabase();
       const repo = repoWith(
         { 'migrations/001.sql': USERS, 'bfloo/config.yaml': 'databases: {}\n' },
@@ -2205,7 +2217,9 @@ describePostgres("the run's server", () => {
 
       const outcome = await review(argsOf('--db', 'whatever'), repo, shellOf(connection));
 
-      expect(outcome.exitCode).toBe(0);
+      expect(outcome.exitCode).toBe(2);
+      expect(outcome.stderr).toStartWith('✗ bfloo/config.yaml has ');
+      expect(outcome.stderr).not.toContain('whatever');
     });
 
     test('says the database an entry names is not in the config, with the nearest, and runs nothing', async () => {
@@ -3158,10 +3172,50 @@ describe('bfloo review, --postgres-version and the config’s postgres_version',
     expect(outcome.docker.join('\n')).toContain('postgres:15-alpine@sha256:');
   });
 
-  test('passes over a config with problems, as before, and starts the default image', async () => {
-    const outcome = await reviewed([], {
+  test('ends a config with a key it cannot use as a wrong call, naming the problem, and starts nothing', async () => {
+    const outcome = await reviewed([], { 'bfloo/config.yaml': configOf(19) });
+
+    expect(outcome).toMatchObject({ exitCode: 2, stdout: '', docker: [] });
+    expect(outcome.stderr).toStartWith('✗ bfloo/config.yaml has 1 problem\n');
+    expect(outcome.stderr).toContain(
+      "bfloo/config.yaml:3:23  databases.main.postgres_version\n     postgres_version must be a PostgreSQL major from 15 to 18, not '19'."
+    );
+    expect(outcome.stderr).toContain('Next: put it right in bfloo/config.yaml.');
+    expect(outcome.stderr).toContain(`See every config option: ${MANUAL_FOLDER}config.md`);
+  });
+
+  test('ends a config that is not YAML as a wrong call, naming the problem, and starts nothing', async () => {
+    const outcome = await reviewed([], { 'bfloo/config.yaml': 'databases: [unclosed\n' });
+
+    expect(outcome).toMatchObject({ exitCode: 2, stdout: '', docker: [] });
+    expect(outcome.stderr).toStartWith('✗ bfloo/config.yaml has 1 problem\n');
+    expect(outcome.stderr).toContain('bfloo/config.yaml:2:1');
+    expect(outcome.stderr).toContain(`See every config option: ${MANUAL_FOLDER}config.md`);
+  });
+
+  test('ends a config with problems as a wrong call whatever the options say', async () => {
+    const outcome = await reviewed(['--postgres-version', '17', '--db', 'main'], {
       'bfloo/config.yaml': configOf(19)
     });
+
+    expect(outcome).toMatchObject({ exitCode: 2, stdout: '', docker: [] });
+    expect(outcome.stderr).toStartWith('✗ bfloo/config.yaml has 1 problem\n');
+  });
+
+  test('says the problems of a config it cannot use as the same --json problems, with exit code 2', async () => {
+    const outcome = await reviewed(['--json'], { 'bfloo/config.yaml': configOf(19) });
+    const document: unknown = JSON.parse(outcome.stdout);
+
+    expect(outcome).toMatchObject({ exitCode: 2, stderr: '', docker: [] });
+    expect(document).toMatchObject({
+      problems: [
+        { kind: 'config', file: 'bfloo/config.yaml', path: 'databases.main.postgres_version' }
+      ]
+    });
+  });
+
+  test('replays without a config as before, and starts the default image', async () => {
+    const outcome = await reviewed([]);
 
     expect(outcome.exitCode).toBe(4);
     expect(outcome.docker.join('\n')).toContain('postgres:16-alpine@sha256:');

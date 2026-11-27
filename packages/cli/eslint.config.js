@@ -43,8 +43,7 @@ export default [
       // 2026-11-22) shows beside each side's name; `acceptance` for the file's path and the near
       // misses a danger's row tells (as of 2026-11-23); `config` for the link to every config
       // option (its constants.ts) and `project` for the config's file name (its constants.ts),
-      // which the footer's warning of a config not read and a gate's note of a key it did not
-      // follow name (as of 2026-11-25)
+      // which a gate's note of a key it did not follow names (as of 2026-11-27)
       report: [
         'output',
         'review',

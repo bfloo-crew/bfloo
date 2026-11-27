@@ -168,6 +168,14 @@ describe('majorSourceWords', () => {
         because: { found: 'config', databases: ['main'] }
       } satisfies ReplayExpectation,
       says: '(bfloo/config.yaml)'
+    },
+    {
+      expected: { major: 15, because: { found: 'given' } } satisfies ReplayExpectation,
+      says: '(BFLOO_REPLAY_DATABASE_URL)'
+    },
+    {
+      expected: { follows: 'given' } satisfies ReplayExpectation,
+      says: '(BFLOO_REPLAY_DATABASE_URL)'
     }
   ])('says $says for $expected', ({ expected, says }) => {
     expect(sourceText(expected)).toBe(says);
@@ -184,18 +192,20 @@ describe('majorSourceWords', () => {
         major: 17,
         because: { found: 'database', environment: 'production' }
       } satisfies ReplayExpectation
-    },
-    {
-      name: 'a database given, once read',
-      expected: { major: 17, because: { found: 'given' } } satisfies ReplayExpectation
-    },
-    { name: 'a database given, not yet read', expected: { follows: 'given' } }
+    }
   ] satisfies { name: string; expected: ReplayExpectation }[])(
-    'says nothing for $name: the version the footer shows is its own',
+    'says nothing for $name',
     ({ expected }) => {
       expect(majorSourceWords(expected)).toBeUndefined();
     }
   );
+
+  test('marks the variable as a variable', () => {
+    expect(majorSourceWords({ follows: 'given' })).toContainEqual({
+      text: 'BFLOO_REPLAY_DATABASE_URL',
+      style: 'variable'
+    });
+  });
 
   test('marks the option as a command and the file as a path', () => {
     expect(majorSourceWords({ major: 17, because: { found: 'option' } })).toContainEqual({

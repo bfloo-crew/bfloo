@@ -60,6 +60,54 @@ describe('withoutConfig', () => {
     expect(withoutConfig({ found: 'none' }, CWD, 'text', 4).exitCode).toBe(4);
   });
 
+  test('ends with 2, as bfloo review does, for a config with problems, said as for every command', () => {
+    const loaded = {
+      found: 'problems' as const,
+      file: `${CWD}/bfloo/config.yaml`,
+      problems: [
+        {
+          line: 3,
+          column: 23,
+          path: 'databases.main.postgres_version',
+          message: ['postgres_version must be a PostgreSQL major from 15 to 18, not 19.'],
+          fix: ['postgres_version: 17']
+        }
+      ]
+    };
+
+    const text = withoutConfig(loaded, CWD, 'text', 2);
+    const json = withoutConfig(loaded, CWD, 'json', 2);
+
+    expect(text).toMatchObject({ exitCode: 2, stdout: [] });
+    expect(text.stderr).toEqual(withoutConfig(loaded, CWD).stderr);
+    expect(render(text.stderr, 0)).toContain('✗ bfloo/config.yaml has 1 problem');
+    expect(render(text.stderr, 0)).toContain(
+      'bfloo/config.yaml:3:23  databases.main.postgres_version'
+    );
+    expect(render(text.stderr, 0)).toContain('See every config option: https://');
+    expect(json).toMatchObject({ exitCode: 2, stderr: [] });
+    expect(render(json.stdout, 0)).toContain('"kind":"config"');
+  });
+
+  test('ends with 2 for a config that can’t be read, too', () => {
+    const outcome = withoutConfig(
+      {
+        found: 'unreadable',
+        of: 'config',
+        path: `${CWD}/bfloo/config.yaml`,
+        reason: 'permission denied'
+      },
+      CWD,
+      'text',
+      2
+    );
+
+    expect(outcome.exitCode).toBe(2);
+    expect(render(outcome.stderr, 0)).toBe(
+      "✗ bfloo/config.yaml can't be read: permission denied\n"
+    );
+  });
+
   test('says each case as a --json problem on stdout, the same words', () => {
     const none = withoutConfig({ found: 'none' }, CWD, 'json');
     const unreadable = withoutConfig(

@@ -165,6 +165,77 @@ describe('throwawayVersionProblem', () => {
     expect(plain(given?.next ?? [])).toContain('a PostgreSQL 16 database');
   });
 
+  test('offers --postgres-version first when an image of a supported major meets the default', () => {
+    const problem = throwawayVersionProblem(
+      serverOf('18.1'),
+      GIVEN,
+      { found: 'started', image: 'postgres:18-alpine' },
+      BY_DEFAULT
+    );
+
+    expect(plain(problem?.next ?? [])).toBe(
+      'say --postgres-version 18 to replay on it, use a PostgreSQL 16 image with --postgres-image, or leave the option out and bfloo starts one.'
+    );
+    expect(problem?.next).toContainEqual({ text: '--postgres-version 18', style: 'command' });
+    expect(problem?.next).toContainEqual({ text: '--postgres-image', style: 'command' });
+  });
+
+  test.each([15, 17])('offers the major %i the image runs, whichever it is', (major) => {
+    const problem = throwawayVersionProblem(
+      serverOf(`${major}.2`),
+      GIVEN,
+      { found: 'started', image: `postgres:${major}` },
+      BY_DEFAULT
+    );
+
+    expect(plain(problem?.next ?? [])).toStartWith(
+      `say --postgres-version ${major} to replay on it, use a PostgreSQL 16 image`
+    );
+  });
+
+  test('offers no option for an image of a major bfloo does not work with', () => {
+    const problem = throwawayVersionProblem(
+      serverOf('14.9'),
+      GIVEN,
+      { found: 'started', image: 'postgres:14' },
+      BY_DEFAULT
+    );
+
+    expect(plain(problem?.next ?? [])).toBe(
+      'use a PostgreSQL 16 image with --postgres-image, or leave the option out and bfloo starts one.'
+    );
+  });
+
+  test.each([
+    { name: 'the option', expected: BY_OPTION },
+    { name: 'the config', expected: BY_CONFIG },
+    { name: 'a gate’s database', expected: BY_DATABASE }
+  ])('leaves the next step of an image as it was when $name said the major', ({ expected }) => {
+    const problem = throwawayVersionProblem(
+      serverOf('18.1'),
+      GIVEN,
+      { found: 'started', image: 'postgres:18' },
+      expected
+    );
+
+    expect(plain(problem?.next ?? [])).toBe(
+      `use a PostgreSQL ${expected.major} image with --postgres-image, or leave the option out and bfloo starts one.`
+    );
+  });
+
+  test('leaves the next step of a database given as it was, for the default too', () => {
+    const problem = throwawayVersionProblem(
+      serverOf('18.1'),
+      GIVEN,
+      { found: 'given' },
+      BY_DEFAULT
+    );
+
+    expect(plain(problem?.next ?? [])).toBe(
+      'give a PostgreSQL 16 database in BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.'
+    );
+  });
+
   test('puts an IPv6 address in brackets, as every message does', () => {
     const problem = throwawayVersionProblem(
       serverOf('18.1'),

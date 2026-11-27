@@ -5,7 +5,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asCommand, say } from '@bfloo/words';
+import { asCommand, asVariable, say } from '@bfloo/words';
 
 import { type Accepting, acceptingOf, NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS } from '../acceptance/constants.ts';
@@ -362,25 +362,14 @@ describe('commentOf', () => {
       expect(comment).not.toContain('(--postgres-version)');
     });
 
-    test('says in italics, under the checks, that a config with problems was not read, with the link', () => {
-      const comment = commentOf(recordOf(), undefined, undefined, { configProblems: true });
-      const lines = comment.split('\n');
-      const scope = lines.indexOf(SCOPE[0] ?? '');
-      const warning = lines.slice(scope + SCOPE.length + 1, scope + SCOPE.length + 3);
-
-      expect(warning.join(' ')).toBe(
-        '_⚠️ bfloo/config.yaml has problems, so it was not read: run bfloo to see them._ [Every config option](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md)'
-      );
-      expect(comment.split('has problems')).toHaveLength(2);
-    });
-
-    test('says the submodules’ warning first and the config’s under it, both in italics', () => {
-      const comment = commentOf(recordOf({ submodules: true }), undefined, undefined, {
-        configProblems: true
+    test('says the variable after the version when the database given chose the major', () => {
+      const comment = commentOf(recordOf({ postgresVersion: '15.20' }), undefined, undefined, {
+        source: say`(${asVariable('BFLOO_REPLAY_DATABASE_URL')})`
       });
 
-      expect(comment.indexOf('git submodules')).toBeGreaterThan(0);
-      expect(comment.indexOf('git submodules')).toBeLessThan(comment.indexOf('has problems'));
+      expect(comment.replace(/\n(?=\S)/g, ' ')).toContain(
+        'Replayed on PostgreSQL 15.20 (BFLOO_REPLAY_DATABASE_URL).'
+      );
     });
 
     test.each([
