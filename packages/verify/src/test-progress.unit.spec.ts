@@ -1,5 +1,6 @@
-// Reading a run of the tests: the live line from the progress file and the failures seen, and what
-// the run came to from the packages' summaries, on lines as `bun run --workspaces` writes them
+// Reading a run of the tests: the live line of the run's percent, files and tests passed, from the
+// progress file and the failures seen, and what the run came to from the packages' summaries, on
+// lines as `bun run --workspaces` writes them
 
 import { describe, expect, test } from 'bun:test';
 
@@ -327,55 +328,55 @@ describe('createTestProgress, milestone', () => {
 
 describe('createTestProgress, the files done', () => {
   test('adds the files of the lanes that ended to those that ended since', () => {
-    const progress = createTestProgress(undefined, PACKAGES);
+    const progress = createTestProgress(counted({ cli: 127 }), PACKAGES);
 
     progress.ticks(
       `${announced('cli', 127)}${filesEnded('cli', 121)}${laneEnded('cli', 121)}${filesEnded('cli', 2)}${ticks('cli', 1)}`
     );
 
-    expect(progress.live()).toBe('@bfloo/cli · 1 passed · 123 of 127 files');
+    expect(progress.live()).toBe('96% · 123 of 127 files · 1 passed');
   });
 
   test('counts a file that died before its end was noted when its lane ends', () => {
     // Three files, one of which died with no `file` line: the lane's line makes it three
-    const progress = createTestProgress(undefined, PACKAGES);
+    const progress = createTestProgress(counted({ cli: 3 }), PACKAGES);
 
     progress.ticks(`${announced('cli', 3)}${filesEnded('cli', 2)}${ticks('cli', 1)}`);
     const before = progress.live();
     progress.ticks(`${announced('cli', 3)}${filesEnded('cli', 2)}${laneEnded('cli', 3)}`);
 
     expect([before, progress.live()]).toEqual([
-      '@bfloo/cli · 1 passed · 2 of 3 files',
-      '@bfloo/cli · 0 passed · 3 of 3 files'
+      '66% · 2 of 3 files · 1 passed',
+      '99% · 3 of 3 files · 0 passed'
     ]);
   });
 
   test('never shows more files done than the package announced', () => {
-    const progress = createTestProgress(undefined, PACKAGES);
+    const progress = createTestProgress(counted({ cli: 5 }), PACKAGES);
 
     progress.ticks(`${announced('cli', 5)}${filesEnded('cli', 7)}`);
 
-    expect(progress.live()).toBe('@bfloo/cli · 0 passed · 5 of 5 files');
+    expect(progress.live()).toBe('99% · 5 of 5 files · 0 passed');
   });
 
   test('keeps each package’s files apart as their lines interleave', () => {
-    const progress = createTestProgress(undefined, PACKAGES);
+    const progress = createTestProgress(counted({ cli: 10, words: 4 }), PACKAGES);
 
     progress.ticks(
       `${announced('cli', 10)}${announced('words', 4)}${filesEnded('cli', 3)}${filesEnded('words', 4)}${laneEnded('words', 4)}${filesEnded('cli', 2)}`
     );
 
-    expect(progress.live()).toBe('@bfloo/cli · 0 passed · 5 of 10 files');
+    expect(progress.live()).toBe('64% · 9 of 14 files · 0 passed');
   });
 
   test('ignores a lane line with no number', () => {
-    const progress = createTestProgress(undefined, PACKAGES);
+    const progress = createTestProgress(counted({ cli: 4 }), PACKAGES);
 
     progress.ticks(
       `@bfloo/cli\tlane\n@bfloo/cli\tlane\tmany\n${announced('cli', 4)}${filesEnded('cli', 1)}`
     );
 
-    expect(progress.live()).toBe('@bfloo/cli · 0 passed · 1 of 4 files');
+    expect(progress.live()).toBe('25% · 1 of 4 files · 0 passed');
   });
 });
 
@@ -403,20 +404,28 @@ describe('createTestProgress, live', () => {
     expect(createTestProgress(undefined, PACKAGES).live()).toBeUndefined();
   });
 
-  test('shows the package and the tests passed, a count of this run alone', () => {
+  test('shows the tests passed alone with no count, a count of this run alone', () => {
     const progress = createTestProgress(undefined, PACKAGES);
 
     progress.ticks(ticks('cli', 1367));
 
-    expect(progress.live()).toBe('@bfloo/cli · 1,367 passed');
+    expect(progress.live()).toBe('1,367 passed');
   });
 
-  test('shows the package of the last test that ended', () => {
+  test('shows the tests passed alone with no count, whatever the packages announce', () => {
+    const progress = createTestProgress(undefined, PACKAGES);
+
+    progress.ticks(`${announced('cli', 127)}${ticks('cli', 9)}${filesEnded('cli', 42)}`);
+
+    expect(progress.live()).toBe('9 passed');
+  });
+
+  test('names no package: the tests of every package are added up', () => {
     const progress = createTestProgress(undefined, PACKAGES);
 
     progress.ticks(`${ticks('terminal', 3)}${ticks('words', 2)}`);
 
-    expect(progress.live()).toBe('@bfloo/words · 5 passed');
+    expect(progress.live()).toBe('5 passed');
   });
 
   test('leaves a last line that has not ended out of the count', () => {
@@ -424,51 +433,142 @@ describe('createTestProgress, live', () => {
 
     progress.ticks(`${ticks('cli', 4)}@bfloo/cli\tte`);
 
-    expect(progress.live()).toBe('@bfloo/cli · 4 passed');
+    expect(progress.live()).toBe('4 passed');
   });
 
-  test('shows the files done out of the files the lane announced', () => {
-    const progress = createTestProgress(undefined, PACKAGES);
+  test('shows the percent, the files done out of the run’s total and the tests passed', () => {
+    const progress = createTestProgress(counted({ cli: 127 }), PACKAGES);
 
     progress.ticks(`${announced('cli', 127)}${ticks('cli', 1367)}${filesEnded('cli', 42)}`);
 
-    expect(progress.live()).toBe('@bfloo/cli · 1,367 passed · 42 of 127 files');
+    expect(progress.live()).toBe('33% · 42 of 127 files · 1,367 passed');
   });
 
-  test('shows no files before the first has ended, as 0 of the total', () => {
-    const progress = createTestProgress(undefined, PACKAGES);
+  test('shows the files done and the total with thousands separated', () => {
+    const progress = createTestProgress(counted({ cli: 1500, words: 1000 }), PACKAGES);
+
+    progress.ticks(`${filesEnded('cli', 1400)}${ticks('words', 1)}`);
+
+    expect(progress.live()).toBe('56% · 1,400 of 2,500 files · 1 passed');
+  });
+
+  test('shows 0% before the first file has ended, as 0 of the total', () => {
+    const progress = createTestProgress(counted({ cli: 127 }), PACKAGES);
 
     progress.ticks(announced('cli', 127));
 
-    expect(progress.live()).toBe('@bfloo/cli · 0 passed · 0 of 127 files');
+    expect(progress.live()).toBe('0% · 0 of 127 files · 0 passed');
+  });
+
+  test('says file for a run of one', () => {
+    const progress = createTestProgress(counted({ words: 1 }), PACKAGES);
+
+    progress.ticks(ticks('words', 1));
+
+    expect(progress.live()).toBe('0% · 0 of 1 file · 1 passed');
   });
 
   test('adds up the files of the two lanes of a package', () => {
-    const progress = createTestProgress(undefined, PACKAGES);
+    const progress = createTestProgress(counted({ cli: 127 }), PACKAGES);
 
     progress.ticks(
       `${announced('cli', 121)}${filesEnded('cli', 121)}${announced('cli', 6)}${filesEnded('cli', 2)}`
     );
 
-    expect(progress.live()).toBe('@bfloo/cli · 0 passed · 123 of 127 files');
+    expect(progress.live()).toBe('96% · 123 of 127 files · 0 passed');
   });
 
-  test("counts the files of the package shown, not those of an earlier package's", () => {
-    const progress = createTestProgress(undefined, PACKAGES);
+  test('tells the run, not a package, as the packages’ lines interleave: one rising line', () => {
+    const progress = createTestProgress(counted({ terminal: 10, cli: 30, words: 10 }), PACKAGES);
+    const lines: (string | undefined)[] = [];
 
-    progress.ticks(
-      `${announced('terminal', 14)}${filesEnded('terminal', 14)}${announced('words', 1)}${filesEnded('words', 1)}`
-    );
+    // Each reading is the file as it stands, the last package of its last line changing
+    let file = `${announced('cli', 30)}${filesEnded('cli', 5)}`;
+    progress.ticks(file);
+    lines.push(progress.live());
+    file += `${announced('terminal', 10)}${filesEnded('terminal', 4)}`;
+    progress.ticks(file);
+    lines.push(progress.live());
+    file += `${filesEnded('cli', 5)}${ticks('words', 2)}`;
+    progress.ticks(file);
+    lines.push(progress.live());
+    file += `${filesEnded('terminal', 6)}${laneEnded('terminal', 10)}`;
+    progress.ticks(file);
+    lines.push(progress.live());
 
-    expect(progress.live()).toBe('@bfloo/words · 0 passed · 1 of 1 file');
+    expect(lines).toEqual([
+      '10% · 5 of 50 files · 0 passed',
+      '18% · 9 of 50 files · 0 passed',
+      '28% · 14 of 50 files · 2 passed',
+      '40% · 20 of 50 files · 2 passed'
+    ]);
   });
 
-  test('shows no files part for a package that announced no lane', () => {
-    const progress = createTestProgress(undefined, PACKAGES);
+  test('never takes the percent back when a package announces more files than were counted', () => {
+    const progress = createTestProgress(counted({ cli: 10 }), PACKAGES);
+    progress.ticks(filesEnded('cli', 5));
+    const before = progress.live();
+
+    progress.ticks(`${announced('cli', 20)}${filesEnded('cli', 5)}`);
+
+    expect([before, progress.live()]).toEqual([
+      '50% · 5 of 10 files · 0 passed',
+      '50% · 5 of 20 files · 0 passed'
+    ]);
+  });
+
+  test('rises again once the files done pass the held percent', () => {
+    const progress = createTestProgress(counted({ cli: 10 }), PACKAGES);
+    progress.ticks(filesEnded('cli', 5));
+    progress.live();
+    progress.ticks(`${announced('cli', 20)}${filesEnded('cli', 5)}`);
+    progress.live();
+
+    progress.ticks(`${announced('cli', 20)}${filesEnded('cli', 15)}`);
+
+    expect(progress.live()).toBe('75% · 15 of 20 files · 0 passed');
+  });
+
+  test('shows 99% at 999 of 1,000 files', () => {
+    const progress = createTestProgress(counted({ cli: 1000 }), PACKAGES);
+
+    progress.ticks(`${announced('cli', 1000)}${filesEnded('cli', 999)}`);
+
+    expect(progress.live()).toBe('99% · 999 of 1,000 files · 0 passed');
+  });
+
+  test('never shows 100% when the files done equal the total', () => {
+    const progress = createTestProgress(counted({ cli: 4 }), PACKAGES);
+
+    progress.ticks(`${announced('cli', 4)}${filesEnded('cli', 4)}${laneEnded('cli', 4)}`);
+
+    expect(progress.live()).toBe('99% · 4 of 4 files · 0 passed');
+  });
+
+  test('moves the percent when a crashed file is counted at the end of its lane', () => {
+    // Four files, two of which died with no `file` line: only the lane's line counts them
+    const progress = createTestProgress(counted({ cli: 4 }), PACKAGES);
+    progress.ticks(`${announced('cli', 4)}${filesEnded('cli', 2)}`);
+    const before = progress.live();
+
+    progress.ticks(`${announced('cli', 4)}${filesEnded('cli', 2)}${laneEnded('cli', 3)}`);
+
+    expect([before, progress.live()]).toEqual([
+      '50% · 2 of 4 files · 0 passed',
+      '75% · 3 of 4 files · 0 passed'
+    ]);
+  });
+
+  test('tells the count made before for a package that has announced nothing yet', () => {
+    const progress = createTestProgress(counted({ cli: 127, words: 3 }), PACKAGES);
 
     progress.ticks(`${announced('cli', 127)}${ticks('words', 2)}${filesEnded('words', 1)}`);
 
-    expect(progress.live()).toBe('@bfloo/words · 2 passed');
+    expect(progress.live()).toBe('0% · 1 of 130 files · 2 passed');
+  });
+
+  test('says nothing before a line, even with a count', () => {
+    expect(createTestProgress(counted({ cli: 127 }), PACKAGES).live()).toBeUndefined();
   });
 
   test('passes over a line it does not know, and an announcement with no number', () => {
@@ -476,7 +576,7 @@ describe('createTestProgress, live', () => {
 
     progress.ticks(`@bfloo/cli\tsomething\n@bfloo/cli\tfiles\tmany\n\n${ticks('cli', 1)}`);
 
-    expect(progress.live()).toBe('@bfloo/cli · 1 passed');
+    expect(progress.live()).toBe('1 passed');
   });
 
   test('takes the progress file as it stands, so a later reading replaces an earlier', () => {
@@ -485,7 +585,7 @@ describe('createTestProgress, live', () => {
 
     progress.ticks(ticks('cli', 9));
 
-    expect(progress.live()).toBe('@bfloo/cli · 9 passed');
+    expect(progress.live()).toBe('9 passed');
   });
 
   test('takes a test that failed off the count, as its end was noted all the same', () => {
@@ -494,7 +594,7 @@ describe('createTestProgress, live', () => {
 
     progress.output('stdout', '@bfloo/cli test: (fail) thing > fails here [0.12ms]\n');
 
-    expect(progress.live()).toBe('@bfloo/cli · 9 passed');
+    expect(progress.live()).toBe('9 passed');
   });
 
   test('counts a failure whose line came in two pieces once', () => {
@@ -504,7 +604,7 @@ describe('createTestProgress, live', () => {
     progress.output('stderr', '@bfloo/cli test: (fail) thing > fa');
     progress.output('stderr', 'ils here [0.12ms]\n');
 
-    expect(progress.live()).toBe('@bfloo/cli · 9 passed');
+    expect(progress.live()).toBe('9 passed');
   });
 
   test('does not take a line that only mentions a failure for one', () => {
@@ -514,7 +614,7 @@ describe('createTestProgress, live', () => {
     progress.output('stdout', '@bfloo/cli test: expected (fail) in the output\n');
     progress.output('stdout', '(fail) with no package\n');
 
-    expect(progress.live()).toBe('@bfloo/cli · 10 passed');
+    expect(progress.live()).toBe('10 passed');
   });
 });
 
@@ -558,7 +658,7 @@ describe('createTestProgress, with colour', () => {
 
     progress.output('stdout', '@bfloo/cli test: \x1b[31m(fail)\x1b[0m thing > fails [0.12ms]\n');
 
-    expect(progress.live()).toBe('@bfloo/cli · 9 passed');
+    expect(progress.live()).toBe('9 passed');
   });
 
   test('reads a summary Bun coloured', () => {

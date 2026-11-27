@@ -11,12 +11,13 @@
 // of 2026-11-27). A package's files done are the files of its ended lanes plus its `file` lines
 // since its last `lane` line, never more than it announced: a file that dies before its end is
 // noted is counted when its lane ends. The packages run at the same time, so their lines
-// interleave, but each package's own are in order. The spinner's live line counts the files done
-// against the package's own announcement. CI's shares count the files done, across all packages,
-// against the run's total: for each package, what a count only run of the test script announced
-// (`announcedByPackage`), replaced by the package's real announcement once it comes, so the total
-// can move as the run goes on; each tenth of it is told once, in order and never going back, each
-// of them even when several are crossed between two polls
+// interleave, but each package's own are in order. Both the spinner's live line and CI's shares
+// count the files done, across all packages, against the run's total: for each package, what a
+// count only run of the test script announced (`announcedByPackage`), replaced by the package's
+// real announcement once it comes, so the total can move as the run goes on. The live line shows
+// the run's percent (never going back, never 100), those files and the tests passed; each tenth
+// of the run is told to CI once, in order and never going back, each of them even when several
+// are crossed between two polls
 
 import { withoutControlCodes } from './plain-text.ts';
 import {
@@ -89,10 +90,14 @@ export interface TestProgress {
    * A failed test is subtracted only once its package prints its `(fail)` lines, at the end of its
    * run, so until then the count can include failures.
    *
-   * @returns The package being tested, the tests passed so far and the spec files done out of the
-   * package's announcement, as `@bfloo/cli · 1,367 passed · 42 of 127 files`: only what this run
-   * knows, never a count remembered from an earlier run, and no files part before the package has
-   * announced its files; or nothing while the progress file is empty. A spec file that dies
+   * @returns The run's percent, the spec files done out of the run's total (the same as
+   * {@link milestone} tells against) and the tests passed so far, as
+   * `56% · 170 of 302 files · 4,210 passed`: only what this run knows, never a count remembered
+   * from an earlier run. The percent is a high-water mark, never going back when the total grows,
+   * and never above 99 while the run goes on, so after the total grows it may stand above the
+   * files shown beside it; the total grows only when a package runs more files than counted,
+   * which fails the Tests check (`count differs`). With no count to tell against, the tests passed
+   * alone (`4,210 passed`); nothing while the progress file is empty. A spec file that dies
    * before its end is noted is counted done when its lane ends, so a finished run shows all its
    * files, never more than announced.
    */
@@ -203,16 +208,17 @@ export function createTestProgress(
   packages: readonly string[]
 ): TestProgress {
   // 1. What is read so far: the lines of a stream not yet ended, the failed tests seen, how many
-  // tests ended and the package of the last line of the progress file, each package's files
-  // announced, in lanes that ended and since, the tenth last told, and each package's summaries
-  // added up
+  // tests ended and whether the progress file holds a line, each package's files
+  // announced, in lanes that ended and since, the tenth last told, the percent last shown on the
+  // live line, and each package's summaries added up
   const partial = { stdout: '', stderr: '' };
   let failures = 0;
   let ended = 0;
-  let current: string | undefined;
+  let lineSeen = false;
   const tallies = new Map<string, FileTally>();
   let logs: string[] = [];
   let toldTenth = 0;
+  let shownPercent = 0;
   const summaries = new Map<string, { passed: number; failed: number }>();
 
   // 2. One line of the run: a failed test, or a number of a package's summary
@@ -252,7 +258,23 @@ export function createTestProgress(
     return cap === undefined ? reported : Math.min(cap, reported);
   };
 
-  // 4. A stream's text added to what it held, its whole lines read and its last piece kept
+  // 4. The run's files done and total, as `live` and `milestone` both tell them: over the counted
+  // packages, each one's total its real announcement where it came and its count before; none
+  // without a count, or when the total is nothing
+  const runFiles = () => {
+    if (counted === undefined) {
+      return undefined;
+    }
+    let total = 0;
+    let done = 0;
+    for (const [name, files] of counted) {
+      total += tallies.get(name)?.announced ?? files;
+      done += filesDone(name, files);
+    }
+    return total > 0 ? { done, total } : undefined;
+  };
+
+  // 5. A stream's text added to what it held, its whole lines read and its last piece kept
   const take = (source: 'stdout' | 'stderr', text: string) => {
     const lines = `${partial[source]}${text}`.split('\n');
     partial[source] = lines.pop() ?? '';
@@ -267,7 +289,7 @@ export function createTestProgress(
       // 1. The whole lines of the file, read afresh as it stands
       const lines = text.split('\n').slice(0, -1);
       ended = 0;
-      current = undefined;
+      lineSeen = false;
       tallies.clear();
       logs = [];
 
@@ -278,7 +300,7 @@ export function createTestProgress(
         if (name === undefined || name === '') {
           continue;
         }
-        current = name;
+        lineSeen = true;
         const tally = tallies.get(name) ?? { announced: undefined, lanes: 0, pending: 0 };
         tallies.set(name, tally);
         const number = /^\d+$/.test(value ?? '') ? Number(value) : undefined;
@@ -314,43 +336,37 @@ export function createTestProgress(
 
     live() {
       // 1. Nothing to show before the progress file holds a line
-      if (current === undefined) {
+      if (!lineSeen) {
         return undefined;
       }
 
       // 2. The tests that passed: those that ended, less the failures seen
-      const passed = Math.max(0, ended - failures);
-      const tests = `${current} · ${thousands(passed)} passed`;
+      const passed = `${thousands(Math.max(0, ended - failures))} passed`;
 
-      // 3. The files done out of the package's announcement, once it has made one
-      const total = tallies.get(current)?.announced ?? 0;
-      return total === 0
-        ? tests
-        : `${tests} · ${thousands(filesDone(current, undefined))} of ${thousands(total)} ${total === 1 ? 'file' : 'files'}`;
+      // 3. With no count to tell against, the tests passed alone
+      const run = runFiles();
+      if (run === undefined) {
+        return passed;
+      }
+
+      // 4. The percent of the run's files done, held as a high-water mark so a total that grows
+      // never takes it back, and below 100 while the run goes on: the check's own end says 100
+      shownPercent = Math.max(shownPercent, Math.min(Math.floor((run.done * 100) / run.total), 99));
+      const { done, total } = run;
+      return `${shownPercent}% · ${thousands(done)} of ${thousands(total)} ${total === 1 ? 'file' : 'files'} · ${passed}`;
     },
 
     milestone() {
-      // 1. Nothing without a count to tell against
-      if (counted === undefined) {
+      // 1. The run's files done and total; nothing without a count to tell against
+      const run = runFiles();
+      if (run === undefined) {
         return [];
       }
 
-      // 2. The run's total and the files done in the counted packages: each package's real
-      // announcement where it came, its count before; none of them is a total of nothing
-      let total = 0;
-      let done = 0;
-      for (const [name, files] of counted) {
-        total += tallies.get(name)?.announced ?? files;
-        done += filesDone(name, files);
-      }
-      if (total <= 0) {
-        return [];
-      }
+      // 2. The tenth the files done have reached, whole tenths only; the end is not a milestone
+      const reached = Math.min(Math.floor((run.done * TENTHS) / run.total), TENTHS - 1);
 
-      // 3. The tenth the files done have reached, whole tenths only; the end is not a milestone
-      const reached = Math.min(Math.floor((done * TENTHS) / total), TENTHS - 1);
-
-      // 4. Every tenth after the last one told, up to this one, in order; the next call starts
+      // 3. Every tenth after the last one told, up to this one, in order; the next call starts
       // from this one, so no tenth is told twice, and a total that grew tells none until the
       // share passes the tenth it had
       const told: number[] = [];

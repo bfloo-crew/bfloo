@@ -106,9 +106,12 @@ ends, and a line for each lane that ends, with its file count) and from the line
 itself knows, never a count remembered from an earlier run, so it reads the same locally and in
 CI; a package's files done are those of its ended lanes plus its files ended since its last lane
 line, never more than it announced, so a file that dies before its end is noted is counted when
-its lane ends (as of 2026-11-27); it shows the files done out of the package's announcement, as
-`@bfloo/cli · 1,367 passed · 42 of 127 files`, and, for CI's log, which can't redraw a line, each
-tenth of the run's spec files done across the counted packages, against a total that is, for each
+its lane ends (as of 2026-11-27); its live line shows the run, not a package: the
+percent, the files done out of the run's total and the tests passed, as
+`56% · 170 of 302 files · 4,210 passed`, the same files and total as CI's tenths below, the
+percent never going back when the total grows and never above 99 while the run goes on (the check's
+own line ends it), and with no count the tests passed alone (as of 2026-11-28); and, for CI's
+log, which can't redraw a line, each tenth of the run's spec files done across the counted packages, against a total that is, for each
 package, what a count only run of the test script announced (`checklist.ts` makes it first, on
 every run) until the package's real run announces its own files, so the total can move: one that
 grows waits for the share to pass the next tenth, one that shrinks tells each tenth it crosses,

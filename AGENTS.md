@@ -69,8 +69,10 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
 - `bun run verify` — the checks of the code and the lockfile, one at a time: the Bun version
   against `packageManager`, the lockfile (`bun.lock` only, every package from the npm registry, in
   step with each package.json), formatting, types, lint and the tests. A line per check, and on a
-  terminal a spinner with its time and, for the tests, the count passed so far (this run's own,
-  never one remembered from an earlier run). The output of a failed check is cut to 150 lines
+  terminal a spinner with its time and, for the tests, the run's percent, the spec files done out
+  of the total and the count passed so far (`56% · 170 of 302 files · 4,210 passed`, this run's
+  own, never one remembered from an earlier run; the percent never goes back, nor reaches 100
+  before the check's own line). The output of a failed check is cut to 150 lines
   (not in CI). A failed Tests check shows each lane that failed under its own line
   (`Quick lane, PostgreSQL 18`), with its failing tests whole, and nothing of what passed; then
   the path of the harness's log of the run (`Failed tests' full output: <path>`, `-q` too), or,

@@ -176,9 +176,9 @@ A test sits beside the code it covers, under `src/`, and its name says which kin
   each spec file ends. Every line goes through one writer, `progress-notes.ts`: one short append,
   which keeps whole the lines of processes writing at once, such as the workers of a lane and the
   packages' test scripts, which run at the same time (as of 2026-11-27); a spec holds it with 16
-  processes. So `verify` can show the tests passed and the files done out of the total
-  (`@bfloo/cli · 1,367 passed · 42 of 127 files`), and the path of the log of a failed run
-  ([the log of a failed run](#the-log-of-a-failed-run)); they write nothing otherwise. What
+  processes. So `verify` can show the run's percent, the files done out of the total and the
+  tests passed (`56% · 170 of 302 files · 4,210 passed`, of the whole run, never of one package),
+  and the path of the log of a failed run ([the log of a failed run](#the-log-of-a-failed-run)); they write nothing otherwise. What
   `verify` reads from the file: `files` and a number, once as a package's run starts, which it
   holds to the count it made before (below); `test` as each test ends; `file` as each spec file
   ends; `lane` and a number after each lane's `bun test` ends, which it counts as that many files
