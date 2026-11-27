@@ -174,6 +174,29 @@ export function postgresMajorOf(value: unknown): PostgresMajor | undefined {
   return POSTGRES_MAJORS.find((major) => major === value || String(major) === value);
 }
 
+/**
+ * Words the version that ends the title of a suite declared `versions: 'every'`, so a failure
+ * names its version. The one place the suffix is written: `describePostgres` appends it to the
+ * title and {@link versionPatternOf} matches it, so the two cannot drift.
+ *
+ * @param major - The major of the server the suite runs on.
+ * @returns The suffix, such as `(PostgreSQL 17)`.
+ */
+export function versionSuffixOf(major: PostgresMajor): string {
+  return `(PostgreSQL ${major})`;
+}
+
+/**
+ * Builds the test name pattern that matches the suites of one major: the {@link versionSuffixOf}
+ * of the major, escaped so Bun reads it as a regular expression that means the text itself.
+ *
+ * @param major - The major whose suites the pattern picks.
+ * @returns The pattern, such as `\(PostgreSQL 17\)`.
+ */
+export function versionPatternOf(major: PostgresMajor): string {
+  return versionSuffixOf(major).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 // What a stage's image reads as: PostgreSQL's alpine image, its tag's major, pinned by digest
 const STAGE_IMAGE = /^postgres:(\d+)-alpine@sha256:[0-9a-f]{64}$/;
 

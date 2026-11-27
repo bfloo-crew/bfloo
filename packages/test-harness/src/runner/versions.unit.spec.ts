@@ -1,7 +1,8 @@
 // What the test script decides about PostgreSQL majors from facts: which majors a run takes (a
 // whole run, a path, a test name pattern, the variable's values, a wrong one), whether a file's
 // text declares a suite for every major, the passes and the files each runs, the count of files,
-// the name of a pass's lane, and the words of the lines the script prints
+// the name of a pass's lane, the flags of a pass (a version's test name pattern, joined to the
+// person's), and the words of the lines the script prints
 
 import { describe, expect, test } from 'bun:test';
 
@@ -10,6 +11,7 @@ import {
   countFiles,
   everyInContainerLaneProblem,
   everyOutsideProblem,
+  flagsOfPass,
   holdsEverySuite,
   laneOfPass,
   planPasses,
@@ -68,8 +70,13 @@ describe('versionsOf', () => {
     expect(versionsOf('18', filters, flags)).toEqual({ majors: [18], defaulted: false });
   });
 
+  test('reads an empty variable as unset: a whole run takes the four, a run given a path takes 16', () => {
+    expect(versionsOf('', [], [])).toEqual({ majors: ALL, defaulted: false });
+    expect(versionsOf('', ['src/config'], [])).toEqual({ majors: [16], defaulted: true });
+    expect(versionsOf('', [], ['-t', 'reads'])).toEqual({ majors: [16], defaulted: true });
+  });
+
   test.each([
-    { value: '' },
     { value: '14' },
     { value: '19' },
     { value: '016' },
@@ -82,6 +89,78 @@ describe('versionsOf', () => {
     expect(versionsOf(value, [], [])).toEqual({
       problem: `BFLOO_TEST_POSTGRES_VERSIONS must be all, 15, 16, 17, 18: it holds ${JSON.stringify(value)}.`
     });
+  });
+});
+
+// The pattern a pass on 17 adds for its version
+const VERSION_17 = String.raw`\(PostgreSQL 17\)`;
+
+// The pattern that joins the version's to the person's `x`
+const JOINED_17 = String.raw`^(?=[\s\S]*\(PostgreSQL 17\))(?=[\s\S]*?(?:x))`;
+
+describe('flagsOfPass', () => {
+  test('gives a pass on another major the pattern for its version when the person gave none', () => {
+    expect(flagsOfPass([], 17)).toEqual([`--test-name-pattern=${VERSION_17}`]);
+    expect(flagsOfPass(['--bail'], 15)).toEqual([
+      '--bail',
+      String.raw`--test-name-pattern=\(PostgreSQL 15\)`
+    ]);
+  });
+
+  test.each([
+    { given: '-t x', flags: ['-t', 'x'], expected: ['-t', JOINED_17] },
+    { given: '-t=x', flags: ['-t=x'], expected: [`-t=${JOINED_17}`] },
+    {
+      given: '--test-name-pattern x',
+      flags: ['--test-name-pattern', 'x'],
+      expected: ['--test-name-pattern', JOINED_17]
+    },
+    {
+      given: '--test-name-pattern=x',
+      flags: ['--test-name-pattern=x'],
+      expected: [`--test-name-pattern=${JOINED_17}`]
+    },
+    {
+      given: '-t x among other flags',
+      flags: ['--bail', '-t', 'x', '--timeout', '5'],
+      expected: ['--bail', '-t', JOINED_17, '--timeout', '5']
+    }
+  ])('replaces the pattern the person gave ($given) with one that needs both, never two', (run) => {
+    expect(flagsOfPass(run.flags, 17)).toEqual([...run.expected]);
+  });
+
+  test.each([
+    { flags: [] },
+    { flags: ['-t', 'x'] },
+    { flags: ['-t=x'] },
+    { flags: ['--test-name-pattern', 'x'] },
+    { flags: ['--test-name-pattern=x', '--bail'] }
+  ])('leaves the primary pass the flags $flags as given', ({ flags }) => {
+    expect(flagsOfPass(flags, 16)).toEqual([...flags]);
+  });
+
+  test('builds a pattern Bun reads as a regular expression that matches the version and the pattern', () => {
+    const joined = new RegExp(JOINED_17);
+
+    expect(joined.test('the run server (PostgreSQL 17) reads x')).toBe(true);
+    expect(joined.test('the run server (PostgreSQL 17) reads y')).toBe(false);
+    expect(joined.test('the run server (PostgreSQL 16) reads x')).toBe(false);
+  });
+
+  test("keeps an alternation of the person's inside its group, so each side needs the version", () => {
+    const joined = new RegExp(flagsOfPass(['-t', 'a|b'], 17)[1] ?? '');
+
+    expect(joined.test('x (PostgreSQL 17) a')).toBe(true);
+    expect(joined.test('x (PostgreSQL 17) b')).toBe(true);
+    expect(joined.test('x a')).toBe(false);
+    expect(joined.test('x b')).toBe(false);
+  });
+
+  test("keeps the person's ^ at the start of the test's full name, the suite's title", () => {
+    const joined = new RegExp(flagsOfPass(['-t', '^readSnapshot'], 17)[1] ?? '');
+
+    expect(joined.test('readSnapshot s (PostgreSQL 17)')).toBe(true);
+    expect(joined.test('x readSnapshot (PostgreSQL 17)')).toBe(false);
   });
 });
 
