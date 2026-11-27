@@ -44,44 +44,36 @@ describe('the Databases section of the config page', () => {
   });
 
   test('passes a table that lists every key, and reads no table of another section', () => {
-    expect(
-      databaseKeyProblems(['postgres_version'], pageOf('| `postgres_version` | The major |'))
-    ).toEqual([]);
+    expect(databaseKeyProblems(['version'], pageOf('| `version` | The major |'))).toEqual([]);
   });
 
   test('refuses a page with no Databases section', () => {
-    expect(databaseKeyProblems(['postgres_version'], '# `bfloo/config.yaml`\n')).toEqual([
+    expect(databaseKeyProblems(['version'], '# `bfloo/config.yaml`\n')).toEqual([
       'manual/cli/config.md has no section headed "### Databases"'
     ]);
   });
 
   test('refuses a key the schema takes that the table leaves out', () => {
-    expect(
-      databaseKeyProblems(['postgres_version', 'timezone'], pageOf('| `postgres_version` | x |'))
-    ).toEqual(['manual/cli/config.md: does not list timezone, which a database takes']);
+    expect(databaseKeyProblems(['version', 'timezone'], pageOf('| `version` | x |'))).toEqual([
+      'manual/cli/config.md: does not list timezone, which a database takes'
+    ]);
   });
 
   test('refuses a key the table lists that the schema does not take', () => {
     expect(
-      databaseKeyProblems(
-        ['postgres_version'],
-        pageOf('| `postgres_version` | x |', '| `bogus` | x |')
-      )
+      databaseKeyProblems(['version'], pageOf('| `version` | x |', '| `bogus` | x |'))
     ).toEqual(['manual/cli/config.md: lists bogus, which a database does not take']);
   });
 
   test('refuses a key listed twice', () => {
     expect(
-      databaseKeyProblems(
-        ['postgres_version'],
-        pageOf('| `postgres_version` | x |', '| `postgres_version` | y |')
-      )
+      databaseKeyProblems(['version'], pageOf('| `version` | x |', '| `version` | y |'))
     ).toEqual(['manual/cli/config.md: lists a database key twice']);
   });
 
   test('refuses a section with a table of no keys when the schema takes one', () => {
-    expect(databaseKeyProblems(['postgres_version'], pageOf())).toEqual([
-      'manual/cli/config.md: does not list postgres_version, which a database takes'
+    expect(databaseKeyProblems(['version'], pageOf())).toEqual([
+      'manual/cli/config.md: does not list version, which a database takes'
     ]);
   });
 });

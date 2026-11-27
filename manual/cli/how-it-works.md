@@ -17,10 +17,10 @@ The Bfloo CLI does not read your migration files. It runs your own migrate comma
    does, because your migrations would run on someone's data. It also reads the server's version,
    in full (`16.15`), before any of your commands runs, and refuses a major version other than the
    one the replay is meant for: the database's own for `bfloo gate`; for `bfloo review`, the one
-   `--postgres-version`, the config's `postgres_version` or the database given names, else 16
+   `--engine-version`, the config's `version` or the database given names, else 16
    ([which major a review replays on](review.md#which-postgresql-major-it-replays-on)), so a change
    is judged by the PostgreSQL it will meet. The version is shown in
-   the report (`Replayed on PostgreSQL 16.15.`) and kept in the record as `postgres_version`.
+   the report (`Replayed on PostgreSQL 16.15.`) and kept in the record as `engine_version`.
 3. It checks out that commit and the head in two temporary git worktrees, so your working folder is
    not touched. The worktrees hold the repository's own files only: git submodules are not checked
    out, so a migration inside one is not run, and the report says so when a commit has any
@@ -48,7 +48,7 @@ The throwaway database is one of two:
 
 - The one at the address in `BFLOO_REPLAY_DATABASE_URL`, if you set it. It must be empty and
   separate from your target. The Bfloo CLI leaves it as the migrations made it.
-- Otherwise a PostgreSQL the Bfloo CLI starts with Docker (`--postgres-image`, the pinned image
+- Otherwise a PostgreSQL the Bfloo CLI starts with Docker (`--engine-image`, the pinned image
   of the major the replay needs when left out: for a review the one it replays on, 16 unless told
   otherwise ([`review`](review.md#which-postgresql-major-it-replays-on)); your database's major for
   a gate).
@@ -88,7 +88,7 @@ nothing of it. A review that finds nothing says so only for what was checked
 third that names the PostgreSQL the migrations were replayed on; the pull request comment has them
 in one line in italics under the counts, the version as its last sentence; and the record holds
 them as `checked` and `not_checked`, each a list of names that do not change
-([JSON output](json.md)), with the version as `postgres_version`:
+([JSON output](json.md)), with the version as `engine_version`:
 
 ```text
 Replayed on PostgreSQL 16.15.

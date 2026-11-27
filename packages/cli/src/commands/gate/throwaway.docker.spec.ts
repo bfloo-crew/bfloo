@@ -184,7 +184,7 @@ describePostgres('bfloo gate with no throwaway database address', () => {
       const record = join(tempFolder(), 'record.json');
 
       const outcome = await gate(
-        ['--migrate', MIGRATE, '--postgres-image', PINNED_IMAGE, '--record', record],
+        ['--migrate', MIGRATE, '--engine-image', PINNED_IMAGE, '--record', record],
         repo,
         shell
       );
@@ -209,7 +209,7 @@ describePostgres('bfloo gate with no throwaway database address', () => {
     async () => {
       const { repo, shell, files } = await addingATable();
 
-      await gate(['--migrate', MIGRATE, '--postgres-image', PINNED_IMAGE], repo, shell);
+      await gate(['--migrate', MIGRATE, '--engine-image', PINNED_IMAGE], repo, shell);
 
       expect(textOf(files.inspected).trim()).toBe(PINNED_IMAGE);
     },
@@ -240,7 +240,7 @@ describePostgres('bfloo gate with no throwaway database address', () => {
         const shown = recordedProgress();
 
         await gate(
-          ['--migrate', MIGRATE, '--postgres-image', PINNED_IMAGE],
+          ['--migrate', MIGRATE, '--engine-image', PINNED_IMAGE],
           repo,
           shell,
           shown.start
@@ -271,7 +271,7 @@ describePostgres('bfloo gate with no throwaway database address', () => {
         const shown = recordedProgress();
 
         await gate(
-          ['--migrate', MIGRATE, '--postgres-image', PINNED_IMAGE, '--json'],
+          ['--migrate', MIGRATE, '--engine-image', PINNED_IMAGE, '--json'],
           repo,
           shell,
           shown.start
@@ -309,7 +309,7 @@ describePostgres('bfloo gate with no throwaway database address', () => {
         const unreachable = `postgresql://app:hunter2secret@127.0.0.1:${await closedPort()}/prod`;
 
         const outcome = await gate(
-          ['--migrate', `echo ran > "${ran}"`, '--postgres-image', PINNED_IMAGE],
+          ['--migrate', `echo ran > "${ran}"`, '--engine-image', PINNED_IMAGE],
           repo,
           { ...shell, PRODUCTION_DATABASE_URL: unreachable },
           shown.start
@@ -340,7 +340,7 @@ describePostgres('bfloo gate with no throwaway database address', () => {
         const ran = join(tempFolder(), 'ran');
 
         const outcome = await gate(
-          ['--migrate', `echo ran > "${ran}"`, '--postgres-image', PINNED_IMAGES[18]],
+          ['--migrate', `echo ran > "${ran}"`, '--engine-image', PINNED_IMAGES[18]],
           repo,
           shell
         );

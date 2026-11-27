@@ -30,7 +30,7 @@ type Matching = Parameters<typeof acceptingOf>[0]['matching'];
 /** What judging the replay gives: the parts of a record that come from it, and the texts' own. */
 export interface Judged extends Acceptance {
   /** The throwaway server's version as it names it, such as `16.11`, which the record holds. */
-  postgresVersion: string;
+  engineVersion: string;
   /** What the head's migrations changed, from the database after the base to after the head. */
   changes: Change[];
   /** The destructive and risky steps among them. */
@@ -100,7 +100,7 @@ export function madeNoTables(replayed: Replayed): boolean {
 export async function replayOrRefuse(input: {
   options: Pick<
     PipelineOptions,
-    'start' | 'startOption' | 'migrate' | 'install' | 'urlVariable' | 'timeLimit' | 'postgresImage'
+    'start' | 'startOption' | 'migrate' | 'install' | 'urlVariable' | 'timeLimit' | 'engineImage'
   >;
   expected: ReplayExpectation;
   repo: string;
@@ -137,7 +137,7 @@ export async function replayOrRefuse(input: {
       ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
     },
     input.throwaway,
-    { image: replayImageOf(input.expected, options.postgresImage), expected: input.expected },
+    { image: replayImageOf(input.expected, options.engineImage), expected: input.expected },
     shown,
     names,
     input.readVersion,
@@ -220,7 +220,7 @@ export function judge(input: {
     ...(input.matching === undefined ? {} : { matching: input.matching })
   });
   return {
-    postgresVersion: input.replayed.postgresVersion,
+    engineVersion: input.replayed.engineVersion,
     changes,
     findings,
     ...acceptance,

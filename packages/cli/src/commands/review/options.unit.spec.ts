@@ -1,6 +1,6 @@
 // `optionsOf`, read whole: the options a run needs, the time limit's every boundary and the text
 // that is refused, the empty text read as left out, the milliseconds a limit comes to, the
-// PostgreSQL major of `--postgres-version` (15 to 18 taken, anything else refused and echoed as
+// PostgreSQL major of `--engine-version` (15 to 18 taken, anything else refused and echoed as
 // typed) and the two files that may not be one
 
 import { describe, expect, test } from 'bun:test';
@@ -69,7 +69,7 @@ describe('optionsOf', () => {
         install: 'npm ci',
         'url-variable': 'APP_DB',
         'time-limit': '3',
-        'postgres-image': 'postgis/postgis:16-3.4',
+        'engine-image': 'postgis/postgis:16-3.4',
         comment: 'out/comment.md',
         record: 'out/record.json'
       })
@@ -81,7 +81,7 @@ describe('optionsOf', () => {
       install: 'npm ci',
       urlVariable: 'APP_DB',
       timeLimit: 180_000,
-      postgresImage: 'postgis/postgis:16-3.4',
+      engineImage: 'postgis/postgis:16-3.4',
       comment: 'out/comment.md',
       record: 'out/record.json'
     });
@@ -108,7 +108,7 @@ describe('optionsOf', () => {
 
   test('reads an empty text option as left out', () => {
     expect(checked({ base: '', migrate: '' })).toEqual([TWO_NEEDED, BASE_NEEDED, MIGRATE_NEEDED]);
-    expect(checked({ ...NEEDED, head: '', install: '', 'postgres-image': '' })).toEqual({
+    expect(checked({ ...NEEDED, head: '', install: '', 'engine-image': '' })).toEqual({
       start: 'main',
       startOption: 'base',
       head: 'HEAD',
@@ -117,8 +117,8 @@ describe('optionsOf', () => {
     });
   });
 
-  test('reads --postgres-image given as a switch with no text as left out', () => {
-    expect(checked({ ...NEEDED, 'postgres-image': true })).not.toHaveProperty('postgresImage');
+  test('reads --engine-image given as a switch with no text as left out', () => {
+    expect(checked({ ...NEEDED, 'engine-image': true })).not.toHaveProperty('engineImage');
   });
 
   test.each([
@@ -192,48 +192,46 @@ describe('optionsOf', () => {
     ]);
   });
 
-  test.each(['15', '16', '17', '18'])('takes --postgres-version %p as the major it is', (major) => {
-    expect(checked({ ...NEEDED, 'postgres-version': major })).toMatchObject({
-      postgresVersion: Number(major)
+  test.each(['15', '16', '17', '18'])('takes --engine-version %p as the major it is', (major) => {
+    expect(checked({ ...NEEDED, 'engine-version': major })).toMatchObject({
+      engineVersion: Number(major)
     });
   });
 
-  test('leaves the major out when --postgres-version is not given', () => {
-    expect(checked(NEEDED)).not.toHaveProperty('postgresVersion');
+  test('leaves the major out when --engine-version is not given', () => {
+    expect(checked(NEEDED)).not.toHaveProperty('engineVersion');
   });
 
   test.each(['14', '19', '17.4', 'x', '', '0', '016', '+17', '-17', '1e1', '17 ', 'v17'])(
-    'refuses --postgres-version %p as no major from 15 to 18, echoing the value as typed',
+    'refuses --engine-version %p as no major from 15 to 18, echoing the value as typed',
     (value) => {
-      expect(checked({ ...NEEDED, 'postgres-version': value })).toEqual([
-        `--postgres-version must be a PostgreSQL major from 15 to 18, not '${value}'`
+      expect(checked({ ...NEEDED, 'engine-version': value })).toEqual([
+        `--engine-version must be a PostgreSQL major from 15 to 18, not '${value}'`
       ]);
     }
   );
 
-  test('refuses --postgres-version given as a switch with no text, echoing what was given', () => {
-    expect(checked({ ...NEEDED, 'postgres-version': true })).toEqual([
-      "--postgres-version must be a PostgreSQL major from 15 to 18, not 'true'"
+  test('refuses --engine-version given as a switch with no text, echoing what was given', () => {
+    expect(checked({ ...NEEDED, 'engine-version': true })).toEqual([
+      "--engine-version must be a PostgreSQL major from 15 to 18, not 'true'"
     ]);
   });
 
   test('says a bad major as one sentence, with no fields beside it', () => {
-    expect(shown({ ...NEEDED, 'postgres-version': '19' })).toEqual([
+    expect(shown({ ...NEEDED, 'engine-version': '19' })).toEqual([
       {
-        summary: "--postgres-version must be a PostgreSQL major from 15 to 18, not '19'",
+        summary: "--engine-version must be a PostgreSQL major from 15 to 18, not '19'",
         fields: []
       }
     ]);
   });
 
   test('says a bad major beside the other problems of the call, in the order of the call', () => {
-    expect(checked({ ...NEEDED, 'time-limit': '0', 'postgres-version': '19', db: 'Main' })).toEqual(
-      [
-        ...LIMIT_PROBLEM,
-        "--postgres-version must be a PostgreSQL major from 15 to 18, not '19'",
-        "--db 'Main' isn't a name bfloo takes"
-      ]
-    );
+    expect(checked({ ...NEEDED, 'time-limit': '0', 'engine-version': '19', db: 'Main' })).toEqual([
+      ...LIMIT_PROBLEM,
+      "--engine-version must be a PostgreSQL major from 15 to 18, not '19'",
+      "--db 'Main' isn't a name bfloo takes"
+    ]);
   });
 
   test('refuses one file named for both the comment and the record, however it is written', () => {

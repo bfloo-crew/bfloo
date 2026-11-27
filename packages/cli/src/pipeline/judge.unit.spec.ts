@@ -70,7 +70,7 @@ function ranWith(snapshot: Snapshot): ReplayedCommit {
 // A replay whose head's migrations dropped `public.users`, each snapshot leaving out a table of its
 // own name
 const DROPPED: ReplayedOn = {
-  postgresVersion: '16.11',
+  engineVersion: '16.11',
   before: ranWith({ tables: [USERS], enums: [], leftOut: [leftOutNamed('_before')] }),
   after: ranWith({ tables: [], enums: [], leftOut: [leftOutNamed('_after')] })
 };
@@ -97,7 +97,7 @@ function fileWith(entries: AcceptedFile['entries']): AcceptedFile {
 function narrowedId(): ReplayedOn {
   const bigint = USERS.columns.map((column) => ({ ...column, type: 'bigint', typeOid: 20 }));
   return {
-    postgresVersion: '16.11',
+    engineVersion: '16.11',
     before: ranWith(snapshotOf([{ ...USERS, columns: bigint }], [])),
     after: ranWith(snapshotOf([USERS], []))
   };
@@ -116,7 +116,7 @@ describe('judge', () => {
   test('tells a rename from a drop by the ids, as the snapshots are of one database', () => {
     // The same table (same id) under another name
     const renamed: ReplayedOn = {
-      postgresVersion: '16.11',
+      engineVersion: '16.11',
       before: DROPPED.before,
       after: ranWith({ tables: [{ ...USERS, name: 'people' }], enums: [], leftOut: [] })
     };
@@ -379,9 +379,9 @@ describe('madeNoTables', () => {
 
 describe('judge, the version', () => {
   test('carries the PostgreSQL version the replay ran on, as the server named it', () => {
-    const judged = judge({ replayed: { ...DROPPED, postgresVersion: '16.4' }, file: fileWith([]) });
+    const judged = judge({ replayed: { ...DROPPED, engineVersion: '16.4' }, file: fileWith([]) });
 
-    expect(judged.postgresVersion).toBe('16.4');
+    expect(judged.engineVersion).toBe('16.4');
   });
 });
 
@@ -401,13 +401,13 @@ async function endedWith(version: string, expected: ExpectedMajor): Promise<Outc
 // fake docker records, which starts nothing: the run ends as one that could not be made
 async function imageStartedFor(
   expected: ExpectedMajor,
-  postgresImage: string | undefined
+  engineImage: string | undefined
 ): Promise<string[]> {
   const docker = fakeDocker('case "$1" in run) exit 0;; esac');
   const given = input('text', undefined);
   const result = await replayOrRefuse({
     ...given,
-    options: { ...given.options, ...(postgresImage === undefined ? {} : { postgresImage }) },
+    options: { ...given.options, ...(engineImage === undefined ? {} : { engineImage }) },
     expected,
     shell: docker.shell,
     throwaway: { start: true }
@@ -447,7 +447,7 @@ describe('replayOrRefuse, the expected major', () => {
 });
 
 describe('replayOrRefuse, the image of a started throwaway', () => {
-  test('is the pinned image of the expected major when --postgres-image is left out', async () => {
+  test('is the pinned image of the expected major when --engine-image is left out', async () => {
     const sixteen = await imageStartedFor(EXPECTED_SIXTEEN, undefined);
     const seventeen = await imageStartedFor(
       { major: 17, because: { found: 'database', environment: 'production' } },

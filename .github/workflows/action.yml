@@ -2,8 +2,8 @@
 # with a users table, and a head commit that renames one column and drops another. The Action must
 # fail on the dropped column, and its record must hold both findings; a head that accepts its
 # dropped column in bfloo/accepted-dangers.yaml, for the database the `database` input names, must
-# pass (as of 2026-11-23). No run names a `postgres-image`, so each starts its own throwaway
-# through the Bfloo CLI, and one asks for PostgreSQL 17 with `postgres-version` (as of 2026-11-25).
+# pass (as of 2026-11-23). No run names an `engine-image`, so each starts its own throwaway
+# through the Bfloo CLI, and one asks for PostgreSQL 17 with `engine-version` (as of 2026-11-25).
 # Runs when the Action, this file, the code the review runs through (the review command and the
 # acceptance, pipeline, report, review and test areas of the CLI) or the packages the binary
 # bundles for it (database, error-code, words) change, and on demand. It posts no comment
@@ -155,7 +155,7 @@ jobs:
           working-directory: ${{ steps.fixture.outputs.path }}
           base: base
           head: pass
-          postgres-version: '17'
+          engine-version: '17'
           comment: 'false'
 
       - name: The Action passed, on the PostgreSQL major it was given
@@ -167,7 +167,7 @@ jobs:
           set -euo pipefail
           test "$STEP_OUTCOME" = success
           test "$OUTCOME" = passed
-          jq -e '.outcome == "passed" and (.postgres_version | startswith("17."))' "$RECORD"
+          jq -e '.outcome == "passed" and (.engine_version | startswith("17."))' "$RECORD"
 
       # No continue-on-error: the Action must succeed, as its entry accepts the dropped column for
       # the database the `database` input names
@@ -237,6 +237,6 @@ jobs:
           test "$OUTCOME" = could-not-review
 
           # 2. No container is left: the Bfloo CLI labels each throwaway it starts, and the Action's
-          # own (named bfloo-replay-, only when `postgres-image` is given) would show too
+          # own (named bfloo-replay-, only when `engine-image` is given) would show too
           test -z "$(docker ps --all --quiet --filter label=bfloo.throwaway)"
           test -z "$(docker ps --all --quiet --filter name=bfloo-replay-)"

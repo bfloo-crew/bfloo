@@ -1,8 +1,7 @@
-// `checkedWords`, `notCheckedWords`, `replayedWords`, `submodulesWords`, `configProblemsWords` and
-// `gateMajorNoteWords`: the sentences that say what a report checked and what it did not, told
-// from the snapshot's two lists, which PostgreSQL it ran on and where its major came from, that
-// git submodules are not checked out, that a config with problems was not read, and that a gate
-// did not follow the config's key
+// `checkedWords`, `notCheckedWords`, `replayedWords`, `submodulesWords` and `gateMajorNoteWords`:
+// the sentences that say what a report checked and what it did not, told from the snapshot's two
+// lists, which PostgreSQL it ran on and where its major came from, that git submodules are not
+// checked out, and that a gate did not follow the config's key
 
 import { describe, expect, test } from 'bun:test';
 
@@ -11,7 +10,6 @@ import { asCommand, asPath, plain, say } from '@bfloo/words';
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
 import {
   checkedWords,
-  configProblemsWords,
   gateMajorNoteWords,
   notCheckedWords,
   replayedWords,
@@ -43,8 +41,8 @@ describe('replayedWords', () => {
 
 describe('replayedWords with a source', () => {
   test('says where the major came from, in the words given, before the stop', () => {
-    expect(plain(replayedWords('17.4', say`(${asCommand('--postgres-version')})`))).toBe(
-      'Replayed on PostgreSQL 17.4 (--postgres-version).'
+    expect(plain(replayedWords('17.4', say`(${asCommand('--engine-version')})`))).toBe(
+      'Replayed on PostgreSQL 17.4 (--engine-version).'
     );
     expect(plain(replayedWords('15.8', say`(${asPath('bfloo/config.yaml')})`))).toBe(
       'Replayed on PostgreSQL 15.8 (bfloo/config.yaml).'
@@ -52,23 +50,10 @@ describe('replayedWords with a source', () => {
   });
 
   test('keeps the mark of a marked word in the source', () => {
-    expect(replayedWords('17.4', say`(${asCommand('--postgres-version')})`)).toContainEqual({
-      text: '--postgres-version',
+    expect(replayedWords('17.4', say`(${asCommand('--engine-version')})`)).toContainEqual({
+      text: '--engine-version',
       style: 'command'
     });
-  });
-});
-
-describe('configProblemsWords', () => {
-  test('says the config has problems and was not read, and where to see them, with a stop', () => {
-    expect(plain(configProblemsWords())).toBe(
-      'bfloo/config.yaml has problems, so it was not read: run bfloo to see them.'
-    );
-  });
-
-  test('marks the file as a path and the command as a command', () => {
-    expect(configProblemsWords()).toContainEqual({ text: 'bfloo/config.yaml', style: 'path' });
-    expect(configProblemsWords()).toContainEqual({ text: 'bfloo', style: 'command' });
   });
 });
 

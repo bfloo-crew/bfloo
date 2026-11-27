@@ -26,7 +26,7 @@ export interface ReplayedOn extends Replayed {
    * The throwaway server's version as it names it, such as `16.11` (`ServerFacts.version`), read
    * before the team's commands ran (as of 2026-11-23).
    */
-  postgresVersion: string;
+  engineVersion: string;
 }
 
 /**
@@ -154,7 +154,7 @@ export async function replayShown(
     running.end = (failed) => (failed ? task?.fail(words.failed) : task?.succeed(words.done));
   };
   let replayed: Replayed | { problem: ReplayProblem };
-  let postgresVersion: string;
+  let engineVersion: string;
   try {
     // 2a. The server asked what it is before a team's command runs, and held to the major the
     // replay is expected to run on (`throwawayVersionProblem`); a server that can't be asked is a
@@ -187,7 +187,7 @@ export async function replayShown(
       shown?.task(PREPARING.running).fail(PREPARING.failed);
       return { kind: 'no_database', problem: wrongMajor };
     }
-    postgresVersion = asked.server.version;
+    engineVersion = asked.server.version;
 
     // 2b. The migrations replayed
     replayed = await replayMigrations({
@@ -213,5 +213,5 @@ export async function replayShown(
   // 3. A replay that stopped is said by its caller, after the failed step, in words
   return 'problem' in replayed
     ? { kind: 'replay_failed', problem: replayProblemOf(replayed.problem, names, given) }
-    : { ...replayed, postgresVersion };
+    : { ...replayed, engineVersion };
 }

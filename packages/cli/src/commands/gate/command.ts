@@ -250,10 +250,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   // 12. A write that failed ends the run with 4, as a gate that could not be made, and is said
   // (as a `--json` document, instead of the record, with --json); else the report or the record,
   // and the code: 1 when it blocked. The report shows the branch's name for a head given as
-  // `HEAD`; the record keeps the ref as typed. A `postgres_version` the config gives the target's
+  // `HEAD`; the record keeps the ref as typed. A `version` the config gives the target's
   // database that differs from the major the target runs is said in one line under the report's
   // footer: the gate replayed on the target's, as always (as of 2026-11-25)
-  const configured = config.databases[target.database]?.postgres_version;
+  const configured = config.databases[target.database]?.version;
   const majorNote =
     configured === undefined || configured === checked.major
       ? undefined
@@ -286,7 +286,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * (not a merge base), and then of `--head` (`HEAD` when left out) on one empty throwaway
  * PostgreSQL database, whose address is in `BFLOO_REPLAY_DATABASE_URL` (as for `bfloo review`,
  * which replays from where the head branched off its base instead). With no address, bfloo
- * starts a throwaway PostgreSQL with Docker itself (from `--postgres-image`, the pinned image of
+ * starts a throwaway PostgreSQL with Docker itself (from `--engine-image`, the pinned image of
  * the target's major when left out) and removes it when the run ends, whatever way it ends. The
  * target is the one database of the environment
  * `--env` names in `bfloo/config.yaml`, read as `bfloo ping` reads one, in a transaction that can
@@ -301,8 +301,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * database is refused before anything runs (a best effort, as `localhost` and `127.0.0.1`, or an
  * alias, look different).
  *
- * The gate takes no `--postgres-version`: its target decides the major it replays on. A
- * `postgres_version` the config gives the target's database that differs from the target's major
+ * The gate takes no `--engine-version`: its target decides the major it replays on. A
+ * `version` the config gives the target's database that differs from the target's major
  * changes nothing but one dim `•` line under the footer saying so (as of 2026-11-25).
  *
  * The team's commands start from a small environment, not the deploy job's shell, which holds
@@ -355,7 +355,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * migration runs; as of 2026-11-23; a file of more than 1 MiB is such a problem), a database that
  * isn't empty, a given database another bfloo run holds the lock of (`no_database`; as of
  * 2026-11-23), a throwaway on a PostgreSQL major other than the target's (read once it answers,
- * before any command runs, and kept in the record as `postgres_version`; as of 2026-11-25), a
+ * before any command runs, and kept in the record as `engine_version`; as of 2026-11-25), a
  * command that failed or timed out, a
  * migrate command that ended with exit code 0 and made no tables at either commit (before the
  * target is read; as of 2026-11-23), or a record that can't be written (after the report is

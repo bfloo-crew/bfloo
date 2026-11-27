@@ -1,7 +1,7 @@
 // The pipeline's defaults held to the files that repeat them: the throwaway PostgreSQL images the
 // CLI starts, one for each major, are the images the test harness runs the specs on (its
 // Dockerfile), digest for digest. The GitHub Action holds no image of its own (its
-// `postgres-image` input defaults to empty), so this table is the one place a digest lives
+// `engine-image` input defaults to empty), so this table is the one place a digest lives
 
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';

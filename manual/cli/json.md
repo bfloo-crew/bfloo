@@ -109,10 +109,10 @@ Every `kind`:
 | `target_failed`       | `gate` couldn't read its target: not set up here, unusable settings, unreachable, or a PostgreSQL other than 15 to 18                                                                                                                                      |
 
 The exit code goes with the problem. A wrong call (`unknown_environment`, `unknown_database`,
-`invalid_option`) ends with `2`. Any other problem of `review` or `gate`, `invalid_acceptances`
-included, ends with `4`, and of the
-other commands with `1`. A script should treat a `kind` it doesn't know as a problem, not as a
-crash: more kinds may be added.
+`invalid_option`) ends with `2`, and so does a `config` or `unreadable` problem of `review`, which a
+config it can't use makes a wrong call. Any other problem of `review` or `gate`,
+`invalid_acceptances` included, ends with `4`, and of the other commands with `1`. A script should
+treat a `kind` it doesn't know as a problem, not as a crash: more kinds may be added.
 
 ## The review record
 
@@ -133,7 +133,7 @@ drops a column, from a real run (written over several lines here):
     "commit": "8bedb7f437315ebc55041b6c350643cd2c66bf91"
   },
   "database": null,
-  "postgres_version": "16.15",
+  "engine_version": "16.15",
   "submodules": false,
   "changes": [
     {
@@ -236,22 +236,22 @@ drops a column, from a real run (written over several lines here):
 
 The top-level fields:
 
-| Field              | Type            | Holds                                                                                                         |
-| ------------------ | --------------- | ------------------------------------------------------------------------------------------------------------- |
-| `format_version`   | number          | The version of the record's format ([below](#format-version))                                                 |
-| `bfloo_version`    | string          | The version of the Bfloo CLI that wrote the record                                                            |
-| `base`             | object          | `ref`, the base as you gave it, and `commit`, its full hash (a gate's record has `deployed` instead)          |
-| `head`             | object          | `ref` and `commit` of the head                                                                                |
-| `database`         | string or null  | The database the run checked: the name `--db` gave, `null` when it gave none                                  |
-| `postgres_version` | string          | The PostgreSQL version the migrations were replayed on, in full as the server names it: `16.15`               |
-| `submodules`       | boolean         | Whether the base or the head holds a `.gitmodules` file: the replay does not check submodules out             |
-| `changes`          | list of objects | Every change between the two structures, in the diff's order                                                  |
-| `findings`         | list of objects | The risky steps among the changes, in the changes' order                                                      |
-| `left_out`         | list of objects | The tables not compared, ordered by schema and name                                                           |
-| `checked`          | list of strings | What the run looked at, by name: `tables`, `columns`, `constraints`, `indexes`, `enum_types`                  |
-| `not_checked`      | list of strings | What it did not look at: `views`, `functions`, `triggers`, `sequences`, `policies`, `roles`, `grants`, `rows` |
-| `counts`           | object          | How many findings have each severity: `danger`, `warning`, `note`, and how many were `accepted`; `0` for none |
-| `outcome`          | string          | `failed` when a finding is a `danger` that is not accepted, else `passed`                                     |
+| Field            | Type            | Holds                                                                                                         |
+| ---------------- | --------------- | ------------------------------------------------------------------------------------------------------------- |
+| `format_version` | number          | The version of the record's format ([below](#format-version))                                                 |
+| `bfloo_version`  | string          | The version of the Bfloo CLI that wrote the record                                                            |
+| `base`           | object          | `ref`, the base as you gave it, and `commit`, its full hash (a gate's record has `deployed` instead)          |
+| `head`           | object          | `ref` and `commit` of the head                                                                                |
+| `database`       | string or null  | The database the run checked: the name `--db` gave, `null` when it gave none                                  |
+| `engine_version` | string          | The PostgreSQL version the migrations were replayed on, in full as the server names it: `16.15`               |
+| `submodules`     | boolean         | Whether the base or the head holds a `.gitmodules` file: the replay does not check submodules out             |
+| `changes`        | list of objects | Every change between the two structures, in the diff's order                                                  |
+| `findings`       | list of objects | The risky steps among the changes, in the changes' order                                                      |
+| `left_out`       | list of objects | The tables not compared, ordered by schema and name                                                           |
+| `checked`        | list of strings | What the run looked at, by name: `tables`, `columns`, `constraints`, `indexes`, `enum_types`                  |
+| `not_checked`    | list of strings | What it did not look at: `views`, `functions`, `triggers`, `sequences`, `policies`, `roles`, `grants`, `rows` |
+| `counts`         | object          | How many findings have each severity: `danger`, `warning`, `note`, and how many were `accepted`; `0` for none |
+| `outcome`        | string          | `failed` when a finding is a `danger` that is not accepted, else `passed`                                     |
 
 For a review, `base.commit` is the merge base: the point where the head branched off the base you
 named, not that base's tip. `ref` is what you typed.
@@ -324,11 +324,13 @@ Each `left_out` entry has `namespace`, `name` and `why`: `bfloo` (a table of the
 `extension` (a table an extension made, with its `extension` name) or `bookkeeping` (a migration
 tool's own table, with its `tool`).
 
-`postgres_version` is the full version of the throwaway server the migrations were replayed on, as
-the server names it (`16.15`, a string), read before the team's commands ran, so a record says which
-PostgreSQL judged the change. The throwaway runs the major the replay is meant for: the database's
-own for `gate`, 16 for `review` for now. A throwaway of another major is refused (a run that could
-not be made, `no_database`), so the major of `postgres_version` is that one.
+`engine_version` is the full version of the throwaway server the migrations were replayed on, as
+the server names it (`16.15`, a string), read before the team's commands ran, so a record says
+which server judged the change. It is a PostgreSQL version, as PostgreSQL is the only engine the
+Bfloo CLI works with today. The throwaway runs the major the replay is meant for: the
+database's own for `gate`; for `review`, the option, the config's `version` or the database's own,
+else 16. A throwaway of another major is refused (a run that could not be made, `no_database`), so
+the major of `engine_version` is that one.
 
 `submodules` is `true` when the base commit or the head commit holds a `.gitmodules` file at the
 repository's root, read as the commit holds it. The replay checks the two commits out as git
@@ -472,7 +474,8 @@ config, and a finding's `accepted` says whether the file accepted it (`by` `file
 `format_version` is the version of the record's format. It is `1` now. A change that breaks what
 this page promises (a field renamed or removed, a field's meaning changed) raises it; a field or a
 kind added does not. A script should read `format_version` first and refuse a number it doesn't
-know.
+know. Until the first release (v0.1.0) the format is not frozen: a field renamed before it ships
+does not raise the number.
 
 ## What is not promised yet
 

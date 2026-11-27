@@ -15,12 +15,12 @@ export const MASKED_VERSION = '<version>';
 const REPORTED_VERSION = /(Replayed on PostgreSQL )\d+\.\d+/g;
 
 // The version a record holds, in its JSON
-const RECORDED_VERSION = /("postgres_version":\s*")\d+\.\d+(")/g;
+const RECORDED_VERSION = /("engine_version":\s*")\d+\.\d+(")/g;
 
 /**
  * Masks the version of the run's server in a text, so an expected text need not know it: the
  * footer's `Replayed on PostgreSQL 16.15.` and the comment's sentence become `Replayed on
- * PostgreSQL <version>.`, and a record's `"postgres_version":"16.15"` is `"postgres_version":
+ * PostgreSQL <version>.`, and a record's `"engine_version":"16.15"` is `"engine_version":
  * "<version>"`.
  *
  * @param text - What a run printed or wrote.

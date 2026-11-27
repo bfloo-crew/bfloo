@@ -116,7 +116,7 @@ describe('manual/cli/how-it-works.md', () => {
     const replayed = plain(replayedWords('16.15'));
 
     expect(page).toContain(`\n${replayed}\n${plain(checkedWords())}\n`);
-    expect(page).toMatch(/`postgres_version`/);
+    expect(page).toMatch(/`engine_version`/);
   });
 
   test('says the report states both lists, and where the record holds them', () => {

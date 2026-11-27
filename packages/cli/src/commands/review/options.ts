@@ -37,7 +37,7 @@ export const REVIEW_OPTIONS: CommandOptions = {
     required: true
   },
   ...pipelineOptions("The pull request's head"),
-  'postgres-version': {
+  'engine-version': {
     type: 'string',
     value: 'major',
     description: `The PostgreSQL major to replay on, ${versionRangeWords(SUPPORTED_VERSIONS)}; when left out, the config's, the given database's, else ${DEFAULT_POSTGRES_MAJOR}`
@@ -67,10 +67,10 @@ export const REVIEW_OPTIONS: CommandOptions = {
  */
 export interface ReviewOptions extends PipelineOptions {
   /**
-   * The PostgreSQL major `--postgres-version` gave (15 to 18); left out when it was not given, and
+   * The PostgreSQL major `--engine-version` gave (15 to 18); left out when it was not given, and
    * the config's keys, the given database or the default decide (`chooseReviewMajor`).
    */
-  postgresVersion?: PostgresMajor;
+  engineVersion?: PostgresMajor;
   /**
    * The database the run checks, by the config's name rule; left out for none. Whether the config
    * has it is checked by the run. It is the database the accepted dangers' `database` is matched
@@ -83,7 +83,7 @@ export interface ReviewOptions extends PipelineOptions {
   record?: string;
 }
 
-// The major `--postgres-version` gave: left out when the option is, a whole number from the first
+// The major `--engine-version` gave: left out when the option is, a whole number from the first
 // supported major to the last (`15` to `18`) when it is, and `invalid` for any other text, an empty
 // one included, which is never read as left out
 function chosenMajorOf(value: string | boolean | undefined): PostgresMajor | 'invalid' | undefined {
@@ -95,10 +95,10 @@ function chosenMajorOf(value: string | boolean | undefined): PostgresMajor | 'in
 /**
  * Checks the options of a run, every problem at once so a call is put right in one go. The shared
  * ones are checked by `pipelineOptionsOf`, `--db` must be a name by the config's rule (an empty
- * one is refused, never read as left out), `--postgres-version` a whole number of the majors
- * bfloo works with (an empty one is refused too: `--postgres-version must be a PostgreSQL major
+ * one is refused, never read as left out), `--engine-version` a whole number of the majors
+ * bfloo works with (an empty one is refused too: `--engine-version must be a PostgreSQL major
  * from 15 to 18, not '19'`, the value echoed as typed), and `--comment` and `--record` may not
- * name the same file. An empty text option besides `--db` and `--postgres-version` reads as left
+ * name the same file. An empty text option besides `--db` and `--engine-version` reads as left
  * out.
  *
  * @param values - The options as given.
@@ -118,11 +118,11 @@ export function optionsOf(
   // files
   const database = typeof values.db === 'string' ? values.db : undefined;
   const rule = database === undefined ? undefined : nameProblem(database);
-  const postgresVersion = chosenMajorOf(values['postgres-version']);
+  const engineVersion = chosenMajorOf(values['engine-version']);
   const problems = [...checked.problems];
-  if (postgresVersion === 'invalid') {
+  if (engineVersion === 'invalid') {
     problems.push({
-      summary: say`${asCommand('--postgres-version')} must be a PostgreSQL major from ${versionRangeWords(SUPPORTED_VERSIONS)}, not ${asTyped(String(values['postgres-version']))}`
+      summary: say`${asCommand('--engine-version')} must be a PostgreSQL major from ${versionRangeWords(SUPPORTED_VERSIONS)}, not ${asTyped(String(values['engine-version']))}`
     });
   }
   if (database !== undefined && rule !== undefined) {
@@ -143,14 +143,14 @@ export function optionsOf(
       summary: say`${asCommand('--comment')} and ${asCommand('--record')} name the same file: the second would replace the first`
     });
   }
-  if (checked.options === undefined || problems.length > 0 || postgresVersion === 'invalid') {
+  if (checked.options === undefined || problems.length > 0 || engineVersion === 'invalid') {
     return { problems };
   }
 
   // 3. The major and the files that may be left out
   return {
     ...checked.options,
-    ...(postgresVersion === undefined ? {} : { postgresVersion }),
+    ...(engineVersion === undefined ? {} : { engineVersion }),
     ...(database === undefined ? {} : { database }),
     ...(comment === undefined ? {} : { comment }),
     ...(record === undefined ? {} : { record })

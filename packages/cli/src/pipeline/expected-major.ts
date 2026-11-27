@@ -26,12 +26,12 @@ export function postgresMajorOf(value: number): PostgresMajor | undefined {
 
 /**
  * Chooses the image of the throwaway PostgreSQL bfloo starts: the one the person gave with
- * `--postgres-image`, else the pinned image of the expected major.
+ * `--engine-image`, else the pinned image of the expected major.
  *
  * @param expected - What the replay is told of the major. One that follows a database given has
  * no major before that database answers, and starts nothing (a database is given, so bfloo starts
  * none): the default major's image stands in, which nothing starts.
- * @param given - The image `--postgres-image` gave; left out for none.
+ * @param given - The image `--engine-image` gave; left out for none.
  * @returns The image to start the throwaway from.
  */
 export function replayImageOf(expected: ReplayExpectation, given: string | undefined): string {

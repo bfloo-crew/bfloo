@@ -134,7 +134,7 @@ export interface ReviewInput {
   /** The pull request's head. */
   head: ReviewRevision;
   /** The throwaway server's version as it names it, such as `16.11` (as of 2026-11-23). */
-  postgresVersion: string;
+  engineVersion: string;
   /**
    * Whether the base or the head holds a `.gitmodules` file, so that the replay, which does not
    * check submodules out, ran no migration inside one (as of 2026-11-23).
@@ -228,7 +228,7 @@ export interface ReviewRecord {
    * The PostgreSQL version the replay ran on, in full as the server names it (`16.11`; `16.4` on
    * an older minor), so a record says which version judged the change (as of 2026-11-23).
    */
-  postgresVersion: string;
+  engineVersion: string;
   /**
    * Whether the base or the head holds a `.gitmodules` file: the replay does not check
    * submodules out, so a migration inside one was not run, and the report says so (as of

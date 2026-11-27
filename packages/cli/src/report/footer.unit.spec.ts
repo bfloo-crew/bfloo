@@ -5,7 +5,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asCommand, say } from '@bfloo/words';
+import { asCommand, asVariable, say } from '@bfloo/words';
 
 import { render } from '../output/terminal.ts';
 import { SHOWN_LEFT_OUT } from './constants.ts';
@@ -68,36 +68,26 @@ describe('reportFooter', () => {
 
   test('says where the major came from after the version, when the command says it', () => {
     const lines = render(
-      reportFooter([], [], '17.4', false, { source: say`(${asCommand('--postgres-version')})` }),
+      reportFooter([], [], '17.4', false, { source: say`(${asCommand('--engine-version')})` }),
       0
     ).split('\n');
 
-    expect(lines[0]).toBe('Replayed on PostgreSQL 17.4 (--postgres-version).');
+    expect(lines[0]).toBe('Replayed on PostgreSQL 17.4 (--engine-version).');
     expect(lines[1]).toStartWith('Checked:');
   });
 
-  test('says the warning of a config not read under the submodules’ warning, above the version', () => {
-    const lines = render(reportFooter([], [], VERSION, true, { configProblems: true }), 0).split(
-      '\n'
-    );
+  test('says the variable after the version when the database given chose the major', () => {
+    const lines = render(
+      reportFooter([], [], '15.20', false, {
+        source: say`(${asVariable('BFLOO_REPLAY_DATABASE_URL')})`
+      }),
+      0
+    ).split('\n');
 
-    expect(lines[0]).toBe(WARNING);
-    expect(lines[1]).toStartWith(
-      '⚠ bfloo/config.yaml has problems, so it was not read: run bfloo to see them. https://'
-    );
-    expect(lines[2]).toBe(SCOPE[0]);
+    expect(lines[0]).toBe('Replayed on PostgreSQL 15.20 (BFLOO_REPLAY_DATABASE_URL).');
   });
 
-  test('says the warning of a config not read alone, in the slot of the submodules’ warning', () => {
-    const lines = render(reportFooter([], [], VERSION, false, { configProblems: true }), 0).split(
-      '\n'
-    );
-
-    expect(lines[0]).toStartWith('⚠ bfloo/config.yaml has problems');
-    expect(lines.slice(1, 4)).toEqual(SCOPE);
-  });
-
-  test('says no word of a config when it was read', () => {
+  test('says no word of a config when the command gives no note', () => {
     expect(render(reportFooter([], [], VERSION, false, {}), 0)).not.toContain('config');
   });
 

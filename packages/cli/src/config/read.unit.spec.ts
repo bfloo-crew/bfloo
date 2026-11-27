@@ -399,7 +399,7 @@ describe('readConfig', () => {
             line: 2,
             column: 11,
             path: 'databases.main.file',
-            message: "Unknown key 'file': the keys here are postgres_version."
+            message: "Unknown key 'file': the keys here are version."
           }
         ]
       });
@@ -412,32 +412,45 @@ describe('readConfig', () => {
             line: 2,
             column: 11,
             path: 'databases.main.port',
-            message: "Unknown keys 'port' and 'tls': the keys here are postgres_version."
+            message: "Unknown keys 'port' and 'tls': the keys here are version."
           }
         ]
       });
     });
 
     test('offers the key a misspelt one was most likely meant as, with the line that renames it', () => {
-      expect(readPlain(`databases:\n  main:\n    postgres-version: 17\n${ENVIRONMENTS}`)).toEqual({
+      expect(readPlain(`databases:\n  main:\n    verison: 17\n${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
             line: 3,
             column: 5,
-            path: 'databases.main.postgres-version',
-            message: "Unknown key 'postgres-version': did you mean postgres_version?",
-            fix: ['postgres_version: 17']
+            path: 'databases.main.verison',
+            message: "Unknown key 'verison': did you mean version?",
+            fix: ['version: 17']
           }
         ]
       });
     });
 
-    test.each([15, 16, 17, 18])('reads postgres_version %i as the database’s major', (major) => {
-      expect(
-        readPlain(`databases:\n  main:\n    postgres_version: ${major}\n${ENVIRONMENTS}`)
-      ).toEqual({
+    test("refuses postgres_version, the key's earlier name, as an unknown key, with no alias", () => {
+      const retired = 'postgres_version';
+
+      expect(readPlain(`databases:\n  main:\n    ${retired}: 17\n${ENVIRONMENTS}`)).toEqual({
+        problems: [
+          {
+            line: 3,
+            column: 5,
+            path: `databases.main.${retired}`,
+            message: `Unknown key '${retired}': the keys here are version.`
+          }
+        ]
+      });
+    });
+
+    test.each([15, 16, 17, 18])('reads version %i as the database’s major', (major) => {
+      expect(readPlain(`databases:\n  main:\n    version: ${major}\n${ENVIRONMENTS}`)).toEqual({
         config: {
-          databases: { main: { postgres_version: major } },
+          databases: { main: { version: major } },
           environments: { local: { connections: { main: { url: { env: 'DATABASE_URL' } } } } }
         }
       });
@@ -458,51 +471,44 @@ describe('readConfig', () => {
       { kind: 'a decimal', written: '17.4', echo: "'17.4'" },
       { kind: 'text', written: 'latest', echo: "'latest'" },
       { kind: 'a boolean', written: 'true', echo: "'true'" }
-    ])(
-      'refuses postgres_version as $kind, echoing the value, with the fix',
-      ({ written, echo }) => {
-        expect(
-          readPlain(`databases:\n  main:\n    postgres_version: ${written}\n${ENVIRONMENTS}`)
-        ).toEqual({
-          problems: [
-            {
-              line: 3,
-              column: 23,
-              path: 'databases.main.postgres_version',
-              message: `postgres_version must be a PostgreSQL major from 15 to 18, not ${echo}.`,
-              fix: ['postgres_version: 17']
-            }
-          ]
-        });
-      }
-    );
+    ])('refuses version as $kind, echoing the value, with the fix', ({ written, echo }) => {
+      expect(readPlain(`databases:\n  main:\n    version: ${written}\n${ENVIRONMENTS}`)).toEqual({
+        problems: [
+          {
+            line: 3,
+            column: 14,
+            path: 'databases.main.version',
+            message: `version must be a PostgreSQL major from 15 to 18, not ${echo}.`,
+            fix: ['version: 17']
+          }
+        ]
+      });
+    });
 
     test('says the quotes are the fault of a major written as text, with the number to write', () => {
-      expect(readPlain(`databases:\n  main:\n    postgres_version: "17"\n${ENVIRONMENTS}`)).toEqual(
-        {
-          problems: [
-            {
-              line: 3,
-              column: 23,
-              path: 'databases.main.postgres_version',
-              message: 'postgres_version is a number: "17" in quotes is text.',
-              fix: ['postgres_version: 17']
-            }
-          ]
-        }
-      );
+      expect(readPlain(`databases:\n  main:\n    version: "17"\n${ENVIRONMENTS}`)).toEqual({
+        problems: [
+          {
+            line: 3,
+            column: 14,
+            path: 'databases.main.version',
+            message: 'version is a number: "17" in quotes is text.',
+            fix: ['version: 17']
+          }
+        ]
+      });
     });
 
     test.each([
       { kind: 'no value', written: '' },
       { kind: 'a list', written: '[17]' },
       { kind: 'a mapping', written: '{ major: 17 }' }
-    ])('refuses postgres_version written with $kind, without an echo', ({ written }) => {
+    ])('refuses version written with $kind, without an echo', ({ written }) => {
       expect(
-        firstProblem(`databases:\n  main:\n    postgres_version: ${written}\n${ENVIRONMENTS}`)
+        firstProblem(`databases:\n  main:\n    version: ${written}\n${ENVIRONMENTS}`)
       ).toMatchObject({
-        message: 'postgres_version must be a PostgreSQL major from 15 to 18.',
-        fix: ['postgres_version: 17']
+        message: 'version must be a PostgreSQL major from 15 to 18.',
+        fix: ['version: 17']
       });
     });
 
@@ -517,8 +523,7 @@ describe('readConfig', () => {
             line: 2,
             column,
             path: 'databases.main',
-            message:
-              'A database is its keys under its name: main: {}, or main: { postgres_version: 17 }.',
+            message: 'A database is its keys under its name: main: {}, or main: { version: 17 }.',
             fix: ['main: {}']
           }
         ]
@@ -1248,7 +1253,7 @@ describe('readConfig', () => {
           line: 3,
           column: 11,
           path: 'databases.main.file',
-          message: "Unknown key 'file': the keys here are postgres_version."
+          message: "Unknown key 'file': the keys here are version."
         },
         {
           line: 7,

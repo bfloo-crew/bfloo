@@ -168,11 +168,12 @@ this list: a change that adds, moves or removes a file updates it.
   the head's name shown is the current branch for a head given as `HEAD`; its checklist on stderr
   is `pipeline`'s). It needs no config: one found from where it runs, if sound, is used to
   check `--db` and the databases the accepted dangers name (as of 2026-11-23, with the option
-  `--db` in `options.ts`) and to supply each database's `postgres_version`, which `pipeline`'s
-  `review-major.ts` chooses the major from (`options.ts` also holds `--postgres-version`; as of
-  2026-11-25); a config with problems or that can't be read is passed over and says so in the
-  footer (`FooterNotes`' `configProblems`). The accepted dangers are read and checked after the commits are found
-  and before the replay. What its text shares with the gate's is in `report` (as of 2026-11-20).
+  `--db` in `options.ts`) and to supply each database's `version`, which `pipeline`'s
+  `review-major.ts` chooses the major from (`options.ts` also holds `--engine-version`; as of
+  2026-11-25); a config with problems or that can't be read ends the run at once as a wrong call,
+  exit code 2, said as every command says it (`program/without-config.ts`; as of 2026-11-27). The
+  accepted dangers are read and checked after the commits are found and before the replay. What
+  its text shares with the gate's is in `report` (as of 2026-11-20).
   `gate/` holds `constants.ts` (how many differences the text lists, the list of variables the
   team's commands start from, `GATE_ENVIRONMENT`), `options.ts` (the options checked, pure, on
   top of `pipeline`'s: `--env`, `--deployed`, `--pass-env`, `--accept-danger`, `--record`),
@@ -195,7 +196,7 @@ this list: a change that adds, moves or removes a file updates it.
   commit given in `--deployed` itself, the target read, the drift compared by name, the findings
   of the deployed commit to the head (the replay and the judgment as the review's, `pipeline`'s
   `judge.ts`, which take their start commit without knowing which command named it), the record,
-  whose `deployed` takes the place of the review record's `base`; a `postgres_version` the config
+  whose `deployed` takes the place of the review record's `base`; a `version` the config
   gives the target's database that differs from the major the target runs is said in one note
   line under the report's footer, `gateMajorNoteLine` of `report`, as of 2026-11-25).
   It needs a config for its target, and never writes to it: its team's commands start from a small
@@ -214,7 +215,7 @@ this list: a change that adds, moves or removes a file updates it.
   one pinned by digest for each major, 15 to 18, which a spec holds equal, digest for digest, to
   the test harness's Dockerfile (a Dependabot bump of it fails that spec until the table moves
   with it, on purpose), and `DEFAULT_POSTGRES_MAJOR`, 16 (the Action holds no image of its own, as
-  of 2026-11-25: its `postgres-image` defaults to empty, and a spec holds `action.yml` free of
+  of 2026-11-25: its `engine-image` defaults to empty, and a spec holds `action.yml` free of
   any `postgres:` image, so this table is the one place a digest lives); the `.gitmodules` file
   name and the key of the advisory lock on a given throwaway database, as of 2026-11-23; the lines of a tool's output an error shows,
   `LINES_SHOWN` and `DOCKER_LINES_SHOWN`, and the headings over them), `options.ts` (the options
@@ -258,7 +259,7 @@ this list: a change that adds, moves or removes a file updates it.
   the one expected unless bfloo has no image for it; as of 2026-11-25), `expected-major.ts` (pure:
   `postgresMajorOf`, a number
   read as one of the four majors with an image, and `replayImageOf`, the image given with
-  `--postgres-image` or else the table's; as of 2026-11-25), `review-major.ts` (pure: which major
+  `--engine-image` or else the table's; as of 2026-11-25), `review-major.ts` (pure: which major
   a review replays on, by the option, the config's keys, the database given or the default, the
   keys that disagree a wrong call, and where it came from as the footer's words;
   `chooseReviewMajor`, `databaseKeysOf`, `majorSourceWords`; as of 2026-11-25), `types.ts`
@@ -358,15 +359,13 @@ this list: a change that adds, moves or removes a file updates it.
   `accepted-dangers-link.ts` (the line to the page that tells how to accept a danger, as of
   2026-11-24), `plural.ts` (a count and its word), `findings-link.ts` (the line to the page that
   tells each finding), `footer.ts` (which PostgreSQL the replay ran on and where its major came
-  from, the warning of a config a review could not read, what was checked and what was not, the
-  tables left out, the files written and a gate's note, dim; `FooterNotes`, what the command adds,
-  as of 2026-11-25), `config-notes.ts` (the two lines about the config's part in the major, each
-  with the link to every config option: `configProblemsLine` and `gateMajorNoteLine`, as of
-  2026-11-25), `scope-words.ts` (the sentences
+  from, what was checked and what was not, the tables left out, the files written and a gate's
+  note, dim; `FooterNotes`, what the command adds, as of 2026-11-25), `config-notes.ts` (the line
+  about the config's part in the major, with the link to every config option: `gateMajorNoteLine`,
+  as of 2026-11-25), `scope-words.ts` (the sentences
   `Replayed on PostgreSQL 16.11.`, `Checked: ...` and `Not checked: ...`, the last two told from
   the snapshot's two lists, for the footer and the comment's italic line, as of 2026-11-23; and,
-  as of 2026-11-25, the source after the version, `configProblemsWords` and
-  `gateMajorNoteWords`) and
+  as of 2026-11-25, the source after the version and `gateMajorNoteWords`) and
   `assemble.ts` (the verdict, then each part under it, set apart by a blank line, a line marked
   `flush` staying at the margin), `place.ts` (an end of the direction line, a name and the short
   hash of its commit, the hash once when the name is that hash, as of 2026-11-23). Added on
@@ -443,7 +442,7 @@ this list: a change that adds, moves or removes a file updates it.
   pieces (`program/help.ts`, as of 2026-11-21).
 - **`config`**, pure, text in and a config or every problem out, and a config out as text:
   `constants.ts` (where every option is told, the words that lead to it at the end of a
-  config's problems, and `POSTGRES_VERSIONS`, the majors a database's `postgres_version` takes,
+  config's problems, and `POSTGRES_VERSIONS`, the majors a database's `version` takes,
   which the CLI's `SUPPORTED_VERSIONS` is, as of 2026-11-25), `schema/` (the shape, mirroring the
   file's nesting, with `databases-docs.unit.spec.ts` (and its `databases-docs.fixtures.ts`)
   holding every key a database takes to the manual's Databases section, as of 2026-11-25:
@@ -747,14 +746,14 @@ this list: a change that adds, moves or removes a file updates it.
   findings and records for the specs of both areas. The version of bfloo is an input, as
   `program` is not imported.
 - **The GitHub Action** (as of 2026-11-12), outside `packages/cli/src`: `action.yml` at the root
-  (a composite action: build bfloo, start a throwaway PostgreSQL only when its `postgres-image`
+  (a composite action: build bfloo, start a throwaway PostgreSQL only when its `engine-image`
   input names an image (else the Bfloo CLI starts its own, of the major it replays on), run
-  `bfloo review` (with `--postgres-version` from its `postgres-version` input), write the
+  `bfloo review` (with `--engine-version` from its `engine-version` input), write the
   job summary, keep one PR comment up to date, remove the database, fail the job on a danger nothing accepts, `--db` from its `database`
   input; a review that could not be made gets the comment headed
   `## ⚠️ bfloo review: could not review this pull request`, with the error's text in a block),
   self-tested by `.github/workflows/action.yml` (its runs name no image, so each uses the Bfloo
-  CLI's own throwaway, one with `postgres-version: '17'`; as of 2026-11-25) and documented in `manual/cli/github-action.md`.
+  CLI's own throwaway, one with `engine-version: '17'`; as of 2026-11-25) and documented in `manual/cli/github-action.md`.
   `packages/verify` holds it to the workflow-safety rules (`workflow-safety.ts`: pinned actions,
   no script injection; every GitHub Actions file passes them) and runs its shell steps under
   bash with stand-ins (`action.integration.spec.ts`).

@@ -131,7 +131,7 @@ describePostgres('bfloo review with no database address', () => {
         [
           '--migrate',
           MIGRATE,
-          '--postgres-image',
+          '--engine-image',
           PINNED_IMAGE,
           '--comment',
           comment,
@@ -164,7 +164,7 @@ describePostgres('bfloo review with no database address', () => {
     async () => {
       const { files, shell } = shellWith();
 
-      await review(['--migrate', MIGRATE, '--postgres-image', PINNED_IMAGE], addingATable(), shell);
+      await review(['--migrate', MIGRATE, '--engine-image', PINNED_IMAGE], addingATable(), shell);
       const inspected = textOf(files.INSPECTED);
       const password = passwordIn(textOf(files.ADDRESS));
 
@@ -180,7 +180,7 @@ describePostgres('bfloo review with no database address', () => {
       const { shell } = shellWith();
 
       const outcome = await review(
-        ['--migrate', 'exit 3', '--postgres-image', PINNED_IMAGE, '--json'],
+        ['--migrate', 'exit 3', '--engine-image', PINNED_IMAGE, '--json'],
         addingATable(),
         shell
       );
@@ -206,7 +206,7 @@ describePostgres('bfloo review with no database address', () => {
         const shown = recordedProgress();
 
         await review(
-          ['--migrate', MIGRATE, '--postgres-image', PINNED_IMAGE],
+          ['--migrate', MIGRATE, '--engine-image', PINNED_IMAGE],
           addingATable(),
           shell,
           shown.start
@@ -233,7 +233,7 @@ describePostgres('bfloo review with no database address', () => {
         const shown = recordedProgress();
 
         await review(
-          ['--migrate', MIGRATE, '--postgres-image', PINNED_IMAGE, '--json'],
+          ['--migrate', MIGRATE, '--engine-image', PINNED_IMAGE, '--json'],
           addingATable(),
           shell,
           shown.start

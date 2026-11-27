@@ -103,9 +103,9 @@ describe('chooseReviewMajor', () => {
         ['main', 'PostgreSQL 16'],
         ['analytics', 'PostgreSQL 17']
       ],
-      next: 'replay one database with --db <name>, or say the version with --postgres-version.',
+      next: 'replay one database with --db <name>, or say the version with --engine-version.',
       messages: [
-        'bfloo/config.yaml names different PostgreSQL versions for the databases a review replays on one throwaway database (main 16, analytics 17). Next: replay one database with --db <name>, or say the version with --postgres-version.'
+        'bfloo/config.yaml names different PostgreSQL versions for the databases a review replays on one throwaway database (main 16, analytics 17). Next: replay one database with --db <name>, or say the version with --engine-version.'
       ],
       see: CONFIG_PROBLEM_DOCS
     });
@@ -133,9 +133,9 @@ describe('chooseReviewMajor', () => {
 describe('databaseKeysOf', () => {
   // Three databases: two with a key, one without
   const DATABASES = {
-    main: { postgres_version: 17 },
+    main: { version: 17 },
     logs: {},
-    analytics: { postgres_version: 18 }
+    analytics: { version: 18 }
   };
 
   test('lists every database in the config’s order, each with its key when it has one', () => {
@@ -160,7 +160,7 @@ describe('majorSourceWords', () => {
   test.each([
     {
       expected: { major: 17, because: { found: 'option' } } satisfies ReplayExpectation,
-      says: '(--postgres-version)'
+      says: '(--engine-version)'
     },
     {
       expected: {
@@ -168,6 +168,14 @@ describe('majorSourceWords', () => {
         because: { found: 'config', databases: ['main'] }
       } satisfies ReplayExpectation,
       says: '(bfloo/config.yaml)'
+    },
+    {
+      expected: { major: 15, because: { found: 'given' } } satisfies ReplayExpectation,
+      says: '(BFLOO_REPLAY_DATABASE_URL)'
+    },
+    {
+      expected: { follows: 'given' } satisfies ReplayExpectation,
+      says: '(BFLOO_REPLAY_DATABASE_URL)'
     }
   ])('says $says for $expected', ({ expected, says }) => {
     expect(sourceText(expected)).toBe(says);
@@ -184,22 +192,24 @@ describe('majorSourceWords', () => {
         major: 17,
         because: { found: 'database', environment: 'production' }
       } satisfies ReplayExpectation
-    },
-    {
-      name: 'a database given, once read',
-      expected: { major: 17, because: { found: 'given' } } satisfies ReplayExpectation
-    },
-    { name: 'a database given, not yet read', expected: { follows: 'given' } }
+    }
   ] satisfies { name: string; expected: ReplayExpectation }[])(
-    'says nothing for $name: the version the footer shows is its own',
+    'says nothing for $name',
     ({ expected }) => {
       expect(majorSourceWords(expected)).toBeUndefined();
     }
   );
 
+  test('marks the variable as a variable', () => {
+    expect(majorSourceWords({ follows: 'given' })).toContainEqual({
+      text: 'BFLOO_REPLAY_DATABASE_URL',
+      style: 'variable'
+    });
+  });
+
   test('marks the option as a command and the file as a path', () => {
     expect(majorSourceWords({ major: 17, because: { found: 'option' } })).toContainEqual({
-      text: '--postgres-version',
+      text: '--engine-version',
       style: 'command'
     });
     expect(

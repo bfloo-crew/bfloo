@@ -48,7 +48,7 @@ export function pipelineOptions(head: string): CommandOptions {
       value: 'minutes',
       description: `Minutes each command may run; ${DEFAULT_TIME_LIMIT_MINUTES} when left out`
     },
-    'postgres-image': {
+    'engine-image': {
       type: 'string',
       value: 'image',
       description:
@@ -83,7 +83,7 @@ export interface PipelineOptions {
    * The image of the throwaway PostgreSQL bfloo starts, as given; left out for the pinned image of
    * the major the replay needs, which `replayOrRefuse` chooses (as of 2026-11-25).
    */
-  postgresImage?: string;
+  engineImage?: string;
 }
 
 /**
@@ -207,7 +207,7 @@ export function pipelineOptionsOf(
   // 3. The options that have a default or may be left out
   const install = textOf(values, 'install');
   const urlVariable = textOf(values, 'url-variable');
-  const postgresImage = textOf(values, 'postgres-image');
+  const engineImage = textOf(values, 'engine-image');
   return {
     problems,
     options: {
@@ -216,7 +216,7 @@ export function pipelineOptionsOf(
       head: textOf(values, 'head') ?? DEFAULT_HEAD,
       migrate,
       timeLimit: minutes * MS_PER_MINUTE,
-      ...(postgresImage === undefined ? {} : { postgresImage }),
+      ...(engineImage === undefined ? {} : { engineImage }),
       ...(install === undefined ? {} : { install }),
       ...(urlVariable === undefined ? {} : { urlVariable })
     }

@@ -157,7 +157,7 @@ describe('Start a throwaway PostgreSQL', () => {
   const step = stepNamed('Start a throwaway PostgreSQL');
 
   test('masks the password, keeps it off the command line and hands on the address', () => {
-    const run = runStep(step, { POSTGRES_IMAGE: 'postgres:16' });
+    const run = runStep(step, { ENGINE_IMAGE: 'postgres:16' });
 
     expect(run.exitCode).toBe(0);
     expect(run.stdout).toContain('::add-mask::pw-24');
@@ -170,7 +170,7 @@ describe('Start a throwaway PostgreSQL', () => {
 
   test('starts nothing when the job already provides a database', () => {
     const run = runStep(step, {
-      POSTGRES_IMAGE: 'postgres:16',
+      ENGINE_IMAGE: 'postgres:16',
       BFLOO_REPLAY_DATABASE_URL: 'postgresql://own'
     });
 
@@ -180,13 +180,13 @@ describe('Start a throwaway PostgreSQL', () => {
   });
 
   test('treats an address emptied by an earlier use as none', () => {
-    const run = runStep(step, { POSTGRES_IMAGE: 'postgres:16', BFLOO_REPLAY_DATABASE_URL: '' });
+    const run = runStep(step, { ENGINE_IMAGE: 'postgres:16', BFLOO_REPLAY_DATABASE_URL: '' });
 
     expect(run.outputs).toBe('container=bfloo-replay-pw-6\n');
   });
 
   test('starts the image it is given, as one argument', () => {
-    const run = runStep(step, { POSTGRES_IMAGE: 'postgres:17; touch x' });
+    const run = runStep(step, { ENGINE_IMAGE: 'postgres:17; touch x' });
 
     expect(run.exitCode).toBe(0);
     expect(readFileSync(join(work, 'calls.args'), 'utf8')).toContain('[postgres:17; touch x]\n');
@@ -194,7 +194,7 @@ describe('Start a throwaway PostgreSQL', () => {
   });
 
   test('starts nothing when no image is named, so the Bfloo CLI starts its own', () => {
-    const run = runStep(step, { POSTGRES_IMAGE: '' });
+    const run = runStep(step, { ENGINE_IMAGE: '' });
 
     expect(run.exitCode).toBe(0);
     expect(run.calls).toBe('');
@@ -214,9 +214,9 @@ describe('action.yml', () => {
     return isRecord(input) ? input.default : undefined;
   }
 
-  test('starts no database by default: postgres-image and postgres-version default to empty', () => {
-    expect(defaultOf('postgres-image')).toBe('');
-    expect(defaultOf('postgres-version')).toBe('');
+  test('starts no database by default: engine-image and engine-version default to empty', () => {
+    expect(defaultOf('engine-image')).toBe('');
+    expect(defaultOf('engine-version')).toBe('');
   });
 
   // The Bfloo CLI's table of images is the one place a digest is held
@@ -265,7 +265,7 @@ describe('Review the migrations', () => {
       HEAD: 'head',
       WORKING_DIRECTORY: work,
       DATABASE: '',
-      POSTGRES_VERSION: '',
+      ENGINE_VERSION: '',
       MARKER
     };
   }
@@ -369,20 +369,20 @@ describe('Review the migrations', () => {
     expect(run.calls).not.toContain('--db');
   });
 
-  test('passes the PostgreSQL major to bfloo review as --postgres-version, as one argument', () => {
-    const env = { ...reviewEnv('printf "%s\\n" "$@" >> "$STUB_LOG"'), POSTGRES_VERSION: '17 x' };
+  test('passes the PostgreSQL major to bfloo review as --engine-version, as one argument', () => {
+    const env = { ...reviewEnv('printf "%s\\n" "$@" >> "$STUB_LOG"'), ENGINE_VERSION: '17 x' };
 
     const run = runStep(step, env);
 
     expect(run.exitCode).toBe(0);
     expect(run.calls).toStartWith('review\n');
-    expect(run.calls).toContain('--postgres-version\n17 x\n');
+    expect(run.calls).toContain('--engine-version\n17 x\n');
   });
 
-  test('leaves --postgres-version out when no major is named', () => {
+  test('leaves --engine-version out when no major is named', () => {
     const run = runStep(step, reviewEnv('echo "bfloo $*" >> "$STUB_LOG"'));
 
-    expect(run.calls).not.toContain('--postgres-version');
+    expect(run.calls).not.toContain('--engine-version');
   });
 
   test('writes no comment when the review passed without one', () => {

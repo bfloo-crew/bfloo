@@ -42,7 +42,7 @@ describe('reviewRecordOf', () => {
       base: { ref: 'main', commit: 'a'.repeat(40) },
       head: { ref: 'feat/x', commit: 'b'.repeat(40) },
       database: null,
-      postgresVersion: '16.11',
+      engineVersion: '16.11',
       submodules: false,
       changes: [],
       findings: [],
@@ -71,8 +71,8 @@ describe('reviewRecordOf', () => {
   });
 
   test('holds the PostgreSQL version the replay ran on, in full as the server named it', () => {
-    expect(recordOf({ postgresVersion: '16.4' }).postgresVersion).toBe('16.4');
-    expect(recordOf().postgresVersion).toBe('16.11');
+    expect(recordOf({ engineVersion: '16.4' }).engineVersion).toBe('16.4');
+    expect(recordOf().engineVersion).toBe('16.11');
   });
 
   test('holds whether the repository has git submodules, as it was given', () => {
