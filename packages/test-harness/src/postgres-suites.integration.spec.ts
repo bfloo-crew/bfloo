@@ -8,6 +8,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { POSTGRES_MAJORS, versionPatternOf } from './harness-env.ts';
 import { runProcess } from './process.ts';
 import { HARNESS_FOLDER } from './runner/plan.ts';
 import { tempFolder } from './temp-folder.ts';
@@ -22,6 +23,10 @@ const HELPER = 'describe' + 'Postgres';
 
 // The option that declares a suite for every major, written in two pieces for the same reason
 const EVERY = "versions: 'ev" + "ery'";
+
+// The title of a failing suite for every major: its name and every major's suffix, so each pass's
+// name pattern keeps it
+const EVERY_TITLE = 'suite (PostgreSQL 15) (PostgreSQL 16) (PostgreSQL 17) (PostgreSQL 18)';
 
 // A throwaway spec with one suite of one passing test, declared with the options given
 const specWith = (options: string) =>
@@ -169,7 +174,7 @@ describe('describePostgres, given the server of a major', () => {
     expect(run).toEqual({
       cases: [
         {
-          title: 'suite',
+          title: EVERY_TITLE,
           outcome: 'failed',
           said: `${HELPER}(…, { tls: true }) found a PostgreSQL without TLS: the test script starts it with TLS whenever openssl runs.`
         }
@@ -178,6 +183,14 @@ describe('describePostgres, given the server of a major', () => {
       waiting: []
     });
   });
+
+  test("keeps the failing suite for every major in every pass's name pattern, so no pass drops it", () => {
+    const kept = POSTGRES_MAJORS.map((major) =>
+      new RegExp(versionPatternOf(major)).test(EVERY_TITLE)
+    );
+
+    expect(kept).toEqual([true, true, true, true]);
+  });
 });
 
 describe('describePostgres, given options that can not go together', () => {
@@ -185,14 +198,16 @@ describe('describePostgres, given options that can not go together', () => {
     {
       case: 'waits without versions',
       options: ", { waits: 'TODO(x): later' }",
+      title: 'suite',
       said: `${HELPER}(…, { waits }) needs ${EVERY}: only a suite for every major can wait to run on all of them.`
     },
     {
       case: 'waits that is no TODO',
       options: `, { ${EVERY}, waits: 'the CLI refuses it' }`,
+      title: EVERY_TITLE,
       said: 'describePostgres(…, { waits }) must start with TODO(scope): it was "the CLI refuses it".'
     }
-  ])('fails the suite for $case, on every major', async ({ options, said }) => {
+  ])('fails the suite for $case, on every major', async ({ options, title, said }) => {
     const runs = await Promise.all(
       [15, 16, 17, 18].map((major) =>
         runSpec(specWith(options), { BFLOO_TEST_POSTGRES: serverOf(major) })
@@ -200,7 +215,7 @@ describe('describePostgres, given options that can not go together', () => {
     );
 
     expect(runs.map((run) => run.cases)).toEqual(
-      [15, 16, 17, 18].map(() => [{ title: 'suite', outcome: 'failed', said }])
+      [15, 16, 17, 18].map(() => [{ title, outcome: 'failed', said }])
     );
   });
 });

@@ -10,10 +10,12 @@
 //    four majors the Dockerfile pins; a run given a path or `-t` takes the primary
 //    (`PRIMARY_MAJOR`) only, and says so in a line when a selected spec file holds a suite for
 //    every major (`versions: 'every'`); BFLOO_TEST_POSTGRES_VERSIONS overrides both (`all`, or one
-//    major). The primary major's pass runs every selected spec file, as a run on one server always
-//    did; each other major's pass runs only the quick-lane files that hold a suite declared
-//    `versions: 'every'`, found by a loose scan of the file's text (runner/versions.ts). A pass
-//    with no file is skipped, with no pull, no container and no docker call;
+//    major; empty counts as unset). The primary major's pass runs every selected spec file, as a
+//    run on one server always did; each other major's pass runs only the quick-lane files that
+//    hold a suite declared `versions: 'every'`, found by a loose scan of the file's text
+//    (runner/versions.ts), and in them only the tests of the suites whose title ends with its
+//    version (a test name pattern the pass adds, joined to the person's own when there is one). A
+//    pass with no file is skipped, with no pull, no container and no docker call;
 // 3. in a package whose specs import describePostgres, each pass starts one PostgreSQL container
 //    of its major, one at a time (the previous pass's container removed first), checked to be
 //    that major once it answers, after removing the ones crashed runs left behind (once, with
@@ -118,6 +120,7 @@ import {
   everyInContainerLaneProblem,
   everyOutsideProblem,
   findEverySpecs,
+  flagsOfPass,
   laneOfPass,
   type Pass,
   planPasses,
@@ -614,7 +617,8 @@ async function runPass({ major, files }: Pass): Promise<number> {
       await startServer(major);
     }
 
-    // 2. The quick lane: every file that starts no container, run together by the workers
+    // 2. The quick lane: every file that starts no container, run together by the workers; on
+    // another major than the primary, only the tests of its version (`flagsOfPass`)
     let quick = 0;
     if (files.quick.length > 0) {
       const name = laneOfPass(QUICK_LANE, major);
@@ -624,7 +628,12 @@ async function runPass({ major, files }: Pass): Promise<number> {
         files.quick.length,
         `${quickWorkers} ${quickWorkers === 1 ? 'worker' : 'workers'}`
       );
-      const command = testCommand(process.execPath, files.quick, flags, quickWorkers);
+      const command = testCommand(
+        process.execPath,
+        files.quick,
+        flagsOfPass(flags, major),
+        quickWorkers
+      );
       const ran = await runForwarding(command, withFirstOnPath(env, guard.folder));
       quick = ran.exitCode;
       steps.push({ name, command, exitCode: quick, output: ran.output });
@@ -660,10 +669,11 @@ if (chosen.defaulted && everySpecs.length > 0) {
 
 // 3. The tests, in passes: each over one PostgreSQL major, in the order of the plan, the primary
 // major's first, which runs every selected file as a run on one server always did, then the other
-// majors', which run only the files that hold a suite for every major. A failing lane does not stop
-// the next pass; the script's exit code is the first failed lane's, or the signal's when one
-// stopped the run. The files of every pass are announced once, before the first starts, so the
-// total `verify` counts the done files against doesn't move when another pass starts
+// majors', which run only the suites for every major, in the files that hold one. A failing lane
+// does not stop the next pass; the script's exit code is the first failed lane's, or the
+// signal's when one stopped the run. The files of every pass are announced once, before the first
+// starts, so the total `verify` counts the done files against doesn't move when another pass
+// starts
 announceFiles(countFiles(toRun));
 try {
   // 3a. Each pass, stopped by a signal or by a script that broke itself; the first failure's code

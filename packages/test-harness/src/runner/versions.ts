@@ -1,7 +1,7 @@
 // Test only: which PostgreSQL majors a run of the test script (run.ts) takes, and what each pass
 // over a major runs: the primary major's pass takes every selected spec file, every other major's
-// takes only the files that hold a suite declared `versions: 'every'`, all worked out before the
-// script builds or starts anything
+// takes only the files that hold a suite declared `versions: 'every'` and, in them, only the tests
+// of its version, all worked out before the script builds or starts anything
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,6 +11,7 @@ import {
   type PostgresMajor,
   postgresMajorOf,
   PRIMARY_MAJOR,
+  versionPatternOf,
   VERSIONS_VARIABLE
 } from '../harness-env.ts';
 import { type Lanes, picksTestsByName } from './plan.ts';
@@ -21,7 +22,7 @@ export interface VersionChoice {
   majors: readonly PostgresMajor[];
   /**
    * `true` when the run took only the primary major because it was given a path filter or a test
-   * name pattern and {@link VERSIONS_VARIABLE} was unset: the one case the script says so.
+   * name pattern and {@link VERSIONS_VARIABLE} was unset or empty: the one case the script says so.
    */
   defaulted: boolean;
 }
@@ -46,9 +47,11 @@ const EVERY_SUITE = /versions\s*:\s*['"`]every['"`]/;
  * Chooses the majors a run takes. A whole run (no path filter and no test name pattern among the
  * person's arguments) takes all of {@link POSTGRES_MAJORS}; a run given a path filter or a pattern,
  * which is how one works on a spec, takes the primary major only. {@link VERSIONS_VARIABLE},
- * when set, overrides both: `all`, or one major.
+ * when set, overrides both: `all`, or one major. An empty value is read as unset, as a shell user
+ * who writes `VAR=` means it.
  *
- * @param value - What {@link VERSIONS_VARIABLE} holds, or `undefined` when it is unset.
+ * @param value - What {@link VERSIONS_VARIABLE} holds, or `undefined` when it is unset (an empty
+ * text counts as unset).
  * @param filters - The person's path filters, as `splitArguments` gives them.
  * @param flags - The person's flags, as `splitArguments` gives them.
  * @returns The `majors` and whether the run `defaulted` to the primary one, or the `problem` in
@@ -60,8 +63,8 @@ export function versionsOf(
   filters: readonly string[],
   flags: readonly string[]
 ): VersionChoice | { problem: string } {
-  // 1. Unset: a whole run takes every major, a run for one spec the primary only
-  if (value === undefined) {
+  // 1. Unset, or empty: a whole run takes every major, a run for one spec the primary only
+  if (value === undefined || value === '') {
     const whole = filters.length === 0 && !picksTestsByName(flags);
     return whole
       ? { majors: [...POSTGRES_MAJORS], defaulted: false }
@@ -87,6 +90,55 @@ export function versionsOf(
  */
 export function primaryOnlyNote(): string {
   return `PostgreSQL ${PRIMARY_MAJOR} only, as the run is given a path or -t: ${VERSIONS_VARIABLE}=${ALL} for the four.`;
+}
+
+// The flags that carry a test name pattern, with the value as the next argument
+const PATTERN_FLAGS = ['-t', '--test-name-pattern'];
+
+/**
+ * Builds the flags of a pass's `bun test` commands. The primary major's pass takes the person's
+ * flags as given. Any other major's pass runs only the tests of the suites whose title ends with
+ * its version ({@link versionPatternOf}), so the plain tests and server-less suites of a file that
+ * holds a suite for every major don't run again: it adds a test name pattern for the version.
+ * Where the person gave one too (`-t x`, `-t=x`, `--test-name-pattern x`,
+ * `--test-name-pattern=x`), it is replaced by a single pattern that needs both,
+ * `^(?=[\s\S]*<version>)(?=[\s\S]*?(?:<the person's>))`, as Bun takes one pattern and matches it
+ * against a test's full name, its suites' titles included.
+ *
+ * @param flags - The person's flags, as `splitArguments` gives them.
+ * @param major - The major of the pass.
+ * @returns The flags the pass's commands take.
+ */
+export function flagsOfPass(flags: readonly string[], major: PostgresMajor): string[] {
+  // 1. The primary major's pass: the flags as given
+  if (major === PRIMARY_MAJOR) {
+    return [...flags];
+  }
+
+  // 2. Another major's pass: the version's pattern, joined to the person's where there is one
+  const version = versionPatternOf(major);
+  const combined = (given: string) => `^(?=[\\s\\S]*${version})(?=[\\s\\S]*?(?:${given}))`;
+  const result: string[] = [];
+  let given = false;
+  for (let index = 0; index < flags.length; index += 1) {
+    const flag = flags[index] ?? '';
+    const next = flags[index + 1];
+    const joined = PATTERN_FLAGS.find((name) => flag.startsWith(`${name}=`));
+    if (joined !== undefined) {
+      // The pattern after an `=`
+      result.push(`${joined}=${combined(flag.slice(joined.length + 1))}`);
+      given = true;
+    } else if (PATTERN_FLAGS.includes(flag) && next !== undefined) {
+      // The pattern as the next argument, which is taken with its flag
+      result.push(flag, combined(next));
+      index += 1;
+      given = true;
+    } else {
+      // Any other flag, as given
+      result.push(flag);
+    }
+  }
+  return given ? result : [...result, `--test-name-pattern=${version}`];
 }
 
 /**
@@ -157,8 +209,9 @@ export function waitingReport(lines: readonly string[]): string {
 /**
  * Works out the passes of a run: for each major, the spec files it runs. The primary major's pass
  * takes every selected file, in both lanes, as a run on one server always did. Every other
- * major's takes only the quick-lane files that hold a suite for every major. A pass with no file
- * is left out, so the script starts nothing for it.
+ * major's takes only the quick-lane files that hold a suite for every major (and, there, only the
+ * tests of its version: {@link flagsOfPass}). A pass with no file is left out, so the script
+ * starts nothing for it.
  *
  * @param majors - The majors the run takes, as {@link versionsOf} gives them.
  * @param selected - The spec files the person's filters select, by lane.

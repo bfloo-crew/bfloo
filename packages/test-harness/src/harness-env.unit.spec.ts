@@ -1,10 +1,17 @@
 // `imagesFrom`, the one reader of the Dockerfile that pins the PostgreSQL images: the four stages
 // read, and each way a Dockerfile can fail to hold exactly pg15 to pg18, refused with a message
-// that says which; and `postgresMajorOf`, which reads a major from a value that comes from outside
+// that says which; `postgresMajorOf`, which reads a major from a value that comes from outside; and
+// the version suffix of a suite's title and the test name pattern that matches it
 
 import { describe, expect, test } from 'bun:test';
 
-import { imagesFrom, postgresMajorOf } from './harness-env.ts';
+import {
+  imagesFrom,
+  POSTGRES_MAJORS,
+  postgresMajorOf,
+  versionPatternOf,
+  versionSuffixOf
+} from './harness-env.ts';
 
 // A digest of 64 hexadecimal digits, made of one digit repeated, so a stage's image is told apart
 const digest = (digit: string) => `sha256:${digit.repeat(64)}`;
@@ -138,5 +145,29 @@ describe('postgresMajorOf', () => {
     { value: [16] }
   ])('reads $value as no major', ({ value }) => {
     expect(postgresMajorOf(value)).toBeUndefined();
+  });
+});
+
+describe('versionSuffixOf and versionPatternOf', () => {
+  test.each(POSTGRES_MAJORS.map((major) => ({ major })))(
+    'words the suffix of $major as the one the title ends with',
+    ({ major }) => {
+      expect(versionSuffixOf(major)).toBe(`(PostgreSQL ${major})`);
+    }
+  );
+
+  test.each(
+    POSTGRES_MAJORS.flatMap((major) =>
+      POSTGRES_MAJORS.map((other) => ({ major, other, matches: major === other }))
+    )
+  )('matches the suffix of $other with the pattern of $major: $matches', (run) => {
+    const pattern = new RegExp(versionPatternOf(run.major));
+
+    expect(pattern.test(`a suite ${versionSuffixOf(run.other)}`)).toBe(run.matches);
+  });
+
+  test('escapes the parentheses, so the pattern needs them in the text', () => {
+    expect(versionPatternOf(17)).toBe(String.raw`\(PostgreSQL 17\)`);
+    expect(new RegExp(versionPatternOf(17)).test('a suite PostgreSQL 17')).toBe(false);
   });
 });
