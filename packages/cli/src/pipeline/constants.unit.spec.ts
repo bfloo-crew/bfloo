@@ -1,53 +1,49 @@
-// The pipeline's defaults held to the files that repeat them: the throwaway PostgreSQL image the
-// CLI starts when `--postgres-image` is left out is the one the GitHub Action's `postgres-image`
-// input defaults to, so a review on a laptop and in CI run on the same database
+// The pipeline's defaults held to the files that repeat them: the throwaway PostgreSQL images the
+// CLI starts, one for each major, are the images the test harness runs the specs on (its
+// Dockerfile), digest for digest. The GitHub Action holds no image of its own (its
+// `engine-image` input defaults to empty), so this table is the one place a digest lives
 
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { PRIMARY_MAJOR } from '@bfloo/test-harness';
+import { imagesFrom } from '@bfloo/test-harness';
 
-import { DEFAULT_POSTGRES_IMAGE } from './constants.ts';
+import { DEFAULT_POSTGRES_MAJOR, POSTGRES_IMAGES } from './constants.ts';
 
 // The repository's root, four folders above this one (packages/cli/src/pipeline)
 const ROOT = join(import.meta.dirname, '..', '..', '..', '..');
 
-// The major a `postgres:<major>-alpine@…` image names, never silently missing: an image of another
-// form throws, so the test can't pass on two `undefined`s
-function majorOf(image: string): string {
-  const major = /^postgres:(\d+)-alpine@sha256:[0-9a-f]{64}$/.exec(image)?.[1];
-  if (major === undefined) {
-    throw new Error(`${image} is not a postgres:<major>-alpine image pinned by digest.`);
-  }
-  return major;
-}
-
-// Whether a value is an object with keys, so its fields can be read
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-// The default of the Action's `postgres-image` input, read from action.yml
-function actionImage(): unknown {
-  const action: unknown = Bun.YAML.parse(readFileSync(join(ROOT, 'action.yml'), 'utf8'));
-  const input =
-    isRecord(action) && isRecord(action.inputs) ? action.inputs['postgres-image'] : undefined;
-  return isRecord(input) ? input.default : undefined;
-}
-
-describe('DEFAULT_POSTGRES_IMAGE', () => {
-  test("is the image the GitHub Action's postgres-image input defaults to", () => {
-    expect(actionImage()).toBe(DEFAULT_POSTGRES_IMAGE);
+describe('POSTGRES_IMAGES', () => {
+  test('holds the four majors, 15 to 18', () => {
+    expect(Object.keys(POSTGRES_IMAGES)).toEqual(['15', '16', '17', '18']);
   });
 
-  test('is PostgreSQL 16, pinned by digest', () => {
-    expect(DEFAULT_POSTGRES_IMAGE).toMatch(/^postgres:16-alpine@sha256:[0-9a-f]{64}$/);
-  });
+  test.each(Object.entries(POSTGRES_IMAGES))(
+    'holds for %s an alpine image of that major pinned by digest',
+    (major, image) => {
+      expect(image).toMatch(new RegExp(`^postgres:${major}-alpine@sha256:[0-9a-f]{64}$`));
+    }
+  );
 
-  // The major only, not the digest: Dependabot bumps the harness's Dockerfile alone, and the
-  // product's pin is changed on purpose
-  test("is the same PostgreSQL major as the harness's primary image", () => {
-    expect(majorOf(DEFAULT_POSTGRES_IMAGE)).toBe(String(PRIMARY_MAJOR));
+  // Whole, digest and all, on purpose: Dependabot bumps the harness's Dockerfile alone, so a bump
+  // fails this spec until the table moves with it, and the image the tests run on stays the image
+  // users get
+  test("holds the same four images, digest for digest, as the test harness's Dockerfile", () => {
+    const dockerfile = readFileSync(
+      join(ROOT, 'packages', 'test-harness', 'postgres.Dockerfile'),
+      'utf8'
+    );
+
+    expect(POSTGRES_IMAGES).toEqual(imagesFrom(dockerfile));
+  });
+});
+
+describe('DEFAULT_POSTGRES_MAJOR', () => {
+  test('is 16, a major the table holds an image for', () => {
+    expect(DEFAULT_POSTGRES_MAJOR).toBe(16);
+    expect(POSTGRES_IMAGES[DEFAULT_POSTGRES_MAJOR]).toMatch(
+      /^postgres:16-alpine@sha256:[0-9a-f]{64}$/
+    );
   });
 });

@@ -5,6 +5,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { asCommand, asVariable, say } from '@bfloo/words';
+
 import { type Accepting, acceptingOf, NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS } from '../acceptance/constants.ts';
 import { DANGERS, entryFor } from '../acceptance/match.fixtures.ts';
@@ -317,7 +319,7 @@ describe('commentOf', () => {
     });
 
     test('ends with the PostgreSQL version as the server named it, the record’s own', () => {
-      const comment = commentOf(recordOf({ postgresVersion: '16.4' }));
+      const comment = commentOf(recordOf({ engineVersion: '16.4' }));
 
       expect(comment).toContain(' Replayed on PostgreSQL 16.4._\n');
       expect(comment).not.toContain('16.11');
@@ -340,6 +342,34 @@ describe('commentOf', () => {
       expect(warning.every((line) => line.length <= COMMENT_WRAP_WIDTH)).toBe(true);
       expect(lines[scope + SCOPE.length + 3]).toBe('');
       expect(comment.split('git submodules')).toHaveLength(2);
+    });
+
+    test('says where the major came from after the version, when the run says it', () => {
+      const comment = commentOf(recordOf({ engineVersion: '17.4' }), undefined, undefined, {
+        source: say`(${asCommand('--engine-version')})`
+      });
+
+      // The line is wrapped, so the sentence may break at any of its spaces
+      expect(comment.replaceAll('\n', ' ')).toContain(
+        ' Replayed on PostgreSQL 17.4 (--engine-version)._ '
+      );
+    });
+
+    test('says nothing of a config when it was read, nor of where the major came from by default', () => {
+      const comment = commentOf(recordOf());
+
+      expect(comment).not.toContain('config');
+      expect(comment).not.toContain('(--engine-version)');
+    });
+
+    test('says the variable after the version when the database given chose the major', () => {
+      const comment = commentOf(recordOf({ engineVersion: '15.20' }), undefined, undefined, {
+        source: say`(${asVariable('BFLOO_REPLAY_DATABASE_URL')})`
+      });
+
+      expect(comment.replace(/\n(?=\S)/g, ' ')).toContain(
+        'Replayed on PostgreSQL 15.20 (BFLOO_REPLAY_DATABASE_URL).'
+      );
     });
 
     test.each([

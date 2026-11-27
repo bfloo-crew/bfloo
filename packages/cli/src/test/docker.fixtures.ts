@@ -7,7 +7,13 @@
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { gitEnvironment, imagesFrom, PRIMARY_MAJOR, tempFolder } from '@bfloo/test-harness';
+import {
+  gitEnvironment,
+  imagesFrom,
+  type PostgresMajor,
+  PRIMARY_MAJOR,
+  tempFolder
+} from '@bfloo/test-harness';
 
 import { runDocker } from '../lib/docker.ts';
 import { THROWAWAY_LABEL } from '../pipeline/constants.ts';
@@ -16,11 +22,16 @@ import { THROWAWAY_LABEL } from '../pipeline/constants.ts';
 const DOCKERFILE = join(import.meta.dirname, '../../../test-harness/postgres.Dockerfile');
 
 /**
- * The image the harness runs its PostgreSQL from, pinned by digest, the primary major's, read from
+ * The images the harness runs its PostgreSQL from, one for each major, pinned by digest, read from
  * its Dockerfile by the harness's own reader (`imagesFrom`), so the specs pull no image of their
- * own: the harness has pulled this one already.
+ * own: the harness has pulled these already.
  */
-export const PINNED_IMAGE: string = imagesFrom(readFileSync(DOCKERFILE, 'utf8'))[PRIMARY_MAJOR];
+export const PINNED_IMAGES: Record<PostgresMajor, string> = imagesFrom(
+  readFileSync(DOCKERFILE, 'utf8')
+);
+
+/** The primary major's image of {@link PINNED_IMAGES}. */
+export const PINNED_IMAGE: string = PINNED_IMAGES[PRIMARY_MAJOR];
 
 /**
  * Builds the environment a run needs to reach docker as the test script reaches it: git's

@@ -1,4 +1,5 @@
-// `bfloo gate` against the run's PostgreSQL 16, real git repositories with a `bfloo/config.yaml`
+// `bfloo gate` against the run's PostgreSQL (16, and each of 15 to 18 for the tests that read the
+// catalog or name the version), real git repositories with a `bfloo/config.yaml`
 // in them, and a small migrator standing in for the team's tool: a deploy that passes, drift that
 // blocks, a danger that blocks and that `--accept-danger` lets through (drift never), the problems
 // with their exit codes, `--json` and `--record`, a target that is only read (its catalog
@@ -36,12 +37,7 @@ import { VERSION } from '../../program/version.ts';
 import { FINDINGS_DOCS } from '../../review/constants.ts';
 import { fakeDocker } from '../../test/docker.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
-import {
-  CLI_VERSION_WAIT,
-  MASKED_VERSION,
-  maskedVersion,
-  versionOf
-} from '../../test/server-version.fixtures.ts';
+import { MASKED_VERSION, maskedVersion, versionOf } from '../../test/server-version.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
 // The rule above and below the entries to paste, as a pipe shows it: 30 columns, two spaces in
@@ -170,6 +166,19 @@ function addingATable() {
     { 'migrations/001.sql': USERS },
     { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' }
   );
+}
+
+// A PostgreSQL major other than this one, so a config can name one the target does not run
+function otherMajor(major: number): number {
+  return major === 18 ? 15 : major + 1;
+}
+
+// The project's config with `main` given this major, written over the working folder's (the gate
+// reads the config from the folder it runs in, not from a commit)
+function keyed(repo: string, major: number): void {
+  writeFiles(repo, {
+    'bfloo/config.yaml': CONFIG.replace('  main: {}', `  main:\n    version: ${major}`)
+  });
 }
 
 // A deploy that drops a column
@@ -324,7 +333,7 @@ describePostgres("the run's server", () => {
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         environment: 'production',
         database: 'main',
-        postgres_version: await versionOf(throwaway.connection),
+        engine_version: await versionOf(throwaway.connection),
         submodules: false,
         changes: written.changes,
         findings: [],
@@ -659,7 +668,7 @@ describePostgres("the run's server", () => {
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         environment: 'production',
         database: 'main',
-        postgres_version: MASKED_VERSION,
+        engine_version: MASKED_VERSION,
         submodules: false,
         changes: printed.changes,
         findings: printed.findings,
@@ -1283,8 +1292,8 @@ describePostgres("the run's server", () => {
   });
 });
 
-// The tests that read the catalog through the CLI, which refuses any server but PostgreSQL 16 until
-// it reads 15 to 18 (CLI_VERSION_WAIT): on every major once it does
+// The tests that read the catalog through the CLI, which accepts PostgreSQL 15 to 18: on every
+// major (as of 2026-11-25)
 describePostgres(
   "the run's server, the catalog read through the CLI",
   () => {
@@ -1469,11 +1478,96 @@ describePostgres(
         expect(render(outcome.stdout, 0)).toContain(
           `\n  Replayed on PostgreSQL ${version}.\n  Checked:`
         );
-        expect(JSON.parse(readFileSync(record, 'utf8')).postgres_version).toBe(version);
+        expect(JSON.parse(readFileSync(record, 'utf8')).engine_version).toBe(version);
+      });
+
+      test('replays on the major its target runs, which checkTarget gives it, and passes', async () => {
+        const { repo, shell, target } = await addingATable();
+        const record = join(tempFolder(), 'record.json');
+
+        const outcome = await run(['gate', ...argsOf('--record', record)], COMMANDS, {
+          cwd: repo,
+          shell
+        });
+
+        // The target's major, not the default's: on any major but 16 a replay that took the
+        // default would be refused as a throwaway of another major
+        expect(outcome.exitCode).toBe(0);
+        expect(render(outcome.stderr, 0)).toBe('');
+        expect(render(outcome.stdout, 0)).toMatch(
+          new RegExp(`\\n {2}Replayed on PostgreSQL ${target.connection.major}\\.\\d+\\.\\n`)
+        );
+        expect(JSON.parse(readFileSync(record, 'utf8')).engine_version).toMatch(
+          new RegExp(`^${target.connection.major}\\.\\d+$`)
+        );
+      });
+
+      test('says in one note line under the footer that the config names another major than the target runs, and replays on the target’s', async () => {
+        const { repo, shell, target } = await addingATable();
+        const other = otherMajor(target.connection.major);
+        keyed(repo, other);
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).toEndWith(
+          linesOf(
+            ...SCOPE_LINES,
+            LEFT_OUT_LINE,
+            `  • bfloo/config.yaml says PostgreSQL ${other} for main; production runs ${target.connection.major}, which the gate replayed on. ${MANUAL_FOLDER}config.md`
+          )
+        );
+      });
+
+      test('says nothing when the config names the major the target runs', async () => {
+        const { repo, shell, target } = await addingATable();
+        keyed(repo, target.connection.major);
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).not.toContain('bfloo/config.yaml says');
+        expect(outcome.stdout).toEndWith(linesOf(...SCOPE_LINES, LEFT_OUT_LINE));
+      });
+
+      test('says nothing, and keeps the record as it is, when the config has no key', async () => {
+        const { repo, shell } = await addingATable();
+        const record = join(tempFolder(), 'record.json');
+
+        const outcome = await gate(argsOf('--record', record), repo, shell);
+
+        expect(outcome.stdout).not.toContain('bfloo/config.yaml says');
+        expect(Object.keys(JSON.parse(readFileSync(record, 'utf8'))).sort()).toEqual([
+          'bfloo_version',
+          'changes',
+          'checked',
+          'counts',
+          'database',
+          'deployed',
+          'drift',
+          'engine_version',
+          'environment',
+          'findings',
+          'format_version',
+          'head',
+          'left_out',
+          'not_checked',
+          'outcome',
+          'submodules'
+        ]);
+      });
+
+      test('refuses --engine-version as an unknown option, as the database decides', async () => {
+        const { repo, shell } = await addingATable();
+
+        const outcome = await gate(argsOf('--engine-version', '17'), repo, shell);
+
+        expect(outcome.exitCode).toBe(2);
+        expect(outcome.stderr).toStartWith('✗ bfloo gate has no option --engine-version\n');
       });
     });
   },
-  { versions: 'every', waits: CLI_VERSION_WAIT }
+  { versions: 'every' }
 );
 
 // The rest of the command's tests, which depend on no version: once, on the primary major

@@ -126,8 +126,9 @@ environments:
         url: { env: DATABASE_URL }
 ```
 
-The database is written as its name, `shop: {}`: it has no settings of its own, so `{}` is all that
-follows the name.
+The database is written as its name, `shop: {}`: `bfloo init` does not connect to your database, so
+it writes none of the database's own keys (`version`, which tells `bfloo review` the
+PostgreSQL major to replay on, is yours to add, see [the config file](config.md#databases)).
 
 An address in parts is written as `host`, `port`, `name`, `user` and `password` keys, each reading
 its variable. When the variables come from your shell alone, no `env_files` key is written. For
@@ -185,7 +186,7 @@ option is the exception: it is still text on stderr.
   "project": "/home/me/shop",
   "config": "bfloo/config.yaml",
   "written": true,
-  "engine": { "name": "postgresql", "version": "16" },
+  "engine": { "name": "postgresql" },
   "database": "shop",
   "environment": "local",
   "connection": {
@@ -212,7 +213,7 @@ option is the exception: it is still text on stderr.
 | `project`                 | string           | The project's folder, as an absolute path.                                                                                                                    |
 | `config`                  | string           | The config's path, from the folder `bfloo` ran in.                                                                                                            |
 | `written`                 | boolean          | `false` with `--dry-run`.                                                                                                                                     |
-| `engine`                  | object           | `name` is `postgresql`; `version` is a string, `16`.                                                                                                          |
+| `engine`                  | object           | `name` is `postgresql`; it has no version, as `init` never connects.                                                                                          |
 | `database`                | string           | The database's name.                                                                                                                                          |
 | `environment`             | string           | The environment's name.                                                                                                                                       |
 | `connection.found`        | string           | Where the address was found: `files`, `shell` or `none`.                                                                                                      |
@@ -246,7 +247,7 @@ bfloo init
 ```text
 bfloo init · done · wrote bfloo/config.yaml
 
-  database      shop, PostgreSQL 16
+  database      shop
   environment   local, reads DATABASE_URL from .env.local
   ✓ .gitignore made, with .env.local
 
@@ -268,7 +269,7 @@ bfloo init --dry-run
 ```text
 bfloo init · dry run · would write bfloo/config.yaml
 
-  database      shop, PostgreSQL 16
+  database      shop
   environment   local, reads DATABASE_URL from .env.local
   – Would add .env.local to .gitignore
 
@@ -307,7 +308,7 @@ With `DATABASE_URL` in `.env.local` and `POSTGRES_URL` in `.env`, on a terminal:
   2  POSTGRES_URL in .env
 ›
 bfloo init will write bfloo/config.yaml
-  database      shop, PostgreSQL 16
+  database      shop
   environment   local, reads DATABASE_URL from .env.local
   .gitignore    gets .env.local
 ? Write it? (Y/n, e to edit) y
@@ -336,7 +337,7 @@ bfloo init
 ```text
 bfloo init · done · wrote bfloo/config.yaml
 
-  database      shop, PostgreSQL 16
+  database      shop
   environment   local, reads DATABASE_URL from .env (not set yet)
   • No PostgreSQL address in .env.local, .env.development, .env or your shell
   ✓ .gitignore made, with .env
@@ -360,7 +361,7 @@ bfloo init · done, with a warning · wrote apps/api/bfloo/config.yaml
 
   ⚠ Left apps/api/.gitignore alone (--no-gitignore): add .env.local to it
 
-  database      orders, PostgreSQL 16
+  database      orders
   environment   staging, reads DATABASE_URL from .env.local
 
   Next, in apps/api:

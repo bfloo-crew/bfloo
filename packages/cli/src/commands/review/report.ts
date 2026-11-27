@@ -15,7 +15,7 @@ import { assembled, type FlushLine } from '../../report/assemble.ts';
 import { SHOWN_FINDINGS } from '../../report/constants.ts';
 import { recordCounts } from '../../report/counts.ts';
 import { findingsLink } from '../../report/findings-link.ts';
-import { reportFooter } from '../../report/footer.ts';
+import { type FooterNotes, reportFooter } from '../../report/footer.ts';
 import { listed } from '../../report/listing.ts';
 import { placeOf } from '../../report/place.ts';
 import { branchNote, verdictSentence } from '../../report/review-words.ts';
@@ -68,16 +68,16 @@ function verdictLabel(record: ReviewRecord): Label {
   return { label: 'passed', tone: record.counts.accepted > 0 ? 'yellow' : 'green' };
 }
 
-// The footer's facts: the warning of git submodules when there are any, the PostgreSQL it ran on,
-// what was checked, the tables left out, then the files written
-function footer(record: ReviewRecord, written: WrittenFiles): Line[] {
+// The footer's facts: the warning of git submodules when there are any, the PostgreSQL it ran on
+// and where its major came from, what was checked, the tables left out, then the files written
+function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes): Line[] {
   const files = [
     ...(written.comment === undefined
       ? []
       : [say`Wrote the comment to ${asPath(written.comment)}.`]),
     ...(written.record === undefined ? [] : [say`Wrote the record to ${asPath(written.record)}.`])
   ];
-  return reportFooter(record.leftOut, files, record.postgresVersion, record.submodules);
+  return reportFooter(record.leftOut, files, record.engineVersion, record.submodules, notes);
 }
 
 /**
@@ -128,13 +128,18 @@ function footer(record: ReviewRecord, written: WrittenFiles): Line[] {
  * as `HEAD`; left out, the head's ref as typed.
  * @param accepting - What is told of the accepted dangers, see {@link Accepting}; left out: the
  * usual file and nothing more.
+ * @param notes - What the run adds to the footer beyond the record (as of 2026-11-25): where the
+ * PostgreSQL major came from when the option, the config or the database given chose it,
+ * `(--engine-version)`, `(bfloo/config.yaml)` or `(BFLOO_REPLAY_DATABASE_URL)`, after the
+ * version; left out: none.
  * @returns The lines to print.
  */
 export function renderReview(
   record: ReviewRecord,
   written: WrittenFiles,
   headName: string = record.head.ref,
-  accepting: Accepting = NO_ACCEPTING
+  accepting: Accepting = NO_ACCEPTING,
+  notes: FooterNotes = {}
 ): Text {
   // 1. The verdict: red when it failed, yellow when it passed by accepting dangers, else green
   const verdict = verdictLine('review', verdictLabel(record), verdictSentence(record));
@@ -151,7 +156,7 @@ export function renderReview(
     listing(record, accepting),
     uncommittedNote(accepting, 'review', headName, record.head.commit),
     advice(record, accepting),
-    footer(record, written)
+    footer(record, written, notes)
   ]);
 }
 

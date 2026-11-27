@@ -205,11 +205,11 @@ describe('the help of every command', () => {
     }
   );
 
-  test('names the default image short, without its digest, and the time limit without its range', () => {
+  test('names the default image by the major the replay needs, and the time limit without its range', () => {
     const lines = helpOf('review').map((line) => line.trim());
 
     expect(lines).toContain(
-      "--postgres-image <image>   The throwaway PostgreSQL's image; a pinned postgres:16-alpine when left out"
+      "--engine-image <image>     The throwaway PostgreSQL's image; the pinned postgres image of the major the replay needs when left out"
     );
     expect(lines).toContain(
       '--time-limit <minutes>     Minutes each command may run; 10 when left out'

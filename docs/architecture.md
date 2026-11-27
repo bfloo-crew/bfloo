@@ -84,7 +84,9 @@ to the code they read (`commands/options-docs.unit.spec.ts`: a command page's op
 `commands/exit-codes-help-docs.unit.spec.ts`: the exit codes each help lists, in its page and in
 `exit-codes.md`; `output/exit-codes-docs.unit.spec.ts`: `exit-codes.md`;
 `report/scope-docs.unit.spec.ts`: what `how-it-works.md` says a snapshot reads and does not read,
-as of 2026-11-23), and `packages/verify`
+as of 2026-11-23; `config/schema/databases-docs.unit.spec.ts`, with its
+`databases-docs.fixtures.ts`: the keys `config.md`'s Databases section lists, against the keys a
+database takes, as of 2026-11-25), and `packages/verify`
 holds every page to the rules that need no code (`manual.ts`, `manual.unit.spec.ts`,
 `manual.integration.spec.ts`: each
 relative link leads to a file, each anchor to a heading, one H1 a page, no dated note). What the
@@ -202,10 +204,14 @@ this list: a change that adds, moves or removes a file updates it.
   base, where the replay starts, then the replay and the judgment (`diff`, `findings` and the
   accepted dangers, `pipeline`'s `judge.ts`) and the record (`review`), the files written;
   the head's name shown is the current branch for a head given as `HEAD`; its checklist on stderr
-  is `pipeline`'s). It needs no config: one found from where it runs, if sound, is used only to
+  is `pipeline`'s). It needs no config: one found from where it runs, if sound, is used to
   check `--db` and the databases the accepted dangers name (as of 2026-11-23, with the option
-  `--db` in `options.ts`). The accepted dangers are read and checked after the commits are found
-  and before the replay. What its text shares with the gate's is in `report` (as of 2026-11-20).
+  `--db` in `options.ts`) and to supply each database's `version`, which `pipeline`'s
+  `review-major.ts` chooses the major from (`options.ts` also holds `--engine-version`; as of
+  2026-11-25); a config with problems or that can't be read ends the run at once as a wrong call,
+  exit code 2, said as every command says it (`program/without-config.ts`; as of 2026-11-27). The
+  accepted dangers are read and checked after the commits are found and before the replay. What
+  its text shares with the gate's is in `report` (as of 2026-11-20).
   `gate/` holds `constants.ts` (how many differences the text lists, the list of variables the
   team's commands start from, `GATE_ENVIRONMENT`), `options.ts` (the options checked, pure, on
   top of `pipeline`'s: `--env`, `--deployed`, `--pass-env`, `--accept-danger`, `--record`),
@@ -214,7 +220,8 @@ this list: a change that adds, moves or removes a file updates it.
   which `--pass-env` asked for that the shell does not set, and `targetVariableProblems` the
   wrong call naming a variable the target is reached by),
   `target.ts` (the one database of the environment `--env` names: its settings made as `bfloo ping`
-  makes them, the server checked first (`checkTarget`) and its structure read through
+  makes them, the server checked first (`checkTarget`, which gives its major, the one the replay
+  runs on; as of 2026-11-25) and its structure read through
   `@bfloo/database` and `snapshot` in a read-only transaction), `steps.ts` (the words of the two
   steps the gate adds to the checklist: the target checked, the target read), `report.ts` (the
   text of a gate, built from the `output` and `report` pieces: the verdict, the two direction
@@ -227,7 +234,9 @@ this list: a change that adds, moves or removes a file updates it.
   commit given in `--deployed` itself, the target read, the drift compared by name, the findings
   of the deployed commit to the head (the replay and the judgment as the review's, `pipeline`'s
   `judge.ts`, which take their start commit without knowing which command named it), the record,
-  whose `deployed` takes the place of the review record's `base`).
+  whose `deployed` takes the place of the review record's `base`; a `version` the config
+  gives the target's database that differs from the major the target runs is said in one note
+  line under the report's footer, `gateMajorNoteLine` of `report`, as of 2026-11-25).
   It needs a config for its target, and never writes to it: its team's commands start from a small
   environment, not the whole shell of a deploy job (as of 2026-11-23), which holds none of the
   variables the target's connection reads, `target.ts` naming them (a `.env` file a tool reads
@@ -240,12 +249,18 @@ this list: a change that adds, moves or removes a file updates it.
   `pipeline`.
 - **`pipeline`**: `constants.ts` (the variable the throwaway database's address is read from,
   `BFLOO_REPLAY_DATABASE_URL`, the defaults of the options left out, the time limit's bounds, the
-  label, image and time limits of the throwaway PostgreSQL bfloo starts; its image is the
-  Action's, a spec holds the two equal; the `.gitmodules` file name and the key of the advisory
-  lock on a given throwaway database, as of 2026-11-23; the lines of a tool's output an error shows,
+  label and time limits of the throwaway PostgreSQL bfloo starts, and its images: `POSTGRES_IMAGES`,
+  one pinned by digest for each major, 15 to 18, which a spec holds equal, digest for digest, to
+  the test harness's Dockerfile (a Dependabot bump of it fails that spec until the table moves
+  with it, on purpose), and `DEFAULT_POSTGRES_MAJOR`, 16 (the Action holds no image of its own, as
+  of 2026-11-25: its `engine-image` defaults to empty, and a spec holds `action.yml` free of
+  any `postgres:` image, so this table is the one place a digest lives); the `.gitmodules` file
+  name and the key of the advisory lock on a given throwaway database, as of 2026-11-23; the lines of a tool's output an error shows,
   `LINES_SHOWN` and `DOCKER_LINES_SHOWN`, and the headings over them), `options.ts` (the options
   both commands take, declared once for the help and checked: the head, which each command words
-  for itself, the team's commands, the time limit, the image; the long name of the option that
+  for itself, the team's commands, the time limit, the image, which is left out of the checked
+  options when not given: `replayOrRefuse` chooses the pinned image of the major the replay needs;
+  the long name of the option that
   gives the start commit, passed in (`startOption`: `base` for a review, `deployed` for a gate),
   which messages name that commit by; and the options a call left out,
   read from the command's own option table so an error says what the help says), `repository.ts`
@@ -273,9 +288,22 @@ this list: a change that adds, moves or removes a file updates it.
   database as a `RunProblem` with its address, never its user or password, and the two ways out;
   as of 2026-11-23), `submodules.ts` (`hasSubmodules`: whether the base or the head holds a
   `.gitmodules` file at its root, read through `lib/git.ts`'s `showFile`; the commands put the
-  answer in the record, as of 2026-11-23), `throwaway-version.ts` (pure: the throwaway on a version outside `SUPPORTED_VERSIONS`, by
-  `versionProblem`'s own check, said as a `RunProblem` naming the image bfloo started it from or
-  the address it was given, never its password; as of 2026-11-23), `types.ts` (`RunProblem`: a run
+  answer in the record, as of 2026-11-23), `throwaway-version.ts` (pure: the throwaway on another
+  major than the replay is expected to run on, said as a `RunProblem` naming the cause (the database a gate checks, by its
+  environment's name, the option, the config's key with the databases that say it, or the default,
+  `becauseWords`) and the image bfloo started it from or the address it was
+  given, never its password; the one check of the major, the range stays in `versionProblem`, for
+  targets and `ping`; and `followedMajor`, the major of a database given with none named, taken as
+  the one expected unless bfloo has no image for it; as of 2026-11-25), `expected-major.ts` (pure:
+  `postgresMajorOf`, a number
+  read as one of the four majors with an image, and `replayImageOf`, the image given with
+  `--engine-image` or else the table's; as of 2026-11-25), `review-major.ts` (pure: which major
+  a review replays on, by the option, the config's keys, the database given or the default, the
+  keys that disagree a wrong call, and where it came from as the footer's words;
+  `chooseReviewMajor`, `databaseKeysOf`, `majorSourceWords`; as of 2026-11-25), `types.ts`
+  (`PostgresMajor`, the four majors; `ExpectedMajor`, the major a replay must run on and its
+  `MajorCause`, a tagged union; `ReplayExpectation`, that or `follows` a database given, whose
+  major is read when it answers; as of 2026-11-25; `RunProblem`: a run
   that could not be made as a short summary, labelled fields, a tool's output, one next step and
   a closing `see` link, built where the cause is found, as of 2026-11-21; `RunCommand`,
   `ReplayNames` and `EnvironmentGiven`, what a gate's commands were given, as of 2026-11-23),
@@ -297,8 +325,10 @@ this list: a change that adds, moves or removes a file updates it.
   commit's, through `lib/git.ts`'s `differsFromCommit`; as of 2026-11-23)), and `judge.ts`, the
   steps both commands take after they have found the commits, in the two halves the gate's target
   read separates (as of 2026-11-23): `replayOrRefuse`, the migrations replayed through
-  `replaying.ts` or the run ended as one that could not be made (a replay that stopped, a
-  throwaway on another PostgreSQL, or one that made no tables at either commit, `madeNoTables`:
+  `replaying.ts` on the major it is given (`expected`: the major and why, the gate's database or
+  the default for a review, as of 2026-11-25; it chooses the image: the person's, else the
+  table's) or the run ended as one that could not be made (a replay that stopped, a throwaway on
+  another major than expected, or one that made no tables at either commit, `madeNoTables`:
   neither snapshot holds a table or a left-out table; as of 2026-11-23), with the checklist
   finished (it is given the shell bfloo's own programs run with and the environment the team's
   commands start from apart, and, for a gate, the names it gave as data, which an error that
@@ -329,13 +359,16 @@ this list: a change that adds, moves or removes a file updates it.
   findings' are in `constraint-finding-parts.ts` and `index-finding-parts.ts`, which share their
   effects with the record's sentences, `review/finding-words.ts`'s), `change-words.ts` (a line for
   every type of change, constraints, indexes and enum types included; a changed constraint or
-  index is named by its kind, and each flag that differs says which way it moved; a constraint
-  made again says so, and says dropped and added again, with its new name, only under two names),
+  index is named by its kind, and each flag that differs says which way it moved, a constraint's
+  enforcement by the state it ends in (NOT ENFORCED, enforced again); a column shown whole says
+  NOT NULL (NOT VALID) and generated, virtual; a constraint made again says so, and says dropped
+  and added again, with its new name, only under two names; as of 2026-11-25),
   `change-parts.ts` (a change in short words with a sign `+`, `-` or `~`, for the terminal's tree
   of changes of a review with no finding and the comment's lists of changes), `drift-clauses.ts`
   (the clauses the gate's drift is told in, from what the deployed commit makes to the target
   across two databases: what only the target has, what it lacks and where it differs from what is
-  expected),
+  expected, one state per side for a constraint's enforcement and a column's NOT NULL and
+  generation, as of 2026-11-25),
   `drift-words.ts` (a sentence for every type of change as drift, with every name in a code span)
   and `drift-parts.ts` (the same in short parts for the terminal's tree, naming the environment,
   with no Markdown), `report-words.ts` (a left-out table told in short words for the footer and
@@ -363,10 +396,14 @@ this list: a change that adds, moves or removes a file updates it.
   fence; and the hint of changes not committed, `uncommittedNote`),
   `accepted-dangers-link.ts` (the line to the page that tells how to accept a danger, as of
   2026-11-24), `plural.ts` (a count and its word), `findings-link.ts` (the line to the page that
-  tells each finding), `footer.ts` (which PostgreSQL the replay ran on, what was checked and what
-  was not, the tables left out and the files written, dim), `scope-words.ts` (the sentences
+  tells each finding), `footer.ts` (which PostgreSQL the replay ran on and where its major came
+  from, what was checked and what was not, the tables left out, the files written and a gate's
+  note, dim; `FooterNotes`, what the command adds, as of 2026-11-25), `config-notes.ts` (the line
+  about the config's part in the major, with the link to every config option: `gateMajorNoteLine`,
+  as of 2026-11-25), `scope-words.ts` (the sentences
   `Replayed on PostgreSQL 16.11.`, `Checked: ...` and `Not checked: ...`, the last two told from
-  the snapshot's two lists, for the footer and the comment's italic line, as of 2026-11-23) and
+  the snapshot's two lists, for the footer and the comment's italic line, as of 2026-11-23; and,
+  as of 2026-11-25, the source after the version and `gateMajorNoteWords`) and
   `assemble.ts` (the verdict, then each part under it, set apart by a blank line, a line marked
   `flush` staying at the margin), `place.ts` (an end of the direction line, a name and the short
   hash of its commit, the hash once when the name is that hash, as of 2026-11-23). Added on
@@ -442,8 +479,11 @@ this list: a change that adds, moves or removes a file updates it.
   not be made (`pipeline/refusal.ts`, as of 2026-11-21); and the help is laid out from the same
   pieces (`program/help.ts`, as of 2026-11-21).
 - **`config`**, pure, text in and a config or every problem out, and a config out as text:
-  `constants.ts` (where every option is told, and the words that lead to it at the end of a
-  config's problems), `schema/` (the shape, mirroring the file's nesting:
+  `constants.ts` (where every option is told, the words that lead to it at the end of a
+  config's problems, and `POSTGRES_VERSIONS`, the majors a database's `version` takes,
+  which the CLI's `SUPPORTED_VERSIONS` is, as of 2026-11-25), `schema/` (the shape, mirroring the
+  file's nesting, with `databases-docs.unit.spec.ts` (and its `databases-docs.fixtures.ts`)
+  holding every key a database takes to the manual's Databases section, as of 2026-11-25:
   `said`, `mappings` (`strict`, `named`, and `unknownKeys`, what a mapping says of a key it doesn't
   know), `renamed` (the fix that renames an unknown key), `values`, `connection`, `file`, and
   `issues`, a schema's issues as problems placed where a person looks, which the accepted dangers'
@@ -519,7 +559,11 @@ this list: a change that adds, moves or removes a file updates it.
   types as plain data, each with the ids PostgreSQL gives it, which tell a rename from a drop, and
   each column's type, collation, default and expression, each constraint's columns, reference and
   check, and each index's columns, expressions and condition, also as PostgreSQL stores them, which
-  a printed text does not keep when another object is renamed),
+  a printed text does not keep when another object is renamed; and, since 2026-11-25, how a
+  generated column holds its value (`generatedKind`, stored or virtual, with the expression read
+  for both), whether a column's NOT NULL is validated (`notNullValidated`, from the NOT NULL row
+  PostgreSQL 18 keeps in `pg_constraint`, which is never a constraint of the snapshot) and whether
+  a constraint is enforced (`enforced`, `conenforced`, read so one query text runs on 15 to 18)),
   `catalog.ts` (the six set-based queries over the catalogs, and the rows they answer with),
   `constraints.ts` (a constraint row made into the snapshot's constraint), `indexes.ts` (an index
   row made into the snapshot's index), `enums.ts` (the enum rows, one per label, made into the
@@ -580,27 +624,37 @@ this list: a change that adds, moves or removes a file updates it.
   and, for a change, the fields that differ),
   `columns.ts` (one table's columns
   compared, matched by attnum or by name, a type, default, expression or collation told changed by
-  its stored form in one database and by its printed text across two), `constraints.ts` (one
+  its stored form in one database and by its printed text across two; a generation kind and a
+  NOT NULL are plain values, and the NOT NULL's validity is compared only while the column stays
+  NOT NULL, a NOT NULL added NOT VALID being the change's own fact, `notNullNotValid`, as of
+  2026-11-25; a change whose later column is generated also carries `generation`, its kind,
+  expression and NOT NULL as the later snapshot has them, as `fields` lists only what moved and a
+  finding about a column that stayed virtual needs them, as of 2026-11-26), `constraints.ts` (one
   table's constraints compared, matched by oid or by name, a field told changed by its stored form
-  in one database and by the printed definition across two; one dropped and added again under its
-  name, as a drop and an add, `ALTER COLUMN ... TYPE` (also with the type the column has, which
-  Rails' `change_column` writes) or a Prisma model rename does, is one
-  `constraint-made-again` when it is the same rule (nothing when PostgreSQL made it again for a
-  retyped column, or for a retyped column a foreign key points at, which the column's own change
-  tells), else one `constraint-changed` (marked `retyped` for a check made again for a retyped
-  column whose only difference is its stored form, which PostgreSQL re-parses for the new type);
-  one dropped and added again under another name as the
-  same rule, as Django does to a foreign key after a table rename, is one `constraint-made-again`
-  too, each removal pairing with the first addition of the same rule in name order; a rename in
-  place (the same oid under another name) stays `constraint-renamed`. `compare.ts` passes the
-  retyped columns down, their attnums by table oid), `indexes.ts` (one table's indexes
-  compared the same way; one dropped and created again under its name is no change when it is the
-  same one, else one change of it), `enums.ts` (the enum types compared, matched by oid
+  in one database and by the printed definition across two, taken without its trailing
+  ` NOT VALID` and ` NOT ENFORCED` (`definitions.ts`'s `withoutStateWords`), so a state is never
+  also a `definition` change; `enforced` and `validated` are never both told, a constraint being
+  in one of three states; one dropped and added again under its name, as a drop and an add,
+  `ALTER COLUMN ... TYPE` (also with the type the column has, which Rails' `change_column`
+  writes) or a Prisma model rename does, is one `constraint-made-again` when it is the same rule
+  (nothing when PostgreSQL made it again for a retyped column, or for a retyped column a foreign
+  key points at, which the column's own change tells), else one `constraint-changed` (marked
+  `retyped` for a check made again for a retyped column whose only difference is its stored form,
+  which PostgreSQL re-parses for the new type); one dropped and added again under another name as
+  the same rule, as Django does to a foreign key after a table rename, is one
+  `constraint-made-again` too, each removal pairing with the first addition of the same rule in
+  name order; a rename in place (the same oid under another name) stays `constraint-renamed`; the
+  three states of a constraint (enforced and validated, NOT VALID, NOT ENFORCED) are told as of
+  2026-11-25. `compare.ts` passes the retyped columns down, their attnums by table oid),
+  `indexes.ts` (one table's indexes compared the same way; one dropped and created again under its
+  name is no change when it is the same one, else one change of it), `enums.ts` (the enum types
+  compared, matched by oid
   or by schema and name, their labels by label oid or by text; one change kind per event, as a
   label added, renamed, removed or reordered each means something else to a reviewer. In one
   database a type dropped and made again under its name, as Prisma removes a label, is one kept
   type, its labels compared by text, and the columns moved to it, or to its array type, have not
   changed their type: a snapshot's enum type carries the oid of its array type for that),
+  `definitions.ts` (a printed constraint definition without its trailing state words),
   `numbers.ts` (two lists of attnums told the same, as a list or as a set), `strings.ts` (two
   lists of strings, as an index's storage options, told the same), `compare.ts` (two snapshots
   compared: tables matched by oid or by schema and name, the changes in a fixed order: the enum
@@ -633,36 +687,47 @@ this list: a change that adds, moves or removes a file updates it.
   `severity.ts` (a code's severity read from the table, `isFindingCode`, and the rules of the
   codes whose severity depends on a fact: a type change by what PostgreSQL does, a constraint or
   an index replaced by whether a rule is enforced, a constraint made again by whether its name
-  changed),
-  `type-changes.ts` (what PostgreSQL 16 does when a column's type changes: whether it rewrites the
+  changed, a virtual column's type change by whether a read can fail, a column dropped or replaced
+  by whether it was virtual, a virtual expression changed by whether it is NOT NULL),
+  `type-changes.ts` (what PostgreSQL 15 to 18 do when a column's type changes: whether it rewrites the
   table and whether it can fail on a row, for the pairs measured, else unknown), `new-columns.ts`
   (the columns a diff adds with nothing to fill them, which a new foreign key or unique key over
   only them cannot be broken by, assuming the migration does not fill them first, which the diff
   cannot see, as of 2026-11-13), `dropped-with.ts` (the constraints and indexes PostgreSQL drops
-  with a column or table the same diff drops, which tell no finding), `constraint-rules.ts` (a constraint added,
-  removed, validated, made NOT VALID, changed in when it is checked or replaced, or made again as
-  the same rule (a warning under two names, for the wait a drop and an add causes: PostgreSQL
-  checks its rows or builds its index again; a note under one name, which may be PostgreSQL
-  making it again by itself with no wait, as a column set to the type it has does, and says the
-  wait as a condition; none for a NOT VALID foreign key or check); a change marked `retyped` is a
-  `constraint-retyped` note of its own, not a replaced rule; a rename in place is no
-  finding),
+  with a column or table the same diff drops, which tell no finding), `constraint-rules.ts` (a
+  constraint added (a note when NOT VALID or NOT ENFORCED, the latter even over only new columns,
+  as no new row is checked either), removed, changed in when it is checked or replaced (a rule
+  replaced by a NOT ENFORCED one is a note, as by a NOT VALID one), or made again as the same rule
+  (a warning under two names, for the wait a drop and an add causes: PostgreSQL checks its rows or
+  builds its index again; a note under one name, which may be PostgreSQL making it again by itself
+  with no wait, as a column set to the type it has does, and says the wait as a condition; none
+  for a NOT VALID or NOT ENFORCED foreign key or check). A constraint is in one of three states
+  (enforced and valid, enforced and NOT VALID, NOT ENFORCED), and one table, `STATE_MOVES`, says
+  what a move from one state to another is: `constraint-validated`, `constraint-not-valid`,
+  `constraint-not-enforced` (a note), `constraint-enforced` (a warning, as every row is checked),
+  as of 2026-11-26; a change marked `retyped` is a `constraint-retyped` note of its own, not a
+  replaced rule; a rename in place is no finding),
   `index-rules.ts` (an index added, removed, made INVALID
-  or replaced), `rules.ts` (`findingsOf`: a table or column dropped, a column replaced, a NOT NULL
-  added (on an existing column, or on a column added with no default to fill it), a type changed,
-  a rename or a move to another schema, identity or generation added or removed, a default taken
-  away; an enum label removed or renamed, an enum type renamed or moved, labels reordered; a
-  partition attached, detached or with other bounds; the constraint and index rules above. None of
-  the constraint, index or partition findings is a danger, as of 2026-11-13). It sits after `diff`
-  in the flow: replay
-  the migrations, read a snapshot, compare, then tell the destructive and risky steps (as of
-  2026-11-12).
+  or replaced), `rules.ts` (`findingsOf`: a table or column dropped, a column replaced (a danger,
+  but a warning or a note for a virtual generated column, which stores no data), a NOT NULL added
+  (on an existing column, or on a column added with no default or identity to fill it, a generation
+  expression filling nothing; told as the note `not-null-added-not-valid` when added NOT VALID, and
+  a NOT NULL validated later as the warning `not-null-validated`), a type changed (a virtual
+  column's is never `type-changed-unknown`: a note, or a warning where a later read can fail), a
+  rename or a move to another schema, identity or generation added or removed, a virtual column's
+  expression changed (`generated-changed`; a stored column's is not told yet), a default taken away,
+  as of 2026-11-26; an enum label removed or renamed, an enum type renamed or moved, labels
+  reordered; a partition attached, detached or with other bounds; the constraint and index rules
+  above. None of the constraint, index or partition findings is a danger, as of 2026-11-13). It sits
+  after `diff` in the flow: replay the migrations, read a snapshot, compare, then tell the
+  destructive and risky steps (as of 2026-11-12).
   **Adding a finding: the files to touch** (as of 2026-11-23; found by adding a pretend danger to
   the table and listing what the compiler and the specs refused, then undoing it). The compiler
   names the first group and the specs the second; a danger adds the third.
   1. A row in `findings/registry.ts`; the rule that makes the finding (`rules.ts`,
      `constraint-rules.ts` or `index-rules.ts`), and where its severity depends on a fact, its
-     rule in `findings/severity.ts` and its words in `findings-docs.unit.spec.ts`.
+     rule in `findings/severity.ts`, its rows in `findings/registry.unit.spec.ts` and its words in
+     `findings-docs.unit.spec.ts`.
   2. By the compiler, a `Record` over every code: its sentence in `review/finding-words.ts` (or
      `constraint-finding-words.ts`, `index-finding-words.ts`), its parts in `report/finding-parts.ts`
      (or `constraint-finding-parts.ts`, `index-finding-parts.ts`), its finding in
@@ -721,11 +786,14 @@ this list: a change that adds, moves or removes a file updates it.
   findings and records for the specs of both areas. The version of bfloo is an input, as
   `program` is not imported.
 - **The GitHub Action** (as of 2026-11-12), outside `packages/cli/src`: `action.yml` at the root
-  (a composite action: build bfloo, start a throwaway PostgreSQL, run `bfloo review`, write the
+  (a composite action: build bfloo, start a throwaway PostgreSQL only when its `engine-image`
+  input names an image (else the Bfloo CLI starts its own, of the major it replays on), run
+  `bfloo review` (with `--engine-version` from its `engine-version` input), write the
   job summary, keep one PR comment up to date, remove the database, fail the job on a danger nothing accepts, `--db` from its `database`
   input; a review that could not be made gets the comment headed
   `## ⚠️ bfloo review: could not review this pull request`, with the error's text in a block),
-  self-tested by `.github/workflows/action.yml` and documented in `manual/cli/github-action.md`.
+  self-tested by `.github/workflows/action.yml` (its runs name no image, so each uses the Bfloo
+  CLI's own throwaway, one with `engine-version: '17'`; as of 2026-11-25) and documented in `manual/cli/github-action.md`.
   `packages/verify` holds it to the workflow-safety rules (`workflow-safety.ts`: pinned actions,
   no script injection; every GitHub Actions file passes them) and runs its shell steps under
   bash with stand-ins (`action.integration.spec.ts`).
@@ -747,8 +815,7 @@ this list: a change that adds, moves or removes a file updates it.
 - **`test`**, test only: the fixtures shared across folders, such as `stacks.fixtures.ts`
   (what every stack's spec shares: a stack's SQL read as text, and a listing of what a database
   holds, made from the catalog and from a snapshot), `server-version.fixtures.ts`
-  (the version of the run's server for the command specs, masked out of their expected texts, and
-  `CLI_VERSION_WAIT`, why the command specs that read the catalog wait to run on 16 only), and
+  (the version of the run's server for the command specs, masked out of their expected texts), and
   `node-trees.fixtures.ts` with `node-trees.unit.spec.ts` (a node tree written on 16 rewritten to
   read on another major, for the specs that pin stored forms). A stack's two SQL files, its schema at a
   pull request's base and its migration, are in `test/stacks/<tool>/` (folders `prisma/`,
@@ -1034,7 +1101,9 @@ needs.
   `client-config.ts` (the settings as `pg`'s options), `open.ts` (the certificate authority's file
   read, the connection opened), `session.ts` (what the server says of itself, read in a
   transaction that changes nothing and sees the database at one moment: repeatable read and read
-  only, as of 2026-11-13; and whether bfloo works with a version, among the versions it is given),
+  only, as of 2026-11-13; `majorOf`, the major a server runs, the one place in product code that
+  reads it from `server_version_num`; and whether bfloo works with a version, among the versions
+  it is given),
   `lock.ts` (a session-level advisory lock tried for, never waited for, on a connection of its own
   kept open until it is released, so two runs of a program keep off one database; as of
   2026-11-23),

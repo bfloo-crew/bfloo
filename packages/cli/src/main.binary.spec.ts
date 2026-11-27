@@ -263,7 +263,7 @@ describe('bfloo init', () => {
       stdout: [
         'bfloo init · done · wrote bfloo/config.yaml',
         '',
-        '  database      shop, PostgreSQL 16',
+        '  database      shop',
         '  environment   local, reads DATABASE_URL from .env.local',
         '  ✓ .gitignore made, with .env.local',
         '',

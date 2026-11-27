@@ -57,7 +57,7 @@ export function driftLine(change: Change): string {
       return `Column ${columnCode(change.table, change.column.name)} is missing on the target.`;
     case 'column-changed': {
       const name = columnCode(change.table, change.column);
-      return `Column ${name} differs: ${columnClauses(change.fields, TARGET, CODE_MARKS).join('; ')}.`;
+      return `Column ${name} differs: ${columnClauses(change, TARGET, CODE_MARKS).join('; ')}.`;
     }
     case 'enum-added':
       return `Enum type ${enumCode(change.enumType)} exists only on the target, with ${labelList(change.labels)}.`;

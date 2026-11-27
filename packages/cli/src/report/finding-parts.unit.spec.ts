@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { FINDING_CODES } from '../findings/codes.fixtures.ts';
-import type { FindingCode } from '../findings/types.ts';
+import type { FindingCode, FindingFacts } from '../findings/types.ts';
 import { CODE_MARKS } from '../review/finding-marks.ts';
 import { findingSentence } from '../review/finding-words.ts';
 import { at, FINDINGS, found, foundConstraint, foundIndex } from '../review/review.fixtures.ts';
@@ -38,6 +38,17 @@ const PARTS: Record<FindingCode, FindingParts> = {
     group: table('users'),
     object: 'age',
     predicate: 'gets NOT NULL: the migration fails if any row holds NULL'
+  },
+  'not-null-added-not-valid': {
+    group: table('users'),
+    object: 'age',
+    predicate:
+      'gets NOT NULL NOT VALID: new rows may not hold NULL, and an update of a row that still holds NULL fails until it holds a value; the rows already there are not checked until it is validated'
+  },
+  'not-null-validated': {
+    group: table('users'),
+    object: 'age',
+    predicate: 'has its NOT NULL validated: the migration fails if any row holds NULL'
   },
   'type-changed': {
     group: table('users'),
@@ -86,6 +97,12 @@ const PARTS: Record<FindingCode, FindingParts> = {
     group: table('users'),
     object: 'total',
     predicate: 'is no longer generated from a + b: it keeps its values but is not computed any more'
+  },
+  'generated-changed': {
+    group: table('users'),
+    object: 'total',
+    predicate:
+      'changes its expression from (a + b) to (a * b): it stores no data, so nothing is rewritten, and every read gives the new value at once'
   },
   'default-removed': {
     group: table('users'),
@@ -153,16 +170,33 @@ const PARTS: Record<FindingCode, FindingParts> = {
     predicate:
       'check constraint added NOT VALID: inserts and updates are checked, the rows already there are not until it is validated'
   },
+  'constraint-added-not-enforced': {
+    group: table('users'),
+    object: 'c',
+    predicate: 'check constraint added NOT ENFORCED: no row, new or old, is checked against it'
+  },
   'constraint-validated': {
     group: table('users'),
     object: 'c',
     predicate: 'check constraint validated: the migration fails if a row breaks it'
+  },
+  'constraint-enforced': {
+    group: table('users'),
+    object: 'c',
+    predicate:
+      'check constraint is enforced again: PostgreSQL checks every row, and the migration fails if one breaks it'
   },
   'constraint-not-valid': {
     group: table('users'),
     object: 'c',
     predicate:
       'check constraint becomes NOT VALID: the rows already there are no longer known to hold it'
+  },
+  'constraint-not-enforced': {
+    group: table('users'),
+    object: 'c',
+    predicate:
+      'check constraint becomes NOT ENFORCED: the database no longer checks any row against it'
   },
   'constraint-replaced': {
     group: table('users'),
@@ -316,6 +350,165 @@ describe('findingParts', () => {
     });
 
     expect(findingParts(finding).predicate).toContain(`CHECK (${'x'.repeat(293)}… to CHECK (y)`);
+  });
+
+  test('tells the locks of a foreign key turned NOT ENFORCED and enforced again, both tables named', () => {
+    const facts = { kind: 'foreign-key', referencesNamespace: 'audit', referencesName: 'teams' };
+    const off = foundConstraint('constraint-not-enforced', 'note', facts);
+    const on = foundConstraint('constraint-enforced', 'warning', facts);
+
+    expect(findingParts(off).predicate).toBe(
+      'foreign key becomes NOT ENFORCED: the database no longer checks any row against it. If written as ALTER CONSTRAINT, it takes ACCESS EXCLUSIVE on both users and audit.teams for a moment, with no scan'
+    );
+    expect(findingParts(on).predicate).toBe(
+      'foreign key is enforced again: PostgreSQL checks every row, and the migration fails if one breaks it. If written as ALTER CONSTRAINT, it takes SHARE ROW EXCLUSIVE on both users and audit.teams while it checks, and ACCESS EXCLUSIVE on users, which holds the key'
+    );
+  });
+
+  test('tells a constraint enforced again but NOT VALID as one that checks new rows again', () => {
+    const finding = foundConstraint('constraint-not-valid', 'note', {
+      kind: 'foreign-key',
+      wasNotEnforced: true
+    });
+
+    expect(findingParts(finding).predicate).toBe(
+      'foreign key is enforced again, but NOT VALID: new rows are checked again, and the rows already there are not'
+    );
+  });
+
+  describe('of a virtual generated column', () => {
+    // The facts of a column replaced, the dropped one virtual and the new one as given
+    const replaced = (facts: FindingFacts) =>
+      found('column-replaced', 'warning', 'total', {
+        before: 'integer',
+        after: 'integer',
+        virtual: true,
+        afterVirtual: true,
+        beforeExpression: '(a + 1)',
+        afterExpression: '(a + 1)',
+        ...facts
+      });
+
+    test('tells a column dropped as one that stores no data, so none is lost', () => {
+      const dropped = found('column-dropped', 'warning', 'total', {
+        type: 'integer',
+        virtual: true
+      });
+
+      expect(findingParts(dropped).predicate).toBe(
+        'dropped: it stores no data, so none is lost, but code that still reads it fails'
+      );
+    });
+
+    test('tells a column dropped and added again the same as a note', () => {
+      expect(findingParts(replaced({})).predicate).toBe(
+        'dropped and added again the same: it stores no data, so none is lost'
+      );
+    });
+
+    test.each<{ name: string; facts: FindingFacts; clause: string }>([
+      {
+        name: 'a new type',
+        facts: { after: 'bigint' },
+        clause: ', its type changing from integer to bigint'
+      },
+      {
+        name: 'a new expression',
+        facts: { afterExpression: '(a + 2)' },
+        clause: ', computed from (a + 2) instead of (a + 1)'
+      },
+      {
+        name: 'a stored column',
+        facts: { afterVirtual: false },
+        clause: ', now a stored generated column'
+      },
+      {
+        name: 'a plain column',
+        facts: { afterVirtual: false, afterExpression: null },
+        clause: ', now a plain column'
+      },
+      {
+        name: 'a new type and a new expression',
+        facts: { after: 'bigint', afterExpression: '(a + 2)' },
+        clause:
+          ', its type changing from integer to bigint, computed from (a + 2) instead of (a + 1)'
+      }
+    ])(
+      'tells a column added again as $name as a change in what a read gives',
+      ({ facts, clause }) => {
+        expect(findingParts(replaced(facts)).predicate).toBe(
+          `dropped and added again${clause}: it stored no data, so none is lost, but what a read of it gives changes`
+        );
+      }
+    );
+
+    test('names the expression of a NOT NULL added to a generated column', () => {
+      const added = found('not-null-added', 'danger', 'total', { expression: '(a + 1)' });
+      const notValid = found('not-null-added-not-valid', 'note', 'total', {
+        expression: '(a + 1)'
+      });
+
+      expect(findingParts(added).predicate).toBe(
+        'gets NOT NULL, computed from (a + 1): the migration fails if any row computes NULL'
+      );
+      expect(findingParts(notValid).predicate).toStartWith(
+        'gets NOT NULL NOT VALID, computed from (a + 1): '
+      );
+    });
+
+    test('tells a type change as a note, or a warning where a read can fail', () => {
+      const facts = { before: 'integer', after: 'bigint', rewrites: false, canLoseData: false };
+      const widened = found('type-changed', 'note', 'total', {
+        ...facts,
+        virtual: true,
+        readsCanFail: false
+      });
+      const narrowed = found('type-changed', 'warning', 'total', {
+        ...facts,
+        virtual: true,
+        readsCanFail: true
+      });
+
+      const narrowedNotNull = found('type-changed', 'warning', 'total', {
+        ...facts,
+        virtual: true,
+        readsCanFail: true,
+        notNull: true
+      });
+
+      expect(findingParts(narrowedNotNull).predicate).toBe(
+        'type changes from integer to bigint: it stores no data, so nothing is rewritten or lost, but a read of it fails where a row computes a value the new type cannot hold; as it is NOT NULL, an insert or update of such a row fails too'
+      );
+      expect(findingParts(widened).predicate).toBe(
+        'type changes from integer to bigint: it stores no data, so nothing is rewritten or lost'
+      );
+      expect(findingParts(narrowed).predicate).toBe(
+        'type changes from integer to bigint: it stores no data, so nothing is rewritten or lost, but a read of it fails where a row computes a value the new type cannot hold'
+      );
+    });
+
+    test('tells an expression changed on a NOT NULL column as a migration that can fail', () => {
+      const changed = found('generated-changed', 'warning', 'total', {
+        before: '(a + b)',
+        after: '(a * b)',
+        notNull: true
+      });
+
+      expect(findingParts(changed).predicate).toBe(
+        'changes its expression from (a + b) to (a * b): it stores no data, so nothing is rewritten, and every read gives the new value at once; as it is NOT NULL, the migration fails if a row computes NULL'
+      );
+    });
+
+    test('tells a generated column that stops being virtual as one that stored no values', () => {
+      const removed = found('generated-removed', 'note', 'total', {
+        expression: '(a + 1)',
+        virtual: true
+      });
+
+      expect(findingParts(removed).predicate).toBe(
+        'is no longer generated from (a + 1): it was virtual and stored no values'
+      );
+    });
   });
 
   describe('with the comment’s marks', () => {

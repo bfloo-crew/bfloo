@@ -1,21 +1,11 @@
 // Test only: the PostgreSQL version of the run's server, which the command integration specs of
 // `bfloo review` and `bfloo gate` (commands/review/command.integration.spec.ts,
 // commands/gate/command.integration.spec.ts) check a report says exactly and otherwise keep out of
-// their expected texts, so a newer build of the pinned image (a new minor) breaks none of them;
-// and why the tests of those two that read the catalog wait to run on every major
+// their expected texts, so a newer build of the pinned image (a new minor) breaks none of them
 
 import { readServer } from '@bfloo/database/connection/session';
 import { settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import type { DatabaseConnection } from '@bfloo/test-harness';
-
-/**
- * Why the command specs that read the catalog run on PostgreSQL 16 only
- * (`describePostgres(…, { versions: 'every', waits })`): the CLI refuses any server but 16
- * (`SUPPORTED_VERSIONS`) until bfloo#69 widens it, which removes this `waits` from each suite that
- * gives it (as of 2026-11-25).
- */
-export const CLI_VERSION_WAIT =
-  'TODO(postgres-versions): the CLI accepts only PostgreSQL 16 until it reads 15 to 18';
 
 /** What stands in a text for the version of the run's server, once masked: `<version>`. */
 export const MASKED_VERSION = '<version>';
@@ -25,12 +15,12 @@ export const MASKED_VERSION = '<version>';
 const REPORTED_VERSION = /(Replayed on PostgreSQL )\d+\.\d+/g;
 
 // The version a record holds, in its JSON
-const RECORDED_VERSION = /("postgres_version":\s*")\d+\.\d+(")/g;
+const RECORDED_VERSION = /("engine_version":\s*")\d+\.\d+(")/g;
 
 /**
  * Masks the version of the run's server in a text, so an expected text need not know it: the
  * footer's `Replayed on PostgreSQL 16.15.` and the comment's sentence become `Replayed on
- * PostgreSQL <version>.`, and a record's `"postgres_version":"16.15"` is `"postgres_version":
+ * PostgreSQL <version>.`, and a record's `"engine_version":"16.15"` is `"engine_version":
  * "<version>"`.
  *
  * @param text - What a run printed or wrote.

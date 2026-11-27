@@ -2,7 +2,8 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import type { FindingCode } from '../findings/types.ts';
+import { severityOf } from '../findings/severity.ts';
+import type { FindingCode, FindingFacts } from '../findings/types.ts';
 import { findingSentence } from './finding-words.ts';
 import { at, FINDINGS, found, foundConstraint, foundIndex } from './review.fixtures.ts';
 
@@ -12,8 +13,9 @@ function addedSentence(kind: string, facts: Record<string, string> = {}): string
 }
 
 // The longest a sentence may be, in characters, for names and definitions of ordinary length: a
-// finding is at most two short sentences, so ten of them fit a pull request comment
-const LONGEST_SENTENCE = 260;
+// finding is at most two short sentences, so ten of them fit a pull request comment. 290 since a
+// foreign key enforced again says its three locks, as a condition (2026-11-26); it was 260
+const LONGEST_SENTENCE = 290;
 
 // The sentence of `constraint-made-again` for a constraint of the given kind, under the later name
 // `y` and the earlier one given (`y` for one name, a note; another, a warning), on the ordinary
@@ -97,6 +99,14 @@ const ROWS: [FindingCode, string][] = [
   ['column-replaced', '`users.email` is dropped and added again: its data is lost.'],
   ['not-null-added', '`users.age` gets NOT NULL: the migration fails if any row holds NULL.'],
   [
+    'not-null-added-not-valid',
+    '`users.age` gets NOT NULL NOT VALID: new rows may not hold NULL, and an update of a row that still holds NULL fails until it holds a value; the rows already there are not checked until it is validated.'
+  ],
+  [
+    'not-null-validated',
+    "`users.age`'s NOT NULL is validated: the migration fails if any row holds NULL."
+  ],
+  [
     'type-changed',
     '`users.id` changes from `integer` to `bigint`: PostgreSQL rewrites the table under a full lock.'
   ],
@@ -122,6 +132,10 @@ const ROWS: [FindingCode, string][] = [
   [
     'generated-removed',
     '`users.total` is no longer generated from `a + b`: it keeps its values but is not computed any more.'
+  ],
+  [
+    'generated-changed',
+    '`users.total` changes its expression from `(a + b)` to `(a * b)`: it stores no data, so nothing is rewritten, and every read gives the new value at once.'
   ],
   [
     'default-removed',
@@ -168,12 +182,24 @@ const ROWS: [FindingCode, string][] = [
     'Check constraint `c` on `users` is added NOT VALID: inserts and updates are checked, the rows already there are not until it is validated.'
   ],
   [
+    'constraint-added-not-enforced',
+    'Check constraint `c` on `users` is added NOT ENFORCED: no row, new or old, is checked against it.'
+  ],
+  [
     'constraint-validated',
     'Check constraint `c` on `users` is validated: the migration fails if a row breaks it.'
   ],
   [
+    'constraint-enforced',
+    'Check constraint `c` on `users` is enforced again: PostgreSQL checks every row, and the migration fails if one breaks it.'
+  ],
+  [
     'constraint-not-valid',
     'Check constraint `c` on `users` becomes NOT VALID: the rows already there are no longer known to hold it.'
+  ],
+  [
+    'constraint-not-enforced',
+    'Check constraint `c` on `users` becomes NOT ENFORCED: the database no longer checks any row against it.'
   ],
   [
     'constraint-replaced',
@@ -275,10 +301,17 @@ describe('findingSentence', () => {
       madeAgainSentence(kind, 'y'),
       madeAgainSentence(kind, 'x')
     ]);
+    // A foreign key turned NOT ENFORCED and enforced again, the longest of those two codes
+    const locks = (['constraint-not-enforced', 'constraint-enforced'] as const).map((code) =>
+      findingSentence(
+        foundConstraint(code, severityOf(code), { kind: 'foreign-key', ...references })
+      )
+    );
     const sentences = [
       ...ROWS.map(([code]) => findingSentence(FINDINGS[code])),
       ...variants,
-      ...again
+      ...again,
+      ...locks
     ];
 
     expect(sentences.filter((sentence) => sentence.length > LONGEST_SENTENCE)).toEqual([]);
@@ -546,6 +579,171 @@ describe('findingSentence', () => {
     expect(findingSentence(finding)).toBe('``users.a`b`` is dropped: its data is lost.');
   });
 
+  describe('a virtual generated column', () => {
+    // The facts of a column replaced, the dropped one virtual and the new one as given
+    const replaced = (facts: FindingFacts) =>
+      found('column-replaced', 'warning', 'total', {
+        before: 'integer',
+        after: 'integer',
+        virtual: true,
+        afterVirtual: true,
+        beforeExpression: '(a + 1)',
+        afterExpression: '(a + 1)',
+        ...facts
+      });
+
+    test('tells a column dropped as one that stores no data, so none is lost', () => {
+      const dropped = found('column-dropped', 'warning', 'total', {
+        type: 'integer',
+        virtual: true
+      });
+
+      expect(findingSentence(dropped)).toBe(
+        '`users.total` is dropped: it stores no data, so none is lost, but code that still reads it fails.'
+      );
+    });
+
+    test('tells a column dropped and added again the same as one that loses nothing', () => {
+      expect(findingSentence(replaced({}))).toBe(
+        '`users.total` is dropped and added again the same: it stores no data, so none is lost.'
+      );
+    });
+
+    test.each<{ name: string; facts: FindingFacts; clause: string }>([
+      {
+        name: 'a new type',
+        facts: { after: 'bigint' },
+        clause: ', its type changing from `integer` to `bigint`'
+      },
+      {
+        name: 'a new expression',
+        facts: { afterExpression: '(a + 2)' },
+        clause: ', computed from `(a + 2)` instead of `(a + 1)`'
+      },
+      {
+        name: 'a stored generated column',
+        facts: { afterVirtual: false },
+        clause: ', now a stored generated column'
+      },
+      {
+        name: 'a plain column',
+        facts: { afterVirtual: false, afterExpression: null },
+        clause: ', now a plain column'
+      },
+      {
+        name: 'a new type and a new expression',
+        facts: { after: 'bigint', afterExpression: '(a + 2)' },
+        clause:
+          ', its type changing from `integer` to `bigint`, computed from `(a + 2)` instead of `(a + 1)`'
+      }
+    ])(
+      'tells a column added again as $name as a change in what a read gives',
+      ({ facts, clause }) => {
+        expect(findingSentence(replaced(facts))).toBe(
+          `\`users.total\` is dropped and added again${clause}: it stored no data, so none is lost, but what a read of it gives changes.`
+        );
+      }
+    );
+
+    test('tells a column that stored data and is replaced as before, whatever the new one is', () => {
+      const finding = found('column-replaced', 'danger', 'total', {
+        before: 'integer',
+        after: 'integer',
+        virtual: false,
+        afterVirtual: true,
+        beforeExpression: null,
+        afterExpression: '(a + 1)'
+      });
+
+      expect(findingSentence(finding)).toBe(
+        '`users.total` is dropped and added again: its data is lost.'
+      );
+    });
+
+    test('names the expression of a NOT NULL added to a generated column', () => {
+      const added = found('not-null-added', 'danger', 'total', { expression: '(a + 1)' });
+      const notValid = found('not-null-added-not-valid', 'note', 'total', {
+        expression: '(a + 1)'
+      });
+
+      expect(findingSentence(added)).toBe(
+        '`users.total` gets NOT NULL, computed from `(a + 1)`: the migration fails if any row computes NULL.'
+      );
+      expect(findingSentence(notValid)).toStartWith(
+        '`users.total` gets NOT NULL NOT VALID, computed from `(a + 1)`: '
+      );
+    });
+
+    test('tells a type change as a note when no read can fail', () => {
+      const finding = found('type-changed', 'note', 'total', {
+        before: 'integer',
+        after: 'bigint',
+        rewrites: false,
+        canLoseData: false,
+        virtual: true,
+        readsCanFail: false
+      });
+
+      expect(findingSentence(finding)).toBe(
+        "`users.total`'s type changes from `integer` to `bigint`: it stores no data, so nothing is rewritten or lost."
+      );
+    });
+
+    test('tells a type change as a warning when a read can fail', () => {
+      const finding = found('type-changed', 'warning', 'total', {
+        before: 'bigint',
+        after: 'smallint',
+        rewrites: false,
+        canLoseData: false,
+        virtual: true,
+        readsCanFail: true
+      });
+
+      expect(findingSentence(finding)).toBe(
+        "`users.total`'s type changes from `bigint` to `smallint`: it stores no data, so nothing is rewritten or lost, but a read of it fails where a row computes a value the new type cannot hold."
+      );
+    });
+
+    test('tells a type change of a NOT NULL virtual column as failing on a write too', () => {
+      const finding = found('type-changed', 'warning', 'total', {
+        before: 'bigint',
+        after: 'smallint',
+        rewrites: false,
+        canLoseData: false,
+        virtual: true,
+        readsCanFail: true,
+        notNull: true
+      });
+
+      expect(findingSentence(finding)).toBe(
+        "`users.total`'s type changes from `bigint` to `smallint`: it stores no data, so nothing is rewritten or lost, but a read of it fails where a row computes a value the new type cannot hold; as it is NOT NULL, an insert or update of such a row fails too."
+      );
+    });
+
+    test('tells an expression changed on a NOT NULL column as a migration that can fail', () => {
+      const finding = found('generated-changed', 'warning', 'total', {
+        before: '(a + b)',
+        after: '(a * b)',
+        notNull: true
+      });
+
+      expect(findingSentence(finding)).toBe(
+        '`users.total` changes its expression from `(a + b)` to `(a * b)`: it stores no data, so nothing is rewritten, and every read gives the new value at once; as it is NOT NULL, the migration fails if a row computes NULL.'
+      );
+    });
+
+    test('tells a generated column that was virtual as one that stored no values', () => {
+      const finding = found('generated-removed', 'note', 'total', {
+        expression: '(a + 1)',
+        virtual: true
+      });
+
+      expect(findingSentence(finding)).toBe(
+        '`users.total` is no longer generated from `(a + 1)`: it was virtual and stored no values.'
+      );
+    });
+  });
+
   describe('a constraint added', () => {
     test('tells a primary key', () => {
       expect(addedSentence('primary-key')).toBe(
@@ -736,14 +934,111 @@ describe('findingSentence', () => {
     });
   });
 
+  describe('a constraint that is NOT ENFORCED', () => {
+    // The facts of a foreign key from `users` to `audit.teams`
+    const key = {
+      kind: 'foreign-key',
+      referencesNamespace: 'audit',
+      referencesName: 'teams'
+    };
+
+    test('tells a foreign key added NOT ENFORCED by its kind', () => {
+      const finding = foundConstraint('constraint-added-not-enforced', 'note', key);
+
+      expect(findingSentence(finding)).toBe(
+        'Foreign key `c` on `users` is added NOT ENFORCED: no row, new or old, is checked against it.'
+      );
+    });
+
+    test('names the measured locks of a foreign key turned NOT ENFORCED, as a condition', () => {
+      const finding = foundConstraint('constraint-not-enforced', 'note', key);
+
+      expect(findingSentence(finding)).toBe(
+        'Foreign key `c` on `users` becomes NOT ENFORCED: the database no longer checks any row against it. If written as ALTER CONSTRAINT, it takes ACCESS EXCLUSIVE on both `users` and `audit.teams` for a moment, with no scan.'
+      );
+    });
+
+    test('names the measured locks of a foreign key enforced again, as a condition', () => {
+      const finding = foundConstraint('constraint-enforced', 'warning', key);
+
+      expect(findingSentence(finding)).toBe(
+        'Foreign key `c` on `users` is enforced again: PostgreSQL checks every row, and the migration fails if one breaks it. If written as ALTER CONSTRAINT, it takes SHARE ROW EXCLUSIVE on both `users` and `audit.teams` while it checks, and ACCESS EXCLUSIVE on `users`, which holds the key.'
+      );
+    });
+
+    test('says that new rows are checked again of one that was NOT ENFORCED and is NOT VALID', () => {
+      const finding = foundConstraint('constraint-not-valid', 'note', {
+        kind: 'check',
+        wasNotEnforced: true
+      });
+
+      expect(findingSentence(finding)).toBe(
+        'Check constraint `c` on `users` is enforced again, but NOT VALID: new rows are checked again, and the rows already there are not.'
+      );
+    });
+
+    test('keeps the words of NOT VALID for a record that holds no `wasNotEnforced`', () => {
+      const finding = foundConstraint('constraint-not-valid', 'note', { kind: 'check' });
+
+      expect(findingSentence(finding)).toBe(
+        'Check constraint `c` on `users` becomes NOT VALID: the rows already there are no longer known to hold it.'
+      );
+    });
+  });
+
   describe('a constraint replaced', () => {
     // The facts of a check replaced, validated or not
-    const facts = (validated: boolean, after: string, fields = 'check,definition') => ({
+    const facts = (
+      validated: boolean,
+      after: string,
+      fields = 'check,definition',
+      enforced = true
+    ) => ({
       kind: 'check',
       before: 'CHECK ((a > 0))',
       after,
       validated,
+      enforced,
       fields
+    });
+
+    test('says no row at all is checked when the new rule is NOT ENFORCED', () => {
+      const finding = foundConstraint(
+        'constraint-replaced',
+        'note',
+        facts(false, 'CHECK ((a > 1)) NOT ENFORCED', 'check,definition,enforced', false)
+      );
+
+      expect(findingSentence(finding)).toBe(
+        'Check constraint `c` on `users` changes from `CHECK ((a > 0))` to `CHECK ((a > 1)) NOT ENFORCED`: no row, new or old, is checked against the new rule.'
+      );
+    });
+
+    test('tells a rule replaced by a NOT ENFORCED one by its cause when the forms print alike', () => {
+      const finding = foundConstraint(
+        'constraint-replaced',
+        'note',
+        facts(false, 'CHECK ((a > 0))', 'check', false)
+      );
+
+      expect(findingSentence(finding)).toBe(
+        'Check constraint `c` on `users` changes, because its check expression changes, and it is NOT ENFORCED: no row, new or old, is checked against the new rule.'
+      );
+    });
+
+    test('tells a record from before `enforced` was a fact, with `validated` false, as NOT VALID', () => {
+      const old = {
+        kind: 'check',
+        before: 'CHECK ((a > 0))',
+        after: 'CHECK ((a > 1)) NOT VALID',
+        validated: false,
+        fields: 'check,definition'
+      };
+      const finding = foundConstraint('constraint-replaced', 'note', old);
+
+      expect(findingSentence(finding)).toBe(
+        'Check constraint `c` on `users` changes from `CHECK ((a > 0))` to `CHECK ((a > 1)) NOT VALID`: the rows already there are not checked against the new rule.'
+      );
     });
 
     test('warns of a failing row when the new rule is validated', () => {

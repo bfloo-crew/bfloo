@@ -345,7 +345,7 @@ describe('readConfig', () => {
             line: 1,
             column: 12,
             path: 'databases',
-            message: "databases maps each database's name to {}.",
+            message: "databases maps each database's name to its keys, {} for none.",
             fix: DATABASES_FIX
           }
         ]
@@ -399,23 +399,116 @@ describe('readConfig', () => {
             line: 2,
             column: 11,
             path: 'databases.main.file',
-            message: "Unknown key 'file': a database has no keys, only its name: main: {}."
+            message: "Unknown key 'file': the keys here are version."
           }
         ]
       });
     });
 
-    test('names every unknown key of a database, with no nearest key to suggest', () => {
+    test('names every unknown key of a database, with the key it takes', () => {
       expect(readPlain(`databases:\n  main: { port: 1, tls: true }\n${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
             line: 2,
             column: 11,
             path: 'databases.main.port',
-            message:
-              "Unknown keys 'port' and 'tls': a database has no keys, only its name: main: {}."
+            message: "Unknown keys 'port' and 'tls': the keys here are version."
           }
         ]
+      });
+    });
+
+    test('offers the key a misspelt one was most likely meant as, with the line that renames it', () => {
+      expect(readPlain(`databases:\n  main:\n    verison: 17\n${ENVIRONMENTS}`)).toEqual({
+        problems: [
+          {
+            line: 3,
+            column: 5,
+            path: 'databases.main.verison',
+            message: "Unknown key 'verison': did you mean version?",
+            fix: ['version: 17']
+          }
+        ]
+      });
+    });
+
+    test("refuses postgres_version, the key's earlier name, as an unknown key, with no alias", () => {
+      const retired = 'postgres_version';
+
+      expect(readPlain(`databases:\n  main:\n    ${retired}: 17\n${ENVIRONMENTS}`)).toEqual({
+        problems: [
+          {
+            line: 3,
+            column: 5,
+            path: `databases.main.${retired}`,
+            message: `Unknown key '${retired}': the keys here are version.`
+          }
+        ]
+      });
+    });
+
+    test.each([15, 16, 17, 18])('reads version %i as the database’s major', (major) => {
+      expect(readPlain(`databases:\n  main:\n    version: ${major}\n${ENVIRONMENTS}`)).toEqual({
+        config: {
+          databases: { main: { version: major } },
+          environments: { local: { connections: { main: { url: { env: 'DATABASE_URL' } } } } }
+        }
+      });
+    });
+
+    test('reads a database without the key as one with no major', () => {
+      expect(readPlain(`${DATABASES}${ENVIRONMENTS}`)).toEqual({
+        config: {
+          databases: { main: {} },
+          environments: { local: { connections: { main: { url: { env: 'DATABASE_URL' } } } } }
+        }
+      });
+    });
+
+    test.each([
+      { kind: 'a major before the range', written: '14', echo: "'14'" },
+      { kind: 'a major after the range', written: '19', echo: "'19'" },
+      { kind: 'a decimal', written: '17.4', echo: "'17.4'" },
+      { kind: 'text', written: 'latest', echo: "'latest'" },
+      { kind: 'a boolean', written: 'true', echo: "'true'" }
+    ])('refuses version as $kind, echoing the value, with the fix', ({ written, echo }) => {
+      expect(readPlain(`databases:\n  main:\n    version: ${written}\n${ENVIRONMENTS}`)).toEqual({
+        problems: [
+          {
+            line: 3,
+            column: 14,
+            path: 'databases.main.version',
+            message: `version must be a PostgreSQL major from 15 to 18, not ${echo}.`,
+            fix: ['version: 17']
+          }
+        ]
+      });
+    });
+
+    test('says the quotes are the fault of a major written as text, with the number to write', () => {
+      expect(readPlain(`databases:\n  main:\n    version: "17"\n${ENVIRONMENTS}`)).toEqual({
+        problems: [
+          {
+            line: 3,
+            column: 14,
+            path: 'databases.main.version',
+            message: 'version is a number: "17" in quotes is text.',
+            fix: ['version: 17']
+          }
+        ]
+      });
+    });
+
+    test.each([
+      { kind: 'no value', written: '' },
+      { kind: 'a list', written: '[17]' },
+      { kind: 'a mapping', written: '{ major: 17 }' }
+    ])('refuses version written with $kind, without an echo', ({ written }) => {
+      expect(
+        firstProblem(`databases:\n  main:\n    version: ${written}\n${ENVIRONMENTS}`)
+      ).toMatchObject({
+        message: 'version must be a PostgreSQL major from 15 to 18.',
+        fix: ['version: 17']
       });
     });
 
@@ -430,7 +523,7 @@ describe('readConfig', () => {
             line: 2,
             column,
             path: 'databases.main',
-            message: 'A database is written as its name: main: {}.',
+            message: 'A database is its keys under its name: main: {}, or main: { version: 17 }.',
             fix: ['main: {}']
           }
         ]
@@ -1073,7 +1166,7 @@ describe('readConfig', () => {
           line: 1,
           column: 1,
           path: 'databases',
-          message: "databases maps each database's name to {}.",
+          message: "databases maps each database's name to its keys, {} for none.",
           fix: DATABASES_FIX
         }
       ]
@@ -1160,7 +1253,7 @@ describe('readConfig', () => {
           line: 3,
           column: 11,
           path: 'databases.main.file',
-          message: "Unknown key 'file': a database has no keys, only its name: main: {}."
+          message: "Unknown key 'file': the keys here are version."
         },
         {
           line: 7,

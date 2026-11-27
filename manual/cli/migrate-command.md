@@ -38,13 +38,18 @@ each common tool. If your command meets every rule below, the Bfloo CLI can use 
 8. **It ends within the time limit.** Each command, `--install` included, may run `--time-limit`
    minutes (10 when left out, up to 35791). At the limit the command and everything it started
    are killed, and the run stops.
-9. **It runs on PostgreSQL 16.** The default throwaway database is PostgreSQL 16 without
-   extensions. If your migrations need extensions, name an image that has them with
-   `--postgres-image`, or give your own database in `BFLOO_REPLAY_DATABASE_URL`, either of them
-   PostgreSQL 16: the Bfloo CLI reads the server's version before your command runs and stops on
-   another major version (`the throwaway database is PostgreSQL 18, and bfloo reads 16`). While
-   `BFLOO_REPLAY_DATABASE_URL` is given, the Bfloo CLI keeps one session open on that database, so a
-   migrate command that drops it fails with "being accessed by other users".
+9. **It runs on the major version the replay is meant for.** For `bfloo gate`, it is your
+   database's own (PostgreSQL 15 to 18); for `bfloo review`, the one `--engine-version` or the
+   config's `version` names, else that of the database in `BFLOO_REPLAY_DATABASE_URL`,
+   else PostgreSQL 16
+   ([which major a review replays on](review.md#which-postgresql-major-it-replays-on)).
+   The default throwaway database is that major without extensions. If your migrations need
+   extensions, name an image that has them with `--engine-image`, or give your own database in
+   `BFLOO_REPLAY_DATABASE_URL`, either of them of that major: the Bfloo CLI reads the server's
+   version before your command runs and stops on another major version, saying, for example,
+   `the throwaway database is PostgreSQL 18, and bfloo replays on PostgreSQL 16 unless told otherwise`.
+   While `BFLOO_REPLAY_DATABASE_URL` is given, the Bfloo CLI keeps one session open on that
+   database, so a migrate command that drops it fails with "being accessed by other users".
 10. **It makes tables.** Run at the base commit and at the head commit, it must leave at least one
     table in the database, a migration tool's own table included. A command that ends with exit
     code 0 and made none is not a pass, as there is nothing to compare: see

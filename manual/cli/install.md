@@ -7,13 +7,13 @@ need access to clone it.
 
 ## What it needs
 
-| You want to run             | You need                                                              |
-| --------------------------- | --------------------------------------------------------------------- |
-| `bfloo init`, `env`, `ping` | nothing more: `init` writes the config that `env` and `ping` read     |
-| `bfloo review`, `gate`      | git, with the project's repository checked out                        |
-| `bfloo review`, `gate`      | Docker, unless `BFLOO_REPLAY_DATABASE_URL` points at a throwaway one  |
-| `bfloo ping`, `gate`        | a PostgreSQL 16 database to connect to (the target), reachable by you |
-| building the Bfloo CLI      | Bun 1.4.4, the version the repository pins                            |
+| You want to run             | You need                                                                    |
+| --------------------------- | --------------------------------------------------------------------------- |
+| `bfloo init`, `env`, `ping` | nothing more: `init` writes the config that `env` and `ping` read           |
+| `bfloo review`, `gate`      | git, with the project's repository checked out                              |
+| `bfloo review`, `gate`      | Docker, unless `BFLOO_REPLAY_DATABASE_URL` points at a throwaway one        |
+| `bfloo ping`, `gate`        | a PostgreSQL 15 to 18 database to connect to (the target), reachable by you |
+| building the Bfloo CLI      | Bun 1.4.4, the version the repository pins                                  |
 
 The binary itself needs no Node, Bun or other runtime. Your own migration command needs whatever
 your project needs.

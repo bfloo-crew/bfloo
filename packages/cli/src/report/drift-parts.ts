@@ -90,7 +90,7 @@ export function driftParts(change: Change, target: string): DriftParts {
       return inTable(
         change.table,
         change.column,
-        `differs: ${columnClauses(change.fields, target, PLAIN_MARKS).join('; ')}`
+        `differs: ${columnClauses(change, target, PLAIN_MARKS).join('; ')}`
       );
     case 'enum-added':
       return inType(

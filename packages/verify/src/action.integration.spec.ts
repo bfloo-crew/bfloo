@@ -74,11 +74,17 @@ beforeEach(() => {
   const bin = join(work, 'bin');
   mkdirSync(bin);
 
-  // 2. docker: logs its call; `port` answers with the host port docker chose
+  // 2. docker: logs its call, joined on one line and, in `$STUB_LOG.args`, one bracketed
+  // argument per line (a split argument shows only there); `port` answers with the host port
+  // docker chose
   stub(
     bin,
     'docker',
-    'echo "docker $*" >> "$STUB_LOG"\nif [ "$1" = port ]; then echo "127.0.0.1:49153"; fi'
+    [
+      'echo "docker $*" >> "$STUB_LOG"',
+      'printf "[%s]\\n" "$@" >> "$STUB_LOG.args"',
+      'if [ "$1" = port ]; then echo "127.0.0.1:49153"; fi'
+    ].join('\n')
   );
 
   // 3. openssl: a random value that shows how long it was asked to be
@@ -151,7 +157,7 @@ describe('Start a throwaway PostgreSQL', () => {
   const step = stepNamed('Start a throwaway PostgreSQL');
 
   test('masks the password, keeps it off the command line and hands on the address', () => {
-    const run = runStep(step, { POSTGRES_IMAGE: 'postgres:16' });
+    const run = runStep(step, { ENGINE_IMAGE: 'postgres:16' });
 
     expect(run.exitCode).toBe(0);
     expect(run.stdout).toContain('::add-mask::pw-24');
@@ -164,7 +170,7 @@ describe('Start a throwaway PostgreSQL', () => {
 
   test('starts nothing when the job already provides a database', () => {
     const run = runStep(step, {
-      POSTGRES_IMAGE: 'postgres:16',
+      ENGINE_IMAGE: 'postgres:16',
       BFLOO_REPLAY_DATABASE_URL: 'postgresql://own'
     });
 
@@ -174,9 +180,52 @@ describe('Start a throwaway PostgreSQL', () => {
   });
 
   test('treats an address emptied by an earlier use as none', () => {
-    const run = runStep(step, { POSTGRES_IMAGE: 'postgres:16', BFLOO_REPLAY_DATABASE_URL: '' });
+    const run = runStep(step, { ENGINE_IMAGE: 'postgres:16', BFLOO_REPLAY_DATABASE_URL: '' });
 
     expect(run.outputs).toBe('container=bfloo-replay-pw-6\n');
+  });
+
+  test('starts the image it is given, as one argument', () => {
+    const run = runStep(step, { ENGINE_IMAGE: 'postgres:17; touch x' });
+
+    expect(run.exitCode).toBe(0);
+    expect(readFileSync(join(work, 'calls.args'), 'utf8')).toContain('[postgres:17; touch x]\n');
+    expect(existsSync(join(work, 'x'))).toBe(false);
+  });
+
+  test('starts nothing when no image is named, so the Bfloo CLI starts its own', () => {
+    const run = runStep(step, { ENGINE_IMAGE: '' });
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toBe('');
+    expect(run.outputs).toBe('container=\n');
+    expect(run.environment).toBe('');
+    expect(run.stdout).toContain('the Bfloo CLI starts its own');
+  });
+});
+
+describe('action.yml', () => {
+  // The metadata the Action declares, parsed
+  const action: unknown = Bun.YAML.parse(readFileSync(join(ROOT, 'action.yml'), 'utf8'));
+
+  // The default of one input, or undefined when it has none
+  function defaultOf(name: string): unknown {
+    const input = isRecord(action) && isRecord(action.inputs) ? action.inputs[name] : undefined;
+    return isRecord(input) ? input.default : undefined;
+  }
+
+  test('starts no database by default: engine-image and engine-version default to empty', () => {
+    expect(defaultOf('engine-image')).toBe('');
+    expect(defaultOf('engine-version')).toBe('');
+  });
+
+  // The Bfloo CLI's table of images is the one place a digest is held
+  test('names no postgres: image of its own, digest or tag', () => {
+    const text = readFileSync(join(ROOT, 'action.yml'), 'utf8');
+
+    // A tag starts with a letter or digit; the address built below is `postgres:${password}`
+    expect(text).not.toMatch(/\bpostgres:[a-z0-9]/i);
+    expect(text).not.toMatch(/@sha256:/);
   });
 });
 
@@ -216,6 +265,7 @@ describe('Review the migrations', () => {
       HEAD: 'head',
       WORKING_DIRECTORY: work,
       DATABASE: '',
+      ENGINE_VERSION: '',
       MARKER
     };
   }
@@ -317,6 +367,22 @@ describe('Review the migrations', () => {
 
     expect(run.calls).toContain('bfloo review --migrate migrate');
     expect(run.calls).not.toContain('--db');
+  });
+
+  test('passes the PostgreSQL major to bfloo review as --engine-version, as one argument', () => {
+    const env = { ...reviewEnv('printf "%s\\n" "$@" >> "$STUB_LOG"'), ENGINE_VERSION: '17 x' };
+
+    const run = runStep(step, env);
+
+    expect(run.exitCode).toBe(0);
+    expect(run.calls).toStartWith('review\n');
+    expect(run.calls).toContain('--engine-version\n17 x\n');
+  });
+
+  test('leaves --engine-version out when no major is named', () => {
+    const run = runStep(step, reviewEnv('echo "bfloo $*" >> "$STUB_LOG"'));
+
+    expect(run.calls).not.toContain('--engine-version');
   });
 
   test('writes no comment when the review passed without one', () => {

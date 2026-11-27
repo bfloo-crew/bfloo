@@ -143,7 +143,8 @@ const MIGRATION_BY_IDS = [
     type: 'column-changed',
     table: APPOINTMENT,
     column: 'durationMinutes',
-    fields: { type: { before: 'integer', after: 'bigint' } }
+    fields: { type: { before: 'integer', after: 'bigint' } },
+    notNull: true
   },
   // By hand in the migration: a foreign key dropped and added again as it was, which checked its
   // rows again all the same
@@ -331,6 +332,7 @@ const MIGRATION_BY_IDS = [
       deferrable: false,
       deferred: false,
       validated: true,
+      enforced: true,
       references: null,
       checkStored: BASE_PRICE_CHECK_STORED,
       noInherit: false,
@@ -479,7 +481,8 @@ const MIGRATION_BY_NAME = [
     type: 'column-changed',
     table: APPOINTMENT,
     column: 'durationMinutes',
-    fields: { type: { before: 'integer', after: 'bigint' } }
+    fields: { type: { before: 'integer', after: 'bigint' } },
+    notNull: true
   },
   {
     type: 'index-removed',
@@ -541,7 +544,8 @@ const MIGRATION_BY_NAME = [
         before: 'ARRAY[]::public."Allergen"[]',
         after: 'ARRAY[]::public."Allergy"[]'
       }
-    }
+    },
+    notNull: false
   },
   {
     type: 'column-changed',
@@ -720,6 +724,7 @@ const MIGRATION_BY_NAME = [
       deferrable: false,
       deferred: false,
       validated: true,
+      enforced: true,
       references: null,
       checkStored: BASE_PRICE_CHECK_STORED,
       noInherit: false,

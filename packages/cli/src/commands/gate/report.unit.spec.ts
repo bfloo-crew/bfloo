@@ -8,6 +8,7 @@ import { describe, expect, test } from 'bun:test';
 import { type Accepting, acceptingOf, NO_ACCEPTING } from '../../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS } from '../../acceptance/constants.ts';
 import { DANGERS, entryFor } from '../../acceptance/match.fixtures.ts';
+import { CONFIG_DOCS } from '../../config/constants.ts';
 import type { Change } from '../../diff/types.ts';
 import { render } from '../../output/terminal.ts';
 import { SHOWN_FINDINGS, SHOWN_LEFT_OUT } from '../../report/constants.ts';
@@ -1125,6 +1126,47 @@ describe('renderGate: the footer', () => {
     expect(shown(gateRecordWith())).not.toContain('Not compared');
   });
 
+  test('says the config’s key it did not follow in one note line under the footer, with the link', () => {
+    const text = render(
+      renderGate(gateRecordWith(), 'out/record.json', undefined, undefined, {
+        configured: 17,
+        running: 16,
+        database: 'main',
+        environment: 'production'
+      }),
+      0
+    );
+
+    expect(text).toEndWith(
+      [
+        '  Wrote the record to out/record.json.',
+        `  • bfloo/config.yaml says PostgreSQL 17 for main; production runs 16, which the gate replayed on. ${CONFIG_DOCS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('draws the note’s mark as a note, the rest dim, in colour', () => {
+    const text = render(
+      renderGate(gateRecordWith(), undefined, undefined, undefined, {
+        configured: 15,
+        running: 18,
+        database: 'main',
+        environment: 'production'
+      }),
+      16
+    );
+
+    expect(text).toContain(
+      '  \x1b[90m•\x1b[39m\x1b[2m \x1b[22m\x1b[36mbfloo/config.yaml\x1b[39m\x1b[2m says PostgreSQL 15 for \x1b[22m'
+    );
+    expect(text).toContain('\x1b[2m; \x1b[22m\x1b[1mproduction\x1b[22m\x1b[2m runs 18, which');
+  });
+
+  test('says nothing of the config when it has no note to give', () => {
+    expect(shown(gateRecordWith())).not.toContain('config');
+  });
+
   test('says where the record was written, last', () => {
     expect(shown(gateRecordWith(), 'out/record.json')).toEndWith(
       [...SCOPE, '  Wrote the record to out/record.json.', ''].join('\n')
@@ -1145,7 +1187,7 @@ describe('renderGate: the footer', () => {
   });
 
   test('says the version the record holds, directly before the Checked line', () => {
-    const lines = shown(gateRecordWith({ postgresVersion: '16.4' })).split('\n');
+    const lines = shown(gateRecordWith({ engineVersion: '16.4' })).split('\n');
     const replayed = lines.indexOf('  Replayed on PostgreSQL 16.4.');
 
     expect(replayed).toBeGreaterThan(0);

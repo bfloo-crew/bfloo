@@ -33,9 +33,11 @@ function column(attnum: number, name: string, type: string, rest: Partial<Snapsh
     name,
     type,
     notNull: false,
+    notNullValidated: true,
     default: null,
     identity: null,
     generated: null,
+    generatedKind: rest.generated === undefined || rest.generated === null ? null : 'stored',
     collation: null,
     typeOid: 23,
     typeModifier: -1,
@@ -194,7 +196,8 @@ describePostgres(
             type: 'column-changed',
             table: people,
             column: 'qty',
-            fields: { type: { before: 'integer', after: 'bigint' } }
+            fields: { type: { before: 'integer', after: 'bigint' } },
+            notNull: false
           },
           {
             type: 'column-changed',
@@ -391,7 +394,8 @@ describePostgres(
             type: 'column-changed',
             table: { namespace: 'public', name: 't' },
             column: 'i',
-            fields: { type: { before: 'integer', after: 'bigint' } }
+            fields: { type: { before: 'integer', after: 'bigint' } },
+            notNull: false
           }
         ]);
       });
@@ -411,7 +415,8 @@ describePostgres(
             type: 'column-changed',
             table: { namespace: 'public', name: 't' },
             column: 'n',
-            fields: { type: { before: 'numeric(10,2)', after: 'numeric(12,2)' } }
+            fields: { type: { before: 'numeric(10,2)', after: 'numeric(12,2)' } },
+            notNull: false
           }
         ]);
       });
@@ -441,7 +446,8 @@ describePostgres(
             type: 'column-changed',
             table: { namespace: 'public', name: 't' },
             column: 'a',
-            fields: { type: { before: 'character varying(20)', after: 'character varying(30)' } }
+            fields: { type: { before: 'character varying(20)', after: 'character varying(30)' } },
+            notNull: false
           }
         ]);
       });
@@ -457,7 +463,8 @@ describePostgres(
             type: 'column-changed',
             table: { namespace: 'public', name: 't' },
             column: 'a',
-            fields: { type: { before: 'integer', after: 'bigint' } }
+            fields: { type: { before: 'integer', after: 'bigint' } },
+            notNull: false
           }
         ]);
       });
@@ -532,7 +539,8 @@ describePostgres(
               type: 'column-changed',
               table: { namespace: 'public', name: 't' },
               column: 'a',
-              fields: { type: { before: 'integer', after: 'bigint' } }
+              fields: { type: { before: 'integer', after: 'bigint' } },
+              notNull: false
             }
           ]);
         });
@@ -1267,7 +1275,8 @@ describePostgres(
                 type: 'column-changed',
                 table: { namespace: 'public', name: 't' },
                 column: 'b',
-                fields: { type: { before: 'character varying(5)', after: 'text' } }
+                fields: { type: { before: 'character varying(5)', after: 'text' } },
+                notNull: false
               },
               {
                 type: 'constraint-changed',
@@ -2511,7 +2520,8 @@ describePostgres(
               type: 'column-changed',
               table: { namespace: 'public', name: 't' },
               column: 'c',
-              fields: { type: { before: 'public.d', after: 'public.d' } }
+              fields: { type: { before: 'public.d', after: 'public.d' } },
+              notNull: false
             }
           ]);
         });

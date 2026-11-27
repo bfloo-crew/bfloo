@@ -2,25 +2,36 @@
 // the words of a change made to one database (the gate's drift has its own: `drift-words.ts`)
 
 import type {
+  Before,
   Change,
   ColumnChanged,
-  ColumnFieldChanges,
   ConstraintChanged,
   ConstraintField,
   ConstraintMadeAgain,
   IndexChanged,
   IndexField
 } from '../diff/types.ts';
-import { constraintNoun, STORED_CHANGE, storedCauses } from '../review/constraint-words.ts';
+import {
+  addedAs,
+  constraintNoun,
+  STORED_CHANGE,
+  storedCauses
+} from '../review/constraint-words.ts';
 import { CODE_MARKS, type Marks } from '../review/finding-marks.ts';
 import { inlineCode } from '../review/inline-code.ts';
 import { columnCode, enumCode, tableCode } from '../review/names.ts';
-import type { SnapshotColumn, TableKind } from '../snapshot/types.ts';
+import type { GeneratedKind, SnapshotColumn, TableKind } from '../snapshot/types.ts';
 
 // The fields of a constraint that are flags, which are told in words of their own and are no
 // reason to show the definition before and after: PostgreSQL prints a flag in the definition
-// (NOT VALID, DEFERRABLE, INITIALLY DEFERRED), so it moves with the flag
-const CONSTRAINT_FLAGS = new Set<ConstraintField>(['deferrable', 'deferred', 'validated']);
+// (NOT VALID, NOT ENFORCED, DEFERRABLE, INITIALLY DEFERRED), so it moves with the flag (NOT
+// ENFORCED as of 2026-11-25)
+const CONSTRAINT_FLAGS = new Set<ConstraintField>([
+  'deferrable',
+  'deferred',
+  'enforced',
+  'validated'
+]);
 
 // The fields of an index that are flags, told like a constraint's: an index made INVALID, or
 // renamed in the same migration, prints another definition and has changed nothing else
@@ -43,19 +54,19 @@ function definitionPart(before: string, after: string, marks: Marks): string[] {
   return [`definition changes from ${marks.text(before)} to ${marks.text(after)}`];
 }
 
-// The line of a constraint added or removed: its kind, name and table, NOT VALID where PostgreSQL
-// has not checked the rows already there (told for an addition only: a removal's printed
-// definition already ends in NOT VALID), and the definition PostgreSQL prints
+// The line of a constraint added or removed: its kind, name and table, NOT ENFORCED where no row is
+// checked against it and NOT VALID where PostgreSQL has not checked the rows already there (told
+// for an addition only: a removal's printed definition already ends in it), and the definition
+// PostgreSQL prints
 function constraintLine(
   change: Extract<Change, { type: 'constraint-added' | 'constraint-removed' }>
 ): string {
   const { constraint } = change;
   const noun = constraintNoun(constraint.kind);
   const verb = change.type === 'constraint-added' ? 'added' : 'removed';
-  const notValid =
-    !constraint.validated && change.type === 'constraint-added' ? ' as NOT VALID' : '';
+  const checked = change.type === 'constraint-added' ? addedAs(constraint) : '';
   const name = inlineCode(constraint.name);
-  return `${noun} ${name} on ${tableCode(change.table)} is ${verb}${notValid}: ${inlineCode(constraint.definition)}.`;
+  return `${noun} ${name} on ${tableCode(change.table)} is ${verb}${checked}: ${inlineCode(constraint.definition)}.`;
 }
 
 // The line of a constraint made again as the same rule: its kind, name and table. Under two names
@@ -90,6 +101,13 @@ export function constraintChangeTold(change: ConstraintChanged, marks: Marks = C
   }
   if (change.fields.includes('deferred')) {
     parts.push(after.deferred ? 'it becomes initially deferred' : 'it becomes initially immediate');
+  }
+  // Whether it checks rows, told by the state it ends in; a move between the enforced states is
+  // told by `validated`, and the two are never both in `fields`
+  if (change.fields.includes('enforced')) {
+    if (!after.enforced) parts.push('it becomes NOT ENFORCED');
+    else
+      parts.push(after.validated ? 'it is enforced again' : 'it is enforced again and NOT VALID');
   }
   if (change.fields.includes('validated')) {
     parts.push(after.validated ? 'it is validated' : 'it becomes NOT VALID');
@@ -171,8 +189,22 @@ function optionalField(label: string, before: string | null, after: string | nul
   return `${label} changes from ${inlineCode(before)} to ${inlineCode(after)}`;
 }
 
-// The parts of a changed column's line, one per changed field, in the fields' order
-function fieldParts(fields: ColumnFieldChanges): string[] {
+/**
+ * Names a generated column's expression for the words that add or drop it: a virtual column's is
+ * told as such, a stored one's needs no word (as of 2026-11-25).
+ *
+ * @param kinds - The column's `generatedKind` change, where the column became generated or
+ * stopped being so; absent when the kind did not change.
+ * @returns `virtual expression` when the side that is generated is virtual, else `expression`.
+ */
+export function expressionNoun(kinds: Before<GeneratedKind | null> | undefined): string {
+  return (kinds?.after ?? kinds?.before) === 'virtual' ? 'virtual expression' : 'expression';
+}
+
+// The parts of a changed column's line, one per changed field, in the fields' order. A
+// column whose only changes are a validity or a generation kind still reads as a sentence
+function fieldParts(change: ColumnChanged): string[] {
+  const { fields } = change;
   const parts: string[] = [];
   // Each changed field, in the order a column's keys are written
   if (fields.type !== undefined) {
@@ -181,7 +213,15 @@ function fieldParts(fields: ColumnFieldChanges): string[] {
     );
   }
   if (fields.notNull !== undefined) {
-    parts.push(fields.notNull.after ? 'NOT NULL is added' : 'NOT NULL is dropped');
+    // A NOT NULL added NOT VALID checks no row already there, as a constraint added so
+    const added =
+      change.notNullNotValid === true ? 'NOT NULL is added as NOT VALID' : 'NOT NULL is added';
+    parts.push(fields.notNull.after ? added : 'NOT NULL is dropped');
+  }
+  if (fields.notNullValidated !== undefined) {
+    parts.push(
+      fields.notNullValidated.after ? 'NOT NULL is validated' : 'NOT NULL becomes NOT VALID'
+    );
   }
   if (fields.default !== undefined) {
     parts.push(optionalField('default', fields.default.before, fields.default.after));
@@ -189,8 +229,16 @@ function fieldParts(fields: ColumnFieldChanges): string[] {
   if (fields.identity !== undefined) {
     parts.push(optionalField('identity', fields.identity.before, fields.identity.after));
   }
+  const kinds = fields.generatedKind;
   if (fields.generated !== undefined) {
-    parts.push(optionalField('expression', fields.generated.before, fields.generated.after));
+    const { before, after } = fields.generated;
+    // An expression added or dropped names how the column holds it; one that changes does not
+    const noun = before === null || after === null ? expressionNoun(kinds) : 'expression';
+    parts.push(optionalField(noun, before, after));
+  }
+  // A column that stays generated and changes how it holds its value
+  if (kinds !== undefined && kinds.before !== null && kinds.after !== null) {
+    parts.push(`generation changes from ${kinds.before} to ${kinds.after}`);
   }
   if (fields.collation !== undefined) {
     parts.push(optionalField('collation', fields.collation.before, fields.collation.after));
@@ -201,12 +249,13 @@ function fieldParts(fields: ColumnFieldChanges): string[] {
 // The line of a changed column: its changed fields after a colon
 function columnChanged(change: ColumnChanged): string {
   const name = columnCode(change.table, change.column);
-  return `Column ${name} changes: ${fieldParts(change.fields).join('; ')}.`;
+  return `Column ${name} changes: ${fieldParts(change).join('; ')}.`;
 }
 
 /**
- * Tells what a column shown whole says of it: its type, NOT NULL and default, as the text that
- * goes in brackets.
+ * Tells what a column shown whole says of it: its type, NOT NULL (with NOT VALID where its rows
+ * were not checked), default and, for a virtual generated column, `generated, virtual`, as the
+ * text that goes in brackets.
  *
  * @param column - The column.
  * @param marks - How a type and a default are shown: in a code span, or as text.
@@ -214,8 +263,9 @@ function columnChanged(change: ColumnChanged): string {
  */
 export function columnTraits(column: SnapshotColumn, marks: Marks = CODE_MARKS): string {
   const traits = [marks.text(column.type)];
-  if (column.notNull) traits.push('NOT NULL');
+  if (column.notNull) traits.push(column.notNullValidated ? 'NOT NULL' : 'NOT NULL (NOT VALID)');
   if (column.default !== null) traits.push(`default ${marks.text(column.default)}`);
+  if (column.generatedKind === 'virtual') traits.push('generated, virtual');
   return traits.join(', ');
 }
 

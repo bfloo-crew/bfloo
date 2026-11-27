@@ -6,7 +6,15 @@ import { describe, expect, test } from 'bun:test';
 
 import { FINDING_CODES } from './codes.fixtures.ts';
 import { FINDINGS } from './registry.ts';
-import { madeAgainSeverity, replacedSeverity, typeChangedSeverity } from './severity.ts';
+import {
+  droppedSeverity,
+  generatedChangedSeverity,
+  madeAgainSeverity,
+  replacedColumnSeverity,
+  replacedSeverity,
+  typeChangedSeverity,
+  virtualTypeChangedSeverity
+} from './severity.ts';
 import type { DependentCode, FindingSeverity } from './types.ts';
 
 // The rule of each code whose severity depends on the facts, with a fact that gives each severity
@@ -17,7 +25,22 @@ const RULES: Record<DependentCode, [FindingSeverity, () => FindingSeverity][]> =
     ['danger', () => typeChangedSeverity(true, true)],
     ['danger', () => typeChangedSeverity(false, true)],
     ['warning', () => typeChangedSeverity(true, false)],
-    ['note', () => typeChangedSeverity(false, false)]
+    ['note', () => typeChangedSeverity(false, false)],
+    ['warning', () => virtualTypeChangedSeverity(true)],
+    ['note', () => virtualTypeChangedSeverity(false)]
+  ],
+  'column-dropped': [
+    ['danger', () => droppedSeverity(false)],
+    ['warning', () => droppedSeverity(true)]
+  ],
+  'column-replaced': [
+    ['danger', () => replacedColumnSeverity(false, false)],
+    ['warning', () => replacedColumnSeverity(true, false)],
+    ['note', () => replacedColumnSeverity(true, true)]
+  ],
+  'generated-changed': [
+    ['warning', () => generatedChangedSeverity(true)],
+    ['note', () => generatedChangedSeverity(false)]
   ],
   'constraint-replaced': [
     ['warning', () => replacedSeverity(true)],
@@ -37,8 +60,8 @@ const RULES: Record<DependentCode, [FindingSeverity, () => FindingSeverity][]> =
 const DEPENDENT: string[] = FINDING_CODES.filter((code) => FINDINGS[code].severity === 'depends');
 
 describe('FINDINGS', () => {
-  test('holds 38 codes, each once', () => {
-    expect(FINDING_CODES).toHaveLength(38);
+  test('holds 44 codes, each once', () => {
+    expect(FINDING_CODES).toHaveLength(44);
     expect(new Set(FINDING_CODES).size).toBe(FINDING_CODES.length);
   });
 
@@ -61,8 +84,11 @@ describe('FINDINGS', () => {
     ({ code }) => {
       const { severity, danger } = FINDINGS[code];
 
-      // A fixed danger is a danger; of the codes that depend, only a type change can be one
-      expect(danger).toBe(severity === 'danger' || code === 'type-changed');
+      // A fixed danger is a danger; of the codes that depend, a type change, a column dropped and
+      // a column replaced can be one (the last two are a warning or a note for a virtual column)
+      const canBeDanger = ['type-changed', 'column-dropped', 'column-replaced'];
+
+      expect(danger).toBe(severity === 'danger' || canBeDanger.includes(code));
     }
   );
 
@@ -76,9 +102,9 @@ describe('FINDINGS', () => {
     const aboutOf = (about: string) =>
       FINDING_CODES.filter((code) => FINDINGS[code].about === about);
 
-    expect(aboutOf('table')).toHaveLength(17);
+    expect(aboutOf('table')).toHaveLength(20);
     expect(aboutOf('enum')).toHaveLength(5);
-    expect(aboutOf('constraint')).toHaveLength(10);
+    expect(aboutOf('constraint')).toHaveLength(13);
     expect(aboutOf('index')).toHaveLength(6);
   });
 });

@@ -83,7 +83,7 @@ Ask each command seven questions, and each answer that names a refusal is a test
   doesn't exist, a password pasted where a variable belongs, a file whose aliases would expand into
   gigabytes, a `.env` line with odd quoting.
 - **When?** Expired or out of date: a server certificate past its date, a server that runs
-  PostgreSQL 17 when Bfloo supports 16.
+  PostgreSQL 14 when Bfloo supports 15 to 18.
 - **How many?** Every environment and every database, each reported: one connection that fails
   doesn't hide the others, and doesn't stop them being checked.
 - **Twice, or together?** `bfloo init` run a second time refuses, and leaves the first file as it
@@ -258,7 +258,8 @@ The script lists the package's spec files itself and runs them in two lanes, eac
   an `every` suite; **`BFLOO_TEST_POSTGRES_VERSIONS`**, `all` or one major (`15` to `18`),
   overrides both (empty counts as unset), and any other value is refused with exit code 1. A
   failing lane does not stop the next pass. A suite with a `waits` option runs on 16 only, and the
-  run lists it at its end.
+  run lists it at its end. A suite with a `from` option is skipped, unlisted, on the majors before
+  it.
 - **A guard keeps docker out of the quick lane.** The quick lane runs with a stand-in `docker` first
   on its `PATH`, made in a temporary folder for the run and removed after it, which writes "This
   spec runs docker: name it \*.docker.spec.ts, so it runs in the container lane." to stderr and

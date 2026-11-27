@@ -3,19 +3,21 @@
 // target") and the tree's row (`drift-parts.ts`, plain text and the environment's name)
 
 import type {
-  ColumnFieldChanges,
+  ColumnChanged,
   ConstraintChanged,
   IndexChanged,
   PartitionAttached,
   PartitionBoundChanged,
   PartitionDetached
 } from '../diff/types.ts';
-import { STORED_CHANGE, storedCauses } from '../review/constraint-words.ts';
+import { constraintState, STORED_CHANGE, storedCauses } from '../review/constraint-words.ts';
 import type { Marks } from '../review/finding-marks.ts';
+import { expressionNoun } from './change-words.ts';
 
 // The fields of a constraint that are flags, told in words of their own: PostgreSQL prints a flag in
-// the definition (NOT VALID, DEFERRABLE, INITIALLY DEFERRED), so it moves with the flag
-const CONSTRAINT_FLAGS = new Set(['deferrable', 'deferred', 'validated']);
+// the definition (NOT VALID, NOT ENFORCED, DEFERRABLE, INITIALLY DEFERRED), so it moves with the
+// flag (NOT ENFORCED as of 2026-11-25)
+const CONSTRAINT_FLAGS = new Set(['deferrable', 'deferred', 'enforced', 'validated']);
 
 // The fields of an index that are flags, told like a constraint's
 const INDEX_FLAGS = new Set(['valid']);
@@ -39,12 +41,14 @@ function optionalClause(
  * The clauses of a column that differs, one per differing field, in the fields' order. The
  * change's `before` is what the base makes (expected) and its `after` what the target holds.
  *
- * @param fields - The column's differing fields.
+ * @param change - The column's change, from the base's column (`before`) to the target's
+ * (`after`); its differing fields are told.
  * @param target - What the target is called: `production`, or `the target`.
  * @param marks - How a type, a default or a collation is shown: in a code span, or as text.
  * @returns The clauses, such as `nullable on production, NOT NULL expected`.
  */
-export function columnClauses(fields: ColumnFieldChanges, target: string, marks: Marks): string[] {
+export function columnClauses(change: ColumnChanged, target: string, marks: Marks): string[] {
+  const { fields } = change;
   const parts: string[] = [];
   // Each differing field, in the order a column's keys are written
   if (fields.type !== undefined) {
@@ -52,10 +56,19 @@ export function columnClauses(fields: ColumnFieldChanges, target: string, marks:
     parts.push(`type ${marks.text(after)} on ${target}, ${marks.text(before)} expected`);
   }
   if (fields.notNull !== undefined) {
+    // A NOT NULL the target holds NOT VALID is told so: it checks no row already there
+    const held = change.notNullNotValid === true ? 'NOT NULL (NOT VALID)' : 'NOT NULL';
     parts.push(
       fields.notNull.after
-        ? `NOT NULL on ${target}, nullable expected`
+        ? `${held} on ${target}, nullable expected`
         : `nullable on ${target}, NOT NULL expected`
+    );
+  }
+  if (fields.notNullValidated !== undefined) {
+    parts.push(
+      fields.notNullValidated.after
+        ? `NOT NULL validated on ${target}, NOT VALID expected`
+        : `NOT NULL (NOT VALID) on ${target}, validated expected`
     );
   }
   if (fields.default !== undefined) {
@@ -66,9 +79,16 @@ export function columnClauses(fields: ColumnFieldChanges, target: string, marks:
     const { before, after } = fields.identity;
     parts.push(optionalClause('identity', before, after, target, marks));
   }
+  const kinds = fields.generatedKind;
   if (fields.generated !== undefined) {
     const { before, after } = fields.generated;
-    parts.push(optionalClause('expression', before, after, target, marks));
+    // An expression the target lacks or alone holds names how it is held; one that differs does not
+    const noun = before === null || after === null ? expressionNoun(kinds) : 'expression';
+    parts.push(optionalClause(noun, before, after, target, marks));
+  }
+  // A column that is generated on both sides and holds its value the other way
+  if (kinds !== undefined && kinds.before !== null && kinds.after !== null) {
+    parts.push(`generation ${kinds.after} on ${target}, ${kinds.before} expected`);
   }
   if (fields.collation !== undefined) {
     const { before, after } = fields.collation;
@@ -115,6 +135,11 @@ export function constraintClauses(change: ConstraintChanged, target: string, mar
         ? `initially deferred on ${target}, initially immediate expected`
         : `initially immediate on ${target}, initially deferred expected`
     );
+  }
+  // Whether it checks rows: one state per side (`constraintState`), as the target holds it and as
+  // expected; a move between the enforced states is told by `validated`, never both
+  if (change.fields.includes('enforced')) {
+    parts.push(`${constraintState(after)} on ${target}, ${constraintState(before)} expected`);
   }
   if (change.fields.includes('validated')) {
     parts.push(

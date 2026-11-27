@@ -8,19 +8,7 @@ import { optionLabel } from '../program/options.ts';
 import type { CommandOptions, OptionValues } from '../program/types.ts';
 import { callOf, type CallProblem } from '../program/wrong-call.ts';
 import { MS_PER_MINUTE } from '../replay/constants.ts';
-import {
-  DEFAULT_HEAD,
-  DEFAULT_POSTGRES_IMAGE,
-  DEFAULT_TIME_LIMIT_MINUTES,
-  MAX_TIME_LIMIT_MINUTES
-} from './constants.ts';
-
-/**
- * The default image as the help names it, without its digest: the name the digest pins (as of
- * 2026-11-21); the whole reference stays in the manual and in `--json`. Always a string, the
- * name alone when the reference has no digest.
- */
-export const NAMED_POSTGRES_IMAGE = DEFAULT_POSTGRES_IMAGE.split('@', 1).join('');
+import { DEFAULT_HEAD, DEFAULT_TIME_LIMIT_MINUTES, MAX_TIME_LIMIT_MINUTES } from './constants.ts';
 
 /**
  * The options both commands take besides their own, as the help lists them after the option that
@@ -60,10 +48,11 @@ export function pipelineOptions(head: string): CommandOptions {
       value: 'minutes',
       description: `Minutes each command may run; ${DEFAULT_TIME_LIMIT_MINUTES} when left out`
     },
-    'postgres-image': {
+    'engine-image': {
       type: 'string',
       value: 'image',
-      description: `The throwaway PostgreSQL's image; a pinned ${NAMED_POSTGRES_IMAGE} when left out`
+      description:
+        "The throwaway PostgreSQL's image; the pinned postgres image of the major the replay needs when left out"
     }
   };
 }
@@ -90,8 +79,11 @@ export interface PipelineOptions {
   urlVariable?: string;
   /** The milliseconds each command may run. */
   timeLimit: number;
-  /** The image of the throwaway PostgreSQL bfloo starts; the default when left out. */
-  postgresImage: string;
+  /**
+   * The image of the throwaway PostgreSQL bfloo starts, as given; left out for the pinned image of
+   * the major the replay needs, which `replayOrRefuse` chooses (as of 2026-11-25).
+   */
+  engineImage?: string;
 }
 
 /**
@@ -215,6 +207,7 @@ export function pipelineOptionsOf(
   // 3. The options that have a default or may be left out
   const install = textOf(values, 'install');
   const urlVariable = textOf(values, 'url-variable');
+  const engineImage = textOf(values, 'engine-image');
   return {
     problems,
     options: {
@@ -223,7 +216,7 @@ export function pipelineOptionsOf(
       head: textOf(values, 'head') ?? DEFAULT_HEAD,
       migrate,
       timeLimit: minutes * MS_PER_MINUTE,
-      postgresImage: textOf(values, 'postgres-image') ?? DEFAULT_POSTGRES_IMAGE,
+      ...(engineImage === undefined ? {} : { engineImage }),
       ...(install === undefined ? {} : { install }),
       ...(urlVariable === undefined ? {} : { urlVariable })
     }

@@ -29,12 +29,7 @@ import type { Line, MarkName, Text } from '../../output/types.ts';
 import { verdictLine } from '../../output/verdict.ts';
 import { folderWords } from '../../project/find.ts';
 import { assembled, PART_INDENT } from '../../report/assemble.ts';
-import {
-  ENV_FILE,
-  GUESSED_ENV_FILES,
-  LOCAL_ENV_FILE,
-  SUPPORTED_MAJOR
-} from '../../variables/constants.ts';
+import { ENV_FILE, GUESSED_ENV_FILES, LOCAL_ENV_FILE } from '../../variables/constants.ts';
 import { NEXT_COMMANDS, PLACEHOLDER_ADDRESS } from './constants.ts';
 import type { FileGit, Found, Plan } from './types.ts';
 
@@ -265,8 +260,6 @@ export interface JsonElsewhere {
 export interface JsonEngine {
   /** The engine: PostgreSQL, the only one bfloo works with (as of 2026-10-20). */
   name: 'postgresql';
-  /** Its major version, as bfloo works with it: `16`. */
-  version: string;
 }
 
 /** The document `bfloo init --json` gives once it could plan the config. */
@@ -277,7 +270,7 @@ export interface InitJson {
   config: string;
   /** Whether the config was written: `false` with `--dry-run`. */
   written: boolean;
-  /** The database engine and major version the project is set up for. */
+  /** The database engine the project is set up for; no version, as init never connects. */
   engine: JsonEngine;
   /** The database's name. */
   database: string;
@@ -330,7 +323,7 @@ export function initJson(plan: Plan, ending: Ending): InitJson {
     project: plan.root,
     config: plan.config,
     written: ending.written,
-    engine: { name: 'postgresql', version: String(SUPPORTED_MAJOR) },
+    engine: { name: 'postgresql' },
     database: plan.database,
     environment: plan.environment,
     connection: {
@@ -417,7 +410,7 @@ function gitignoreOf(plan: Plan): Word {
   return asPath(plan.where === '.' ? '.gitignore' : `${plan.where}/.gitignore`);
 }
 
-// The plan's rows: the database and its engine, and how the environment reads its variables, in
+// The plan's rows: the database, and how the environment reads its variables, in
 // the order of its files, or from the shell, or from the file the person is to set them in
 function rows(plan: Plan): Row[] {
   // 1. Where the variables are read from
@@ -438,7 +431,7 @@ function rows(plan: Plan): Row[] {
         ? " (can't be read)"
         : ' (not set yet)';
   return [
-    ['database', [asName(plan.database), `, PostgreSQL ${SUPPORTED_MAJOR}`]],
+    ['database', [asName(plan.database)]],
     [
       'environment',
       [

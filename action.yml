@@ -57,13 +57,22 @@ inputs:
       before. Any other value posts nothing; the job summary is always written.
     required: false
     default: 'true'
-  postgres-image:
+  engine-image:
     description: >-
-      The PostgreSQL 16 image the throwaway database runs, pinned by digest. Unused when
+      The image of a throwaway database the Action starts itself, pinned by digest. Left empty,
+      the Action starts none and the Bfloo CLI starts its own, of the PostgreSQL major the review
+      replays on (needs Docker on the runner). A given image must run that major. Unused when
       BFLOO_REPLAY_DATABASE_URL is already set in the job's environment (for example by a service
       container).
     required: false
-    default: 'postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea'
+    default: ''
+  engine-version:
+    description: >-
+      The PostgreSQL major the review replays on, 15 to 18 (`bfloo review --engine-version`).
+      Left empty, the CLI takes it from the `version` of the project's config, or from the
+      database in BFLOO_REPLAY_DATABASE_URL, else 16.
+    required: false
+    default: ''
   database:
     description: >-
       The database this run checks, by its name in the project's config; only accepted dangers
@@ -120,12 +129,14 @@ runs:
         bun run build
         test -x packages/cli/dist/bfloo
 
-    # An address already in the job's environment is the team's own database service: left alone
+    # An address already in the job's environment is the team's own database service: left alone.
+    # An image is started here only when the job names one; otherwise the Bfloo CLI starts its own
+    # throwaway of the major it replays on, and removes it when the review ends
     - name: Start a throwaway PostgreSQL
       id: database
       shell: bash
       env:
-        POSTGRES_IMAGE: ${{ inputs.postgres-image }}
+        ENGINE_IMAGE: ${{ inputs.engine-image }}
       run: |
         set -euo pipefail
         # 1. Nothing to start when the job already provides the address
@@ -135,21 +146,28 @@ runs:
           exit 0
         fi
 
-        # 2. A password of the run's own, masked in the log before anything can print it
+        # 2. Nothing to start when no image is named: the Bfloo CLI starts its own
+        if [ -z "$ENGINE_IMAGE" ]; then
+          echo "No engine-image: the Bfloo CLI starts its own throwaway PostgreSQL."
+          echo "container=" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        # 3. A password of the run's own, masked in the log before anything can print it
         password="$(openssl rand -hex 24)"
         echo "::add-mask::$password"
         container="bfloo-replay-$(openssl rand -hex 6)"
         echo "container=$container" >> "$GITHUB_OUTPUT"
 
-        # 3. The server, its port published on the loopback address only. The password reaches
+        # 4. The server, its port published on the loopback address only. The password reaches
         # docker through the environment, not the command line
         export POSTGRES_PASSWORD="$password"
         docker run --detach --name "$container" \
           --publish 127.0.0.1::5432 \
           --env POSTGRES_PASSWORD \
-          "$POSTGRES_IMAGE" > /dev/null
+          "$ENGINE_IMAGE" > /dev/null
 
-        # 4. Wait until it accepts connections over TCP (the image's setup server listens on a
+        # 5. Wait until it accepts connections over TCP (the image's setup server listens on a
         # socket only), at most a minute
         ready=false
         for _ in $(seq 1 60); do
@@ -165,7 +183,7 @@ runs:
           exit 1
         fi
 
-        # 5. The address for the next steps; the host port is the one docker chose
+        # 6. The address for the next steps; the host port is the one docker chose
         port="$(docker port "$container" 5432/tcp | head -n 1)"
         port="${port##*:}"
         echo "BFLOO_REPLAY_DATABASE_URL=postgresql://postgres:${password}@127.0.0.1:${port}/postgres" >> "$GITHUB_ENV"
@@ -183,6 +201,7 @@ runs:
         HEAD: ${{ inputs.head }}
         WORKING_DIRECTORY: ${{ inputs.working-directory }}
         DATABASE: ${{ inputs.database }}
+        ENGINE_VERSION: ${{ inputs.engine-version }}
         MARKER: '<!-- bfloo:review -->'
       run: |
         set -euo pipefail
@@ -199,10 +218,12 @@ runs:
         if [ -n "$INSTALL" ]; then args+=(--install "$INSTALL"); fi
         if [ -n "$URL_VARIABLE" ]; then args+=(--url-variable "$URL_VARIABLE"); fi
         if [ -n "$DATABASE" ]; then args+=(--db "$DATABASE"); fi
+        if [ -n "$ENGINE_VERSION" ]; then args+=(--engine-version "$ENGINE_VERSION"); fi
 
         # 3. The run, its exit code kept so the steps after it still run: 0 passed, 1 failed (a
-        # danger nothing accepts), 2 a bad option, 4 a review that could not be made. What it says
-        # on stderr goes to a file first, then to the log
+        # danger nothing accepts), 2 a wrong call (a bad option, a config with problems), 4 a
+        # review that could not be made. What it says on stderr goes to a file first, then to the
+        # log
         cd "$WORKING_DIRECTORY"
         code=0
         "$ACTION_PATH/packages/cli/dist/bfloo" "${args[@]}" 2> "$out/problem.txt" || code=$?

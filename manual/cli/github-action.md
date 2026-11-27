@@ -5,17 +5,23 @@ migration tool (Prisma, Drizzle, Rails, Django, plain SQL); the Action replays y
 throwaway PostgreSQL, compares the database's structure before and after, and comments on the pull
 request what they do. A migration that loses data or can fail a deploy fails the check.
 
-The Action runs [`bfloo review`](review.md) for you. It needs no `bfloo/config.yaml`. It has no
-mode for [`bfloo gate`](gate.md): the gate belongs in your deploy pipeline, which you write.
+The Action runs [`bfloo review`](review.md) for you. It needs no `bfloo/config.yaml`, but one that
+is there must be sound: a config with problems ends the review at once as
+[a wrong call](review.md#a-config-with-problems), and the step fails with the problems listed. It
+has no mode for [`bfloo gate`](gate.md): the gate belongs in your deploy pipeline, which you write.
 
 ## What it does
 
 On each run, in your job:
 
 1. It builds the Bfloo CLI from the Action's own code (the version you name in `uses:`).
-2. It starts an empty PostgreSQL 16 in Docker, reachable from the runner only, with a password
-   made for the run. It is removed when the job ends. If your job already sets
-   `BFLOO_REPLAY_DATABASE_URL` (to a service container, say), it uses that database instead.
+2. It leaves the database to the Bfloo CLI, which starts an empty PostgreSQL in Docker of the major
+   the review replays on (16 unless the config or the `engine-version` input says another),
+   reachable from the runner only, with a password made for the run, and removes it when the review
+   ends. The runner needs Docker (GitHub's `ubuntu` runners have it). If you name an image in
+   `engine-image`, the Action starts that one itself instead, and removes it when the job ends.
+   If your job already sets `BFLOO_REPLAY_DATABASE_URL` (to a service container, say), the review
+   uses that database and nothing is started.
 3. It runs `bfloo review`: your `install` and `migrate` commands, in a checkout of the point where
    the pull request branched off its base (the merge base of the base and the head, not the tip of
    the base) and then of its head, on that one database. The structure of the database is read
@@ -175,7 +181,26 @@ The Bfloo CLI sees only the database's structure at the merge base and at the he
 done in two steps is told as one change: see
 [what the Bfloo CLI sees and does not](findings.md#what-the-bfloo-cli-sees-and-what-it-does-not).
 
-Only PostgreSQL 16 is supported. The review reads structure, never rows.
+The review replays on PostgreSQL 16 here, unless the `engine-version` input or the
+`bfloo/config.yaml` of the project says another major ([`version`](config.md#databases)):
+the Bfloo CLI starts the throwaway database of that major by itself. It reads structure, never
+rows.
+
+## A team on PostgreSQL 17
+
+Name the major in the workflow:
+
+```yaml
+- uses: Bfloo-App/bfloo@<commit hash> # the commit you pin
+  with:
+    migrate: npx prisma migrate deploy
+    install: npm ci
+    engine-version: '17'
+```
+
+or set `version: 17` under the database in `bfloo/config.yaml` and add nothing to the
+workflow: the Bfloo CLI reads the key itself. The input wins over the config. See
+[which major a review replays on](review.md#which-postgresql-major-it-replays-on).
 
 ## An example for a Prisma project
 
@@ -233,9 +258,10 @@ it shows the last lines of what the Bfloo CLI said, which end with its next step
 comment an earlier run left, so a stale "passed" never stays beside a red check. The whole message
 is in the log of the "Review the migrations" step.
 
-The Action can be used more than once in a job (two migration tools, two folders): each use starts
-its own database and removes it, and empties `BFLOO_REPLAY_DATABASE_URL` afterwards. A database you
-provide yourself through that variable is left alone.
+The Action can be used more than once in a job (two migration tools, two folders): each use gets
+its own database and removes it (one the Bfloo CLI starts goes when its review ends; one the
+Action starts from `engine-image` goes with `BFLOO_REPLAY_DATABASE_URL` emptied afterwards). A
+database you provide yourself through that variable is left alone.
 
 ## Pull requests from forks
 
@@ -245,26 +271,30 @@ changes, but note that the fork's migrations are code that runs in your job (see
 
 ## Inputs
 
-| Input               | Default                             | What it is                                                                 |
-| ------------------- | ----------------------------------- | -------------------------------------------------------------------------- |
-| `migrate`           | (required)                          | The command that runs your migrations, run in a shell in each checkout     |
-| `install`           | none                                | A command to run first in each checkout, such as `npm ci`                  |
-| `url-variable`      | `DATABASE_URL`                      | The variable your tool reads the database address from                     |
-| `time-limit`        | `10`                                | Minutes each command may run, 1 to 35791                                   |
-| `base`              | the pull request's base commit      | The base; the review starts where the head branched off it (merge base)    |
-| `head`              | the pull request's head commit      | The commit the pull request ends at                                        |
-| `working-directory` | the workspace                       | The folder holding your repository                                         |
-| `comment`           | `true`                              | `true` posts or updates the pull request comment; anything else posts none |
-| `postgres-image`    | `postgres:16-alpine`, by its digest | The image of the throwaway database; it must be PostgreSQL 16              |
-| `database`          | none                                | The database this run checks, by its name in the config (`--db`)           |
-| `github-token`      | the job's token                     | The token that posts the comment; it needs `pull-requests: write`          |
+| Input               | Default                        | What it is                                                                 |
+| ------------------- | ------------------------------ | -------------------------------------------------------------------------- |
+| `migrate`           | (required)                     | The command that runs your migrations, run in a shell in each checkout     |
+| `install`           | none                           | A command to run first in each checkout, such as `npm ci`                  |
+| `url-variable`      | `DATABASE_URL`                 | The variable your tool reads the database address from                     |
+| `time-limit`        | `10`                           | Minutes each command may run, 1 to 35791                                   |
+| `base`              | the pull request's base commit | The base; the review starts where the head branched off it (merge base)    |
+| `head`              | the pull request's head commit | The commit the pull request ends at                                        |
+| `working-directory` | the workspace                  | The folder holding your repository                                         |
+| `comment`           | `true`                         | `true` posts or updates the pull request comment; anything else posts none |
+| `engine-image`      | none                           | An image the Action starts as the throwaway database (see below)           |
+| `engine-version`    | none (the config's, else 16)   | The PostgreSQL major to replay on, 15 to 18 (`--engine-version`)           |
+| `database`          | none                           | The database this run checks, by its name in the config (`--db`)           |
+| `github-token`      | the job's token                | The token that posts the comment; it needs `pull-requests: write`          |
 
-The default of `postgres-image` is also the image `bfloo review` and `bfloo gate` start when run by
-hand with no `--postgres-image`, so a review on your machine and one in CI use the same database.
-The Action starts that database itself and gives its address to the review in
-`BFLOO_REPLAY_DATABASE_URL`, so when the review says the throwaway database is another PostgreSQL
-version than the one bfloo reads and tells you to give a database in that variable, change the
-`postgres-image` input instead (or the service container, if you set the variable yourself).
+With `engine-image` left out, the Action starts no database: the Bfloo CLI starts its own, from
+the same pinned image of the major the review replays on as `bfloo review` starts when run by
+hand, so a review on your machine and one in CI use the same database. Only a team whose
+migrations need extensions gives an image: the Action then starts it (pin it by the digest you
+give) and hands the review its address in `BFLOO_REPLAY_DATABASE_URL`. That image must run the
+major the review replays on (`engine-version`, else the config's `version`, else 16);
+when the review says the throwaway database is another PostgreSQL major, change the image, or the
+major, so they agree (or the service container, if you set the variable yourself).
+`engine-version` is given to `bfloo review` as `--engine-version`, and left out when empty.
 The base's history must be fetched: set `fetch-depth: 0` on the checkout, as the example does.
 
 ## Outputs

@@ -2,8 +2,9 @@
 // and building their record: the snapshots compared as one database, the findings, the accepted
 // dangers matched to them and each snapshot's left-out tables and the server's version carried
 // along; a replay that made no tables, in all the combinations of tables and left-out tables at
-// the two commits; and a replay that can't be made, or a throwaway on a version bfloo does not
-// read, ends the run as a refusal, in the form asked for, the checklist finished first
+// the two commits; and a replay that can't be made, or a throwaway on another major than the one
+// expected, ends the run as a refusal, in the form asked for, the checklist finished first; and
+// the image a started throwaway comes from, the person's or the expected major's
 
 import { describe, expect, test } from 'bun:test';
 
@@ -14,12 +15,15 @@ import { render } from '../output/terminal.ts';
 import type { Outcome } from '../output/types.ts';
 import type { Replayed, ReplayedCommit } from '../replay/types.ts';
 import type { Snapshot, SnapshotLeftOut, SnapshotTable } from '../snapshot/types.ts';
+import { fakeDocker } from '../test/docker.fixtures.ts';
 import { recordedProgress } from '../test/progress.fixtures.ts';
 import type { AcceptedFile } from './accepted-dangers.ts';
 import { checklistOf } from './checklist.ts';
+import { POSTGRES_IMAGES } from './constants.ts';
 import { judge, madeNoTables, replayOrRefuse } from './judge.ts';
 import type { ReplayedOn, ServerReader } from './replaying.ts';
 import { throwawayOf } from './repository.ts';
+import type { ExpectedMajor } from './types.ts';
 
 // The table `public.users`, with one column, as the database holds it before the head's migrations
 const USERS: SnapshotTable = {
@@ -34,9 +38,11 @@ const USERS: SnapshotTable = {
       name: 'id',
       type: 'integer',
       notNull: false,
+      notNullValidated: true,
       default: null,
       identity: null,
       generated: null,
+      generatedKind: null,
       collation: null,
       typeOid: 23,
       typeModifier: -1,
@@ -64,7 +70,7 @@ function ranWith(snapshot: Snapshot): ReplayedCommit {
 // A replay whose head's migrations dropped `public.users`, each snapshot leaving out a table of its
 // own name
 const DROPPED: ReplayedOn = {
-  postgresVersion: '16.11',
+  engineVersion: '16.11',
   before: ranWith({ tables: [USERS], enums: [], leftOut: [leftOutNamed('_before')] }),
   after: ranWith({ tables: [], enums: [], leftOut: [leftOutNamed('_after')] })
 };
@@ -91,7 +97,7 @@ function fileWith(entries: AcceptedFile['entries']): AcceptedFile {
 function narrowedId(): ReplayedOn {
   const bigint = USERS.columns.map((column) => ({ ...column, type: 'bigint', typeOid: 20 }));
   return {
-    postgresVersion: '16.11',
+    engineVersion: '16.11',
     before: ranWith(snapshotOf([{ ...USERS, columns: bigint }], [])),
     after: ranWith(snapshotOf([USERS], []))
   };
@@ -110,7 +116,7 @@ describe('judge', () => {
   test('tells a rename from a drop by the ids, as the snapshots are of one database', () => {
     // The same table (same id) under another name
     const renamed: ReplayedOn = {
-      postgresVersion: '16.11',
+      engineVersion: '16.11',
       before: DROPPED.before,
       after: ranWith({ tables: [{ ...USERS, name: 'people' }], enums: [], leftOut: [] })
     };
@@ -173,6 +179,9 @@ describe('judge', () => {
   });
 });
 
+// The major a review replays on when nothing says otherwise, and why
+const EXPECTED_SIXTEEN: ExpectedMajor = { major: 16, because: { found: 'default' } };
+
 // What `replayOrRefuse` is given for a replay that can't start: a throwaway database at a port
 // nothing listens on, which the replay can't read
 const input = (format: 'text' | 'json', shown: ReturnType<typeof checklistOf>) => {
@@ -186,9 +195,9 @@ const input = (format: 'text' | 'json', shown: ReturnType<typeof checklistOf>) =
       start: 'main',
       startOption: 'base',
       migrate: 'true',
-      timeLimit: 60_000,
-      postgresImage: 'postgres:16-alpine'
+      timeLimit: 60_000
     },
+    expected: EXPECTED_SIXTEEN,
     repo: '/',
     startCommit: 'a'.repeat(40),
     headCommit: 'b'.repeat(40),
@@ -260,7 +269,9 @@ describe('replayOrRefuse, the version of the throwaway', () => {
 
     const text = render(outcome.stderr, 0);
 
-    expect(text).toContain('the throwaway database is PostgreSQL 18, and bfloo reads 16');
+    expect(text).toContain(
+      'the throwaway database is PostgreSQL 18, and bfloo replays on PostgreSQL 16 unless told otherwise'
+    );
     expect(text).toContain('127.0.0.1:1/throwaway');
     expect(text).not.toContain('secret');
   });
@@ -272,7 +283,7 @@ describe('replayOrRefuse, the version of the throwaway', () => {
 
     expect(outcome.exitCode).toBe(4);
     expect(document).toContain('"kind":"no_database"');
-    expect(document).toContain('PostgreSQL 17, and bfloo reads 16');
+    expect(document).toContain('PostgreSQL 17, and bfloo replays on PostgreSQL 16');
     expect(document).toContain('Give a PostgreSQL 16 database in BFLOO_REPLAY_DATABASE_URL');
     expect(document).not.toContain('secret');
   });
@@ -368,8 +379,90 @@ describe('madeNoTables', () => {
 
 describe('judge, the version', () => {
   test('carries the PostgreSQL version the replay ran on, as the server named it', () => {
-    const judged = judge({ replayed: { ...DROPPED, postgresVersion: '16.4' }, file: fileWith([]) });
+    const judged = judge({ replayed: { ...DROPPED, engineVersion: '16.4' }, file: fileWith([]) });
 
-    expect(judged.postgresVersion).toBe('16.4');
+    expect(judged.engineVersion).toBe('16.4');
+  });
+});
+
+// What `replayOrRefuse` ends with when the throwaway, which answers with the version given, is
+// held to the expected major; the run is expected to end, whichever way
+async function endedWith(version: string, expected: ExpectedMajor): Promise<Outcome> {
+  const result = await replayOrRefuse({
+    ...input('text', undefined),
+    expected,
+    readVersion: () => Promise.resolve({ server: serverOf(version) })
+  });
+  if (!('outcome' in result)) throw new Error('the replay should have stopped');
+  return result.outcome;
+}
+
+// The image `replayOrRefuse` starts the throwaway from, seen as the argument of the `docker run` a
+// fake docker records, which starts nothing: the run ends as one that could not be made
+async function imageStartedFor(
+  expected: ExpectedMajor,
+  engineImage: string | undefined
+): Promise<string[]> {
+  const docker = fakeDocker('case "$1" in run) exit 0;; esac');
+  const given = input('text', undefined);
+  const result = await replayOrRefuse({
+    ...given,
+    options: { ...given.options, ...(engineImage === undefined ? {} : { engineImage }) },
+    expected,
+    shell: docker.shell,
+    throwaway: { start: true }
+  });
+  if (!('outcome' in result)) throw new Error('the replay should have stopped');
+  return (
+    docker
+      .calls()
+      .find((call) => call.startsWith('run '))
+      ?.split(' ') ?? []
+  );
+}
+
+describe('replayOrRefuse, the expected major', () => {
+  test('says a gate’s refusal by the environment whose database runs the expected major', async () => {
+    const outcome = await endedWith('16.2', {
+      major: 17,
+      because: { found: 'database', environment: 'production' }
+    });
+
+    expect(render(outcome.stderr, 0)).toContain(
+      'the throwaway database is PostgreSQL 16, and production runs PostgreSQL 17'
+    );
+  });
+
+  test('accepts a throwaway of the expected major, whichever it is, and goes on to the replay', async () => {
+    // The replay itself can't run here (the repository is `/`): it stops after the version was
+    // accepted, as a replay that failed and not as a throwaway refused
+    const outcome = await endedWith('17.2', {
+      major: 17,
+      because: { found: 'database', environment: 'production' }
+    });
+
+    expect(outcome.exitCode).toBe(4);
+    expect(render(outcome.stderr, 0)).toContain('the throwaway database could not be read');
+  });
+});
+
+describe('replayOrRefuse, the image of a started throwaway', () => {
+  test('is the pinned image of the expected major when --engine-image is left out', async () => {
+    const sixteen = await imageStartedFor(EXPECTED_SIXTEEN, undefined);
+    const seventeen = await imageStartedFor(
+      { major: 17, because: { found: 'database', environment: 'production' } },
+      undefined
+    );
+
+    expect(sixteen).toContain(POSTGRES_IMAGES[16]);
+    expect(seventeen).toContain(POSTGRES_IMAGES[17]);
+    expect(seventeen).not.toContain(POSTGRES_IMAGES[16]);
+  });
+
+  test('is the image the person gave, whatever the expected major', async () => {
+    const started = await imageStartedFor(EXPECTED_SIXTEEN, 'postgis/postgis:16-3.4');
+
+    expect(started).toContain('postgis/postgis:16-3.4');
+    expect(started).not.toContain(POSTGRES_IMAGES[16]);
   });
 });
