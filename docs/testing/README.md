@@ -210,6 +210,13 @@ The script lists the package's spec files itself and runs them in two lanes, eac
 - **The container lane** holds the `*.docker.spec.ts` files, and runs after the quick lane, **one
   file at a time**, so Docker never boots more than one file's containers at once. It runs also
   when the quick lane failed, so one run shows every failure.
+- **A lane that ends without Bun's summary fails.** A test that calls `process.exit(0)` ends its
+  lane's `bun test` with exit code 0 and no summary, and the files after it never run (with
+  `--parallel` Bun reports a crashed worker and exits 1, so the container lane is the one at risk).
+  So a lane that exits 0 must have printed Bun's summary (`Ran N tests across M files.`), or the
+  line saying a test name pattern matched nothing, with the lane's own count of files; otherwise it
+  fails with code 1, and the script says why on stderr and in the log. A test that prints such a
+  line itself and then exits is not caught.
 - **A lane with no file is not run.** The script's exit code is the first lane's that failed; a
   signal stops the run, and no lane starts after it. The primary pass's container is removed
   however its lanes end; each other pass's container is removed before the next starts.

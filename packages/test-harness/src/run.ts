@@ -57,7 +57,10 @@
 // every major: nothing ran); 1 a test failed, or the build, the built binary's start, PostgreSQL,
 // a wrong BFLOO_TEST_WORKERS or BFLOO_TEST_POSTGRES_VERSIONS, a `--parallel` flag or a suite for
 // every major declared outside a spec file or in a container-lane one did; 128 and the signal's
-// number when one stopped the run; another, the first failed lane's `bun test` code.
+// number when one stopped the run; another, the first failed lane's `bun test` code. A lane whose
+// `bun test` exits 0 but prints no summary of its run (`Ran N tests across M files.`, or the line
+// that says a test name pattern matched nothing) is a failed lane with code 1: that is how a lane
+// a test ended with `process.exit(0)` looks, the files after that test never run.
 //
 // The first line turns off Bun's own `.env` loading for this script: without it, Bun would read
 // the folder's `.env` into this process, and the environment handed to `bun test` would carry it
@@ -101,6 +104,7 @@ import {
 } from './runner/container.ts';
 import { type DockerGuard, makeDockerGuard, withFirstOnPath } from './runner/docker-guard.ts';
 import { commitOf, type LogStep, rootOf, writeFailureLog } from './runner/failure-log.ts';
+import { endedEarly } from './runner/lane-end.ts';
 import {
   binaryPath,
   findBinarySpecs,
@@ -608,6 +612,34 @@ function sayLane(name: string, count: number, how: string) {
 // The stand-in `docker` the quick lane runs with, made when that lane runs
 let guard: DockerGuard | undefined;
 
+// Runs one lane's `bun test` and keeps it as a step, with the exit code it ends with. A lane whose
+// `bun test` exits 0 without Bun's end-of-run line (`endedEarly`: a test called `process.exit(0)`,
+// so the files after it never ran) is a failure, 1, said on stderr and in the step's output for the
+// log; one a signal stopped is already a stop, so it is left as it ended
+async function runLane(
+  name: string,
+  command: string[],
+  laneEnv: Record<string, string | undefined>,
+  fileCount: number
+): Promise<number> {
+  // 1. The lane run, its output shown as it comes
+  const ran = await runForwarding(command, laneEnv);
+  let { exitCode, output } = ran;
+
+  // 2. A lane that ended early with a pass turned into a failure, which says why where the person
+  // reads it and in the log
+  if (!stopped && endedEarly(exitCode, output, fileCount)) {
+    const said = `${name} ended without Bun's summary: a test may have ended the process`;
+    console.error(said);
+    exitCode = 1;
+    output = `${output}${output.endsWith('\n') || output === '' ? '' : '\n'}${said}\n`;
+  }
+
+  // 3. The step, for the log
+  steps.push({ name, command, exitCode, output });
+  return exitCode;
+}
+
 // Runs one pass: the server of its major started where Docker runs here, then its lanes. The quick
 // lane first, with the stand-in `docker` first on its PATH; then, on the primary major's pass, the
 // container lane, with the real one, also when the quick lane failed, unless a signal stopped the
@@ -616,6 +648,9 @@ let guard: DockerGuard | undefined;
 //
 // A lane of another major than the primary's is named for it (`Quick lane, PostgreSQL 17`), in what
 // the script says and in the failure log.
+//
+// A lane whose `bun test` exits 0 but prints no Bun summary counts as failed, with code 1
+// (`runLane`).
 //
 // Returns the first failed lane's exit code, 0 when none failed
 async function runPass({ major, files }: Pass): Promise<number> {
@@ -642,9 +677,7 @@ async function runPass({ major, files }: Pass): Promise<number> {
         flagsOfPass(flags, major),
         quickWorkers
       );
-      const ran = await runForwarding(command, withFirstOnPath(env, guard.folder));
-      quick = ran.exitCode;
-      steps.push({ name, command, exitCode: quick, output: ran.output });
+      quick = await runLane(name, command, withFirstOnPath(env, guard.folder), files.quick.length);
     }
 
     // 3. The container lane: the files that start containers, one at a time, so Docker never
@@ -654,9 +687,7 @@ async function runPass({ major, files }: Pass): Promise<number> {
       const name = laneOfPass(CONTAINER_LANE, major);
       sayLane(name, files.container.length, 'one at a time');
       const command = testCommand(process.execPath, files.container, flags);
-      const ran = await runForwarding(command, env);
-      container = ran.exitCode;
-      steps.push({ name, command, exitCode: container, output: ran.output });
+      container = await runLane(name, command, env, files.container.length);
     }
     return quick === 0 ? container : quick;
   } finally {

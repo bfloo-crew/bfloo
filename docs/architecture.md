@@ -1047,6 +1047,7 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   the passes and the files of each, the flags of each pass, the lane's name for a pass, the list of
   waiting suites),
   `runner/docker-guard.ts` (the stand-in `docker` first on the quick lane's `PATH`),
+  `runner/lane-end.ts` (whether a lane's `bun test` ran to its end, from Bun's summary line),
   `runner/container.ts` (the PostgreSQL container through the
   `docker` command, started with 300 connections), `runner/tls.ts` (the run's certificates),
   `runner/failure-log.ts` (the log of a failed run in `.test-failures/`: the failed tests found in
@@ -1079,7 +1080,8 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   `run.docker.spec.ts` (the script run as a package runs it) and `runner/container.docker.spec.ts`.
   The quick lane's own: `run.integration.spec.ts` (the log the script keeps of a failed run, on
   throwaway projects), `runner/failure-log.unit.spec.ts` with
-  `runner/failure-log.integration.spec.ts`, `runner/versions.unit.spec.ts` with
+  `runner/failure-log.integration.spec.ts`, `runner/lane-end.unit.spec.ts`,
+  `runner/versions.unit.spec.ts` with
   `runner/versions.integration.spec.ts`, and `postgres-suites.integration.spec.ts` (which suites
   `describePostgres` runs on a server of each major, read from a throwaway spec's report).
   The CLI's are `pipeline/throwaway.docker.spec.ts`, `commands/review/throwaway.docker.spec.ts`,

@@ -1,9 +1,10 @@
 // The log the test script keeps of a failed run, on throwaway projects: written for a failing test
 // and for a run that fails with no test's name, never for a passing run, its path the script's last
 // line and in verify's progress file, the whole output of the failed lane in it, the folder pruned,
-// two runs never overwriting each other; and the count only run (BFLOO_TEST_COUNT_ONLY), which
-// announces its files and ends. No spec here starts a container, so it runs in the quick lane; the
-// script's other behaviour is in run.docker.spec.ts
+// two runs never overwriting each other; a lane a test ended with exit code 0, which fails; and
+// the count only run (BFLOO_TEST_COUNT_ONLY), which announces its files and ends. No spec here
+// starts a container, so it runs in the quick lane; the script's other behaviour is in
+// run.docker.spec.ts
 
 import { describe, expect, test } from 'bun:test';
 import {
@@ -348,6 +349,47 @@ describe('the test script, on a passing run', () => {
       expect(existsSync(join(folder, FAILURE_LOG_FOLDER))).toBe(false);
       expect(run.stdout + run.stderr).not.toContain('Log of this failed run');
       expect(readFileSync(progress, 'utf8')).not.toContain('failure-log');
+    },
+    SLOW
+  );
+});
+
+// A spec whose test ends the whole process with exit code 0, as a test that calls
+// `process.exit(0)` does
+const EXITING_SPEC =
+  "import { test } from 'bun:test';\n" + "test('ends the process', () => { process.exit(0); });\n";
+
+describe('the test script, on a lane that a test ended with exit code 0', () => {
+  test(
+    'fails the run, says why on stderr and holds the sentence in the log',
+    async () => {
+      // Two container lane files, run one at a time: the second's test ends the process
+      const folder = project({
+        'src/a.docker.spec.ts': PASSING_SPEC,
+        'src/b.docker.spec.ts': EXITING_SPEC
+      });
+      const sentence =
+        "Container lane ended without Bun's summary: a test may have ended the process";
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toContain(sentence);
+      expect(theLog(folder)).toContain(sentence);
+    },
+    SLOW
+  );
+
+  test(
+    'passes a lane in which a test name pattern matches nothing',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': PASSING_SPEC });
+
+      const run = await testScript(folder, ['-t', 'matches nothing']);
+
+      expect(run.exitCode).toBe(0);
+      expect(run.stderr).not.toContain('ended without Bun');
+      expect(existsSync(join(folder, FAILURE_LOG_FOLDER))).toBe(false);
     },
     SLOW
   );
