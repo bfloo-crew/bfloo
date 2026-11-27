@@ -43,7 +43,9 @@
 // 5. it lists the suites it skipped, and notes them for verify's Tests line, then the suites that
 //    wait to run on every major (describePostgres's `waits`), each once. When verify runs the
 //    tests (BFLOO_TEST_PROGRESS), it also writes how many files the lanes of all passes will run,
-//    once, as the first pass starts, and the setup a line as each file ends. With
+//    once, as the first pass starts, and a `lane` line with the lane's file count after each
+//    lane's `bun test` ends (also when it failed or a signal stopped it), and the setup a line as
+//    each test and each file ends; every line goes through progress-notes.ts. With
 //    BFLOO_TEST_COUNT_ONLY=1 the script ends right after that announcement, with exit code 0, as
 //    it builds, pulls, starts and runs nothing (verify's count of the run's files, in CI);
 // 6. when the run failed (a lane, the build, the binary's start, Docker in CI, PostgreSQL's start),
@@ -73,9 +75,12 @@ import { join } from 'node:path';
 
 import {
   BINARY_VARIABLE,
+  CONTAINER_LANE,
   COUNT_ONLY_VARIABLE,
   HARNESS_VARIABLE,
   imagesFrom,
+  laneLineOf,
+  laneOfPass,
   NOTES_VARIABLE,
   POSTGRES_SKIPPED_VARIABLE,
   POSTGRES_VARIABLE,
@@ -84,7 +89,8 @@ import {
   PRIMARY_MAJOR,
   PROGRESS_FAILURE_LOG,
   PROGRESS_FILES,
-  PROGRESS_VARIABLE,
+  PROGRESS_LANE,
+  QUICK_LANE,
   SKIP_LOG_VARIABLE,
   TLS_SKIPPED_VARIABLE,
   VERSIONS_VARIABLE,
@@ -92,6 +98,7 @@ import {
   WORKERS_VARIABLE
 } from './harness-env.ts';
 import { packageName } from './package-name.ts';
+import { noteProgress } from './progress-notes.ts';
 import {
   dockerProblem,
   hasStopped,
@@ -129,21 +136,12 @@ import {
   everyOutsideProblem,
   findEverySpecs,
   flagsOfPass,
-  laneOfPass,
   type Pass,
   planPasses,
   primaryOnlyNote,
   versionsOf,
   waitingReport
 } from './runner/versions.ts';
-
-// The name of the quick lane, in what the script says and in the failure log; another major's pass
-// names it `Quick lane, PostgreSQL 17` (`laneOfPass`), so a step is a quick lane when its name
-// starts with this
-const QUICK_LANE = 'Quick lane';
-
-// The name of the container lane, likewise
-const CONTAINER_LANE = 'Container lane';
 
 // The signals the script passes on to what it runs, and stops on while PostgreSQL starts
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
@@ -394,10 +392,7 @@ function reportFailure() {
   }
 
   // 3. Its path noted for `verify`, and said last
-  const progress = process.env[PROGRESS_VARIABLE];
-  if (progress !== undefined) {
-    appendFileSync(progress, `${packageName(folder)}\t${PROGRESS_FAILURE_LOG}\t${written.path}\n`);
-  }
+  noteProgress(packageName(folder), PROGRESS_FAILURE_LOG, written.path);
   console.error(`Log of this failed run: ${written.path}`);
 }
 
@@ -606,15 +601,12 @@ if (postgresSpecs.length > 0) {
 // Notes for `verify`, when it asked (PROGRESS_VARIABLE), how many spec files the run will run, so it
 // can count the files done against the total
 function announceFiles(count: number) {
-  const progress = process.env[PROGRESS_VARIABLE];
-  if (progress !== undefined) {
-    appendFileSync(progress, `${packageName(folder)}\t${PROGRESS_FILES}\t${count}\n`);
-  }
+  noteProgress(packageName(folder), PROGRESS_FILES, String(count));
 }
 
 // Says on stderr, where Bun's own lines go, which lane starts and how many files it runs
 function sayLane(name: string, count: number, how: string) {
-  console.error(`${name}: ${count} spec ${count === 1 ? 'file' : 'files'}, ${how}`);
+  console.error(laneLineOf(name, count, how));
 }
 
 // The stand-in `docker` the quick lane runs with, made when that lane runs
@@ -623,7 +615,10 @@ let guard: DockerGuard | undefined;
 // Runs one lane's `bun test` and keeps it as a step, with the exit code it ends with. A lane whose
 // `bun test` exits 0 without Bun's end-of-run line (`endedEarly`: a test called `process.exit(0)`,
 // so the files after it never ran) is a failure, 1, said on stderr and in the step's output for the
-// log; one a signal stopped is already a stop, so it is left as it ended
+// log; one a signal stopped is already a stop, so it is left as it ended. However the lane's
+// `bun test` ends (passed, failed, crashed, stopped by a signal), a `lane` progress line with its
+// file count comes after it, so after every `file` line its workers wrote; a lane whose `bun test`
+// could not be started writes none, as none of its files ran
 async function runLane(
   name: string,
   command: string[],
@@ -631,10 +626,12 @@ async function runLane(
   fileCount: number
 ): Promise<number> {
   // 1. The lane run, its output shown as it comes
-  const ran = await runForwarding(command, laneEnv);
-  let { exitCode, output } = ran;
+  let { exitCode, output } = await runForwarding(command, laneEnv);
 
-  // 2. A lane that ended early with a pass turned into a failure, which says why where the person
+  // 2. The lane's end noted for `verify`, however `bun test` ended
+  noteProgress(packageName(folder), PROGRESS_LANE, String(fileCount));
+
+  // 3. A lane that ended early with a pass turned into a failure, which says why where the person
   // reads it and in the log
   if (!stopped && endedEarly(exitCode, output, fileCount)) {
     const said = `${name} ended without Bun's summary: a test may have ended the process`;
@@ -643,7 +640,7 @@ async function runLane(
     output = `${output}${output.endsWith('\n') || output === '' ? '' : '\n'}${said}\n`;
   }
 
-  // 3. The step, for the log
+  // 4. The step, for the log
   steps.push({ name, command, exitCode, output });
   return exitCode;
 }

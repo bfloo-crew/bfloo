@@ -170,8 +170,13 @@ A test sits beside the code it covers, under `src/`, and its name says which kin
   every spec file gets, and the helpers for temporary folders, PostgreSQL and the binary. When
   `bun run verify` runs the tests, the test script writes to a file `verify` names
   (`BFLOO_TEST_PROGRESS`) how many spec files the lanes of all passes will run, once, before the
-  first pass starts, and the setup adds a line as each test ends and as each spec file ends, so
-  `verify` can show the tests passed and the files done out of the total
+  first pass starts, and a `lane` line with the lane's file count after each lane's `bun test`
+  ends (on every pass and both lanes, also when the lane failed, crashed or a signal stopped it,
+  so after every `file` line of its files), and the setup adds a line as each test ends and as
+  each spec file ends. Every line goes through one writer, `progress-notes.ts`: one short append,
+  which keeps whole the lines of processes writing at once, such as the workers of a lane and the
+  packages' test scripts, which run at the same time (as of 2026-11-27); a spec holds it with 16
+  processes. So `verify` can show the tests passed and the files done out of the total
   (`@bfloo/cli · 1,367 passed · 42 of 127 files`), and the path of the log of a failed run
   ([the log of a failed run](#the-log-of-a-failed-run)); they write nothing otherwise.
   **`BFLOO_TEST_COUNT_ONLY=1`** makes the script announce those files and exit 0 before it builds,

@@ -94,8 +94,10 @@ manual is planned to gain is listed in `docs/manual-todo.md`, never in a page.
 `checklist.ts` in order and prints them; around it, in the order the work flows: `options.ts` (the
 call: `-v`, `-q`, `-h` and the check names, a wrong call as a value), `test-notes.ts` (the files the
 test script is given: its notes and its progress), `test-progress.ts` (how far the tests have come,
-read from the progress file the harness's `run.ts` and `setup.ts` add to (how many spec files both
-lanes will run, each test that ends, each file that ends) and from the lines `bun run --workspaces`
+read from the progress file the harness's `run.ts` and `setup.ts` add to, through its one writer,
+`progress-notes.ts` (how many spec files both lanes will run, each test that ends, each file that
+ends; it also writes a line for each lane that ends, with its file count, which this does not read
+yet, as of 2026-11-27) and from the lines `bun run --workspaces`
 carries, a package's summaries added up over its lanes; only what the run itself knows, never a
 count remembered from an earlier run, so it reads the same locally and in CI; it shows the files
 done out of the package's total, as `@bfloo/cli · 1,367 passed · 42 of 127 files`, as of
@@ -1028,7 +1030,9 @@ them import any test-only file.
 **Its tests.** `bun run --filter @bfloo/database test` starts its own PostgreSQL container for each major its specs ask for,
 as the CLI's does, because `connection/session.integration.spec.ts` imports `describePostgres`
 (and has a `{ tls: true }` suite); each package whose specs import `describePostgres` starts its
-own container when its tests run, and `bun run test` runs the packages one after the other.
+own container when its tests run, and `bun run test` runs the packages' test scripts at the same
+time (as of 2026-11-27, under `bun run --workspaces`), each with its own server; the passes and
+lanes inside one package's script run one at a time.
 
 ## @bfloo/test-harness
 
@@ -1044,16 +1048,18 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   commands, the number of workers, the PostgreSQL specs found by their import of
   `describePostgres`, the path of the Dockerfile that pins the images, the skip report),
   `runner/versions.ts` (which majors a run takes, the files that hold a suite for every major,
-  the passes and the files of each, the flags of each pass, the lane's name for a pass, the list of
-  waiting suites),
+  the passes and the files of each, the flags of each pass, the list of waiting suites),
   `runner/docker-guard.ts` (the stand-in `docker` first on the quick lane's `PATH`),
   `runner/lane-end.ts` (whether a lane's `bun test` ran to its end, from Bun's summary line),
   `runner/container.ts` (the PostgreSQL container through the
   `docker` command, started with 300 connections), `runner/tls.ts` (the run's certificates),
   `runner/failure-log.ts` (the log of a failed run in `.test-failures/`: the failed tests found in
   Bun's output, the file's name, its text, the pruning to the newest 20, the commit and the
-  root), `package-name.ts` (the package's name, which the progress lines begin with) and the playground's
-  own `playground.ts` with `runner/playground.ts`.
+  root), `package-name.ts` (the package's name, which the progress lines begin with),
+  `progress-notes.ts` (the one writer of the progress file: `run.ts` and `setup.ts` add every line
+  through it, one short append each, which holds whole where the specs run, so the lines of
+  processes writing at once do not mix) and the playground's own `playground.ts` with
+  `runner/playground.ts`.
 - **bfloo-dev** (`dev-cli.ts` and `dev-cli/`, development only: the CLI never imports it, only
   its own specs in `dev-cli/` do, and it is independent of `runner/`): the command that runs the
   CLI of any branch or folder (CONTRIBUTING.md). `dev-cli.ts` is the launcher's entry, the only file that sets an exit code
@@ -1072,7 +1078,8 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   the specs' throwaway checkout.
 - **What the specs import** (`index.ts`): `setup.ts` (the hooks every file gets, and the lines it
   adds to the progress file), `harness-env.ts` (the variables between the script, the specs and
-  verify, the role prefix, the TLS group and the PostgreSQL majors), `test-state.ts`,
+  verify, the lane names, how a pass names its lane (`laneOfPass`) and the line a lane's start
+  says, the role prefix, the TLS group and the PostgreSQL majors), `test-state.ts`,
   `temp-folder.ts`, `postgres.ts` (`describePostgres`, `forMajor`, `freshDatabase`, `testRole`),
   `stand-in.ts` (a server that refuses TLS), `process.ts`, `git.ts`, `eventually.ts`, and `test/project.fixtures.ts` (a throwaway project on
   disk).

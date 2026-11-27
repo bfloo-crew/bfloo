@@ -47,14 +47,15 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   specs need it, and starts one PostgreSQL container per pass where specs import `describePostgres`:
   PostgreSQL 16 for the plain suites, and on a whole run a pass for each of 15, 17 and 18 for the
   suites marked `versions: 'every'`, one server at a time; `BFLOO_TEST_POSTGRES_VERSIONS=15` picks
-  the majors (`@bfloo/cli`, `@bfloo/database` and `@bfloo/test-harness` each do this, one after
-  the other), with TLS from certificates the host's `openssl` makes for the run. Without
-  Docker, those suites are skipped locally and listed after
-  the run, and so, without openssl, are the ones declared with `{ tls: true }`; in CI, the run
-  fails. The image is pinned in `packages/test-harness/postgres.Dockerfile`. A run that fails
-  writes a log of the failed tests and the lanes' whole output in `.test-failures/` (git ignores
-  it; the newest 20 stay) and prints its path as its last line (as of 2026-11-23). Arguments pass
-  through: `bun run --filter @bfloo/cli test src/x.unit.spec.ts`.
+  the majors (`@bfloo/cli`, `@bfloo/database` and `@bfloo/test-harness` each do this, their test
+  scripts running at the same time under `bun run test`, as of 2026-11-27, each with its own
+  server), with TLS from certificates the host's `openssl` makes for the run. Without Docker,
+  those suites are skipped locally and listed after the run, and so, without openssl, are the ones
+  declared with `{ tls: true }`; in CI, the run fails. The image is pinned in
+  `packages/test-harness/postgres.Dockerfile`. A run that fails writes a log of the failed tests
+  and the lanes' whole output in `.test-failures/` (git ignores it; the newest 20 stay) and prints
+  its path as its last line (as of 2026-11-23). Arguments pass through:
+  `bun run --filter @bfloo/cli test src/x.unit.spec.ts`.
   `bun run build` — the CLI's binary, at `packages/cli/dist/bfloo`.
 - `bun run playground` — a project in `~/bfloo-playground/<n>` with a PostgreSQL 16 container of
   its own, bfloo built first, to try the binary by hand; development only, never in the binary

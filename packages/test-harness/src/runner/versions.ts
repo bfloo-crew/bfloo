@@ -250,15 +250,3 @@ export function planPasses(
 export function countFiles(passes: readonly Pass[]): number {
   return passes.reduce((sum, { files }) => sum + files.quick.length + files.container.length, 0);
 }
-
-/**
- * Names a lane of a pass: the lane's own name for the primary major's, which a run on one server
- * always called it, and the major after it for any other.
- *
- * @param lane - The lane's name, such as `Quick lane`.
- * @param major - The pass's major.
- * @returns `Quick lane`, or `Quick lane, PostgreSQL 17`.
- */
-export function laneOfPass(lane: string, major: PostgresMajor): string {
-  return major === PRIMARY_MAJOR ? lane : `${lane}, PostgreSQL ${major}`;
-}

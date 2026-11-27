@@ -104,9 +104,14 @@ export const NOTES_VARIABLE = 'BFLOO_TEST_NOTES';
  * `verify` can show how far the run has come (as of 2026-11-21: Bun prints nothing about passing
  * tests when its output isn't a terminal). `verify` sets it. A line is the package's name, a tab,
  * and what happened: {@link PROGRESS_TEST} as a test ends, {@link PROGRESS_FILE} as a spec file
- * ends, {@link PROGRESS_FILES}, a tab and a number when the test script starts a lane that
- * will run that many files, and {@link PROGRESS_FAILURE_LOG}, a tab and a path when a failed run
- * has written its log (as of 2026-11-23).
+ * ends, {@link PROGRESS_FILES}, a tab and a number as the run starts, the files its lanes will
+ * run, {@link PROGRESS_LANE}, a tab and a number as a lane's `bun test` ends, the files the lane
+ * was given, and {@link PROGRESS_FAILURE_LOG}, a tab and a path when a failed run has written its
+ * log (as of 2026-11-23). Every line goes through `noteProgress` (`progress-notes.ts`), one short
+ * append, which holds whole on the systems the specs run on (`progress-notes.integration.spec.ts`
+ * measures it), so the packages' test scripts, which run at the same time under
+ * `bun run --workspaces` (as of 2026-11-27), and the spec files' workers add to one file without
+ * mixing lines.
  */
 export const PROGRESS_VARIABLE = 'BFLOO_TEST_PROGRESS';
 
@@ -133,6 +138,50 @@ export const PROGRESS_FILES = 'files';
  * path, which `verify` shows with the Tests check's failure.
  */
 export const PROGRESS_FAILURE_LOG = 'failure-log';
+
+/**
+ * What a progress line says, before a number, after a lane's `bun test` ended: how many spec files
+ * the lane was given. Written on every pass and for both lanes, also when the lane failed, crashed
+ * or was stopped by a signal, and after every {@link PROGRESS_FILE} line of its files; not for a
+ * lane whose `bun test` could not be started, nor one that did not run.
+ */
+export const PROGRESS_LANE = 'lane';
+
+/**
+ * The name of the quick lane, in what the script says (see {@link laneLineOf}) and in the failure
+ * log; another major's pass names it with {@link laneOfPass} (`Quick lane, PostgreSQL 17`), so a
+ * step is a quick lane when its name starts with this.
+ */
+export const QUICK_LANE = 'Quick lane';
+
+/** The name of the container lane, named for another major's pass like {@link QUICK_LANE}. */
+export const CONTAINER_LANE = 'Container lane';
+
+/**
+ * Names a lane of a pass: the lane's own name for the primary major's, which a run on one server
+ * always called it, and the major after it for any other.
+ *
+ * @param lane - The lane's name: {@link QUICK_LANE} or {@link CONTAINER_LANE}.
+ * @param major - The pass's major.
+ * @returns `Quick lane`, or `Quick lane, PostgreSQL 17`.
+ */
+export function laneOfPass(lane: string, major: PostgresMajor): string {
+  return major === PRIMARY_MAJOR ? lane : `${lane}, PostgreSQL ${major}`;
+}
+
+/**
+ * Builds the line the test script says on stderr as a lane starts: the one `verify`'s trim
+ * recognises lanes by (as of 2026-11-27, through a copy of its own).
+ *
+ * @param name - The lane's name: {@link QUICK_LANE} or {@link CONTAINER_LANE}, as
+ * {@link laneOfPass} names it for the pass.
+ * @param count - How many spec files the lane runs.
+ * @param how - How it runs them, such as `4 workers` or `one at a time`.
+ * @returns The line, such as `Quick lane, PostgreSQL 18: 127 spec files, 8 workers`.
+ */
+export function laneLineOf(name: string, count: number, how: string): string {
+  return `${name}: ${count} spec ${count === 1 ? 'file' : 'files'}, ${how}`;
+}
 
 /**
  * The variable that sets how many worker processes run the quick lane's spec files together,

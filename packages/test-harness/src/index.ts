@@ -3,17 +3,22 @@
 export { eventually, type EventuallyOptions } from './eventually.ts';
 export { createRepo, git, gitEnvironment } from './git.ts';
 export {
+  CONTAINER_LANE,
   COUNT_ONLY_VARIABLE,
   type ExpiredCertificate,
   imagesFrom,
+  laneLineOf,
+  laneOfPass,
   NOTES_VARIABLE,
   PRIMARY_MAJOR,
   PROGRESS_FAILURE_LOG,
   PROGRESS_FILE,
   PROGRESS_FILES,
+  PROGRESS_LANE,
   PROGRESS_TEST,
   type PostgresMajor,
   PROGRESS_VARIABLE,
+  QUICK_LANE,
   type ServerTls,
   TEST_ROLE_PREFIX
 } from './harness-env.ts';

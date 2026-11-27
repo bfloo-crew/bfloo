@@ -18,11 +18,12 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
+import { eventually } from './eventually.ts';
 import { createRepo, git } from './git.ts';
 import { FAILURE_LOG_FOLDER, KEPT_LOGS, logName } from './runner/failure-log.ts';
 import { tempFolder } from './temp-folder.ts';
 import { project } from './test/project.fixtures.ts';
-import { SLOW, testScript } from './test/run-script.fixtures.ts';
+import { RUN_SCRIPT, SLOW, testScript } from './test/run-script.fixtures.ts';
 
 // A spec with a test that passes, and one that fails, in a suite
 const FAILING_SPEC =
@@ -469,6 +470,105 @@ function announcementsIn(progress: string): string[] {
     .split('\n')
     .filter((line) => line.includes('\tfiles\t'));
 }
+
+// A spec whose one test kills the worker process it runs in, as a crash does
+const KILLING_SPEC =
+  "import { test } from 'bun:test';\n" +
+  "test('kills its own worker', () => { process.kill(process.pid, 'SIGKILL'); });\n";
+
+describe('the test script, writing its lanes into the progress file', () => {
+  test(
+    'writes one lane line for the quick lane, with the files the lane was given',
+    async () => {
+      const folder = project({
+        'package.json': '{ "name": "@bfloo/fixture", "private": true }\n',
+        'src/a.unit.spec.ts': PASSING_SPEC,
+        'src/b.unit.spec.ts': PASSING_SPEC
+      });
+      const progress = join(tempFolder(), 'progress.txt');
+
+      const run = await testScript(folder, [], { BFLOO_TEST_PROGRESS: progress });
+      const lines = readFileSync(progress, 'utf8').split('\n');
+
+      expect({
+        exitCode: run.exitCode,
+        lanes: lines.filter((line) => line.includes('\tlane\t')),
+        last: lines.at(-2)
+      }).toEqual({
+        exitCode: 0,
+        lanes: ['@bfloo/fixture\tlane\t2'],
+        last: '@bfloo/fixture\tlane\t2'
+      });
+    },
+    SLOW
+  );
+
+  test(
+    'writes the lane line after every file line, naming all its files, when a test kills its worker',
+    async () => {
+      const folder = project({
+        'package.json': '{ "name": "@bfloo/fixture", "private": true }\n',
+        'src/a.unit.spec.ts': PASSING_SPEC,
+        'src/b.unit.spec.ts': PASSING_SPEC,
+        'src/c.unit.spec.ts': PASSING_SPEC,
+        'src/d.unit.spec.ts': KILLING_SPEC
+      });
+      const progress = join(tempFolder(), 'progress.txt');
+
+      const run = await testScript(folder, [], {
+        BFLOO_TEST_PROGRESS: progress,
+        BFLOO_TEST_WORKERS: '3'
+      });
+      const lines = readFileSync(progress, 'utf8').split('\n').filter(Boolean);
+      const laneAt = lines.findIndex((line) => line.includes('\tlane\t'));
+
+      expect({
+        failed: run.exitCode !== 0,
+        lanes: lines.filter((line) => line.includes('\tlane\t')),
+        filesBeforeLane:
+          lines.slice(0, laneAt).filter((line) => line.endsWith('\tfile')).length > 0,
+        filesAfterLane: lines.slice(laneAt + 1).filter((line) => line.endsWith('\tfile'))
+      }).toEqual({
+        failed: true,
+        lanes: ['@bfloo/fixture\tlane\t4'],
+        filesBeforeLane: true,
+        filesAfterLane: []
+      });
+    },
+    SLOW
+  );
+
+  test(
+    'writes one lane line, with its files, when a signal stops the lane',
+    async () => {
+      // A spec that writes a marker and waits, so the signal comes while the lane runs
+      const folder = project({
+        'package.json': '{ "name": "@bfloo/fixture", "private": true }\n',
+        'src/a.unit.spec.ts':
+          "import { test } from 'bun:test';\n" +
+          "import { writeFileSync } from 'node:fs';\n" +
+          "test('waits', async () => { writeFileSync('started', 'x'); await Bun.sleep(10_000); });\n"
+      });
+      const progress = join(tempFolder(), 'progress.txt');
+      const script = Bun.spawn([RUN_SCRIPT], {
+        cwd: folder,
+        env: { PATH: process.env.PATH ?? '', BFLOO_TEST_PROGRESS: progress },
+        stdout: 'ignore',
+        stderr: 'ignore'
+      });
+      await eventually(() => readFileSync(join(folder, 'started'), 'utf8'), { timeout: 20_000 });
+
+      script.kill('SIGTERM');
+      const exitCode = await script.exited;
+      const lanes = readFileSync(progress, 'utf8')
+        .split('\n')
+        .filter((line) => line.includes('\tlane\t'));
+
+      expect({ exitCode, lanes }).toEqual({ exitCode: 143, lanes: ['@bfloo/fixture\tlane\t1'] });
+    },
+    SLOW
+  );
+});
 
 describe('the test script, only counting its files', () => {
   test(
