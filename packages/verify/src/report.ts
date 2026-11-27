@@ -2,6 +2,8 @@
 // prints; and the run's other decisions that are plain values (why a check is not run, the exit
 // code). main.ts paints them and decides where they go
 
+import { randomBytes } from 'node:crypto';
+
 import { count } from './count.ts';
 
 /** How a verify run ended, for its verdict. */
@@ -160,26 +162,78 @@ export function exitCode(stopped: 'SIGINT' | 'SIGTERM' | undefined, passed: bool
  * @param label - The check's label.
  * @param detail - A few words on why, or none.
  * @param output - What it printed, trimmed.
+ * @param fence - Wraps the indented output, where it must not be read as commands (in CI, see
+ * {@link fenced}); left out, the output as it is.
  * @returns The lines, joined by newlines.
  */
 export function quietFailure(
   mark: string,
   label: string,
   detail: string | undefined,
-  output: string
+  output: string,
+  fence: (text: string) => string = (text) => text
 ): string {
   const head = `${mark} ${label}: ${detail === undefined || detail === '' ? 'failed' : detail}`;
-  return output === '' ? head : `${head}\n${output.replace(/^/gm, '  ')}`;
+  return output === '' ? head : `${head}\n${fence(output.replace(/^/gm, '  '))}`;
+}
+
+// A new word to fence with: 128 random bits, which no tool's output can know before it is made
+const freshToken = () => randomBytes(16).toString('hex');
+
+/**
+ * The two lines that fence a text in GitHub Actions' log, so that nothing the text says is a
+ * command to the runner. The runner reads a line as a command when it starts with `::` after any
+ * spaces, so indenting a line does not stop one: only `::stop-commands::<token>` does, until a
+ * line `::<token>::` resumes them. The one place that makes a fence, for every text verify prints
+ * that it did not write itself (as of 2026-11-28).
+ *
+ * @param text - The text to fence; the token is one it does not hold. Where the text is not known
+ * yet (a tool's output as it streams), an empty one: the token is then a fresh random word.
+ * @param first - The token to try first; another, made fresh, when the text holds it. Left out, a
+ * fresh one.
+ * @returns The line that opens the fence and the line that closes it.
+ */
+export function commandFence(
+  text: string,
+  first: string = freshToken()
+): { open: string; close: string } {
+  // 1. The token: the first one, or a fresh one for as long as the text holds the one tried
+  let token = first;
+  while (text.includes(token)) {
+    token = freshToken();
+  }
+
+  // 2. The lines that stop the commands and resume them
+  return { open: `::stop-commands::${token}`, close: `::${token}::` };
+}
+
+/**
+ * A text between the lines of {@link commandFence}, on lines of their own.
+ *
+ * @param text - The text, kept as it is.
+ * @param first - The token to try first, as {@link commandFence} takes it.
+ * @returns The fence's opening line, the text, and the closing line; an empty text, which needs
+ * no fence, comes back as it is.
+ */
+export function fenced(text: string, first?: string): string {
+  // 1. Nothing to fence
+  if (text === '') return text;
+
+  // 2. The text between the two lines
+  const { open, close } = commandFence(text, first);
+  return `${open}\n${text}\n${close}`;
 }
 
 /**
  * The line that says where the whole output of the failed tests is (as of 2026-11-23).
  *
  * @param path - The log's path, which the test script wrote.
- * @returns The line, `Failed tests' full output: <path>`.
+ * @returns The line, `Failed tests' full output: <path>`, a control character of the path (a `\r`
+ * the runner would read as a line's start) shown as a space.
  */
 export function failureLogLine(path: string): string {
-  return `Failed tests' full output: ${path}`;
+  // eslint-disable-next-line no-control-regex -- the control characters are what is replaced
+  return `Failed tests' full output: ${path.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')}`;
 }
 
 /**
@@ -246,14 +300,14 @@ export function failureLogReport(
 
 /**
  * Each failed run's log as a collapsed group of GitHub Actions' log, so a CI job's log holds the
- * whole output without filling the page. The content sits between `::stop-commands::<token>` and
- * `::<token>::`, so that nothing the log says (an `::endgroup::` of Bun's, an `::error` line) is a
- * command to GitHub: only the token resumes them. A log that can't be read, or that holds the
- * token, gets no group.
+ * whole output without filling the page. The content sits inside a {@link commandFence}, so that
+ * nothing the log says (an `::endgroup::` of Bun's, an `::error` line) is a command to GitHub. A
+ * log that can't be read gets no group.
  *
  * @param logs - The logs' paths.
  * @param read - Reads a log's text, or says `undefined` when it can't.
- * @param token - A word made fresh for the run that no log holds, which fences each content.
+ * @param token - A word made fresh for the run, tried first to fence each content; a log that
+ * holds it is fenced with another.
  * @returns A block for each log that was read, from `::group::` to `::endgroup::`, the group's
  * title the same line {@link failureLogLine} says.
  */
@@ -264,11 +318,9 @@ export function failureLogGroups(
 ): string[] {
   return logs.flatMap((path) => {
     const content = read(path);
-    // A log that holds the token could close its own fence, so it gets no group
-    return content === undefined || content.includes(token)
+    // A log that can't be read gets no group; the others are fenced by a token they don't hold
+    return content === undefined
       ? []
-      : [
-          `::group::${failureLogLine(path)}\n::stop-commands::${token}\n${content.trimEnd()}\n::${token}::\n::endgroup::`
-        ];
+      : [`::group::${failureLogLine(path)}\n${fenced(content.trimEnd(), token)}\n::endgroup::`];
   });
 }

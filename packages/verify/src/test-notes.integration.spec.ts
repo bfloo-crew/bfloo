@@ -166,6 +166,13 @@ describe('withNotes', () => {
     });
   });
 
+  test('shows a note’s control characters as spaces, so that none starts a command', () => {
+    expect(withNotes({ passed: true, detail: '3 passed' }, ['skipped x\r::error::y'])).toEqual({
+      passed: true,
+      detail: '3 passed; skipped x ::error::y'
+    });
+  });
+
   test('leaves the line alone when nothing was noted', () => {
     expect(withNotes({ passed: true, detail: '1.4.3' }, [])).toEqual({
       passed: true,

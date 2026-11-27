@@ -6,7 +6,9 @@
 // them, on the step summary; a count that could not be made, or that the run's announcements
 // differ from, fails the Tests check with the reason or the lines; a signal during the count stops
 // the run before the real one; outside CI, a pipe prints no progress lines and a failure is still
-// trimmed, with the lane it ran in, and the log by its path
+// trimmed, with the lane it ran in, and the log by its path; in CI, every line a test's message
+// holds that GitHub would run as a command lies inside a fence, in the failure's report, with `-q`
+// and with `-v`, and outside CI there is no fence
 
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
@@ -41,6 +43,53 @@ async function fenceOfFailedRun(): Promise<string> {
       run.stdout
     );
   return fenced?.[1] ?? '';
+}
+
+// What an output's lines say of workflow commands, as GitHub's runner reads them (a line is a
+// command when it starts with `::` after any spaces): `bare` holds the lines that are one outside
+// every fence and are not verify's own (a fence's two lines, the log group's title and its end),
+// `inside` every line inside a fence, `fences` how many fences there are, `tokens` each
+// fence's token, `held` the tokens a line inside its own fence holds, and `open` whether a fence
+// is left unclosed
+function commandsOf(output: string) {
+  const bare: string[] = [];
+  const inside: string[] = [];
+  const tokens: string[] = [];
+  const held: string[] = [];
+  let token: string | undefined;
+  for (const line of output.split('\n')) {
+    if (token === undefined) {
+      const opening = /^::stop-commands::([0-9a-f]{32})$/.exec(line)?.[1];
+      if (opening !== undefined) {
+        token = opening;
+        tokens.push(opening);
+      } else if (
+        line.trimStart().startsWith('::') &&
+        !line.startsWith("::group::Failed tests' full output: ") &&
+        line !== '::endgroup::'
+      ) {
+        bare.push(line);
+      }
+    } else if (line === `::${token}::`) {
+      token = undefined;
+    } else {
+      if (line.includes(token)) {
+        held.push(token);
+      }
+      inside.push(line);
+    }
+  }
+  return { bare, inside, fences: tokens.length, tokens, held, open: token !== undefined };
+}
+
+// Runs a failing verify whose failing test's error holds lines that are workflow commands, in the
+// form given, and says what its output shows of them (`commandsOf`), with its exit code and text
+async function commandsRun(ci: boolean, ...args: string[]) {
+  const run = await verify(
+    { ci, fake: { FAKE_ERROR_LINES: '3', FAKE_COMMAND_LINES: '1' } },
+    ...args
+  );
+  return { exitCode: run.exitCode, stdout: run.stdout, ...commandsOf(run.stdout) };
 }
 
 // The progress lines of a run's output, in the order they were printed: each one's share, with no
@@ -259,12 +308,68 @@ describe('verify in CI', () => {
     expect(first).not.toBe(second);
   });
 
+  // The forms: the failure's report, `-q`'s, and `-v`'s streamed output with the fence's lines
+  // printed before each tool starts and after it ends
+  const COMMAND_FORMS = [
+    { form: 'the normal form', args: [] },
+    { form: '-q', args: ['-q'] },
+    { form: '-v', args: ['-v'] }
+  ];
+
+  // (with `-v`, `bun run --workspaces` begins each streamed line with the package's name, so that
+  // none starts with `::` and `bare` is empty whatever the fence does: the lines `inside` and the
+  // fence left closed are what hold it there, and a tool that prints unprefixed lines is the one
+  // the fence is for)
+  test.each(COMMAND_FORMS)(
+    'fences every line a test made that GitHub would run as a command, with $form',
+    async ({ args }) => {
+      const run = await commandsRun(true, ...args);
+
+      // None lies outside a fence but verify's own lines, no fence is left open, and no line
+      // inside a fence holds its token
+      expect(run).toMatchObject({ exitCode: 1, bare: [], open: false, held: [] });
+      expect(run.fences).toBeGreaterThan(0);
+
+      // Every kind of line the stand-in wrote is inside one, the one it indented too (the report
+      // indents each line, and `bun run --workspaces` begins each of a package's with its name,
+      // so only what each says is compared)
+      const said = run.inside.map((line) => line.replace(/^@bfloo\/fake-\d+ test: /, '').trim());
+
+      expect(said).toEqual(
+        expect.arrayContaining(['::error::x', '::add-mask::x', '::stop-commands::x', '::x::'])
+      );
+
+      // Not the token that the test's own `::stop-commands::x` and `::x::` hold
+      expect(run.tokens).not.toContain('x');
+    }
+  );
+
+  test.each(COMMAND_FORMS)('makes no fence outside CI, with $form', async ({ args }) => {
+    const run = await commandsRun(false, ...args);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout).toContain('::error::x');
+    expect(run.fences).toBe(0);
+  });
+
+  test('closes the fence of a tool whose last line has no newline on a line of its own', async () => {
+    const run = await verify({ ci: true, fake: { FAKE_NO_NEWLINE: '1' } }, '-v');
+
+    expect(run.exitCode).toBe(0);
+    // A fence's closing line follows nothing on its line: the tool's last words are before it
+    // (`bun run --workspaces` ends a package's last line itself, so this holds the stand-in's
+    // case only; a tool run by a bare `bun run` that ends without a newline is what the `\n`
+    // before the closing line is for)
+    expect(run.stdout).toContain('last words');
+    expect(run.stdout).not.toMatch(/[^\n]::[0-9a-f]{32}::/);
+    expect(commandsOf(run.stdout)).toMatchObject({ open: false });
+  });
+
   test('keeps the log’s path line, and makes no group, with -q', async () => {
     const run = await verify({ ci: true, fake: { FAKE_ERROR_LINES: '3' } }, '-q');
 
     expect(run.exitCode).toBe(1);
     expect(run.stdout).not.toContain('::group::');
-    expect(run.stdout).not.toContain('::stop-commands::');
     expect(run.stdout.match(/Failed tests' full output: \S+failure\.log/g)).toHaveLength(1);
   });
 

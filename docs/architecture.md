@@ -125,8 +125,11 @@ own failure being shown, and named when the run passed; an outcome's
 `after` holds what is added under the failure of tests that failed too); and the path of the log a
 failed run wrote, from a `failure-log` line, which
 `report.ts` puts at the end of the Tests failure, or, in CI, for a log it can read, makes a
-collapsed group fenced by `::stop-commands::<token>` (a token `main.ts` makes for each run), which
-`main.ts` prints after the failures and before `Everything:`, as of 2026-11-27),
+collapsed group fenced by `::stop-commands::<token>` (`commandFence`, the one function that makes
+a fence, for a token its text does not hold; in CI `main.ts` fences with it every text verify did
+not write itself: each failure's report, `-q` too, with `-v` each check's streamed output, and what `-v` prints under a failed check that
+did not stream),
+which `main.ts` prints after the failures and before `Everything:`, as of 2026-11-28),
 `workspace-lines.ts` (the shape of what `bun run test` prints, which it and `trim.ts`
 read: a package's lines told by the names its manifest gives, which `checklist.ts` hands to both,
 never by a pattern of what a name looks like, as of 2026-11-27), `plain-text.ts` (control codes

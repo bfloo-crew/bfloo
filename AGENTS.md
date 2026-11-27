@@ -76,7 +76,9 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   (not in CI). A failed Tests check shows each lane that failed under its own line
   (`Quick lane, PostgreSQL 18`), with its failing tests whole, and nothing of what passed; then
   the path of the harness's log of the run (`Failed tests' full output: <path>`, `-q` too), or,
-  in CI, the log itself in a collapsed `::group::` (`docs/testing/README.md`, "In `verify`"). In
+  in CI, the log itself in a collapsed `::group::` (`docs/testing/README.md`, "In `verify`"), and
+  every text it did not write itself (a failure's report, `-v`'s streamed output) between
+  `::stop-commands::` lines, so no line of a test's message runs as a GitHub command. In
   CI (`CI` set) it prints what a pipe does, one line per check as it ends, and, while the Tests
   check runs, a line each time the run has done another tenth of its spec files, across all
   packages (10% to 90%, each once, never 100%: `  – Tests        40% of spec files      <time>`),

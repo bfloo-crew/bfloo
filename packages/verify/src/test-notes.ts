@@ -78,11 +78,14 @@ export const TEST_CONTAINER_LANE = 'Container lane';
  * @param outcome - The check's outcome, with the few words of its line in `detail`.
  * @param notes - The lines noted, in order.
  * @returns The outcome, its `detail` its few words and the notes joined by `; ` when there are
- * notes.
+ * notes, a control character of a note (a `\r` the runner would read as a line's start) shown as
+ * a space.
  */
 export function withNotes<T extends { detail?: string }>(outcome: T, notes: readonly string[]): T {
-  // The words and the notes, whichever there are
-  const parts = [outcome.detail ?? '', ...notes].filter((part) => part !== '');
+  // The words and the notes, whichever there are, each on one line
+  // eslint-disable-next-line no-control-regex -- the control characters are what is replaced
+  const oneLine = (note: string) => note.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ');
+  const parts = [outcome.detail ?? '', ...notes.map(oneLine)].filter((part) => part !== '');
   return notes.length > 0 ? { ...outcome, detail: parts.join('; ') } : outcome;
 }
 

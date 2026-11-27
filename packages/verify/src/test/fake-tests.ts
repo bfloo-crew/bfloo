@@ -18,7 +18,10 @@
 // lane the failure sits in, counted from 0, the last when left out), `FAKE_NO_LOG` (a failed
 // run whose log the progress file names but that was never written, when set; the log, when
 // written, holds an `::endgroup::` line and an `::error` line, which GitHub would act on),
-// `FAKE_NO_FILE_LINES` (how
+// `FAKE_COMMAND_LINES` (the failing test's error holds the lines
+// `::error::x`, `  ::add-mask::x`, `::stop-commands::x` and `::x::`, which GitHub would run, and
+// its name holds one, when set), `FAKE_NO_NEWLINE` (the run ends with a last line of standard
+// output that has no newline after it, when set), `FAKE_NO_FILE_LINES` (how
 // many files of each lane's last die before noting their end, none when left out),
 // `FAKE_COUNT_DIFFERS` (how many fewer files than the real run's a count only run announces, none
 // when left out) and `FAKE_NO_ANNOUNCE` (the number of a package whose real run, not its count
@@ -126,6 +129,8 @@ if (!countOnly) {
     errorLines !== undefined && name === `@bfloo/fake-${numberOf('FAKE_FAILING_PACKAGE', 1) ?? 1}`;
   const failingLane = numberOf('FAKE_FAIL_LANE', lanes - 1);
   const dying = numberOf('FAKE_NO_FILE_LINES', 0) ?? 0;
+  // Whether the failing test's error holds lines that are workflow commands
+  const commands = process.env.FAKE_COMMAND_LINES !== undefined;
   for (let lane = 0; lane < lanes; lane += 1) {
     console.error(laneLine(laneName(lane), files));
     const failing = fails && lane === failingLane;
@@ -140,7 +145,12 @@ if (!countOnly) {
         for (let line = 1; line <= (errorLines ?? 0); line += 1) {
           console.error(`error line ${line}`);
         }
-        console.error('(fail) thing > fails here [0.12ms]');
+        // Lines GitHub's runner would run as commands, one of them indented, in the error and in
+        // the test's name, when asked
+        if (commands) {
+          console.error('::error::x\n  ::add-mask::x\n::stop-commands::x\n::x::');
+        }
+        console.error(`(fail) thing > fails here${commands ? ' ::error::x' : ''} [0.12ms]`);
       }
       note(TEST_PROGRESS_TEST);
       // A file that dies leaves no note of its end
@@ -180,4 +190,7 @@ if (!countOnly) {
     // eslint-disable-next-line no-restricted-properties -- this file is an entry point: a program
     process.exitCode = 1;
   }
+
+  // 6. A last line with no newline after it, when asked
+  if (process.env.FAKE_NO_NEWLINE !== undefined) process.stdout.write('last words');
 }

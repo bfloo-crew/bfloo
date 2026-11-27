@@ -20,7 +20,10 @@
 // the test script wrote of the run, which holds everything trimmed away: in CI, after the failures
 // and before `Everything:` (after the summary of a verbose run), the log's content in a collapsed
 // group, fenced so nothing in it is a command to GitHub; in every other form, and for a log that
-// cannot be read, a line with its path (`Failed tests' full output: <path>`), `-q` too
+// cannot be read, a line with its path (`Failed tests' full output: <path>`), `-q` too. In CI,
+// every text verify did not write itself is fenced the same way (`commandFence`): each failure's
+// report, `-q` too, and with `-v` each check's streamed output, the fence's lines printed before
+// the check starts and after it ends
 
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
@@ -40,9 +43,11 @@ import { type Call, parseCall, usage } from './options.ts';
 import {
   checkLine,
   checkText,
+  commandFence,
   exitCode,
   failureHeading,
   failureLogReport,
+  fenced,
   notRunReason,
   quietFailure,
   quietVerdict,
@@ -58,6 +63,15 @@ const plain = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, '');
 
 // Whether this runs in CI, where `CI` is set to anything but nothing, `0` or `false`
 const ci = !['', '0', 'false', undefined].includes(process.env.CI);
+
+// The word tried first to fence each text, made for this run alone so that nothing written before
+// it can hold it (a text that does is fenced with another, see `commandFence`)
+const token = randomBytes(16).toString('hex');
+
+// A text verify did not write itself (a tool's output, a test's message), made safe to print: in
+// CI, between the lines of a fence of `commandFence`, so the runner reads no line of it as a
+// command, with the run's `token` unless the text holds it; elsewhere, as it is
+const fence = (text: string) => (ci ? fenced(text, token) : text);
 
 // What the stream everything is written to can show: colour, and whether a spinner can move on it
 const facts = { isTTY: process.stdout.isTTY === true, env: process.env };
@@ -108,9 +122,13 @@ async function run(call: Call): Promise<number> {
   // tools here stop on the first. A second Ctrl+C stops verify at once, for a tool that doesn't,
   // the cursor given back first
   let stopped: 'SIGINT' | 'SIGTERM' | undefined;
+  // The line that closes the fence a verbose check streams in, while there is one, so that a
+  // verify stopped at once leaves no fence open
+  let closing: string | undefined;
   process.on('SIGINT', () => {
     if (stopped) {
       progress?.stop();
+      if (closing !== undefined) console.log(`\n${closing}`);
       process.exit(130);
     }
     stopped = 'SIGINT';
@@ -123,12 +141,10 @@ async function run(call: Call): Promise<number> {
 
   // 4. What the run keeps: when it started, the checklist's lines for the end of a verbose run and
   // for GitHub's summary, each failed check's report, the failed runs' logs as the groups to print
-  // after the failures, the word that fences each of those logs (made for this run alone, so no log
-  // can hold it), and the width every label is padded to
+  // after the failures, and the width every label is padded to
   const started = performance.now();
   const lines: string[] = [];
   const logGroups: string[] = [];
-  const token = randomBytes(16).toString('hex');
   const failures: {
     label: string;
     detail: string | undefined;
@@ -168,6 +184,14 @@ async function run(call: Call): Promise<number> {
       // run; a signal stops the run once it has stopped
       const checkStarted = performance.now();
       const task = progress?.task(checkText(check.label, width, undefined), '  ');
+      // In CI, a verbose check's tools write straight to the job's log, text verify did not
+      // write: it streams between the lines of a fence, the first printed before the check starts
+      // and the last after it ends, however it ends, on a line of its own, as a tool's last line
+      // may end with no newline. Its token is a fresh random word, as the output is not there to
+      // be read yet
+      const streaming = verbose && ci ? commandFence('') : undefined;
+      if (streaming) console.log(streaming.open);
+      closing = streaming?.close;
       const outcome = await check
         .run(
           verbose,
@@ -194,7 +218,11 @@ async function run(call: Call): Promise<number> {
           passed: false,
           detail: 'could not run',
           output: String(error)
-        }));
+        }))
+        .finally(() => {
+          if (streaming) console.log(`\n${streaming.close}`);
+          closing = undefined;
+        });
       if (stopped) {
         break;
       }
@@ -250,7 +278,7 @@ async function run(call: Call): Promise<number> {
         // and what verify adds under a streamed failure is not in the log above
         if (verbose && (!outcome.streamed || outcome.after !== undefined)) {
           const text = outcome.streamed ? (outcome.after ?? '') : added(outcome.output ?? '');
-          console.log(`✗ ${check.label}:\n${text.replace(/^/gm, '  ')}`);
+          console.log(`✗ ${check.label}:\n${fence(text.replace(/^/gm, '  '))}`);
         }
       }
     }
@@ -292,7 +320,9 @@ async function run(call: Call): Promise<number> {
   let summary = sentence;
   if (call.quiet) {
     const reports = failures
-      .map(({ label, detail, output }) => quietFailure(marked('fail'), label, detail, output))
+      .map(({ label, detail, output }) =>
+        quietFailure(marked('fail'), label, detail, output, fence)
+      )
       .join('\n\n');
     console.log(reports === '' ? verdictLine : `${reports}\n${verdictLine}`);
   } else if (verbose) {
@@ -311,7 +341,7 @@ async function run(call: Call): Promise<number> {
     for (const { label, output } of failures) {
       const rule = looked(failureHeading(label), 'bold');
       console.log(`\n  ${rule}`);
-      console.log(output.replace(/^/gm, '  '));
+      console.log(fence(output.replace(/^/gm, '  ')));
     }
     for (const group of logGroups) {
       console.log(`\n${group}`);

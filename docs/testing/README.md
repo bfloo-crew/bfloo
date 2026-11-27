@@ -324,9 +324,12 @@ Log of this failed run: /path/to/repo/.test-failures/2026-11-23T141502Z-bfloo-cl
   `Failed tests' full output: <path>`, also with `-q` and for a log that cannot be read; in CI,
   which has no folder to keep,
   `verify` prints the log instead in a collapsed `::group::` of the job's log with that title,
-  between `::stop-commands::<token>` and `::<token>::` (a token made for each run), so that
-  nothing in it can end the group or make an annotation. The script tells `verify` the path
-  through the progress file (`BFLOO_TEST_PROGRESS`), as a `failure-log` line.
+  between `::stop-commands::<token>` and `::<token>::` (a token its text does not hold), so that
+  nothing in it can end the group or make an annotation. In CI the failures' own text is fenced
+  the same way, and with `-v` each check's streamed output (which the fence also keeps from making
+  its own annotations and groups): GitHub reads a line as a command when it starts with `::` after
+  any spaces, so indenting never stops one. The script tells `verify` the path through the
+  progress file (`BFLOO_TEST_PROGRESS`), as a `failure-log` line.
 
 The log is for naming the test that failed. A test that fails once and passes on the next run is a
 flaky test, and that is a bug: [name it in the log, find its cause and fix it](unit.md#speed-order-and-flakiness),

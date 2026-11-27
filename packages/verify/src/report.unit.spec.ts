@@ -6,11 +6,13 @@ import { describe, expect, test } from 'bun:test';
 import {
   checkLine,
   checkText,
+  commandFence,
   exitCode,
   failureHeading,
   failureLogGroups,
   failureLogLine,
   failureLogReport,
+  fenced,
   notRunReason,
   quietFailure,
   quietVerdict,
@@ -177,6 +179,12 @@ describe('failureLogLine', () => {
       "Failed tests' full output: /repo/.test-failures/a.log"
     );
   });
+
+  test('shows a control character of the path as a space, so that none starts a command', () => {
+    expect(failureLogLine('/a.log\r::error::x')).toBe(
+      "Failed tests' full output: /a.log ::error::x"
+    );
+  });
 });
 
 describe('withFailureLogs', () => {
@@ -240,8 +248,54 @@ describe('failureLogGroups', () => {
     expect(lines.at(-1)).toBe('::endgroup::');
   });
 
-  test('gives no group to a log that holds the token', () => {
-    expect(failureLogGroups(['/a.log'], () => 'x ::T0K3N:: y', 'T0K3N')).toEqual([]);
+  test('fences a log that holds the token with another token', () => {
+    const [group = ''] = failureLogGroups(['/a.log'], () => 'x ::T0K3N:: y', 'T0K3N');
+
+    expect(group).toMatch(
+      /^::group::.*\n::stop-commands::[0-9a-f]{32}\nx ::T0K3N:: y\n::[0-9a-f]{32}::\n::endgroup::$/
+    );
+  });
+});
+
+describe('commandFence', () => {
+  test('opens with stop-commands and closes with the token alone, both on the token given', () => {
+    expect(commandFence('some text', 'T0K3N')).toEqual({
+      open: '::stop-commands::T0K3N',
+      close: '::T0K3N::'
+    });
+  });
+
+  test('gives a text that holds the first token another, and each fence a different one', () => {
+    const text = 'a line\n::T0K3N::\n::error::x';
+
+    const { open, close } = commandFence(text, 'T0K3N');
+    const token = open.replace('::stop-commands::', '');
+
+    expect(token).not.toBe('T0K3N');
+    expect(token).toMatch(/^[0-9a-f]{32}$/);
+    expect(text).not.toContain(token);
+    expect(close).toBe(`::${token}::`);
+    expect(commandFence('').open).not.toBe(commandFence('').open);
+  });
+});
+
+describe('fenced', () => {
+  test('puts the text between the fence’s two lines, whole', () => {
+    expect(fenced('  ::error::x\nb', 'T0K3N')).toBe(
+      '::stop-commands::T0K3N\n  ::error::x\nb\n::T0K3N::'
+    );
+  });
+
+  test('leaves an empty text as it is', () => {
+    expect(fenced('')).toBe('');
+  });
+});
+
+describe('quietFailure, with a fence', () => {
+  test('fences the indented output, not the head', () => {
+    const text = quietFailure('✗', 'Tests', 'failed', 'a\nb', (output) => `<${output}>`);
+
+    expect(text).toBe('✗ Tests: failed\n<  a\n  b>');
   });
 });
 
