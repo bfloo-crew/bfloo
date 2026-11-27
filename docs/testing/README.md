@@ -178,9 +178,23 @@ A test sits beside the code it covers, under `src/`, and its name says which kin
   packages' test scripts, which run at the same time (as of 2026-11-27); a spec holds it with 16
   processes. So `verify` can show the tests passed and the files done out of the total
   (`@bfloo/cli · 1,367 passed · 42 of 127 files`), and the path of the log of a failed run
-  ([the log of a failed run](#the-log-of-a-failed-run)); they write nothing otherwise.
+  ([the log of a failed run](#the-log-of-a-failed-run)); they write nothing otherwise. What
+  `verify` reads from the file: `files` and a number, once as a package's run starts, which it
+  holds to the count it made before (below); `test` as each test ends; `file` as each spec file
+  ends; `lane` and a number after each lane's `bun test` ends, which it counts as that many files
+  done, so a spec file that dies before it notes its end is still counted when its lane ends: a
+  package's files done are those of its ended lanes plus its `file` lines since its last `lane`
+  line, never more than it announced (as of 2026-11-27); and `failure-log` and a path. Packages
+  run at the same time, so their lines interleave in the file; each package's own are in order.
   **`BFLOO_TEST_COUNT_ONLY=1`** makes the script announce those files and exit 0 before it builds,
-  pulls, starts a container or runs a test, which `verify` uses in CI to know the run's total.
+  pulls, starts a container or runs a test (a package with no spec files exits 1 before
+  announcing), which `verify` runs on every run, right after the rule below, to know each
+  package's files. `verify` then holds that count to the run: the Tests check fails when the count
+  could not be made (its run exited non-zero, or a package with a test script announced nothing in
+  it), and when a package's real run announces another number of files than it was counted at
+  (`@bfloo/cli   203 counted, 205 run`); a package that counts but never announces its real run,
+  as when its build fails, is left out of the comparison of a run that failed, its own failure
+  being the one shown, and named (`@bfloo/cli   203 counted, none announced`) in a run that passed.
 
 ## Commands
 
@@ -199,7 +213,13 @@ spec file a fresh process state and keeps `.env` files, libpq's `PG*` variables 
 is the same on every machine); in a package whose specs need them, it also builds the binary once
 and starts PostgreSQL once, before the first spec file
 ([integration.md](integration.md#where-tests-live-and-run)). A bare `bun test` skips all of that;
-the PostgreSQL and binary specs notice and fail with one message saying so.
+the PostgreSQL and binary specs notice and fail with one message saying so. `bun run verify` holds
+the rule (as of 2026-11-27): the Tests check fails before it counts or runs anything when a package
+with a `test` script has no `name` or a script other than `bfloo-test`, alone or with arguments (no
+`&&`, `||`, `;`, `|`, `&`, redirection or substitution in them); the harness's own package, which
+provides `bfloo-test`, runs `bun --no-env-file` and its bin's file instead. `verify` also tells a
+package's lines in `bun run test` by those names, so a package off the harness would be read as
+nobody's.
 
 ### Lanes and workers
 

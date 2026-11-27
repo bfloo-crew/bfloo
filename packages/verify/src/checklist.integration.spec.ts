@@ -11,7 +11,7 @@ describe('runTool', () => {
 
     const outcome = await runTool([process.execPath, '-e', script], process.cwd(), false);
 
-    expect(outcome).toEqual({ passed: true, output: 'red done', streamed: false });
+    expect(outcome).toEqual({ passed: true, output: 'red done', streamed: false, exitCode: 0 });
   });
 
   test('keeps the last version of a line the tool rewrote', async () => {
@@ -30,6 +30,7 @@ describe('runTool', () => {
     );
 
     expect(outcome.passed).toBe(false);
+    expect(outcome.exitCode).toBe(3);
   });
 });
 
@@ -93,5 +94,75 @@ describe('finishTests', () => {
     const none = finishTests(failedRun, summary, [], false);
 
     expect([passed.failureLogs, none.failureLogs]).toEqual([undefined, undefined]);
+  });
+
+  describe('with a count that is wrong', () => {
+    // The two problems a count can have, as `countProblem` words them
+    const differs = {
+      words: 'count differs',
+      report: 'THE REPORT\n  @bfloo/cli   1 counted, 2 run',
+      addendum: 'THE ADDENDUM'
+    } as const;
+    const summary = { passed: 12, failed: 0, packages: 1 };
+
+    test('fails a run that passed, its count and the words on the line, the report its output', () => {
+      const outcome = finishTests(passedRun, summary, [], false, [], differs);
+
+      expect(outcome).toEqual({
+        passed: false,
+        detail: '12 passed, count differs',
+        output: 'THE REPORT\n  @bfloo/cli   1 counted, 2 run',
+        shaped: true,
+        streamed: false
+      });
+    });
+
+    test('puts the words before the notes', () => {
+      const outcome = finishTests(passedRun, summary, ['1 skipped'], false, [], differs);
+
+      expect(outcome.detail).toBe('12 passed, count differs; 1 skipped');
+    });
+
+    test('fails a verbose run that passed, with the report shown, not streamed', () => {
+      const outcome = finishTests(
+        { passed: true, output: '', streamed: true },
+        summary,
+        [],
+        true,
+        [],
+        differs
+      );
+
+      expect(outcome).toMatchObject({
+        passed: false,
+        detail: 'count differs',
+        shaped: true,
+        streamed: false
+      });
+    });
+
+    test('keeps the detail and failure of a run that failed, the addendum under them', () => {
+      const outcome = finishTests(
+        { passed: false, output: 'THE TESTS FAILED' },
+        { passed: 11, failed: 1, packages: 1 },
+        [],
+        false,
+        [],
+        differs
+      );
+
+      expect(outcome).toEqual({
+        passed: false,
+        detail: '11 passed, 1 failed',
+        output: 'THE TESTS FAILED',
+        after: 'THE ADDENDUM'
+      });
+    });
+
+    test('changes nothing in an outcome with no problem', () => {
+      const outcome = finishTests(passedRun, summary, [], false, [], undefined);
+
+      expect(outcome).toEqual({ passed: true, output: '', detail: '12 passed' });
+    });
   });
 });

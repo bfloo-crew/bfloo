@@ -92,27 +92,48 @@ manual is planned to gain is listed in `docs/manual-todo.md`, never in a page.
 
 `bun run verify` is `packages/verify`'s `main.ts` (as of 2026-11-21), which runs the checks of
 `checklist.ts` in order and prints them; around it, in the order the work flows: `options.ts` (the
-call: `-v`, `-q`, `-h` and the check names, a wrong call as a value), `test-notes.ts` (the files the
-test script is given: its notes and its progress), `test-progress.ts` (how far the tests have come,
+call: `-v`, `-q`, `-h` and the check names, a wrong call as a value), `workspace-scripts.ts` (the
+rule the Tests check holds first: every package with a `test` script has a name and runs
+`bfloo-test`, the harness's own package `bun --no-env-file` and its bin's file; it also gives the
+names the lines are told by, as of 2026-11-27), `test-notes.ts` (the files the test script is
+given: its notes and its progress, and verify's copies of the harness's words for the progress
+lines and the lanes' names, which `test-notes.integration.spec.ts` holds equal),
+`test-progress.ts` (how far the tests have come,
 read from the progress file the harness's `run.ts` and `setup.ts` add to, through its one writer,
 `progress-notes.ts` (how many spec files both lanes will run, each test that ends, each file that
-ends; it also writes a line for each lane that ends, with its file count, which this does not read
-yet, as of 2026-11-27) and from the lines `bun run --workspaces`
-carries, a package's summaries added up over its lanes; only what the run itself knows, never a
-count remembered from an earlier run, so it reads the same locally and in CI; it shows the files
-done out of the package's total, as `@bfloo/cli · 1,367 passed · 42 of 127 files`, as of
-2026-11-21, and, for CI's log, which can't redraw a line, each tenth of the run's spec files done
-across all packages, against a fixed total (the sum of what a count only run of the test script
-announced, which `checklist.ts` makes first), told once, which `main.ts` prints as a line of the
-checklist's look; and the path of the log a failed run wrote, from a `failure-log` line, which
+ends, and a line for each lane that ends, with its file count) and from the lines
+`bun run --workspaces` carries, a package's summaries added up over its lanes; only what the run
+itself knows, never a count remembered from an earlier run, so it reads the same locally and in
+CI; a package's files done are those of its ended lanes plus its files ended since its last lane
+line, never more than it announced, so a file that dies before its end is noted is counted when
+its lane ends (as of 2026-11-27); it shows the files done out of the package's announcement, as
+`@bfloo/cli · 1,367 passed · 42 of 127 files`, and, for CI's log, which can't redraw a line, each
+tenth of the run's spec files done across the counted packages, against a total that is, for each
+package, what a count only run of the test script announced (`checklist.ts` makes it first, on
+every run) until the package's real run announces its own files, so the total can move: one that
+grows waits for the share to pass the next tenth, one that shrinks tells each tenth it crosses,
+told once and never back, which `main.ts` prints as a line of the checklist's look;
+`spec-count.ts` (what the count of spec files is held to: a count that could not be made, or one
+that a package's real announcement differs from, fails the Tests check with the reason or a line
+for each package; a package that counted but never announced is left out of a run that failed, its
+own failure being shown, and named when the run passed; an outcome's
+`after` holds what is added under the failure of tests that failed too); and the path of the log a
+failed run wrote, from a `failure-log` line, which
 `report.ts` puts at the end of the Tests failure and, in CI, prints as a collapsed group, as of
 2026-11-23), `workspace-lines.ts` (the shape of what `bun run test` prints, which it and `trim.ts`
-read), `plain-text.ts` (control codes taken out of what a tool printed), `trim.ts` (a failure's
-output cut to the failing tests and 150 lines; in CI to the failing tests alone, each with its
-lane's line), `count.ts` (how many of something, in words) and `report.ts` (the words of a check's
+read: a package's lines told by the names its manifest gives, which `checklist.ts` hands to both,
+never by a pattern of what a name looks like, as of 2026-11-27), `plain-text.ts` (control codes
+taken out of what a tool printed), `trim.ts` (a failure's output cut to the failing tests and 150
+lines; in CI to the failing tests alone, each with its lane's line, told by a matcher built from
+the lanes' names in `test-notes.ts`), `count.ts` (how many of something, in words) and
+`report.ts` (the words of a check's
 line, the verdict, a failure's heading and `-q`'s lines, and the run's plain decisions: why a check
 is not run, the exit code). It reads and draws with `@bfloo/terminal`, and its other files check
-the lockfile, the manual, the release age of the packages and the workflows. The harness's
+the lockfile, the manual, the release age of the packages and the workflows. Its own specs run the
+program in a throwaway repository (`src/test/fake-repository.ts`: real workspace packages
+`@bfloo/fake-<n>`, each `"test": "bfloo-test"`, and a root `node_modules/.bin/bfloo-test` that
+runs `src/test/fake-tests.ts`, the stand-in for one package's test script, run in that package's
+folder as the real one is, several at the same time). The harness's
 `run.ts` and `setup.ts` add lines to the file named by `BFLOO_TEST_PROGRESS` when `verify` sets it,
 and write nothing otherwise.
 

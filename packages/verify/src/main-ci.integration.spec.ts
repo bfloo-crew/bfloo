@@ -2,8 +2,10 @@
 // is a stand-in (test/fake-tests.ts): CI prints the checklist a pipe gets, and the progress of the
 // run's spec files, across packages, by tenths of a total counted first; `-v` streams there too; a
 // failure there is shown whole with its lane and the log, and cut to 150 lines, the log's path
-// after them, on the step summary; a signal during the count stops the run before the real one;
-// outside CI, a pipe prints no progress lines and a failure is still trimmed
+// after them, on the step summary; a count that could not be made, or that the run's announcements
+// differ from, fails the Tests check with the reason or the lines; a signal during the count stops
+// the run before the real one; outside CI, a pipe prints no progress lines and a failure is still
+// trimmed
 
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
@@ -15,9 +17,12 @@ import { fakeRepository } from './test/fake-repository.ts';
 
 // Runs verify for the two checks the stand-in repository has (the Bun version and the tests) with
 // the environment of a plain pipe, plus what the call adds: `ci` sets `CI`, `fake` the stand-in's
-// own variables
-async function verify(options: { ci: boolean; fake: Record<string, string> }, ...args: string[]) {
-  const { main, root } = fakeRepository();
+// own variables, `packages` how many stand-in packages the repository has (one when left out)
+async function verify(
+  options: { ci: boolean; fake: Record<string, string>; packages?: number },
+  ...args: string[]
+) {
+  const { main, root } = fakeRepository({ packages: options.packages ?? 1 });
   return runProcess([process.execPath, main, 'tests', ...args], {
     cwd: root,
     env: { ...(options.ci ? { CI: 'true' } : {}), ...options.fake },
@@ -79,7 +84,8 @@ describe('verify in CI', () => {
   test('gives the whole run one rising share across packages, none restarting', async () => {
     const run = await verify({
       ci: true,
-      fake: { FAKE_PACKAGES: '2', FAKE_FILES: '4', FAKE_FILE_MS: '750' }
+      packages: 2,
+      fake: { FAKE_FILES: '4', FAKE_FILE_MS: '750' }
     });
 
     // One sequence of tenths for the eight files of both packages, no name in any line, and the
@@ -92,15 +98,94 @@ describe('verify in CI', () => {
     expect(run.stdout).not.toContain('@bfloo/fake');
   });
 
-  test('prints no progress line when the count fails, the check not failed', async () => {
+  test('prints no progress line when the count fails, and fails the check with the reason', async () => {
     const run = await verify({
       ci: true,
       fake: { FAKE_FILES: '3', FAKE_FILE_MS: '300', FAKE_COUNT_FAILS: '1' }
     });
 
-    expect(run.exitCode).toBe(0);
+    expect(run.exitCode).toBe(1);
     expect(sharesOf(run.stdout)).toEqual([]);
-    expect(run.stdout).toMatch(/^ {2}✓ Tests +\S+$/m);
+    expect(run.stdout).toMatch(/^ {2}✗ Tests {8}count failed +\S+$/m);
+    expect(run.stdout).toContain(
+      "The count of spec files could not be made, so the progress shown was not the run's: its run exited with code 1"
+    );
+  });
+
+  test('fails the check when the run announces other files than the count, naming each package', async () => {
+    const run = await verify({
+      ci: true,
+      packages: 2,
+      fake: { FAKE_FILES: '4', FAKE_COUNT_DIFFERS: '1' }
+    });
+
+    // Each package's count is one short of its run: both lines, the numbers lined up
+    expect(run.exitCode).toBe(1);
+    // (the stand-in prints no summary, so there is no count of tests to put the words after)
+    expect(run.stdout).toMatch(/^ {2}✗ Tests {8}count differs +\S+$/m);
+    // (the report is indented under the check's heading, its own lines two more)
+    expect(run.stdout).toContain(
+      '  The count of spec files and the run disagree (a spec file or Docker changed between them, or the harness broke):\n' +
+        '    @bfloo/fake-1   3 counted, 4 run\n' +
+        '    @bfloo/fake-2   3 counted, 4 run'
+    );
+  });
+
+  test('keeps the tests’ own failure and adds the count’s under it, in the summary too', async () => {
+    const summary = join(tempFolder(), 'summary.md');
+    const run = await verify({
+      ci: true,
+      fake: {
+        FAKE_ERROR_LINES: '3',
+        FAKE_COUNT_FAILS: '1',
+        GITHUB_STEP_SUMMARY: summary
+      }
+    });
+
+    // The tests' detail and failure stand, the count's reason is one line after them
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout).toMatch(/^ {2}✗ Tests {8}1 passed, 1 failed +\S+$/m);
+    expect(run.stdout).toContain('(fail) thing > fails here');
+    expect(run.stdout).toContain('The count of spec files failed too: its run exited with code 1');
+    expect(run.stdout.indexOf('(fail) thing')).toBeLessThan(
+      run.stdout.indexOf('The count of spec files failed too')
+    );
+    expect(readFileSync(summary, 'utf8')).toContain('The count of spec files failed too');
+  });
+
+  test('keeps the tests’ own failure and adds the count’s differing lines under it', async () => {
+    const run = await verify({
+      ci: true,
+      fake: { FAKE_ERROR_LINES: '3', FAKE_FILES: '3', FAKE_COUNT_DIFFERS: '1' }
+    });
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout).toMatch(/^ {2}✗ Tests {8}1 passed, 1 failed +\S+$/m);
+    expect(run.stdout).toContain('  @bfloo/fake-1   2 counted, 3 run');
+    expect(run.stdout.indexOf('(fail) thing')).toBeLessThan(
+      run.stdout.indexOf('  @bfloo/fake-1   2 counted')
+    );
+  });
+
+  test('still prints every tenth in order when lanes end with files that died', async () => {
+    // Four lanes of five files, the last two of each dying before they note their end: the lane
+    // lines make them done, so the share reaches the end though no file line says so. Whether every
+    // tenth is told depends on how the polls fall, so only rising and in order is held here; that a
+    // shrunk total tells every tenth it crossed is held by test-progress.unit.spec.ts
+    const run = await verify({
+      ci: true,
+      fake: {
+        FAKE_LANES: '4',
+        FAKE_FILES: '5',
+        FAKE_NO_FILE_LINES: '2',
+        FAKE_FILE_MS: '300'
+      }
+    });
+
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).not.toContain('count differs');
+
+    expectRisingTenths(sharesOf(run.stdout));
   });
 
   test('streams every tool’s own output with -v, and prints no progress line', async () => {

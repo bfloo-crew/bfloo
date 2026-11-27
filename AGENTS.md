@@ -77,13 +77,17 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   has done another tenth of its spec files, across all packages (10% to 90%, each once, never
   100%: `  – Tests        40% of spec files      <time>`), against a total it counts first by
   running the test script once with `BFLOO_TEST_COUNT_ONLY=1` (it announces its files and runs
-  nothing; no count, no progress lines); a failed check is not trimmed there: every failing test
-  is shown whole with the lane it ran in (`Quick lane, PostgreSQL 18`), then the harness's log in
-  a collapsed `::group::` (the step summary holds the failure cut to 150 lines, then the log's
-  path). `-v` shows everything, in CI too, and `-q` only the verdict and the failures (the form
-  for an agent). Check names run some: `bun run verify types lint`, from `bun`, `lockfile`,
-  `formatting`, `types`, `lint` and `tests`, the Bun version always first. The pre-push hook runs
-  it bare. CI runs it with the checks that need the registry or the pull request's commits:
+  nothing); a failed check is not trimmed there: every failing test is shown whole with the lane
+  it ran in (`Quick lane, PostgreSQL 18`), then the harness's log in a collapsed `::group::` (the
+  step summary holds the failure cut to 150 lines, then the log's path). `-v` shows everything,
+  in CI too, and `-q` only the verdict and the failures (the form for an agent). Check names run
+  some: `bun run verify types lint`, from `bun`, `lockfile`, `formatting`, `types`, `lint` and
+  `tests`, the Bun version always first. The Tests check first holds every package with a `test`
+  script to a `name` and the harness's `bfloo-test`, then counts the spec files, on every run and
+  in every form, and fails when the count could not be made or a package's run announces another
+  number than counted (`8,446 passed, count differs`, with a line per package); the rule and the
+  count are in `docs/testing/README.md`. The pre-push hook runs it bare. CI runs it with the
+  checks that need the registry or the pull request's commits:
   `bun audit`, the age of every package version the pull request adds, and the credential and
   sign-off checks (`.github/workflows/ci.yml`). Its files are listed in `docs/architecture.md`.
 - One package: `bun run --filter <name> <script>`.

@@ -6,6 +6,9 @@ import { describe, expect, test } from 'bun:test';
 
 import { capLines, MAX_LINES, trimFailure, trimTests } from './trim.ts';
 
+// The names the manifests give the packages whose lines the specs here trim
+const PACKAGES = ['@bfloo/alpha', '@bfloo/beta', '@bfloo/gamma', '@bfloo/cli'];
+
 // A package whose spec has two failing tests and a passing one that printed a line, as Bun wrote it
 const ALPHA = [
   '@bfloo/alpha test: bun test v1.4.4 (5d9cc0f4f)',
@@ -65,7 +68,7 @@ const colouredFailures = (lines: readonly string[]) =>
 
 describe('trimTests', () => {
   test('keeps each failing test’s file, error and name, and the counts', () => {
-    expect(trimTests(ALPHA.join('\n'))).toBe(
+    expect(trimTests(ALPHA.join('\n'), PACKAGES)).toBe(
       [
         '@bfloo/alpha',
         'src/a.unit.spec.ts:',
@@ -91,11 +94,13 @@ describe('trimTests', () => {
   });
 
   test('finds a failing test whose line Bun coloured, and shows it without the colour', () => {
-    expect(trimTests(colouredFailures(ALPHA).join('\n'))).toBe(trimTests(ALPHA.join('\n')));
+    expect(trimTests(colouredFailures(ALPHA).join('\n'), PACKAGES)).toBe(
+      trimTests(ALPHA.join('\n'), PACKAGES)
+    );
   });
 
   test('leaves out a package whose tests all passed', () => {
-    const trimmed = trimTests([...GAMMA, ...ALPHA].join('\n'));
+    const trimmed = trimTests([...GAMMA, ...ALPHA].join('\n'), PACKAGES);
 
     expect(trimmed).not.toContain('gamma');
     expect(trimmed).toContain('@bfloo/alpha');
@@ -104,13 +109,13 @@ describe('trimTests', () => {
   test('sorts the lines of packages that ran at the same time, by package', () => {
     const mixed = ALPHA.flatMap((line, index) => [line, BETA[index] ?? '']).filter(Boolean);
 
-    const trimmed = trimTests(mixed.join('\n'));
+    const trimmed = trimTests(mixed.join('\n'), PACKAGES);
 
     expect(trimmed.indexOf('(fail) thing > throws')).toBeLessThan(trimmed.indexOf('@bfloo/beta'));
   });
 
   test('keeps an error between tests with the file it came from', () => {
-    expect(trimTests(BETA.join('\n'))).toBe(
+    expect(trimTests(BETA.join('\n'), PACKAGES)).toBe(
       [
         '@bfloo/beta',
         'src/b.unit.spec.ts:',
@@ -134,7 +139,7 @@ describe('trimTests', () => {
       '@bfloo/alpha test: 1 PostgreSQL suite skipped: Docker isn’t running.'
     ];
 
-    expect(trimTests(noted.join('\n'))).toContain('1 PostgreSQL suite skipped');
+    expect(trimTests(noted.join('\n'), PACKAGES)).toContain('1 PostgreSQL suite skipped');
   });
 
   test('keeps every line of a package that failed with no failing test, such as a build', () => {
@@ -145,7 +150,7 @@ describe('trimTests', () => {
       '@bfloo/cli test: Exited with code 1'
     ];
 
-    expect(trimTests(build.join('\n'))).toBe(
+    expect(trimTests(build.join('\n'), PACKAGES)).toBe(
       [
         '@bfloo/cli',
         '$ bun scripts/build.ts',
@@ -159,11 +164,13 @@ describe('trimTests', () => {
   test('keeps lines no package wrote, such as the script runner’s own error', () => {
     const lines = [...ALPHA, 'error: script "test" exited with code 1'];
 
-    expect(trimTests(lines.join('\n'))).toEndWith('\nerror: script "test" exited with code 1');
+    expect(trimTests(lines.join('\n'), PACKAGES)).toEndWith(
+      '\nerror: script "test" exited with code 1'
+    );
   });
 
   test('returns the output as it came when nothing in it can be told apart', () => {
-    expect(trimTests('something went wrong')).toBe('something went wrong');
+    expect(trimTests('something went wrong', PACKAGES)).toBe('something went wrong');
   });
 });
 
@@ -189,14 +196,26 @@ describe('capLines', () => {
 describe('trimFailure', () => {
   test('trims a failed Tests to the failing tests', () => {
     expect(
-      trimFailure('tests', [...GAMMA, ...ALPHA].join('\n'), 'bun run verify -v')
+      trimFailure('tests', [...GAMMA, ...ALPHA].join('\n'), 'bun run verify -v', PACKAGES)
     ).not.toContain('gamma');
+  });
+
+  test('tells a package by the name its manifest gives, scoped or not', () => {
+    const output = [
+      'billing test: src/a.unit.spec.ts:',
+      'billing test: (fail) thing > fails [0.12ms]',
+      'billing test: Exited with code 1'
+    ];
+
+    const trimmed = trimFailure('tests', output.join('\n'), 'bun run verify -v', ['billing']);
+
+    expect(trimmed).toBe('billing\nsrc/a.unit.spec.ts:\n(fail) thing > fails [0.12ms]');
   });
 
   test('only caps the output of another check', () => {
     const output = Array.from({ length: 200 }, (_, index) => `@bfloo/cli check: problem ${index}`);
 
-    const trimmed = trimFailure('types', output.join('\n'), 'bun run verify -v');
+    const trimmed = trimFailure('types', output.join('\n'), 'bun run verify -v', PACKAGES);
 
     expect(trimmed.split('\n')).toHaveLength(MAX_LINES);
     expect(trimmed.startsWith('@bfloo/cli check: problem 0\n')).toBe(true);
@@ -205,7 +224,7 @@ describe('trimFailure', () => {
   test('cuts nothing in CI, where every line of another check stays', () => {
     const output = Array.from({ length: 400 }, (_, index) => `@bfloo/cli check: problem ${index}`);
 
-    const trimmed = trimFailure('types', output.join('\n'), 'bun run verify -v', true);
+    const trimmed = trimFailure('types', output.join('\n'), 'bun run verify -v', PACKAGES, true);
 
     expect(trimmed).toBe(output.join('\n'));
   });
@@ -222,7 +241,7 @@ describe('trimFailure', () => {
       '@bfloo/cli test: Exited with code 1'
     ].join('\n');
 
-    const lines = trimFailure('tests', output, 'bun run verify -v', true).split('\n');
+    const lines = trimFailure('tests', output, 'bun run verify -v', PACKAGES, true).split('\n');
 
     expect(lines).toContain('Quick lane, PostgreSQL 18: 127 spec files, 8 workers');
     expect(lines.filter((line) => line.startsWith('error '))).toHaveLength(300);
@@ -238,7 +257,7 @@ describe('trimFailure', () => {
       '@bfloo/cli test: Ran 1 test across 1 file. [5.00ms]'
     ].join('\n');
 
-    expect(trimFailure('tests', output, 'bun run verify -v')).not.toContain('Quick lane');
+    expect(trimFailure('tests', output, 'bun run verify -v', PACKAGES)).not.toContain('Quick lane');
   });
 });
 
@@ -260,7 +279,7 @@ describe('trimTests, with lanes', () => {
       '@bfloo/cli test: Exited with code 1'
     ].join('\n');
 
-    const lines = trimTests(output, true).split('\n');
+    const lines = trimTests(output, PACKAGES, true).split('\n');
 
     expect(lines.filter((line) => line.includes(' lane'))).toEqual([
       'Quick lane, PostgreSQL 17: 2 spec files, one at a time',
@@ -279,7 +298,7 @@ describe('trimTests, with lanes', () => {
       '@bfloo/cli test: -------------------------------'
     ].join('\n');
 
-    expect(trimTests(output, true).split('\n').slice(0, 3)).toEqual([
+    expect(trimTests(output, PACKAGES, true).split('\n').slice(0, 3)).toEqual([
       '@bfloo/cli',
       'Quick lane, PostgreSQL 15: 2 spec files, 4 workers',
       'src/b.unit.spec.ts:'

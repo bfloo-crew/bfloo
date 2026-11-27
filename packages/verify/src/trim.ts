@@ -3,15 +3,21 @@
 // `bun run verify -v` always shows everything
 
 import { withoutControlCodes } from './plain-text.ts';
-import { FAILED_TEST, PACKAGE_LINE } from './workspace-lines.ts';
+import { TEST_CONTAINER_LANE, TEST_QUICK_LANE } from './test-notes.ts';
+import { FAILED_TEST, packageLinesOf } from './workspace-lines.ts';
 
 /** The most lines a failed check's report holds, its last line saying what was left out. */
 export const MAX_LINES = 150;
 
-// The line the test script says as a lane starts (`sayLane` in the harness's run.ts), such as
-// `Quick lane, PostgreSQL 18: 127 spec files, 8 workers`: the lane's name, which holds the major
-// for another than the primary's, then how many files and how it runs
-const LANE_LINE = /^(?:Quick|Container) lane(?:, PostgreSQL \d+)?: \d+ spec files?, /;
+/**
+ * The line the test script says as a lane starts (`laneLineOf` in the harness), such as
+ * `Quick lane, PostgreSQL 18: 127 spec files, 8 workers`: a lane's name, which holds the major for
+ * another than the primary's, then how many files and how it runs. Built from the lanes' names
+ * verify holds (`test-notes.ts`), which a spec holds equal to the harness's.
+ */
+export const LANE_LINE = new RegExp(
+  `^(?:${[TEST_QUICK_LANE, TEST_CONTAINER_LANE].join('|')})(?:, PostgreSQL \\d+)?: \\d+ spec files?, `
+);
 
 // The line naming the file a block of output belongs to: `src/a.unit.spec.ts:`
 const FILE_HEADER = /^\S+\.[cm]?[jt]sx?:$/;
@@ -123,19 +129,20 @@ function failedTests(lines: readonly string[], inCi: boolean): string[] | undefi
 }
 
 // Splits `bun run --workspaces` output by package, each in the order it first wrote
-function groupsOf(output: string): Group[] {
+function groupsOf(output: string, packages: readonly string[]): Group[] {
   const groups = new Map<string, Group>();
+  const packageLine = packageLinesOf(packages);
   for (const raw of output.split('\n')) {
     // Colour codes would hide a line from the patterns; the output is made safe already, and this
     // keeps the trim right for output that wasn't
     const line = withoutControlCodes(raw);
-    const match = PACKAGE_LINE.exec(line);
-    const key = match?.[1] ?? '';
+    const found = packageLine(line);
+    const key = found?.name ?? '';
     const group = groups.get(key) ?? {
-      heading: match === null ? undefined : key,
+      heading: found === undefined ? undefined : key,
       lines: []
     };
-    group.lines.push(match === null ? line : (match[2] ?? ''));
+    group.lines.push(found === undefined ? line : found.text);
     groups.set(key, group);
   }
   return [...groups.values()];
@@ -163,15 +170,17 @@ function tidy(lines: readonly string[]): string[] {
  *
  * @param output - What `bun run test` printed, each line prefixed by its package as
  * `bun run --workspaces` does.
+ * @param packages - The names of the packages with a test script, from their package.json, which
+ * tell a package's lines from the rest.
  * @param inCi - Whether this is CI, where each failure also keeps the line of the lane it ran in,
  * such as `Quick lane, PostgreSQL 18: 127 spec files, 8 workers`, once for the lane's first
  * failure.
  * @returns The output, trimmed.
  */
-export function trimTests(output: string, inCi = false): string {
+export function trimTests(output: string, packages: readonly string[], inCi = false): string {
   // 1. Each package on its own, and what to show of each
   const shown: string[] = [];
-  for (const { heading, lines } of groupsOf(output)) {
+  for (const { heading, lines } of groupsOf(output, packages)) {
     // 1a. A package that ended with code 0 and printed no failure has nothing to show
     const failed = failedTests(lines, inCi);
     if (failed === undefined && lines.some((line) => line === 'Exited with code 0')) {
@@ -218,11 +227,19 @@ export function capLines(output: string, pointer: string): string {
  * @param name - Which check failed, as `tests` or `lint`.
  * @param output - What it printed, tidied.
  * @param pointer - The command that shows everything, for the last line when lines were cut.
+ * @param packages - The names of the packages with a test script, which tell the tests' lines by
+ * package; only the tests' output is read by them.
  * @param inCi - Whether this is CI. It changes two things: no check's output is cut to
  * {@link MAX_LINES}, and a failed test keeps the line of the lane it ran in.
  * @returns The output for the report.
  */
-export function trimFailure(name: string, output: string, pointer: string, inCi = false): string {
-  const trimmed = name === 'tests' ? trimTests(output, inCi) : output;
+export function trimFailure(
+  name: string,
+  output: string,
+  pointer: string,
+  packages: readonly string[],
+  inCi = false
+): string {
+  const trimmed = name === 'tests' ? trimTests(output, packages, inCi) : output;
   return inCi ? trimmed : capLines(trimmed, pointer);
 }

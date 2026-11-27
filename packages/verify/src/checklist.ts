@@ -8,6 +8,7 @@ import { count } from './count.ts';
 import { lockedPackages, lockfileProblems, readManifests, strayLockfiles } from './lockfile.ts';
 import type { CheckName } from './options.ts';
 import { withoutControlCodes } from './plain-text.ts';
+import { type CountProblem, countProblem, type SpecCount } from './spec-count.ts';
 import {
   TEST_COUNT_ONLY_VARIABLE,
   TEST_PROGRESS_VARIABLE,
@@ -15,11 +16,12 @@ import {
   withTestNotes
 } from './test-notes.ts';
 import {
-  announcedFiles,
+  announcedByPackage,
   createTestProgress,
   type TestResult,
   testsDetail
 } from './test-progress.ts';
+import { workspaceTests } from './workspace-scripts.ts';
 
 // The repository's root, where every script runs and the files checked sit
 const ROOT = join(import.meta.dirname, '..', '..', '..');
@@ -37,10 +39,23 @@ export interface Outcome {
   /** Whether the output is already laid out for the report, so it is shown whole, never trimmed. */
   shaped?: boolean;
   /**
+   * What verify itself adds under the output of a tool that failed, shown whole after the output
+   * is trimmed, such as the line saying the count of spec files failed too.
+   */
+  after?: string;
+  /** The exit code of the tool the check ran, for a check that runs one. */
+  exitCode?: number;
+  /**
    * The paths of the logs the failed test runs wrote with their whole output; the report ends with
    * a line for each, which is never trimmed, and a CI run prints their content.
    */
   failureLogs?: string[];
+  /**
+   * The names of the workspace packages whose lines the output holds, from their package.json:
+   * what tells a package's lines from the rest when the output is trimmed. Only the Tests check
+   * has them.
+   */
+  packages?: string[];
 }
 
 /** One check: its name, its label on the checklist, and how it runs. */
@@ -174,7 +189,12 @@ export async function runTool(
   running = undefined;
 
   // 3. Passed when it exited 0, with what it printed cleaned up for the report
-  return { passed: code === 0, output: sanitize(`${stdout}\n${stderr}`), streamed: beVerbose };
+  return {
+    passed: code === 0,
+    output: sanitize(`${stdout}\n${stderr}`),
+    streamed: beVerbose,
+    exitCode: code
+  };
 }
 
 // The Bun running verify against the version package.json pins
@@ -264,29 +284,56 @@ async function formatting(beVerbose: boolean): Promise<Outcome> {
   };
 }
 
+// What the Tests check's report ends with when a package's test script breaks the rule
+const TEST_SCRIPT_RULE =
+  "A package's test script is bfloo-test, so the test harness runs it (docs/testing/README.md).";
+
 // How often the progress file is read while the tests run, in milliseconds
 const PROGRESS_POLL_MS = 250;
 
-// The run's total of spec files, for the shares: the test script run once with
-// BFLOO_TEST_COUNT_ONLY, which announces each package's files and runs nothing, and the numbers it
-// announced added up. None when that run fails or announces nothing: the shares are then left out,
-// and the check is never failed for it
-async function countSpecFiles(): Promise<number | undefined> {
-  try {
-    const { result } = await withTestNotes(async (env) => {
-      // 1. The count only run, its output not kept
-      const counted = await script('test', false, { ...env, [TEST_COUNT_ONLY_VARIABLE]: '1' });
+// How many of the count's last lines are kept to say why it failed
+const COUNT_LINES = 10;
 
-      // 2. What it announced, when it ended well
+// Each package's spec files, for the progress and the shares: the test script run once with
+// BFLOO_TEST_COUNT_ONLY, which announces each package's files and runs nothing. A count that could
+// not be made says why: its run exited non-zero, a package with a test script announced nothing in
+// it, or it could not be run at all; the Tests check fails for it (`countProblem`)
+async function countSpecFiles(names: readonly string[]): Promise<SpecCount> {
+  try {
+    const { result } = await withTestNotes(async (env): Promise<SpecCount> => {
+      // 1. The count only run, and what each package announced in it
+      const counted = await script('test', false, { ...env, [TEST_COUNT_ONLY_VARIABLE]: '1' });
       const file = env[TEST_PROGRESS_VARIABLE];
-      return counted.passed && file !== undefined && existsSync(file)
-        ? announcedFiles(readFileSync(file, 'utf8'))
-        : 0;
+      const files =
+        file !== undefined && existsSync(file)
+          ? announcedByPackage(readFileSync(file, 'utf8'))
+          : new Map<string, number>();
+
+      // 2. Its last lines, which say why when it failed
+      const lines = (counted.output ?? '')
+        .split('\n')
+        .filter((line) => line.trim() !== '')
+        .slice(-COUNT_LINES);
+
+      // 3. A run that exited non-zero, or a package with a test script that announced nothing
+      if (!counted.passed) {
+        return {
+          files,
+          failure: { reason: `its run exited with code ${counted.exitCode}`, lines }
+        };
+      }
+      const silent = names.filter((name) => !files.has(name));
+      return silent.length === 0
+        ? { files }
+        : { files, failure: { reason: `${silent.join(', ')} announced no spec files`, lines } };
     });
-    return result > 0 ? result : undefined;
-  } catch {
-    // A count that could not be made is no reason to fail the tests
-    return undefined;
+    return result;
+  } catch (error) {
+    // A count that could not be run at all fails the check, with what stopped it
+    return {
+      files: new Map<string, number>(),
+      failure: { reason: 'it could not be run', lines: [String(error)] }
+    };
   }
 }
 
@@ -299,17 +346,34 @@ async function tests(
   live?: (detail: string) => void,
   share?: (percent: number) => void
 ): Promise<Outcome> {
-  // 1. The run's total of spec files, counted first only where the shares are shown; and a reader
-  // of what the run writes (verbose output goes straight to the terminal, so there is nothing to
-  // read). It knows only what this run does: never a count remembered from an earlier one
-  const total = share === undefined || beVerbose ? undefined : await countSpecFiles();
+  // 1. The rule about the packages' test scripts, before anything runs: a package off the harness
+  // would run no setup, write no progress and, with no name, have its lines read as nobody's
+  const { names, problems } = workspaceTests(await readManifests(ROOT));
+  // A signal that came while the manifests were read stops the check before the count starts
+  if (halted) {
+    return { passed: false, detail: 'stopped', output: '' };
+  }
+  if (problems.length > 0) {
+    return {
+      passed: false,
+      detail: count(problems.length, 'test script problem'),
+      output: [...problems, TEST_SCRIPT_RULE].join('\n'),
+      shaped: true
+    };
+  }
+
+  // 2. Each package's spec files, counted first on every run, so the progress rests on a number
+  // the real run is then held to; and a reader of what the run writes. It knows only what this run
+  // does: never a count remembered from an earlier one. A count that could not be made gives no
+  // shares
+  const specs = await countSpecFiles(names);
   // A signal that came during the count stops the check before the real run starts
   if (halted) {
     return { passed: false, detail: 'stopped', output: '' };
   }
-  const progress = createTestProgress(total);
+  const progress = createTestProgress(specs.failure === undefined ? specs.files : undefined, names);
 
-  // 2. The run, its progress file read every few hundred milliseconds while it runs
+  // 3. The run, its progress file read every few hundred milliseconds while it runs
   const { result, notes } = await withTestNotes(async (env) => {
     const file = env[TEST_PROGRESS_VARIABLE];
     const poll = () => {
@@ -340,7 +404,20 @@ async function tests(
       clearInterval(timer);
     }
   });
-  return finishTests(result, progress.result(), notes, beVerbose, progress.failureLogs());
+
+  // 4. How it ended, the count held to what each package announced as its real run started (the
+  // progress file was read once more as the run ended, in `-v` too)
+  return {
+    ...finishTests(
+      result,
+      progress.result(),
+      notes,
+      beVerbose,
+      progress.failureLogs(),
+      countProblem(specs, progress.announcements(), result.passed)
+    ),
+    packages: names
+  };
 }
 
 /**
@@ -351,6 +428,9 @@ async function tests(
  * @param notes - The lines the script noted.
  * @param beVerbose - Whether the output streamed, so there is no count to show.
  * @param logs - The paths of the logs the failed runs wrote, as the progress file named them.
+ * @param problem - What is wrong with the count of spec files, if anything: a run that passed then
+ * fails with the problem as its output and its words on the Tests line, and a run that failed
+ * keeps its detail and failure, with the problem added under them.
  * @returns The outcome, with the logs' paths when it failed.
  */
 export function finishTests(
@@ -358,20 +438,36 @@ export function finishTests(
   summary: TestResult,
   notes: readonly string[],
   beVerbose: boolean,
-  logs: readonly string[] = []
+  logs: readonly string[] = [],
+  problem?: CountProblem
 ): Outcome {
   // 1. The logs of a failed run, which the report points at; a passed run has none to show
   const failureLogs = result.passed || logs.length === 0 ? {} : { failureLogs: [...logs] };
 
-  // 2. Verbose output went to the terminal: only the notes are added
-  if (beVerbose) {
-    return withNotes({ ...result, ...failureLogs }, notes);
-  }
+  // 2. The run's own outcome. Verbose output went to the terminal, so there is no count; otherwise
+  // the Tests line's count: a run that failed with no test counted as failed (a build, a file that
+  // didn't load) says so, or its count alone would read as a pass
+  const ended: Outcome = beVerbose
+    ? { ...result, ...failureLogs }
+    : { ...result, ...failureLogs, detail: testsDetail(result.passed, summary) };
 
-  // 3. What it came to: the Tests line's count. A run that failed with no test counted as failed
-  // (a build, a file that didn't load) says so, or its count alone would read as a pass
+  // 3. A count that is wrong: the words join the count of a run that passed, which is now a
+  // failure shown whole (even when verbose, where it was not streamed); a run that failed keeps
+  // its detail and its output, the problem added under them
+  if (problem === undefined) {
+    return withNotes(ended, notes);
+  }
   return withNotes(
-    { ...result, ...failureLogs, detail: testsDetail(result.passed, summary) },
+    result.passed
+      ? {
+          ...ended,
+          passed: false,
+          detail: [ended.detail, problem.words].filter(Boolean).join(', '),
+          output: problem.report,
+          shaped: true,
+          streamed: false
+        }
+      : { ...ended, after: problem.addendum },
     notes
   );
 }

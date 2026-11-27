@@ -55,9 +55,12 @@ open an issue first, so the approach is agreed before you spend time on the code
    it runs, the Tests line how many tests have passed; a check that failed shows its output
    trimmed (the failing tests, at most 150 lines). In CI it prints one line per check, a line each
    time the run has done another tenth of its test files (about fifteen lines for a passing run in
-   all), and a failure whole, with its lane and the log. `bun run verify -v` shows everything, in
-   CI too, `bun run verify -q` only the verdict and any failure (for a script or an AI agent), and
-   check names run just those, such as `bun run verify types lint` (the Bun version always first;
+   all), and a failure whole, with its lane and the log. The Tests check counts the test files
+   first, on every run, and fails if the count could not be made or a package then runs another
+   number of files than counted (it says which, with the numbers). `bun run verify -v` shows
+   everything, in CI too, `bun run verify -q` only the verdict and any failure (for a script or
+   an AI agent), and check names run just those, such as `bun run verify types lint` (the Bun
+   version always first;
    the names are `bun`, `lockfile`, `formatting`, `types`, `lint`, `tests`). The pre-push hook
    runs all of them.
 4. Open the pull request against `main`, as a draft while it's still in progress. The template

@@ -8,7 +8,9 @@
 // `CI` variable set) is quiet the way a pipe is, and `-v` still streams there: one line per check
 // as it ends, and, while the Tests check runs, a line each time the run has done another tenth of
 // its spec files (`40% of spec files`, as the checklist's own lines, at most nine, 100% left to the
-// check's own line), against a total the test script counts first in a run of its own; a failure is
+// check's own line), against a total the test script counts first, in a run of its own on every
+// run, which is then held to what each package announces as its real run starts (a count that
+// could not be made, or that the run disagrees with, fails the Tests check); a failure is
 // not cut to 150 lines, every failing test is shown whole with the lane it ran in. Exit code: 0
 // when every check passed, 1 when one failed, 2 for a wrong call, 130 when stopped with Ctrl+C, 143
 // when stopped with SIGTERM. The pre-push hook runs it bare, before each push, and CI on a pull
@@ -216,11 +218,15 @@ async function run(call: Call): Promise<number> {
           ? '(its output is in the log, above the checklist)'
           : outcome.shaped
             ? (outcome.output ?? '')
-            : trimFailure(check.name, outcome.output ?? '', pointer, ci);
+            : trimFailure(check.name, outcome.output ?? '', pointer, outcome.packages ?? [], ci);
+        // What verify itself adds under a tool's failure (the count of spec files that failed
+        // too), whole and after the trimming, so it is never cut away
+        const added = (text: string) =>
+          outcome.after === undefined ? text : `${text}\n\n${outcome.after}`;
         // The logs of the failed tests named last, which the trimming never cuts, and in CI, where
         // the job's log is all that is kept, their content in collapsed groups, unless `--quiet`
         const { output, groups } = failureLogReport(
-          shown,
+          added(shown),
           outcome.failureLogs ?? [],
           { ci, quiet: call.quiet },
           readLog
@@ -228,15 +234,17 @@ async function run(call: Call): Promise<number> {
         for (const group of groups) {
           console.log(group);
         }
-        // The same for GitHub's summary page, the failure's own text cut to 150 lines before the
-        // lines naming the logs are added, so those are always there
+        // The same for GitHub's summary page, the failure's own text cut to 150 lines before what
+        // verify adds and the lines naming the logs, so those are always there
         const summary = plain(
-          withFailureLogs(capLines(plain(shown), pointer), outcome.failureLogs ?? [])
+          withFailureLogs(added(capLines(plain(shown), pointer)), outcome.failureLogs ?? [])
         );
         failures.push({ label: check.label, detail: outcome.detail, output, summary });
-        // Verbose output streamed already, but a check of verify's own prints nothing as it runs
-        if (verbose && !outcome.streamed) {
-          console.log(`✗ ${check.label}:\n${(outcome.output ?? '').replace(/^/gm, '  ')}`);
+        // Verbose output streamed already, but a check of verify's own prints nothing as it runs,
+        // and what verify adds under a streamed failure is not in the log above
+        if (verbose && (!outcome.streamed || outcome.after !== undefined)) {
+          const text = outcome.streamed ? (outcome.after ?? '') : added(outcome.output ?? '');
+          console.log(`✗ ${check.label}:\n${text.replace(/^/gm, '  ')}`);
         }
       }
     }
