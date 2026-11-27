@@ -1110,7 +1110,8 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   commands, the number of workers, the PostgreSQL specs found by their import of
   `describePostgres`, the path of the Dockerfile that pins the images, the skip report),
   `runner/versions.ts` (which majors a run takes, the files that hold a suite for every major,
-  the passes and the files of each, the lane's name for a pass, the list of waiting suites),
+  the passes and the files of each, the flags of each pass, the lane's name for a pass, the list of
+  waiting suites),
   `runner/docker-guard.ts` (the stand-in `docker` first on the quick lane's `PATH`),
   `runner/container.ts` (the PostgreSQL container through the
   `docker` command, started with 300 connections), `runner/tls.ts` (the run's certificates),

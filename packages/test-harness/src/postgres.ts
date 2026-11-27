@@ -23,6 +23,7 @@ import {
   TEST_ROLE_PREFIX,
   TLS_ONLY_GROUP,
   TLS_SKIPPED_VARIABLE,
+  versionSuffixOf,
   WAITING_LOG_VARIABLE
 } from './harness-env.ts';
 import { requireTest } from './test-state.ts';
@@ -163,9 +164,10 @@ export interface PostgresSuiteOptions {
    * skip, and nothing lists it). `'every'`: every server the run starts, one for each major it
    * takes, and the suite's title ends with ` (PostgreSQL <major>)`, so a failure names its version.
    * Use it for a suite whose result can depend on the version, and no other: a suite that runs on
-   * every major costs a pass for its file. A file with such a suite runs in full on each extra
-   * major, so its plain tests and `describe`s run again too; only plain `describePostgres` suites
-   * are skipped there.
+   * every major costs a pass for its file. A pass on another major than the primary runs only the
+   * tests of the suites whose title carries its version (the test script gives it a name pattern),
+   * so the file's other suites, plain `describe`s and `describePostgres` suites alike, run on the
+   * primary only.
    */
   versions?: 'every';
   /**
@@ -219,9 +221,13 @@ function optionsProblem(options: PostgresSuiteOptions): string | undefined {
 }
 
 // A suite that is one failing test, for a run set up or a suite declared wrong, so it can't pass
-// as one that was skipped
-function failingSuite(name: string, title: string, message: string): void {
-  describe(name, () => {
+// as one that was skipped. A suite for every major carries every major's suffix, so no pass's name
+// pattern drops it: the major of the server is unknown where it fails, and a pass that filtered it
+// out would match no test and go green
+function failingSuite(name: string, title: string, message: string, every: boolean): void {
+  // The suite's title: the name, with every major's suffix for a suite for every major
+  const suites = every ? `${name} ${POSTGRES_MAJORS.map(versionSuffixOf).join(' ')}` : name;
+  describe(suites, () => {
     test(title, () => {
       throw new Error(message);
     });
@@ -257,14 +263,19 @@ export function describePostgres(
   // 1. Options that can't go together: the suite is one failing test saying so
   const wrong = optionsProblem(options);
   if (wrong !== undefined) {
-    failingSuite(name, 'is declared with options that fit', wrong);
+    failingSuite(name, 'is declared with options that fit', wrong, options.versions === 'every');
     return;
   }
 
   // 2. A server that can't be used: the suite is one failing test saying why
   const found = serverFor('describePostgres', options.tls === true);
   if ('problem' in found) {
-    failingSuite(name, 'needs PostgreSQL from the test script', found.problem);
+    failingSuite(
+      name,
+      'needs PostgreSQL from the test script',
+      found.problem,
+      options.versions === 'every'
+    );
     return;
   }
 
@@ -291,7 +302,7 @@ export function describePostgres(
 
   // 5. A suite for every major, under a title that names its version. One that starts from a major
   // is skipped on an older server, logged nowhere
-  const title = `${name} (PostgreSQL ${found.major})`;
+  const title = `${name} ${versionSuffixOf(found.major)}`;
   if (options.from !== undefined && found.major < options.from) {
     describe.skip(title, body);
     return;

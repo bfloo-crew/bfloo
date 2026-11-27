@@ -14,7 +14,7 @@ import { imagesFrom, PRIMARY_MAJOR } from './harness-env.ts';
 import { describePostgres } from './postgres.ts';
 import { runProcess } from './process.ts';
 import { HARNESS_FOLDER, POSTGRES_DOCKERFILE, RUN_LABEL } from './runner/plan.ts';
-import { primaryOnlyNote } from './runner/versions.ts';
+import { flagsOfPass, primaryOnlyNote } from './runner/versions.ts';
 import { tempFolder } from './temp-folder.ts';
 import { project } from './test/project.fixtures.ts';
 import { RUN_SCRIPT, SLOW, testScript } from './test/run-script.fixtures.ts';
@@ -478,9 +478,33 @@ const versionsSpec = (inEvery = '') =>
   "  test('works', async () => { await noted('waiting'); });\n" +
   `}, { ${EVERY_OPTION}, waits: 'TODO(spec): later' });\n`;
 
+// A spec file of two suites, each with one test that notes itself in ran.log: a suite declared for
+// every major, and a plain `describe` that needs no server (its line has major 0 and port 0). Their
+// tests are named `everything works` and `serverless works`, for a test name pattern to tell apart
+const serverlessSpec =
+  "import { describe, expect, test } from 'bun:test';\n" +
+  "import { appendFileSync } from 'node:fs';\n" +
+  `import { describePostgres, freshDatabase } from '${HARNESS_INDEX}';\n` +
+  "describePostgres('everything', () => {\n" +
+  "  test('works', async () => {\n" +
+  '    const { connection } = await freshDatabase();\n' +
+  '    appendFileSync("ran.log", `every ${connection.major} ${connection.port}\\n`);\n' +
+  '    expect(connection.major).toBeGreaterThan(0);\n' +
+  '  });\n' +
+  `}, { ${EVERY_OPTION} });\n` +
+  "describe('serverless', () => {\n" +
+  "  test('works', () => {\n" +
+  "    appendFileSync('ran.log', 'serverless 0 0\\n');\n" +
+  '    expect(1).toBe(1);\n' +
+  '  });\n' +
+  '});\n';
+
 // What ran.log of a nested run says ran, as `<kind> <major>`, in order, and the ports of the
-// servers it ran against
+// servers it ran against; nothing ran when the run wrote no ran.log
 function ranIn(folder: string): { ran: string[]; ports: string[] } {
+  if (!existsSync(join(folder, 'ran.log'))) {
+    return { ran: [], ports: [] };
+  }
   const lines = readFileSync(join(folder, 'ran.log'), 'utf8').split('\n').filter(Boolean);
   return {
     ran: lines.map((line) => line.split(' ').slice(0, 2).join(' ')),
@@ -659,6 +683,99 @@ describePostgres('the test script, over the PostgreSQL majors', () => {
   );
 
   test(
+    "runs on the primary major's pass every suite of a file",
+    async () => {
+      const folder = project({ 'src/a.integration.spec.ts': serverlessSpec });
+
+      const run = await testScript(folder, ['src/a.integration'], dockerEnvironment());
+      const { ran, ports } = ranIn(folder);
+
+      expect({
+        exitCode: run.exitCode,
+        ran,
+        containersLeft: ports.map(publishing).join('')
+      }).toEqual({ exitCode: 0, ran: ['every 16', 'serverless 0'], containersLeft: '' });
+    },
+    SLOW
+  );
+
+  test(
+    "runs on another major's pass only the suite for every major",
+    async () => {
+      const folder = project({ 'src/a.integration.spec.ts': serverlessSpec });
+
+      const run = await testScript(folder, [], {
+        ...dockerEnvironment(),
+        BFLOO_TEST_POSTGRES_VERSIONS: '17'
+      });
+      const { ran, ports } = ranIn(folder);
+
+      expect({
+        exitCode: run.exitCode,
+        ran,
+        containersLeft: ports.map(publishing).join('')
+      }).toEqual({ exitCode: 0, ran: ['every 17'], containersLeft: '' });
+    },
+    SLOW
+  );
+
+  test(
+    "joins the person's -t to the version's pattern on another major's pass",
+    async () => {
+      const folder = project({ 'src/a.integration.spec.ts': serverlessSpec });
+
+      const run = await testScript(folder, ['-t', 'everything'], {
+        ...dockerEnvironment(),
+        BFLOO_TEST_POSTGRES_VERSIONS: '17'
+      });
+
+      expect([run.exitCode, ranIn(folder).ran]).toEqual([0, ['every 17']]);
+    },
+    SLOW
+  );
+
+  test(
+    "passes when the person's -t matches no test of another major's pass",
+    async () => {
+      const folder = project({ 'src/a.integration.spec.ts': serverlessSpec });
+
+      const run = await testScript(folder, ['-t', 'serverless'], {
+        ...dockerEnvironment(),
+        BFLOO_TEST_POSTGRES_VERSIONS: '17'
+      });
+
+      expect([run.exitCode, ranIn(folder).ran]).toEqual([0, []]);
+    },
+    SLOW
+  );
+
+  test(
+    "reads an empty BFLOO_TEST_POSTGRES_VERSIONS as unset: a run given a path takes the primary major's pass alone",
+    async () => {
+      const folder = project({ 'src/a.integration.spec.ts': versionsSpec() });
+
+      const run = await testScript(folder, ['src/a.integration'], {
+        ...dockerEnvironment(),
+        BFLOO_TEST_POSTGRES_VERSIONS: ''
+      });
+      const { ran, ports } = ranIn(folder);
+
+      expect({
+        exitCode: run.exitCode,
+        ran,
+        containersLeft: ports.map(publishing).join(''),
+        said: run.stderr.startsWith(`${primaryOnlyNote()}\nQuick lane: 1 spec file`)
+      }).toEqual({
+        exitCode: 0,
+        ran: ['every 16', 'plain 16', 'waiting 16'],
+        containersLeft: '',
+        said: true
+      });
+    },
+    SLOW
+  );
+
+  test(
     "names the version of a suite for every major that fails on one, in the output and in the run's log, and runs the passes after it",
     async () => {
       const folder = project({
@@ -691,7 +808,7 @@ describePostgres('the test script, over the PostgreSQL majors', () => {
 
 // These end the run before a server starts, or need none, so no Docker is needed
 describe('the test script, given the PostgreSQL majors to take', () => {
-  test.each([{ value: '' }, { value: '14' }, { value: 'every' }, { value: '17,18' }])(
+  test.each([{ value: '14' }, { value: 'every' }, { value: '17,18' }])(
     'refuses the value $value of BFLOO_TEST_POSTGRES_VERSIONS before any build or container, with exit code 1',
     async ({ value }) => {
       const folder = project({
@@ -1817,6 +1934,45 @@ describe('describePostgres asking for TLS, given a server described wrong', () =
 
       expect(run.exitCode).toBe(1);
       expect(run.stderr).toContain(said);
+    },
+    SLOW
+  );
+});
+
+// A pass on another major than the primary, given a server without TLS, for a suite for every
+// major that asks for it: the suite must fail there, and not be filtered out of the pass
+describe('describePostgres for every major asking for TLS, in the pass of another major', () => {
+  test(
+    'fails the pass when the server has no TLS, and names the problem',
+    async () => {
+      const folder = project({
+        'src/a.integration.spec.ts':
+          "import { expect, test } from 'bun:test';\n" +
+          `import { describePostgres } from '${HARNESS_INDEX}';\n` +
+          "describePostgres('encrypted', () => {\n" +
+          "  test('runs', () => { expect(true).toBe(true); });\n" +
+          `}, { tls: true, ${EVERY_OPTION} });\n`
+      });
+      const server = {
+        host: '127.0.0.1',
+        port: 1,
+        user: 'postgres',
+        password: 'unused',
+        major: 17
+      };
+
+      // The flags the pass of PostgreSQL 17 gives bun test, for a run with no test name pattern
+      const run = await runProcess(
+        [process.execPath, 'test', '--no-env-file', '--pass-with-no-tests', ...flagsOfPass([], 17)],
+        {
+          cwd: folder,
+          env: { BFLOO_TEST_HARNESS: '1', BFLOO_TEST_POSTGRES: JSON.stringify(server) },
+          timeout: 15_000
+        }
+      );
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toContain('found a PostgreSQL without TLS');
     },
     SLOW
   );

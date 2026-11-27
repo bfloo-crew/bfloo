@@ -127,7 +127,7 @@ on a server of its own and under the same lane rules:
 // Plain: runs once, on 16
 describePostgres('what a pooled connection does', () => { … });
 
-// Every major: runs on 15, 16, 17 and 18, each title ending with its version
+// Every major: runs on 15 to 18, its title ending with the version
 describePostgres('what the catalog holds', () => { … }, { versions: 'every' });
 
 // Every major in principle, but waiting: runs on 16 only, and is skipped and logged on the others
@@ -143,6 +143,11 @@ describePostgres('what 18 does with a virtual column', () => { … }, {
   from: 18
 });
 ```
+
+On 15, 17 and 18 a pass runs only the suites for every major: the other suites of the file,
+server-less ones included, run on 16 only. Each pass's lane line names its version
+(`Quick lane, PostgreSQL 17: 12 spec files`), and a failing test's suite title ends with it, as
+only failures print titles.
 
 `from` is for a suite that states what a feature does that only that major and later ones have:
 on an older server it is skipped and written nowhere (it is no missing-Docker skip and no waiting
@@ -168,9 +173,10 @@ test('names the clones of a foreign key', async () => {
 });
 ```
 
-The cost: a whole run takes about 3m 09s (it took 2m 23s with one major, as of 2026-11-25). A run
-given a path or `-t` takes one pass, on 16, and says so when a file it runs has `every` suites. To
-see one version's result, name it (or `all` for the four):
+The cost: a whole run starts three more servers, one after another, and runs the version suites
+again on each. A run given a path or `-t` takes one pass, on 16, and says so when a file it runs
+has `every` suites. To see one version's result,
+name it (or `all` for the four):
 
 ```sh
 BFLOO_TEST_POSTGRES_VERSIONS=15 bun run --filter @bfloo/cli test <file>

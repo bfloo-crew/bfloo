@@ -214,11 +214,13 @@ The script lists the package's spec files itself and runs them in two lanes, eac
 - **Passes over PostgreSQL majors.** The lanes above are the pass over the primary major (16). A
   run also makes a pass over each other major (15, 17, 18), with a server of that major, one at a
   time, when a spec file holds a suite declared `describePostgres(…, { versions: 'every' })`: that
-  pass runs the quick-lane files that hold one, named `Quick lane, PostgreSQL 17`; a pass with no
-  such file is skipped, with no Docker call. A whole run (no path and no `-t`) takes all four
-  majors; a run given a path or `-t` takes 16, and says so when a selected spec file holds an
-  `every` suite; **`BFLOO_TEST_POSTGRES_VERSIONS`**, `all`
-  or one major (`15` to `18`), overrides both, and any other value is refused with exit code 1. A
+  pass runs the quick-lane files that hold one, named `Quick lane, PostgreSQL 17`, and in them
+  only the tests of the suites whose title ends with its version (it adds a test name pattern,
+  joined to the person's own `-t` when there is one), so the file's other suites run on 16 only; a
+  pass with no such file is skipped, with no Docker call. A whole run (no path and no `-t`) takes
+  all four majors; a run given a path or `-t` takes 16, and says so when a selected spec file holds
+  an `every` suite; **`BFLOO_TEST_POSTGRES_VERSIONS`**, `all` or one major (`15` to `18`),
+  overrides both (empty counts as unset), and any other value is refused with exit code 1. A
   failing lane does not stop the next pass. A suite with a `waits` option runs on 16 only, and the
   run lists it at its end. A suite with a `from` option is skipped, unlisted, on the majors before
   it.
