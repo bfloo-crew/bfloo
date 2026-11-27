@@ -371,7 +371,8 @@ export interface WholeColumnFields {
 
 /**
  * Builds a column as the snapshot holds it, with every field. What `column` leaves out is a
- * plain column's: no default, identity, generation or collation, and no length modifier.
+ * plain column's: no default, identity, generation or collation, no length modifier, and a NOT
+ * NULL that is validated; a generated column it builds is a stored one.
  *
  * @param column - The fields that differ from a plain column's.
  * @returns The whole column, to compare with `toEqual`.
@@ -379,9 +380,11 @@ export interface WholeColumnFields {
 export function wholeColumn(column: WholeColumnFields) {
   return {
     ...column,
+    notNullValidated: true,
     default: column.default ?? null,
     identity: column.identity ?? null,
     generated: column.generated ?? null,
+    generatedKind: column.generated === undefined || column.generated === null ? null : 'stored',
     collation: column.collation ?? null,
     typeModifier: column.typeModifier ?? -1,
     defaultStored: column.defaultStored ?? null,
@@ -420,7 +423,7 @@ export function wholeTextColumn(
 
 /**
  * Builds a foreign key as the snapshot holds it, with every field. What `key` leaves out is a
- * plain key's: not deferrable, not deferred, validated, a simple match.
+ * plain key's: not deferrable, not deferred, validated, enforced, a simple match.
  *
  * @param key - The key's words and the fields that differ from a plain key's.
  * @returns The whole foreign key, to compare with `toEqual`.
@@ -448,6 +451,7 @@ export function wholeForeignKey(key: {
     deferrable: key.deferrable ?? false,
     deferred: key.deferred ?? false,
     validated: key.validated ?? true,
+    enforced: true,
     references: {
       tableOid: OID,
       namespace: key.to.namespace,
@@ -502,8 +506,9 @@ export function wholeIndex(index: {
 
 /**
  * Builds a constraint that is not a foreign key as the snapshot holds it, with every field. What
- * `constraint` leaves out is a plain one's: not deferrable, not deferred, validated, no stored
- * check, not NO INHERIT, and a backing index (`OID`) for a primary key, unique or exclusion constraint.
+ * `constraint` leaves out is a plain one's: not deferrable, not deferred, validated, enforced, no
+ * stored check, not NO INHERIT, and a backing index (`OID`) for a primary key, unique or exclusion
+ * constraint.
  *
  * @param constraint - The constraint's words and the fields that differ from a plain one's.
  * @returns The whole constraint, to compare with `toEqual`.
@@ -529,6 +534,7 @@ export function wholeConstraint(constraint: {
     deferrable: constraint.deferrable ?? false,
     deferred: constraint.deferred ?? false,
     validated: constraint.validated ?? true,
+    enforced: true,
     references: null,
     checkStored: constraint.checkStored ?? null,
     noInherit: constraint.noInherit ?? false,

@@ -4,11 +4,13 @@
 
 import { describe, expect, test } from 'bun:test';
 
+import { diffSnapshots } from '../diff/compare.ts';
 import type { Change, ColumnFieldChanges, ConstraintField } from '../diff/types.ts';
 import { at, CHANGES, constraint, enumAt, indexOf } from '../review/review.fixtures.ts';
 import type { SnapshotConstraint } from '../snapshot/types.ts';
 import { changeLine } from './change-words.ts';
 import { driftLine } from './drift-words.ts';
+import { withConstraints } from './drift.fixtures.ts';
 
 // A column of `t` that differs by the given fields
 function differs(fields: ColumnFieldChanges): Change {
@@ -248,6 +250,111 @@ describe('driftLine', () => {
     expect(told({}, ['definition'])).toBe(
       'Check constraint `c` on `t` differs: its stored form changes.'
     );
+  });
+
+  test('tells one state per side for a constraint that is NOT ENFORCED on one of them', () => {
+    const base = constraint('c', 'CHECK (a > 0)', { kind: 'check' });
+    const told = (before: Partial<SnapshotConstraint>, after: Partial<SnapshotConstraint>) =>
+      driftLine({
+        type: 'constraint-changed',
+        table: at('t'),
+        before: { ...base, ...before },
+        after: { ...base, ...after },
+        fields: ['enforced']
+      });
+    const off = { enforced: false, validated: false };
+
+    expect(told({}, off)).toBe(
+      'Check constraint `c` on `t` differs: NOT ENFORCED on the target, enforced expected.'
+    );
+    expect(told(off, {})).toBe(
+      'Check constraint `c` on `t` differs: enforced on the target, NOT ENFORCED expected.'
+    );
+    expect(told({ validated: false }, off)).toBe(
+      'Check constraint `c` on `t` differs: NOT ENFORCED on the target, enforced, NOT VALID expected.'
+    );
+    expect(told(off, { validated: false })).toBe(
+      'Check constraint `c` on `t` differs: enforced, NOT VALID on the target, NOT ENFORCED expected.'
+    );
+  });
+
+  test('never says a NOT ENFORCED difference twice, from the diff of two constraints', () => {
+    const base = constraint('c', 'CHECK (a > 0)', { kind: 'check' });
+    // PostgreSQL prints a NOT ENFORCED check with the words, so the printed definitions differ
+    const off = {
+      ...base,
+      enforced: false,
+      validated: false,
+      definition: `${base.definition} NOT ENFORCED`
+    };
+    const apart = { sameDatabase: false };
+
+    expect(
+      diffSnapshots(withConstraints(base), withConstraints(off), apart).map(driftLine)
+    ).toEqual([
+      'Check constraint `c` on `t` differs: NOT ENFORCED on the target, enforced expected.'
+    ]);
+    expect(
+      diffSnapshots(withConstraints(off), withConstraints(base), apart).map(driftLine)
+    ).toEqual([
+      'Check constraint `c` on `t` differs: enforced on the target, NOT ENFORCED expected.'
+    ]);
+  });
+
+  test('never says a NOT VALID difference twice, from the diff of two constraints', () => {
+    const base = constraint('c', 'CHECK (a > 0)', { kind: 'check' });
+    const notValid = {
+      ...base,
+      validated: false,
+      definition: `${base.definition} NOT VALID`
+    };
+    const apart = { sameDatabase: false };
+
+    expect(
+      diffSnapshots(withConstraints(base), withConstraints(notValid), apart).map(driftLine)
+    ).toEqual([
+      'Check constraint `c` on `t` differs: NOT VALID on the target, validated expected.'
+    ]);
+  });
+
+  test('tells a NOT NULL that is NOT VALID on the target, and its validity moving', () => {
+    expect(
+      driftLine({
+        type: 'column-changed',
+        table: at('t'),
+        column: 'c',
+        fields: { notNull: { before: false, after: true } },
+        notNullNotValid: true
+      })
+    ).toBe('Column `t.c` differs: NOT NULL (NOT VALID) on the target, nullable expected.');
+    expect(driftLine(differs({ notNullValidated: { before: false, after: true } }))).toBe(
+      'Column `t.c` differs: NOT NULL validated on the target, NOT VALID expected.'
+    );
+    expect(driftLine(differs({ notNullValidated: { before: true, after: false } }))).toBe(
+      'Column `t.c` differs: NOT NULL (NOT VALID) on the target, validated expected.'
+    );
+  });
+
+  test('tells a generation kind, and a virtual expression, on the target and as expected', () => {
+    expect(driftLine(differs({ generatedKind: { before: 'stored', after: 'virtual' } }))).toBe(
+      'Column `t.c` differs: generation virtual on the target, stored expected.'
+    );
+    expect(
+      driftLine(
+        differs({
+          generated: { before: null, after: 'a + 1' },
+          generatedKind: { before: null, after: 'virtual' }
+        })
+      )
+    ).toBe('Column `t.c` differs: virtual expression `a + 1` on the target, none expected.');
+    expect(
+      driftLine(
+        differs({
+          generated: { before: 'a + 1', after: null },
+          generatedKind: { before: 'virtual', after: null }
+        })
+      )
+    ).toBe('Column `t.c` differs: no virtual expression on the target, `a + 1` expected.');
   });
 
   test.each(FALLBACK_TYPES)('leaves %s in the words of changeLine', (type) => {

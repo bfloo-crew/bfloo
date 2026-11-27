@@ -3,7 +3,7 @@
 
 import type { SnapshotColumn } from '../snapshot/types.ts';
 import { byBytes } from './order.ts';
-import type { Change, ColumnFieldChanges, TableName } from './types.ts';
+import type { Change, ColumnChanged, ColumnFieldChanges, TableName } from './types.ts';
 
 // A change with the place it sorts at: its column's attnum, then its column's name
 interface Placed {
@@ -27,13 +27,15 @@ function sameDefaultAcrossDatabases(before: string | null, after: string | null)
   );
 }
 
-// The fields of a column that differ between its two snapshots; empty when none does. Within one
-// database a type and a collation differ by what PostgreSQL stores, and a default and a generation
-// expression by both what it stores and the printed text, as the printed text alone changes when
-// another object is renamed and the stored form alone when a type is cast again; across two, by
-// the printed text. The change carries the printed text either way, which is what a person is
-// shown. A column moved from an enum type to the same type made again (`madeAgain`) has not
-// changed its type, nor has one moved from its array type to the later's
+// The fields of a column that differ between its two snapshots; empty when none does. Whether it is
+// NOT NULL, and how a generated one is held (stored or virtual), are plain values; the validity of
+// its NOT NULL is compared only while it stays NOT NULL. Within one database a type and a
+// collation differ by what PostgreSQL stores, and a default and a generation expression by both
+// what it stores and the printed text, as the printed text alone changes when another object is
+// renamed and the stored form alone when a type is cast again; across two, by the printed text.
+// The change carries the printed text either way, which is what a person is shown. A column moved
+// from an enum type to the same type made again (`madeAgain`) has not changed its type, nor has
+// one moved from its array type to the later's
 function fieldsChanged(
   before: SnapshotColumn,
   after: SnapshotColumn,
@@ -52,6 +54,11 @@ function fieldsChanged(
   if (before.notNull !== after.notNull) {
     fields.notNull = { before: before.notNull, after: after.notNull };
   }
+  // Its validity counts only while the column stays NOT NULL: a NOT NULL added or dropped carries
+  // its validity as a fact of that change (`notNullNotValid`), never as a second change beside it
+  if (before.notNull && after.notNull && before.notNullValidated !== after.notNullValidated) {
+    fields.notNullValidated = { before: before.notNullValidated, after: after.notNullValidated };
+  }
 
   // The default, the identity and the generation expression change how a missing value is filled
   // (Within one database a change must also show in the printed text: ALTER COLUMN TYPE
@@ -67,6 +74,10 @@ function fieldsChanged(
     ? before.generatedStored !== after.generatedStored && before.generated !== after.generated
     : before.generated !== after.generated;
   if (generatedDiffers) fields.generated = { before: before.generated, after: after.generated };
+  // Whether a generated column is stored or virtual, a plain value in both databases
+  if (before.generatedKind !== after.generatedKind) {
+    fields.generatedKind = { before: before.generatedKind, after: after.generatedKind };
+  }
 
   // The collation changes how the column's text compares and sorts
   const collationDiffers = sameDatabase
@@ -131,10 +142,22 @@ export function diffColumns(
     // Same column, other fields: one change listing them
     const fields = fieldsChanged(old, column, sameDatabase, madeAgain);
     if (Object.keys(fields).length > 0) {
-      placed.push({
-        ...at,
-        change: { type: 'column-changed', table, column: column.name, fields }
-      });
+      const changed: ColumnChanged = { type: 'column-changed', table, column: column.name, fields };
+      // A NOT NULL added NOT VALID says so, as the change's own fact
+      if (fields.notNull?.after === true && !column.notNullValidated) {
+        changed.notNullNotValid = true;
+      }
+      // A type change says whether the column is NOT NULL now, as `fields` lists only a move
+      if (fields.type !== undefined) changed.notNull = column.notNull;
+      // A generated column says how it is held and computed now, as `fields` lists only a move
+      if (column.generatedKind !== null && column.generated !== null) {
+        changed.generation = {
+          kind: column.generatedKind,
+          expression: column.generated,
+          notNull: column.notNull
+        };
+      }
+      placed.push({ ...at, change: changed });
     }
   }
 

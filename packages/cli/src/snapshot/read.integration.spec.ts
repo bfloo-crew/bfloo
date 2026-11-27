@@ -70,16 +70,19 @@ const BUILTIN_TYPES = new Map([
 ]);
 
 // A column with the fields a test doesn't care about at their plain values: no modifier, no
-// default and the oids of a built-in type, or any number for the type a test created
+// default, a NOT NULL that is validated, a generated column stored unless a test says otherwise,
+// and the oids of a built-in type, or any number for the type a test created
 function column(attnum: number, name: string, type: string, rest: Partial<SnapshotColumn> = {}) {
   return {
     attnum,
     name,
     type,
     notNull: false,
+    notNullValidated: true,
     default: null,
     identity: null,
     generated: null,
+    generatedKind: rest.generated === undefined || rest.generated === null ? null : 'stored',
     collation: null,
     typeModifier: -1,
     defaultStored: null,
@@ -117,8 +120,8 @@ function aGreaterThan0(n: number): string {
 }
 
 // A constraint with the fields a test doesn't care about at their plain values: not deferrable,
-// validated, with no reference, no stored check and not NO INHERIT, and any number for its oid and, for a primary
-// key, unique or exclusion constraint, for its backing index's
+// validated and enforced, with no reference, no stored check and not NO INHERIT, and any number
+// for its oid and, for a primary key, unique or exclusion constraint, for its backing index's
 function constraint(
   name: string,
   kind: SnapshotConstraint['kind'],
@@ -135,6 +138,7 @@ function constraint(
     deferrable: false,
     deferred: false,
     validated: true,
+    enforced: true,
     references: null,
     checkStored: null,
     noInherit: false,

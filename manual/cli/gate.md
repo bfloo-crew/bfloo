@@ -1097,6 +1097,14 @@ shows when production was never touched but runs another commit than the one you
 looking in the database, check that `main` is what runs on production. It names the environment,
 the ref you gave and its short commit, as the line above them does.
 
+A difference names one state for each side, never the same fact twice: `NOT ENFORCED on production,
+enforced expected` for a PostgreSQL 18 constraint turned off by hand, `NOT NULL (NOT VALID) on
+production, nullable expected` for a column whose `NOT NULL` was added without checking what was
+there, `generation virtual on production, stored expected` for a generated column that holds its
+value the other way. A constraint's state is not repeated as a difference of its definition: a
+foreign key turned `NOT ENFORCED` by hand reads `foreign key differs: NOT ENFORCED on production,
+enforced expected`, and only another rule (another column, another check) adds its definition.
+
 ### The gate could not be made
 
 Each of these ends with exit code `4`, and says why on stderr as an error: what failed, where and

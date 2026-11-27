@@ -37,9 +37,11 @@ function column(attnum: number, name: string, rest: Partial<SnapshotColumn> = {}
     name,
     type: 'integer',
     notNull: false,
+    notNullValidated: true,
     default: null,
     identity: null,
     generated: null,
+    generatedKind: printed.generated === null ? null : 'stored',
     collation: null,
     typeOid: TYPE_OIDS.get(printed.type) ?? 9999,
     typeModifier: -1,
@@ -82,6 +84,7 @@ function constraint(
     deferrable: false,
     deferred: false,
     validated: true,
+    enforced: true,
     references: null,
     checkStored: null,
     noInherit: false,
@@ -389,7 +392,8 @@ describe('diffColumns on a column moved to a type made again', () => {
         type: 'column-changed',
         table: users,
         column: 'c',
-        fields: { type: { before: 'public.mood', after: 'public.mood' } }
+        fields: { type: { before: 'public.mood', after: 'public.mood' } },
+        notNull: false
       }
     ]);
   });
@@ -421,7 +425,8 @@ describe('diffColumns on a column moved to a type made again', () => {
         type: 'column-changed',
         table: users,
         column: 'c',
-        fields: { type: { before: 'public.mood', after: 'public.mood[]' } }
+        fields: { type: { before: 'public.mood', after: 'public.mood[]' } },
+        notNull: false
       }
     ]);
   });
@@ -441,7 +446,8 @@ describe('diffColumns on a column moved to a type made again', () => {
         type: 'column-changed',
         table: users,
         column: 'c',
-        fields: { type: { before: 'public.mood[]', after: 'public.mood' } }
+        fields: { type: { before: 'public.mood[]', after: 'public.mood' } },
+        notNull: false
       }
     ]);
   });
@@ -894,8 +900,11 @@ describe('diffSnapshots', () => {
             default: { before: '1', after: null },
             identity: { before: null, after: 'always' },
             generated: { before: null, after: '(1 + 1)' },
+            generatedKind: { before: null, after: 'stored' },
             collation: { before: null, after: '"C"' }
-          }
+          },
+          notNull: true,
+          generation: { kind: 'stored', expression: '(1 + 1)', notNull: true }
         }
       ]);
     });
@@ -910,6 +919,191 @@ describe('diffSnapshots', () => {
           table: users,
           column: 'id',
           fields: { identity: { before: 'always', after: 'by default' } }
+        }
+      ]);
+    });
+
+    test('tells a NOT NULL that goes from validated to NOT VALID while the column stays NOT NULL', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id', { notNull: true })]));
+      const after = snapshot(
+        table(1, 'users', [column(1, 'id', { notNull: true, notNullValidated: false })])
+      );
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { notNullValidated: { before: true, after: false } }
+        }
+      ]);
+    });
+
+    test('tells a NOT NULL validated later as a change of its validity alone', () => {
+      const before = snapshot(
+        table(1, 'users', [column(1, 'id', { notNull: true, notNullValidated: false })])
+      );
+      const after = snapshot(table(1, 'users', [column(1, 'id', { notNull: true })]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { notNullValidated: { before: false, after: true } }
+        }
+      ]);
+    });
+
+    test('tells a NOT NULL added NOT VALID as the change of NOT NULL, with no second change of validity', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id')]));
+      const after = snapshot(
+        table(1, 'users', [column(1, 'id', { notNull: true, notNullValidated: false })])
+      );
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { notNull: { before: false, after: true } },
+          notNullNotValid: true
+        }
+      ]);
+    });
+
+    test('tells a NOT NULL added and validated as the change of NOT NULL alone', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id')]));
+      const after = snapshot(table(1, 'users', [column(1, 'id', { notNull: true })]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { notNull: { before: false, after: true } }
+        }
+      ]);
+    });
+
+    test('tells a NOT NULL that was NOT VALID and is dropped as the change of NOT NULL alone', () => {
+      const before = snapshot(
+        table(1, 'users', [column(1, 'id', { notNull: true, notNullValidated: false })])
+      );
+      const after = snapshot(table(1, 'users', [column(1, 'id')]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { notNull: { before: true, after: false } }
+        }
+      ]);
+    });
+
+    test('tells a column whose generation goes from stored to virtual with the same expression', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id', { generated: '(a * 2)' })]));
+      const after = snapshot(
+        table(1, 'users', [column(1, 'id', { generated: '(a * 2)', generatedKind: 'virtual' })])
+      );
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { generatedKind: { before: 'stored', after: 'virtual' } },
+          generation: { kind: 'virtual', expression: '(a * 2)', notNull: false }
+        }
+      ]);
+    });
+
+    test('tells a virtual column whose expression changed', () => {
+      const before = snapshot(
+        table(1, 'users', [
+          column(1, 'id', {
+            generated: '(a * 2)',
+            generatedStored: '{A}',
+            generatedKind: 'virtual'
+          })
+        ])
+      );
+      const after = snapshot(
+        table(1, 'users', [
+          column(1, 'id', {
+            generated: '(a * 3)',
+            generatedStored: '{B}',
+            generatedKind: 'virtual'
+          })
+        ])
+      );
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { generated: { before: '(a * 2)', after: '(a * 3)' } },
+          // The kind did not move, so only `generation` says the column is still virtual
+          generation: { kind: 'virtual', expression: '(a * 3)', notNull: false }
+        }
+      ]);
+    });
+
+    test('tells a virtual column that is NOT NULL as such in what it says of its generation', () => {
+      const virtual = { generatedKind: 'virtual', notNull: true } as const;
+      const before = snapshot(
+        table(1, 'users', [column(1, 'id', { generated: '(a * 2)', ...virtual })])
+      );
+      const after = snapshot(
+        table(1, 'users', [column(1, 'id', { generated: '(a * 3)', ...virtual })])
+      );
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: { generated: { before: '(a * 2)', after: '(a * 3)' } },
+          generation: { kind: 'virtual', expression: '(a * 3)', notNull: true }
+        }
+      ]);
+    });
+
+    test('says nothing of a generation for a column that is not generated after the change', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id', { generated: '(a * 2)' })]));
+      const after = snapshot(table(1, 'users', [column(1, 'id')]));
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: {
+            generated: { before: '(a * 2)', after: null },
+            generatedKind: { before: 'stored', after: null }
+          }
+        }
+      ]);
+    });
+
+    test('tells a column that becomes a virtual generated column by its expression and its kind', () => {
+      const before = snapshot(table(1, 'users', [column(1, 'id')]));
+      const after = snapshot(
+        table(1, 'users', [column(1, 'id', { generated: '(a * 2)', generatedKind: 'virtual' })])
+      );
+
+      expect(diffSnapshots(before, after, same)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: {
+            generated: { before: null, after: '(a * 2)' },
+            generatedKind: { before: null, after: 'virtual' }
+          },
+          generation: { kind: 'virtual', expression: '(a * 2)', notNull: false }
         }
       ]);
     });
@@ -937,7 +1131,8 @@ describe('diffSnapshots', () => {
           type: 'column-changed',
           table: users,
           column: 'id',
-          fields: { generated: { before: '(1 + 1)', after: '(2 + 2)' } }
+          fields: { generated: { before: '(1 + 1)', after: '(2 + 2)' } },
+          generation: { kind: 'stored', expression: '(2 + 2)', notNull: false }
         }
       ]);
     });
@@ -972,7 +1167,8 @@ describe('diffSnapshots', () => {
           column: 'id',
           fields: {
             type: { before: 'character varying(20)', after: 'character varying(30)' }
-          }
+          },
+          notNull: false
         }
       ]);
     });
@@ -988,7 +1184,8 @@ describe('diffSnapshots', () => {
           type: 'column-changed',
           table: users,
           column: 'id',
-          fields: { type: { before: 'public.mood', after: 'public.mood' } }
+          fields: { type: { before: 'public.mood', after: 'public.mood' } },
+          notNull: false
         }
       ]);
     });
@@ -1071,7 +1268,8 @@ describe('diffSnapshots', () => {
           type: 'column-changed',
           table: users,
           column: 'id',
-          fields: { generated: { before: '(a * 2)', after: '(a * 3)' } }
+          fields: { generated: { before: '(a * 2)', after: '(a * 3)' } },
+          generation: { kind: 'stored', expression: '(a * 3)', notNull: false }
         }
       ]);
     });
@@ -1181,7 +1379,8 @@ describe('diffSnapshots', () => {
           type: 'column-changed',
           table: { namespace: 'public', name: 'people' },
           column: 'c',
-          fields: { type: { before: 'integer', after: 'text' } }
+          fields: { type: { before: 'integer', after: 'text' } },
+          notNull: false
         },
         {
           type: 'column-added',
@@ -1665,6 +1864,7 @@ describe('diffSnapshots', () => {
         { flag: 'deferrable', rest: { deferrable: true } },
         { flag: 'deferred', rest: { deferred: true } },
         { flag: 'validated', rest: { validated: false } },
+        { flag: 'enforced', rest: { enforced: false, validated: false } },
         { flag: 'NO INHERIT', rest: { noInherit: true } }
       ])('keeps a removal and an addition of one rule with another $flag', ({ rest }) => {
         const removed = check(7, 'old', '{A}');
@@ -2283,6 +2483,87 @@ describe('diffSnapshots', () => {
             before: earlier,
             after: later,
             fields: ['validated']
+          }
+        ]);
+      });
+
+      test('tells a foreign key turned NOT ENFORCED as a change of enforced alone, not of validated too', () => {
+        const earlier = foreignKey(7, 'fk', [1]);
+        const later = { ...foreignKey(7, 'fk', [1]), enforced: false, validated: false };
+
+        expect(
+          fieldsOf(diffSnapshots(withConstraints(earlier), withConstraints(later), same))
+        ).toEqual([['enforced']]);
+      });
+
+      test('tells a foreign key enforced again as a change of enforced alone, not of validated too', () => {
+        const earlier = { ...foreignKey(7, 'fk', [1]), enforced: false, validated: false };
+        const later = foreignKey(7, 'fk', [1]);
+
+        expect(
+          fieldsOf(diffSnapshots(withConstraints(earlier), withConstraints(later), same))
+        ).toEqual([['enforced']]);
+      });
+
+      test('tells a NOT VALID constraint turned NOT ENFORCED as a change of enforced alone', () => {
+        const earlier = check(7, 'c', '{A}', { validated: false });
+        const later = check(7, 'c', '{A}', { enforced: false, validated: false });
+
+        expect(
+          fieldsOf(diffSnapshots(withConstraints(earlier), withConstraints(later), same))
+        ).toEqual([['enforced']]);
+      });
+
+      test('tells a NOT ENFORCED constraint made enforced and NOT VALID as a change of enforced alone', () => {
+        const earlier = check(7, 'c', '{A}', { enforced: false, validated: false });
+        const later = check(7, 'c', '{A}', { validated: false });
+
+        expect(
+          fieldsOf(diffSnapshots(withConstraints(earlier), withConstraints(later), same))
+        ).toEqual([['enforced']]);
+      });
+
+      test('tells a check made again NOT ENFORCED as a change of enforced, not as the same rule', () => {
+        const earlier = check(7, 'c', '{A}');
+        const later = check(8, 'c', '{A}', { enforced: false, validated: false });
+
+        expect(diffSnapshots(withConstraints(earlier), withConstraints(later), same)).toEqual([
+          {
+            type: 'constraint-changed',
+            table: users,
+            before: earlier,
+            after: later,
+            fields: ['enforced']
+          }
+        ]);
+      });
+
+      test('tells a NOT VALID check made again NOT ENFORCED as a change of enforced, not the same rule', () => {
+        const earlier = check(7, 'c', '{A}', { validated: false });
+        const later = check(8, 'c', '{A}', { enforced: false, validated: false });
+
+        expect(diffSnapshots(withConstraints(earlier), withConstraints(later), same)).toEqual([
+          {
+            type: 'constraint-changed',
+            table: users,
+            before: earlier,
+            after: later,
+            fields: ['enforced']
+          }
+        ]);
+      });
+
+      test('tells a NOT VALID foreign key made again NOT ENFORCED as a change of enforced', () => {
+        const earlier = { ...foreignKey(7, 'fk', [1]), validated: false };
+        const later = { ...foreignKey(8, 'fk', [1]), enforced: false, validated: false };
+
+        expect(diffSnapshots(withConstraints(earlier), withConstraints(later), same)).toEqual([
+          {
+            type: 'constraint-changed',
+            table: users,
+            before: earlier,
+            after: later,
+            fields: ['enforced']
           }
         ]);
       });
@@ -2921,7 +3202,8 @@ describe('diffSnapshots', () => {
           type: 'column-changed',
           table: users,
           column: 'id',
-          fields: { type: { before: 'integer', after: 'bigint' } }
+          fields: { type: { before: 'integer', after: 'bigint' } },
+          notNull: false
         }
       ]);
     });
@@ -2975,7 +3257,8 @@ describe('diffSnapshots', () => {
           type: 'column-changed',
           table: users,
           column: 'id',
-          fields: { type: { before: 'integer', after: 'bigint' } }
+          fields: { type: { before: 'integer', after: 'bigint' } },
+          notNull: false
         }
       ]);
     });
@@ -3061,8 +3344,39 @@ describe('diffSnapshots', () => {
           fields: {
             default: { before: '1', after: '2' },
             generated: { before: null, after: '(a * 2)' },
+            generatedKind: { before: null, after: 'stored' },
             collation: { before: null, after: '"C"' }
-          }
+          },
+          generation: { kind: 'stored', expression: '(a * 2)', notNull: false }
+        }
+      ]);
+    });
+
+    test('tells a generation kind and a NOT NULL validity changed across two databases', () => {
+      const before = snapshot(
+        table(1, 'users', [column(1, 'id', { generated: '(a * 2)', notNull: true })])
+      );
+      const after = snapshot(
+        table(1, 'users', [
+          column(1, 'id', {
+            generated: '(a * 2)',
+            generatedKind: 'virtual',
+            notNull: true,
+            notNullValidated: false
+          })
+        ])
+      );
+
+      expect(diffSnapshots(before, after, apart)).toEqual([
+        {
+          type: 'column-changed',
+          table: users,
+          column: 'id',
+          fields: {
+            notNullValidated: { before: true, after: false },
+            generatedKind: { before: 'stored', after: 'virtual' }
+          },
+          generation: { kind: 'virtual', expression: '(a * 2)', notNull: true }
         }
       ]);
     });
@@ -3143,6 +3457,19 @@ describe('diffSnapshots', () => {
         ]);
       });
 
+      test('tells a check turned NOT ENFORCED as a change of enforced alone', () => {
+        const before = withConstraints(check(7, 'c', '{A}'));
+        const after = withConstraints(
+          check(7, 'c', '{A}', {
+            definition: 'CHECK ((a > 0)) NOT ENFORCED',
+            enforced: false,
+            validated: false
+          })
+        );
+
+        expect(fieldsOf(diffSnapshots(before, after, apart))).toEqual([['enforced']]);
+      });
+
       test('ignores the stored fields, which differ between two databases', () => {
         const before = withConstraints(check(7, 'c', '{A}', { columns: [1] }));
         const after = withConstraints(check(70, 'c', '{B}', { columns: [2] }));
@@ -3198,6 +3525,69 @@ describe('diffSnapshots', () => {
         const after = withConstraints(constraint(8, 'u', [1]));
 
         expect(diffSnapshots(before, after, apart)).toEqual([]);
+      });
+
+      describe('a state told once, not also as the printed definition', () => {
+        // A key's printed definition with the state words PostgreSQL ends it with, if any
+        const rule = 'FOREIGN KEY (a) REFERENCES public.teams(id)';
+        const key = (words: string, rest: Partial<SnapshotConstraint> = {}) =>
+          withConstraints({
+            ...foreignKey(7, 'fk', [1]),
+            definition: `${rule}${words}`,
+            ...rest
+          });
+        const off = { enforced: false, validated: false };
+        const notValid = { validated: false };
+
+        test('lists enforced alone for a key NOT ENFORCED on one side only', () => {
+          expect(fieldsOf(diffSnapshots(key(''), key(' NOT ENFORCED', off), apart))).toEqual([
+            ['enforced']
+          ]);
+          expect(fieldsOf(diffSnapshots(key(' NOT ENFORCED', off), key(''), apart))).toEqual([
+            ['enforced']
+          ]);
+        });
+
+        test('lists validated alone for a key NOT VALID on one side only', () => {
+          expect(fieldsOf(diffSnapshots(key(''), key(' NOT VALID', notValid), apart))).toEqual([
+            ['validated']
+          ]);
+        });
+
+        test('lists definition and the state for another rule with a state change', () => {
+          const another = key(' NOT ENFORCED', {
+            ...off,
+            definition: 'FOREIGN KEY (b) REFERENCES public.teams(id) NOT ENFORCED'
+          });
+
+          expect(fieldsOf(diffSnapshots(key(''), another, apart))).toEqual([
+            ['definition', 'enforced']
+          ]);
+        });
+
+        test('lists nothing for the same rule in the same state', () => {
+          // Two separately built keys in each state, so equal text is what makes them equal
+          expect(
+            diffSnapshots(key(' NOT VALID', notValid), key(' NOT VALID', notValid), apart)
+          ).toEqual([]);
+          expect(
+            diffSnapshots(key(' NOT ENFORCED', off), key(' NOT ENFORCED', off), apart)
+          ).toEqual([]);
+          expect(diffSnapshots(key(''), key(''), apart)).toEqual([]);
+        });
+
+        test('lists enforced alone for a key NOT VALID on one side and NOT ENFORCED on the other', () => {
+          expect(
+            fieldsOf(diffSnapshots(key(' NOT VALID', notValid), key(' NOT ENFORCED', off), apart))
+          ).toEqual([['enforced']]);
+        });
+
+        test('lists enforced for a definition with both state words against none', () => {
+          // Both flags differ, and only `enforced` is told
+          expect(
+            fieldsOf(diffSnapshots(key(''), key(' NOT ENFORCED NOT VALID', off), apart))
+          ).toEqual([['enforced']]);
+        });
       });
 
       test('orders constraints by name in byte order', () => {
@@ -3297,7 +3687,8 @@ describe('diffSnapshots', () => {
             type: 'column-changed',
             table: users,
             column: 'c',
-            fields: { type: { before: 'public.mood', after: 'text' } }
+            fields: { type: { before: 'public.mood', after: 'text' } },
+            notNull: false
           }
         ]);
       });

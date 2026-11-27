@@ -321,13 +321,16 @@ this list: a change that adds, moves or removes a file updates it.
   findings' are in `constraint-finding-parts.ts` and `index-finding-parts.ts`, which share their
   effects with the record's sentences, `review/finding-words.ts`'s), `change-words.ts` (a line for
   every type of change, constraints, indexes and enum types included; a changed constraint or
-  index is named by its kind, and each flag that differs says which way it moved; a constraint
-  made again says so, and says dropped and added again, with its new name, only under two names),
+  index is named by its kind, and each flag that differs says which way it moved, a constraint's
+  enforcement by the state it ends in (NOT ENFORCED, enforced again); a column shown whole says
+  NOT NULL (NOT VALID) and generated, virtual; a constraint made again says so, and says dropped
+  and added again, with its new name, only under two names; as of 2026-11-25),
   `change-parts.ts` (a change in short words with a sign `+`, `-` or `~`, for the terminal's tree
   of changes of a review with no finding and the comment's lists of changes), `drift-clauses.ts`
   (the clauses the gate's drift is told in, from what the deployed commit makes to the target
   across two databases: what only the target has, what it lacks and where it differs from what is
-  expected),
+  expected, one state per side for a constraint's enforcement and a column's NOT NULL and
+  generation, as of 2026-11-25),
   `drift-words.ts` (a sentence for every type of change as drift, with every name in a code span)
   and `drift-parts.ts` (the same in short parts for the terminal's tree, naming the environment,
   with no Markdown), `report-words.ts` (a left-out table told in short words for the footer and
@@ -518,7 +521,11 @@ this list: a change that adds, moves or removes a file updates it.
   types as plain data, each with the ids PostgreSQL gives it, which tell a rename from a drop, and
   each column's type, collation, default and expression, each constraint's columns, reference and
   check, and each index's columns, expressions and condition, also as PostgreSQL stores them, which
-  a printed text does not keep when another object is renamed),
+  a printed text does not keep when another object is renamed; and, since 2026-11-25, how a
+  generated column holds its value (`generatedKind`, stored or virtual, with the expression read
+  for both), whether a column's NOT NULL is validated (`notNullValidated`, from the NOT NULL row
+  PostgreSQL 18 keeps in `pg_constraint`, which is never a constraint of the snapshot) and whether
+  a constraint is enforced (`enforced`, `conenforced`, read so one query text runs on 15 to 18)),
   `catalog.ts` (the six set-based queries over the catalogs, and the rows they answer with),
   `constraints.ts` (a constraint row made into the snapshot's constraint), `indexes.ts` (an index
   row made into the snapshot's index), `enums.ts` (the enum rows, one per label, made into the
@@ -579,27 +586,37 @@ this list: a change that adds, moves or removes a file updates it.
   and, for a change, the fields that differ),
   `columns.ts` (one table's columns
   compared, matched by attnum or by name, a type, default, expression or collation told changed by
-  its stored form in one database and by its printed text across two), `constraints.ts` (one
+  its stored form in one database and by its printed text across two; a generation kind and a
+  NOT NULL are plain values, and the NOT NULL's validity is compared only while the column stays
+  NOT NULL, a NOT NULL added NOT VALID being the change's own fact, `notNullNotValid`, as of
+  2026-11-25; a change whose later column is generated also carries `generation`, its kind,
+  expression and NOT NULL as the later snapshot has them, as `fields` lists only what moved and a
+  finding about a column that stayed virtual needs them, as of 2026-11-26), `constraints.ts` (one
   table's constraints compared, matched by oid or by name, a field told changed by its stored form
-  in one database and by the printed definition across two; one dropped and added again under its
-  name, as a drop and an add, `ALTER COLUMN ... TYPE` (also with the type the column has, which
-  Rails' `change_column` writes) or a Prisma model rename does, is one
-  `constraint-made-again` when it is the same rule (nothing when PostgreSQL made it again for a
-  retyped column, or for a retyped column a foreign key points at, which the column's own change
-  tells), else one `constraint-changed` (marked `retyped` for a check made again for a retyped
-  column whose only difference is its stored form, which PostgreSQL re-parses for the new type);
-  one dropped and added again under another name as the
-  same rule, as Django does to a foreign key after a table rename, is one `constraint-made-again`
-  too, each removal pairing with the first addition of the same rule in name order; a rename in
-  place (the same oid under another name) stays `constraint-renamed`. `compare.ts` passes the
-  retyped columns down, their attnums by table oid), `indexes.ts` (one table's indexes
-  compared the same way; one dropped and created again under its name is no change when it is the
-  same one, else one change of it), `enums.ts` (the enum types compared, matched by oid
+  in one database and by the printed definition across two, taken without its trailing
+  ` NOT VALID` and ` NOT ENFORCED` (`definitions.ts`'s `withoutStateWords`), so a state is never
+  also a `definition` change; `enforced` and `validated` are never both told, a constraint being
+  in one of three states; one dropped and added again under its name, as a drop and an add,
+  `ALTER COLUMN ... TYPE` (also with the type the column has, which Rails' `change_column`
+  writes) or a Prisma model rename does, is one `constraint-made-again` when it is the same rule
+  (nothing when PostgreSQL made it again for a retyped column, or for a retyped column a foreign
+  key points at, which the column's own change tells), else one `constraint-changed` (marked
+  `retyped` for a check made again for a retyped column whose only difference is its stored form,
+  which PostgreSQL re-parses for the new type); one dropped and added again under another name as
+  the same rule, as Django does to a foreign key after a table rename, is one
+  `constraint-made-again` too, each removal pairing with the first addition of the same rule in
+  name order; a rename in place (the same oid under another name) stays `constraint-renamed`; the
+  three states of a constraint (enforced and validated, NOT VALID, NOT ENFORCED) are told as of
+  2026-11-25. `compare.ts` passes the retyped columns down, their attnums by table oid),
+  `indexes.ts` (one table's indexes compared the same way; one dropped and created again under its
+  name is no change when it is the same one, else one change of it), `enums.ts` (the enum types
+  compared, matched by oid
   or by schema and name, their labels by label oid or by text; one change kind per event, as a
   label added, renamed, removed or reordered each means something else to a reviewer. In one
   database a type dropped and made again under its name, as Prisma removes a label, is one kept
   type, its labels compared by text, and the columns moved to it, or to its array type, have not
   changed their type: a snapshot's enum type carries the oid of its array type for that),
+  `definitions.ts` (a printed constraint definition without its trailing state words),
   `numbers.ts` (two lists of attnums told the same, as a list or as a set), `strings.ts` (two
   lists of strings, as an index's storage options, told the same), `compare.ts` (two snapshots
   compared: tables matched by oid or by schema and name, the changes in a fixed order: the enum
@@ -632,36 +649,47 @@ this list: a change that adds, moves or removes a file updates it.
   `severity.ts` (a code's severity read from the table, `isFindingCode`, and the rules of the
   codes whose severity depends on a fact: a type change by what PostgreSQL does, a constraint or
   an index replaced by whether a rule is enforced, a constraint made again by whether its name
-  changed),
+  changed, a virtual column's type change by whether a read can fail, a column dropped or replaced
+  by whether it was virtual, a virtual expression changed by whether it is NOT NULL),
   `type-changes.ts` (what PostgreSQL 15 to 18 do when a column's type changes: whether it rewrites the
   table and whether it can fail on a row, for the pairs measured, else unknown), `new-columns.ts`
   (the columns a diff adds with nothing to fill them, which a new foreign key or unique key over
   only them cannot be broken by, assuming the migration does not fill them first, which the diff
   cannot see, as of 2026-11-13), `dropped-with.ts` (the constraints and indexes PostgreSQL drops
-  with a column or table the same diff drops, which tell no finding), `constraint-rules.ts` (a constraint added,
-  removed, validated, made NOT VALID, changed in when it is checked or replaced, or made again as
-  the same rule (a warning under two names, for the wait a drop and an add causes: PostgreSQL
-  checks its rows or builds its index again; a note under one name, which may be PostgreSQL
-  making it again by itself with no wait, as a column set to the type it has does, and says the
-  wait as a condition; none for a NOT VALID foreign key or check); a change marked `retyped` is a
-  `constraint-retyped` note of its own, not a replaced rule; a rename in place is no
-  finding),
+  with a column or table the same diff drops, which tell no finding), `constraint-rules.ts` (a
+  constraint added (a note when NOT VALID or NOT ENFORCED, the latter even over only new columns,
+  as no new row is checked either), removed, changed in when it is checked or replaced (a rule
+  replaced by a NOT ENFORCED one is a note, as by a NOT VALID one), or made again as the same rule
+  (a warning under two names, for the wait a drop and an add causes: PostgreSQL checks its rows or
+  builds its index again; a note under one name, which may be PostgreSQL making it again by itself
+  with no wait, as a column set to the type it has does, and says the wait as a condition; none
+  for a NOT VALID or NOT ENFORCED foreign key or check). A constraint is in one of three states
+  (enforced and valid, enforced and NOT VALID, NOT ENFORCED), and one table, `STATE_MOVES`, says
+  what a move from one state to another is: `constraint-validated`, `constraint-not-valid`,
+  `constraint-not-enforced` (a note), `constraint-enforced` (a warning, as every row is checked),
+  as of 2026-11-26; a change marked `retyped` is a `constraint-retyped` note of its own, not a
+  replaced rule; a rename in place is no finding),
   `index-rules.ts` (an index added, removed, made INVALID
-  or replaced), `rules.ts` (`findingsOf`: a table or column dropped, a column replaced, a NOT NULL
-  added (on an existing column, or on a column added with no default to fill it), a type changed,
-  a rename or a move to another schema, identity or generation added or removed, a default taken
-  away; an enum label removed or renamed, an enum type renamed or moved, labels reordered; a
-  partition attached, detached or with other bounds; the constraint and index rules above. None of
-  the constraint, index or partition findings is a danger, as of 2026-11-13). It sits after `diff`
-  in the flow: replay
-  the migrations, read a snapshot, compare, then tell the destructive and risky steps (as of
-  2026-11-12).
+  or replaced), `rules.ts` (`findingsOf`: a table or column dropped, a column replaced (a danger,
+  but a warning or a note for a virtual generated column, which stores no data), a NOT NULL added
+  (on an existing column, or on a column added with no default or identity to fill it, a generation
+  expression filling nothing; told as the note `not-null-added-not-valid` when added NOT VALID, and
+  a NOT NULL validated later as the warning `not-null-validated`), a type changed (a virtual
+  column's is never `type-changed-unknown`: a note, or a warning where a later read can fail), a
+  rename or a move to another schema, identity or generation added or removed, a virtual column's
+  expression changed (`generated-changed`; a stored column's is not told yet), a default taken away,
+  as of 2026-11-26; an enum label removed or renamed, an enum type renamed or moved, labels
+  reordered; a partition attached, detached or with other bounds; the constraint and index rules
+  above. None of the constraint, index or partition findings is a danger, as of 2026-11-13). It sits
+  after `diff` in the flow: replay the migrations, read a snapshot, compare, then tell the
+  destructive and risky steps (as of 2026-11-12).
   **Adding a finding: the files to touch** (as of 2026-11-23; found by adding a pretend danger to
   the table and listing what the compiler and the specs refused, then undoing it). The compiler
   names the first group and the specs the second; a danger adds the third.
   1. A row in `findings/registry.ts`; the rule that makes the finding (`rules.ts`,
      `constraint-rules.ts` or `index-rules.ts`), and where its severity depends on a fact, its
-     rule in `findings/severity.ts` and its words in `findings-docs.unit.spec.ts`.
+     rule in `findings/severity.ts`, its rows in `findings/registry.unit.spec.ts` and its words in
+     `findings-docs.unit.spec.ts`.
   2. By the compiler, a `Record` over every code: its sentence in `review/finding-words.ts` (or
      `constraint-finding-words.ts`, `index-finding-words.ts`), its parts in `report/finding-parts.ts`
      (or `constraint-finding-parts.ts`, `index-finding-parts.ts`), its finding in

@@ -398,7 +398,8 @@ const MIGRATION_BY_IDS = [
       generated: {
         before: '(((length_cm * width_cm) * height_cm) / (1000)::numeric)',
         after: null
-      }
+      },
+      generatedKind: { before: 'stored', after: null }
     }
   },
   {
@@ -494,7 +495,8 @@ const MIGRATION_BY_IDS = [
     type: 'column-changed',
     table: ROUTES,
     column: 'distance_km',
-    fields: { type: { before: 'integer', after: 'numeric(8,1)' } }
+    fields: { type: { before: 'integer', after: 'numeric(8,1)' } },
+    notNull: false
   },
   {
     type: 'constraint-removed',
@@ -706,7 +708,8 @@ const MIGRATION_BY_NAME = [
         before: "'draft'::public.invoice_state",
         after: "'draft'::billing.invoice_state"
       }
-    }
+    },
+    notNull: true
   },
   {
     type: 'constraint-changed',
@@ -980,7 +983,8 @@ const MIGRATION_BY_NAME = [
         before: "'standard'::public.delivery_speed",
         after: "'standard'::public.service_level"
       }
-    }
+    },
+    notNull: true
   },
   {
     type: 'column-changed',
@@ -990,7 +994,8 @@ const MIGRATION_BY_NAME = [
       generated: {
         before: '(((length_cm * width_cm) * height_cm) / (1000)::numeric)',
         after: null
-      }
+      },
+      generatedKind: { before: 'stored', after: null }
     }
   },
   {
@@ -1040,7 +1045,7 @@ const MIGRATION_BY_NAME = [
       columns: [11],
       checkStored: DECLARED_VALUE_CHECK_STORED
     }),
-    fields: ['definition', 'validated']
+    fields: ['validated']
   },
   {
     type: 'constraint-changed',
@@ -1126,7 +1131,8 @@ const MIGRATION_BY_NAME = [
     type: 'column-changed',
     table: ROUTES,
     column: 'distance_km',
-    fields: { type: { before: 'integer', after: 'numeric(8,1)' } }
+    fields: { type: { before: 'integer', after: 'numeric(8,1)' } },
+    notNull: false
   },
   {
     type: 'constraint-removed',

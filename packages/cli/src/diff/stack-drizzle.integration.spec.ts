@@ -313,7 +313,8 @@ const MIGRATION_BY_IDS = [
     type: 'column-changed',
     table: GEAR,
     column: 'price_cents',
-    fields: { type: { before: 'bigint', after: 'integer' } }
+    fields: { type: { before: 'bigint', after: 'integer' } },
+    notNull: true
   },
   {
     type: 'index-changed',
@@ -492,7 +493,8 @@ const MIGRATION_BY_IDS = [
     type: 'column-changed',
     table: VISITS,
     column: 'guests',
-    fields: { type: { before: 'smallint', after: 'integer' } }
+    fields: { type: { before: 'smallint', after: 'integer' } },
+    notNull: true
   },
   {
     type: 'constraint-added',
@@ -749,13 +751,15 @@ const MIGRATION_BY_NAME = [
         before: "'new'::public.gear_condition",
         after: "'new'::public.gear_state"
       }
-    }
+    },
+    notNull: true
   },
   {
     type: 'column-changed',
     table: GEAR,
     column: 'price_cents',
-    fields: { type: { before: 'bigint', after: 'integer' } }
+    fields: { type: { before: 'bigint', after: 'integer' } },
+    notNull: true
   },
   {
     type: 'index-changed',
@@ -796,7 +800,8 @@ const MIGRATION_BY_NAME = [
     type: 'column-changed',
     table: PASSES,
     column: 'kind',
-    fields: { type: { before: 'public.pass_kind', after: 'billing.pass_kind' } }
+    fields: { type: { before: 'public.pass_kind', after: 'billing.pass_kind' } },
+    notNull: true
   },
   {
     type: 'column-changed',
@@ -989,7 +994,8 @@ const MIGRATION_BY_NAME = [
     type: 'column-changed',
     table: VISITS,
     column: 'guests',
-    fields: { type: { before: 'smallint', after: 'integer' } }
+    fields: { type: { before: 'smallint', after: 'integer' } },
+    notNull: true
   },
   {
     type: 'constraint-added',

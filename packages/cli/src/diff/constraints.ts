@@ -2,6 +2,7 @@
 // renamed, made again as the same rule, or kept with other fields
 
 import type { SnapshotConstraint } from '../snapshot/types.ts';
+import { withoutStateWords } from './definitions.ts';
 import { sameNumbers, sameNumberSet } from './numbers.ts';
 import { byBytes } from './order.ts';
 import type { Change, ConstraintField, TableName } from './types.ts';
@@ -42,7 +43,8 @@ function referenceFieldsChanged(
 
 // The fields of a constraint that differ between its two snapshots; empty when none does. Within
 // one database they are told by what PostgreSQL stores, so a definition reprinted because a column
-// it uses was renamed is no change; across two, by the printed definition and the three flags
+// it uses was renamed is no change; across two, by the printed definition without its state words
+// and the flags
 function fieldsChanged(
   before: SnapshotConstraint,
   after: SnapshotConstraint,
@@ -51,19 +53,30 @@ function fieldsChanged(
   const fields: ConstraintField[] = [];
 
   // The covered columns, the reference and a check's expression are compared as stored in one
-  // database, and by the printed definition across two
+  // database, and by the printed definition without its state words across two
   if (sameDatabase) {
     if (!sameNumbers(before.columns, after.columns)) fields.push('columns');
     fields.push(...referenceFieldsChanged(before, after));
     if (before.checkStored !== after.checkStored) fields.push('check');
-  } else if (before.definition !== after.definition) {
+  } else if (withoutStateWords(before.definition) !== withoutStateWords(after.definition)) {
+    // The state words are taken off by `withoutStateWords`: `validated` and `enforced` tell the
+    // state (below)
     fields.push('definition');
   }
 
-  // Whether it may be deferred, whether it is, and whether it was checked: stored either way
+  // Whether it may be deferred, whether it is, whether it checks rows and whether it was checked:
+  // stored either way
   if (before.deferrable !== after.deferrable) fields.push('deferrable');
   if (before.deferred !== after.deferred) fields.push('deferred');
-  if (before.validated !== after.validated) fields.push('validated');
+  // Whether PostgreSQL checks rows against it, and whether it checked the rows already there. A
+  // constraint is in one of three states (enforced and validated, enforced and NOT VALID, NOT
+  // ENFORCED, never validated), so a move into or out of NOT ENFORCED is `enforced` alone, and
+  // `validated` only a move between the two enforced states, never a second change beside it
+  if (before.enforced !== after.enforced) {
+    fields.push('enforced');
+  } else if (before.validated !== after.validated) {
+    fields.push('validated');
+  }
   return fields;
 }
 
@@ -83,6 +96,7 @@ function sameMadeAgain(before: SnapshotConstraint, after: SnapshotConstraint): b
     before.deferrable !== after.deferrable ||
     before.deferred !== after.deferred ||
     before.validated !== after.validated ||
+    before.enforced !== after.enforced ||
     before.noInherit !== after.noInherit
   ) {
     return false;
@@ -204,20 +218,22 @@ function pairUnderTwoNames(
  * @param sameDatabase - Whether both snapshots were read from one database: constraints are then
  * matched by oid, so a renamed one (one oid, another name: `constraint-renamed`) is told from one
  * dropped and added again, and compared as PostgreSQL stores them; otherwise matched by name, none
- * is renamed, and they are compared as printed. In one database, a removal and an addition of the
- * same name and kind are one constraint made again with a new oid (a drop and an add does, and so
- * does ALTER COLUMN ... TYPE): if it is the same rule (equal flags and NO INHERIT; a foreign key by
- * its stored columns and reference, a check by its printed or its stored form, any other kind by
- * its printed definition) it is one `constraint-made-again`, but nothing when PostgreSQL made it
- * again for a retyped column (`retyped`); else it is one `constraint-changed` that holds the
- * constraint as it was and as it is, marked `retyped` when it is a check made again for a retyped
- * column and only its stored form differs. A kept constraint's change holds both of one oid;
- * across two databases, one from each. A removal and an addition of one name but two kinds stay.
- * Of the removals and additions left, one of each of one kind that are the same rule under two
- * names are one `constraint-made-again` at the later name, as Django does to a foreign key whose
- * table was renamed, whatever the columns did. Each removal pairs with at most one addition and
- * the other way round; with several candidates, the first in name order (byte order) on each
- * side. Two that are not the same rule stay a removal and an addition.
+ * is renamed, and they are compared as printed, without the state words that end a definition
+ * (`withoutStateWords`: `validated` and `enforced` tell the state).
+ * In one database, a removal and an addition of the same name and kind are one constraint made
+ * again with a new oid (a drop and an add does, and so does ALTER COLUMN ... TYPE): if it is the
+ * same rule (equal flags and NO INHERIT; a foreign key by its stored columns and reference, a check
+ * by its printed or its stored form, any other kind by its printed definition) it is one
+ * `constraint-made-again`, but nothing when PostgreSQL made it again for a retyped column
+ * (`retyped`); else it is one `constraint-changed` that holds the constraint as it was and as it
+ * is, marked `retyped` when it is a check made again for a retyped column and only its stored form
+ * differs. A kept constraint's change holds both of one oid; across two databases, one from each. A
+ * removal and an addition of one name but two kinds stay. Of the removals and additions left, one
+ * of each of one kind that are the same rule under two names are one `constraint-made-again` at the
+ * later name, as Django does to a foreign key whose table was renamed, whatever the columns did.
+ * Each removal pairs with at most one addition and the other way round; with several candidates,
+ * the first in name order (byte order) on each side. Two that are not the same rule stay a removal
+ * and an addition.
  * @param retyped - The columns of kept tables whose stored type, modifier or collation changed
  * between the snapshots, as their attnums by the oid of their table; empty across two databases.
  * @returns The changes; none for identical constraints.

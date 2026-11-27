@@ -204,7 +204,8 @@ const MIGRATION_BY_IDS = [
     type: 'column-changed',
     table: BOOKS,
     column: 'pages',
-    fields: { type: { before: 'integer', after: 'bigint' } }
+    fields: { type: { before: 'integer', after: 'bigint' } },
+    notNull: false
   },
   {
     type: 'column-removed',
@@ -338,7 +339,8 @@ const MIGRATION_BY_IDS = [
     type: 'column-changed',
     table: COPIES,
     column: 'barcode',
-    fields: { type: { before: 'character varying', after: 'character varying(32)' } }
+    fields: { type: { before: 'character varying', after: 'character varying(32)' } },
+    notNull: true
   },
   {
     type: 'column-changed',
@@ -790,7 +792,8 @@ const MIGRATION_BY_NAME = [
     type: 'column-changed',
     table: BOOKS,
     column: 'pages',
-    fields: { type: { before: 'integer', after: 'bigint' } }
+    fields: { type: { before: 'integer', after: 'bigint' } },
+    notNull: false
   },
   {
     type: 'column-removed',
@@ -824,7 +827,8 @@ const MIGRATION_BY_NAME = [
     column: 'title_lower',
     fields: {
       generated: { before: 'lower((title)::text)', after: 'lower(btrim((title)::text))' }
-    }
+    },
+    generation: { kind: 'stored', expression: 'lower(btrim((title)::text))', notNull: false }
   },
   {
     type: 'constraint-added',
@@ -904,7 +908,8 @@ const MIGRATION_BY_NAME = [
     type: 'column-changed',
     table: COPIES,
     column: 'barcode',
-    fields: { type: { before: 'character varying', after: 'character varying(32)' } }
+    fields: { type: { before: 'character varying', after: 'character varying(32)' } },
+    notNull: true
   },
   {
     type: 'column-changed',
@@ -916,7 +921,8 @@ const MIGRATION_BY_NAME = [
         before: `'good'::public.copy_condition`,
         after: `'good'::public.copy_state`
       }
-    }
+    },
+    notNull: true
   },
   {
     type: 'column-changed',
@@ -1021,7 +1027,7 @@ const MIGRATION_BY_NAME = [
       columns: [4],
       checkStored: AMOUNT_LIMIT_EXPRESSION_STORED
     }),
-    fields: ['definition', 'validated']
+    fields: ['validated']
   },
   {
     type: 'constraint-changed',
@@ -1045,7 +1051,7 @@ const MIGRATION_BY_NAME = [
       onUpdate: 'no action',
       onDelete: 'no action'
     }),
-    fields: ['definition', 'validated']
+    fields: ['validated']
   },
   {
     type: 'constraint-changed',

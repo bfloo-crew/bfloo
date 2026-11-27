@@ -178,6 +178,15 @@ export interface PostgresSuiteOptions {
    * `versions: 'every'`, or with a text that doesn't start with `TODO(`, fails.
    */
   waits?: string;
+  /**
+   * The first major a suite declared `versions: 'every'` runs on: one of {@link POSTGRES_MAJORS}.
+   * On every older server the suite is skipped without a word (it is no missing-Docker skip, and
+   * not a waiting suite: nothing lists it), under the same title as on the others, which ends with
+   * its version. Use it for a suite that states what a feature does that only that major and later
+   * ones have. A suite that gives it without `versions: 'every'`, with `waits`, or with a number
+   * that is none of the harness's majors, fails.
+   */
+  from?: PostgresMajor;
 }
 
 // What a suite declared wrongly is told: the options it gave that can't go together
@@ -190,6 +199,23 @@ function optionsProblem(options: PostgresSuiteOptions): string | undefined {
   // 2. Its text is a TODO with a scope, as every deferred work is written here
   if (options.waits !== undefined && !options.waits.startsWith('TODO(')) {
     return `describePostgres(…, { waits }) must start with TODO(scope): it was ${JSON.stringify(options.waits)}.`;
+  }
+
+  // 3. `from` belongs to a suite for every major: on any other it would name a major for nothing
+  if (options.from !== undefined && options.versions !== 'every') {
+    return "describePostgres(…, { from }) needs versions: 'every': only a suite for every major can start from one.";
+  }
+
+  // 4. Its major is one the harness runs, checked at runtime too, as a caller in plain JavaScript
+  // is not held by the type
+  if (options.from !== undefined && postgresMajorOf(options.from) === undefined) {
+    return `describePostgres(…, { from }) must be one of ${POSTGRES_MAJORS.join(', ')}: it was ${JSON.stringify(options.from)}.`;
+  }
+
+  // 5. `from` and `waits` never meet: a waiting suite runs on the primary major only, so one that
+  // also starts from a later major would run nowhere
+  if (options.from !== undefined && options.waits !== undefined) {
+    return "describePostgres(…, { from }) can't go with { waits }: a suite that starts from a major states what that feature does, and a waiting one runs on the primary major only.";
   }
   return undefined;
 }
@@ -221,11 +247,13 @@ function failingSuite(name: string, title: string, message: string, every: boole
  * runs on every server, under a title that ends with its version (` (PostgreSQL 17)`). On any other
  * server a suite without it is skipped, and written nowhere. A suite that is `versions: 'every'`
  * and has `waits` runs on the primary major's server only, and on any other is skipped and logged
- * as waiting.
+ * as waiting. A suite that is `versions: 'every'` and has `from` runs on the servers of that major
+ * and later ones, and on an older one is skipped, written nowhere.
  *
  * @param name - The suite's name, as `describe` takes it.
  * @param body - The suite's tests, as `describe` takes them.
- * @param options - Whether the suite needs TLS, which servers it runs on, and why it waits.
+ * @param options - Whether the suite needs TLS, which servers it runs on, why it waits, and the
+ *   first major it runs on.
  */
 export function describePostgres(
   name: string,
@@ -272,9 +300,15 @@ export function describePostgres(
     return;
   }
 
-  // 5. A suite for every major, under a title that names its version. One that waits runs on the
-  // primary major only, and is logged as waiting on any other
+  // 5. A suite for every major, under a title that names its version. One that starts from a major
+  // is skipped on an older server, logged nowhere
   const title = `${name} ${versionSuffixOf(found.major)}`;
+  if (options.from !== undefined && found.major < options.from) {
+    describe.skip(title, body);
+    return;
+  }
+
+  // 6. One that waits runs on the primary major only, and is logged as waiting on any other
   if (options.waits === undefined || found.major === PRIMARY_MAJOR) {
     describe(title, body);
     return;

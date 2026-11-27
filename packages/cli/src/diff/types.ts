@@ -4,6 +4,7 @@
 // record
 
 import type {
+  GeneratedKind,
   IdentityKind,
   SnapshotColumn,
   SnapshotConstraint,
@@ -177,16 +178,44 @@ export interface ColumnRenamed {
 export interface ColumnFieldChanges {
   /** The type, as `format_type` writes it. */
   type?: Before<string>;
-  /** Whether the column refuses null. */
+  /**
+   * Whether the column refuses null. When it is added NOT VALID, the change says so
+   * (`ColumnChanged.notNullNotValid`).
+   */
   notNull?: Before<boolean>;
+  /**
+   * Whether the rows already there are known to hold the column's NOT NULL. Listed only while the
+   * column is NOT NULL on both sides: when NOT NULL is added or dropped, its validity is a fact of
+   * that change (`ColumnChanged.notNullNotValid`), never a second field beside `notNull`.
+   */
+  notNullValidated?: Before<boolean>;
   /** The default expression. */
   default?: Before<string | null>;
   /** How the column is an identity column. */
   identity?: Before<IdentityKind | null>;
-  /** The generated column's expression. */
+  /** The generated column's expression, stored or virtual. */
   generated?: Before<string | null>;
+  /**
+   * How the generated column holds its value (`stored` or `virtual`). It is also listed, beside
+   * `generated`, when the column becomes generated or stops being: told then by the expression.
+   */
+  generatedKind?: Before<GeneratedKind | null>;
   /** The collation, where it differs from the type's default. */
   collation?: Before<string | null>;
+}
+
+/**
+ * What a kept column is as a generated column in the later snapshot, whether or not a field of it
+ * changed: `fields` lists only what moved, and a finding about a column whose kind or expression
+ * stayed needs both (as of 2026-11-26).
+ */
+export interface ColumnGeneration {
+  /** How the column holds its value in the later snapshot: `stored` or `virtual`. */
+  kind: GeneratedKind;
+  /** The expression the column is computed from in the later snapshot, as it is printed. */
+  expression: string;
+  /** Whether the column is NOT NULL in the later snapshot. */
+  notNull: boolean;
 }
 
 /** A kept column whose fields changed: one change for the column, with every changed field. */
@@ -199,6 +228,26 @@ export interface ColumnChanged {
   column: string;
   /** The fields that differ; at least one. */
   fields: ColumnFieldChanges;
+  /**
+   * Present, and `true`, only when the column's NOT NULL is added NOT VALID (`fields.notNull`
+   * goes to true and the later column's NOT NULL is not validated): PostgreSQL 18 sets the flag
+   * but checks no row already there. Absent in every other case.
+   */
+  notNullNotValid?: true;
+  /**
+   * Present only when the column's type changed (`fields.type`): whether the later column is NOT
+   * NULL, which `fields.notNull` lists only when it moved. The finding of a type change needs it
+   * (a NOT NULL virtual column refuses an insert or update of a row whose value no longer fits).
+   * Absent in every other case.
+   */
+  notNull?: boolean;
+  /**
+   * Present only when the later column is generated, stored or virtual: its kind, expression and
+   * NOT NULL as the later snapshot has them. `fields.generatedKind` says a kind only when it
+   * moved, so a column that stayed virtual is told virtual here. Absent for a column that is not
+   * generated.
+   */
+  generation?: ColumnGeneration;
 }
 
 /**
@@ -280,9 +329,13 @@ export interface ConstraintMadeAgain {
 /**
  * The fields of a constraint that can differ: its covered `columns`, the foreign key's
  * `references` (the table and its columns), `onUpdate`, `onDelete` (with the columns of
- * `ON DELETE SET NULL (...)`) and `match`, `deferrable`, `deferred`, `validated`, a check's stored
- * form (`check`), and its printed `definition`, which counts across two databases, and in one for
- * a constraint made again whose stored fields show no difference (NULLS NOT DISTINCT).
+ * `ON DELETE SET NULL (...)`) and `match`, `deferrable`, `deferred`, `enforced`, `validated`, a
+ * check's stored form (`check`), and its printed `definition` taken without its trailing state
+ * words, which counts across two databases, and in one for a constraint made again whose stored
+ * fields show no difference (NULLS NOT DISTINCT). A constraint is in one of three states, enforced
+ * and validated, enforced and NOT VALID, or NOT ENFORCED (never validated): `enforced` names a
+ * move into or out of NOT ENFORCED, and `validated` only a move between the two enforced states,
+ * so one change never lists both.
  */
 export type ConstraintField =
   | 'columns'
@@ -292,6 +345,7 @@ export type ConstraintField =
   | 'match'
   | 'deferrable'
   | 'deferred'
+  | 'enforced'
   | 'validated'
   | 'check'
   | 'definition';
@@ -299,11 +353,12 @@ export type ConstraintField =
 /**
  * A kept constraint whose fields changed: one change for the constraint. Within one database a
  * field counts when what PostgreSQL stores for it differs, so a definition that was reprinted
- * because a column it uses was renamed is no change; across two, when the printed definition,
- * `deferrable`, `deferred` or `validated` differ. Also, in one database, the one change of a
- * constraint dropped and added again under its name with a new oid that is not the same one (a
- * check rebuilt for a retyped column, which cannot be told from one rewritten, is shown with both
- * printed forms, and marked `retyped` when only its stored form differs).
+ * because a column it uses was renamed is no change; across two, when the printed definition
+ * without its trailing state words (`withoutStateWords`), `deferrable`, `deferred`, `enforced` or
+ * `validated` differ. Also, in one database, the one change of a constraint dropped and added
+ * again under its name with a new oid that is not the same one (a check rebuilt for a retyped
+ * column, which cannot be told from one rewritten, is shown with both printed forms, and marked
+ * `retyped` when only its stored form differs).
  */
 export interface ConstraintChanged {
   /** The change's kind. */

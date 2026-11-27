@@ -9,12 +9,14 @@ import type {
   Change,
   ColumnAdded,
   ColumnFieldChanges,
+  ColumnGeneration,
   ConstraintField,
   IndexField,
   TableName
 } from '../diff/types.ts';
 import type {
   ConstraintReference,
+  GeneratedKind,
   Snapshot,
   SnapshotColumn,
   SnapshotConstraint,
@@ -35,9 +37,11 @@ function column(name: string, type = 'integer'): SnapshotColumn {
     name,
     type,
     notNull: false,
+    notNullValidated: true,
     default: null,
     identity: null,
     generated: null,
+    generatedKind: null,
     collation: null,
     typeOid: 23,
     typeModifier: -1,
@@ -82,6 +86,7 @@ function constraintWith(
     deferrable: false,
     deferred: false,
     validated: true,
+    enforced: true,
     references: null,
     checkStored: null,
     noInherit: false,
@@ -90,9 +95,20 @@ function constraintWith(
   };
 }
 
-// A kept column of `users` whose fields changed
-function changed(fields: ColumnFieldChanges, name = 'qty'): Change {
-  return { type: 'column-changed', table: at('users'), column: name, fields };
+// A kept column of `users` whose fields changed; `generation` is what the diff says of it when the
+// later column is generated
+function changed(fields: ColumnFieldChanges, name = 'qty', generation?: ColumnGeneration): Change {
+  const change: Change = { type: 'column-changed', table: at('users'), column: name, fields };
+  return generation === undefined ? change : { ...change, generation };
+}
+
+// A kept column of `users` that is virtual after, whose fields changed; it is NOT NULL when told so
+function virtualChanged(
+  fields: ColumnFieldChanges,
+  notNull = false,
+  expression = '(a + 1)'
+): Change {
+  return changed(fields, 'total', { kind: 'virtual', expression, notNull });
 }
 
 // The code and severity of what a type change from one type to another is found as
@@ -142,8 +158,33 @@ describe('findingsOf', () => {
         table: at('users'),
         column: 'mail',
         changes: [change],
-        facts: { type: 'integer' }
+        facts: { type: 'integer', virtual: false }
       }
+    ]);
+  });
+
+  test('a virtual column removed is a warning: it stores no data, so none is lost', () => {
+    const virtual = { ...column('total'), generated: '(a + 1)', generatedKind: 'virtual' } as const;
+    const change: Change = { type: 'column-removed', table: at('users'), column: virtual };
+
+    expect(findingsOf([change])).toEqual([
+      {
+        code: 'column-dropped',
+        severity: 'warning',
+        table: at('users'),
+        column: 'total',
+        changes: [change],
+        facts: { type: 'integer', virtual: true }
+      }
+    ]);
+  });
+
+  test('a stored generated column removed is a danger: it holds data', () => {
+    const stored = { ...column('total'), generated: '(a + 1)', generatedKind: 'stored' } as const;
+    const change: Change = { type: 'column-removed', table: at('users'), column: stored };
+
+    expect(findingsOf([change]).map((found) => [found.severity, found.facts.virtual])).toEqual([
+      ['danger', false]
     ]);
   });
 
@@ -163,9 +204,93 @@ describe('findingsOf', () => {
           table: at('users'),
           column: 'a',
           changes: [removed, added],
-          facts: { before: 'integer', after: 'text' }
+          facts: {
+            before: 'integer',
+            after: 'text',
+            virtual: false,
+            afterVirtual: false,
+            beforeExpression: null,
+            afterExpression: null
+          }
         }
       ]);
+    });
+
+    describe('of a virtual column', () => {
+      // A virtual column `total` of the given type and expression
+      function virtual(
+        type: string,
+        expression: string | null,
+        kind: GeneratedKind = 'virtual'
+      ): SnapshotColumn {
+        return {
+          ...column('total', type),
+          generated: expression,
+          generatedKind: expression === null ? null : kind
+        };
+      }
+
+      // The findings of `total` dropped as the first column and added again as the second
+      function replacedWith(dropped: SnapshotColumn, again: SnapshotColumn): Finding[] {
+        return findingsOf([
+          { type: 'column-removed', table: at('users'), column: dropped },
+          { type: 'column-added', table: at('users'), column: again }
+        ]);
+      }
+
+      test('added again the same is a note: it stores no data, so none is lost', () => {
+        const [found] = replacedWith(virtual('integer', '(a + 1)'), virtual('integer', '(a + 1)'));
+
+        expect(found?.severity).toBe('note');
+        expect(found?.facts).toEqual({
+          before: 'integer',
+          after: 'integer',
+          virtual: true,
+          afterVirtual: true,
+          beforeExpression: '(a + 1)',
+          afterExpression: '(a + 1)'
+        });
+      });
+
+      test.each([
+        { name: 'another expression', again: virtual('integer', '(a + 2)') },
+        { name: 'another type', again: virtual('bigint', '(a + 1)') },
+        { name: 'a stored column', again: virtual('integer', '(a + 1)', 'stored') },
+        { name: 'a plain column', again: virtual('integer', null) }
+      ])('added again as $name is a warning: what a read of it gives changes', ({ again }) => {
+        const found = replacedWith(virtual('integer', '(a + 1)'), again);
+
+        expect(found.map((one) => [one.code, one.severity])).toEqual([
+          ['column-replaced', 'warning']
+        ]);
+      });
+
+      test('carries what the new column is as facts', () => {
+        const [found] = replacedWith(
+          virtual('integer', '(a + 1)'),
+          virtual('bigint', '(a + 2)', 'stored')
+        );
+
+        expect(found?.facts).toEqual({
+          before: 'integer',
+          after: 'bigint',
+          virtual: true,
+          afterVirtual: false,
+          beforeExpression: '(a + 1)',
+          afterExpression: '(a + 2)'
+        });
+      });
+
+      test('that was stored is a danger, whatever the new column is', () => {
+        const found = replacedWith(
+          virtual('integer', '(a + 1)', 'stored'),
+          virtual('integer', '(a + 1)')
+        );
+
+        expect(found.map((one) => [one.code, one.severity])).toEqual([
+          ['column-replaced', 'danger']
+        ]);
+      });
     });
 
     test('is found when the addition comes first', () => {
@@ -226,15 +351,65 @@ describe('findingsOf', () => {
           table: at('users'),
           column: 'b',
           changes: [change],
-          facts: {}
+          facts: { expression: null }
         }
       ]);
     });
 
-    test('with a default, an identity or an expression is no finding', () => {
+    test('with a default or an identity is no finding', () => {
       expect(findingsOf([addedNotNull({ default: '0' })])).toEqual([]);
       expect(findingsOf([addedNotNull({ identity: 'always' })])).toEqual([]);
-      expect(findingsOf([addedNotNull({ generated: 'a * 2' })])).toEqual([]);
+    });
+
+    test.each(['stored', 'virtual'] as const)(
+      'with a %s expression is a danger that names it: a row can compute NULL',
+      (kind) => {
+        const change = addedNotNull({ generated: '(a * 2)', generatedKind: kind });
+
+        expect(findingsOf([change])).toEqual([
+          {
+            code: 'not-null-added',
+            severity: 'danger',
+            table: at('users'),
+            column: 'b',
+            changes: [change],
+            facts: { expression: '(a * 2)' }
+          }
+        ]);
+      }
+    );
+
+    test('with an expression that is NOT VALID is a note that names it', () => {
+      const change = addedNotNull({
+        generated: '(a * 2)',
+        generatedKind: 'virtual',
+        notNullValidated: false
+      });
+
+      expect(
+        findingsOf([change]).map((found) => [found.code, found.severity, found.facts])
+      ).toEqual([['not-null-added-not-valid', 'note', { expression: '(a * 2)' }]]);
+    });
+
+    test('that is NOT VALID with nothing to fill it is a note, and not also the danger', () => {
+      const change = addedNotNull({ notNullValidated: false });
+
+      expect(findingsOf([change])).toEqual([
+        {
+          code: 'not-null-added-not-valid',
+          severity: 'note',
+          table: at('users'),
+          column: 'b',
+          changes: [change],
+          facts: { expression: null }
+        }
+      ]);
+    });
+
+    test('that is NOT VALID with a default is no finding, as it counts as filled', () => {
+      const change = addedNotNull({ notNullValidated: false, default: '0' });
+
+      expect(findingsOf([change])).toEqual([]);
     });
 
     test('that replaces a removed column is told once, as the replacement', () => {
@@ -256,10 +431,187 @@ describe('findingsOf', () => {
         table: at('users'),
         column: 'qty',
         changes: [change],
-        facts: {}
+        facts: { expression: null }
       }
     ]);
     expect(findingsOf([changed({ notNull: { before: true, after: false } })])).toEqual([]);
+  });
+
+  test.each(['stored', 'virtual'] as const)(
+    'a NOT NULL added to a %s generated column names its expression, as a row can compute NULL',
+    (kind) => {
+      const change = changed({ notNull: { before: false, after: true } }, 'total', {
+        kind,
+        expression: '(a + 1)',
+        notNull: true
+      });
+
+      expect(
+        findingsOf([change]).map((found) => [found.code, found.severity, found.facts])
+      ).toEqual([['not-null-added', 'danger', { expression: '(a + 1)' }]]);
+    }
+  );
+
+  test('a NOT NULL validated is a warning: the migration fails on a row that holds NULL', () => {
+    const change = changed({ notNullValidated: { before: false, after: true } });
+
+    expect(findingsOf([change])).toEqual([
+      {
+        code: 'not-null-validated',
+        severity: 'warning',
+        table: at('users'),
+        column: 'qty',
+        changes: [change],
+        facts: {}
+      }
+    ]);
+  });
+
+  // Only drift or two databases move a validated NOT NULL back to not validated
+  test('a NOT NULL that stops being validated is no finding', () => {
+    const change = changed({ notNullValidated: { before: true, after: false } });
+
+    expect(findingsOf([change])).toEqual([]);
+  });
+
+  test('a change of only how a generated column is held is no finding', () => {
+    const change = changed({ generatedKind: { before: 'stored', after: 'virtual' } });
+
+    expect(findingsOf([change])).toEqual([]);
+  });
+
+  test('a NOT NULL added NOT VALID is a note, and not also a NOT NULL added', () => {
+    const change: Change = {
+      type: 'column-changed',
+      table: at('users'),
+      column: 'qty',
+      fields: { notNull: { before: false, after: true } },
+      notNullNotValid: true
+    };
+
+    expect(findingsOf([change])).toEqual([
+      {
+        code: 'not-null-added-not-valid',
+        severity: 'note',
+        table: at('users'),
+        column: 'qty',
+        changes: [change],
+        facts: { expression: null }
+      }
+    ]);
+  });
+
+  describe('a virtual generated column changed', () => {
+    test('in its expression is a note: nothing is rewritten and every read gives the new value', () => {
+      const change = virtualChanged({
+        generated: { before: '(a + b)', after: '(a * b)' }
+      });
+
+      expect(findingsOf([change])).toEqual([
+        {
+          code: 'generated-changed',
+          severity: 'note',
+          table: at('users'),
+          column: 'total',
+          changes: [change],
+          facts: { before: '(a + b)', after: '(a * b)', notNull: false }
+        }
+      ]);
+    });
+
+    test('in its expression while NOT NULL is a warning: every row is checked', () => {
+      const change = virtualChanged({ generated: { before: '(a + b)', after: '(a * b)' } }, true);
+
+      expect(findingsOf([change])).toEqual([
+        {
+          code: 'generated-changed',
+          severity: 'warning',
+          table: at('users'),
+          column: 'total',
+          changes: [change],
+          facts: { before: '(a + b)', after: '(a * b)', notNull: true }
+        }
+      ]);
+    });
+
+    test('in its expression and its type is both findings, the type first', () => {
+      const change = virtualChanged({
+        type: { before: 'integer', after: 'bigint' },
+        generated: { before: '(a + b)', after: '(a * b)' }
+      });
+
+      expect(findingsOf([change]).map((found) => found.code)).toEqual([
+        'type-changed',
+        'generated-changed'
+      ]);
+    });
+
+    test('in only how it is held is no finding', () => {
+      const stored = changed({ generatedKind: { before: 'stored', after: 'virtual' } }, 'total', {
+        kind: 'virtual',
+        expression: '(a + b)',
+        notNull: false
+      });
+
+      expect(findingsOf([stored])).toEqual([]);
+    });
+
+    test('from stored to virtual with another expression is no finding', () => {
+      const moved = changed(
+        {
+          generated: { before: '(a + b)', after: '(a * b)' },
+          generatedKind: { before: 'stored', after: 'virtual' }
+        },
+        'total',
+        { kind: 'virtual', expression: '(a * b)', notNull: false }
+      );
+
+      expect(findingsOf([moved])).toEqual([]);
+    });
+
+    test('while stored, in its expression, is no finding yet', () => {
+      const stored = changed({ generated: { before: '(a + b)', after: '(a * b)' } }, 'total', {
+        kind: 'stored',
+        expression: '(a * b)',
+        notNull: false
+      });
+
+      expect(findingsOf([stored])).toEqual([]);
+    });
+
+    test('and told virtual comes as a fact of the generated column dropped or added', () => {
+      const added = changed({ generated: { before: null, after: '(a + 1)' } }, 'total', {
+        kind: 'virtual',
+        expression: '(a + 1)',
+        notNull: false
+      });
+      const removed = changed(
+        {
+          generated: { before: '(a + 1)', after: null },
+          generatedKind: { before: 'virtual', after: null }
+        },
+        'total'
+      );
+
+      expect(findingsOf([added, removed]).map((found) => [found.code, found.facts])).toEqual([
+        ['generated-added', { expression: '(a + 1)', virtual: true }],
+        ['generated-removed', { expression: '(a + 1)', virtual: true }]
+      ]);
+    });
+
+    test('and stored is told not virtual when it stops being generated', () => {
+      const removed = changed(
+        {
+          generated: { before: '(a + 1)', after: null },
+          generatedKind: { before: 'stored', after: null }
+        },
+        'total'
+      );
+
+      expect(findingsOf([removed]).map((found) => found.facts)).toEqual([
+        { expression: '(a + 1)', virtual: false }
+      ]);
+    });
   });
 
   describe('a table moved to another schema', () => {
@@ -412,7 +764,10 @@ describe('findingsOf', () => {
         before: 'date',
         after: 'timestamp without time zone',
         rewrites: null,
-        canLoseData: null
+        canLoseData: null,
+        virtual: false,
+        readsCanFail: false,
+        notNull: false
       });
     });
 
@@ -423,8 +778,125 @@ describe('findingsOf', () => {
         before: 'integer',
         after: 'bigint',
         rewrites: true,
-        canLoseData: false
+        canLoseData: false,
+        virtual: false,
+        readsCanFail: false,
+        notNull: false
       });
+    });
+
+    test('carries whether the column is NOT NULL after, as the diff tells it', () => {
+      const change: Change = {
+        type: 'column-changed',
+        table: at('users'),
+        column: 'qty',
+        fields: { type: { before: 'integer', after: 'bigint' } },
+        notNull: true
+      };
+
+      expect(findingsOf([change]).map((found) => found.facts.notNull)).toEqual([true]);
+    });
+
+    test('carries a generated column’s own NOT NULL as the fact', () => {
+      const change = changed({ type: { before: 'bigint', after: 'integer' } }, 'total', {
+        kind: 'stored',
+        expression: '(a + 1)',
+        notNull: true
+      });
+
+      expect(findingsOf([change]).map((found) => found.facts.notNull)).toEqual([true]);
+    });
+
+    describe('of a column virtual before and after', () => {
+      // What a type change of `total`, virtual on both sides, is found as: its code, severity and
+      // facts
+      function virtualType(before: string, after: string) {
+        const [found] = findingsOf([virtualChanged({ type: { before, after } })]);
+        return { code: found?.code, severity: found?.severity, facts: found?.facts };
+      }
+
+      test('that widens is a note: nothing is rewritten, lost or failed on a read', () => {
+        expect(virtualType('integer', 'bigint')).toEqual({
+          code: 'type-changed',
+          severity: 'note',
+          facts: {
+            before: 'integer',
+            after: 'bigint',
+            rewrites: false,
+            canLoseData: false,
+            virtual: true,
+            readsCanFail: false,
+            notNull: false
+          }
+        });
+      });
+
+      test('that narrows is a warning, as a later read can fail where a value does not fit', () => {
+        expect(virtualType('integer', 'smallint')).toEqual({
+          code: 'type-changed',
+          severity: 'warning',
+          facts: {
+            before: 'integer',
+            after: 'smallint',
+            rewrites: false,
+            canLoseData: false,
+            virtual: true,
+            readsCanFail: true,
+            notNull: false
+          }
+        });
+      });
+
+      test('that is NOT NULL carries the fact notNull', () => {
+        const [found] = findingsOf([
+          virtualChanged({ type: { before: 'integer', after: 'smallint' } }, true)
+        ]);
+
+        expect(found?.facts).toMatchObject({ virtual: true, readsCanFail: true, notNull: true });
+      });
+
+      test('that bfloo has not measured is a warning of the same code, never the unknown one', () => {
+        expect(virtualType('date', 'timestamp without time zone')).toMatchObject({
+          code: 'type-changed',
+          severity: 'warning',
+          facts: { rewrites: false, canLoseData: false, virtual: true, readsCanFail: true }
+        });
+      });
+
+      test('text to integer, which only two databases can differ by, is a warning that a read can fail', () => {
+        expect(virtualType('text', 'integer')).toMatchObject({
+          code: 'type-changed',
+          severity: 'warning',
+          facts: { rewrites: false, canLoseData: false, virtual: true, readsCanFail: true }
+        });
+      });
+    });
+
+    test('of a stored generated column is told as any column is', () => {
+      const change = changed({ type: { before: 'bigint', after: 'integer' } }, 'total', {
+        kind: 'stored',
+        expression: '(a + 1)',
+        notNull: false
+      });
+
+      expect(findingsOf([change]).map((found) => [found.severity, found.facts.virtual])).toEqual([
+        ['danger', false]
+      ]);
+    });
+
+    test('of a column that becomes virtual with it is told as any column is', () => {
+      const change = changed(
+        {
+          type: { before: 'bigint', after: 'integer' },
+          generatedKind: { before: 'stored', after: 'virtual' }
+        },
+        'total',
+        { kind: 'virtual', expression: '(a + 1)', notNull: false }
+      );
+
+      expect(findingsOf([change]).map((found) => [found.severity, found.facts.virtual])).toEqual([
+        ['danger', false]
+      ]);
     });
   });
 
@@ -488,8 +960,8 @@ describe('findingsOf', () => {
     expect(findingsOf([a, b, c, d, e, f])).toEqual([
       note('identity-added', 'a', a, { kind: 'always' }),
       note('identity-removed', 'b', b, { kind: 'by default' }),
-      note('generated-added', 'c', c, { expression: 'x * 2' }),
-      note('generated-removed', 'd', d, { expression: 'x * 2' }),
+      note('generated-added', 'c', c, { expression: 'x * 2', virtual: false }),
+      note('generated-removed', 'd', d, { expression: 'x * 2', virtual: false }),
       note('default-removed', 'e', e, { before: '0' })
     ]);
   });
@@ -716,6 +1188,26 @@ describe('findingsOf', () => {
       });
     });
 
+    test.each(['check', 'foreign-key'] as const)(
+      'a %s added NOT ENFORCED is a note of its own, and not told as NOT VALID',
+      (kind) => {
+        const change = constraintAdded({
+          kind,
+          enforced: false,
+          validated: false,
+          definition: 'D'
+        });
+
+        expect(findingsOf([change])).toMatchObject([
+          {
+            code: 'constraint-added-not-enforced',
+            severity: 'note',
+            facts: { kind, definition: 'D' }
+          }
+        ]);
+      }
+    );
+
     test('a validated foreign key or unique constraint over only new unfilled columns is a note', () => {
       const foreignKey = codes([added(2), constraintAdded({ kind: 'foreign-key' })]);
       const unique = codes([added(2), constraintAdded({ kind: 'unique' })]);
@@ -808,6 +1300,18 @@ describe('findingsOf', () => {
       );
     });
 
+    // A NOT ENFORCED key checks no new row either, which the new columns do not close, so unlike a
+    // NOT VALID one it is not exempt
+    test('a NOT ENFORCED foreign key over only new unfilled columns is still a note', () => {
+      const change = constraintAdded({
+        kind: 'foreign-key',
+        enforced: false,
+        validated: false
+      });
+
+      expect(codes([added(2), change])).toEqual(['constraint-added-not-enforced']);
+    });
+
     test('a NOT VALID foreign key over an old column is still a note of its own', () => {
       const change = constraintAdded({ kind: 'foreign-key', validated: false, columns: [1] });
 
@@ -852,12 +1356,48 @@ describe('findingsOf', () => {
             table: at('users'),
             constraint: 'c',
             changes: [checked],
-            facts: { kind: 'check', before: 'B', after: 'A', validated: true, fields: field }
+            facts: {
+              kind: 'check',
+              before: 'B',
+              after: 'A',
+              validated: true,
+              enforced: true,
+              fields: field
+            }
           }
         ]);
         expect(findingsOf([unchecked]).map((found) => found.severity)).toEqual(['note']);
       }
     );
+
+    // A rule replaced by one that is NOT ENFORCED checks no row at all: a note, as a NOT VALID one
+    // is (nothing can fail on a row), with the fact the words tell it by
+    test('a rule replaced by a NOT ENFORCED one is a note that says it is not enforced', () => {
+      const change = constraintChanged(['check', 'enforced'], {
+        enforced: false,
+        validated: false
+      });
+
+      expect(findingsOf([change])).toMatchObject([
+        {
+          code: 'constraint-replaced',
+          severity: 'note',
+          facts: { validated: false, enforced: false, fields: 'check,enforced' }
+        }
+      ]);
+    });
+
+    test('a NOT ENFORCED rule replaced by an enforced and valid one is a warning', () => {
+      const change = constraintChanged(
+        ['check', 'enforced'],
+        {},
+        { enforced: false, validated: false }
+      );
+
+      expect(findingsOf([change])).toMatchObject([
+        { code: 'constraint-replaced', severity: 'warning', facts: { enforced: true } }
+      ]);
+    });
 
     test.each([true, false])(
       'a change marked retyped is one constraint-retyped note when validated is %o',
@@ -891,7 +1431,7 @@ describe('findingsOf', () => {
     });
 
     test('validating is a warning, and becoming NOT VALID a note', () => {
-      const validated = constraintChanged(['validated'], { validated: true });
+      const validated = constraintChanged(['validated'], { validated: true }, { validated: false });
       const notValid = constraintChanged(['validated'], { validated: false });
 
       expect(findingsOf([validated])).toEqual([
@@ -904,8 +1444,15 @@ describe('findingsOf', () => {
           facts: { kind: 'check', definition: 'A' }
         }
       ]);
-      expect(findingsOf([notValid])).toMatchObject([
-        { code: 'constraint-not-valid', severity: 'note' }
+      expect(findingsOf([notValid])).toEqual([
+        {
+          code: 'constraint-not-valid',
+          severity: 'note',
+          table: at('users'),
+          constraint: 'c',
+          changes: [notValid],
+          facts: { kind: 'check', definition: 'A', wasNotEnforced: false }
+        }
       ]);
     });
 
@@ -982,7 +1529,7 @@ describe('findingsOf', () => {
     );
 
     test('validated moving too gives the validity finding and this one beside it', () => {
-      const change = constraintChanged(['deferred', 'validated']);
+      const change = constraintChanged(['deferred', 'validated'], {}, { validated: false });
 
       expect(findingsOf([change]).map((found) => found.code)).toEqual([
         'constraint-validated',
@@ -998,6 +1545,139 @@ describe('findingsOf', () => {
 
     test('a change with no field is no finding', () => {
       expect(findingsOf([constraintChanged([])])).toEqual([]);
+    });
+
+    // The three states of a constraint, as the two flags the snapshot holds
+    const VALID = { enforced: true, validated: true };
+    const NOT_VALID = { enforced: true, validated: false };
+    const NOT_ENFORCED = { enforced: false, validated: false };
+
+    // The change of a constraint from one state to another, as the diff tells it: `enforced` alone
+    // for a move into or out of NOT ENFORCED, `validated` alone between the enforced states
+    const stateMoved = (
+      before: Pick<SnapshotConstraint, 'enforced' | 'validated'>,
+      after: Pick<SnapshotConstraint, 'enforced' | 'validated'>,
+      parts: Partial<SnapshotConstraint> = {}
+    ): Change =>
+      constraintChanged(
+        [before.enforced === after.enforced ? 'validated' : 'enforced'],
+        { ...after, ...parts },
+        { ...before, ...parts }
+      );
+
+    // Each of the six cells of the table of states: the state a constraint leaves, the one it ends
+    // in, and the finding that says it
+    test.each([
+      {
+        from: 'valid',
+        to: 'NOT ENFORCED',
+        before: VALID,
+        after: NOT_ENFORCED,
+        code: 'constraint-not-enforced',
+        severity: 'note'
+      },
+      {
+        from: 'NOT VALID',
+        to: 'NOT ENFORCED',
+        before: NOT_VALID,
+        after: NOT_ENFORCED,
+        code: 'constraint-not-enforced',
+        severity: 'note'
+      },
+      {
+        from: 'NOT ENFORCED',
+        to: 'valid',
+        before: NOT_ENFORCED,
+        after: VALID,
+        code: 'constraint-enforced',
+        severity: 'warning'
+      },
+      {
+        from: 'NOT ENFORCED',
+        to: 'NOT VALID',
+        before: NOT_ENFORCED,
+        after: NOT_VALID,
+        code: 'constraint-not-valid',
+        severity: 'note'
+      },
+      {
+        from: 'valid',
+        to: 'NOT VALID',
+        before: VALID,
+        after: NOT_VALID,
+        code: 'constraint-not-valid',
+        severity: 'note'
+      },
+      {
+        from: 'NOT VALID',
+        to: 'valid',
+        before: NOT_VALID,
+        after: VALID,
+        code: 'constraint-validated',
+        severity: 'warning'
+      }
+    ])(
+      'a constraint moved from $from to $to is one $severity, $code',
+      ({ before, after, code, severity }) => {
+        const change = stateMoved(before, after);
+
+        expect(findingsOf([change])).toMatchObject([
+          { code, severity, table: at('users'), constraint: 'c', changes: [change] }
+        ]);
+      }
+    );
+
+    test.each([
+      { to: 'NOT ENFORCED', before: VALID, after: NOT_ENFORCED },
+      { to: 'enforced again', before: NOT_ENFORCED, after: VALID }
+    ])('a foreign key moved to $to holds the table it points at, for the locks', (move) => {
+      const references: ConstraintReference = {
+        tableOid: 5,
+        namespace: 'audit',
+        name: 'teams',
+        columns: [1],
+        onUpdate: 'no action',
+        onDelete: 'no action',
+        onDeleteColumns: [],
+        match: 'simple'
+      };
+      const parts: Partial<SnapshotConstraint> = { kind: 'foreign-key', references };
+
+      expect(findingsOf([stateMoved(move.before, move.after, parts)])).toMatchObject([
+        {
+          facts: {
+            kind: 'foreign-key',
+            definition: 'A',
+            referencesNamespace: 'audit',
+            referencesName: 'teams'
+          }
+        }
+      ]);
+    });
+
+    test('a constraint enforced again but NOT VALID says it was NOT ENFORCED, as a fact', () => {
+      const fromNotEnforced = stateMoved(NOT_ENFORCED, NOT_VALID);
+      const fromValid = stateMoved(VALID, NOT_VALID);
+
+      expect(findingsOf([fromNotEnforced])).toMatchObject([{ facts: { wasNotEnforced: true } }]);
+      expect(findingsOf([fromValid])).toMatchObject([{ facts: { wasNotEnforced: false } }]);
+    });
+
+    test('a constraint that stays in its state is told by its deferral alone', () => {
+      const change = constraintChanged(['deferrable'], NOT_ENFORCED, NOT_ENFORCED);
+
+      expect(findingsOf([change]).map((found) => found.code)).toEqual([
+        'constraint-deferral-changed'
+      ]);
+    });
+
+    test('a move of state and of deferral together gives both findings, the state first', () => {
+      const change = constraintChanged(['enforced', 'deferred'], NOT_ENFORCED, VALID);
+
+      expect(findingsOf([change]).map((found) => found.code)).toEqual([
+        'constraint-not-enforced',
+        'constraint-deferral-changed'
+      ]);
     });
   });
 
@@ -1154,6 +1834,18 @@ describe('findingsOf', () => {
         (kind) => {
           expect(findingsOf([again(kind, { validated: false })])).toEqual([]);
           expect(findingsOf([again(kind, { validated: false }, 'old')])).toEqual([]);
+        }
+      );
+
+      // A made-again constraint keeps its state, so one NOT ENFORCED checks no row, as a NOT VALID
+      // one does not, and is as silent
+      test.each(['foreign-key', 'check'] as const)(
+        'a %s that is NOT ENFORCED is no finding either, under one name or two',
+        (kind) => {
+          const parts = { enforced: false, validated: false };
+
+          expect(findingsOf([again(kind, parts)])).toEqual([]);
+          expect(findingsOf([again(kind, parts, 'old')])).toEqual([]);
         }
       );
 

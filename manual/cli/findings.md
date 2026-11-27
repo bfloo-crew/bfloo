@@ -118,19 +118,32 @@ drop the table in a later deploy, after taking a backup if the data may be neede
 
 ### `column-dropped`
 
-- Severity: danger
+- Severity: danger or warning
 
 The column's data is gone, and code that still reads or writes it fails. Safe way: deploy code
 that no longer uses the column, then drop it in a later deploy.
 
+A virtual generated column (PostgreSQL 18 and later) stores nothing, its value being computed each
+time it is read, so dropping it loses no data: that is a warning, not a danger, and needs no entry
+in `bfloo/accepted-dangers.yaml`. Code that still reads it fails all the same, so the safe way is
+the same: stop reading it first, then drop it in a later deploy.
+
 ### `column-replaced`
 
-- Severity: danger
+- Severity: danger, warning or note
 
 The column was dropped and added again under the same name (a changed type often does this to a
 tool's migration): the values it held are gone, and the new column starts empty or at its default.
 Safe way: add the new column under another name, copy the values over in batches, switch the code
 to it, and drop the old column in a later deploy.
+
+When the column dropped was a virtual generated column (PostgreSQL 18 and later), it held no
+values, so none is lost. It is a note when the new column is a virtual generated column of the
+same type and the same expression, as a read gives what it gave before. It is a warning when the
+new column differs: another type, another expression, a stored generated column or a plain column,
+as what a read of it gives changes and code that reads it may break. Safe way for a warning: add
+the new column under another name, move the code over, and drop the old column in a later deploy.
+A stored generated column that is dropped and added again holds data, so it is a danger.
 
 ### `not-null-added`
 
@@ -138,8 +151,9 @@ to it, and drop the old column in a later deploy.
 
 The migration fails if any row holds NULL in the column, and `SET NOT NULL` scans the table under
 ACCESS EXCLUSIVE, so reads and writes wait. Safe way: fill the NULLs first. To skip the long scan,
-add `CHECK (col IS NOT NULL) NOT VALID`, `VALIDATE CONSTRAINT` it, then `SET NOT NULL` (PostgreSQL
-sees the valid check and skips the scan), then drop the check in a later command:
+on PostgreSQL 15 to 17 add `CHECK (col IS NOT NULL) NOT VALID`, `VALIDATE CONSTRAINT` it, then
+`SET NOT NULL` (PostgreSQL sees the valid check and skips the scan), then drop the check in a later
+command:
 
 ```sql
 ALTER TABLE t ADD CONSTRAINT t_c_nn CHECK (c IS NOT NULL) NOT VALID;
@@ -149,10 +163,56 @@ ALTER TABLE t ALTER COLUMN c SET NOT NULL;
 ALTER TABLE t DROP CONSTRAINT t_c_nn;
 ```
 
-The finding is also raised for a column added NOT NULL with no default, identity or generation
-expression to fill it: the migration fails on any table that has rows, as the new column holds NULL
-in each. Safe way: add the column as nullable, fill it, then follow the steps above. Adding the
-column with a constant default needs no recipe: the default is a fill and raises no finding.
+On PostgreSQL 18 only, the NOT NULL itself can be added NOT VALID, so no check constraint is
+needed: new rows may not hold NULL from then on, and the rows already there are checked later, by a
+step that may go in a later migration or deploy:
+
+```sql
+ALTER TABLE t ADD CONSTRAINT t_c_nn NOT NULL c NOT VALID;
+-- fill the NULLs, then, in a later migration or deploy:
+ALTER TABLE t VALIDATE CONSTRAINT t_c_nn;
+```
+
+The first step shows up as [`not-null-added-not-valid`](#not-null-added-not-valid), and the second
+as [`not-null-validated`](#not-null-validated).
+
+The finding is also raised for a column added NOT NULL with no default or identity to fill it: the
+migration fails on any table that has rows, as the new column holds NULL in each. Safe way: add the
+column as nullable, fill it, then follow the steps above. Adding the column with a constant
+default needs no recipe: the default is a fill and raises no finding.
+
+A generated column, stored or virtual, added NOT NULL or given NOT NULL later, is raised too, on
+every supported version of PostgreSQL: its expression does not fill the column, as PostgreSQL checks
+the NOT NULL against the value the expression computes for each row, and the migration fails if one
+row computes NULL. The sentence names the expression (`computed from (a + 1)`). The Bfloo CLI does
+not work out whether an expression can compute NULL, so the finding is raised even when it cannot,
+as for `a + 1` over a NOT NULL column `a`: accept it then with an entry in
+`bfloo/accepted-dangers.yaml`. Safe way: make sure the expression computes a value for every row the
+table holds, for instance by wrapping it in `COALESCE`, before adding the NOT NULL.
+
+### `not-null-added-not-valid`
+
+- Severity: note
+
+A column gets NOT NULL NOT VALID (PostgreSQL 18 and later): new rows may not hold NULL, and an
+update of a row that still holds NULL fails, even an update of another column, until the row holds
+a value. The rows already there are not checked until the constraint is validated, so the
+migration does not fail on them. It is a note and not the danger of
+[`not-null-added`](#not-null-added) because no row is checked. A column added with no default or
+identity, and with its NOT NULL added NOT VALID in the same statement, gets this finding too; so
+does a generated column, whose sentence then names its expression. Safe way: fill the NULLs of the
+rows already there, in batches, before the step that validates; until then, code that updates old
+rows must expect the failure. Validating shows up as
+[`not-null-validated`](#not-null-validated).
+
+### `not-null-validated`
+
+- Severity: warning
+
+A column's NOT NULL, which was NOT VALID, is now validated: the migration fails if any row holds
+NULL. The Bfloo CLI cannot tell `VALIDATE CONSTRAINT` from `SET NOT NULL` on the column, which
+validates a NOT NULL that was NOT VALID too: both leave the same structure. Safe way: make sure no
+row holds NULL before the migration, by filling the NULLs first.
 
 ### `type-changed`
 
@@ -165,6 +225,20 @@ EXCLUSIVE for as long as it copies the table. A danger includes rounding as well
 value. Only pairs measured against PostgreSQL 15 to 18 get a verdict; any other pair is
 `type-changed-unknown`. Safe way for a rewrite: add a column of the new type, copy the values in
 batches, switch the code over, and drop the old column in a later deploy.
+
+A virtual generated column (PostgreSQL 18 and later) stores nothing, so a change of its type
+rewrites nothing, loses no value and never fails the migration on a row: it is never a danger, and
+never `type-changed-unknown`. It is a note when the cast cannot lose data (`integer` to `bigint`).
+It is a warning when it can, or when the Bfloo CLI does not know: PostgreSQL makes the change
+whatever the rows compute, and afterwards every read of the column fails where a row computes a
+value the new type cannot hold (`smallint out of range`), while the table's other columns still
+read. For a NOT NULL virtual column, inserts and updates of such rows fail too, an update of
+another column of an existing such row included, while a nullable one still takes them. A stored
+column's change is checked against every row it holds instead, so there a value that does not fit
+fails the migration. A change between types that PostgreSQL does not convert by itself (`text` to
+`integer`) is refused for a generated column whatever the rows hold, as `USING` is not accepted for
+one: a migration that tries it fails. Safe way for a warning: check, in the new type, the value the
+expression gives for every row before the change, or keep the old type and add a column.
 
 How to accept it: an entry for `type-changed` in `bfloo/accepted-dangers.yaml` with the `schema`,
 `table`, `column` and both types, `from` and `to`. A review compares both types, as a pull request
@@ -237,6 +311,26 @@ be given for it).
 - Severity: note
 
 The column keeps its values but is no longer computed, so writes now have to give it a value.
+
+A virtual generated column (PostgreSQL 18 and later) stored no values, so it has none to keep.
+PostgreSQL refuses to drop a virtual column's expression (`DROP EXPRESSION`) and has no way to give
+an existing column one, so for a virtual column this finding and
+[`generated-added`](#generated-added) come only of comparing two databases that differ, never of a
+migration.
+
+### `generated-changed`
+
+- Severity: warning or note
+
+A virtual generated column (PostgreSQL 18 and later) is computed from another expression. Nothing
+is rewritten, as the column stores nothing, and every read gives the new value at once, so code
+that reads the column sees the change as soon as the migration runs. It is a note. It is a warning
+when the column is NOT NULL: PostgreSQL then checks every row against the new expression, and the
+migration fails if one row computes NULL. Safe way: check, with the new expression, that no row
+computes NULL before the change, or keep the NOT NULL off until the expression is in place.
+
+The Bfloo CLI does not tell a stored generated column's expression change, for which PostgreSQL 17
+and later rewrite the table: check such a change by hand.
 
 ### `default-removed`
 
@@ -391,8 +485,11 @@ from the index. Safe ways are those of `constraint-added`, including the partiti
 CONCURRENTLY is refused on a partitioned parent, so add the key on each partition from its own
 CONCURRENTLY index, then add it on the parent with `ALTER TABLE ONLY` and attach the indexes, or
 add it on the parent and accept the wait. It is a note and not a warning because the table's rows
-pass. A foreign key added NOT VALID over such columns has no finding. A unique constraint that
-counts NULLs as equal (`NULLS NOT DISTINCT`) is not exempt and gets `constraint-added`.
+pass. A foreign key added NOT VALID over such columns has no finding. A foreign key added NOT
+ENFORCED over such columns is not exempt: it is
+[`constraint-added-not-enforced`](#constraint-added-not-enforced), as no new row is checked either.
+A unique constraint that counts NULLs as equal (`NULLS NOT DISTINCT`) is not exempt and gets
+`constraint-added`.
 
 ### `constraint-added-not-valid`
 
@@ -402,7 +499,25 @@ The constraint is NOT VALID: inserts and updates are checked against it, and the
 are not until it is validated. `VALIDATE CONSTRAINT` takes SHARE UPDATE EXCLUSIVE, so reads and
 writes go on while it scans (a foreign key also takes ROW SHARE on the referenced table). It may go
 in a later migration or deploy. Validating shows up as
-[`constraint-validated`](#constraint-validated).
+[`constraint-validated`](#constraint-validated). A constraint added NOT ENFORCED is not this: no
+new row is checked either, and it is
+[`constraint-added-not-enforced`](#constraint-added-not-enforced).
+
+### `constraint-added-not-enforced`
+
+- Severity: note
+
+A check constraint or a foreign key is added NOT ENFORCED (PostgreSQL 18 and later): no row, new or
+old, is checked against it, so it is no rule the database holds, though its definition is kept.
+Nothing fails and nothing waits on rows, which is why it is a note. A foreign key over only columns
+this pull request adds is told too, unlike one added NOT VALID: that one has no finding because the
+rows already there hold NULL, which it passes, and every new row is checked, while a NOT ENFORCED
+key checks no new row either. Safe way: use it only for a rule that is checked elsewhere or
+enforced later, and say so where the schema is kept. To make it a rule, enforce it later: a foreign
+key with `ALTER TABLE ... ALTER CONSTRAINT ... ENFORCED`, which shows up as
+[`constraint-enforced`](#constraint-enforced); a check cannot change its enforcement with
+`ALTER CONSTRAINT` (PostgreSQL 18 refuses it, error 42809), so a check is dropped and added again
+enforced.
 
 ### `constraint-validated`
 
@@ -414,14 +529,55 @@ writes go on during the scan when it is written as `VALIDATE CONSTRAINT`. If the
 from dropping and adding the constraint again, the table was locked instead: see
 `constraint-added` for the waits, and `constraint-made-again` for a rule that is dropped and added
 again unchanged. A change that moves both validation and deferral gives both findings. If a rule
-field also changed, only `constraint-replaced` is raised.
+field also changed, only `constraint-replaced` is raised. A constraint that was NOT ENFORCED and is
+now enforced and valid is [`constraint-enforced`](#constraint-enforced), not this: PostgreSQL has
+no `VALIDATE CONSTRAINT` for it.
+
+### `constraint-enforced`
+
+- Severity: warning
+
+A constraint that was NOT ENFORCED (PostgreSQL 18 and later) is enforced again and valid: PostgreSQL
+checks every row, and the migration fails if one breaks it. For a foreign key written as
+`ALTER TABLE ... ALTER CONSTRAINT ... ENFORCED`, as measured on PostgreSQL 18, it takes SHARE ROW
+EXCLUSIVE on both tables while it checks, and ACCESS EXCLUSIVE on the table that holds the key, so
+reads and writes of that table wait for the whole check. A failing row fails the statement with
+error 23503, and the key stays NOT ENFORCED. If the migration drops and adds the key again, the
+locks are those of the drop and the add (see [`constraint-added`](#constraint-added)). A check
+cannot be turned on with `ALTER CONSTRAINT`, so it is dropped and added again, which checks every
+row too under the locks of `constraint-added`. Safe way: check, before the migration, that no row
+breaks it (for a foreign key, a query for rows whose key has no row in the referenced table), and
+fix those rows first. For a foreign key with many rows the locks matter: the wait lasts as long as
+the check, on both tables, and the table that holds the key waits for reads too, so run it in a
+quiet window, or take the wait out by adding a new NOT VALID foreign key and validating it (see
+`constraint-added`), then dropping the NOT ENFORCED one. A foreign key that was only NOT VALID,
+given `ALTER CONSTRAINT ... ENFORCED`, stays as it is: PostgreSQL does nothing, and no finding is
+raised.
 
 ### `constraint-not-valid`
 
 - Severity: note
 
 The constraint is now NOT VALID: the rows already there are no longer known to hold it, though new
-inserts and updates are checked.
+inserts and updates are checked. One that was NOT ENFORCED and is now enforced again but NOT VALID
+(dropped and added again that way) says so: new rows are checked again, and the rows already there
+are not.
+
+### `constraint-not-enforced`
+
+- Severity: note
+
+The constraint is now NOT ENFORCED (PostgreSQL 18 and later): the database no longer checks any row
+against it, new or old, though its definition is kept, so rows that break it can come in. A foreign
+key turned NOT ENFORCED with `ALTER TABLE ... ALTER CONSTRAINT ... NOT ENFORCED`, as measured on
+PostgreSQL 18, takes ACCESS EXCLUSIVE on both tables for a moment, with no scan, so reads and
+writes of both wait for that moment. If the migration drops and adds the key again, the locks are
+those of the drop and the add (see [`constraint-added`](#constraint-added)). A check cannot be
+turned off in place (PostgreSQL 18 refuses `ALTER CONSTRAINT` for it, error 42809): it is dropped
+and added again NOT ENFORCED, which is told as this too. Safe way: make sure nothing relies on the
+rule, such as code that expects no orphan rows, and set a short `lock_timeout` for the foreign
+key's moment so a long transaction does not queue everything behind it. Turning it enforced again
+shows up as [`constraint-enforced`](#constraint-enforced).
 
 ### `constraint-replaced`
 
@@ -431,12 +587,13 @@ The constraint's rule changed: its columns, the table it points at, its actions,
 whether it counts NULLs as equal, or its check. It is a warning when the new rule is validated, as
 the migration fails if a row breaks it and PostgreSQL checks every row under the lock of
 `constraint-added`; it is a note when the new rule is NOT VALID, as the rows already there are not
-checked. The Bfloo CLI says the change as the rule before and after, or, where those print the same
-(a column or table made again under its name), by what differs in the stored form. The safe ways
-are those of `constraint-added`. On a partitioned table, CONCURRENTLY is refused on the parent: add
-the key on each partition from its own CONCURRENTLY index, then add it on the parent with
-`ALTER TABLE ONLY` and attach the indexes, or add it on the parent and accept the wait. A check
-that PostgreSQL only re-wrote for its column's new type is `constraint-retyped`, not this.
+checked, or NOT ENFORCED, as no row is checked, new or old, and the sentence says which. The Bfloo
+CLI says the change as the rule before and after, or, where those print the same (a column or
+table made again under its name), by what differs in the stored form. The safe ways are those of
+`constraint-added`. On a partitioned table, CONCURRENTLY is refused on the parent: add the key on
+each partition from its own CONCURRENTLY index, then add it on the parent with `ALTER TABLE ONLY`
+and attach the indexes, or add it on the parent and accept the wait. A check that PostgreSQL only
+re-wrote for its column's new type is `constraint-retyped`, not this.
 
 ### `constraint-retyped`
 
@@ -480,12 +637,12 @@ validated after, or the key was added from a CONCURRENTLY index.
 It is a note when the name is the same, as the Bfloo CLI cannot tell from the two snapshots
 whether the migration dropped and added the constraint, so it says the wait as a condition.
 
-There is no finding for a foreign key or a check that is NOT VALID, as it checks no row, nor for a
-constraint made again by PostgreSQL for a column whose type changed: the column's own change
-reports that. Safe ways are those of `constraint-added`, including the partitioned table case:
-CONCURRENTLY is refused on a partitioned parent, and `USING INDEX` is not supported there. Add the
-key on each partition from its own CONCURRENTLY index, then add it on the parent with
-`ALTER TABLE ONLY` and attach the indexes, or add it on the parent and accept the wait.
+There is no finding for a foreign key or a check that is NOT VALID or NOT ENFORCED, as it checks no
+row already there, nor for a constraint made again by PostgreSQL for a column whose type changed:
+the column's own change reports that. Safe ways are those of `constraint-added`, including the
+partitioned table case: CONCURRENTLY is refused on a partitioned parent, and `USING INDEX` is not
+supported there. Add the key on each partition from its own CONCURRENTLY index, then add it on the
+parent with `ALTER TABLE ONLY` and attach the indexes, or add it on the parent and accept the wait.
 
 ### `constraint-removed`
 

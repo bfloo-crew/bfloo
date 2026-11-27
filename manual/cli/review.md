@@ -478,9 +478,11 @@ that drops one column, formatted here for reading:
         "name": "nickname",
         "type": "text",
         "not_null": false,
+        "not_null_validated": true,
         "default": null,
         "identity": null,
         "generated": null,
+        "generated_kind": null,
         "collation": null,
         "type_oid": 25,
         "type_modifier": -1,
@@ -505,9 +507,11 @@ that drops one column, formatted here for reading:
             "name": "nickname",
             "type": "text",
             "not_null": false,
+            "not_null_validated": true,
             "default": null,
             "identity": null,
             "generated": null,
+            "generated_kind": null,
             "collation": null,
             "type_oid": 25,
             "type_modifier": -1,
@@ -517,7 +521,7 @@ that drops one column, formatted here for reading:
           }
         }
       ],
-      "facts": { "type": "text" },
+      "facts": { "type": "text", "virtual": false },
       "sentence": "`users.nickname` is dropped: its data is lost.",
       "docs": "https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md#column-dropped",
       "accepted": null

@@ -157,7 +157,8 @@ const MIGRATION_BY_IDS = [
     type: 'column-changed',
     table: ARTIFACT,
     column: 'title',
-    fields: { type: { before: 'character varying(200)', after: 'character varying(300)' } }
+    fields: { type: { before: 'character varying(200)', after: 'character varying(300)' } },
+    notNull: true
   },
   {
     type: 'column-changed',
@@ -169,7 +170,8 @@ const MIGRATION_BY_IDS = [
     type: 'column-changed',
     table: ARTIFACT,
     column: 'year_made',
-    fields: { type: { before: 'smallint', after: 'integer' } }
+    fields: { type: { before: 'smallint', after: 'integer' } },
+    notNull: false
   },
   {
     type: 'column-changed',
@@ -718,7 +720,8 @@ const MIGRATION_BY_NAME = [
     type: 'column-changed',
     table: ARTIFACT,
     column: 'title',
-    fields: { type: { before: 'character varying(200)', after: 'character varying(300)' } }
+    fields: { type: { before: 'character varying(200)', after: 'character varying(300)' } },
+    notNull: true
   },
   {
     type: 'column-changed',
@@ -730,7 +733,8 @@ const MIGRATION_BY_NAME = [
     type: 'column-changed',
     table: ARTIFACT,
     column: 'year_made',
-    fields: { type: { before: 'smallint', after: 'integer' } }
+    fields: { type: { before: 'smallint', after: 'integer' } },
+    notNull: false
   },
   {
     type: 'column-changed',
