@@ -1,11 +1,12 @@
 // `bun run verify` in CI and outside it, as a program in a throwaway repository whose test script
 // is a stand-in (test/fake-tests.ts): CI prints the checklist a pipe gets, and the progress of the
 // run's spec files, across packages, by tenths of a total counted first; `-v` streams there too; a
-// failure there is shown whole with its lane and the log, and cut to 150 lines, the log's path
-// after them, on the step summary; a count that could not be made, or that the run's announcements
+// failure there is shown whole with its lane, only the lanes that failed, then the log in a fenced
+// group after the verdict and before `Everything:`, and cut to 150 lines, the log's path after
+// them, on the step summary; a count that could not be made, or that the run's announcements
 // differ from, fails the Tests check with the reason or the lines; a signal during the count stops
 // the run before the real one; outside CI, a pipe prints no progress lines and a failure is still
-// trimmed
+// trimmed, with the lane it ran in, and the log by its path
 
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
@@ -28,6 +29,18 @@ async function verify(
     env: { ...(options.ci ? { CI: 'true' } : {}), ...options.fake },
     timeout: 120_000
   });
+}
+
+// Runs a failing verify in CI and says the token that fences its log in the group, or nothing
+// when the log is not there between the two lines of a fence, `::group::` before and
+// `::endgroup::` after, whole, its own `::endgroup::` and `::error` lines inside
+async function fenceOfFailedRun(): Promise<string> {
+  const run = await verify({ ci: true, fake: { FAKE_ERROR_LINES: '3' } });
+  const fenced =
+    /::group::Failed tests' full output: \S+\n::stop-commands::(\w+)\nTHE WHOLE LOG\nof the failed run\n::endgroup::\n::error file=a\.ts::annotation\n::\1::\n::endgroup::\n/.exec(
+      run.stdout
+    );
+  return fenced?.[1] ?? '';
 }
 
 // The progress lines of a run's output, in the order they were printed: each one's share, with no
@@ -160,7 +173,7 @@ describe('verify in CI', () => {
     });
 
     expect(run.exitCode).toBe(1);
-    expect(run.stdout).toMatch(/^ {2}✗ Tests {8}1 passed, 1 failed +\S+$/m);
+    expect(run.stdout).toMatch(/^ {2}✗ Tests {8}3 passed, 1 failed +\S+$/m);
     expect(run.stdout).toContain('  @bfloo/fake-1   2 counted, 3 run');
     expect(run.stdout.indexOf('(fail) thing')).toBeLessThan(
       run.stdout.indexOf('  @bfloo/fake-1   2 counted')
@@ -192,12 +205,16 @@ describe('verify in CI', () => {
     const run = await verify({ ci: true, fake: { FAKE_FILES: '3', FAKE_FILE_MS: '300' } }, '-v');
 
     expect(run.exitCode).toBe(0);
+    // (`bun run --workspaces` writes each package's two streams to its standard output)
     expect(run.stdout).toContain('(pass) tool output of file 3');
     expect(sharesOf(run.stdout)).toEqual([]);
   });
 
-  test('shows a failure whole with its lane, then the log in a group', async () => {
-    const run = await verify({ ci: true, fake: { FAKE_ERROR_LINES: '300' } });
+  // The lanes of a failing run: the first two pass, the last, `Quick lane, PostgreSQL 18`, fails
+  const THREE_LANES = { FAKE_LANES: '3', FAKE_FILES: '3', FAKE_ERROR_LINES: '300' };
+
+  test('shows a failure whole with its lane, and nothing of the lanes that passed', async () => {
+    const run = await verify({ ci: true, fake: THREE_LANES });
 
     expect(run.exitCode).toBe(1);
     // Beyond the 150 lines it would be cut to outside CI: the first and the last of the error
@@ -207,11 +224,89 @@ describe('verify in CI', () => {
     expect(run.stdout).toContain('Quick lane, PostgreSQL 18: 3 spec files, 4 workers');
     expect(run.stdout).toContain('(fail) thing > fails here');
 
-    // The log's path line, then its whole content in a collapsed group
-    expect(run.stdout).toMatch(/Failed tests' full output: \S+failure\.log/);
-    expect(run.stdout).toMatch(
-      /::group::Failed tests' full output: \S+\nTHE WHOLE LOG\nof the failed run\n::endgroup::/
-    );
+    // The lanes that passed leave nothing: not their line, their files, their counts or tests
+    expect(run.stdout).not.toContain('Quick lane: 3 spec files');
+    expect(run.stdout).not.toContain('Container lane');
+    expect(run.stdout).not.toContain('(pass)');
+    expect(run.stdout).not.toContain('src/lane-1-file-1');
+    // (the report is indented under the check's heading)
+    expect(run.stdout.match(/^ {2}Ran /gm)).toHaveLength(1);
+  });
+
+  test('puts the log in a collapsed group after the failure and the verdict, before Everything', async () => {
+    const run = await verify({ ci: true, fake: THREE_LANES });
+
+    const verdictAt = run.stdout.indexOf('1 of 2 checks failed');
+    const failureAt = run.stdout.indexOf('(fail) thing > fails here');
+    const groupAt = run.stdout.indexOf('::group::');
+    const everythingAt = run.stdout.indexOf('Everything: ');
+
+    expect(verdictAt).toBeGreaterThan(-1);
+    expect(verdictAt).toBeLessThan(failureAt);
+    expect(failureAt).toBeLessThan(groupAt);
+    expect(groupAt).toBeLessThan(everythingAt);
+    // The group's title is the log's path: no line of the path besides it
+    expect(run.stdout.match(/Failed tests' full output:/g)).toHaveLength(1);
+    expect(run.stdout).toMatch(/^::group::Failed tests' full output: \S+failure\.log$/m);
+  });
+
+  test('fences the log so that nothing in it is a command, with a token made for each run', async () => {
+    const [first, second] = await Promise.all([fenceOfFailedRun(), fenceOfFailedRun()]);
+
+    // The log holds an `::endgroup::` and an `::error` line: both stay between the fence's lines
+    expect(first).toMatch(/^[0-9a-f]{32}$/);
+    expect(second).toMatch(/^[0-9a-f]{32}$/);
+    expect(first).not.toBe(second);
+  });
+
+  test('keeps the log’s path line, and makes no group, with -q', async () => {
+    const run = await verify({ ci: true, fake: { FAKE_ERROR_LINES: '3' } }, '-q');
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout).not.toContain('::group::');
+    expect(run.stdout).not.toContain('::stop-commands::');
+    expect(run.stdout.match(/Failed tests' full output: \S+failure\.log/g)).toHaveLength(1);
+  });
+
+  test('keeps the path line of a log that could not be read, and makes no group of it', async () => {
+    const run = await verify({ ci: true, fake: { FAKE_ERROR_LINES: '3', FAKE_NO_LOG: '1' } });
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout).not.toContain('::group::');
+    expect(run.stdout).toMatch(/^ {2}Failed tests' full output: \S+failure\.log$/m);
+  });
+
+  test('prints the group after the summary of a verbose run, before Everything', async () => {
+    const run = await verify({ ci: true, fake: { FAKE_ERROR_LINES: '3' } }, '-v');
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout.match(/::group::/g)).toHaveLength(1);
+    expect(run.stdout.indexOf('checks failed')).toBeLessThan(run.stdout.indexOf('::group::'));
+    expect(run.stdout.indexOf('::group::')).toBeLessThan(run.stdout.indexOf('Everything: '));
+
+    // A blank line sets the group apart from the summary above and from `Everything:` below
+    const lines = run.stdout.split('\n');
+    const start = lines.findIndex((line) => line.startsWith('::group::'));
+    const end = lines.findIndex((line) => line.includes('Everything: '));
+
+    expect(lines[start - 1]).toBe('');
+    expect(lines[end - 1]).toBe('');
+  });
+
+  test('drops the runner’s own lines, and keeps the harness’s end-of-run lines at their package’s end', async () => {
+    const run = await verify({ ci: true, fake: { FAKE_ERROR_LINES: '3' } });
+
+    expect(run.stdout).not.toContain('Exited with code');
+    expect(run.stdout).not.toContain('Log of this failed run');
+    expect(run.stdout).not.toContain('$ bun run --workspaces');
+    expect(run.stdout).not.toContain('error: script "test" exited with code');
+
+    // Written last, so after the failure and Bun's `Ran` line, never inside the error before them
+    const lines = run.stdout.split('\n');
+    const skipped = lines.findIndex((line) => line.includes('1 PostgreSQL suite skipped'));
+
+    expect(skipped).toBeGreaterThan(lines.findIndex((line) => line.includes('Ran 2 tests')));
+    expect(skipped).toBeGreaterThan(lines.findIndex((line) => line.includes('(fail) thing')));
   });
 });
 
@@ -291,8 +386,26 @@ describe('verify outside CI, piped', () => {
     expect(run.stdout).toContain('error line 1\n');
     expect(run.stdout).not.toContain('error line 300\n');
     expect(run.stdout).toMatch(/… \d+ more lines: bun run verify tests -v shows everything/);
-    expect(run.stdout).not.toContain('Quick lane, PostgreSQL 18');
+    // The lane it ran in is shown outside CI too
+    expect(run.stdout).toContain('Quick lane: 1 spec file, 4 workers');
     expect(run.stdout).toMatch(/Failed tests' full output: \S+failure\.log/);
     expect(run.stdout).not.toContain('::group::');
+  });
+
+  test('shows a failure on a later lane, after lanes of passing tests that would fill 150 lines', async () => {
+    // Four lanes of twenty files: the first three pass, with three lines a file in the stand-in's
+    // output, 180 lines before the lane that fails
+    const run = await verify({
+      ci: false,
+      fake: { FAKE_LANES: '4', FAKE_FILES: '20', FAKE_ERROR_LINES: '10' }
+    });
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout).toContain('Container lane, PostgreSQL 18: 20 spec files, 4 workers');
+    expect(run.stdout).toContain('error line 10\n');
+    expect(run.stdout).toContain('(fail) thing > fails here');
+    expect(run.stdout).not.toContain('more lines');
+    expect(run.stdout).not.toContain('(pass)');
+    expect(run.stdout).not.toContain('Quick lane: ');
   });
 });

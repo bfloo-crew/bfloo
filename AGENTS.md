@@ -70,15 +70,16 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   against `packageManager`, the lockfile (`bun.lock` only, every package from the npm registry, in
   step with each package.json), formatting, types, lint and the tests. A line per check, and on a
   terminal a spinner with its time and, for the tests, the count passed so far (this run's own,
-  never one remembered from an earlier run). The output of a failed check is trimmed to the
-  failing tests and 150 lines, and a failed Tests check ends with the path of the harness's log of
-  the run (`Failed tests' full output: <path>`, `-q` too). In CI (`CI` set) it prints what a pipe
-  does, one line per check as it ends, and, while the Tests check runs, a line each time the run
-  has done another tenth of its spec files, across all packages (10% to 90%, each once, never
-  100%: `  – Tests        40% of spec files      <time>`), against a total it counts first by
-  running the test script once with `BFLOO_TEST_COUNT_ONLY=1` (it announces its files and runs
-  nothing); a failed check is not trimmed there: every failing test is shown whole with the lane
-  it ran in (`Quick lane, PostgreSQL 18`), then the harness's log in a collapsed `::group::` (the
+  never one remembered from an earlier run). The output of a failed check is cut to 150 lines
+  (not in CI). A failed Tests check shows each lane that failed under its own line
+  (`Quick lane, PostgreSQL 18`), with its failing tests whole, and nothing of what passed; then
+  the path of the harness's log of the run (`Failed tests' full output: <path>`, `-q` too), or,
+  in CI, the log itself in a collapsed `::group::` (`docs/testing/README.md`, "In `verify`"). In
+  CI (`CI` set) it prints what a pipe does, one line per check as it ends, and, while the Tests
+  check runs, a line each time the run has done another tenth of its spec files, across all
+  packages (10% to 90%, each once, never 100%: `  – Tests        40% of spec files      <time>`),
+  against a total it counts first by running the test script once with `BFLOO_TEST_COUNT_ONLY=1`
+  (it announces its files and runs nothing); a failed check is not cut to 150 lines there (the
   step summary holds the failure cut to 150 lines, then the log's path). `-v` shows everything,
   in CI too, and `-q` only the verdict and the failures (the form for an agent). Check names run
   some: `bun run verify types lint`, from `bun`, `lockfile`, `formatting`, `types`, `lint` and

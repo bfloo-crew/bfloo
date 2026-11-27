@@ -205,21 +205,43 @@ describe('withFailureLogs', () => {
 });
 
 describe('failureLogGroups', () => {
-  test('makes a collapsed group of each log that could be read', () => {
-    const groups = failureLogGroups(['/a.log', '/b.log'], (path) => `text of ${path}\n`);
+  test('makes a collapsed group of each log that could be read, its content fenced', () => {
+    const groups = failureLogGroups(['/a.log', '/b.log'], (path) => `text of ${path}\n`, 'T0K3N');
 
     expect(groups).toEqual([
-      "::group::Failed tests' full output: /a.log\ntext of /a.log\n::endgroup::",
-      "::group::Failed tests' full output: /b.log\ntext of /b.log\n::endgroup::"
+      "::group::Failed tests' full output: /a.log\n::stop-commands::T0K3N\ntext of /a.log\n::T0K3N::\n::endgroup::",
+      "::group::Failed tests' full output: /b.log\n::stop-commands::T0K3N\ntext of /b.log\n::T0K3N::\n::endgroup::"
     ]);
   });
 
   test('leaves out a log that could not be read', () => {
     const readable = new Map([['/b.log', 'kept']]);
 
-    const groups = failureLogGroups(['/a.log', '/b.log'], (path) => readable.get(path));
+    const groups = failureLogGroups(['/a.log', '/b.log'], (path) => readable.get(path), 'T0K3N');
 
-    expect(groups).toEqual(["::group::Failed tests' full output: /b.log\nkept\n::endgroup::"]);
+    expect(groups).toEqual([
+      "::group::Failed tests' full output: /b.log\n::stop-commands::T0K3N\nkept\n::T0K3N::\n::endgroup::"
+    ]);
+  });
+
+  test('keeps a log that says ::endgroup:: or ::error inside its fence', () => {
+    const log = 'a\n::endgroup::\n::error file=x.ts::boom\nz';
+
+    const [group = ''] = failureLogGroups(['/a.log'], () => log, 'T0K3N');
+
+    // The only line GitHub reads as a command between the fence's two is the one that ends it
+    const lines = group.split('\n');
+    const inside = lines.slice(
+      lines.indexOf('::stop-commands::T0K3N') + 1,
+      lines.indexOf('::T0K3N::')
+    );
+
+    expect(inside).toEqual(log.split('\n'));
+    expect(lines.at(-1)).toBe('::endgroup::');
+  });
+
+  test('gives no group to a log that holds the token', () => {
+    expect(failureLogGroups(['/a.log'], () => 'x ::T0K3N:: y', 'T0K3N')).toEqual([]);
   });
 });
 
@@ -227,23 +249,42 @@ describe('failureLogReport', () => {
   // Reads every log as the same text
   const read = () => 'text';
 
-  test('always has the path line in the output, also when quiet', () => {
+  // A call in the form given, with the token the run made
+  const call = (ci: boolean, quiet: boolean) => ({ ci, quiet, token: 'T0K3N' });
+
+  test('has the path line in the output of every call that makes no group, also when quiet', () => {
     const outputs = [
-      failureLogReport('x', ['/a.log'], { ci: true, quiet: true }, read).output,
-      failureLogReport('x', ['/a.log'], { ci: false, quiet: false }, read).output
+      failureLogReport('x', ['/a.log'], call(true, true), read).output,
+      failureLogReport('x', ['/a.log'], call(false, false), read).output,
+      failureLogReport('x', ['/a.log'], call(false, true), read).output
     ];
 
-    expect(outputs).toEqual(Array(2).fill("x\n\nFailed tests' full output: /a.log"));
+    expect(outputs).toEqual(Array(3).fill("x\n\nFailed tests' full output: /a.log"));
   });
 
   test('has the groups only in CI and when not quiet', () => {
     const groupCounts = [
-      { ci: true, quiet: false },
-      { ci: true, quiet: true },
-      { ci: false, quiet: false },
-      { ci: false, quiet: true }
-    ].map((call) => failureLogReport('x', ['/a.log'], call, read).groups.length);
+      call(true, false),
+      call(true, true),
+      call(false, false),
+      call(false, true)
+    ].map((each) => failureLogReport('x', ['/a.log'], each, read).groups.length);
 
     expect(groupCounts).toEqual([1, 0, 0, 0]);
+  });
+
+  test('gives a log that got a group no path line, and one that could not be read its line', () => {
+    const readable = new Map([['/a.log', 'text']]);
+
+    const report = failureLogReport('x', ['/a.log', '/b.log'], call(true, false), (path) =>
+      readable.get(path)
+    );
+
+    expect(report.output).toBe("x\n\nFailed tests' full output: /b.log");
+    expect(report.groups).toHaveLength(1);
+  });
+
+  test('is the report as it came when every log got a group', () => {
+    expect(failureLogReport('x', ['/a.log'], call(true, false), read).output).toBe('x');
   });
 });

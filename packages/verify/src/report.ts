@@ -202,47 +202,73 @@ export function withFailureLogs(output: string, logs: readonly string[]): string
 }
 
 /**
- * What a failed check shows of the failed runs' logs: the report with the lines naming them, and
- * in CI their content in groups, unless the call is quiet.
+ * What a failed check shows of the failed runs' logs: in CI, unless the call is quiet, each log
+ * that can be read as a group to print after the failures (its title says where the log is), and
+ * for every other log, the line naming it at the end of the report.
  *
  * @param shown - The failed check's report.
  * @param logs - The logs' paths.
- * @param call - Whether this runs in CI (`ci`) and whether the output is to be kept to the verdict
- * and the failures (`quiet`).
+ * @param call - Whether this runs in CI (`ci`), whether the output is to be kept to the verdict
+ * and the failures (`quiet`), and the token made for this run that fences a log's content
+ * (`token`, see {@link failureLogGroups}).
  * @param read - Reads a log's text, or says `undefined` when it can't.
- * @returns The report as {@link withFailureLogs} gives it, which holds the path lines always, and
- * the groups of {@link failureLogGroups} to print, none unless `ci` and not `quiet`.
+ * @returns The report with the lines of {@link withFailureLogs} for the logs that got no group, and
+ * the groups of {@link failureLogGroups} to print: none unless `ci` and not `quiet`.
  */
 export function failureLogReport(
   shown: string,
   logs: readonly string[],
-  call: { ci: boolean; quiet: boolean },
+  call: { ci: boolean; quiet: boolean; token: string },
   read: (path: string) => string | undefined
 ): { output: string; groups: string[] } {
+  // 1. The logs that get a group: those read, in CI, unless quiet
+  const grouped = new Set<string>();
+  const groups: string[] = [];
+  if (call.ci && !call.quiet) {
+    for (const path of logs) {
+      const [group] = failureLogGroups([path], read, call.token);
+      if (group !== undefined) {
+        grouped.add(path);
+        groups.push(group);
+      }
+    }
+  }
+
+  // 2. A line for each log without one
   return {
-    output: withFailureLogs(shown, logs),
-    groups: call.ci && !call.quiet ? failureLogGroups(logs, read) : []
+    output: withFailureLogs(
+      shown,
+      logs.filter((path) => !grouped.has(path))
+    ),
+    groups
   };
 }
 
 /**
  * Each failed run's log as a collapsed group of GitHub Actions' log, so a CI job's log holds the
- * whole output without filling the page. A log that can't be read gets no group: the line that
- * names it stays.
+ * whole output without filling the page. The content sits between `::stop-commands::<token>` and
+ * `::<token>::`, so that nothing the log says (an `::endgroup::` of Bun's, an `::error` line) is a
+ * command to GitHub: only the token resumes them. A log that can't be read, or that holds the
+ * token, gets no group.
  *
  * @param logs - The logs' paths.
  * @param read - Reads a log's text, or says `undefined` when it can't.
+ * @param token - A word made fresh for the run that no log holds, which fences each content.
  * @returns A block for each log that was read, from `::group::` to `::endgroup::`, the group's
  * title the same line {@link failureLogLine} says.
  */
 export function failureLogGroups(
   logs: readonly string[],
-  read: (path: string) => string | undefined
+  read: (path: string) => string | undefined,
+  token: string
 ): string[] {
   return logs.flatMap((path) => {
     const content = read(path);
-    return content === undefined
+    // A log that holds the token could close its own fence, so it gets no group
+    return content === undefined || content.includes(token)
       ? []
-      : [`::group::${failureLogLine(path)}\n${content.trimEnd()}\n::endgroup::`];
+      : [
+          `::group::${failureLogLine(path)}\n::stop-commands::${token}\n${content.trimEnd()}\n::${token}::\n::endgroup::`
+        ];
   });
 }

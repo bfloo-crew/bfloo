@@ -119,13 +119,22 @@ for each package; a package that counted but never announced is left out of a ru
 own failure being shown, and named when the run passed; an outcome's
 `after` holds what is added under the failure of tests that failed too); and the path of the log a
 failed run wrote, from a `failure-log` line, which
-`report.ts` puts at the end of the Tests failure and, in CI, prints as a collapsed group, as of
-2026-11-23), `workspace-lines.ts` (the shape of what `bun run test` prints, which it and `trim.ts`
+`report.ts` puts at the end of the Tests failure, or, in CI, for a log it can read, makes a
+collapsed group fenced by `::stop-commands::<token>` (a token `main.ts` makes for each run), which
+`main.ts` prints after the failures and before `Everything:`, as of 2026-11-27),
+`workspace-lines.ts` (the shape of what `bun run test` prints, which it and `trim.ts`
 read: a package's lines told by the names its manifest gives, which `checklist.ts` hands to both,
 never by a pattern of what a name looks like, as of 2026-11-27), `plain-text.ts` (control codes
-taken out of what a tool printed), `trim.ts` (a failure's output cut to the failing tests and 150
-lines; in CI to the failing tests alone, each with its lane's line, told by a matcher built from
-the lanes' names in `test-notes.ts`), `count.ts` (how many of something, in words) and
+taken out of what a tool printed, and `runTool`'s reading of both of its pipes into one text,
+each line after the line written before it, whichever pipe it came on), `trim.ts` (a failure's
+output cut to the failing tests and 150 lines, in CI to the failing tests alone: each package read
+lane by lane, the lanes told by a matcher built from the lanes' names in `test-notes.ts`, in every
+form; a lane that passed leaves nothing, a failing one shows its line, its failing tests, each
+with its error alone (a `(pass)`, `(skip)` or `(todo)` line ends what came before it), and Bun's
+counts, a lane that failed with no failing test named shows every line, and the runner's own
+lines go: a package's `Exited with code N` once read for `0`, the harness's `Log of this failed
+run`, the root's `$ bun run --workspaces …` and `error: script "test" exited …`, as of
+2026-11-27), `count.ts` (how many of something, in words) and
 `report.ts` (the words of a check's
 line, the verdict, a failure's heading and `-q`'s lines, and the run's plain decisions: why a check
 is not run, the exit code). It reads and draws with `@bfloo/terminal`, and its other files check

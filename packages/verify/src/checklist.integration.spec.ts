@@ -22,6 +22,32 @@ describe('runTool', () => {
     expect(outcome.output).toBe('100%');
   });
 
+  test('keeps the lines of both streams in the order they came, not stdout then stderr', async () => {
+    // Each write a moment after the one before, so the order they reach verify is the one written
+    const script = String.raw`
+      process.stdout.write('1 out\n'); Bun.sleepSync(150);
+      process.stderr.write('2 err\n'); Bun.sleepSync(150);
+      process.stdout.write('3 out\n'); Bun.sleepSync(150);
+      process.stderr.write('4 err\n');`;
+
+    const outcome = await runTool([process.execPath, '-e', script], process.cwd(), false);
+
+    expect(outcome.output).toBe('1 out\n2 err\n3 out\n4 err');
+  });
+
+  test('joins a line cut across two pieces, and puts it where it was finished', async () => {
+    const script = String.raw`
+      process.stdout.write('3 o'); Bun.sleepSync(150);
+      process.stderr.write('2 err\n'); Bun.sleepSync(150);
+      process.stdout.write('ut\n'); Bun.sleepSync(150);
+      process.stderr.write('4 err');`;
+
+    const outcome = await runTool([process.execPath, '-e', script], process.cwd(), false);
+
+    // The stderr line that had no newline at the end is still there, after the others
+    expect(outcome.output).toBe('2 err\n3 out\n4 err');
+  });
+
   test('fails when the tool exits with anything but 0', async () => {
     const outcome = await runTool(
       [process.execPath, '-e', 'process.exit(3)'],

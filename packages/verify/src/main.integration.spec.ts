@@ -174,7 +174,8 @@ describe('verify, the packages’ test scripts', () => {
     expect(fromRoot.stdout).toContain('@bfloo/fake-1 test: (pass) tool output of file 1');
     expect(fromRoot.stdout).toContain('@bfloo/fake-2 test: (pass) tool output of file 1');
     expect(fromPackage.exitCode).toBe(0);
-    expect(fromPackage.stdout).toContain('(pass) tool output of file 1');
+    // (from a package alone, Bun's lines stay on the standard error they were written to)
+    expect(fromPackage.stderr).toContain('(pass) tool output of file 1');
   });
 
   test('lets a repository where every package is on bfloo-test, or has no test, run', async () => {
@@ -273,4 +274,61 @@ describe('verify, the count of spec files held to the run', () => {
       expect(run.stdout).not.toContain('count');
     }
   );
+});
+
+describe('verify, a failure of the tests as each form shows it', () => {
+  // Runs verify's Tests check in a stand-in repository whose second lane fails, with the form's
+  // environment and arguments
+  function failing(env: Record<string, string>, args: string[]) {
+    const { main, root } = fakeRepository();
+    return runProcess([process.execPath, main, 'tests', ...args], {
+      cwd: root,
+      env: { ...env, FAKE_LANES: '2', FAKE_FILES: '2', FAKE_ERROR_LINES: '4' },
+      timeout: 60_000
+    });
+  }
+
+  test('shows the failing lane alone, then the log’s path line, then Everything, on a pipe', async () => {
+    const run = await failing({}, []);
+
+    expect(run.exitCode).toBe(1);
+    // The lane that failed is the second, the container lane; the first left nothing
+    expect(run.stdout).toContain('Container lane: 2 spec files, 4 workers');
+    expect(run.stdout).not.toContain('Quick lane');
+    expect(run.stdout).not.toContain('(pass)');
+    expect(run.stdout).not.toContain('::group::');
+
+    // After the verdict and the failure, the path once, then the pointer to everything
+    const verdictAt = run.stdout.indexOf('1 of 2 checks failed');
+    const failureAt = run.stdout.indexOf('(fail) thing > fails here');
+    const pathAt = run.stdout.indexOf("Failed tests' full output:");
+    const everythingAt = run.stdout.indexOf('Everything: bun run verify tests -v');
+
+    expect(verdictAt).toBeLessThan(failureAt);
+    expect(failureAt).toBeLessThan(pathAt);
+    expect(pathAt).toBeLessThan(everythingAt);
+    expect(run.stdout.match(/Failed tests' full output:/g)).toHaveLength(1);
+  });
+
+  test('is the same on a pipe and in CI but for the log’s group', async () => {
+    const piped = await failing({}, []);
+    const inCi = await failing({ CI: 'true' }, []);
+
+    // Both show the same failure: the lane, the error, the counts and what the script said after
+    const failureOf = (stdout: string) =>
+      stdout.slice(stdout.indexOf('Container lane'), stdout.indexOf('suite skipped'));
+
+    expect(failureOf(piped.stdout)).toBe(failureOf(inCi.stdout));
+    expect(inCi.stdout).toContain('1 PostgreSQL suite skipped');
+  });
+
+  test('keeps the verdict and the failure, with the log by its path, with -q', async () => {
+    const run = await failing({ CI: 'true' }, ['-q']);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout).toContain('Container lane: 2 spec files, 4 workers');
+    expect(run.stdout).toMatch(/Failed tests' full output: \S+failure\.log/);
+    expect(run.stdout).not.toContain('::group::');
+    expect(run.stdout).toMatch(/verify failed: 1 of 2 checks in /);
+  });
 });

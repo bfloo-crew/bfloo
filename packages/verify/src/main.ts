@@ -11,15 +11,18 @@
 // check's own line), against a total the test script counts first, in a run of its own on every
 // run, which is then held to what each package announces as its real run starts (a count that
 // could not be made, or that the run disagrees with, fails the Tests check); a failure is
-// not cut to 150 lines, every failing test is shown whole with the lane it ran in. Exit code: 0
-// when every check passed, 1 when one failed, 2 for a wrong call, 130 when stopped with Ctrl+C, 143
-// when stopped with SIGTERM. The pre-push hook runs it bare, before each push, and CI on a pull
-// request, with the checks that need the registry or the pull request's commits. The checks
-// themselves are `CHECKS`; what it says is `report.ts`, how it is asked is `options.ts`, and what a
-// failure shows is `trim.ts`. A failed Tests check ends with the path of the log the test script
-// wrote of the run (`Failed tests' full output: <path>`, `-q` too), which holds everything trimmed
-// away; in CI the log's content is also printed, in a collapsed group
+// not cut to 150 lines, every failing test is shown whole; in every form a failure shows the lane
+// it ran in. Exit code: 0 when every check passed, 1 when one failed, 2 for a wrong call, 130 when
+// stopped with Ctrl+C, 143 when stopped with SIGTERM. The pre-push hook runs it bare, before each
+// push, and CI on a pull request, with the checks that need the registry or the pull request's
+// commits. The checks themselves are `CHECKS`; what it says is `report.ts`, how it is asked is
+// `options.ts`, and what a failure shows is `trim.ts`. A failed Tests check is followed by the log
+// the test script wrote of the run, which holds everything trimmed away: in CI, after the failures
+// and before `Everything:` (after the summary of a verbose run), the log's content in a collapsed
+// group, fenced so nothing in it is a command to GitHub; in every other form, and for a log that
+// cannot be read, a line with its path (`Failed tests' full output: <path>`), `-q` too
 
+import { randomBytes } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
 
 import {
@@ -119,9 +122,13 @@ async function run(call: Call): Promise<number> {
   });
 
   // 4. What the run keeps: when it started, the checklist's lines for the end of a verbose run and
-  // for GitHub's summary, each failed check's report, and the width every label is padded to
+  // for GitHub's summary, each failed check's report, the failed runs' logs as the groups to print
+  // after the failures, the word that fences each of those logs (made for this run alone, so no log
+  // can hold it), and the width every label is padded to
   const started = performance.now();
   const lines: string[] = [];
+  const logGroups: string[] = [];
+  const token = randomBytes(16).toString('hex');
   const failures: {
     label: string;
     detail: string | undefined;
@@ -223,17 +230,16 @@ async function run(call: Call): Promise<number> {
         // too), whole and after the trimming, so it is never cut away
         const added = (text: string) =>
           outcome.after === undefined ? text : `${text}\n\n${outcome.after}`;
-        // The logs of the failed tests named last, which the trimming never cuts, and in CI, where
-        // the job's log is all that is kept, their content in collapsed groups, unless `--quiet`
+        // The logs of the failed tests: a line naming each, last, which the trimming never cuts, and
+        // in CI, where the job's log is all that is kept, the content of those that can be read in
+        // collapsed groups, unless `--quiet`, which the report prints after every failure
         const { output, groups } = failureLogReport(
           added(shown),
           outcome.failureLogs ?? [],
-          { ci, quiet: call.quiet },
+          { ci, quiet: call.quiet, token },
           readLog
         );
-        for (const group of groups) {
-          console.log(group);
-        }
+        logGroups.push(...groups);
         // The same for GitHub's summary page, the failure's own text cut to 150 lines before what
         // verify adds and the lines naming the logs, so those are always there
         const summary = plain(
@@ -281,7 +287,8 @@ async function run(call: Call): Promise<number> {
   // 11. The report. `--quiet`: each failed check, a blank line between two, then the verdict.
   // Verbose runs printed each tool's output as it came, so the checklist comes at the end, with the
   // verdict as it always was. Otherwise the checklist is above, and the verdict comes before each
-  // failure's output
+  // failure's output. The logs' groups, where there are any, come after the failures (after the
+  // summary of a verbose run) and before the line that says where everything is
   let summary = sentence;
   if (call.quiet) {
     const reports = failures
@@ -293,6 +300,9 @@ async function run(call: Call): Promise<number> {
     summary = stopped ? `Stopped after ${total}` : verboseVerdict({ ...end, took: total });
     console.log(`\n${lines.join('\n')}`);
     console.log(`\n  ${summary}`);
+    for (const group of logGroups) {
+      console.log(`\n${group}\n`);
+    }
     if (!passed && !stopped) {
       console.log('  Everything: bun run verify -v');
     }
@@ -302,6 +312,9 @@ async function run(call: Call): Promise<number> {
       const rule = looked(failureHeading(label), 'bold');
       console.log(`\n  ${rule}`);
       console.log(output.replace(/^/gm, '  '));
+    }
+    for (const group of logGroups) {
+      console.log(`\n${group}`);
     }
     if (!passed && !stopped) {
       console.log(`\nEverything: ${pointer}`);

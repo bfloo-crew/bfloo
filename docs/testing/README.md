@@ -302,13 +302,24 @@ Log of this failed run: /path/to/repo/.test-failures/2026-11-23T141502Z-bfloo-cl
   `BFLOO_TEST_WORKERS`, a wrong `BFLOO_TEST_POSTGRES_VERSIONS`, a `--parallel` flag, a suite for
   every major declared outside a spec file or in a `*.docker.spec.ts` one, or no spec file ends the
   run with a message and writes no log.
-- **Plain output.** Because the script keeps each lane's output, Bun's output on a terminal is
-  plain and has no per-test lines, as under `verify`.
+- **One form of output.** The script runs Bun without `GITHUB_ACTIONS`, so Bun prints the same
+  form on every machine (no `::group::` or `::error` lines of its own): a `(pass)` line for each
+  test, unless an AI agent's variable such as `CLAUDECODE` is set, where Bun leaves those lines
+  out. `verify` shows only what failed, the same in both.
 - **A passing run, or one a signal stopped, writes nothing and prints nothing about a log.**
-- **In `verify`.** A failed Tests check ends with `Failed tests' full output: <path>`, also with
-  `-q`; in CI, which has no folder to keep, `verify` also prints the log in a collapsed `::group::`
-  of the job's log, after each failing test shown whole with its lane's line. The script tells
-  `verify` the path through the progress file (`BFLOO_TEST_PROGRESS`), as a `failure-log` line.
+- **In `verify`.** A failed Tests check shows, for each package that failed, each lane that failed
+  under its own line, in every form: its failing tests, each with its error alone (the passing
+  tests before it are not part of it), Bun's counts for the lane and what the script said at the
+  end of the run. A lane that passed, the runner's own lines (`Exited with code N`, the log's
+  `Log of this failed run`) and a passing test show nothing; a lane that failed with no failing
+  test named (a worker that died, a run that ended with no summary) shows every line it printed.
+  Then comes the log, after the failures and before `Everything:`: the line
+  `Failed tests' full output: <path>`, also with `-q` and for a log that cannot be read; in CI,
+  which has no folder to keep,
+  `verify` prints the log instead in a collapsed `::group::` of the job's log with that title,
+  between `::stop-commands::<token>` and `::<token>::` (a token made for each run), so that
+  nothing in it can end the group or make an annotation. The script tells `verify` the path
+  through the progress file (`BFLOO_TEST_PROGRESS`), as a `failure-log` line.
 
 The log is for naming the test that failed. A test that fails once and passes on the next run is a
 flaky test, and that is a bug: [name it in the log, find its cause and fix it](unit.md#speed-order-and-flakiness),

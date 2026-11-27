@@ -113,32 +113,50 @@ export function stopRunning(signal: 'SIGINT' | 'SIGTERM'): void {
   running?.kill(signal);
 }
 
-// Reads a pipe of the tool as it writes, and returns all it wrote; `onPiece` is told each piece as
-// it comes. A stream that isn't a pipe (a tool that streams to the terminal) has nothing to read
-async function readPipe(stream: unknown, onPiece: (text: string) => void): Promise<string> {
+// Reads a pipe of the tool as it writes; `onPiece` is told each piece as it comes. A stream that
+// isn't a pipe (a tool that streams to the terminal) has nothing to read
+async function readPipe(stream: unknown, onPiece: (text: string) => void): Promise<void> {
   // 1. Nothing to read from a stream that isn't a pipe
   if (!(stream instanceof ReadableStream)) {
-    return '';
+    return;
   }
 
   // 2. Each chunk decoded, a character cut between two chunks held for the next
   const reader = stream.getReader();
   const decoder = new TextDecoder();
-  let text = '';
   for (;;) {
     const { done, value } = await reader.read();
     if (done) {
       break;
     }
-    const piece = decoder.decode(value, { stream: true });
-    text += piece;
-    onPiece(piece);
+    onPiece(decoder.decode(value, { stream: true }));
   }
 
   // 3. Whatever the decoder still held
-  const rest = decoder.decode();
-  onPiece(rest);
-  return text + rest;
+  onPiece(decoder.decode());
+}
+
+// Keeps what a tool writes on its two streams as one text in the order the lines came, so a line
+// the tool wrote last stays last: each stream's last line, cut across two pieces, is joined before
+// it takes its place, and a line still open when both streams end (no newline) comes after the
+// others, standard output's first
+function lineJoiner(): {
+  add: (source: 'stdout' | 'stderr', text: string) => void;
+  text: () => string;
+} {
+  // 1. The lines whole so far, and each stream's cut line
+  const lines: string[] = [];
+  const open = { stdout: '', stderr: '' };
+  return {
+    // 2. A piece: the open line finished by its start, every other line whole, the last held open
+    add: (source, text) => {
+      const parts = `${open[source]}${text}`.split('\n');
+      open[source] = parts.pop() ?? '';
+      lines.push(...parts);
+    },
+    // 3. The text so far, the lines still open at its end
+    text: () => [...lines, ...[open.stdout, open.stderr].filter((line) => line !== '')].join('\n')
+  };
 }
 
 // Runs a root package.json script, so verify runs exactly what `bun run <script>` does, with
@@ -160,7 +178,8 @@ async function script(
  * @param beVerbose - Whether its output streams to the terminal as it runs, and is not kept.
  * @param env - What is added to verify's own environment.
  * @param onOutput - Told what it writes as it comes.
- * @returns Passed when it exited 0, with what it printed cleaned up.
+ * @returns Passed when it exited 0, with what it printed cleaned up: both streams in one text, a
+ * line after the line the tool wrote before it, whichever stream each came on.
  */
 export async function runTool(
   command: string[],
@@ -180,10 +199,18 @@ export async function runTool(
   });
   running = child;
 
-  // 2. Both pipes are read as the tool writes: one left unread fills up and stalls the tool
-  const [stdout, stderr] = await Promise.all([
-    readPipe(child.stdout, (text) => onOutput?.('stdout', text)),
-    readPipe(child.stderr, (text) => onOutput?.('stderr', text))
+  // 2. Both pipes are read as the tool writes: one left unread fills up and stalls the tool. The
+  // lines of both are kept in the order they came
+  const joined = lineJoiner();
+  await Promise.all([
+    readPipe(child.stdout, (text) => {
+      joined.add('stdout', text);
+      onOutput?.('stdout', text);
+    }),
+    readPipe(child.stderr, (text) => {
+      joined.add('stderr', text);
+      onOutput?.('stderr', text);
+    })
   ]);
   const code = await child.exited;
   running = undefined;
@@ -191,7 +218,7 @@ export async function runTool(
   // 3. Passed when it exited 0, with what it printed cleaned up for the report
   return {
     passed: code === 0,
-    output: sanitize(`${stdout}\n${stderr}`),
+    output: sanitize(joined.text()),
     streamed: beVerbose,
     exitCode: code
   };

@@ -4,21 +4,29 @@
 // runs: the packages run at the same time under `bun run --workspaces`. Its name is the package's
 // (package.json), the first column of every progress line it writes. It announces its spec files
 // in the progress file (a `files` line, once, as a run starts), then for each lane says the lane's
-// line on standard error, and for each spec file prints a line for its passing test as Bun prints
-// one for a person, notes `test` and `file`, and after the lane notes `lane` and its files; it can
-// end with one failing test. It imports only verify's words (test-notes.ts), which the repository
-// copy holds beside it. What it does is told by variables: `FAKE_FILES` (how many spec files each
-// lane has, one when left out), `FAKE_LANES` (how many lanes, one when left out), `FAKE_FILE_MS`
-// (how long each file takes, none when left out), `FAKE_ERROR_LINES` (the lines of a failing
-// test's error, in the package `FAKE_FAILING_PACKAGE`, the first when left out; left out, nothing
-// fails), `FAKE_NO_FILE_LINES` (how many files of each lane's last die before noting their end,
-// none when left out), `FAKE_COUNT_DIFFERS` (how many fewer files than the real run's a count
-// only run announces, none when left out) and `FAKE_NO_ANNOUNCE` (the number of a package whose
-// real run, not its count only run, announces no files, none when left out). As the real script
-// does, it only announces its files and ends with exit code 0 when `BFLOO_TEST_COUNT_ONLY` is `1`;
-// with `FAKE_COUNT_FAILS` also set, that count only run fails instead, announcing nothing. With `FAKE_MARK_DIR` set, it writes a
-// `counting` file there as a count only run starts, after which it waits `FAKE_COUNT_MS`
-// milliseconds, and a `ran` file as a real run starts
+// line on standard error, and for each spec file prints, on standard error as Bun does, its name
+// and a line for its passing test as Bun prints one for a person, notes `test` and `file`, and
+// after the lane notes `lane` and its files; in the package that fails, each lane also prints
+// Bun's counts and `Ran` line, the failing lane has one failing test after the passing tests of
+// its last file, and the run ends, as the harness's does, with a line on standard output about
+// suites skipped and a line on standard error naming the failed run's log. It imports only
+// verify's words (test-notes.ts), which the repository copy holds beside it. What it does is told
+// by variables: `FAKE_FILES` (how many spec files each lane has, one when left out), `FAKE_LANES`
+// (how many lanes, one when left out), `FAKE_FILE_MS` (how long each file takes, none when left
+// out), `FAKE_ERROR_LINES` (the lines of a failing test's error, in the package
+// `FAKE_FAILING_PACKAGE`, the first when left out; left out, nothing fails), `FAKE_FAIL_LANE` (the
+// lane the failure sits in, counted from 0, the last when left out), `FAKE_NO_LOG` (a failed
+// run whose log the progress file names but that was never written, when set; the log, when
+// written, holds an `::endgroup::` line and an `::error` line, which GitHub would act on),
+// `FAKE_NO_FILE_LINES` (how
+// many files of each lane's last die before noting their end, none when left out),
+// `FAKE_COUNT_DIFFERS` (how many fewer files than the real run's a count only run announces, none
+// when left out) and `FAKE_NO_ANNOUNCE` (the number of a package whose real run, not its count
+// only run, announces no files, none when left out). As the real script does, it only announces
+// its files and ends with exit code 0 when `BFLOO_TEST_COUNT_ONLY` is `1`; with `FAKE_COUNT_FAILS`
+// also set, that count only run fails instead, announcing nothing. With `FAKE_MARK_DIR` set, it
+// writes a `counting` file there as a count only run starts, after which it waits
+// `FAKE_COUNT_MS` milliseconds, and a `ran` file as a real run starts
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -111,17 +119,29 @@ if (announced > 0 && !silent) {
   note(TEST_PROGRESS_FILES, String(announced));
 }
 if (!countOnly) {
-  // 2. Each lane: its line, then each spec file with some time, a line for a passing test on
-  // standard output, where a tool's own output goes, and the notes of its test and of its end
+  // 2. Each lane: its line, then each spec file with some time, its name and a line for its
+  // passing test on standard error, where Bun prints them, and the notes of its test and of its end
   const errorLines = numberOf('FAKE_ERROR_LINES', undefined);
   const fails =
     errorLines !== undefined && name === `@bfloo/fake-${numberOf('FAKE_FAILING_PACKAGE', 1) ?? 1}`;
+  const failingLane = numberOf('FAKE_FAIL_LANE', lanes - 1);
   const dying = numberOf('FAKE_NO_FILE_LINES', 0) ?? 0;
   for (let lane = 0; lane < lanes; lane += 1) {
     console.error(laneLine(laneName(lane), files));
+    const failing = fails && lane === failingLane;
     for (let index = 0; index < files; index += 1) {
       await Bun.sleep(numberOf('FAKE_FILE_MS', 0) ?? 0);
-      console.log(`(pass) tool output of file ${index + 1} [0.10ms]`);
+      console.error(`\nsrc/lane-${lane + 1}-file-${index + 1}.unit.spec.ts:`);
+      console.error(`(pass) tool output of file ${index + 1} [0.10ms]`);
+
+      // 2a. The failing lane's last file: after its passing test, a failing one, its error and its
+      // name, as Bun prints them
+      if (failing && index === files - 1) {
+        for (let line = 1; line <= (errorLines ?? 0); line += 1) {
+          console.error(`error line ${line}`);
+        }
+        console.error('(fail) thing > fails here [0.12ms]');
+      }
       note(TEST_PROGRESS_TEST);
       // A file that dies leaves no note of its end
       if (index < files - dying) {
@@ -129,27 +149,34 @@ if (!countOnly) {
       }
     }
 
-    // 3. A failure, when asked, in the last lane: its lane's line, its file, its error and its
-    // name, and the counts, as Bun prints them
-    if (fails && lane === lanes - 1) {
-      console.error('Quick lane, PostgreSQL 18: 3 spec files, 4 workers');
-      console.error('src/a.unit.spec.ts:');
-      for (let line = 1; line <= (errorLines ?? 0); line += 1) {
-        console.error(`error line ${line}`);
-      }
-      console.error('(fail) thing > fails here [0.12ms]');
-      console.error(' 1 pass\n 1 fail\nRan 2 tests across 1 file. [5.00ms]');
+    // 3. In the package that fails, the lane's counts and `Ran` line, as Bun prints them
+    if (fails) {
+      const tests = files + (failing ? 1 : 0);
+      console.error(
+        `\n ${files} pass\n ${failing ? 1 : 0} fail\nRan ${tests} tests across ${files} files. [5.00ms]`
+      );
     }
 
     // 4. The lane ended: how many files it was given
     note(TEST_PROGRESS_LANE, String(files));
   }
 
-  // 5. A failed run's log, which the progress file names, and its exit code
+  // 5. A failed run's log, which the progress file names, the harness's own end-of-run lines (the
+  // suites skipped on standard output, the log's path last on standard error, each a moment after
+  // the line before, so they reach verify in the order they were written), and its exit code
   if (fails) {
     const log = join(process.cwd(), 'failure.log');
-    writeFileSync(log, 'THE WHOLE LOG\nof the failed run\n');
+    if (process.env.FAKE_NO_LOG === undefined) {
+      writeFileSync(
+        log,
+        'THE WHOLE LOG\nof the failed run\n::endgroup::\n::error file=a.ts::annotation\n'
+      );
+    }
     note(TEST_PROGRESS_FAILURE_LOG, log);
+    await Bun.sleep(100);
+    console.log('\n1 PostgreSQL suite skipped: Docker isn’t running.');
+    await Bun.sleep(100);
+    console.error(`Log of this failed run: ${log}`);
     // eslint-disable-next-line no-restricted-properties -- this file is an entry point: a program
     process.exitCode = 1;
   }

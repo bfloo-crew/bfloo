@@ -1,6 +1,8 @@
-// What a failed check shows of its output: for the tests only the failing ones, the rest cut to its
-// first lines, so the report stays small enough for a person, or an AI agent, to read at a glance.
-// `bun run verify -v` always shows everything
+// What a failed check shows of its output: for the tests only what failed, each lane told apart and
+// a lane that passed left out, the rest cut to its first lines, so the report stays small enough
+// for a person, or an AI agent, to read at a glance. `bun run verify -v` always shows everything.
+// Where Bun prints no `(pass)` line (for an AI agent), what a passing test printed is told from a
+// failing test's error only by the file's start, so it may show with the error (as of 2026-11-27)
 
 import { withoutControlCodes } from './plain-text.ts';
 import { TEST_CONTAINER_LANE, TEST_QUICK_LANE } from './test-notes.ts';
@@ -31,8 +33,33 @@ const RULE = /^-{10,}$/;
 // A line of the counts Bun ends a package's run with
 const COUNT_LINE = /^\s*\d+ (pass|fail|skip|todo|error|expect\(\) calls)$/;
 
+// A count that says something failed: a `fail` or an `error` that is not 0
+const FAILED_COUNT = /^\s*[1-9]\d* (fail|error)$/;
+
 // The line that ends Bun's counts
 const RAN_LINE = /^Ran \d+ tests? across \d+ files?\./;
+
+// The line that closes a test that did not fail: what a test printed before its own `(pass)`,
+// `(skip)` or `(todo)` line is not the error of the next one
+const ENDED_TEST = /^\((pass|skip|todo)\) /;
+
+// The line Bun says a worker process died on, `✗ a.spec.ts (worker crashed: exit code 7)`, which it
+// counts as a failure though no `(fail)` line comes with it
+const WORKER_CRASH = /^✗ \S+ \(worker crashed: .+\)$/;
+
+// The line `bun run --workspaces` ends a package's lines with, `Exited with code 1`
+const EXITED_LINE = /^Exited with code \d+$/;
+
+// The line the test script ends a failed run with, `Log of this failed run: <path>`, whose path
+// verify takes from the progress file and shows by itself
+const LOG_LINE = /^Log of this failed run: \S/;
+
+// The two lines `bun run --workspaces --if-present test` itself writes at the root: the command it
+// ran, and what it says of the exit code, which the failing package's lines say already
+const RUNNER_LINES = [
+  /^\$ bun run --workspaces --if-present test$/,
+  /^error: script "test" exited with code \d+$/
+];
 
 // What one package's lines came to: its report if it failed, in whole or in part
 interface Group {
@@ -42,90 +69,155 @@ interface Group {
   lines: string[];
 }
 
-// The lines of the tests of one package that matter once it failed: each failed test with its
-// error, the counts, and whatever the test script said after Bun's own summary; with `inCi`,
-// also the line of the lane each failure ran in (`Quick lane, PostgreSQL 18: …`), once before its
-// first failure, and each lane told apart, so one lane's summary doesn't swallow the next lane
-function failedTests(lines: readonly string[], inCi: boolean): string[] | undefined {
+// One lane of a package: the line the script said as it started (none for lines that came before
+// any, or for a package with no lane line at all) and every line up to the next lane's
+interface Lane {
+  // The lane's own line, `Quick lane: 12 spec files, 8 workers`
+  line: string | undefined;
+  // The lines that followed it
+  lines: string[];
+}
+
+// What reading one lane found
+interface Reading {
+  // The lines to show of a lane Bun said a test or a file failed in: each failed test with its file
+  // and error, the counts, and Bun's `Ran` line
+  kept: string[];
+  // What the test script said after Bun's summary
+  after: string[];
+  // Whether a failed test, a worker's crash or an unhandled error was found
+  found: boolean;
+  // Whether Bun's summary came, its `Ran` line
+  ran: boolean;
+  // Whether the counts say something failed
+  failedCounts: boolean;
+}
+
+// Splits a package's lines at each lane's line. What came before the first is the package's
+// preamble (a build, say); a package with no lane line is one lane without a line of its own
+function lanesOf(lines: readonly string[]): { preamble: string[]; lanes: Lane[] } {
+  const first = lines.findIndex((line) => LANE_LINE.test(line));
+  if (first === -1) {
+    return { preamble: [], lanes: [{ line: undefined, lines: [...lines] }] };
+  }
+  const lanes: Lane[] = [];
+  for (const line of lines.slice(first)) {
+    if (LANE_LINE.test(line)) {
+      lanes.push({ line, lines: [] });
+    } else {
+      lanes.at(-1)?.lines.push(line);
+    }
+  }
+  return { preamble: lines.slice(0, first), lanes };
+}
+
+// Reads one lane's lines: the failed tests with their errors, and what the counts say
+function read(lines: readonly string[]): Reading {
   // 1. Walk the lines, holding what came since the last test or file: a failed test's error is
-  // what it printed before its `(fail)` line
-  const kept: string[] = [];
+  // what it printed since the last test that ended or file that began
+  const reading: Reading = { kept: [], after: [], found: false, ran: false, failedCounts: false };
   let header: string | undefined;
   let headerKept = false;
   let block: string[] = [];
   let unhandled = false;
   let rules = 0;
-  let found = false;
-  let afterSummary = false;
-  let lane: string | undefined;
-  let laneKept = false;
-  // The lane's line, put before the first failure of the lane, once
-  const keepLane = () => {
-    if (lane !== undefined && !laneKept) {
-      kept.push(lane);
-      laneKept = true;
-    }
-  };
   for (const line of lines) {
-    // 1a. A lane begins: what the last one held is closed, and its line is kept with a failure
-    if (inCi && LANE_LINE.test(line)) {
-      lane = line;
-      laneKept = false;
-      header = undefined;
-      headerKept = false;
-      block = [];
-      unhandled = false;
-      afterSummary = false;
-    } else if (afterSummary) {
-      // 1b. What the test script said after Bun's summary, kept whole
-      kept.push(line);
+    if (reading.ran) {
+      // 1a. What the test script said after Bun's summary, kept whole
+      reading.after.push(line);
     } else if (unhandled) {
-      // 1c. An error between tests, kept to its closing rule, the second of the two it sits between
-      kept.push(line);
+      // 1b. An error between tests, kept to its closing rule, the second of the two it sits between
+      reading.kept.push(line);
       rules += RULE.test(line) ? 1 : 0;
       unhandled = rules < 2;
     } else if (line.startsWith(UNHANDLED_START)) {
-      // 1d. One begins: its lane's line and the file it is in first, and no test's lines before it
-      keepLane();
+      // 1c. One begins: the file it is in first, and no test's lines before it
       if (header !== undefined && !headerKept) {
-        kept.push(header);
+        reading.kept.push(header);
         headerKept = true;
       }
-      kept.push(line);
+      reading.kept.push(line);
       unhandled = true;
       rules = 0;
-      found = true;
+      reading.found = true;
       block = [];
     } else if (FILE_HEADER.test(line)) {
-      // 1e. A file begins: its own block, shown with its first failure
+      // 1d. A file begins: its own block, shown with its first failure
       header = line;
       headerKept = false;
       block = [];
-    } else if (FAILED_TEST.test(line)) {
-      // 1f. A failed test: its lane's line and its file's name once, its error, and its name
-      keepLane();
+    } else if (ENDED_TEST.test(line)) {
+      // 1e. A test that did not fail ended: what came before it was its, not an error's
+      block = [];
+    } else if (FAILED_TEST.test(line) || WORKER_CRASH.test(line)) {
+      // 1f. A failed test, or a worker that died: its file's name once, its error, and its name
       if (header !== undefined && !headerKept) {
-        kept.push(header);
+        reading.kept.push(header);
         headerKept = true;
       }
-      kept.push(...block, line);
+      reading.kept.push(...block, line);
       block = [];
-      found = true;
+      reading.found = true;
     } else if (COUNT_LINE.test(line)) {
       // 1g. A count of the summary
-      kept.push(line);
+      reading.kept.push(line);
+      reading.failedCounts ||= FAILED_COUNT.test(line);
     } else if (RAN_LINE.test(line)) {
       // 1h. The end of Bun's summary: what follows is the script's own
-      kept.push(line);
-      afterSummary = true;
+      reading.kept.push(line);
+      reading.ran = true;
     } else {
       // 1i. Anything else may be the error of the next failed test
       block.push(line);
     }
   }
+  return reading;
+}
 
-  // 2. Nothing failed that Bun said so of: the caller shows everything the package wrote
-  return found ? kept : undefined;
+// The lines of the tests of one package that matter once it failed, and whether a failed test was
+// found in them. Each lane is read apart: a lane that passed leaves nothing (its counts and its
+// `Ran` line too), a lane Bun said a test failed in shows the failures with the counts, and a lane
+// that failed in a way no line tells (Bun gave no summary, or its counts say a failure no line
+// names, such as a crashed worker or a run that ended with the script's own words) shows every line
+// it wrote. Each shown lane has its own line before. What the script said after a lane's summary
+// stays, as it may be the failure's cause. Nothing at all to show is `undefined`
+function failedTests(lines: readonly string[]): { shown: string[]; found: boolean } | undefined {
+  // 1. The lanes, each read
+  const { lanes } = lanesOf(lines);
+  const shown: string[] = [];
+  // What the package shows when no lane failed, which is when its own exit code or the script's
+  // closing words are the cause: each lane's line and what the script said after it, never a
+  // lane's tests
+  const quiet: string[] = [];
+  let found = false;
+  let anyShown = false;
+  for (const lane of lanes) {
+    const reading = read(lane.lines);
+    found ||= reading.found;
+    const head = lane.line === undefined ? [] : [lane.line];
+
+    // 1a. A lane that passed: only what the script said after it
+    if (reading.ran && !reading.found && !reading.failedCounts) {
+      shown.push(...reading.after);
+      quiet.push(...head, ...reading.after);
+    } else if (reading.found && reading.ran) {
+      // 1b. A lane with failed tests: its failures, the counts, and what the script said after
+      shown.push(...head, ...reading.kept, ...reading.after);
+      anyShown = true;
+    } else {
+      // 1c. A lane that failed in a way no line tells: every line it wrote but the lines of the
+      // tests that ended well, which say nothing of why it failed and would fill the cut
+      shown.push(...head, ...lane.lines.filter((line) => !ENDED_TEST.test(line)));
+      anyShown = true;
+    }
+  }
+
+  // 2. A lane failed: what is shown; else the lane lines and the script's closing words, if it
+  // said any; else nothing, and the caller decides what the package shows
+  if (anyShown) {
+    return { shown, found };
+  }
+  return quiet.some((line) => line.trim() !== '') ? { shown: quiet, found } : undefined;
 }
 
 // Splits `bun run --workspaces` output by package, each in the order it first wrote
@@ -164,36 +256,54 @@ function tidy(lines: readonly string[]): string[] {
 
 /**
  * Cuts the output of a failed run of the tests down to what failed: for each package that failed,
- * its heading, each failing test's file, error and name, Bun's counts and what the test script said
- * after them. A package that passed is left out. A package that failed some other way (a build, a
- * database that didn't start, a file that failed to load) keeps all its lines.
+ * its heading, then each lane that failed with its own line, each failing test's file, error and
+ * name, Bun's counts and what the test script said after them. A lane that passed leaves nothing;
+ * a lane that failed with no failing test named (Bun gave no summary, or a worker crashed) keeps
+ * all its lines. A package that passed is left out, and a package with no lane line, one that
+ * failed some other way (a build, a database that didn't start), keeps all its lines. The lines
+ * the runner adds are dropped: each package's `Exited with code N` and the script's `Log of this
+ * failed run: <path>` (verify shows the log itself), and at the root the command
+ * `bun run --workspaces` ran and its `error: script "test" exited with code N`.
  *
  * @param output - What `bun run test` printed, each line prefixed by its package as
  * `bun run --workspaces` does.
  * @param packages - The names of the packages with a test script, from their package.json, which
  * tell a package's lines from the rest.
- * @param inCi - Whether this is CI, where each failure also keeps the line of the lane it ran in,
- * such as `Quick lane, PostgreSQL 18: 127 spec files, 8 workers`, once for the lane's first
- * failure.
- * @returns The output, trimmed.
+ * @returns The output, trimmed; when nothing in it can be told apart, the output as it came.
  */
-export function trimTests(output: string, packages: readonly string[], inCi = false): string {
+export function trimTests(output: string, packages: readonly string[]): string {
   // 1. Each package on its own, and what to show of each
   const shown: string[] = [];
-  for (const { heading, lines } of groupsOf(output, packages)) {
-    // 1a. A package that ended with code 0 and printed no failure has nothing to show
-    const failed = failedTests(lines, inCi);
-    if (failed === undefined && lines.some((line) => line === 'Exited with code 0')) {
+  for (const { heading, lines: written } of groupsOf(output, packages)) {
+    // 1a. The runner's own lines go; a package that ended with code 0 is told before they do
+    const exitedZero = written.includes('Exited with code 0');
+    const lines = written.filter(
+      (line) =>
+        !EXITED_LINE.test(line) &&
+        !LOG_LINE.test(line) &&
+        (heading !== undefined || !RUNNER_LINES.some((runner) => runner.test(line)))
+    );
+
+    // 1b. A package that ended with code 0 and printed no failure has nothing to show
+    const failed = failedTests(lines);
+    if (!failed?.found && exitedZero) {
       continue;
     }
 
-    // 1b. The rest: its failures, or all it wrote, under its heading
-    shown.push(...(heading === undefined ? [] : [heading]), ...(failed ?? lines), '');
+    // 1c. The rest: its failures, or all it wrote but its passing tests' lines, under its heading
+    const rest = failed?.shown ?? lines.filter((line) => !ENDED_TEST.test(line));
+    shown.push(...(heading === undefined ? [] : [heading]), ...rest, '');
   }
 
-  // 2. Blank lines tidied; where nothing was found to show, the output as it came
+  // 2. Blank lines tidied; where nothing was found to show, the output as it came, but for its
+  // passing tests' lines
   const text = tidy(shown).join('\n');
-  return text === '' ? output : text;
+  return text === ''
+    ? output
+        .split('\n')
+        .filter((line) => !/^(?:\S+ test: )?\((pass|skip|todo)\) /.test(withoutControlCodes(line)))
+        .join('\n')
+    : text;
 }
 
 /**
@@ -222,15 +332,15 @@ export function capLines(output: string, pointer: string): string {
 /**
  * Trims a failed check's output as its report shows it: the tests down to what failed, then every
  * check's to {@link MAX_LINES}. In CI, where nothing is kept but the job's log, nothing is cut to
- * {@link MAX_LINES}: every failing test is shown whole, with the lane it ran in.
+ * {@link MAX_LINES}: every failing test is shown whole. Each failing lane shows its own line in
+ * every form.
  *
  * @param name - Which check failed, as `tests` or `lint`.
  * @param output - What it printed, tidied.
  * @param pointer - The command that shows everything, for the last line when lines were cut.
  * @param packages - The names of the packages with a test script, which tell the tests' lines by
  * package; only the tests' output is read by them.
- * @param inCi - Whether this is CI. It changes two things: no check's output is cut to
- * {@link MAX_LINES}, and a failed test keeps the line of the lane it ran in.
+ * @param inCi - Whether this is CI, where no check's output is cut to {@link MAX_LINES}.
  * @returns The output for the report.
  */
 export function trimFailure(
@@ -240,6 +350,6 @@ export function trimFailure(
   packages: readonly string[],
   inCi = false
 ): string {
-  const trimmed = name === 'tests' ? trimTests(output, packages, inCi) : output;
+  const trimmed = name === 'tests' ? trimTests(output, packages) : output;
   return inCi ? trimmed : capLines(trimmed, pointer);
 }
