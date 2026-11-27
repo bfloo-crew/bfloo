@@ -23,7 +23,7 @@ export type ThrowawaySource =
   | {
       /** Which source it is: a container bfloo started with Docker. */
       found: 'started';
-      /** The image it was started from, as `--postgres-image` gave it or the table pinned it. */
+      /** The image it was started from, as `--engine-image` gave it or the table pinned it. */
       image: string;
     }
   | {
@@ -33,7 +33,7 @@ export type ThrowawaySource =
 
 /**
  * Why the major is the one expected, as the sentence's end (as of 2026-11-25): the database a gate
- * checks runs it, a review was asked for it with `--postgres-version`, the config says it for the
+ * checks runs it, a review was asked for it with `--engine-version`, the config says it for the
  * databases named, the database given runs it, or nothing said otherwise.
  *
  * @param expected - The major a replay is expected to run on, and why.
@@ -101,7 +101,7 @@ export function followedMajor(
  * address (`host:port/database`, never the user or the password) when it was given, and what to
  * change. For an image of a major bfloo works with, where nothing said a major (the default), the
  * next step also offers the option that replays on that major, first: `say
- * --postgres-version 18 to replay on it, use a PostgreSQL 16 image with --postgres-image, or
+ * --engine-version 18 to replay on it, use a PostgreSQL 16 image with --engine-image, or
  * leave the option out and bfloo starts one.` (as of 2026-11-27). The one check of the major;
  * the range of the versions bfloo works with is `versionProblem`'s, for targets and `ping`.
  *
@@ -135,14 +135,14 @@ export function throwawayVersionProblem(
     // replay on it: the first way out says that (as of 2026-11-27); any other cause already said
     // a major, and an image of a major bfloo has no pinned image for has no such way
     const meant = expected.because.found === 'default' ? postgresMajorOf(major) : undefined;
-    const images = say`use a PostgreSQL ${wanted} image with ${asCommand('--postgres-image')}, or leave the option out and bfloo starts one.`;
+    const images = say`use a PostgreSQL ${wanted} image with ${asCommand('--engine-image')}, or leave the option out and bfloo starts one.`;
     return {
       what,
       fields: [{ label: 'image', value: [source.image] }],
       next:
         meant === undefined
           ? images
-          : say`say ${asCommand(`--postgres-version ${meant}`)} to replay on it, ${images}`,
+          : say`say ${asCommand(`--engine-version ${meant}`)} to replay on it, ${images}`,
       ...see
     };
   }

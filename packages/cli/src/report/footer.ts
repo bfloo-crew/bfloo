@@ -38,7 +38,7 @@ export interface FooterNotes {
  *
  * @param leftOut - The tables a record left out, with why.
  * @param files - What was written, as `Wrote the record to <path>.` lines.
- * @param postgresVersion - The version the replay ran on, as the server names it (`16.11`).
+ * @param engineVersion - The version the replay ran on, as the server names it (`16.11`).
  * @param submodules - Whether the repository has git submodules (`ReviewRecord.submodules`).
  * @param notes - What the command adds ({@link FooterNotes}); left out: none.
  * @returns The lines: always the three of the replay and what was checked, as a report that was
@@ -47,7 +47,7 @@ export interface FooterNotes {
 export function reportFooter(
   leftOut: readonly SnapshotLeftOut[],
   files: readonly Line[],
-  postgresVersion: string,
+  engineVersion: string,
   submodules: boolean,
   notes: FooterNotes = {}
 ): Line[] {
@@ -56,7 +56,7 @@ export function reportFooter(
   const warnings: Line[] = submodules ? [[mark('warn'), ' ', ...submodulesWords()]] : [];
   const scope = [
     ...warnings,
-    replayedWords(postgresVersion, notes.source),
+    replayedWords(engineVersion, notes.source),
     checkedWords(),
     notCheckedWords()
   ];

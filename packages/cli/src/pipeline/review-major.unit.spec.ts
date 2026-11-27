@@ -103,9 +103,9 @@ describe('chooseReviewMajor', () => {
         ['main', 'PostgreSQL 16'],
         ['analytics', 'PostgreSQL 17']
       ],
-      next: 'replay one database with --db <name>, or say the version with --postgres-version.',
+      next: 'replay one database with --db <name>, or say the version with --engine-version.',
       messages: [
-        'bfloo/config.yaml names different PostgreSQL versions for the databases a review replays on one throwaway database (main 16, analytics 17). Next: replay one database with --db <name>, or say the version with --postgres-version.'
+        'bfloo/config.yaml names different PostgreSQL versions for the databases a review replays on one throwaway database (main 16, analytics 17). Next: replay one database with --db <name>, or say the version with --engine-version.'
       ],
       see: CONFIG_PROBLEM_DOCS
     });
@@ -133,9 +133,9 @@ describe('chooseReviewMajor', () => {
 describe('databaseKeysOf', () => {
   // Three databases: two with a key, one without
   const DATABASES = {
-    main: { postgres_version: 17 },
+    main: { version: 17 },
     logs: {},
-    analytics: { postgres_version: 18 }
+    analytics: { version: 18 }
   };
 
   test('lists every database in the config’s order, each with its key when it has one', () => {
@@ -160,7 +160,7 @@ describe('majorSourceWords', () => {
   test.each([
     {
       expected: { major: 17, because: { found: 'option' } } satisfies ReplayExpectation,
-      says: '(--postgres-version)'
+      says: '(--engine-version)'
     },
     {
       expected: {
@@ -209,7 +209,7 @@ describe('majorSourceWords', () => {
 
   test('marks the option as a command and the file as a path', () => {
     expect(majorSourceWords({ major: 17, because: { found: 'option' } })).toContainEqual({
-      text: '--postgres-version',
+      text: '--engine-version',
       style: 'command'
     });
     expect(

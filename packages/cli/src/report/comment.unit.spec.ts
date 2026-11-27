@@ -319,7 +319,7 @@ describe('commentOf', () => {
     });
 
     test('ends with the PostgreSQL version as the server named it, the record’s own', () => {
-      const comment = commentOf(recordOf({ postgresVersion: '16.4' }));
+      const comment = commentOf(recordOf({ engineVersion: '16.4' }));
 
       expect(comment).toContain(' Replayed on PostgreSQL 16.4._\n');
       expect(comment).not.toContain('16.11');
@@ -345,13 +345,13 @@ describe('commentOf', () => {
     });
 
     test('says where the major came from after the version, when the run says it', () => {
-      const comment = commentOf(recordOf({ postgresVersion: '17.4' }), undefined, undefined, {
-        source: say`(${asCommand('--postgres-version')})`
+      const comment = commentOf(recordOf({ engineVersion: '17.4' }), undefined, undefined, {
+        source: say`(${asCommand('--engine-version')})`
       });
 
       // The line is wrapped, so the sentence may break at any of its spaces
       expect(comment.replaceAll('\n', ' ')).toContain(
-        ' Replayed on PostgreSQL 17.4 (--postgres-version)._ '
+        ' Replayed on PostgreSQL 17.4 (--engine-version)._ '
       );
     });
 
@@ -359,11 +359,11 @@ describe('commentOf', () => {
       const comment = commentOf(recordOf());
 
       expect(comment).not.toContain('config');
-      expect(comment).not.toContain('(--postgres-version)');
+      expect(comment).not.toContain('(--engine-version)');
     });
 
     test('says the variable after the version when the database given chose the major', () => {
-      const comment = commentOf(recordOf({ postgresVersion: '15.20' }), undefined, undefined, {
+      const comment = commentOf(recordOf({ engineVersion: '15.20' }), undefined, undefined, {
         source: say`(${asVariable('BFLOO_REPLAY_DATABASE_URL')})`
       });
 

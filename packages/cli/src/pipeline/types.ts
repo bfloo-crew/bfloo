@@ -74,11 +74,11 @@ export type MajorCause =
       environment: string;
     }
   | {
-      /** Which cause it is: a review's `--postgres-version` (as of 2026-11-25). */
+      /** Which cause it is: a review's `--engine-version` (as of 2026-11-25). */
       found: 'option';
     }
   | {
-      /** Which cause it is: the `postgres_version` of the config's databases a review replays. */
+      /** Which cause it is: the `version` of the config's databases a review replays. */
       found: 'config';
       /** The databases whose key says it, by name, in the config's order; at least one. */
       databases: readonly string[];

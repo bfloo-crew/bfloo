@@ -16,27 +16,27 @@ import type { PostgresMajor, ReplayExpectation } from './types.ts';
 export interface DatabaseKey {
   /** The database's name in the config. */
   name: string;
-  /** Its `postgres_version`; left out when the database has no key, so it has no say. */
+  /** Its `version`; left out when the database has no key, so it has no say. */
   major?: PostgresMajor;
 }
 
 /**
- * Reads the `postgres_version` of the databases a review replays: every database of the project,
- * or the one `--db` names. Pure.
+ * Reads the `version` of the databases a review replays: every database of the project, or the
+ * one `--db` names. Pure.
  *
- * @param databases - The config's databases, by name, each with its `postgres_version` if it has
- * one (the config's schema holds it to a whole number 15 to 18).
+ * @param databases - The config's databases, by name, each with its `version` if it has one (the
+ * config's schema holds it to a whole number 15 to 18).
  * @param only - The one database `--db` names; left out for every database.
  * @returns The databases in the config's order, each with its major when it has a key; a name
  * the config lacks is left out (the command refuses it before).
  */
 export function databaseKeysOf(
-  databases: Readonly<Record<string, { postgres_version?: number | undefined }>>,
+  databases: Readonly<Record<string, { version?: number | undefined }>>,
   only?: string
 ): DatabaseKey[] {
   return Object.entries(databases)
     .filter(([name]) => only === undefined || name === only)
-    .map(([name, { postgres_version: written }]) => {
+    .map(([name, { version: written }]) => {
       const major = written === undefined ? undefined : postgresMajorOf(written);
       return { name, ...(major === undefined ? {} : { major }) };
     });
@@ -57,7 +57,7 @@ export interface Disagreement {
 // both ways out; the one sentence a script reads carries them too
 function disagreement(keys: readonly (DatabaseKey & { major: PostgresMajor })[]): Disagreement {
   const summary = say`${asPath(CONFIG_FILE)} names different PostgreSQL versions for the databases a review replays on one throwaway database`;
-  const next = say`replay one database with ${asCommand('--db <name>')}, or say the version with ${asCommand('--postgres-version')}.`;
+  const next = say`replay one database with ${asCommand('--db <name>')}, or say the version with ${asCommand('--engine-version')}.`;
   const listed = keys.map(({ name, major }) => `${name} ${major}`).join(', ');
   return {
     problem: {
@@ -76,8 +76,8 @@ function disagreement(keys: readonly (DatabaseKey & { major: PostgresMajor })[])
 /**
  * Chooses the PostgreSQL major a review replays on, in this order:
  *
- * 1. the option, `--postgres-version`;
- * 2. the `postgres_version` of the databases the review replays (every database of the project, or
+ * 1. the option, `--engine-version`;
+ * 2. the `version` of the databases the review replays (every database of the project, or
  *    the one `--db` names): a database without the key has no say, and the keys that are set must
  *    agree, else the review is a wrong call naming each database and its major with both ways out;
  * 3. the database given in `BFLOO_REPLAY_DATABASE_URL`, whose own major is taken once it answers
@@ -88,7 +88,7 @@ function disagreement(keys: readonly (DatabaseKey & { major: PostgresMajor })[])
  * Pure.
  *
  * @param input - What the run has.
- * @param input.option - The major `--postgres-version` gave; left out when it was not given.
+ * @param input.option - The major `--engine-version` gave; left out when it was not given.
  * @param input.databases - The databases the review replays, in the config's order, each with its
  * key if it has one; empty for a folder without a sound config.
  * @param input.given - Whether the throwaway is a database given in `BFLOO_REPLAY_DATABASE_URL`.
@@ -138,7 +138,7 @@ export function chooseReviewMajor(input: {
  * database says it by itself.
  *
  * @param expected - What the replay was told of the major.
- * @returns The words in parentheses: `(--postgres-version)`, `(bfloo/config.yaml)` or
+ * @returns The words in parentheses: `(--engine-version)`, `(bfloo/config.yaml)` or
  * `(BFLOO_REPLAY_DATABASE_URL)`; `undefined` for the others.
  */
 export function majorSourceWords(expected: ReplayExpectation): Words | undefined {
@@ -153,7 +153,7 @@ export function majorSourceWords(expected: ReplayExpectation): Words | undefined
   // No `default` clause, so a cause added to `MajorCause` fails to compile until it is said here
   switch (expected.because.found) {
     case 'option':
-      return say`(${asCommand('--postgres-version')})`;
+      return say`(${asCommand('--engine-version')})`;
     case 'config':
       return say`(${asPath(CONFIG_FILE)})`;
     case 'given':

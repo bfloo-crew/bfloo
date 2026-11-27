@@ -50,7 +50,7 @@ const BY_DATABASE: ExpectedMajor = {
   because: { found: 'database', environment: 'production' }
 };
 
-// A review asked for 17 with `--postgres-version`
+// A review asked for 17 with `--engine-version`
 const BY_OPTION: ExpectedMajor = { major: 17, because: { found: 'option' } };
 
 // A review whose config says 17 for two databases, `main` and `analytics`
@@ -130,9 +130,9 @@ describe('throwawayVersionProblem', () => {
 
     expect(fieldsOf(problem)).toEqual([['image', 'postgres:16-alpine']]);
     expect(plain(problem?.next ?? [])).toBe(
-      'use a PostgreSQL 17 image with --postgres-image, or leave the option out and bfloo starts one.'
+      'use a PostgreSQL 17 image with --engine-image, or leave the option out and bfloo starts one.'
     );
-    expect(problem?.next).toContainEqual({ text: '--postgres-image', style: 'command' });
+    expect(problem?.next).toContainEqual({ text: '--engine-image', style: 'command' });
   });
 
   test('names the address when it was given, never its user or password, and says to change the variable', () => {
@@ -165,7 +165,7 @@ describe('throwawayVersionProblem', () => {
     expect(plain(given?.next ?? [])).toContain('a PostgreSQL 16 database');
   });
 
-  test('offers --postgres-version first when an image of a supported major meets the default', () => {
+  test('offers --engine-version first when an image of a supported major meets the default', () => {
     const problem = throwawayVersionProblem(
       serverOf('18.1'),
       GIVEN,
@@ -174,10 +174,10 @@ describe('throwawayVersionProblem', () => {
     );
 
     expect(plain(problem?.next ?? [])).toBe(
-      'say --postgres-version 18 to replay on it, use a PostgreSQL 16 image with --postgres-image, or leave the option out and bfloo starts one.'
+      'say --engine-version 18 to replay on it, use a PostgreSQL 16 image with --engine-image, or leave the option out and bfloo starts one.'
     );
-    expect(problem?.next).toContainEqual({ text: '--postgres-version 18', style: 'command' });
-    expect(problem?.next).toContainEqual({ text: '--postgres-image', style: 'command' });
+    expect(problem?.next).toContainEqual({ text: '--engine-version 18', style: 'command' });
+    expect(problem?.next).toContainEqual({ text: '--engine-image', style: 'command' });
   });
 
   test.each([15, 17])('offers the major %i the image runs, whichever it is', (major) => {
@@ -189,7 +189,7 @@ describe('throwawayVersionProblem', () => {
     );
 
     expect(plain(problem?.next ?? [])).toStartWith(
-      `say --postgres-version ${major} to replay on it, use a PostgreSQL 16 image`
+      `say --engine-version ${major} to replay on it, use a PostgreSQL 16 image`
     );
   });
 
@@ -202,7 +202,7 @@ describe('throwawayVersionProblem', () => {
     );
 
     expect(plain(problem?.next ?? [])).toBe(
-      'use a PostgreSQL 16 image with --postgres-image, or leave the option out and bfloo starts one.'
+      'use a PostgreSQL 16 image with --engine-image, or leave the option out and bfloo starts one.'
     );
   });
 
@@ -219,7 +219,7 @@ describe('throwawayVersionProblem', () => {
     );
 
     expect(plain(problem?.next ?? [])).toBe(
-      `use a PostgreSQL ${expected.major} image with --postgres-image, or leave the option out and bfloo starts one.`
+      `use a PostgreSQL ${expected.major} image with --engine-image, or leave the option out and bfloo starts one.`
     );
   });
 

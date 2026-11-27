@@ -4,7 +4,7 @@
 // Docker is missing or the image can't be started, `replayShown` refusing a started throwaway
 // whose major is not the one expected, with the image named and the container removed (a fake
 // reader says the version), and `replayOrRefuse` doing the same for a real PostgreSQL 18 image
-// given with `--postgres-image` while 16 is expected, before any migration runs. Each test removes
+// given with `--engine-image` while 16 is expected, before any migration runs. Each test removes
 // the containers it started.
 // A second part runs with a fake docker program and no daemon, for the failures a real docker
 // does not give on demand: a start that prints nothing or times out, a port never named, a server
@@ -167,7 +167,7 @@ describePostgres('replayShown, a started throwaway on another major than expecte
   );
 });
 
-// What a review's replay ends with when `--postgres-image` is the pinned PostgreSQL 18 while 16 is
+// What a review's replay ends with when `--engine-image` is the pinned PostgreSQL 18 while 16 is
 // expected, and a migrate command that would leave a file at `marker` if it ran; a replay that was
 // not refused is a bug of the spec
 async function refusedOnEighteen(marker: string): Promise<Outcome> {
@@ -177,7 +177,7 @@ async function refusedOnEighteen(marker: string): Promise<Outcome> {
       startOption: 'base',
       migrate: `touch ${marker}`,
       timeLimit: 60_000,
-      postgresImage: PINNED_IMAGES[18]
+      engineImage: PINNED_IMAGES[18]
     },
     expected: { major: 16, because: { found: 'default' } },
     repo: '/',
@@ -195,7 +195,7 @@ async function refusedOnEighteen(marker: string): Promise<Outcome> {
   return result.outcome;
 }
 
-describePostgres('replayOrRefuse, --postgres-image on another major than expected', () => {
+describePostgres('replayOrRefuse, --engine-image on another major than expected', () => {
   test(
     'starts the PostgreSQL 18 image it is given while 16 is expected, and refuses it before any migration runs',
     async () => {
@@ -209,9 +209,7 @@ describePostgres('replayOrRefuse, --postgres-image on another major than expecte
         'the throwaway database is PostgreSQL 18, and bfloo replays on PostgreSQL 16 unless told otherwise'
       );
       expect(text).toContain(`image   ${PINNED_IMAGES[18]}`);
-      expect(text).toContain(
-        'Next: say --postgres-version 18 to replay on it, use a PostgreSQL 16'
-      );
+      expect(text).toContain('Next: say --engine-version 18 to replay on it, use a PostgreSQL 16');
       expect(existsSync(marker)).toBe(false);
       expect(left).toEqual([]);
     },

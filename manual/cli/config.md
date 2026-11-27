@@ -17,8 +17,8 @@ Which commands read the file:
 - [`bfloo gate`](gate.md) reads it too: `--env` names one of its environments, the same ones
   `env` and `ping` use, and the gate checks one database per run.
 - [`bfloo review`](review.md) needs no config. It runs in any git repository. It reads one key
-  where the file is sound: a database's [`postgres_version`](#databases), the PostgreSQL major it
-  replays on. A file with problems, or that can't be read, ends the review at once as
+  where the file is sound: a database's [`version`](#databases), the PostgreSQL major it replays
+  on. A file with problems, or that can't be read, ends the review at once as
   [a wrong call](review.md#a-config-with-problems) (exit code `2`), with the problems listed.
 - [`bfloo init`](init.md) writes it.
 
@@ -56,8 +56,8 @@ environments:
 
 - `shop` is the database's name, here the name of the project's folder: `bfloo init` names the
   database after it, unless `--db` gives another. The `{}` after it holds the database's own keys,
-  none yet (`postgres_version` is [the one it takes](#databases)): where it runs, and how to reach
-  it, are written under `environments`.
+  none yet (`version` is [the one it takes](#databases)): where it runs, and how to reach it, are
+  written under `environments`.
 - `local` is an environment: a place the database runs, such as your machine, staging or
   production.
 - `{ env: DATABASE_URL }` means "read it from the variable `DATABASE_URL`": from your shell, or
@@ -201,7 +201,7 @@ told `Unknown key 'env_file': did you mean env_files?` ([Checking it](#checking-
 databases:
   main: {}
   analytics:
-    postgres_version: 17
+    version: 17
 ```
 
 A database is its name, with its keys under it, or `{}` after it for none. `main:` with nothing
@@ -209,17 +209,19 @@ after it reads the same as `main: {}`. The names are the list each environment's
 checked against. A key a database doesn't know is refused, named with the one it most likely
 meant.
 
-| Key                | Holds                                                                       |
-| ------------------ | --------------------------------------------------------------------------- |
-| `postgres_version` | Optional: the PostgreSQL major your team runs, a whole number from 15 to 18 |
+| Key       | Holds                                                                       |
+| --------- | --------------------------------------------------------------------------- |
+| `version` | Optional: the PostgreSQL major your team runs, a whole number from 15 to 18 |
 
-**`postgres_version`** tells [`bfloo review`](review.md) which PostgreSQL to replay the migrations
-on, as a review has no database of yours to ask. `bfloo init` never writes it, as it doesn't connect
-to your database; you add it. A review picks its major in this order, the first that says one:
+**`version`** tells [`bfloo review`](review.md) which PostgreSQL to replay the migrations on, as a
+review has no database of yours to ask. It is the version of the database engine, which is
+PostgreSQL: the only engine the Bfloo CLI works with today. `bfloo init` never writes it, as it
+doesn't connect to your database; you add it. A review picks its major in this order, the first
+that says one:
 
-1. the option [`--postgres-version`](review.md#options);
-2. the `postgres_version` of the databases the review replays: every database in the file, or the
-   one `--db` names. A database without the key has no say;
+1. the option [`--engine-version`](review.md#options);
+2. the `version` of the databases the review replays: every database in the file, or the one `--db`
+   names. A database without the key has no say;
 3. the database you give in `BFLOO_REPLAY_DATABASE_URL`: it runs a major, so the review replays on
    that one (15 to 18);
 4. PostgreSQL 16.
@@ -227,7 +229,7 @@ to your database; you add it. A review picks its major in this order, the first 
 A review replays every database of the project on one throwaway database, so the keys that are set
 must agree. Where they don't, the review is a wrong call (exit code `2`) that names each database
 with its major, and says to replay one database with `--db <name>`, or to say the version with
-`--postgres-version`. [`bfloo gate`](gate.md) takes no such choice: it replays on the major its
+`--engine-version`. [`bfloo gate`](gate.md) takes no such choice: it replays on the major its
 target database runs, and when this key says another for that database, it says so in one line
 under its report and replays on the target's major all the same.
 
@@ -235,10 +237,10 @@ A value that is not a whole number from 15 to 18 is refused, as are a decimal an
 quotes; the problem names the value written, points at it, and gives the line to write:
 
 ```text
-  1  bfloo/config.yaml:3:23  databases.main.postgres_version
-     postgres_version must be a PostgreSQL major from 15 to 18, not '19'.
+  1  bfloo/config.yaml:3:14  databases.main.version
+     version must be a PostgreSQL major from 15 to 18, not '19'.
      Fix:
-     │ postgres_version: 17
+     │ version: 17
 ```
 
 ### Environments

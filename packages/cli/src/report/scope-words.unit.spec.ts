@@ -41,8 +41,8 @@ describe('replayedWords', () => {
 
 describe('replayedWords with a source', () => {
   test('says where the major came from, in the words given, before the stop', () => {
-    expect(plain(replayedWords('17.4', say`(${asCommand('--postgres-version')})`))).toBe(
-      'Replayed on PostgreSQL 17.4 (--postgres-version).'
+    expect(plain(replayedWords('17.4', say`(${asCommand('--engine-version')})`))).toBe(
+      'Replayed on PostgreSQL 17.4 (--engine-version).'
     );
     expect(plain(replayedWords('15.8', say`(${asPath('bfloo/config.yaml')})`))).toBe(
       'Replayed on PostgreSQL 15.8 (bfloo/config.yaml).'
@@ -50,8 +50,8 @@ describe('replayedWords with a source', () => {
   });
 
   test('keeps the mark of a marked word in the source', () => {
-    expect(replayedWords('17.4', say`(${asCommand('--postgres-version')})`)).toContainEqual({
-      text: '--postgres-version',
+    expect(replayedWords('17.4', say`(${asCommand('--engine-version')})`)).toContainEqual({
+      text: '--engine-version',
       style: 'command'
     });
   });

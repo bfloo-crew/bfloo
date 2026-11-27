@@ -9,7 +9,7 @@ import type { Line } from '../output/types.ts';
 import { type GateMajorNote, gateMajorNoteWords } from './scope-words.ts';
 
 /**
- * The note of a gate whose target's database has a `postgres_version` that differs from the major
+ * The note of a gate whose target's database has a `version` that differs from the major
  * the target runs, to stand under the footer: `• bfloo/config.yaml says PostgreSQL 17 for main;
  * production runs 16, which the gate replayed on.` and the link to the config's page.
  *

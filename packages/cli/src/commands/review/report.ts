@@ -77,7 +77,7 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
       : [say`Wrote the comment to ${asPath(written.comment)}.`]),
     ...(written.record === undefined ? [] : [say`Wrote the record to ${asPath(written.record)}.`])
   ];
-  return reportFooter(record.leftOut, files, record.postgresVersion, record.submodules, notes);
+  return reportFooter(record.leftOut, files, record.engineVersion, record.submodules, notes);
 }
 
 /**
@@ -130,7 +130,7 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
  * usual file and nothing more.
  * @param notes - What the run adds to the footer beyond the record (as of 2026-11-25): where the
  * PostgreSQL major came from when the option, the config or the database given chose it,
- * `(--postgres-version)`, `(bfloo/config.yaml)` or `(BFLOO_REPLAY_DATABASE_URL)`, after the
+ * `(--engine-version)`, `(bfloo/config.yaml)` or `(BFLOO_REPLAY_DATABASE_URL)`, after the
  * version; left out: none.
  * @returns The lines to print.
  */

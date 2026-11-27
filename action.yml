@@ -57,7 +57,7 @@ inputs:
       before. Any other value posts nothing; the job summary is always written.
     required: false
     default: 'true'
-  postgres-image:
+  engine-image:
     description: >-
       The image of a throwaway database the Action starts itself, pinned by digest. Left empty,
       the Action starts none and the Bfloo CLI starts its own, of the PostgreSQL major the review
@@ -66,10 +66,10 @@ inputs:
       container).
     required: false
     default: ''
-  postgres-version:
+  engine-version:
     description: >-
-      The PostgreSQL major the review replays on, 15 to 18 (`bfloo review --postgres-version`).
-      Left empty, the CLI takes it from the `postgres_version` of the project's config, or from the
+      The PostgreSQL major the review replays on, 15 to 18 (`bfloo review --engine-version`).
+      Left empty, the CLI takes it from the `version` of the project's config, or from the
       database in BFLOO_REPLAY_DATABASE_URL, else 16.
     required: false
     default: ''
@@ -136,7 +136,7 @@ runs:
       id: database
       shell: bash
       env:
-        POSTGRES_IMAGE: ${{ inputs.postgres-image }}
+        ENGINE_IMAGE: ${{ inputs.engine-image }}
       run: |
         set -euo pipefail
         # 1. Nothing to start when the job already provides the address
@@ -147,8 +147,8 @@ runs:
         fi
 
         # 2. Nothing to start when no image is named: the Bfloo CLI starts its own
-        if [ -z "$POSTGRES_IMAGE" ]; then
-          echo "No postgres-image: the Bfloo CLI starts its own throwaway PostgreSQL."
+        if [ -z "$ENGINE_IMAGE" ]; then
+          echo "No engine-image: the Bfloo CLI starts its own throwaway PostgreSQL."
           echo "container=" >> "$GITHUB_OUTPUT"
           exit 0
         fi
@@ -165,7 +165,7 @@ runs:
         docker run --detach --name "$container" \
           --publish 127.0.0.1::5432 \
           --env POSTGRES_PASSWORD \
-          "$POSTGRES_IMAGE" > /dev/null
+          "$ENGINE_IMAGE" > /dev/null
 
         # 5. Wait until it accepts connections over TCP (the image's setup server listens on a
         # socket only), at most a minute
@@ -201,7 +201,7 @@ runs:
         HEAD: ${{ inputs.head }}
         WORKING_DIRECTORY: ${{ inputs.working-directory }}
         DATABASE: ${{ inputs.database }}
-        POSTGRES_VERSION: ${{ inputs.postgres-version }}
+        ENGINE_VERSION: ${{ inputs.engine-version }}
         MARKER: '<!-- bfloo:review -->'
       run: |
         set -euo pipefail
@@ -218,7 +218,7 @@ runs:
         if [ -n "$INSTALL" ]; then args+=(--install "$INSTALL"); fi
         if [ -n "$URL_VARIABLE" ]; then args+=(--url-variable "$URL_VARIABLE"); fi
         if [ -n "$DATABASE" ]; then args+=(--db "$DATABASE"); fi
-        if [ -n "$POSTGRES_VERSION" ]; then args+=(--postgres-version "$POSTGRES_VERSION"); fi
+        if [ -n "$ENGINE_VERSION" ]; then args+=(--engine-version "$ENGINE_VERSION"); fi
 
         # 3. The run, its exit code kept so the steps after it still run: 0 passed, 1 failed (a
         # danger nothing accepts), 2 a wrong call (a bad option, a config with problems), 4 a

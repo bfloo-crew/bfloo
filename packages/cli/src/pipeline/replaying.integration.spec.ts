@@ -132,7 +132,7 @@ describePostgres("the run's server", () => {
       );
 
       expect(replayed).not.toHaveProperty('problem');
-      expect(replayed).toHaveProperty('postgresVersion');
+      expect(replayed).toHaveProperty('engineVersion');
     });
 
     test.each([
@@ -151,7 +151,7 @@ describePostgres("the run's server", () => {
       );
 
       expect(replayed).not.toHaveProperty('problem');
-      expect(replayed).toMatchObject({ postgresVersion: version });
+      expect(replayed).toMatchObject({ engineVersion: version });
     });
 
     test.each([

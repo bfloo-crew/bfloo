@@ -67,10 +67,10 @@ describe('withoutConfig', () => {
       problems: [
         {
           line: 3,
-          column: 23,
-          path: 'databases.main.postgres_version',
-          message: ['postgres_version must be a PostgreSQL major from 15 to 18, not 19.'],
-          fix: ['postgres_version: 17']
+          column: 14,
+          path: 'databases.main.version',
+          message: ['version must be a PostgreSQL major from 15 to 18, not 19.'],
+          fix: ['version: 17']
         }
       ]
     };
@@ -81,9 +81,7 @@ describe('withoutConfig', () => {
     expect(text).toMatchObject({ exitCode: 2, stdout: [] });
     expect(text.stderr).toEqual(withoutConfig(loaded, CWD).stderr);
     expect(render(text.stderr, 0)).toContain('✗ bfloo/config.yaml has 1 problem');
-    expect(render(text.stderr, 0)).toContain(
-      'bfloo/config.yaml:3:23  databases.main.postgres_version'
-    );
+    expect(render(text.stderr, 0)).toContain('bfloo/config.yaml:3:14  databases.main.version');
     expect(render(text.stderr, 0)).toContain('See every config option: https://');
     expect(json).toMatchObject({ exitCode: 2, stderr: [] });
     expect(render(json.stdout, 0)).toContain('"kind":"config"');

@@ -784,7 +784,7 @@ describe('renderReview: the footer', () => {
   });
 
   test('says the version the record holds, directly before the Checked line', () => {
-    const lines = shown(recordOf({ postgresVersion: '16.4' })).split('\n');
+    const lines = shown(recordOf({ engineVersion: '16.4' })).split('\n');
     const replayed = lines.indexOf('  Replayed on PostgreSQL 16.4.');
 
     expect(replayed).toBeGreaterThan(0);
@@ -793,18 +793,18 @@ describe('renderReview: the footer', () => {
 
   test('says where the major came from after the version, when the run says it', () => {
     const lines = render(
-      renderReview(recordOf({ postgresVersion: '17.4' }), {}, undefined, undefined, {
-        source: say`(${asCommand('--postgres-version')})`
+      renderReview(recordOf({ engineVersion: '17.4' }), {}, undefined, undefined, {
+        source: say`(${asCommand('--engine-version')})`
       }),
       0
     ).split('\n');
 
-    expect(lines).toContain('  Replayed on PostgreSQL 17.4 (--postgres-version).');
+    expect(lines).toContain('  Replayed on PostgreSQL 17.4 (--engine-version).');
   });
 
   test('says the variable after the version when the database given chose the major', () => {
     const lines = render(
-      renderReview(recordOf({ postgresVersion: '15.20' }), {}, undefined, undefined, {
+      renderReview(recordOf({ engineVersion: '15.20' }), {}, undefined, undefined, {
         source: say`(${asVariable('BFLOO_REPLAY_DATABASE_URL')})`
       }),
       0
@@ -817,7 +817,7 @@ describe('renderReview: the footer', () => {
     const text = shown(recordOf());
 
     expect(text).not.toContain('config');
-    expect(text).not.toContain('(--postgres-version)');
+    expect(text).not.toContain('(--engine-version)');
   });
 
   test('puts the three lines after a blank line, below the link and above the tables left out', () => {

@@ -177,7 +177,7 @@ function otherMajor(major: number): number {
 // reads the config from the folder it runs in, not from a commit)
 function keyed(repo: string, major: number): void {
   writeFiles(repo, {
-    'bfloo/config.yaml': CONFIG.replace('  main: {}', `  main:\n    postgres_version: ${major}`)
+    'bfloo/config.yaml': CONFIG.replace('  main: {}', `  main:\n    version: ${major}`)
   });
 }
 
@@ -333,7 +333,7 @@ describePostgres("the run's server", () => {
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         environment: 'production',
         database: 'main',
-        postgres_version: await versionOf(throwaway.connection),
+        engine_version: await versionOf(throwaway.connection),
         submodules: false,
         changes: written.changes,
         findings: [],
@@ -668,7 +668,7 @@ describePostgres("the run's server", () => {
         head: { ref: 'main', commit: commitOf(repo, 'main') },
         environment: 'production',
         database: 'main',
-        postgres_version: MASKED_VERSION,
+        engine_version: MASKED_VERSION,
         submodules: false,
         changes: printed.changes,
         findings: printed.findings,
@@ -1478,7 +1478,7 @@ describePostgres(
         expect(render(outcome.stdout, 0)).toContain(
           `\n  Replayed on PostgreSQL ${version}.\n  Checked:`
         );
-        expect(JSON.parse(readFileSync(record, 'utf8')).postgres_version).toBe(version);
+        expect(JSON.parse(readFileSync(record, 'utf8')).engine_version).toBe(version);
       });
 
       test('replays on the major its target runs, which checkTarget gives it, and passes', async () => {
@@ -1497,7 +1497,7 @@ describePostgres(
         expect(render(outcome.stdout, 0)).toMatch(
           new RegExp(`\\n {2}Replayed on PostgreSQL ${target.connection.major}\\.\\d+\\.\\n`)
         );
-        expect(JSON.parse(readFileSync(record, 'utf8')).postgres_version).toMatch(
+        expect(JSON.parse(readFileSync(record, 'utf8')).engine_version).toMatch(
           new RegExp(`^${target.connection.major}\\.\\d+$`)
         );
       });
@@ -1545,6 +1545,7 @@ describePostgres(
           'database',
           'deployed',
           'drift',
+          'engine_version',
           'environment',
           'findings',
           'format_version',
@@ -1552,18 +1553,17 @@ describePostgres(
           'left_out',
           'not_checked',
           'outcome',
-          'postgres_version',
           'submodules'
         ]);
       });
 
-      test('refuses --postgres-version as an unknown option, as the database decides', async () => {
+      test('refuses --engine-version as an unknown option, as the database decides', async () => {
         const { repo, shell } = await addingATable();
 
-        const outcome = await gate(argsOf('--postgres-version', '17'), repo, shell);
+        const outcome = await gate(argsOf('--engine-version', '17'), repo, shell);
 
         expect(outcome.exitCode).toBe(2);
-        expect(outcome.stderr).toStartWith('✗ bfloo gate has no option --postgres-version\n');
+        expect(outcome.stderr).toStartWith('✗ bfloo gate has no option --engine-version\n');
       });
     });
   },

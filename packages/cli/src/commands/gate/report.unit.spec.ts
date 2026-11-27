@@ -1187,7 +1187,7 @@ describe('renderGate: the footer', () => {
   });
 
   test('says the version the record holds, directly before the Checked line', () => {
-    const lines = shown(gateRecordWith({ postgresVersion: '16.4' })).split('\n');
+    const lines = shown(gateRecordWith({ engineVersion: '16.4' })).split('\n');
     const replayed = lines.indexOf('  Replayed on PostgreSQL 16.4.');
 
     expect(replayed).toBeGreaterThan(0);

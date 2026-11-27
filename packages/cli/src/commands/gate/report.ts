@@ -204,7 +204,7 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * as `HEAD`; left out, the head's ref as typed.
  * @param accepting - What is told of the accepted dangers, see {@link Accepting}; left out: the
  * usual file and nothing more.
- * @param note - Set when the target's database has a `postgres_version` that differs from the major
+ * @param note - Set when the target's database has a `version` that differs from the major
  * the target runs (as of 2026-11-25): one dim `•` line under the footer, `bfloo/config.yaml says
  * PostgreSQL 17 for main; production runs 16, which the gate replayed on.`, with the link to every
  * config option; left out: no line.
@@ -231,7 +231,7 @@ export function renderGate(
     reportFooter(
       record.leftOut,
       written === undefined ? [] : [say`Wrote the record to ${asPath(written)}.`],
-      record.postgresVersion,
+      record.engineVersion,
       record.submodules,
       note === undefined ? {} : { after: [gateMajorNoteLine(note)] }
     )

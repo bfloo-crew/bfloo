@@ -28,7 +28,7 @@ export const DEFAULT_TIME_LIMIT_MINUTES = 10;
 export const MAX_TIME_LIMIT_MINUTES = Math.floor((2 ** 31 - 1) / MS_PER_MINUTE);
 
 /**
- * The images of the throwaway PostgreSQL bfloo starts with Docker when `--postgres-image` is left
+ * The images of the throwaway PostgreSQL bfloo starts with Docker when `--engine-image` is left
  * out, one for each major it replays on (as of 2026-11-25): PostgreSQL 15 to 18 on Alpine, each
  * pinned by digest. A record, so that reading one needs no check for a missing major. A spec holds
  * the four equal, digest for digest, to the test harness's Dockerfile, so the image the tests run
@@ -44,7 +44,7 @@ export const POSTGRES_IMAGES: Record<PostgresMajor, string> = {
 
 /**
  * The major a replay runs on when nothing names one (as of 2026-11-25): 16, which a `review`
- * replays on when it has neither `--postgres-version`, a config key nor a database given to say
+ * replays on when it has neither `--engine-version`, a config key nor a database given to say
  * otherwise (`chooseReviewMajor`); a `gate` replays on its database's own major.
  */
 export const DEFAULT_POSTGRES_MAJOR: PostgresMajor = 16;

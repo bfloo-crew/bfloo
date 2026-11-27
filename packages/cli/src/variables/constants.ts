@@ -52,7 +52,7 @@ export const CONNECTION_LIMITS: Limits = { connect: 10_000, query: 10_000 };
  * The PostgreSQL major versions the CLI works with, the ends included: a server running another
  * is refused, as what bfloo reads from it can't be trusted there. Bfloo's choice, not
  * PostgreSQL's (15 to 18, as of 2026-11-25; 16 alone before). Every major in it has an image
- * (`POSTGRES_IMAGES`). It is the range a database's `postgres_version` takes in the config
+ * (`POSTGRES_IMAGES`). It is the range a database's `version` takes in the config
  * (`POSTGRES_VERSIONS`, which `config` can hold as it can't import this area), so the two cannot
  * differ (as of 2026-11-25).
  */

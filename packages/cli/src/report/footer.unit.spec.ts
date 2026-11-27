@@ -68,11 +68,11 @@ describe('reportFooter', () => {
 
   test('says where the major came from after the version, when the command says it', () => {
     const lines = render(
-      reportFooter([], [], '17.4', false, { source: say`(${asCommand('--postgres-version')})` }),
+      reportFooter([], [], '17.4', false, { source: say`(${asCommand('--engine-version')})` }),
       0
     ).split('\n');
 
-    expect(lines[0]).toBe('Replayed on PostgreSQL 17.4 (--postgres-version).');
+    expect(lines[0]).toBe('Replayed on PostgreSQL 17.4 (--engine-version).');
     expect(lines[1]).toStartWith('Checked:');
   });
 

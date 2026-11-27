@@ -70,7 +70,7 @@ describe('optionsOf', () => {
         install: 'npm ci',
         'url-variable': 'APP_DB',
         'time-limit': '3',
-        'postgres-image': 'postgis/postgis:16-3.4',
+        'engine-image': 'postgis/postgis:16-3.4',
         'pass-env': 'NPM_TOKEN',
         'accept-danger': true,
         record: 'out/record.json'
@@ -84,7 +84,7 @@ describe('optionsOf', () => {
       install: 'npm ci',
       urlVariable: 'APP_DB',
       timeLimit: 180_000,
-      postgresImage: 'postgis/postgis:16-3.4',
+      engineImage: 'postgis/postgis:16-3.4',
       passEnv: ['NPM_TOKEN'],
       acceptDanger: true,
       record: 'out/record.json'
@@ -128,9 +128,9 @@ describe('optionsOf', () => {
     ]);
   });
 
-  test('reads an empty --postgres-image, or one given with no text, as left out', () => {
-    expect(checked({ ...NEEDED, 'postgres-image': '' })).not.toHaveProperty('postgresImage');
-    expect(checked({ ...NEEDED, 'postgres-image': true })).not.toHaveProperty('postgresImage');
+  test('reads an empty --engine-image, or one given with no text, as left out', () => {
+    expect(checked({ ...NEEDED, 'engine-image': '' })).not.toHaveProperty('engineImage');
+    expect(checked({ ...NEEDED, 'engine-image': true })).not.toHaveProperty('engineImage');
   });
 
   test('reads an empty --env as left out', () => {

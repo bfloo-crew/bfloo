@@ -193,7 +193,7 @@ function changeRow(entry: TreeEntry): Row {
 // the comment's (as of 2026-11-23). The version says where its major came from when it was not the
 // default
 function scopeLines(record: ReviewRecord, notes: FooterNotes): string[] {
-  const text = `_${plain(checkedWords())} ${plain(notCheckedWords())} ${plain(replayedWords(record.postgresVersion, notes.source))}_`;
+  const text = `_${plain(checkedWords())} ${plain(notCheckedWords())} ${plain(replayedWords(record.engineVersion, notes.source))}_`;
   const warnings = [
     ...(record.submodules
       ? [

@@ -298,7 +298,7 @@ comparison. [`bfloo review`](review.md#the-pull-request-comment) describes each 
     "commit": "6987068b9485941f22886f378753df41aad8fd90"
   },
   "database": null,
-  "postgres_version": "16.15",
+  "engine_version": "16.15",
   "submodules": false,
   "changes": [
     ...
@@ -337,7 +337,7 @@ comparison. [`bfloo review`](review.md#the-pull-request-comment) describes each 
 ```
 
 `ref` is the name you gave on the command line, so `base` shows `main` and `head`, which you did not
-give, shows `HEAD`. `commit` is the full hash each one pointed to. `postgres_version` is the
+give, shows `HEAD`. `commit` is the full hash each one pointed to. `engine_version` is the
 PostgreSQL the migrations were replayed on, and `checked` and `not_checked` say what the review
 compared and what it did not. [JSON output](json.md) describes every field.
 
