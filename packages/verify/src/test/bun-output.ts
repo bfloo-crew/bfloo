@@ -2,7 +2,8 @@
 // printed it (captured 2026-11-27 with `GITHUB_ACTIONS` unset, as the harness runs it; the folder's
 // path made `/repo`), for trim.unit.spec.ts. Every line but the banner goes to standard error, the
 // banner (`bun test v…`) to standard output, in the person's form (a `(pass)`, `(skip)` and `(todo)`
-// line for each test) and, with `CLAUDECODE=1`, the agent's form, which hides what passed
+// line for each test) and, with `CLAUDECODE=1`, the agent's form, which hides what passed. The two
+// `--parallel` runs are from the test script's failure logs of 2026-11-27, the paths made `/repo`
 
 /** The banner Bun prints on standard output as a run starts. */
 export const BUN_BANNER = 'bun test v1.4.4 (5d9cc0f4f)';
@@ -184,6 +185,102 @@ export const BUN_FAILURES_WITH_RECAP = [
   ' 61 pass',
   ' 2 fail',
   'Ran 63 tests across 2 files. [5.00ms]'
+];
+
+// The second file of the two runs below, which passed: 26 tests, as Bun printed them
+const BUN_PASSING_FILE_LINES = [
+  'src/words.unit.spec.ts:',
+  '(pass) marks > mark text as a path, a variable, a command, a key or a name [0.12ms]',
+  '(pass) marks > read back as plain text with the name unquoted [0.39ms]',
+  '(pass) asTyped > puts plain text between single quotes, in the words and read back plain alike [0.18ms]',
+  '(pass) asTyped > keeps the mark of a name, a path or a variable inside the quotes [0.19ms]',
+  '(pass) asTyped > quotes an empty value [0.14ms]',
+  '(pass) asTyped > leaves a quote inside the value as typed [0.09ms]',
+  '(pass) say > splices each value in where it stands, the text around it plain [0.06ms]',
+  '(pass) say > joins plain text to the text beside it, and leaves empty text out [0.05ms]',
+  '(pass) say > splices words in whole, joining their plain text to the text around [0.05ms]',
+  '(pass) say > gives no parts for an empty sentence [0.03ms]',
+  '(pass) sentence > lays words and lists of them end to end, as say does [0.04ms]',
+  '(pass) joinedWords > lists no items as a sentence does [0.04ms]',
+  '(pass) joinedWords > lists one item as a sentence does [0.03ms]',
+  '(pass) joinedWords > lists two items as a sentence does [0.04ms]',
+  '(pass) joinedWords > lists three items as a sentence does [0.04ms]',
+  '(pass) joinedWords > joins the last by the word given, plain items among them [0.04ms]',
+  '(pass) listedKeys > lists [], each marked as a key and never quoted [0.05ms]',
+  '(pass) listedKeys > lists [ "host" ], each marked as a key and never quoted [0.04ms]',
+  '(pass) listedKeys > lists [ "host", "user" ], each marked as a key and never quoted [0.03ms]',
+  '(pass) listedKeys > lists [ "a", "b", "c" ], each marked as a key and never quoted [0.03ms]',
+  '(pass) startingSentence > gives plain first text a capital, the rest of the words as they are [0.08ms]',
+  '(pass) startingSentence > leaves a marked first word as written [0.03ms]',
+  '(pass) startingSentence > gives nothing for no words [0.03ms]',
+  '(pass) startingSentence > leaves a first word that has a capital already [0.03ms]',
+  '(pass) startingSentence > leaves a first character that is no letter [0.03ms]',
+  '(pass) plain > reads a sentence back as text, its marks dropped [0.04ms]'
+];
+
+// The code frame and error of the failing test of the two runs below
+const BUN_PARALLEL_ERROR_LINES = [
+  '15 |   });',
+  '16 | ',
+  "17 |   test('lists three tables with a comma before the last', () => {",
+  "18 |     const tables = joinedWords([asName('users'), asName('orders'), asName('invoices')]);",
+  '19 | ',
+  "20 |     expect(plain(tables)).toBe('users, orders, and invoices');",
+  '                               ^',
+  'error: expect(received).toBe(expected)',
+  '',
+  'Expected: "users, orders, and invoices"',
+  'Received: "users, orders and invoices"',
+  '',
+  '      at <anonymous> (/repo/src/demo-failure.unit.spec.ts:20:27)'
+];
+
+// What ends both runs below: the list of the failed tests, which names the test with the time its
+// own line said, then the counts
+const parallelEnd = (time: string) => [
+  '',
+  '1 tests failed:',
+  `(fail) joinedWords > lists three tables with a comma before the last [${time}]`,
+  '',
+  ' 28 pass',
+  ' 1 fail',
+  ' 32 expect() calls',
+  'Ran 29 tests across 2 files. [49.00ms]'
+];
+
+/**
+ * A run of two spec files in 12 workers (`--parallel`), the first with two passing tests and a
+ * failing one, the second with 26 passing: Bun printed the failed test's `(fail)` line BEFORE its
+ * error (as of 2026-11-28, the other order on other runs of the same lanes:
+ * {@link BUN_PARALLEL_ERROR_FIRST}), and, the output being long, the list of the failed tests
+ * before the counts. The person's form; the banner is {@link BUN_BANNER} and its `12x PARALLEL`.
+ */
+export const BUN_PARALLEL_FAIL_FIRST = [
+  '',
+  'src/demo-failure.unit.spec.ts:',
+  '(pass) joinedWords > lists one table alone [0.35ms]',
+  '(pass) joinedWords > lists two tables with "and" [0.07ms]',
+  '(fail) joinedWords > lists three tables with a comma before the last [0.17ms]',
+  ...BUN_PARALLEL_ERROR_LINES,
+  '',
+  ...BUN_PASSING_FILE_LINES,
+  ...parallelEnd('0.17ms')
+];
+
+/**
+ * The same run as {@link BUN_PARALLEL_FAIL_FIRST}, the failed test's error printed BEFORE its
+ * `(fail)` line, as Bun printed it on another run of the same lane.
+ */
+export const BUN_PARALLEL_ERROR_FIRST = [
+  '',
+  'src/demo-failure.unit.spec.ts:',
+  '(pass) joinedWords > lists one table alone [0.55ms]',
+  '(pass) joinedWords > lists two tables with "and" [0.07ms]',
+  ...BUN_PARALLEL_ERROR_LINES,
+  '(fail) joinedWords > lists three tables with a comma before the last [0.33ms]',
+  '',
+  ...BUN_PASSING_FILE_LINES,
+  ...parallelEnd('0.33ms')
 ];
 
 /** A passing run of one spec file, the person's form. */

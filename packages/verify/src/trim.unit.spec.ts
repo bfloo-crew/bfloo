@@ -13,6 +13,8 @@ import {
   BUN_FAILURES_WITH_RECAP,
   BUN_LOAD_ERROR,
   BUN_NO_MATCH,
+  BUN_PARALLEL_ERROR_FIRST,
+  BUN_PARALLEL_FAIL_FIRST,
   BUN_PASSED,
   BUN_PROCESS_EXIT,
   BUN_WORKER_CRASH
@@ -298,17 +300,19 @@ describe.each([
 });
 
 describe('trimTests, a run long enough for Bun to list the failed tests', () => {
-  test('keeps that list with the counts, and none of the 60 passing tests', () => {
+  test('drops that list, shows each failure once under its own file, and none of the 60 passing tests', () => {
     const output = prefixed('@bfloo/words', lane('Quick lane', BUN_FAILURES_WITH_RECAP));
 
     const lines = trimTests(output.join('\n'), PACKAGES).split('\n');
 
     expect(lines.filter((line) => line.startsWith('(pass)'))).toEqual([]);
-    expect(lines.slice(-8)).toEqual([
-      '(fail) mf2 [0.04ms]',
-      '',
-      '2 tests failed:',
+    expect(lines.filter((line) => line.includes('tests failed:'))).toEqual([]);
+    expect(lines.filter((line) => line.startsWith('(fail)'))).toEqual([
       '(fail) mf [0.08ms]',
+      '(fail) mf2 [0.04ms]'
+    ]);
+    expect(lines.slice(-5)).toEqual([
+      '      at <anonymous> (/repo/many.spec.ts:4:44)',
       '(fail) mf2 [0.04ms]',
       ' 61 pass',
       ' 2 fail',
@@ -319,6 +323,153 @@ describe('trimTests, a run long enough for Bun to list the failed tests', () => 
       'many.spec.ts:',
       "1 | import { test, expect } from 'bun:test';"
     ]);
+  });
+});
+
+// The failed test's error in the two parallel runs below, as Bun printed it in both
+const PARALLEL_ERROR = [
+  '15 |   });',
+  '16 | ',
+  "17 |   test('lists three tables with a comma before the last', () => {",
+  "18 |     const tables = joinedWords([asName('users'), asName('orders'), asName('invoices')]);",
+  '19 | ',
+  "20 |     expect(plain(tables)).toBe('users, orders, and invoices');",
+  '                               ^',
+  'error: expect(received).toBe(expected)',
+  '',
+  'Expected: "users, orders, and invoices"',
+  'Received: "users, orders and invoices"',
+  '',
+  '      at <anonymous> (/repo/src/demo-failure.unit.spec.ts:20:27)'
+];
+
+// The two orders Bun printed a failed test in, each with what its trim comes to: the file, then
+// the error and the `(fail)` line in the order Bun printed them, then the counts; nothing of the
+// file that passed or of the list of the failed tests
+const PARALLEL_ORDERS = [
+  {
+    order: 'the `(fail)` line before the error',
+    bun: BUN_PARALLEL_FAIL_FIRST,
+    expected: [
+      '@bfloo/words',
+      'Quick lane: 2 spec files, 4 workers',
+      'src/demo-failure.unit.spec.ts:',
+      '(fail) joinedWords > lists three tables with a comma before the last [0.17ms]',
+      ...PARALLEL_ERROR,
+      ' 28 pass',
+      ' 1 fail',
+      ' 32 expect() calls',
+      'Ran 29 tests across 2 files. [49.00ms]'
+    ],
+    fail: '(fail) joinedWords > lists three tables with a comma before the last [0.17ms]'
+  },
+  {
+    order: 'the error before the `(fail)` line',
+    bun: BUN_PARALLEL_ERROR_FIRST,
+    expected: [
+      '@bfloo/words',
+      'Quick lane: 2 spec files, 4 workers',
+      'src/demo-failure.unit.spec.ts:',
+      ...PARALLEL_ERROR,
+      '(fail) joinedWords > lists three tables with a comma before the last [0.33ms]',
+      ' 28 pass',
+      ' 1 fail',
+      ' 32 expect() calls',
+      'Ran 29 tests across 2 files. [49.00ms]'
+    ],
+    fail: '(fail) joinedWords > lists three tables with a comma before the last [0.33ms]'
+  }
+];
+
+describe.each(PARALLEL_ORDERS)('trimTests, parallel workers, with $order', (row) => {
+  test('shows the error with its test, the list of failed tests and the passing file left out', () => {
+    const output = prefixed('@bfloo/words', [...lane('Quick lane', row.bun), 'Exited with code 1']);
+
+    expect(trimTests(output.join('\n'), PACKAGES)).toBe(row.expected.join('\n'));
+  });
+
+  test('shows the same where Bun printed no `(pass)` line, as for an agent', () => {
+    const agent = row.bun.filter((line) => !line.startsWith('(pass)'));
+    const output = prefixed('@bfloo/words', [...lane('Quick lane', agent), 'Exited with code 1']);
+
+    const trimmed = trimTests(output.join('\n'), PACKAGES);
+
+    expect(trimmed).toBe(row.expected.join('\n'));
+    expect(trimmed).not.toContain('words.unit.spec.ts');
+  });
+
+  test('names the failed test once, never under the last file as the list does', () => {
+    const output = prefixed('@bfloo/words', lane('Quick lane', row.bun));
+
+    const lines = trimTests(output.join('\n'), PACKAGES).split('\n');
+
+    expect(lines.filter((line) => line.startsWith('(fail)'))).toEqual([row.fail]);
+    expect(lines.filter((line) => line.includes('tests failed:'))).toEqual([]);
+  });
+});
+
+describe("trimTests, lines that look like Bun's own", () => {
+  test("a passing test printing a list of failed tests does not hide a later file's failure", () => {
+    const bun = [
+      '',
+      'a.spec.ts:',
+      'error: A boom',
+      '(fail) a > t [0.1ms]',
+      '',
+      'b.spec.ts:',
+      '3 tests failed:',
+      '(pass) b > ok [0.1ms]',
+      '',
+      'c.spec.ts:',
+      'error: C boom',
+      '(fail) c > t [0.1ms]',
+      '',
+      ' 1 pass',
+      ' 2 fail',
+      'Ran 3 tests across 3 files. [9.00ms]'
+    ];
+    const output = prefixed('@bfloo/words', [...lane('Quick lane', bun, 3), 'Exited with code 1']);
+
+    expect(trimTests(output.join('\n'), PACKAGES)).toBe(
+      [
+        '@bfloo/words',
+        'Quick lane: 3 spec files, 4 workers',
+        'a.spec.ts:',
+        'error: A boom',
+        '(fail) a > t [0.1ms]',
+        'c.spec.ts:',
+        'error: C boom',
+        '(fail) c > t [0.1ms]',
+        ' 1 pass',
+        ' 2 fail',
+        'Ran 3 tests across 3 files. [9.00ms]'
+      ].join('\n')
+    );
+  });
+
+  test('a worker that died is shown by itself, not under the header of a file that passed', () => {
+    const bun = [
+      '',
+      'a.spec.ts:',
+      '(pass) a > ok [0.1ms]',
+      '✗ c.spec.ts (worker crashed: exit code 7)',
+      '',
+      ' 1 pass',
+      ' 1 fail',
+      'Ran 2 tests across 2 files. [9.00ms]'
+    ];
+    const output = prefixed('@bfloo/words', [...lane('Quick lane', bun), 'Exited with code 1']);
+
+    expect(trimTests(output.join('\n'), PACKAGES)).toBe(
+      [
+        '@bfloo/words',
+        'Quick lane: 2 spec files, 4 workers',
+        '✗ c.spec.ts (worker crashed: exit code 7)',
+        ' 1 pass',
+        ' 1 fail',
+        'Ran 2 tests across 2 files. [9.00ms]'
+      ].join('\n')
+    );
   });
 });
 

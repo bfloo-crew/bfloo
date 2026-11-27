@@ -30,6 +30,11 @@ const FILE_HEADER = /^\S+\.[cm]?[jt]sx?:$/;
 // A failed test's line: `(fail) outer > inner > the test [1.2ms]`, the title and then the time
 const FAILED_TEST_LINE = /^\(fail\) (.*?)(?: \[\d+(?:\.\d+)?m?s\])?$/;
 
+// The line that begins the list of failed tests Bun prints before its counts when a run's output is
+// long, in the person's form: `1 tests failed:`, then a `(fail)` line for each, which name tests
+// already named under their own files (as of 2026-11-28)
+const RECAP_START = /^\d+ tests? failed:$/;
+
 // The seed Bun says when it randomises the order: `--seed=1234`
 const SEED_LINE = /--seed[= ](\d+)/;
 
@@ -81,20 +86,31 @@ export interface FailureLog {
  * the block of.
  *
  * @param output - What a lane printed.
- * @returns The failed tests, in the order they were reported; none when the output names none. A
- * line a test prints that looks like Bun's file header or `(fail)` line is read as one; the list is
- * a help, the whole output is below it.
+ * @returns The failed tests, in the order they were reported, each once, under the file whose
+ * header came before its `(fail)` line, whichever side of that line Bun printed its error; the
+ * `(fail)` lines of the list Bun ends a long run with are not read. None when the output names
+ * none. A line a test prints that looks like Bun's file header or `(fail)` line is read as one; the
+ * list is a help, the whole output is below it.
  */
 export function failedTestsIn(output: string): FailedTest[] {
-  // Each line, read in order: a file's header names the file of the failures after it
+  // Each line, read in order: a file's header names the file of the failures after it, and the
+  // list of failed tests Bun ends with, which repeats them, is skipped to its last `(fail)` line
   const failed: FailedTest[] = [];
   let file = UNKNOWN_FILE;
+  let recap = false;
   for (const line of withoutEscapes(output).split('\n')) {
     const title = FAILED_TEST_LINE.exec(line)?.[1];
-    if (FILE_HEADER.test(line)) {
-      file = line.slice(0, -1);
+    if (RECAP_START.test(line)) {
+      recap = true;
     } else if (title !== undefined) {
-      failed.push({ title, file });
+      if (!recap) {
+        failed.push({ title, file });
+      }
+    } else {
+      recap = false;
+      if (FILE_HEADER.test(line)) {
+        file = line.slice(0, -1);
+      }
     }
   }
   return failed;

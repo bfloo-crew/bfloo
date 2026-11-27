@@ -1,8 +1,8 @@
 // `bun run verify`: the checks of the code and the lockfile, one at a time, as a checklist. On a
 // terminal each check shows a spinner and its time ticking while it runs, and the Tests line the
 // run's percent, its spec files done and the tests passed; where nothing can move (a pipe, a dumb
-// terminal) it is one line per check as it ends. A failing check's output follows the verdict, trimmed: the failing tests alone,
-// and at most 150 lines. Check names choose what runs (`bun run verify types lint`; the Bun version
+// terminal) it is one line per check as it ends. A failing check's output follows the verdict,
+// trimmed: the files with a failing test, and at most 150 lines. Check names choose what runs (`bun run verify types lint`; the Bun version
 // always first), `-q` (`--quiet`) prints only the verdict and a failure's report, for an agent,
 // `-v` (`--verbose`) streams each tool's own output instead, and `-h` shows the usage. CI (the
 // `CI` variable set) is quiet the way a pipe is, and `-v` still streams there: one line per check

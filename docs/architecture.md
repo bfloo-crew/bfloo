@@ -132,10 +132,12 @@ read: a package's lines told by the names its manifest gives, which `checklist.t
 never by a pattern of what a name looks like, as of 2026-11-27), `plain-text.ts` (control codes
 taken out of what a tool printed, and `runTool`'s reading of both of its pipes into one text,
 each line after the line written before it, whichever pipe it came on), `trim.ts` (a failure's
-output cut to the failing tests and 150 lines, in CI to the failing tests alone: each package read
-lane by lane, the lanes told by a matcher built from the lanes' names in `test-notes.ts`, in every
-form; a lane that passed leaves nothing, a failing one shows its line, its failing tests, each
-with its error alone (a `(pass)`, `(skip)` or `(todo)` line ends what came before it), and Bun's
+output cut to the files with a failing test and 150 lines, in CI to those files alone: each
+package read lane by lane, the lanes told by a matcher built from the lanes' names in `test-notes.ts`, in every
+form; a lane that passed leaves nothing, a failing one shows its line, each of its files in which
+a test failed, whole from its header but for its `(pass)`, `(skip)` and `(todo)` lines (Bun
+prints a failed test's error sometimes before its `(fail)` line and sometimes after it, so the
+file is read whole), the list of failed tests Bun ends a long run with left out, and Bun's
 counts, a lane that failed with no failing test named shows every line, and the runner's own
 lines go: a package's `Exited with code N` once read for `0`, the harness's `Log of this failed
 run`, the root's `$ bun run --workspaces …` and `error: script "test" exited …`, as of

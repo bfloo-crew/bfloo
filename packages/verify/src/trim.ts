@@ -1,8 +1,12 @@
 // What a failed check shows of its output: for the tests only what failed, each lane told apart and
 // a lane that passed left out, the rest cut to its first lines, so the report stays small enough
 // for a person, or an AI agent, to read at a glance. `bun run verify -v` always shows everything.
-// Where Bun prints no `(pass)` line (for an AI agent), what a passing test printed is told from a
-// failing test's error only by the file's start, so it may show with the error (as of 2026-11-27)
+// A file in which a test failed is shown whole, but for the lines of its tests that did not fail, as
+// Bun prints a failed test's error sometimes before its `(fail)` line and sometimes after it
+// (parallel workers, as of 2026-11-28); what a passing test itself printed may show with it, and
+// where Bun prints no `(pass)` line (for an AI agent) it always may. A file in which nothing failed
+// leaves nothing, and the list of failed tests Bun ends a long run with (as of 2026-11-28, the
+// person's form only) is dropped, as each failure is shown under its own file already
 
 import { withoutControlCodes } from './plain-text.ts';
 import { TEST_CONTAINER_LANE, TEST_QUICK_LANE } from './test-notes.ts';
@@ -27,8 +31,10 @@ const FILE_HEADER = /^\S+\.[cm]?[jt]sx?:$/;
 // What begins Bun's report of an error that belongs to no test, such as a file that failed to load
 const UNHANDLED_START = '# Unhandled error';
 
-// A rule line: that report sits between two
-const RULE = /^-{10,}$/;
+// The line that begins the list of failed tests Bun prints before its counts when a run's output
+// is long, in the person's form: `2 tests failed:`, then a `(fail)` line for each (as of
+// 2026-11-28)
+const RECAP_START = /^\d+ tests? failed:$/;
 
 // A line of the counts Bun ends a package's run with
 const COUNT_LINE = /^\s*\d+ (pass|fail|skip|todo|error|expect\(\) calls)$/;
@@ -39,8 +45,8 @@ const FAILED_COUNT = /^\s*[1-9]\d* (fail|error)$/;
 // The line that ends Bun's counts
 const RAN_LINE = /^Ran \d+ tests? across \d+ files?\./;
 
-// The line that closes a test that did not fail: what a test printed before its own `(pass)`,
-// `(skip)` or `(todo)` line is not the error of the next one
+// The line of a test that did not fail, `(pass)`, `(skip)` or `(todo)`, which says nothing of why
+// something failed
 const ENDED_TEST = /^\((pass|skip|todo)\) /;
 
 // The line Bun says a worker process died on, `✗ a.spec.ts (worker crashed: exit code 7)`, which it
@@ -80,8 +86,8 @@ interface Lane {
 
 // What reading one lane found
 interface Reading {
-  // The lines to show of a lane Bun said a test or a file failed in: each failed test with its file
-  // and error, the counts, and Bun's `Ran` line
+  // The lines to show of a lane Bun said a test or a file failed in: each file in which something
+  // failed, whole but for its passing tests' lines, the counts, and Bun's `Ran` line
   kept: string[];
   // What the test script said after Bun's summary
   after: string[];
@@ -111,64 +117,81 @@ function lanesOf(lines: readonly string[]): { preamble: string[]; lanes: Lane[] 
   return { preamble: lines.slice(0, first), lanes };
 }
 
-// Reads one lane's lines: the failed tests with their errors, and what the counts say
+// Reads one lane's lines: the files in which something failed, and what the counts say
 function read(lines: readonly string[]): Reading {
-  // 1. Walk the lines, holding what came since the last test or file: a failed test's error is
-  // what it printed since the last test that ended or file that began
+  // 1. Walk the lines, holding the file being read: its header and every line of it but its passing
+  // tests', which is kept when the file ends if something in it failed. Where a failed test's error
+  // sits against its `(fail)` line varies, so a file is read whole, never by what comes before one
   const reading: Reading = { kept: [], after: [], found: false, ran: false, failedCounts: false };
   let header: string | undefined;
-  let headerKept = false;
-  let block: string[] = [];
-  let unhandled = false;
-  let rules = 0;
+  let body: string[] = [];
+  let failed = false;
+  let recap = false;
+
+  // Ends the file being read: kept whole when something in it failed, its blank lines at the start
+  // and the end (Bun's spacing between files and before its counts) left out, else left out whole
+  const endFile = (): void => {
+    if (failed) {
+      const first = body.findIndex((line) => line.trim() !== '');
+      const last = body.findLastIndex((line) => line.trim() !== '');
+      reading.kept.push(...(header === undefined ? [] : [header]), ...body.slice(first, last + 1));
+    }
+    header = undefined;
+    body = [];
+    failed = false;
+  };
+
   for (const line of lines) {
+    // The list of failed tests holds only `(fail)` lines and blank ones: any other line ends it,
+    // so a line of a test's own that looks like its start never swallows the files after it
+    if (recap && !FAILED_TEST.test(line) && line.trim() !== '') {
+      recap = false;
+    }
     if (reading.ran) {
       // 1a. What the test script said after Bun's summary, kept whole
       reading.after.push(line);
-    } else if (unhandled) {
-      // 1b. An error between tests, kept to its closing rule, the second of the two it sits between
-      reading.kept.push(line);
-      rules += RULE.test(line) ? 1 : 0;
-      unhandled = rules < 2;
-    } else if (line.startsWith(UNHANDLED_START)) {
-      // 1c. One begins: the file it is in first, and no test's lines before it
-      if (header !== undefined && !headerKept) {
-        reading.kept.push(header);
-        headerKept = true;
-      }
-      reading.kept.push(line);
-      unhandled = true;
-      rules = 0;
-      reading.found = true;
-      block = [];
-    } else if (FILE_HEADER.test(line)) {
-      // 1d. A file begins: its own block, shown with its first failure
-      header = line;
-      headerKept = false;
-      block = [];
-    } else if (ENDED_TEST.test(line)) {
-      // 1e. A test that did not fail ended: what came before it was its, not an error's
-      block = [];
-    } else if (FAILED_TEST.test(line) || WORKER_CRASH.test(line)) {
-      // 1f. A failed test, or a worker that died: its file's name once, its error, and its name
-      if (header !== undefined && !headerKept) {
-        reading.kept.push(header);
-        headerKept = true;
-      }
-      reading.kept.push(...block, line);
-      block = [];
-      reading.found = true;
     } else if (COUNT_LINE.test(line)) {
-      // 1g. A count of the summary
+      // 1b. A count of the summary, which ends the last file and the recap
+      endFile();
+      recap = false;
       reading.kept.push(line);
       reading.failedCounts ||= FAILED_COUNT.test(line);
     } else if (RAN_LINE.test(line)) {
-      // 1h. The end of Bun's summary: what follows is the script's own
+      // 1c. The end of Bun's summary: what follows is the script's own
+      endFile();
+      recap = false;
       reading.kept.push(line);
       reading.ran = true;
+    } else if (recap) {
+      // 1d. The list of failed tests that ends a long run, each already shown under its file
+    } else if (RECAP_START.test(line)) {
+      // 1e. That list begins: its `(fail)` lines are left out, and the file before it stays open (a
+      // line of a test's own that looks like it must not end a file, whose failure would be lost)
+      recap = true;
+    } else if (FILE_HEADER.test(line)) {
+      // 1f. A file begins, and the one before it is over
+      endFile();
+      header = line;
+    } else if (ENDED_TEST.test(line)) {
+      // 1g. A test that did not fail: its line says nothing of why something failed
+    } else if (WORKER_CRASH.test(line)) {
+      // 1h. A worker that died names its own file: under the header of that file, else (the file
+      // before it, which may have passed, is not it) the line is shown by itself after that file
+      // ends; what follows it, up to the next header, is shown with it
+      if (header === undefined || !line.startsWith(`✗ ${header.slice(0, -1)} `)) {
+        endFile();
+      }
+      body.push(line);
+      failed = true;
+      reading.found = true;
     } else {
-      // 1i. Anything else may be the error of the next failed test
-      block.push(line);
+      // 1i. Anything else belongs to the file; a failed test or an error between tests makes the
+      // file one to show
+      body.push(line);
+      if (FAILED_TEST.test(line) || line.startsWith(UNHANDLED_START)) {
+        failed = true;
+        reading.found = true;
+      }
     }
   }
   return reading;
@@ -256,8 +279,10 @@ function tidy(lines: readonly string[]): string[] {
 
 /**
  * Cuts the output of a failed run of the tests down to what failed: for each package that failed,
- * its heading, then each lane that failed with its own line, each failing test's file, error and
- * name, Bun's counts and what the test script said after them. A lane that passed leaves nothing;
+ * its heading, then each lane that failed with its own line, each file in which a test failed
+ * (its header and every line of it but its passing tests' own, whichever side of a `(fail)` line
+ * Bun printed the error), Bun's counts and what the test script said after them; the list of failed
+ * tests Bun ends a long run with is dropped. A lane that passed leaves nothing;
  * a lane that failed with no failing test named (Bun gave no summary, or a worker crashed) keeps
  * all its lines. A package that passed is left out, and a package with no lane line, one that
  * failed some other way (a build, a database that didn't start), keeps all its lines. The lines

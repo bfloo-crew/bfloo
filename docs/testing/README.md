@@ -282,7 +282,7 @@ The script lists the package's spec files itself and runs them in two lanes, eac
 ### The log of a failed run
 
 A run that fails leaves a log, because what a terminal or a hook printed is gone once it scrolls,
-and `verify` cuts a failure to the failing tests and 150 lines (as of 2026-11-23). The script
+and `verify` cuts a failure to the files with a failing test and 150 lines (as of 2026-11-28). The script
 shows each lane's output as it comes and keeps all of it; when the run fails, it writes one file
 and says its path as its last line:
 
@@ -296,8 +296,10 @@ Log of this failed run: /path/to/repo/.test-failures/2026-11-23T141502Z-bfloo-cl
   folder is the package's own.
 - **What it holds.** The date, the commit (`abc1234, clean`, or `with uncommitted changes`), the
   package, the worker count, the order (the seed when it was random, which runs it again), each
-  step's command and exit code, the failed tests by full title and spec file at the top, then
-  the **whole** output of each step that failed, untrimmed and without colour codes.
+  step's command and exit code, the failed tests by full title and spec file at the top (each
+  once, under the file whose header comes before its `(fail)` line, never the list of failed tests
+  Bun prints before its counts when a run's output is long), then the **whole** output of each
+  step that failed, untrimmed and without colour codes.
 - **A failure with no test's name** (a build that broke, a spec file that failed to load, the
   runner crashing, no Docker in CI) gets a log too, with what it printed. A wrong
   `BFLOO_TEST_WORKERS`, a wrong `BFLOO_TEST_POSTGRES_VERSIONS`, a `--parallel` flag, a suite for
@@ -309,10 +311,14 @@ Log of this failed run: /path/to/repo/.test-failures/2026-11-23T141502Z-bfloo-cl
   out. `verify` shows only what failed, the same in both.
 - **A passing run, or one a signal stopped, writes nothing and prints nothing about a log.**
 - **In `verify`.** A failed Tests check shows, for each package that failed, each lane that failed
-  under its own line, in every form: its failing tests, each with its error alone (the passing
-  tests before it are not part of it), Bun's counts for the lane and what the script said at the
-  end of the run. A lane that passed, the runner's own lines (`Exited with code N`, the log's
-  `Log of this failed run`) and a passing test show nothing; a lane that failed with no failing
+  under its own line, in every form: each of its files in which a test failed, whole but for the
+  lines of its tests that did not fail (Bun prints a failed test's error sometimes before its
+  `(fail)` line and sometimes after it, so the file is read whole; what a passing test printed
+  itself may show with it, and always may where Bun prints no `(pass)` lines), Bun's counts for the
+  lane and what the script said at the end of the run. The list of failed tests Bun prints before
+  its counts when a run's output is long (the person's form only, as of 2026-11-28) is left out, as
+  each failure is shown under its own file already. A lane that passed, the runner's own lines
+  (`Exited with code N`, the log's `Log of this failed run`) and a passing test show nothing; a lane that failed with no failing
   test named (a worker that died, a run that ended with no summary) shows every line it printed.
   Then comes the log, after the failures and before `Everything:`: the line
   `Failed tests' full output: <path>`, also with `-q` and for a log that cannot be read; in CI,

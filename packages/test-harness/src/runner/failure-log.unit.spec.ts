@@ -31,6 +31,72 @@ const OUTPUT = [
   ' 3 fail'
 ].join('\n');
 
+// The failed test's error in the two runs below, as Bun printed it
+const PARALLEL_ERROR = [
+  '15 |   });',
+  '16 | ',
+  "17 |   test('lists three tables with a comma before the last', () => {",
+  "18 |     const tables = joinedWords([asName('users'), asName('orders'), asName('invoices')]);",
+  '19 | ',
+  "20 |     expect(plain(tables)).toBe('users, orders, and invoices');",
+  '                               ^',
+  'error: expect(received).toBe(expected)',
+  '',
+  'Expected: "users, orders, and invoices"',
+  'Received: "users, orders and invoices"',
+  '',
+  '      at <anonymous> (/repo/src/demo-failure.unit.spec.ts:20:27)'
+];
+
+// What Bun printed for a lane of two files in 12 workers, the first with a failing test, the second
+// passing (its 26 `(pass)` lines cut to two), in the person's form, as the failure logs of
+// 2026-11-27 hold it: the `(fail)` line BEFORE its error, and, the output being long, the list of
+// failed tests before the counts, which repeats the test
+const PARALLEL_FAIL_FIRST = [
+  'bun test v1.4.4 (5d9cc0f4f) 12x PARALLEL',
+  '',
+  'src/demo-failure.unit.spec.ts:',
+  '(pass) joinedWords > lists one table alone [0.35ms]',
+  '(pass) joinedWords > lists two tables with "and" [0.07ms]',
+  '(fail) joinedWords > lists three tables with a comma before the last [0.17ms]',
+  ...PARALLEL_ERROR,
+  '',
+  'src/words.unit.spec.ts:',
+  '(pass) marks > read back as plain text with the name unquoted [0.39ms]',
+  '(pass) plain > reads a sentence back as text, its marks dropped [0.04ms]',
+  '',
+  '1 tests failed:',
+  '(fail) joinedWords > lists three tables with a comma before the last [0.17ms]',
+  '',
+  ' 28 pass',
+  ' 1 fail',
+  ' 32 expect() calls',
+  'Ran 29 tests across 2 files. [49.00ms]'
+].join('\n');
+
+// The same lane as Bun printed it on another run: the error BEFORE the `(fail)` line
+const PARALLEL_ERROR_FIRST = [
+  'bun test v1.4.4 (5d9cc0f4f) 12x PARALLEL',
+  '',
+  'src/demo-failure.unit.spec.ts:',
+  '(pass) joinedWords > lists one table alone [0.55ms]',
+  '(pass) joinedWords > lists two tables with "and" [0.07ms]',
+  ...PARALLEL_ERROR,
+  '(fail) joinedWords > lists three tables with a comma before the last [0.33ms]',
+  '',
+  'src/words.unit.spec.ts:',
+  '(pass) marks > read back as plain text with the name unquoted [0.10ms]',
+  '(pass) plain > reads a sentence back as text, its marks dropped [7.98ms]',
+  '',
+  '1 tests failed:',
+  '(fail) joinedWords > lists three tables with a comma before the last [0.33ms]',
+  '',
+  ' 28 pass',
+  ' 1 fail',
+  ' 32 expect() calls',
+  'Ran 29 tests across 2 files. [71.00ms]'
+].join('\n');
+
 // A failed lane
 const failedLane: LogStep = {
   name: 'Quick lane',
@@ -80,6 +146,42 @@ describe('failedTestsIn', () => {
     expect(
       failedTestsIn('\x1b[1msrc/a.unit.spec.ts:\x1b[0m\n\x1b[31m(fail) x\x1b[0m [1ms]')
     ).toEqual([{ title: 'x', file: 'src/a.unit.spec.ts' }]);
+  });
+
+  test.each([
+    { order: 'the `(fail)` line before its error', output: PARALLEL_FAIL_FIRST },
+    { order: 'the error before its `(fail)` line', output: PARALLEL_ERROR_FIRST }
+  ])(
+    'names a failure once under its own file, with $order, the list Bun ends with not read',
+    ({ output }) => {
+      expect(failedTestsIn(output)).toEqual([
+        {
+          title: 'joinedWords > lists three tables with a comma before the last',
+          file: 'src/demo-failure.unit.spec.ts'
+        }
+      ]);
+    }
+  );
+
+  test('reads each failure of a run with a list of two, under its own file', () => {
+    const output = [
+      'a.unit.spec.ts:',
+      '(fail) one [0.1ms]',
+      '',
+      'b.unit.spec.ts:',
+      '(fail) two [0.1ms]',
+      '',
+      '2 tests failed:',
+      '(fail) one [0.1ms]',
+      '(fail) two [0.1ms]',
+      '',
+      ' 2 fail'
+    ].join('\n');
+
+    expect(failedTestsIn(output)).toEqual([
+      { title: 'one', file: 'a.unit.spec.ts' },
+      { title: 'two', file: 'b.unit.spec.ts' }
+    ]);
   });
 });
 
@@ -185,6 +287,21 @@ describe('logText', () => {
     );
     expect(text.indexOf('Failed tests (3):')).toBeLessThan(text.indexOf('====='));
   });
+
+  test.each([
+    { order: 'the `(fail)` line before its error', output: PARALLEL_FAIL_FIRST },
+    { order: 'the error before its `(fail)` line', output: PARALLEL_ERROR_FIRST }
+  ])(
+    'counts a failed test once where Bun printed the list of failed tests, with $order',
+    ({ output }) => {
+      const text = logText({ ...log, steps: [{ ...failedLane, output }] });
+
+      expect(text).toContain(
+        'Failed tests (1):\n' +
+          '  joinedWords > lists three tables with a comma before the last  (src/demo-failure.unit.spec.ts)\n\n'
+      );
+    }
+  );
 
   test('holds the whole output of a failed lane, and none of a lane that passed', () => {
     const text = logText(log);
