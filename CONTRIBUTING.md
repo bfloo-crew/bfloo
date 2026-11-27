@@ -53,11 +53,13 @@ open an issue first, so the approach is agreed before you spend time on the code
    formatting, types, lint and the tests, which build the CLI and run the binary, and run against
    PostgreSQL when Docker is running. On a terminal each check shows a spinner and its time while
    it runs, the Tests line how many tests have passed; a check that failed shows its output
-   trimmed (the failing tests, at most 150 lines). `bun run verify -v` shows everything,
-   `bun run verify -q` only the verdict and any failure (for a script or an AI agent), and check
-   names run just those, such as `bun run verify types lint` (the Bun version always first; the
-   names are `bun`, `lockfile`, `formatting`, `types`, `lint`, `tests`). The pre-push hook runs
-   all of them.
+   trimmed (the failing tests, at most 150 lines). In CI it prints one line per check, a line each
+   time the run has done another tenth of its test files (about fifteen lines for a passing run in
+   all), and a failure whole, with its lane and the log. `bun run verify -v` shows everything, in
+   CI too, `bun run verify -q` only the verdict and any failure (for a script or an AI agent), and
+   check names run just those, such as `bun run verify types lint` (the Bun version always first;
+   the names are `bun`, `lockfile`, `formatting`, `types`, `lint`, `tests`). The pre-push hook
+   runs all of them.
 4. Open the pull request against `main`, as a draft while it's still in progress. The template
    asks for what changed, why, what to look at, and how you checked it; delete its comments.
 5. A maintainer reviews it. Each conversation is resolved before a merge, and the pull request is

@@ -8,8 +8,18 @@ import { count } from './count.ts';
 import { lockedPackages, lockfileProblems, readManifests, strayLockfiles } from './lockfile.ts';
 import type { CheckName } from './options.ts';
 import { withoutControlCodes } from './plain-text.ts';
-import { TEST_PROGRESS_VARIABLE, withNotes, withTestNotes } from './test-notes.ts';
-import { createTestProgress, type TestResult, testsDetail } from './test-progress.ts';
+import {
+  TEST_COUNT_ONLY_VARIABLE,
+  TEST_PROGRESS_VARIABLE,
+  withNotes,
+  withTestNotes
+} from './test-notes.ts';
+import {
+  announcedFiles,
+  createTestProgress,
+  type TestResult,
+  testsDetail
+} from './test-progress.ts';
 
 // The repository's root, where every script runs and the files checked sit
 const ROOT = join(import.meta.dirname, '..', '..', '..');
@@ -45,9 +55,16 @@ export interface Check {
    * @param verbose - Whether a tool's own output streams to the terminal as it runs.
    * @param live - Told how far the check has come, as a few words for its line, while it runs; left
    * out where nothing shows them. Only the tests have any.
+   * @param share - Told for each tenth of its work the run has done, in order and each once, with
+   * the percent (10, 20, … 90), for a log that cannot redraw a line; left out where nothing shows it. Only
+   * the tests have any.
    * @returns What it ended with.
    */
-  run: (verbose: boolean, live?: (detail: string) => void) => Promise<Outcome>;
+  run: (
+    verbose: boolean,
+    live?: (detail: string) => void,
+    share?: (percent: number) => void
+  ) => Promise<Outcome>;
 }
 
 // What a tool printed, kept to its final state: a progress line rewritten with `\r` keeps its last
@@ -66,6 +83,10 @@ const sanitize = (text: string) =>
 // The tool running now, if any, for a signal to reach (`stopRunning`)
 let running: ReturnType<typeof Bun.spawn> | undefined;
 
+// Whether verify was sent a signal (`stopRunning`), so a check that has more than one run to make
+// does not start the next
+let halted = false;
+
 /**
  * Sends a signal to the tool a check is running, if one is, so it stops even when the signal
  * reached verify alone.
@@ -73,6 +94,7 @@ let running: ReturnType<typeof Bun.spawn> | undefined;
  * @param signal - The signal verify was sent.
  */
 export function stopRunning(signal: 'SIGINT' | 'SIGTERM'): void {
+  halted = true;
   running?.kill(signal);
 }
 
@@ -245,13 +267,47 @@ async function formatting(beVerbose: boolean): Promise<Outcome> {
 // How often the progress file is read while the tests run, in milliseconds
 const PROGRESS_POLL_MS = 250;
 
-// The tests, with how far they have come told to `live` as they run. What the test script noted
-// about the run, such as the PostgreSQL suites it skipped without Docker, goes on the Tests line
-// after the count, passed or not: a skip must not pass unseen
-async function tests(beVerbose: boolean, live?: (detail: string) => void): Promise<Outcome> {
-  // 1. A reader of what the run writes; verbose output goes straight to the terminal, so there is
-  // nothing to read. It knows only what this run does: never a count remembered from an earlier one
-  const progress = createTestProgress();
+// The run's total of spec files, for the shares: the test script run once with
+// BFLOO_TEST_COUNT_ONLY, which announces each package's files and runs nothing, and the numbers it
+// announced added up. None when that run fails or announces nothing: the shares are then left out,
+// and the check is never failed for it
+async function countSpecFiles(): Promise<number | undefined> {
+  try {
+    const { result } = await withTestNotes(async (env) => {
+      // 1. The count only run, its output not kept
+      const counted = await script('test', false, { ...env, [TEST_COUNT_ONLY_VARIABLE]: '1' });
+
+      // 2. What it announced, when it ended well
+      const file = env[TEST_PROGRESS_VARIABLE];
+      return counted.passed && file !== undefined && existsSync(file)
+        ? announcedFiles(readFileSync(file, 'utf8'))
+        : 0;
+    });
+    return result > 0 ? result : undefined;
+  } catch {
+    // A count that could not be made is no reason to fail the tests
+    return undefined;
+  }
+}
+
+// The tests, with how far they have come told to `live` as they run, and each tenth of the run's
+// spec files done to `share`. What the test script noted about the run, such as the PostgreSQL
+// suites it skipped without Docker, goes on the Tests line after the count, passed or not: a skip
+// must not pass unseen
+async function tests(
+  beVerbose: boolean,
+  live?: (detail: string) => void,
+  share?: (percent: number) => void
+): Promise<Outcome> {
+  // 1. The run's total of spec files, counted first only where the shares are shown; and a reader
+  // of what the run writes (verbose output goes straight to the terminal, so there is nothing to
+  // read). It knows only what this run does: never a count remembered from an earlier one
+  const total = share === undefined || beVerbose ? undefined : await countSpecFiles();
+  // A signal that came during the count stops the check before the real run starts
+  if (halted) {
+    return { passed: false, detail: 'stopped', output: '' };
+  }
+  const progress = createTestProgress(total);
 
   // 2. The run, its progress file read every few hundred milliseconds while it runs
   const { result, notes } = await withTestNotes(async (env) => {
@@ -263,9 +319,15 @@ async function tests(beVerbose: boolean, live?: (detail: string) => void): Promi
         if (detail !== undefined) {
           live?.(detail);
         }
+        // The run's new tenths, each told in order, for a log that can't redraw a line
+        for (const percent of progress.milestone()) {
+          share?.(percent);
+        }
       }
     };
-    const timer = live === undefined || beVerbose ? undefined : setInterval(poll, PROGRESS_POLL_MS);
+    // Polling only where something shows what it reads
+    const watched = live !== undefined || share !== undefined;
+    const timer = !watched || beVerbose ? undefined : setInterval(poll, PROGRESS_POLL_MS);
     try {
       // The progress file read once more as the run ends, for the log of a failed run it holds
       // the path of, however the run was shown; the file is removed once the run has ended

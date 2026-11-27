@@ -22,6 +22,13 @@ export const TEST_NOTES_VARIABLE = 'BFLOO_TEST_NOTES';
 export const TEST_PROGRESS_VARIABLE = 'BFLOO_TEST_PROGRESS';
 
 /**
+ * The variable that makes the test script count its spec files and exit 0, running nothing, which
+ * verify sets for a run in CI before the real one (`COUNT_ONLY_VARIABLE` in the harness's
+ * harness-env.ts, which a spec holds equal).
+ */
+export const TEST_COUNT_ONLY_VARIABLE = 'BFLOO_TEST_COUNT_ONLY';
+
+/**
  * What a progress line says when a test ended (`PROGRESS_TEST` in the harness's harness-env.ts,
  * which a spec holds equal).
  */

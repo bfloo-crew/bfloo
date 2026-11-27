@@ -170,10 +170,12 @@ A test sits beside the code it covers, under `src/`, and its name says which kin
   every spec file gets, and the helpers for temporary folders, PostgreSQL and the binary. When
   `bun run verify` runs the tests, the test script writes to a file `verify` names
   (`BFLOO_TEST_PROGRESS`) how many spec files the lanes of all passes will run, once, before the
-  first pass starts, and the setup adds a line as each test ends and as each spec file ends, so `verify` can show the
-  tests passed and the files done out of the total (`@bfloo/cli · 1,367 passed · 42 of 127 files`),
-  and the path of the log of a failed run ([the log of a failed run](#the-log-of-a-failed-run));
-  they write nothing otherwise.
+  first pass starts, and the setup adds a line as each test ends and as each spec file ends, so
+  `verify` can show the tests passed and the files done out of the total
+  (`@bfloo/cli · 1,367 passed · 42 of 127 files`), and the path of the log of a failed run
+  ([the log of a failed run](#the-log-of-a-failed-run)); they write nothing otherwise.
+  **`BFLOO_TEST_COUNT_ONLY=1`** makes the script announce those files and exit 0 before it builds,
+  pulls, starts a container or runs a test, which `verify` uses in CI to know the run's total.
 
 ## Commands
 
@@ -271,8 +273,8 @@ Log of this failed run: /path/to/repo/.test-failures/2026-11-23T141502Z-bfloo-cl
 - **A passing run, or one a signal stopped, writes nothing and prints nothing about a log.**
 - **In `verify`.** A failed Tests check ends with `Failed tests' full output: <path>`, also with
   `-q`; in CI, which has no folder to keep, `verify` also prints the log in a collapsed `::group::`
-  of the job's log. The script tells `verify` the path through the progress file
-  (`BFLOO_TEST_PROGRESS`), as a `failure-log` line.
+  of the job's log, after each failing test shown whole with its lane's line. The script tells
+  `verify` the path through the progress file (`BFLOO_TEST_PROGRESS`), as a `failure-log` line.
 
 The log is for naming the test that failed. A test that fails once and passes on the next run is a
 flaky test, and that is a bug: [name it in the log, find its cause and fix it](unit.md#speed-order-and-flakiness),

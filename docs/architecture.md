@@ -99,17 +99,20 @@ lanes will run, each test that ends, each file that ends) and from the lines `bu
 carries, a package's summaries added up over its lanes; only what the run itself knows, never a
 count remembered from an earlier run, so it reads the same locally and in CI; it shows the files
 done out of the package's total, as `@bfloo/cli · 1,367 passed · 42 of 127 files`, as of
-2026-11-21; and the path of the log a failed run wrote, from a `failure-log` line, which
+2026-11-21, and, for CI's log, which can't redraw a line, each tenth of the run's spec files done
+across all packages, against a fixed total (the sum of what a count only run of the test script
+announced, which `checklist.ts` makes first), told once, which `main.ts` prints as a line of the
+checklist's look; and the path of the log a failed run wrote, from a `failure-log` line, which
 `report.ts` puts at the end of the Tests failure and, in CI, prints as a collapsed group, as of
-2026-11-23), `workspace-lines.ts` (the shape of
-what `bun run test` prints, which it and `trim.ts` read), `plain-text.ts` (control codes taken
-out of what a tool printed), `trim.ts` (a failure's output cut to the failing tests and 150
-lines), `count.ts` (how many of something, in words) and `report.ts` (the words of a check's
+2026-11-23), `workspace-lines.ts` (the shape of what `bun run test` prints, which it and `trim.ts`
+read), `plain-text.ts` (control codes taken out of what a tool printed), `trim.ts` (a failure's
+output cut to the failing tests and 150 lines; in CI to the failing tests alone, each with its
+lane's line), `count.ts` (how many of something, in words) and `report.ts` (the words of a check's
 line, the verdict, a failure's heading and `-q`'s lines, and the run's plain decisions: why a check
-is not run, the exit code). It reads and draws with `@bfloo/terminal`, and its other files check the lockfile, the
-manual, the release age of the packages and the workflows. The harness's `run.ts` and `setup.ts`
-add lines to the file named by `BFLOO_TEST_PROGRESS` when `verify` sets it, and write nothing
-otherwise.
+is not run, the exit code). It reads and draws with `@bfloo/terminal`, and its other files check
+the lockfile, the manual, the release age of the packages and the workflows. The harness's
+`run.ts` and `setup.ts` add lines to the file named by `BFLOO_TEST_PROGRESS` when `verify` sets it,
+and write nothing otherwise.
 
 `packages/verify` also holds the specs of two scripts of `.husky/checks`, the credential check
 (`no-secrets.integration.spec.ts`) and the sign-off check (`sign-off.integration.spec.ts`), and the

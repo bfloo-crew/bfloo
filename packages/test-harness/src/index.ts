@@ -3,6 +3,7 @@
 export { eventually, type EventuallyOptions } from './eventually.ts';
 export { createRepo, git, gitEnvironment } from './git.ts';
 export {
+  COUNT_ONLY_VARIABLE,
   type ExpiredCertificate,
   imagesFrom,
   NOTES_VARIABLE,

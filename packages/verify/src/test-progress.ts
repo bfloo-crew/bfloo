@@ -6,8 +6,11 @@
 // package's name, a tab and `files`, a tab and a number as a run starts, which says how many spec
 // files the lanes of all passes will run, then `test` as each test ends and `file` as each spec
 // file ends, and, when a run failed, `failure-log` and the path of its log (as of 2026-11-23). The
-// files done are counted against the sum of the numbers announced, so the total is the run's own
-// (as of 2026-11-21)
+// spinner's live line counts the files done against the package's own announcement (as of
+// 2026-11-21). CI's shares count the files done, across all packages, against a fixed total: the
+// sum of the numbers a count only run of the test script announced (`announcedFiles`), as the real
+// run announces each package's files only when that package starts; each tenth of that total is
+// told once, each of them even when several are crossed between two polls
 
 import { withoutControlCodes } from './plain-text.ts';
 import {
@@ -22,6 +25,12 @@ import { FAILED_TEST, PACKAGE_LINE } from './workspace-lines.ts';
 const PASS_COUNT = /^\s*(\d+) pass$/;
 // A package's summary line of how many tests failed
 const FAIL_COUNT = /^\s*(\d+) fail$/;
+
+// How many tenths in a whole
+const TENTHS = 10;
+
+// How many percent one tenth is
+const PERCENT_PER_TENTH = 10;
 
 /** What the tests came to, from the summaries each package printed when its lanes ended. */
 export interface TestResult {
@@ -73,6 +82,21 @@ export interface TestProgress {
    */
   live: () => string | undefined;
   /**
+   * Says when the run has done another tenth of its spec files, for a log that cannot redraw a line
+   * (CI): the share is the spec files done in all packages, as of the last {@link ticks}, against
+   * the fixed total the reader was made with, never tests, whose number isn't known until they
+   * have run, and never a count remembered from an earlier run. The packages' own announcements
+   * do not change the total.
+   *
+   * Every tenth is told once, and never again, so the shares only rise: when several are crossed
+   * between two calls, each of them is told, in order; 100% is never told, as the end of the
+   * check says it.
+   *
+   * @returns The shares in percent (10, 20, … 90) of the tenths the run crossed since the last
+   * call, ascending; none when it crossed none, or when the reader was made with no total.
+   */
+  milestone: () => number[];
+  /**
    * Says what the run came to, once it has ended.
    *
    * @returns The sums of the packages' summaries.
@@ -112,11 +136,38 @@ export function testsDetail(succeeded: boolean, result: TestResult): string | un
 }
 
 /**
+ * Adds up the spec files the progress file announces: what a count only run of the test script
+ * writes (`BFLOO_TEST_COUNT_ONLY`), a line for each package that has files to run.
+ *
+ * @param text - The whole progress file.
+ * @returns The sum of the numbers announced, across packages; 0 when none was.
+ */
+export function announcedFiles(text: string): number {
+  // The whole lines only: each `files` line's number, a package's announcements added
+  return text
+    .split('\n')
+    .slice(0, -1)
+    .map((line) => line.split('\t'))
+    .reduce(
+      (sum, [name, what, value]) =>
+        name !== undefined &&
+        name !== '' &&
+        what === TEST_PROGRESS_FILES &&
+        /^\d+$/.test(value ?? '')
+          ? sum + Number(value)
+          : sum,
+      0
+    );
+}
+
+/**
  * Starts reading a test run.
  *
+ * @param totalFiles - The run's total of spec files, across packages, which the shares of
+ * {@link TestProgress.milestone} are told against; left out, there are none.
  * @returns The reader, with nothing read.
  */
-export function createTestProgress(): TestProgress {
+export function createTestProgress(totalFiles?: number): TestProgress {
   // 1. What is read so far: the lines of a stream not yet ended, the failed tests seen, how many
   // tests ended and the package of the last line of the progress file, the files each package
   // announced and finished, and each package's summaries added up
@@ -127,6 +178,7 @@ export function createTestProgress(): TestProgress {
   const filesAnnounced = new Map<string, number>();
   const filesEnded = new Map<string, number>();
   let logs: string[] = [];
+  let toldTenth = 0;
   const summaries = new Map<string, { passed: number; failed: number }>();
 
   // 2. One line of the run: a failed test, or a number of a package's summary
@@ -209,6 +261,27 @@ export function createTestProgress(): TestProgress {
       return total === 0
         ? tests
         : `${tests} · ${thousands(filesEnded.get(current) ?? 0)} of ${thousands(total)} ${total === 1 ? 'file' : 'files'}`;
+    },
+
+    milestone() {
+      // 1. Nothing without a total to count against
+      if (totalFiles === undefined || totalFiles <= 0) {
+        return [];
+      }
+
+      // 2. The tenth the files done in all packages have reached, whole tenths only; the end is
+      // not a milestone
+      const done = [...filesEnded.values()].reduce((sum, ended) => sum + ended, 0);
+      const reached = Math.min(Math.floor((done * TENTHS) / totalFiles), TENTHS - 1);
+
+      // 3. Every tenth after the last one told, up to this one, in order; the next call starts
+      // from this one, so no tenth is told twice
+      const told: number[] = [];
+      for (let tenth = toldTenth + 1; tenth <= reached; tenth += 1) {
+        told.push(tenth * PERCENT_PER_TENTH);
+      }
+      toldTenth = Math.max(toldTenth, reached);
+      return told;
     },
 
     result() {

@@ -4,14 +4,19 @@
 // check as it ends. A failing check's output follows the verdict, trimmed: the failing tests alone,
 // and at most 150 lines. Check names choose what runs (`bun run verify types lint`; the Bun version
 // always first), `-q` (`--quiet`) prints only the verdict and a failure's report, for an agent,
-// `-v` (`--verbose`) streams each tool's own output instead, and CI is always verbose, `-h` shows
-// the usage. Exit code: 0 when every check passed, 1 when one failed, 2 for a wrong call, 130 when
-// stopped with Ctrl+C, 143 when stopped with SIGTERM. The pre-push hook runs it bare, before each
-// push, and CI on a pull request, with the checks that need the registry or the pull request's
-// commits. The checks themselves are `CHECKS`; what it says is `report.ts`, how it is asked is
-// `options.ts`, and what a failure shows is `trim.ts`. A failed Tests check ends with the path of the
-// log the test script wrote of the run (`Failed tests' full output: <path>`, `-q` too), which holds
-// everything trimmed away; in CI the log's content is also printed, in a collapsed group
+// `-v` (`--verbose`) streams each tool's own output instead, and `-h` shows the usage. CI (the
+// `CI` variable set) is quiet the way a pipe is, and `-v` still streams there: one line per check
+// as it ends, and, while the Tests check runs, a line each time the run has done another tenth of
+// its spec files (`40% of spec files`, as the checklist's own lines, at most nine, 100% left to the
+// check's own line), against a total the test script counts first in a run of its own; a failure is
+// not cut to 150 lines, every failing test is shown whole with the lane it ran in. Exit code: 0
+// when every check passed, 1 when one failed, 2 for a wrong call, 130 when stopped with Ctrl+C, 143
+// when stopped with SIGTERM. The pre-push hook runs it bare, before each push, and CI on a pull
+// request, with the checks that need the registry or the pull request's commits. The checks
+// themselves are `CHECKS`; what it says is `report.ts`, how it is asked is `options.ts`, and what a
+// failure shows is `trim.ts`. A failed Tests check ends with the path of the log the test script
+// wrote of the run (`Failed tests' full output: <path>`, `-q` too), which holds everything trimmed
+// away; in CI the log's content is also printed, in a collapsed group
 
 import { appendFileSync, readFileSync } from 'node:fs';
 
@@ -37,9 +42,14 @@ import {
   quietFailure,
   quietVerdict,
   verboseVerdict,
-  verdict
+  verdict,
+  withFailureLogs
 } from './report.ts';
-import { trimFailure } from './trim.ts';
+import { capLines, trimFailure } from './trim.ts';
+
+// Text without its colour codes, as the summary page shows it
+// eslint-disable-next-line no-control-regex -- colour codes start with the ESC control character
+const plain = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, '');
 
 // Whether this runs in CI, where `CI` is set to anything but nothing, `0` or `false`
 const ci = !['', '0', 'false', undefined].includes(process.env.CI);
@@ -73,7 +83,9 @@ function readLog(path: string): string | undefined {
 // Runs the checks a call asks for, and says how it ended
 async function run(call: Call): Promise<number> {
   // 1. Which checks run, the Bun version always among them and first: it guards the others
-  const verbose = (ci || call.verbose) && !call.quiet;
+  const verbose = call.verbose && !call.quiet;
+  // In CI the log can't redraw a line, so a long check says how far it has come in new lines
+  const sharing = ci && !verbose && !call.quiet;
   const selected = CHECKS.filter(
     (check) => check.name === 'bun' || call.names.length === 0 || call.names.includes(check.name)
   );
@@ -108,7 +120,12 @@ async function run(call: Call): Promise<number> {
   // for GitHub's summary, each failed check's report, and the width every label is padded to
   const started = performance.now();
   const lines: string[] = [];
-  const failures: { label: string; detail: string | undefined; output: string }[] = [];
+  const failures: {
+    label: string;
+    detail: string | undefined;
+    output: string;
+    summary: string;
+  }[] = [];
   const width = Math.max(...selected.map((check) => check.label.length));
 
   // 5. A checklist line, printed at once unless verbose output is still streaming, or it is
@@ -148,7 +165,21 @@ async function run(call: Call): Promise<number> {
           // Told how far the check has come only where a line shows it: no task, no polling
           task === undefined
             ? undefined
-            : (detail) => task.update(checkText(check.label, width, detail))
+            : (detail) => task.update(checkText(check.label, width, detail)),
+          // In CI, a line each time the run has done another tenth of its spec files, in the
+          // checklist's own look, its time the check's own so far
+          sharing
+            ? (percent) =>
+                console.log(
+                  checkLine(
+                    marked('skip'),
+                    check.label,
+                    width,
+                    `${percent}% of spec files`,
+                    durationText(performance.now() - checkStarted)
+                  )
+                )
+            : undefined
         )
         .catch((error: unknown): Outcome => ({
           passed: false,
@@ -185,7 +216,7 @@ async function run(call: Call): Promise<number> {
           ? '(its output is in the log, above the checklist)'
           : outcome.shaped
             ? (outcome.output ?? '')
-            : trimFailure(check.name, outcome.output ?? '', pointer);
+            : trimFailure(check.name, outcome.output ?? '', pointer, ci);
         // The logs of the failed tests named last, which the trimming never cuts, and in CI, where
         // the job's log is all that is kept, their content in collapsed groups, unless `--quiet`
         const { output, groups } = failureLogReport(
@@ -197,7 +228,12 @@ async function run(call: Call): Promise<number> {
         for (const group of groups) {
           console.log(group);
         }
-        failures.push({ label: check.label, detail: outcome.detail, output });
+        // The same for GitHub's summary page, the failure's own text cut to 150 lines before the
+        // lines naming the logs are added, so those are always there
+        const summary = plain(
+          withFailureLogs(capLines(plain(shown), pointer), outcome.failureLogs ?? [])
+        );
+        failures.push({ label: check.label, detail: outcome.detail, output, summary });
         // Verbose output streamed already, but a check of verify's own prints nothing as it runs
         if (verbose && !outcome.streamed) {
           console.log(`✗ ${check.label}:\n${(outcome.output ?? '').replace(/^/gm, '  ')}`);
@@ -265,14 +301,12 @@ async function run(call: Call): Promise<number> {
   }
 
   // 12. In GitHub Actions, the checklist and why each check failed also go on the run's summary
-  // page, without colour; a tool's own output stays in the log, where it streamed
+  // page, without colour; a tool's own output stays in the log, where it streamed. Each failure's
+  // own text is cut to 150 lines (step 7d), as the page has a size limit (about 1 MiB) and only
+  // the log is whole; the lines naming the logs follow it
   const summaryFile = process.env.GITHUB_STEP_SUMMARY;
   if (summaryFile) {
-    // eslint-disable-next-line no-control-regex -- colour codes start with the ESC control character
-    const plain = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, '');
-    const report = failures
-      .map(({ label, output }) => `── ${label}\n${plain(output)}`)
-      .join('\n\n');
+    const report = failures.map(({ label, summary }) => `── ${label}\n${summary}`).join('\n\n');
     appendFileSync(
       summaryFile,
       `\`\`\`\n${plain(lines.join('\n'))}\n\n  ${summary}\n${report ? `\n${report}\n` : ''}\`\`\`\n`

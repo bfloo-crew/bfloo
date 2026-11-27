@@ -42,7 +42,9 @@
 // 5. it lists the suites it skipped, and notes them for verify's Tests line, then the suites that
 //    wait to run on every major (describePostgres's `waits`), each once. When verify runs the
 //    tests (BFLOO_TEST_PROGRESS), it also writes how many files the lanes of all passes will run,
-//    once, as the first pass starts, and the setup a line as each file ends;
+//    once, as the first pass starts, and the setup a line as each file ends. With
+//    BFLOO_TEST_COUNT_ONLY=1 the script ends right after that announcement, with exit code 0, as
+//    it builds, pulls, starts and runs nothing (verify's count of the run's files, in CI);
 // 6. when the run failed (a lane, the build, the binary's start, Docker in CI, PostgreSQL's start),
 //    it writes the log of the run (runner/failure-log.ts: a file in the repository's
 //    `.test-failures/`, the newest 20 kept) and says its path as its last line, and in verify's
@@ -67,6 +69,7 @@ import { join } from 'node:path';
 
 import {
   BINARY_VARIABLE,
+  COUNT_ONLY_VARIABLE,
   HARNESS_VARIABLE,
   imagesFrom,
   NOTES_VARIABLE,
@@ -268,6 +271,10 @@ function exitIfStopped() {
 // The package's folder, where the script runs
 const folder = process.cwd();
 
+// Whether the run only counts its files (COUNT_ONLY_VARIABLE is `1`): it announces them and ends
+// before it builds, pulls, starts a container or runs a test
+const countOnly = process.env[COUNT_ONLY_VARIABLE] === '1';
+
 // The environment the build and the tests get: this script's, marked as the harness's. libpq's PG*
 // variables are left out: pg reads PGSSLMODE, PGPASSWORD and the rest for any option a connection
 // isn't given, so a developer's own would change how the specs reach the server
@@ -352,8 +359,9 @@ const steps: LogStep[] = [];
 // Writes the log of the run if any step failed and no signal stopped it, notes its path for
 // `verify` when it asked (PROGRESS_VARIABLE), and says where it is: the script's last line
 function reportFailure() {
-  // 1. A run that passed writes nothing, and one a signal stopped is not a failure
-  if (stopped || steps.every((step) => step.exitCode === 0)) {
+  // 1. A run that passed writes nothing, one a signal stopped is not a failure, and a count only
+  // run leaves no log of its own, as it runs nothing
+  if (countOnly || stopped || steps.every((step) => step.exitCode === 0)) {
     return;
   }
 
@@ -395,8 +403,8 @@ forwardSignals(true);
 
 // 1. A package with binary specs: the binary built once, with the package's own build, run once so
 // no test pays for its slow first launch, and named for the specs; a failed build, or a binary
-// that doesn't start, ends the run, and so does a signal
-if (findBinarySpecs(folder).length > 0) {
+// that doesn't start, ends the run, and so does a signal. A count only run builds nothing
+if (!countOnly && findBinarySpecs(folder).length > 0) {
   const build = [process.execPath, 'run', 'build'];
   const built = await runForwarding(build, env);
   exitIfStopped();
@@ -675,6 +683,13 @@ if (chosen.defaulted && everySpecs.length > 0) {
 // starts, so the total `verify` counts the done files against doesn't move when another pass
 // starts
 announceFiles(countFiles(toRun));
+
+// A count only run ends here, its files announced as a real run announces them: nothing was built,
+// pulled or started, so only the logs the checks above made are left to remove
+if (countOnly) {
+  removeLogs();
+  process.exit(0);
+}
 try {
   // 3a. Each pass, stopped by a signal or by a script that broke itself; the first failure's code
   let code = 0;

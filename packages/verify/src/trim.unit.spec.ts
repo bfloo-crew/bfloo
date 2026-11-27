@@ -201,4 +201,88 @@ describe('trimFailure', () => {
     expect(trimmed.split('\n')).toHaveLength(MAX_LINES);
     expect(trimmed.startsWith('@bfloo/cli check: problem 0\n')).toBe(true);
   });
+
+  test('cuts nothing in CI, where every line of another check stays', () => {
+    const output = Array.from({ length: 400 }, (_, index) => `@bfloo/cli check: problem ${index}`);
+
+    const trimmed = trimFailure('types', output.join('\n'), 'bun run verify -v', true);
+
+    expect(trimmed).toBe(output.join('\n'));
+  });
+
+  test('shows a failing test whole in CI, with the lane it ran in', () => {
+    const error = Array.from({ length: 300 }, (_, index) => `@bfloo/cli test: error ${index}`);
+    const output = [
+      '@bfloo/cli test: Quick lane, PostgreSQL 18: 127 spec files, 8 workers',
+      '@bfloo/cli test: src/a.unit.spec.ts:',
+      ...error,
+      '@bfloo/cli test: (fail) thing > fails',
+      '@bfloo/cli test:  1 fail',
+      '@bfloo/cli test: Ran 2 tests across 1 file. [5.00ms]',
+      '@bfloo/cli test: Exited with code 1'
+    ].join('\n');
+
+    const lines = trimFailure('tests', output, 'bun run verify -v', true).split('\n');
+
+    expect(lines).toContain('Quick lane, PostgreSQL 18: 127 spec files, 8 workers');
+    expect(lines.filter((line) => line.startsWith('error '))).toHaveLength(300);
+    expect(lines.some((line) => line.includes('more lines'))).toBe(false);
+  });
+
+  test('keeps the lane line out of a failure outside CI', () => {
+    const output = [
+      '@bfloo/cli test: Quick lane, PostgreSQL 18: 127 spec files, 8 workers',
+      '@bfloo/cli test: src/a.unit.spec.ts:',
+      '@bfloo/cli test: (fail) thing > fails',
+      '@bfloo/cli test:  1 fail',
+      '@bfloo/cli test: Ran 1 test across 1 file. [5.00ms]'
+    ].join('\n');
+
+    expect(trimFailure('tests', output, 'bun run verify -v')).not.toContain('Quick lane');
+  });
+});
+
+describe('trimTests, with lanes', () => {
+  // A lane of a package: its line, and one failing test unless `fail` is false
+  const lane = (name: string, fail: boolean) => [
+    `@bfloo/cli test: ${name}: 2 spec files, one at a time`,
+    '@bfloo/cli test: src/x.unit.spec.ts:',
+    ...(fail ? ['@bfloo/cli test: error: boom', '@bfloo/cli test: (fail) x > fails'] : []),
+    `@bfloo/cli test:  ${fail ? 1 : 0} fail`,
+    '@bfloo/cli test: Ran 2 tests across 1 file. [5.00ms]'
+  ];
+
+  test('names the lane of each failure once before its first, not the lanes that passed', () => {
+    const output = [
+      ...lane('Quick lane', false),
+      ...lane('Quick lane, PostgreSQL 17', true),
+      ...lane('Container lane, PostgreSQL 17', true),
+      '@bfloo/cli test: Exited with code 1'
+    ].join('\n');
+
+    const lines = trimTests(output, true).split('\n');
+
+    expect(lines.filter((line) => line.includes(' lane'))).toEqual([
+      'Quick lane, PostgreSQL 17: 2 spec files, one at a time',
+      'Container lane, PostgreSQL 17: 2 spec files, one at a time'
+    ]);
+    expect(lines.filter((line) => line.startsWith('(fail)'))).toHaveLength(2);
+  });
+
+  test('puts the lane line before the file of a spec that failed to load', () => {
+    const output = [
+      '@bfloo/cli test: Quick lane, PostgreSQL 15: 2 spec files, 4 workers',
+      '@bfloo/cli test: src/b.unit.spec.ts:',
+      '@bfloo/cli test: # Unhandled error between tests',
+      '@bfloo/cli test: -------------------------------',
+      "@bfloo/cli test: error: Cannot find module './missing.ts'",
+      '@bfloo/cli test: -------------------------------'
+    ].join('\n');
+
+    expect(trimTests(output, true).split('\n').slice(0, 3)).toEqual([
+      '@bfloo/cli',
+      'Quick lane, PostgreSQL 15: 2 spec files, 4 workers',
+      'src/b.unit.spec.ts:'
+    ]);
+  });
 });

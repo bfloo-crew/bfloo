@@ -6,6 +6,7 @@ import { appendFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import {
+  COUNT_ONLY_VARIABLE,
   NOTES_VARIABLE,
   PROGRESS_FAILURE_LOG,
   PROGRESS_FILE,
@@ -15,6 +16,7 @@ import {
 } from '@bfloo/test-harness';
 
 import {
+  TEST_COUNT_ONLY_VARIABLE,
   TEST_NOTES_VARIABLE,
   TEST_PROGRESS_FAILURE_LOG,
   TEST_PROGRESS_FILE,
@@ -81,6 +83,10 @@ describe('withTestNotes', () => {
 
   test('names the progress variable as the test harness reads it', () => {
     expect(TEST_PROGRESS_VARIABLE).toBe(PROGRESS_VARIABLE);
+  });
+
+  test('names the count only variable as the test harness reads it', () => {
+    expect(TEST_COUNT_ONLY_VARIABLE).toBe(COUNT_ONLY_VARIABLE);
   });
 
   // A drift check: the words of the progress lines are the ones the harness writes

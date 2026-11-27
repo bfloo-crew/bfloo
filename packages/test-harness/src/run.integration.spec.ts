@@ -1,11 +1,13 @@
 // The log the test script keeps of a failed run, on throwaway projects: written for a failing test
 // and for a run that fails with no test's name, never for a passing run, its path the script's last
 // line and in verify's progress file, the whole output of the failed lane in it, the folder pruned,
-// two runs never overwriting each other. No spec here starts a container, so it runs in the quick
-// lane; the script's other behaviour is in run.docker.spec.ts
+// two runs never overwriting each other; and the count only run (BFLOO_TEST_COUNT_ONLY), which
+// announces its files and ends. No spec here starts a container, so it runs in the quick lane; the
+// script's other behaviour is in run.docker.spec.ts
 
 import { describe, expect, test } from 'bun:test';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -378,6 +380,102 @@ describe('the test script, keeping the logs', () => {
 
       expect(runs.map((run) => run.exitCode)).toEqual([1, 1]);
       expect(logsOf(folder)).toHaveLength(2);
+    },
+    SLOW
+  );
+});
+
+// The lines a progress file holds that announce files, as the package's name, `files` and a number
+function announcementsIn(progress: string): string[] {
+  return readFileSync(progress, 'utf8')
+    .split('\n')
+    .filter((line) => line.includes('\tfiles\t'));
+}
+
+describe('the test script, only counting its files', () => {
+  test(
+    'exits 0 and announces the files a real run announces, with no test run',
+    async () => {
+      const folder = project({
+        'package.json': '{ "name": "@bfloo/fixture", "private": true }\n',
+        'src/a.unit.spec.ts': PASSING_SPEC,
+        'src/b.unit.spec.ts': PASSING_SPEC
+      });
+      const counted = join(tempFolder(), 'counted.txt');
+      const real = join(tempFolder(), 'real.txt');
+
+      const count = await testScript(folder, [], {
+        BFLOO_TEST_COUNT_ONLY: '1',
+        BFLOO_TEST_PROGRESS: counted
+      });
+      await testScript(folder, [], { BFLOO_TEST_PROGRESS: real });
+
+      expect(count.exitCode).toBe(0);
+      expect(announcementsIn(counted)).toEqual(['@bfloo/fixture\tfiles\t2']);
+      expect(announcementsIn(counted)).toEqual(announcementsIn(real));
+      expect(readFileSync(counted, 'utf8')).not.toContain('\ttest');
+      expect(readFileSync(counted, 'utf8')).not.toContain('\tfile\n');
+      expect(count.stdout + count.stderr).not.toContain('(pass)');
+      expect(logsOf(folder)).toEqual([]);
+    },
+    SLOW * 2
+  );
+
+  test(
+    'builds nothing, though the package has binary specs and its build would fail',
+    async () => {
+      const folder = project({
+        'package.json':
+          '{ "name": "fixture", "private": true, "scripts": { "build": "touch built; exit 3" } }\n',
+        'src/a.binary.spec.ts': PASSING_SPEC
+      });
+      const progress = join(tempFolder(), 'progress.txt');
+
+      const run = await testScript(folder, [], {
+        BFLOO_TEST_COUNT_ONLY: '1',
+        BFLOO_TEST_PROGRESS: progress
+      });
+
+      expect(run.exitCode).toBe(0);
+      expect(existsSync(join(folder, 'built'))).toBe(false);
+      expect(announcementsIn(progress)).toEqual(['fixture\tfiles\t1']);
+      expect(logsOf(folder)).toEqual([]);
+    },
+    SLOW
+  );
+
+  test(
+    'calls docker only to ask whether it runs, never to pull or start a container',
+    async () => {
+      const folder = project({
+        'package.json': '{ "name": "@bfloo/fixture", "private": true }\n',
+        'src/a.unit.spec.ts': PASSING_SPEC,
+        'src/db.integration.spec.ts':
+          "import { describePostgres } from '@bfloo/test-harness';\n" +
+          "describePostgres('db', () => {});\n"
+      });
+      const bin = tempFolder();
+      symlinkSync(process.execPath, join(bin, 'bun'));
+      const calls = join(tempFolder(), 'docker-calls.txt');
+      // A docker that records each call and answers `info` with a server version
+      writeFileSync(
+        join(bin, 'docker'),
+        `#!/bin/sh\necho "$@" >> '${calls}'\nif [ "$1" = info ]; then echo 27.0.0; fi\n`
+      );
+      chmodSync(join(bin, 'docker'), 0o755);
+      const progress = join(tempFolder(), 'progress.txt');
+
+      const run = await testScript(folder, [], {
+        PATH: bin,
+        BFLOO_TEST_COUNT_ONLY: '1',
+        BFLOO_TEST_PROGRESS: progress
+      });
+      const asked = readFileSync(calls, 'utf8').split('\n').filter(Boolean);
+
+      expect(run.exitCode).toBe(0);
+      expect(asked.length).toBeGreaterThan(0);
+      expect(asked.every((call) => call.startsWith('info '))).toBe(true);
+      expect(announcementsIn(progress)).toEqual(['@bfloo/fixture\tfiles\t2']);
     },
     SLOW
   );

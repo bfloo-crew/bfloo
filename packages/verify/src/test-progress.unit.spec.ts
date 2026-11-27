@@ -3,7 +3,13 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { createTestProgress, type TestProgress, testsDetail, thousands } from './test-progress.ts';
+import {
+  announcedFiles,
+  createTestProgress,
+  type TestProgress,
+  testsDetail,
+  thousands
+} from './test-progress.ts';
 
 // What `bun run --workspaces` printed for two packages that ended, as it printed it
 const SUMMARIES = [
@@ -44,6 +50,149 @@ describe('thousands', () => {
       '1,367',
       '1,234,567'
     ]);
+  });
+});
+
+describe('announcedFiles', () => {
+  test('adds up what each package announced', () => {
+    expect(announcedFiles(`${announced('terminal', 14)}${announced('cli', 127)}`)).toBe(141);
+  });
+
+  test('counts only whole lines of announcements, never a test or a file ending', () => {
+    const text = `${announced('cli', 3)}${ticks('cli', 5)}${filesEnded('cli', 2)}`;
+
+    expect(announcedFiles(`${text}@bfloo/x\tfiles\t9`)).toBe(3);
+  });
+
+  test('says none for an empty file', () => {
+    expect(announcedFiles('')).toBe(0);
+  });
+});
+
+describe('createTestProgress, milestone', () => {
+  // The progress file of a run of one package that announced `total` files, `done` of them ended
+  const after = (done: number, total = 100) =>
+    `${announced('cli', total)}${filesEnded('cli', done)}`;
+
+  // What a reader made with a total of `total` tells after each reading of the file, as the files
+  // done grow through `dones`: the percents told, none as an empty list
+  function toldAsFilesEnd(dones: number[], total: number): number[][] {
+    const progress = createTestProgress(total);
+    return dones.map((done) => {
+      progress.ticks(after(done, total));
+      return progress.milestone();
+    });
+  }
+
+  // The percents told as packages run one after another, each announcing its files only as it
+  // starts, the file read after each of their files ends; `packages` are the name and the files of
+  // each, in order, and `total` the run's fixed total
+  function toldAcrossPackages(packages: [string, number][], total: number): number[] {
+    const progress = createTestProgress(total);
+    const told: number[] = [];
+    let before = '';
+    for (const [name, files] of packages) {
+      for (let done = 1; done <= files; done += 1) {
+        progress.ticks(`${before}${announced(name, files)}${filesEnded(name, done)}`);
+        told.push(...progress.milestone());
+      }
+      before += `${announced(name, files)}${filesEnded(name, files)}`;
+    }
+    return told;
+  }
+
+  test('says nothing without a total', () => {
+    const progress = createTestProgress();
+
+    progress.ticks(after(50));
+
+    expect(progress.milestone()).toEqual([]);
+  });
+
+  test('says nothing for a total of none', () => {
+    const progress = createTestProgress(0);
+
+    progress.ticks(filesEnded('cli', 5));
+
+    expect(progress.milestone()).toEqual([]);
+  });
+
+  test('says nothing before any file has ended', () => {
+    const progress = createTestProgress(100);
+
+    progress.ticks(announced('cli', 100));
+
+    expect(progress.milestone()).toEqual([]);
+  });
+
+  test('says nothing before the first tenth is done', () => {
+    const progress = createTestProgress(100);
+
+    progress.ticks(after(9));
+
+    expect(progress.milestone()).toEqual([]);
+  });
+
+  test('says each tenth once, in order, as the files end', () => {
+    const told = toldAsFilesEnd([9, 10, 15, 20, 20, 39, 40, 90], 100);
+
+    expect(told).toEqual([[], [10], [], [20], [], [30], [40], [50, 60, 70, 80, 90]]);
+  });
+
+  test('says each tenth, in order, when several were crossed between two readings', () => {
+    const progress = createTestProgress(100);
+
+    progress.ticks(after(55));
+
+    expect(progress.milestone()).toEqual([10, 20, 30, 40, 50]);
+    expect(progress.milestone()).toEqual([]);
+  });
+
+  test('counts the files of every package against one total, the tenths never restarting', () => {
+    // The second package announces its 60 files only as it starts: its files go on from where
+    // the first's 40 ended
+    const told = toldAcrossPackages(
+      [
+        ['terminal', 40],
+        ['cli', 60]
+      ],
+      100
+    );
+
+    expect(told).toEqual([10, 20, 30, 40, 50, 60, 70, 80, 90]);
+  });
+
+  test('does not move its total as a package announces its files', () => {
+    const progress = createTestProgress(100);
+
+    // 10 files ended, though the packages announced 20 so far: the tenth of 100, not the half of 20
+    progress.ticks(`${announced('terminal', 20)}${filesEnded('terminal', 10)}`);
+
+    expect(progress.milestone()).toEqual([10]);
+  });
+
+  test('never says 100%: the end of the check does', () => {
+    const progress = createTestProgress(100);
+    progress.ticks(after(95));
+    progress.milestone();
+
+    progress.ticks(after(100));
+
+    expect(progress.milestone()).toEqual([]);
+  });
+
+  test('says every tenth each file crosses when there are fewer than ten', () => {
+    const told = toldAsFilesEnd([0, 1, 2, 3, 4], 4);
+
+    expect(told).toEqual([[], [10, 20], [30, 40, 50], [60, 70], [80, 90]]);
+  });
+
+  test('counts files, never tests', () => {
+    const progress = createTestProgress(10);
+
+    progress.ticks(`${announced('cli', 10)}${ticks('cli', 500)}`);
+
+    expect(progress.milestone()).toEqual([]);
   });
 });
 

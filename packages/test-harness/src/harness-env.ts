@@ -110,6 +110,15 @@ export const NOTES_VARIABLE = 'BFLOO_TEST_NOTES';
  */
 export const PROGRESS_VARIABLE = 'BFLOO_TEST_PROGRESS';
 
+/**
+ * The variable that makes the test script count only: set to `1`, it works out the passes as it
+ * always does, announces the files its lanes would run ({@link PROGRESS_FILES}, when
+ * {@link PROGRESS_VARIABLE} is set), and exits 0 before it builds, pulls an image, starts a
+ * container or runs a test. `verify` sets it in CI, to know the run's total of spec files before
+ * the tests run.
+ */
+export const COUNT_ONLY_VARIABLE = 'BFLOO_TEST_COUNT_ONLY';
+
 /** What a progress line says when a test ended. */
 export const PROGRESS_TEST = 'test';
 

@@ -70,9 +70,16 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   terminal a spinner with its time and, for the tests, the count passed so far (this run's own,
   never one remembered from an earlier run). The output of a failed check is trimmed to the
   failing tests and 150 lines, and a failed Tests check ends with the path of the harness's log of
-  the run (`Failed tests' full output: <path>`, `-q` too; in CI also the log, in a `::group::`).
-  `-v` shows everything, `-q` only the verdict and the failures (the
-  form for an agent). Check names run some: `bun run verify types lint`, from `bun`, `lockfile`,
+  the run (`Failed tests' full output: <path>`, `-q` too). In CI (`CI` set) it prints what a pipe
+  does, one line per check as it ends, and, while the Tests check runs, a line each time the run
+  has done another tenth of its spec files, across all packages (10% to 90%, each once, never
+  100%: `  – Tests        40% of spec files      <time>`), against a total it counts first by
+  running the test script once with `BFLOO_TEST_COUNT_ONLY=1` (it announces its files and runs
+  nothing; no count, no progress lines); a failed check is not trimmed there: every failing test
+  is shown whole with the lane it ran in (`Quick lane, PostgreSQL 18`), then the harness's log in
+  a collapsed `::group::` (the step summary holds the failure cut to 150 lines, then the log's
+  path). `-v` shows everything, in CI too, and `-q` only the verdict and the failures (the form
+  for an agent). Check names run some: `bun run verify types lint`, from `bun`, `lockfile`,
   `formatting`, `types`, `lint` and `tests`, the Bun version always first. The pre-push hook runs
   it bare. CI runs it with the checks that need the registry or the pull request's commits:
   `bun audit`, the age of every package version the pull request adds, and the credential and
