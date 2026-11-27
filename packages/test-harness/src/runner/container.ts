@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
-import { type PostgresServer, TLS_ONLY_ROLE_PREFIX } from '../harness-env.ts';
+import { type PostgresMajor, type PostgresServer, TLS_ONLY_GROUP } from '../harness-env.ts';
 import { leftovers, RUN_LABEL } from './plan.ts';
 import { type Certificates, SERVER_NAMES } from './tls.ts';
 
@@ -28,21 +28,29 @@ const PORT_WAIT = 5000;
 const SERVER_SETTINGS = ['-c', `max_connections=${MAX_CONNECTIONS}`];
 
 // The access rules of a server with TLS. The image's setup connects over the container's own
-// socket; a role named bfloo_test_tls_only_… (`testRole`'s kind `tls_only`) is refused without TLS,
-// for the specs of a server that only takes encrypted connections (PostgreSQL 16 matches a role by
-// a pattern after `/`); every other login, with or without TLS, is checked by password, as the
-// image's own rules check it
+// socket; a member of the group `bfloo_test_tls_only` (`testRole`'s kind `tls_only`) is refused
+// without TLS, for the specs of a server that only takes encrypted connections (a `+group` in the
+// user field, which every major reads: a pattern after `/` is read only from PostgreSQL 16);
+// every other login, with or without TLS, is checked by password, as the image's own rules check it
 const TLS_ACCESS = [
   'local all all trust',
-  `hostnossl all /^${TLS_ONLY_ROLE_PREFIX} all reject`,
+  `hostnossl all +${TLS_ONLY_GROUP} all reject`,
   'host all all all scram-sha-256'
 ].join('\n');
 
+// Where the image runs the SQL files it finds, once, as it sets its first server up
+const INITDB_FOLDER = '/docker-entrypoint-initdb.d';
+
+// The SQL file that makes the group the access rules refuse without TLS, written into the image's
+// setup folder: it runs once per server, so the group is there before any spec connects, and no
+// spec makes it (the quick lane's workers would race to)
+const TLS_GROUP_FILE = `${INITDB_FOLDER}/bfloo-tls-only-group.sql`;
+
 // The container's first command when it has TLS, run as root as the image starts: writes the
-// certificate, the key and the access rules from its environment, owned by PostgreSQL's user, as
-// PostgreSQL refuses a key another user owns, then hands over to the image's own entrypoint,
-// which sets the server up as that user. The files come as text, so no folder of this machine
-// has to be shared with Docker's
+// certificate, the key, the access rules and the group's SQL from its environment or its own text,
+// owned by PostgreSQL's user, as PostgreSQL refuses a key another user owns and its setup reads
+// the SQL as that user, then hands over to the image's own entrypoint, which sets the server up
+// as that user. The files come as text, so no folder of this machine has to be shared with Docker's
 const TLS_START = [
   'set -e',
   'umask 077',
@@ -51,6 +59,12 @@ const TLS_START = [
   `printf %s "$BFLOO_TLS_KEY" | base64 -d > ${TLS_FOLDER}/server.key`,
   `printf %s "$BFLOO_TLS_ACCESS" | base64 -d > ${TLS_FOLDER}/pg_hba.conf`,
   `chown -R postgres:postgres ${TLS_FOLDER}`,
+  `printf %s 'CREATE ROLE ${TLS_ONLY_GROUP} NOLOGIN;' > ${TLS_GROUP_FILE}`,
+  `chown postgres:postgres ${TLS_GROUP_FILE}`,
+  // The umask back to the usual, as the entrypoint inherits it: it makes the folders above the
+  // data (PostgreSQL 18's /var/lib/postgresql/18) as root, which under 077 PostgreSQL's user
+  // can't enter
+  'umask 022',
   [
     'exec docker-entrypoint.sh postgres -c ssl=on',
     `-c ssl_cert_file=${TLS_FOLDER}/server.crt`,
@@ -182,28 +196,54 @@ export function hasImage(image: string): boolean {
   return docker(['image', 'inspect', image], 20_000).success;
 }
 
+// How many times a pull is tried before it fails (as of 2026-11-25): the registry limits how many
+// pulls an address makes, and a run may pull several images (as of 2026-11-25: one), so a pull
+// that fails once may well work a moment later
+const PULL_ATTEMPTS = 3;
+
+// How long to wait between two tries of a pull, in milliseconds
+const PULL_RETRY_WAIT = 2000;
+
 /**
- * Pulls the image unless Docker has it already: a step of its own, with a time limit of its own,
- * so a slow first download isn't mistaken for a server that won't start. It waits without
- * blocking, so a signal stops the run while it pulls.
+ * Makes a pull, tried up to three times: a failed try is followed, after a short wait, by another,
+ * and the third failure ends it.
  *
- * Unless quiet, it says so first, and Docker's progress goes to the terminal; quiet, as the
- * playground shows its own spinner, nothing is shown, and a failure carries what Docker said.
- *
- * @param image - The image, pinned by digest.
- * @param quiet - Whether to show nothing; left out: `false`.
- * @throws {Error} When the pull fails or takes more than five minutes.
+ * @param image - The image, for the message.
+ * @param attempt - Makes one try of the pull: `undefined` when it worked, else what Docker said
+ * (`''` when it said nothing).
+ * @param wait - Waits the given milliseconds; a spec passes one that returns at once.
+ * @throws {Error} When every try failed, naming the image, the number of tries and the last try's
+ * words.
  */
-export async function pullImage(image: string, quiet = false): Promise<void> {
-  // 1. Docker has it already: nothing to pull
-  if (hasImage(image)) {
-    return;
+export async function pullWithRetries(
+  image: string,
+  attempt: () => Promise<string | undefined>,
+  wait: (milliseconds: number) => Promise<void>
+): Promise<void> {
+  // 1. Each try, the next after a wait, until one works
+  let said = '';
+  for (let tried = 1; tried <= PULL_ATTEMPTS; tried++) {
+    const failure = await attempt();
+    if (failure === undefined) {
+      return;
+    }
+    said = failure;
+    if (tried < PULL_ATTEMPTS) {
+      await wait(PULL_RETRY_WAIT);
+    }
   }
 
-  // 2. The pull, five minutes at most: said first and shown, as it can take a while, unless quiet
-  if (!quiet) {
-    console.error(`Pulling ${image}, once on this machine (about 115 MB as of 2026-10-18).`);
-  }
+  // 2. Every try failed: the image, the tries and the last words
+  throw new Error(
+    `docker pull ${image} failed, tried ${PULL_ATTEMPTS} times (a try takes five minutes at ` +
+      `most): check the network, then try again.${said.trim() === '' ? '' : ` Docker said: ${said.trim()}`}`
+  );
+}
+
+// One try of `docker pull`, five minutes at most: `undefined` when it worked, else what Docker
+// said. Unless quiet, Docker's progress goes to the terminal; quiet, its words are kept
+async function pullOnce(image: string, quiet: boolean): Promise<string | undefined> {
+  // 1. The pull, five minutes at most
   const pull = Bun.spawn(['docker', 'pull', image], {
     stdin: 'ignore',
     stdout: quiet ? 'ignore' : 'inherit',
@@ -211,18 +251,45 @@ export async function pullImage(image: string, quiet = false): Promise<void> {
     timeout: 300_000
   });
 
-  // 3. What Docker says, read as it runs when kept, so a full pipe never stalls it; a failure said
-  // with it
+  // 2. What Docker says, read as it runs when kept, so a full pipe never stalls it
   const [code, said] = await Promise.all([
     pull.exited,
     pull.stderr instanceof ReadableStream ? pull.stderr.text() : Promise.resolve('')
   ]);
-  if (code !== 0) {
-    throw new Error(
-      `docker pull ${image} failed, or took more than five minutes: check the network, then ` +
-        `try again.${said.trim() === '' ? '' : ` Docker said: ${said.trim()}`}`
-    );
+  return code === 0 ? undefined : said;
+}
+
+/**
+ * Pulls the image unless Docker has it already: a step of its own, with a time limit of its own,
+ * so a slow first download isn't mistaken for a server that won't start. It waits without
+ * blocking, so a signal stops the run while it pulls. A failed pull is tried again, up to three
+ * tries in all ({@link pullWithRetries}).
+ *
+ * Unless quiet, it says so first, and Docker's progress goes to the terminal; quiet, as the
+ * playground shows its own spinner, nothing is shown, and a failure carries what Docker said.
+ *
+ * @param image - The image, pinned by digest.
+ * @param quiet - Whether to show nothing; left out: `false`.
+ * @param wait - How it waits between tries, in milliseconds; left out: really.
+ * @throws {Error} When all three tries fail or time out.
+ */
+export async function pullImage(
+  image: string,
+  quiet = false,
+  wait: (milliseconds: number) => Promise<void> = Bun.sleep
+): Promise<void> {
+  // 1. Docker has it already: nothing to pull
+  if (hasImage(image)) {
+    return;
   }
+
+  // 2. Said first and shown, as a pull can take a while, unless quiet
+  if (!quiet) {
+    console.error(`Pulling ${image}, once on this machine.`);
+  }
+
+  // 3. The pull, tried up to three times
+  await pullWithRetries(image, () => pullOnce(image, quiet), wait);
 }
 
 /**
@@ -232,9 +299,11 @@ export async function pullImage(image: string, quiet = false): Promise<void> {
  * for want of its ID.
  *
  * Given certificates, the server takes TLS connections with them, and plain ones as before,
- * except for a role named `bfloo_test_tls_only_…`, which it refuses without TLS.
+ * except for a member of the group {@link TLS_ONLY_GROUP}, which it refuses without TLS. The
+ * group is made once, as the container sets its server up.
  *
  * @param image - The image, pinned by digest, already pulled.
+ * @param major - The major the image was chosen for: the server's `major`.
  * @param run - The run's name, for the container's label.
  * @param certificates - The run's certificates, for a server with TLS; left out for one without.
  * @param label - The label's key: the test script's {@link RUN_LABEL} unless given.
@@ -243,6 +312,7 @@ export async function pullImage(image: string, quiet = false): Promise<void> {
  */
 export async function startPostgres(
   image: string,
+  major: PostgresMajor,
   run: string,
   certificates?: Certificates,
   label = RUN_LABEL
@@ -286,6 +356,7 @@ export async function startPostgres(
         port: Number(port),
         user: 'postgres',
         password,
+        major,
         ...(certificates === undefined
           ? {}
           : {
@@ -385,9 +456,73 @@ export async function waitUntilReady(
 }
 
 /**
+ * Compares the version a server reports with the major its image was chosen for.
+ *
+ * @param versionNumber - The server's `server_version_num`, such as `160004` for 16.4.
+ * @param major - The major the image was chosen for, the number of its stage.
+ * @returns What is wrong, naming both majors, or `undefined` when the server is that major.
+ */
+export function majorProblem(versionNumber: number, major: PostgresMajor): string | undefined {
+  // The major is the version number's ten-thousands, such as 16 in 160004
+  const reported = Math.floor(versionNumber / 10_000);
+  return reported === major
+    ? undefined
+    : `The server says it is PostgreSQL ${reported} (server_version_num ${versionNumber}), but its ` +
+        `image was chosen for PostgreSQL ${major}: check the digest under pg${major} in postgres.Dockerfile.`;
+}
+
+/**
+ * Reads the number a server answered `SHOW server_version_num` with.
+ *
+ * @param reported - The answer's value: a string of digits, such as `'160004'`.
+ * @returns The version number.
+ * @throws {Error} When the answer is not a whole number, naming it.
+ */
+export function versionNumberFrom(reported: unknown): number {
+  // A whole number, or the answer said in the message (an empty answer reads as 0, so it is
+  // refused)
+  const number = Number(reported);
+  if (reported === '' || !Number.isInteger(number)) {
+    throw new Error(
+      `The server's version could not be read: server_version_num answered '${String(reported)}'.`
+    );
+  }
+  return number;
+}
+
+/**
+ * Checks that a server that answers runs the major its image was chosen for, which catches a
+ * digest pinned under the wrong stage of the Dockerfile.
+ *
+ * @param server - The server, ready.
+ * @param major - The major its image was chosen for.
+ * @throws {Error} When the server's version can't be read ({@link versionNumberFrom}), or it runs
+ * another major ({@link majorProblem}).
+ */
+export async function requireMajor(server: PostgresServer, major: PostgresMajor): Promise<void> {
+  // 1. The server's version number, over TCP as the specs connect, the connection closed either way
+  const client = new Client({ ...server, database: 'postgres', connectionTimeoutMillis: 5000 });
+  client.on('error', () => {});
+  let versionNumber: number;
+  try {
+    await client.connect();
+    const { rows } = await client.query('SHOW server_version_num');
+    versionNumber = versionNumberFrom(rows[0]?.server_version_num);
+  } finally {
+    await client.end();
+  }
+
+  // 2. The comparison
+  const problem = majorProblem(versionNumber, major);
+  if (problem !== undefined) {
+    throw new Error(problem);
+  }
+}
+
+/**
  * Stops and removes every container labelled with a run or a playground, at once, with its data
- * volume, waiting for Docker: fit for a handler of the process's end. A test run's container that stays is left to a
- * later run's sweep; a playground's, to the next `bun run playground --clean`.
+ * volume, waiting for Docker: fit for a handler of the process's end. A test run's container that
+ * stays is left to a later run's sweep; a playground's, to the next `bun run playground --clean`.
  *
  * @param run - The run's or the playground's name, as its containers' label holds it.
  * @param label - The label's key: the test script's {@link RUN_LABEL} unless given.

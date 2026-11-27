@@ -708,7 +708,11 @@ this list: a change that adds, moves or removes a file updates it.
   processes shows (as of 2026-11-12).
 - **`test`**, test only: the fixtures shared across folders, such as `stacks.fixtures.ts`
   (what every stack's spec shares: a stack's SQL read as text, and a listing of what a database
-  holds, made from the catalog and from a snapshot). A stack's two SQL files, its schema at a
+  holds, made from the catalog and from a snapshot), `server-version.fixtures.ts`
+  (the version of the run's server for the command specs, masked out of their expected texts, and
+  `CLI_VERSION_WAIT`, why the command specs that read the catalog wait to run on 16 only), and
+  `node-trees.fixtures.ts` with `node-trees.unit.spec.ts` (a node tree written on 16 rewritten to
+  read on another major, for the specs that pin stored forms). A stack's two SQL files, its schema at a
   pull request's base and its migration, are in `test/stacks/<tool>/` (folders `prisma/`,
   `drizzle/`, `rails/`, `django/` and `plain-sql/`, each with `base.sql` and `migration.sql`, as of 2026-11-12).
 - **`lib/yaml`**: `constants.ts` (the depth limit), `refusals.ts` (what is never read), `keys.ts`
@@ -1018,7 +1022,7 @@ imports (`client-config.ts`) has no key. The fixtures file is exposed as
 `./test/postgres.fixtures`, for specs and test-only files, which lint lets import it as it lets
 them import any test-only file.
 
-**Its tests.** `bun run --filter @bfloo/database test` starts its own PostgreSQL 16 container,
+**Its tests.** `bun run --filter @bfloo/database test` starts its own PostgreSQL container for each major its specs ask for,
 as the CLI's does, because `connection/session.integration.spec.ts` imports `describePostgres`
 (and has a `{ tls: true }` suite); each package whose specs import `describePostgres` starts its
 own container when its tests run, and `bun run test` runs the packages one after the other.
@@ -1029,13 +1033,18 @@ own container when its tests run, and `bun run test` runs the packages one after
 script runs, what its specs share (docs/testing/), and the development scripts that try the CLI by
 hand, the playground and bfloo-dev. Its files, the script's first, in the order the work flows:
 
-- **The script**: `run.ts` (builds the binary where binary specs need it, starts the package's one
-  PostgreSQL container, runs the spec files in two lanes, removes the container; its overview
-  lists the steps and the exit codes), `runner/plan.ts` (what it decides from facts: the spec files
+- **The script**: `run.ts` (builds the binary where binary specs need it, works out the passes
+  over the PostgreSQL majors, starts the package's PostgreSQL container for each pass in turn, runs
+  the spec files in two lanes, removes the container; its overview lists the steps and the exit
+  codes), `runner/plan.ts` (what it decides from facts: the spec files
   found, the lane of each by its name, the person's path filters and flags, the `bun test`
   commands, the number of workers, the PostgreSQL specs found by their import of
-  `describePostgres`, the image, the skip report), `runner/docker-guard.ts` (the stand-in `docker`
-  first on the quick lane's `PATH`), `runner/container.ts` (the PostgreSQL container through the
+  `describePostgres`, the path of the Dockerfile that pins the images, the skip report),
+  `runner/versions.ts` (which majors a run takes, the files that hold a suite for every major,
+  the passes and the files of each, the flags of each pass, the lane's name for a pass, the list of
+  waiting suites),
+  `runner/docker-guard.ts` (the stand-in `docker` first on the quick lane's `PATH`),
+  `runner/container.ts` (the PostgreSQL container through the
   `docker` command, started with 300 connections), `runner/tls.ts` (the run's certificates),
   `runner/failure-log.ts` (the log of a failed run in `.test-failures/`: the failed tests found in
   Bun's output, the file's name, its text, the pruning to the newest 20, the commit and the
@@ -1059,14 +1068,16 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   the specs' throwaway checkout.
 - **What the specs import** (`index.ts`): `setup.ts` (the hooks every file gets, and the lines it
   adds to the progress file), `harness-env.ts` (the variables between the script, the specs and
-  verify, and the role prefix), `test-state.ts`, `temp-folder.ts`, `postgres.ts`
-  (`describePostgres`, `freshDatabase`, `testRole`), `stand-in.ts` (a server that refuses TLS),
-  `process.ts`, `git.ts`, `eventually.ts`, and `test/project.fixtures.ts` (a throwaway project on
+  verify, the role prefix, the TLS group and the PostgreSQL majors), `test-state.ts`,
+  `temp-folder.ts`, `postgres.ts` (`describePostgres`, `forMajor`, `freshDatabase`, `testRole`),
+  `stand-in.ts` (a server that refuses TLS), `process.ts`, `git.ts`, `eventually.ts`, and `test/project.fixtures.ts` (a throwaway project on
   disk).
 - **The specs** that run docker are `*.docker.spec.ts`, the container lane's:
   `run.docker.spec.ts` (the script run as a package runs it) and `runner/container.docker.spec.ts`.
   The quick lane's own: `run.integration.spec.ts` (the log the script keeps of a failed run, on
-  throwaway projects) and `runner/failure-log.unit.spec.ts` with
-  `runner/failure-log.integration.spec.ts`.
+  throwaway projects), `runner/failure-log.unit.spec.ts` with
+  `runner/failure-log.integration.spec.ts`, `runner/versions.unit.spec.ts` with
+  `runner/versions.integration.spec.ts`, and `postgres-suites.integration.spec.ts` (which suites
+  `describePostgres` runs on a server of each major, read from a throwaway spec's report).
   The CLI's are `pipeline/throwaway.docker.spec.ts`, `commands/review/throwaway.docker.spec.ts`,
   `commands/gate/throwaway.docker.spec.ts` and `lib/docker.docker.spec.ts`.

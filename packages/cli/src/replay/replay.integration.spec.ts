@@ -1,4 +1,4 @@
-// `replayMigrations` against the run's PostgreSQL 16 and real git repositories, with a small
+// `replayMigrations` against the run's PostgreSQL and real git repositories, with a small
 // migrator standing in for the team's tool: the snapshots at the base and the head and what
 // `diffSnapshots` tells of them, a command failing at either commit, the install command, the time
 // limit, an interrupt, a database that holds a table or can't be read, a ref or a repository git
@@ -162,46 +162,6 @@ const USERS = 'CREATE TABLE users (id integer PRIMARY KEY, email text NOT NULL);
 
 describePostgres("the run's server", () => {
   describe('replayMigrations', () => {
-    test('gives the snapshots at the base and the head, and the diff tells what the head added', async () => {
-      const { connection } = await freshDatabase();
-      const repo = repoWith(
-        { 'migrations/001.sql': USERS },
-        {
-          'migrations/002.sql': `ALTER TABLE users RENAME COLUMN email TO mail;
-            ALTER TABLE users ADD COLUMN name text;
-            CREATE TABLE posts (id integer PRIMARY KEY);`
-        }
-      );
-      const where = join(tempFolder(), 'where');
-
-      const { before, after } = runsOf(await replayMigrations(inputFor(connection, repo, where)));
-
-      expect(before.exit).toBe(0);
-      expect(before.output).toBe('applied 001.sql\n');
-      expect(after.output).toBe('applied 002.sql\n');
-      expect(before.snapshot.tables.map((table) => table.name)).toEqual(['users']);
-      expect(diffSnapshots(before.snapshot, after.snapshot, { sameDatabase: true })).toEqual([
-        { type: 'table-added', table: { namespace: 'public', name: 'posts' }, tableKind: 'table' },
-        {
-          type: 'column-renamed',
-          table: { namespace: 'public', name: 'users' },
-          attnum: 2,
-          before: 'email',
-          after: 'mail'
-        },
-        {
-          type: 'column-added',
-          table: { namespace: 'public', name: 'users' },
-          column: expect.objectContaining({ attnum: 3, name: 'name', type: 'text' })
-        }
-      ]);
-
-      // The commands ran in two checkouts, which are gone with their temporary folder
-      expect(ranIn(where)).toHaveLength(2);
-      expect(ranIn(where).filter((folder) => existsSync(folder))).toEqual([]);
-      expect(leftBehind(repo, where)).toEqual([]);
-    });
-
     test('removes the checkouts a killed run left, and keeps the repository’s other worktrees', async () => {
       // 1. A checkout as a run whose process is gone leaves it, in the system's temporary folder,
       // registered with the repository; and an ordinary worktree of the repository's own
@@ -226,33 +186,6 @@ describePostgres("the run's server", () => {
       expect(existsSync(temporary)).toBe(false);
       expect(existsSync(own)).toBe(true);
       expect(leftBehind(repo, where)).toEqual([`worktree ${own}`]);
-    });
-
-    test('shows a column dropped and added again as a removal and an addition', async () => {
-      const { connection } = await freshDatabase();
-      const repo = repoWith(
-        { 'migrations/001.sql': USERS },
-        {
-          'migrations/002.sql': `ALTER TABLE users DROP COLUMN email;
-            ALTER TABLE users ADD COLUMN email text NOT NULL DEFAULT '';`
-        }
-      );
-      const where = join(tempFolder(), 'where');
-
-      const { before, after } = runsOf(await replayMigrations(inputFor(connection, repo, where)));
-
-      expect(diffSnapshots(before.snapshot, after.snapshot, { sameDatabase: true })).toEqual([
-        {
-          type: 'column-removed',
-          table: { namespace: 'public', name: 'users' },
-          column: expect.objectContaining({ attnum: 2, name: 'email' })
-        },
-        {
-          type: 'column-added',
-          table: { namespace: 'public', name: 'users' },
-          column: expect.objectContaining({ attnum: 3, name: 'email' })
-        }
-      ]);
     });
 
     test('runs the same commit twice without applying anything the second time', async () => {
@@ -456,69 +389,6 @@ describePostgres("the run's server", () => {
         output: ''
       });
       expect(leftBehind(repo, where)).toEqual([]);
-    });
-
-    test('refuses a database that is not empty before running anything', async () => {
-      const { connection, sql } = await freshDatabase();
-      await sql.query('CREATE TABLE precious (id integer)');
-      const repo = repoWith({ 'migrations/001.sql': USERS }, {});
-      const where = join(tempFolder(), 'where');
-
-      const replayed = await replayMigrations(inputFor(connection, repo, where));
-
-      expect(dataOf(replayed)).toEqual({
-        found: 'not_empty',
-        database: connection.database,
-        place: placeOf(connection),
-        tables: 1
-      });
-      expect(existsSync(where)).toBe(false);
-    });
-
-    test('refuses a database holding only a table the snapshot leaves out', async () => {
-      const { connection, sql } = await freshDatabase();
-      await sql.query('CREATE TABLE schema_migrations (version text)');
-      const repo = repoWith({ 'migrations/001.sql': USERS }, {});
-      const where = join(tempFolder(), 'where');
-
-      const replayed = await replayMigrations(inputFor(connection, repo, where));
-
-      expect(dataOf(replayed)).toEqual({
-        found: 'not_empty',
-        database: connection.database,
-        place: placeOf(connection),
-        tables: 1
-      });
-      expect(existsSync(where)).toBe(false);
-    });
-
-    test('counts every table of the database, the snapshot’s and the ones it leaves out', async () => {
-      const { connection, sql } = await freshDatabase();
-      await sql.query('CREATE TABLE precious (id integer)');
-      await sql.query('CREATE TABLE schema_migrations (version text)');
-      const repo = repoWith({ 'migrations/001.sql': USERS }, {});
-      const where = join(tempFolder(), 'where');
-
-      const replayed = await replayMigrations(inputFor(connection, repo, where));
-
-      expect(dataOf(replayed)).toEqual({
-        found: 'not_empty',
-        database: connection.database,
-        place: placeOf(connection),
-        tables: 2
-      });
-      expect(existsSync(where)).toBe(false);
-    });
-
-    test('takes a database holding no table, whatever else it holds, as empty', async () => {
-      const { connection, sql } = await freshDatabase();
-      await sql.query("CREATE TYPE mood AS ENUM ('a')");
-      const repo = repoWith({ 'migrations/001.sql': USERS }, {});
-      const where = join(tempFolder(), 'where');
-
-      const { before } = runsOf(await replayMigrations(inputFor(connection, repo, where)));
-
-      expect(before.snapshot.tables.map((table) => table.name)).toEqual(['users']);
     });
 
     test('says a database it can not reach, runs nothing, and shows neither address nor password', async () => {
@@ -734,3 +604,148 @@ describePostgres("the run's server", () => {
     });
   });
 });
+
+// The tests that read the catalog, to tell what a replay changed and what a database holds: on
+// every major. `replayMigrations` itself checks no version (the pipeline's replaying step does,
+// with SUPPORTED_VERSIONS), so none waits for the CLI to read 15 to 18
+describePostgres(
+  "the run's server, the catalog read by the replay",
+  () => {
+    describe('replayMigrations, what it reads of the catalog', () => {
+      test('gives the snapshots at the base and the head, and the diff tells what the head added', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          { 'migrations/001.sql': USERS },
+          {
+            'migrations/002.sql': `ALTER TABLE users RENAME COLUMN email TO mail;
+            ALTER TABLE users ADD COLUMN name text;
+            CREATE TABLE posts (id integer PRIMARY KEY);`
+          }
+        );
+        const where = join(tempFolder(), 'where');
+
+        const { before, after } = runsOf(await replayMigrations(inputFor(connection, repo, where)));
+
+        expect(before.exit).toBe(0);
+        expect(before.output).toBe('applied 001.sql\n');
+        expect(after.output).toBe('applied 002.sql\n');
+        expect(before.snapshot.tables.map((table) => table.name)).toEqual(['users']);
+        expect(diffSnapshots(before.snapshot, after.snapshot, { sameDatabase: true })).toEqual([
+          {
+            type: 'table-added',
+            table: { namespace: 'public', name: 'posts' },
+            tableKind: 'table'
+          },
+          {
+            type: 'column-renamed',
+            table: { namespace: 'public', name: 'users' },
+            attnum: 2,
+            before: 'email',
+            after: 'mail'
+          },
+          {
+            type: 'column-added',
+            table: { namespace: 'public', name: 'users' },
+            column: expect.objectContaining({ attnum: 3, name: 'name', type: 'text' })
+          }
+        ]);
+
+        // The commands ran in two checkouts, which are gone with their temporary folder
+        expect(ranIn(where)).toHaveLength(2);
+        expect(ranIn(where).filter((folder) => existsSync(folder))).toEqual([]);
+        expect(leftBehind(repo, where)).toEqual([]);
+      });
+
+      test('shows a column dropped and added again as a removal and an addition', async () => {
+        const { connection } = await freshDatabase();
+        const repo = repoWith(
+          { 'migrations/001.sql': USERS },
+          {
+            'migrations/002.sql': `ALTER TABLE users DROP COLUMN email;
+            ALTER TABLE users ADD COLUMN email text NOT NULL DEFAULT '';`
+          }
+        );
+        const where = join(tempFolder(), 'where');
+
+        const { before, after } = runsOf(await replayMigrations(inputFor(connection, repo, where)));
+
+        expect(diffSnapshots(before.snapshot, after.snapshot, { sameDatabase: true })).toEqual([
+          {
+            type: 'column-removed',
+            table: { namespace: 'public', name: 'users' },
+            column: expect.objectContaining({ attnum: 2, name: 'email' })
+          },
+          {
+            type: 'column-added',
+            table: { namespace: 'public', name: 'users' },
+            column: expect.objectContaining({ attnum: 3, name: 'email' })
+          }
+        ]);
+      });
+
+      test('refuses a database that is not empty before running anything', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE precious (id integer)');
+        const repo = repoWith({ 'migrations/001.sql': USERS }, {});
+        const where = join(tempFolder(), 'where');
+
+        const replayed = await replayMigrations(inputFor(connection, repo, where));
+
+        expect(dataOf(replayed)).toEqual({
+          found: 'not_empty',
+          database: connection.database,
+          place: placeOf(connection),
+          tables: 1
+        });
+        expect(existsSync(where)).toBe(false);
+      });
+
+      test('refuses a database holding only a table the snapshot leaves out', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE schema_migrations (version text)');
+        const repo = repoWith({ 'migrations/001.sql': USERS }, {});
+        const where = join(tempFolder(), 'where');
+
+        const replayed = await replayMigrations(inputFor(connection, repo, where));
+
+        expect(dataOf(replayed)).toEqual({
+          found: 'not_empty',
+          database: connection.database,
+          place: placeOf(connection),
+          tables: 1
+        });
+        expect(existsSync(where)).toBe(false);
+      });
+
+      test('counts every table of the database, the snapshot’s and the ones it leaves out', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE precious (id integer)');
+        await sql.query('CREATE TABLE schema_migrations (version text)');
+        const repo = repoWith({ 'migrations/001.sql': USERS }, {});
+        const where = join(tempFolder(), 'where');
+
+        const replayed = await replayMigrations(inputFor(connection, repo, where));
+
+        expect(dataOf(replayed)).toEqual({
+          found: 'not_empty',
+          database: connection.database,
+          place: placeOf(connection),
+          tables: 2
+        });
+        expect(existsSync(where)).toBe(false);
+      });
+
+      test('takes a database holding no table, whatever else it holds, as empty', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query("CREATE TYPE mood AS ENUM ('a')");
+        const repo = repoWith({ 'migrations/001.sql': USERS }, {});
+        const where = join(tempFolder(), 'where');
+
+        const { before } = runsOf(await replayMigrations(inputFor(connection, repo, where)));
+
+        expect(before.snapshot.tables.map((table) => table.name)).toEqual(['users']);
+      });
+    });
+  },
+  { versions: 'every' }
+);

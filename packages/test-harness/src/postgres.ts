@@ -10,14 +10,21 @@ import { Client } from 'pg';
 import { eventually } from './eventually.ts';
 import {
   harnessProblem,
+  POSTGRES_MAJORS,
   POSTGRES_SKIPPED_VARIABLE,
   POSTGRES_VARIABLE,
+  type PostgresMajor,
+  postgresMajorOf,
   type PostgresServer,
+  PRIMARY_MAJOR,
   requireHarness,
   type ServerTls,
   SKIP_LOG_VARIABLE,
   TEST_ROLE_PREFIX,
-  TLS_SKIPPED_VARIABLE
+  TLS_ONLY_GROUP,
+  TLS_SKIPPED_VARIABLE,
+  versionSuffixOf,
+  WAITING_LOG_VARIABLE
 } from './harness-env.ts';
 import { requireTest } from './test-state.ts';
 
@@ -60,7 +67,8 @@ function postgres(helper: string): PostgresServer | { problem: string } | { skip
     };
   }
 
-  // 4. Its description read as JSON, every field and its TLS checked, as it comes from outside
+  // 4. Its description read as JSON, every field (its major among them) and its TLS checked, as it
+  // comes from outside
   let parsed: unknown;
   try {
     parsed = JSON.parse(server);
@@ -77,6 +85,14 @@ function postgres(helper: string): PostgresServer | { problem: string } | { skip
   ) {
     return { problem: `${POSTGRES_VARIABLE} doesn't describe a server: ${server}` };
   }
+  // A number only: the text `'17'` names a major for a variable, not in the server's JSON
+  const major =
+    'major' in parsed && typeof parsed.major === 'number'
+      ? postgresMajorOf(parsed.major)
+      : undefined;
+  if (major === undefined) {
+    return { problem: `${POSTGRES_VARIABLE} doesn't describe a server's major: ${server}` };
+  }
   const tls = 'tls' in parsed ? parsed.tls : undefined;
   if (tls !== undefined && !isServerTls(tls)) {
     return { problem: `${POSTGRES_VARIABLE} doesn't describe a server's TLS: ${server}` };
@@ -86,6 +102,7 @@ function postgres(helper: string): PostgresServer | { problem: string } | { skip
     port: parsed.port,
     user: parsed.user,
     password: parsed.password,
+    major,
     ...(tls === undefined ? {} : { tls })
   };
 }
@@ -141,6 +158,54 @@ export interface PostgresSuiteOptions {
    * certificates, the suite is skipped and listed. Left out: `false`.
    */
   tls?: boolean;
+  /**
+   * Which servers it runs on. Left out: only the one of the primary major (`PRIMARY_MAJOR`), where
+   * a run of several majors skips it on the others without a word (it is no missing-Docker
+   * skip, and nothing lists it). `'every'`: every server the run starts, one for each major it
+   * takes, and the suite's title ends with ` (PostgreSQL <major>)`, so a failure names its version.
+   * Use it for a suite whose result can depend on the version, and no other: a suite that runs on
+   * every major costs a pass for its file. A pass on another major than the primary runs only the
+   * tests of the suites whose title carries its version (the test script gives it a name pattern),
+   * so the file's other suites, plain `describe`s and `describePostgres` suites alike, run on the
+   * primary only.
+   */
+  versions?: 'every';
+  /**
+   * Why a suite declared `versions: 'every'` can't run on every major yet: a `TODO(scope): …`
+   * text. The suite then runs on the primary major only, and on every other it is skipped and
+   * written to the log of waiting suites, which the test script lists once at the end of the run,
+   * apart from the suites skipped for want of Docker. A suite that gives it without
+   * `versions: 'every'`, or with a text that doesn't start with `TODO(`, fails.
+   */
+  waits?: string;
+}
+
+// What a suite declared wrongly is told: the options it gave that can't go together
+function optionsProblem(options: PostgresSuiteOptions): string | undefined {
+  // 1. `waits` belongs to a suite for every major: on any other it would wait for nothing
+  if (options.waits !== undefined && options.versions !== 'every') {
+    return "describePostgres(…, { waits }) needs versions: 'every': only a suite for every major can wait to run on all of them.";
+  }
+
+  // 2. Its text is a TODO with a scope, as every deferred work is written here
+  if (options.waits !== undefined && !options.waits.startsWith('TODO(')) {
+    return `describePostgres(…, { waits }) must start with TODO(scope): it was ${JSON.stringify(options.waits)}.`;
+  }
+  return undefined;
+}
+
+// A suite that is one failing test, for a run set up or a suite declared wrong, so it can't pass
+// as one that was skipped. A suite for every major carries every major's suffix, so no pass's name
+// pattern drops it: the major of the server is unknown where it fails, and a pass that filtered it
+// out would match no test and go green
+function failingSuite(name: string, title: string, message: string, every: boolean): void {
+  // The suite's title: the name, with every major's suffix for a suite for every major
+  const suites = every ? `${name} ${POSTGRES_MAJORS.map(versionSuffixOf).join(' ')}` : name;
+  describe(suites, () => {
+    test(title, () => {
+      throw new Error(message);
+    });
+  });
 }
 
 /**
@@ -151,38 +216,91 @@ export interface PostgresSuiteOptions {
  * failing test that says to run the test script instead, so a run that never started PostgreSQL
  * can't pass as one that skipped it.
  *
+ * A run may take several PostgreSQL majors, one server and one pass of the script each. A suite
+ * runs on the server of the primary major only, unless it is declared `versions: 'every'`: then it
+ * runs on every server, under a title that ends with its version (` (PostgreSQL 17)`). On any other
+ * server a suite without it is skipped, and written nowhere. A suite that is `versions: 'every'`
+ * and has `waits` runs on the primary major's server only, and on any other is skipped and logged
+ * as waiting.
+ *
  * @param name - The suite's name, as `describe` takes it.
  * @param body - The suite's tests, as `describe` takes them.
- * @param options - Whether the suite needs TLS.
+ * @param options - Whether the suite needs TLS, which servers it runs on, and why it waits.
  */
 export function describePostgres(
   name: string,
   body: () => void,
   options: PostgresSuiteOptions = {}
 ): void {
-  // 1. A server that can't be used: the suite is one failing test saying why
-  const found = serverFor('describePostgres', options.tls === true);
-  if ('problem' in found) {
-    describe(name, () => {
-      test('needs PostgreSQL from the test script', () => {
-        throw new Error(found.problem);
-      });
-    });
+  // 1. Options that can't go together: the suite is one failing test saying so
+  const wrong = optionsProblem(options);
+  if (wrong !== undefined) {
+    failingSuite(name, 'is declared with options that fit', wrong, options.versions === 'every');
     return;
   }
 
-  // 2. No server here: the suite skipped, and logged for the script to list after the run
+  // 2. A server that can't be used: the suite is one failing test saying why
+  const found = serverFor('describePostgres', options.tls === true);
+  if ('problem' in found) {
+    failingSuite(
+      name,
+      'needs PostgreSQL from the test script',
+      found.problem,
+      options.versions === 'every'
+    );
+    return;
+  }
+
+  // 3. No server here: the suite skipped, and logged for the script to list after the run
+  const file = relative(process.cwd(), Bun.main);
   if ('skipped' in found) {
     const log = process.env[SKIP_LOG_VARIABLE];
     if (log !== undefined) {
-      appendFileSync(log, `${relative(process.cwd(), Bun.main)} > ${name}\n`);
+      appendFileSync(log, `${file} > ${name}\n`);
     }
     describe.skip(name, body);
     return;
   }
 
-  // 3. A server to run against: the suite as written
-  describe(name, body);
+  // 4. A suite for the primary major only, on another major's server: skipped without a word
+  if (options.versions !== 'every') {
+    if (found.major === PRIMARY_MAJOR) {
+      describe(name, body);
+    } else {
+      describe.skip(name, body);
+    }
+    return;
+  }
+
+  // 5. A suite for every major, under a title that names its version. One that waits runs on the
+  // primary major only, and is logged as waiting on any other
+  const title = `${name} ${versionSuffixOf(found.major)}`;
+  if (options.waits === undefined || found.major === PRIMARY_MAJOR) {
+    describe(title, body);
+    return;
+  }
+  const waiting = process.env[WAITING_LOG_VARIABLE];
+  if (waiting !== undefined) {
+    appendFileSync(waiting, `${file} > ${name}: ${options.waits}\n`);
+  }
+  describe.skip(title, body);
+}
+
+/**
+ * Picks the value a test expects of the server it runs on, for an expected text that differs by
+ * PostgreSQL major. It names every major, so a major added later fails to type-check until each
+ * use says what it expects there.
+ *
+ * @typeParam T - What the test expects.
+ * @param connection - How the test reaches its database, from {@link freshDatabase}.
+ * @param values - The expected value for each major.
+ * @returns The value for the major the test's server runs.
+ */
+export function forMajor<T>(
+  connection: Pick<PostgresServer, 'major'>,
+  values: Record<PostgresMajor, T>
+): T {
+  return values[connection.major];
 }
 
 /**
@@ -251,7 +369,10 @@ const ROLE_KIND = /^[a-z_]+$/;
  * the test ends, after the test's database (roles outlive a database). Called in a test, after
  * {@link freshDatabase}.
  *
- * A role named `bfloo_test_tls_only_…` is refused without TLS by the run's server.
+ * A role of the kind `tls_only` is made a member of the group {@link TLS_ONLY_GROUP}, which the
+ * run's server refuses without TLS, on every major. The container makes the group once, when it
+ * starts with TLS, so the role is a plain one where the run had no openssl (a suite that needs the
+ * refusal asks for TLS, `describePostgres(…, { tls: true })`).
  *
  * @param connection - How the test reaches its database, from {@link freshDatabase}.
  * @param sql - The harness's connection to it, from {@link freshDatabase}.
@@ -274,11 +395,15 @@ export async function testRole(
     );
   }
 
-  // 2. The role, under a name no other test holds, with a password made for it
+  // 2. The role, under a name no other test holds, with a password made for it, and a member of the
+  // group the server refuses without TLS when it is that kind and the server has TLS (the group
+  // exists only then). Dropping the role drops its membership with it
   const user = `${TEST_ROLE_PREFIX}${kind}_${randomUUID().replaceAll('-', '')}`;
   const password = randomUUID();
+  const group =
+    kind === 'tls_only' && connection.tls !== undefined ? ` IN ROLE "${TLS_ONLY_GROUP}"` : '';
   await sql.query(
-    `CREATE ROLE "${user}" LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE`
+    `CREATE ROLE "${user}" LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE${group}`
   );
 
   // 3. Dropped when the test ends, from the server's own database, once its database is gone

@@ -1,6 +1,6 @@
 // The Prisma stack: a veterinary clinic's schema written as Prisma Migrate writes it
 // (src/test/stacks/prisma/base.sql), and a pull request's migration on it (migration.sql), read
-// as snapshots from the run's PostgreSQL 16 and compared: what the snapshot holds of the schema,
+// as snapshots from the run's PostgreSQL and compared: what the snapshot holds of the schema,
 // that the same database or the same SQL shows no difference, and what the migration did, told by
 // PostgreSQL's ids in one database and by name across two
 
@@ -8,6 +8,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { describePostgres, freshDatabase } from '@bfloo/test-harness';
 
+import { onServer } from '../test/node-trees.fixtures.ts';
 import {
   catalogListing,
   columnFact,
@@ -767,366 +768,385 @@ const MIGRATION_BY_NAME = [
   }
 ];
 
-describePostgres('the Prisma stack', () => {
-  describe('the snapshot of the base', () => {
-    test('holds every table, column, constraint, index and enum the catalog holds', async () => {
-      const { connection, sql } = await databaseWith('prisma', 'base.sql');
+describePostgres(
+  'the Prisma stack',
+  () => {
+    describe('the snapshot of the base', () => {
+      test('reads columns as PostgreSQL holds them', async () => {
+        const { connection } = await databaseWith('prisma', 'base.sql');
+        const snapshot = await snapshotOf(connection);
+        const names = [
+          'public.Pet.id',
+          'public.Staff.id',
+          'public.Owner.id',
+          'public.Clinic.createdAt',
+          'public.Clinic.updatedAt',
+          'public.Appointment.startsAt',
+          'public.Clinic.openedOn',
+          'public.Staff.active',
+          'public.Staff.order',
+          'public.supply_item.stockCount',
+          'public.Pet.weightKg',
+          'public.Treatment.taxRate',
+          'public.Treatment.basePrice',
+          'public.Owner.phone',
+          'public.Staff.languages',
+          'public.Owner.preferences',
+          'public.Pet.photo',
+          'public.Staff.email',
+          'public.Staff.role',
+          'public.Pet.allergies',
+          'public.supply_item.clinicId',
+          'billing.Invoice.number'
+        ];
 
-      const listing = listingOf(await snapshotOf(connection));
+        const facts = factsOf(snapshot, names, columnFact);
 
-      expect(listing).toEqual(await catalogListing(sql, ['public._prisma_migrations']));
-      expect({
-        tables: listing.tables,
-        columns: listing.columns.length,
-        constraints: listing.constraints.length,
-        indexes: listing.indexes.length,
-        enums: listing.enums.length
-      }).toEqual({
-        tables: [
-          'billing.Invoice',
-          'billing.Payment',
-          'public.Appointment',
-          'public.AppointmentTreatment',
-          'public.Clinic',
-          'public.Coupon',
-          'public.Note',
-          'public.Owner',
-          'public.Pet',
-          'public.Prescription',
-          'public.Staff',
-          'public.Tag',
-          'public.Treatment',
-          'public._PetToTag',
-          'public.supply_item'
-        ],
-        columns: 82,
-        constraints: 33,
-        indexes: 20,
-        enums: 4
+        // Each as type | notNull | default | identity | generated | collation
+        expect(facts).toEqual({
+          'public.Pet.id': 'text | true | null | null | null | null',
+          'public.Staff.id': `integer | true | nextval('public."Staff_id_seq"'::regclass) | null | null | null`,
+          'public.Owner.id': 'uuid | true | gen_random_uuid() | null | null | null',
+          'public.Clinic.createdAt':
+            'timestamp(3) without time zone | true | CURRENT_TIMESTAMP | null | null | null',
+          'public.Clinic.updatedAt':
+            'timestamp(3) without time zone | true | null | null | null | null',
+          'public.Appointment.startsAt':
+            'timestamp(6) with time zone | true | null | null | null | null',
+          'public.Clinic.openedOn': 'date | true | null | null | null | null',
+          'public.Staff.active': 'boolean | true | false | null | null | null',
+          'public.Staff.order': 'integer | true | 0 | null | null | null',
+          'public.supply_item.stockCount': 'bigint | true | 0 | null | null | null',
+          'public.Pet.weightKg': 'double precision | false | null | null | null | null',
+          'public.Treatment.taxRate': 'numeric(65,30) | true | 0 | null | null | null',
+          'public.Treatment.basePrice': 'numeric(10,2) | true | null | null | null | null',
+          'public.Owner.phone': 'character varying(32) | false | null | null | null | null',
+          'public.Staff.languages': 'text[] | false | ARRAY[]::text[] | null | null | null',
+          'public.Owner.preferences': `jsonb | true | '{}'::jsonb | null | null | null`,
+          'public.Pet.photo': 'bytea | false | null | null | null | null',
+          'public.Staff.email': 'public.citext | true | null | null | null | null',
+          'public.Staff.role': `public."StaffRole" | true | 'VET'::public."StaffRole" | null | null | null`,
+          'public.Pet.allergies':
+            'public."Allergen"[] | false | ARRAY[]::public."Allergen"[] | null | null | null',
+          'public.supply_item.clinicId': 'text | true | null | null | null | null',
+          'billing.Invoice.number': 'integer | true | null | null | null | null'
+        });
+      });
+
+      test('reads primary keys, the composite one included, and the check', async () => {
+        const { connection } = await databaseWith('prisma', 'base.sql');
+        const names = [
+          'public.Pet.Pet_pkey',
+          'public.Staff.Staff_pkey',
+          'public.Owner.Owner_pkey',
+          'public.AppointmentTreatment.AppointmentTreatment_pkey',
+          'public._PetToTag._PetToTag_AB_pkey',
+          'public.Appointment.Appointment_endsAt_after_startsAt_check'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, constraintFact);
+
+        // Each as kind | columns | referenced table | referenced columns | on update | on delete |
+        // definition
+        expect(facts).toEqual({
+          'public.Pet.Pet_pkey': 'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
+          'public.Staff.Staff_pkey':
+            'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
+          'public.Owner.Owner_pkey':
+            'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
+          'public.AppointmentTreatment.AppointmentTreatment_pkey':
+            'primary-key | 1,2 | null | null | null | null | PRIMARY KEY ("appointmentId", "treatmentId")',
+          'public._PetToTag._PetToTag_AB_pkey':
+            'primary-key | 1,2 | null | null | null | null | PRIMARY KEY ("A", "B")',
+          'public.Appointment.Appointment_endsAt_after_startsAt_check':
+            'check | 5,4 | null | null | null | null | CHECK (("endsAt" > "startsAt"))'
+        });
+      });
+
+      test('reads Prisma’s uniques as unique indexes, single and composite', async () => {
+        const { connection } = await databaseWith('prisma', 'base.sql');
+        const names = [
+          'public.Clinic.Clinic_slug_key',
+          'public.Staff.Staff_clinicId_name_key',
+          'billing.Invoice.Invoice_number_key'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, indexFact);
+
+        // Each as unique | method | columns | definition
+        expect(facts).toEqual({
+          'public.Clinic.Clinic_slug_key':
+            'true | btree | 3 | CREATE UNIQUE INDEX "Clinic_slug_key" ON public."Clinic" USING btree (slug)',
+          'public.Staff.Staff_clinicId_name_key':
+            'true | btree | 2,4 | CREATE UNIQUE INDEX "Staff_clinicId_name_key" ON public."Staff" USING btree ("clinicId", name)',
+          'billing.Invoice.Invoice_number_key':
+            'true | btree | 4 | CREATE UNIQUE INDEX "Invoice_number_key" ON billing."Invoice" USING btree (number)'
+        });
+      });
+
+      test('reads each action of a foreign key, the self-reference and the composite one', async () => {
+        const { connection } = await databaseWith('prisma', 'base.sql');
+        const names = [
+          'public.Pet.Pet_ownerId_fkey',
+          'public.Pet.Pet_motherId_fkey',
+          'public.Appointment.Appointment_petId_fkey',
+          'public.Prescription.Prescription_appointmentId_treatmentId_fkey',
+          'billing.Invoice.Invoice_appointmentId_fkey',
+          'billing.Payment.Payment_invoiceId_fkey',
+          'public._PetToTag._PetToTag_B_fkey'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, constraintFact);
+
+        // Each as kind | columns | referenced table | referenced columns | on update | on delete |
+        // definition
+        expect(facts).toEqual({
+          'public.Pet.Pet_ownerId_fkey':
+            'foreign-key | 2 | public.Owner | 1 | cascade | restrict | FOREIGN KEY ("ownerId") REFERENCES public."Owner"(id) ON UPDATE CASCADE ON DELETE RESTRICT',
+          'public.Pet.Pet_motherId_fkey':
+            'foreign-key | 4 | public.Pet | 1 | cascade | set null | FOREIGN KEY ("motherId") REFERENCES public."Pet"(id) ON UPDATE CASCADE ON DELETE SET NULL',
+          'public.Appointment.Appointment_petId_fkey':
+            'foreign-key | 2 | public.Pet | 1 | cascade | cascade | FOREIGN KEY ("petId") REFERENCES public."Pet"(id) ON UPDATE CASCADE ON DELETE CASCADE',
+          'public.Prescription.Prescription_appointmentId_treatmentId_fkey':
+            'foreign-key | 2,3 | public.AppointmentTreatment | 1,2 | cascade | restrict | FOREIGN KEY ("appointmentId", "treatmentId") REFERENCES public."AppointmentTreatment"("appointmentId", "treatmentId") ON UPDATE CASCADE ON DELETE RESTRICT',
+          'billing.Invoice.Invoice_appointmentId_fkey':
+            'foreign-key | 3 | public.Appointment | 1 | cascade | set null | FOREIGN KEY ("appointmentId") REFERENCES public."Appointment"(id) ON UPDATE CASCADE ON DELETE SET NULL',
+          'billing.Payment.Payment_invoiceId_fkey':
+            'foreign-key | 2 | billing.Invoice | 1 | cascade | cascade | FOREIGN KEY ("invoiceId") REFERENCES billing."Invoice"(id) ON UPDATE CASCADE ON DELETE CASCADE',
+          'public._PetToTag._PetToTag_B_fkey':
+            'foreign-key | 2 | public.Tag | 1 | cascade | cascade | FOREIGN KEY ("B") REFERENCES public."Tag"(id) ON UPDATE CASCADE ON DELETE CASCADE'
+        });
+      });
+
+      test('reads indexes: descending, trigram, partial, on an expression, many-to-many', async () => {
+        const { connection } = await databaseWith('prisma', 'base.sql');
+        const names = [
+          'public.Staff.Staff_clinicId_role_idx',
+          'public.Pet.Pet_createdAt_idx',
+          'public.Owner.Owner_fullName_trgm_idx',
+          'public.Owner.Owner_phone_active_idx',
+          'public.Owner.Owner_email_lower_idx',
+          'public._PetToTag._PetToTag_B_index'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, indexFact);
+
+        // Each as unique | method | columns (0 for an expression) | definition
+        expect(facts).toEqual({
+          'public.Staff.Staff_clinicId_role_idx':
+            'false | btree | 2,5 | CREATE INDEX "Staff_clinicId_role_idx" ON public."Staff" USING btree ("clinicId", role)',
+          'public.Pet.Pet_createdAt_idx':
+            'false | btree | 12 | CREATE INDEX "Pet_createdAt_idx" ON public."Pet" USING btree ("createdAt" DESC)',
+          'public.Owner.Owner_fullName_trgm_idx':
+            'false | gin | 3 | CREATE INDEX "Owner_fullName_trgm_idx" ON public."Owner" USING gin ("fullName" public.gin_trgm_ops)',
+          'public.Owner.Owner_phone_active_idx':
+            'false | btree | 4 | CREATE INDEX "Owner_phone_active_idx" ON public."Owner" USING btree (phone) WHERE ("deletedAt" IS NULL)',
+          'public.Owner.Owner_email_lower_idx':
+            'false | btree | 0 | CREATE INDEX "Owner_email_lower_idx" ON public."Owner" USING btree (lower(email))',
+          'public._PetToTag._PetToTag_B_index':
+            'false | btree | 2 | CREATE INDEX "_PetToTag_B_index" ON public."_PetToTag" USING btree ("B")'
+        });
+      });
+
+      test('reads the stored form of an index’s expression and condition', async () => {
+        const { connection } = await databaseWith('prisma', 'base.sql');
+        const names = [
+          'public.Owner.Owner_phone_active_idx',
+          'public.Owner.Owner_email_lower_idx',
+          'public.Staff.Staff_clinicId_role_idx'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, storedIndexFact);
+
+        // Each as expressions | WHERE condition, both stored; null for an index with neither
+        expect<unknown>(facts).toEqual(
+          onServer(connection, {
+            'public.Owner.Owner_phone_active_idx':
+              'null | {NULLTEST :arg {VAR :varno 1 :varattno 6 :vartype 1114 :vartypmod 3 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 6 } :nulltesttype 0 :argisrow false }',
+            'public.Owner.Owner_email_lower_idx':
+              '({FUNCEXPR :funcid 870 :funcresulttype 25 :funcretset false :funcvariadic false :funcformat 0 :funccollid 100 :inputcollid 100 :args ({VAR :varno 1 :varattno 2 :vartype 25 :vartypmod -1 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 2 }) }) | null',
+            'public.Staff.Staff_clinicId_role_idx': 'null | null'
+          })
+        );
+      });
+
+      test('reads the stored form of a check and the index behind a key', async () => {
+        const { connection } = await databaseWith('prisma', 'base.sql');
+        const names = [
+          'public.Appointment.Appointment_endsAt_after_startsAt_check',
+          'public.Pet.Pet_pkey',
+          'public.Pet.Pet_ownerId_fkey'
+        ];
+
+        const facts = factsOf(await snapshotOf(connection), names, storedConstraintFact);
+
+        // Each as the check's stored expression | whether the key has an index behind it
+        expect<unknown>(facts).toEqual(
+          onServer(connection, {
+            'public.Appointment.Appointment_endsAt_after_startsAt_check':
+              '{OPEXPR :opno 1324 :opfuncid 1157 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 0 :args ({VAR :varno 1 :varattno 5 :vartype 1184 :vartypmod 6 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 5 } {VAR :varno 1 :varattno 4 :vartype 1184 :vartypmod 6 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 4 }) } | none',
+            'public.Pet.Pet_pkey': 'null | an index',
+            'public.Pet.Pet_ownerId_fkey': 'null | none'
+          })
+        );
+      });
+
+      test('reads the four enum types with their labels in order', async () => {
+        const { connection } = await databaseWith('prisma', 'base.sql');
+
+        const labels = enumLabels(await snapshotOf(connection));
+
+        expect(labels).toEqual({
+          'public.Allergen': ['Pollen', 'Beef', 'Flea bite', 'Chicken & rice'],
+          'public.AppointmentStatus': ['BOOKED', 'CHECKED_IN', 'DONE', 'CANCELLED'],
+          'public.Species': ['DOG', 'CAT', 'BIRD', 'REPTILE'],
+          'public.StaffRole': ['VET', 'NURSE', 'RECEPTIONIST']
+        });
       });
     });
 
-    test('reads columns as PostgreSQL holds them', async () => {
-      const { connection } = await databaseWith('prisma', 'base.sql');
-      const snapshot = await snapshotOf(connection);
-      const names = [
-        'public.Pet.id',
-        'public.Staff.id',
-        'public.Owner.id',
-        'public.Clinic.createdAt',
-        'public.Clinic.updatedAt',
-        'public.Appointment.startsAt',
-        'public.Clinic.openedOn',
-        'public.Staff.active',
-        'public.Staff.order',
-        'public.supply_item.stockCount',
-        'public.Pet.weightKg',
-        'public.Treatment.taxRate',
-        'public.Treatment.basePrice',
-        'public.Owner.phone',
-        'public.Staff.languages',
-        'public.Owner.preferences',
-        'public.Pet.photo',
-        'public.Staff.email',
-        'public.Staff.role',
-        'public.Pet.allergies',
-        'public.supply_item.clinicId',
-        'billing.Invoice.number'
-      ];
+    describe('a database read twice', () => {
+      test('shows no change after the migration', async () => {
+        const { connection } = await databaseWith('prisma', 'base.sql', 'migration.sql');
 
-      const facts = factsOf(snapshot, names, columnFact);
+        const first = await snapshotOf(connection);
+        const second = await snapshotOf(connection);
 
-      // Each as type | notNull | default | identity | generated | collation
-      expect(facts).toEqual({
-        'public.Pet.id': 'text | true | null | null | null | null',
-        'public.Staff.id': `integer | true | nextval('public."Staff_id_seq"'::regclass) | null | null | null`,
-        'public.Owner.id': 'uuid | true | gen_random_uuid() | null | null | null',
-        'public.Clinic.createdAt':
-          'timestamp(3) without time zone | true | CURRENT_TIMESTAMP | null | null | null',
-        'public.Clinic.updatedAt':
-          'timestamp(3) without time zone | true | null | null | null | null',
-        'public.Appointment.startsAt':
-          'timestamp(6) with time zone | true | null | null | null | null',
-        'public.Clinic.openedOn': 'date | true | null | null | null | null',
-        'public.Staff.active': 'boolean | true | false | null | null | null',
-        'public.Staff.order': 'integer | true | 0 | null | null | null',
-        'public.supply_item.stockCount': 'bigint | true | 0 | null | null | null',
-        'public.Pet.weightKg': 'double precision | false | null | null | null | null',
-        'public.Treatment.taxRate': 'numeric(65,30) | true | 0 | null | null | null',
-        'public.Treatment.basePrice': 'numeric(10,2) | true | null | null | null | null',
-        'public.Owner.phone': 'character varying(32) | false | null | null | null | null',
-        'public.Staff.languages': 'text[] | false | ARRAY[]::text[] | null | null | null',
-        'public.Owner.preferences': `jsonb | true | '{}'::jsonb | null | null | null`,
-        'public.Pet.photo': 'bytea | false | null | null | null | null',
-        'public.Staff.email': 'public.citext | true | null | null | null | null',
-        'public.Staff.role': `public."StaffRole" | true | 'VET'::public."StaffRole" | null | null | null`,
-        'public.Pet.allergies':
-          'public."Allergen"[] | false | ARRAY[]::public."Allergen"[] | null | null | null',
-        'public.supply_item.clinicId': 'text | true | null | null | null | null',
-        'billing.Invoice.number': 'integer | true | null | null | null | null'
+        expect(diffSnapshots(first, second, { sameDatabase: true })).toEqual([]);
       });
     });
 
-    test('reads primary keys, the composite one included, and the check', async () => {
-      const { connection } = await databaseWith('prisma', 'base.sql');
-      const names = [
-        'public.Pet.Pet_pkey',
-        'public.Staff.Staff_pkey',
-        'public.Owner.Owner_pkey',
-        'public.AppointmentTreatment.AppointmentTreatment_pkey',
-        'public._PetToTag._PetToTag_AB_pkey',
-        'public.Appointment.Appointment_endsAt_after_startsAt_check'
-      ];
+    describe('two databases made from the same SQL', () => {
+      test('show no difference after the migration', async () => {
+        const one = await databaseWith('prisma', 'base.sql', 'migration.sql');
+        const other = await databaseWith('prisma', 'base.sql', 'migration.sql');
 
-      const facts = factsOf(await snapshotOf(connection), names, constraintFact);
+        const changes = diffSnapshots(
+          await snapshotOf(one.connection),
+          await snapshotOf(other.connection),
+          { sameDatabase: false }
+        );
 
-      // Each as kind | columns | referenced table | referenced columns | on update | on delete |
-      // definition
-      expect(facts).toEqual({
-        'public.Pet.Pet_pkey': 'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
-        'public.Staff.Staff_pkey': 'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
-        'public.Owner.Owner_pkey': 'primary-key | 1 | null | null | null | null | PRIMARY KEY (id)',
-        'public.AppointmentTreatment.AppointmentTreatment_pkey':
-          'primary-key | 1,2 | null | null | null | null | PRIMARY KEY ("appointmentId", "treatmentId")',
-        'public._PetToTag._PetToTag_AB_pkey':
-          'primary-key | 1,2 | null | null | null | null | PRIMARY KEY ("A", "B")',
-        'public.Appointment.Appointment_endsAt_after_startsAt_check':
-          'check | 5,4 | null | null | null | null | CHECK (("endsAt" > "startsAt"))'
+        expect(changes).toEqual([]);
       });
     });
 
-    test('reads Prisma’s uniques as unique indexes, single and composite', async () => {
-      const { connection } = await databaseWith('prisma', 'base.sql');
-      const names = [
-        'public.Clinic.Clinic_slug_key',
-        'public.Staff.Staff_clinicId_name_key',
-        'billing.Invoice.Invoice_number_key'
-      ];
+    describe('the migration', () => {
+      test('is told exactly, by PostgreSQL’s ids, in the database it ran in', async () => {
+        const { connection, sql } = await databaseWith('prisma', 'base.sql');
+        const before = await snapshotOf(connection);
+        await sql.query(stackSql('prisma', 'migration.sql'));
+        const after = await snapshotOf(connection);
 
-      const facts = factsOf(await snapshotOf(connection), names, indexFact);
+        const changes = diffSnapshots(before, after, { sameDatabase: true });
 
-      // Each as unique | method | columns | definition
-      expect(facts).toEqual({
-        'public.Clinic.Clinic_slug_key':
-          'true | btree | 3 | CREATE UNIQUE INDEX "Clinic_slug_key" ON public."Clinic" USING btree (slug)',
-        'public.Staff.Staff_clinicId_name_key':
-          'true | btree | 2,4 | CREATE UNIQUE INDEX "Staff_clinicId_name_key" ON public."Staff" USING btree ("clinicId", name)',
-        'billing.Invoice.Invoice_number_key':
-          'true | btree | 4 | CREATE UNIQUE INDEX "Invoice_number_key" ON billing."Invoice" USING btree (number)'
+        // Typed as unknown so the expected list may hold matchers where a field is an oid
+        expect<unknown>(changes).toEqual(onServer(connection, MIGRATION_BY_IDS));
+      });
+
+      test('is told by name across a database at the base and one with the migration run', async () => {
+        const base = await databaseWith('prisma', 'base.sql');
+        const migrated = await databaseWith('prisma', 'base.sql', 'migration.sql');
+
+        const changes = diffSnapshots(
+          await snapshotOf(base.connection),
+          await snapshotOf(migrated.connection),
+          { sameDatabase: false }
+        );
+
+        expect<unknown>(changes).toEqual(onServer(base.connection, MIGRATION_BY_NAME));
       });
     });
 
-    test('reads each action of a foreign key, the self-reference and the composite one', async () => {
-      const { connection } = await databaseWith('prisma', 'base.sql');
-      const names = [
-        'public.Pet.Pet_ownerId_fkey',
-        'public.Pet.Pet_motherId_fkey',
-        'public.Appointment.Appointment_petId_fkey',
-        'public.Prescription.Prescription_appointmentId_treatmentId_fkey',
-        'billing.Invoice.Invoice_appointmentId_fkey',
-        'billing.Payment.Payment_invoiceId_fkey',
-        'public._PetToTag._PetToTag_B_fkey'
-      ];
+    describe('a label left out of an enum type', () => {
+      test('is told as removed across two databases, as PostgreSQL cannot drop one in place', async () => {
+        const base = await databaseWith('prisma', 'base.sql');
+        const original = stackSql('prisma', 'base.sql');
+        const without = original.replace("'Pollen', 'Beef', ", "'Pollen', ");
+        const other = await freshDatabase();
+        await other.sql.query(without);
 
-      const facts = factsOf(await snapshotOf(connection), names, constraintFact);
+        const changes = diffSnapshots(
+          await snapshotOf(base.connection),
+          await snapshotOf(other.connection),
+          { sameDatabase: false }
+        );
 
-      // Each as kind | columns | referenced table | referenced columns | on update | on delete |
-      // definition
-      expect(facts).toEqual({
-        'public.Pet.Pet_ownerId_fkey':
-          'foreign-key | 2 | public.Owner | 1 | cascade | restrict | FOREIGN KEY ("ownerId") REFERENCES public."Owner"(id) ON UPDATE CASCADE ON DELETE RESTRICT',
-        'public.Pet.Pet_motherId_fkey':
-          'foreign-key | 4 | public.Pet | 1 | cascade | set null | FOREIGN KEY ("motherId") REFERENCES public."Pet"(id) ON UPDATE CASCADE ON DELETE SET NULL',
-        'public.Appointment.Appointment_petId_fkey':
-          'foreign-key | 2 | public.Pet | 1 | cascade | cascade | FOREIGN KEY ("petId") REFERENCES public."Pet"(id) ON UPDATE CASCADE ON DELETE CASCADE',
-        'public.Prescription.Prescription_appointmentId_treatmentId_fkey':
-          'foreign-key | 2,3 | public.AppointmentTreatment | 1,2 | cascade | restrict | FOREIGN KEY ("appointmentId", "treatmentId") REFERENCES public."AppointmentTreatment"("appointmentId", "treatmentId") ON UPDATE CASCADE ON DELETE RESTRICT',
-        'billing.Invoice.Invoice_appointmentId_fkey':
-          'foreign-key | 3 | public.Appointment | 1 | cascade | set null | FOREIGN KEY ("appointmentId") REFERENCES public."Appointment"(id) ON UPDATE CASCADE ON DELETE SET NULL',
-        'billing.Payment.Payment_invoiceId_fkey':
-          'foreign-key | 2 | billing.Invoice | 1 | cascade | cascade | FOREIGN KEY ("invoiceId") REFERENCES billing."Invoice"(id) ON UPDATE CASCADE ON DELETE CASCADE',
-        'public._PetToTag._PetToTag_B_fkey':
-          'foreign-key | 2 | public.Tag | 1 | cascade | cascade | FOREIGN KEY ("B") REFERENCES public."Tag"(id) ON UPDATE CASCADE ON DELETE CASCADE'
+        // The replacement found the label, or the two databases would be alike
+        expect(without).not.toBe(original);
+        expect(changes).toEqual([
+          {
+            type: 'enum-label-removed',
+            enumType: { namespace: 'public', name: 'Allergen' },
+            label: 'Beef',
+            index: 1
+          }
+        ]);
+      });
+    });
+  },
+  { versions: 'every' }
+);
+
+// The snapshot against the catalog's own listing, on every major
+describePostgres(
+  'the Prisma stack, against the catalog',
+  () => {
+    describe('the base', () => {
+      test('holds every table, column, constraint, index and enum the catalog holds', async () => {
+        const { connection, sql } = await databaseWith('prisma', 'base.sql');
+
+        const listing = listingOf(await snapshotOf(connection));
+
+        expect(listing).toEqual(await catalogListing(sql, ['public._prisma_migrations']));
+        expect({
+          tables: listing.tables,
+          columns: listing.columns.length,
+          constraints: listing.constraints.length,
+          indexes: listing.indexes.length,
+          enums: listing.enums.length
+        }).toEqual({
+          tables: [
+            'billing.Invoice',
+            'billing.Payment',
+            'public.Appointment',
+            'public.AppointmentTreatment',
+            'public.Clinic',
+            'public.Coupon',
+            'public.Note',
+            'public.Owner',
+            'public.Pet',
+            'public.Prescription',
+            'public.Staff',
+            'public.Tag',
+            'public.Treatment',
+            'public._PetToTag',
+            'public.supply_item'
+          ],
+          columns: 82,
+          constraints: 33,
+          indexes: 20,
+          enums: 4
+        });
       });
     });
 
-    test('reads indexes: descending, trigram, partial, on an expression, many-to-many', async () => {
-      const { connection } = await databaseWith('prisma', 'base.sql');
-      const names = [
-        'public.Staff.Staff_clinicId_role_idx',
-        'public.Pet.Pet_createdAt_idx',
-        'public.Owner.Owner_fullName_trgm_idx',
-        'public.Owner.Owner_phone_active_idx',
-        'public.Owner.Owner_email_lower_idx',
-        'public._PetToTag._PetToTag_B_index'
-      ];
+    describe('after the migration', () => {
+      test('holds every table, column, constraint, index and enum the catalog holds', async () => {
+        const { connection, sql } = await databaseWith('prisma', 'base.sql', 'migration.sql');
 
-      const facts = factsOf(await snapshotOf(connection), names, indexFact);
+        const listing = listingOf(await snapshotOf(connection));
 
-      // Each as unique | method | columns (0 for an expression) | definition
-      expect(facts).toEqual({
-        'public.Staff.Staff_clinicId_role_idx':
-          'false | btree | 2,5 | CREATE INDEX "Staff_clinicId_role_idx" ON public."Staff" USING btree ("clinicId", role)',
-        'public.Pet.Pet_createdAt_idx':
-          'false | btree | 12 | CREATE INDEX "Pet_createdAt_idx" ON public."Pet" USING btree ("createdAt" DESC)',
-        'public.Owner.Owner_fullName_trgm_idx':
-          'false | gin | 3 | CREATE INDEX "Owner_fullName_trgm_idx" ON public."Owner" USING gin ("fullName" public.gin_trgm_ops)',
-        'public.Owner.Owner_phone_active_idx':
-          'false | btree | 4 | CREATE INDEX "Owner_phone_active_idx" ON public."Owner" USING btree (phone) WHERE ("deletedAt" IS NULL)',
-        'public.Owner.Owner_email_lower_idx':
-          'false | btree | 0 | CREATE INDEX "Owner_email_lower_idx" ON public."Owner" USING btree (lower(email))',
-        'public._PetToTag._PetToTag_B_index':
-          'false | btree | 2 | CREATE INDEX "_PetToTag_B_index" ON public."_PetToTag" USING btree ("B")'
+        expect(listing).toEqual(await catalogListing(sql, ['public._prisma_migrations']));
+        expect({
+          tables: listing.tables.length,
+          columns: listing.columns.length,
+          constraints: listing.constraints.length,
+          indexes: listing.indexes.length,
+          enums: listing.enums.length
+        }).toEqual({ tables: 15, columns: 84, constraints: 34, indexes: 20, enums: 5 });
       });
     });
-
-    test('reads the stored form of an index’s expression and condition', async () => {
-      const { connection } = await databaseWith('prisma', 'base.sql');
-      const names = [
-        'public.Owner.Owner_phone_active_idx',
-        'public.Owner.Owner_email_lower_idx',
-        'public.Staff.Staff_clinicId_role_idx'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, storedIndexFact);
-
-      // Each as expressions | WHERE condition, both stored; null for an index with neither
-      expect(facts).toEqual({
-        'public.Owner.Owner_phone_active_idx':
-          'null | {NULLTEST :arg {VAR :varno 1 :varattno 6 :vartype 1114 :vartypmod 3 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 6 } :nulltesttype 0 :argisrow false }',
-        'public.Owner.Owner_email_lower_idx':
-          '({FUNCEXPR :funcid 870 :funcresulttype 25 :funcretset false :funcvariadic false :funcformat 0 :funccollid 100 :inputcollid 100 :args ({VAR :varno 1 :varattno 2 :vartype 25 :vartypmod -1 :varcollid 100 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 2 }) }) | null',
-        'public.Staff.Staff_clinicId_role_idx': 'null | null'
-      });
-    });
-
-    test('reads the stored form of a check and the index behind a key', async () => {
-      const { connection } = await databaseWith('prisma', 'base.sql');
-      const names = [
-        'public.Appointment.Appointment_endsAt_after_startsAt_check',
-        'public.Pet.Pet_pkey',
-        'public.Pet.Pet_ownerId_fkey'
-      ];
-
-      const facts = factsOf(await snapshotOf(connection), names, storedConstraintFact);
-
-      // Each as the check's stored expression | whether the key has an index behind it
-      expect(facts).toEqual({
-        'public.Appointment.Appointment_endsAt_after_startsAt_check':
-          '{OPEXPR :opno 1324 :opfuncid 1157 :opresulttype 16 :opretset false :opcollid 0 :inputcollid 0 :args ({VAR :varno 1 :varattno 5 :vartype 1184 :vartypmod 6 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 5 } {VAR :varno 1 :varattno 4 :vartype 1184 :vartypmod 6 :varcollid 0 :varnullingrels (b) :varlevelsup 0 :varnosyn 1 :varattnosyn 4 }) } | none',
-        'public.Pet.Pet_pkey': 'null | an index',
-        'public.Pet.Pet_ownerId_fkey': 'null | none'
-      });
-    });
-
-    test('reads the four enum types with their labels in order', async () => {
-      const { connection } = await databaseWith('prisma', 'base.sql');
-
-      const labels = enumLabels(await snapshotOf(connection));
-
-      expect(labels).toEqual({
-        'public.Allergen': ['Pollen', 'Beef', 'Flea bite', 'Chicken & rice'],
-        'public.AppointmentStatus': ['BOOKED', 'CHECKED_IN', 'DONE', 'CANCELLED'],
-        'public.Species': ['DOG', 'CAT', 'BIRD', 'REPTILE'],
-        'public.StaffRole': ['VET', 'NURSE', 'RECEPTIONIST']
-      });
-    });
-  });
-
-  describe('the snapshot after the migration', () => {
-    test('holds every table, column, constraint, index and enum the catalog holds', async () => {
-      const { connection, sql } = await databaseWith('prisma', 'base.sql', 'migration.sql');
-
-      const listing = listingOf(await snapshotOf(connection));
-
-      expect(listing).toEqual(await catalogListing(sql, ['public._prisma_migrations']));
-      expect({
-        tables: listing.tables.length,
-        columns: listing.columns.length,
-        constraints: listing.constraints.length,
-        indexes: listing.indexes.length,
-        enums: listing.enums.length
-      }).toEqual({ tables: 15, columns: 84, constraints: 34, indexes: 20, enums: 5 });
-    });
-  });
-
-  describe('a database read twice', () => {
-    test('shows no change after the migration', async () => {
-      const { connection } = await databaseWith('prisma', 'base.sql', 'migration.sql');
-
-      const first = await snapshotOf(connection);
-      const second = await snapshotOf(connection);
-
-      expect(diffSnapshots(first, second, { sameDatabase: true })).toEqual([]);
-    });
-  });
-
-  describe('two databases made from the same SQL', () => {
-    test('show no difference after the migration', async () => {
-      const one = await databaseWith('prisma', 'base.sql', 'migration.sql');
-      const other = await databaseWith('prisma', 'base.sql', 'migration.sql');
-
-      const changes = diffSnapshots(
-        await snapshotOf(one.connection),
-        await snapshotOf(other.connection),
-        { sameDatabase: false }
-      );
-
-      expect(changes).toEqual([]);
-    });
-  });
-
-  describe('the migration', () => {
-    test('is told exactly, by PostgreSQL’s ids, in the database it ran in', async () => {
-      const { connection, sql } = await databaseWith('prisma', 'base.sql');
-      const before = await snapshotOf(connection);
-      await sql.query(stackSql('prisma', 'migration.sql'));
-      const after = await snapshotOf(connection);
-
-      const changes = diffSnapshots(before, after, { sameDatabase: true });
-
-      // Typed as unknown so the expected list may hold matchers where a field is an oid
-      expect<unknown>(changes).toEqual(MIGRATION_BY_IDS);
-    });
-
-    test('is told by name across a database at the base and one with the migration run', async () => {
-      const base = await databaseWith('prisma', 'base.sql');
-      const migrated = await databaseWith('prisma', 'base.sql', 'migration.sql');
-
-      const changes = diffSnapshots(
-        await snapshotOf(base.connection),
-        await snapshotOf(migrated.connection),
-        { sameDatabase: false }
-      );
-
-      expect<unknown>(changes).toEqual(MIGRATION_BY_NAME);
-    });
-  });
-
-  describe('a label left out of an enum type', () => {
-    test('is told as removed across two databases, as PostgreSQL cannot drop one in place', async () => {
-      const base = await databaseWith('prisma', 'base.sql');
-      const original = stackSql('prisma', 'base.sql');
-      const without = original.replace("'Pollen', 'Beef', ", "'Pollen', ");
-      const other = await freshDatabase();
-      await other.sql.query(without);
-
-      const changes = diffSnapshots(
-        await snapshotOf(base.connection),
-        await snapshotOf(other.connection),
-        { sameDatabase: false }
-      );
-
-      // The replacement found the label, or the two databases would be alike
-      expect(without).not.toBe(original);
-      expect(changes).toEqual([
-        {
-          type: 'enum-label-removed',
-          enumType: { namespace: 'public', name: 'Allergen' },
-          label: 'Beef',
-          index: 1
-        }
-      ]);
-    });
-  });
-});
+  },
+  { versions: 'every' }
+);

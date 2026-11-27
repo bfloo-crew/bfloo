@@ -1,6 +1,6 @@
 // The run's TLS: the certificates openssl makes and what they are for, the server taking TLS with
-// them and refusing a `tls_only` role (`testRole`'s kind) without, and an openssl that fails or
-// isn't there
+// them and refusing a `tls_only` role (`testRole`'s kind, a member of the group the container
+// makes) without, and an openssl that fails or isn't there
 
 import { describe, expect, test } from 'bun:test';
 import { createPrivateKey, X509Certificate } from 'node:crypto';
@@ -38,8 +38,8 @@ function bin(openssl?: string): string {
 const BROKEN = '[ "$1" = version ] && exit 0\necho "unable to load the key" >&2\nexit 1\n';
 
 // Runs JavaScript that has the module under test as `tls` in a process of its own, with the PATH
-// given, as this process's own PATH, through which openssl is found, can't change. The code reads anything else
-// it needs from the environment given, never from text pasted into it
+// given, as this process's own PATH, through which openssl is found, can't change. The code reads
+// anything else it needs from the environment given, never from text pasted into it
 function withPath(path: string, code: string, env: Record<string, string> = {}) {
   return runProcess(
     [
@@ -81,9 +81,10 @@ async function refusal(connection: DatabaseConnection, settings: ClientConfig) {
   return failure;
 }
 
-// openssl and the server's TLS, skipped where the run has no openssl
+// The certificates openssl makes, which no server's version changes: once, on the primary major.
+// Skipped where the run has no openssl
 describePostgres(
-  'TLS',
+  'TLS certificates',
   () => {
     describe('makeCertificates', () => {
       test('makes a certificate for localhost and 127.0.0.1, signed by the authority', () => {
@@ -171,7 +172,15 @@ describePostgres(
         expect(readdirSync(parent)).toEqual([]);
       });
     });
+  },
+  { tls: true }
+);
 
+// The server's TLS, the access rule and the group it names: on every major, as what the server
+// does with a connection and a role is the server's version's. Skipped where the run has no openssl
+describePostgres(
+  'TLS server',
+  () => {
     describe('the server', () => {
       // The server is on 127.0.0.1 alone, so the name localhost is asked of TLS by `servername`
       // rather than reached through DNS, which may give ::1 first: pg names no server to TLS
@@ -218,6 +227,26 @@ describePostgres(
 
         expect(await refusal(connection, { ...role, ssl: false })).toMatchObject({
           code: '28000'
+        });
+      });
+
+      test('makes the group once, as the container starts, and only a tls_only role its member', async () => {
+        const { connection, sql } = await freshDatabase();
+        const tlsOnly = await testRole(connection, sql, 'tls_only');
+        const app = await testRole(connection, sql, 'app');
+
+        const { rows } = await sql.query<{ member: string }>(
+          'SELECT m.rolname AS member FROM pg_auth_members a JOIN pg_roles g ON g.oid = a.roleid JOIN pg_roles m ON m.oid = a.member WHERE g.rolname = $1 AND m.rolname = ANY($2)',
+          ['bfloo_test_tls_only', [tlsOnly.user, app.user]]
+        );
+        const groups = await sql.query<{ canlogin: boolean }>(
+          'SELECT rolcanlogin AS canlogin FROM pg_roles WHERE rolname = $1',
+          ['bfloo_test_tls_only']
+        );
+
+        expect({ members: rows, groups: groups.rows }).toEqual({
+          members: [{ member: tlsOnly.user }],
+          groups: [{ canlogin: false }]
         });
       });
 
@@ -268,7 +297,7 @@ describePostgres(
       });
     });
   },
-  { tls: true }
+  { tls: true, versions: 'every' }
 );
 
 describe('makeCertificates, with an openssl that fails', () => {

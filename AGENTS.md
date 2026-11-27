@@ -39,12 +39,15 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   bare `bun test`: it keeps `.env` files and libpq's `PG*` variables out, runs each spec file in a
   fresh process state with the harness's setup, in two lanes (the quick lane: every file that
   starts no container of its own, together in worker processes, one per core or
-  `BFLOO_TEST_WORKERS`; then the container lane: the `*.docker.spec.ts` files, one at a time; a
+  `BFLOO_TEST_WORKERS`; `BFLOO_TEST_POSTGRES_VERSIONS` (`all` or one major) picks the PostgreSQL
+  majors; then the container lane: the `*.docker.spec.ts` files, one at a time; a
   stand-in `docker` first on the quick lane's `PATH` fails a spec that runs docker, saying to
   rename it; `docs/testing/README.md`, "Lanes and workers"), builds the binary first where binary
-  specs need it, and starts one PostgreSQL 16 container where specs import `describePostgres` (as
-  a package's own run does: `@bfloo/cli`, `@bfloo/database` and `@bfloo/test-harness` each start
-  one, one after the other), with TLS from certificates the host's `openssl` makes for the run. Without
+  specs need it, and starts one PostgreSQL container per pass where specs import `describePostgres`:
+  PostgreSQL 16 for the plain suites, and on a whole run a pass for each of 15, 17 and 18 for the
+  suites marked `versions: 'every'`, one server at a time; `BFLOO_TEST_POSTGRES_VERSIONS=15` picks
+  the majors (`@bfloo/cli`, `@bfloo/database` and `@bfloo/test-harness` each do this, one after
+  the other), with TLS from certificates the host's `openssl` makes for the run. Without
   Docker, those suites are skipped locally and listed after
   the run, and so, without openssl, are the ones declared with `{ tls: true }`; in CI, the run
   fails. The image is pinned in `packages/test-harness/postgres.Dockerfile`. A run that fails

@@ -1,17 +1,12 @@
 // What the test script's plan finds on disk: the spec files, the binary specs and the PostgreSQL
-// specs of a project, and the PostgreSQL image its Dockerfile pins
+// specs of a project, and the PostgreSQL images its Dockerfile pins
 
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
+import { imagesFrom } from '../harness-env.ts';
 import { project } from '../test/project.fixtures.ts';
-import {
-  findBinarySpecs,
-  findPostgresSpecs,
-  findSpecFiles,
-  imageFrom,
-  POSTGRES_DOCKERFILE
-} from './plan.ts';
+import { findBinarySpecs, findPostgresSpecs, findSpecFiles, POSTGRES_DOCKERFILE } from './plan.ts';
 
 describe('findBinarySpecs', () => {
   test('lists the binary specs under src/, in order, and nothing else', () => {
@@ -29,12 +24,16 @@ describe('findBinarySpecs', () => {
   });
 });
 
-// A drift check: a Dependabot update, or a hand, could leave the tag alone and the digest out
+// A drift check: a Dependabot update, or a hand, could leave the tag alone and the digest out, or
+// put a digest under another version's stage
 describe('postgres.Dockerfile', () => {
-  test('pins PostgreSQL 16 by its digest', () => {
-    expect(imageFrom(readFileSync(POSTGRES_DOCKERFILE, 'utf8'))).toMatch(
-      /^postgres:16-alpine@sha256:[0-9a-f]{64}$/
-    );
+  test('pins PostgreSQL 15, 16, 17 and 18 by their digests, each under its own stage', () => {
+    expect(imagesFrom(readFileSync(POSTGRES_DOCKERFILE, 'utf8'))).toEqual({
+      15: expect.stringMatching(/^postgres:15-alpine@sha256:[0-9a-f]{64}$/),
+      16: expect.stringMatching(/^postgres:16-alpine@sha256:[0-9a-f]{64}$/),
+      17: expect.stringMatching(/^postgres:17-alpine@sha256:[0-9a-f]{64}$/),
+      18: expect.stringMatching(/^postgres:18-alpine@sha256:[0-9a-f]{64}$/)
+    });
   });
 });
 

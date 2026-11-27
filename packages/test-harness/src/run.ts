@@ -5,38 +5,57 @@
 //    then runs it once with `--version`, its output not shown, so the first launch of a freshly
 //    built binary (the slow one) isn't a test's. That run has a generous limit of its own, not a
 //    test's, and a binary that doesn't start ends the run;
-// 2. in a package whose specs import describePostgres, it starts one PostgreSQL 16 container for the
-//    run, after removing the ones crashed runs left behind, with TLS from certificates this
-//    machine's openssl makes for the run. Without Docker, those suites are skipped locally, and
-//    listed after the run; without openssl, so are the suites that ask for TLS; in CI, the run
-//    fails instead;
-// 3. it runs `bun test` in two lanes, each spec file in a fresh process state, a time limit of 20
-//    seconds a test, no `.env` file read, no libpq `PG*` variable, and the harness's setup. It
+// 2. before anything is built or started (step 0 of the code), it works out which PostgreSQL majors
+//    the run takes and the passes over them. A whole run (no path filter and no `-t`) takes all
+//    four majors the Dockerfile pins; a run given a path or `-t` takes the primary
+//    (`PRIMARY_MAJOR`) only, and says so in a line when a selected spec file holds a suite for
+//    every major (`versions: 'every'`); BFLOO_TEST_POSTGRES_VERSIONS overrides both (`all`, or one
+//    major; empty counts as unset). The primary major's pass runs every selected spec file, as a
+//    run on one server always did; each other major's pass runs only the quick-lane files that
+//    hold a suite declared `versions: 'every'`, found by a loose scan of the file's text
+//    (runner/versions.ts), and in them only the tests of the suites whose title ends with its
+//    version (a test name pattern the pass adds, joined to the person's own when there is one). A
+//    pass with no file is skipped, with no pull, no container and no docker call;
+// 3. in a package whose specs import describePostgres, each pass starts one PostgreSQL container
+//    of its major, one at a time (the previous pass's container removed first), checked to be
+//    that major once it answers, after removing the ones crashed runs left behind (once, with
+//    the Docker and openssl checks and the certificates), with TLS from certificates this
+//    machine's openssl makes for the run. Without Docker, only the first pass runs, its suites
+//    skipped locally, and listed after the run, once; without openssl, so are the suites that ask
+//    for TLS; in CI, the run fails instead;
+// 4. each pass runs `bun test` in lanes, each spec file in a fresh process state, a time limit of
+//    20 seconds a test, no `.env` file read, no libpq `PG*` variable, and the harness's setup. It
 //    lists the files itself and passes them as explicit paths. The quick lane comes first: every
 //    file that starts no container of its own, run together by worker processes (one per core, or
 //    BFLOO_TEST_WORKERS), with a stand-in `docker` first on the PATH that fails any spec running
-//    docker, saying to name it `*.docker.spec.ts`. The container lane follows, also when the quick
-//    lane failed: the `*.docker.spec.ts` files, one at a time, so Docker never boots more than one
-//    file's containers at once. A lane with no file is not run. The person's arguments pass on:
-//    a path filter selects files within each lane (a substring of the path; a `./` or `/` start
-//    names one file, or the files under a folder), a flag goes to both lanes, except `--parallel`,
-//    which the script refuses, as it sets the workers itself; a test name pattern (`-t`) also
-//    passes `--pass-with-no-tests`, as it often matches in one lane only. The container is
-//    removed after, also when a lane fails or the run is stopped, whenever the signal comes. A
+//    docker, saying to name it `*.docker.spec.ts`. The container lane follows (the primary
+//    major's pass only), also when the quick lane failed: the `*.docker.spec.ts` files, one at
+//    a time, so Docker never boots more than one file's containers at once. A lane with no file
+//    is not run, and another major's pass names its lane for it (`Quick lane, PostgreSQL 17`). A
+//    failing lane does not stop the next pass. The person's arguments pass on: a path filter
+//    selects files within each lane (a substring of the path; a `./` or `/` start names one
+//    file, or the files under a folder), a flag goes to every lane, except `--parallel`, which
+//    the script refuses, as it sets the workers itself; a test name pattern (`-t`) also passes
+//    `--pass-with-no-tests`, as it often matches in one lane only. A pass's container is removed
+//    after it, also when a lane fails or the run is stopped, whenever the signal comes. A
 //    container that stopped before PostgreSQL answered has its last lines shown first;
-// 4. it lists the suites it skipped, and notes them for verify's Tests line. When verify runs the
-//    tests (BFLOO_TEST_PROGRESS), it also writes how many files both lanes will run, once, as
-//    the first lane starts, and the setup a line as each file ends;
-// 5. when the run failed (a lane, the build, the binary's start, Docker in CI, PostgreSQL's start),
+// 5. it lists the suites it skipped, and notes them for verify's Tests line, then the suites that
+//    wait to run on every major (describePostgres's `waits`), each once. When verify runs the
+//    tests (BFLOO_TEST_PROGRESS), it also writes how many files the lanes of all passes will run,
+//    once, as the first pass starts, and the setup a line as each file ends;
+// 6. when the run failed (a lane, the build, the binary's start, Docker in CI, PostgreSQL's start),
 //    it writes the log of the run (runner/failure-log.ts: a file in the repository's
 //    `.test-failures/`, the newest 20 kept) and says its path as its last line, and in verify's
 //    progress file. Each lane's output is shown as it comes and kept for the log, so a lane's
-//    stdout and stderr are pipes this script reads (as of 2026-11-23); a run that passes, or that
-//    a signal stops, writes nothing, and a wrong BFLOO_TEST_WORKERS, a `--parallel` flag or no
-//    spec file ends the run with a message and writes no log.
-// Exit codes: 0 every test passed; 1 a test failed, or the build, the built binary's start,
-// PostgreSQL, a wrong BFLOO_TEST_WORKERS or a `--parallel` flag did; 128 and the signal's number
-// when one stopped the run; another, the first failed lane's `bun test` code.
+//    stdout and stderr are pipes this script reads (as of 2026-11-23); a run that passes, or that a
+//    signal stops, writes nothing, and a wrong BFLOO_TEST_WORKERS or BFLOO_TEST_POSTGRES_VERSIONS,
+//    a `--parallel` flag, a suite for every major declared outside a spec file or in a
+//    `*.docker.spec.ts` one, or no spec file ends the run with a message and writes no log.
+// Exit codes: 0 every test passed (or a single major was asked for and no spec holds a suite for
+// every major: nothing ran); 1 a test failed, or the build, the built binary's start, PostgreSQL,
+// a wrong BFLOO_TEST_WORKERS or BFLOO_TEST_POSTGRES_VERSIONS, a `--parallel` flag or a suite for
+// every major declared outside a spec file or in a container-lane one did; 128 and the signal's
+// number when one stopped the run; another, the first failed lane's `bun test` code.
 //
 // The first line turns off Bun's own `.env` loading for this script: without it, Bun would read
 // the folder's `.env` into this process, and the environment handed to `bun test` would carry it
@@ -49,15 +68,20 @@ import { join } from 'node:path';
 import {
   BINARY_VARIABLE,
   HARNESS_VARIABLE,
+  imagesFrom,
   NOTES_VARIABLE,
   POSTGRES_SKIPPED_VARIABLE,
   POSTGRES_VARIABLE,
+  type PostgresMajor,
   type PostgresServer,
+  PRIMARY_MAJOR,
   PROGRESS_FAILURE_LOG,
   PROGRESS_FILES,
   PROGRESS_VARIABLE,
   SKIP_LOG_VARIABLE,
   TLS_SKIPPED_VARIABLE,
+  VERSIONS_VARIABLE,
+  WAITING_LOG_VARIABLE,
   WORKERS_VARIABLE
 } from './harness-env.ts';
 import { packageName } from './package-name.ts';
@@ -67,6 +91,7 @@ import {
   lastLines,
   pullImage,
   removeRunContainers,
+  requireMajor,
   startPostgres,
   sweepLeftovers,
   waitUntilReady
@@ -78,7 +103,6 @@ import {
   findBinarySpecs,
   findPostgresSpecs,
   findSpecFiles,
-  imageFrom,
   inCi,
   lanesOf,
   parallelProblem,
@@ -90,9 +114,24 @@ import {
   testCommand,
   workerCount
 } from './runner/plan.ts';
-import { makeCertificates, opensslProblem } from './runner/tls.ts';
+import { type Certificates, makeCertificates, opensslProblem } from './runner/tls.ts';
+import {
+  countFiles,
+  everyInContainerLaneProblem,
+  everyOutsideProblem,
+  findEverySpecs,
+  flagsOfPass,
+  laneOfPass,
+  type Pass,
+  planPasses,
+  primaryOnlyNote,
+  versionsOf,
+  waitingReport
+} from './runner/versions.ts';
 
-// The name of the quick lane, in what the script says and in the failure log
+// The name of the quick lane, in what the script says and in the failure log; another major's pass
+// names it `Quick lane, PostgreSQL 17` (`laneOfPass`), so a step is a quick lane when its name
+// starts with this
 const QUICK_LANE = 'Quick lane';
 
 // The name of the container lane, likewise
@@ -238,8 +277,10 @@ const env: Record<string, string | undefined> = {
 };
 
 // 0. What the run is asked to do, checked before anything starts: how many workers the quick lane
-// gets, which spec files the person's filters select, and the lane of each. A wrong number of
-// workers, or filters that select no file, end the run here, before a build or a container
+// gets, which PostgreSQL majors it takes, which spec files the person's filters select, the lane
+// of each, and from them the passes over the majors and the files each runs. A wrong number of
+// workers or a wrong version, filters that select no file, and a suite for every major declared
+// outside a spec file or in a container-lane one, end the run here, before a build or a container
 const workers = workerCount(process.env[WORKERS_VARIABLE], availableParallelism());
 if ('problem' in workers) {
   console.error(workers.problem);
@@ -253,6 +294,12 @@ if (parallel !== undefined) {
   console.error(parallel);
   process.exit(1);
 }
+// The PostgreSQL majors the run takes: a whole run all four, a run given a path or `-t` the primary
+const chosen = versionsOf(process.env[VERSIONS_VARIABLE], filters, flags);
+if ('problem' in chosen) {
+  console.error(chosen.problem);
+  process.exit(1);
+}
 // The spec files the filters select, split by the lane each runs in
 const lanes = lanesOf(selectFiles(findSpecFiles(folder), filters, folder));
 if (lanes.quick.length + lanes.container.length === 0) {
@@ -262,6 +309,38 @@ if (lanes.quick.length + lanes.container.length === 0) {
       : `No spec file matches ${filters.map((filter) => `'${filter}'`).join(', ')}.`
   );
   process.exit(1);
+}
+// The files that need PostgreSQL
+const postgresSpecs = findPostgresSpecs(folder);
+// Among them, any that is no spec yet declares a suite for every major: the other majors' passes
+// are found by spec files alone
+const everyOutside = findEverySpecs(
+  folder,
+  postgresSpecs.filter((path) => !path.endsWith('.spec.ts'))
+);
+if (everyOutside.length > 0) {
+  console.error(everyOutsideProblem(everyOutside));
+  process.exit(1);
+}
+// Among the selected container-lane files, any that holds a suite for every major: only the quick
+// lane runs on the other majors, so it would silently run on the primary major only
+const everyInContainerLane =
+  postgresSpecs.length > 0 ? findEverySpecs(folder, lanes.container) : [];
+if (everyInContainerLane.length > 0) {
+  console.error(everyInContainerLaneProblem(everyInContainerLane));
+  process.exit(1);
+}
+// The selected quick-lane files that hold a suite for every major (a package with no PostgreSQL
+// file has none)
+const everySpecs = postgresSpecs.length > 0 ? findEverySpecs(folder, lanes.quick) : [];
+// The passes: which majors run which files, a pass with none left out
+const passes = planPasses(chosen.majors, lanes, everySpecs);
+if (passes.length === 0) {
+  // A note, not an error: a run of one major that has nothing to run succeeds
+  console.log(
+    `No spec file holds a suite for every PostgreSQL major, so PostgreSQL ${chosen.majors.join(', ')} has nothing to run here.`
+  );
+  process.exit(0);
 }
 
 // How many workers the quick lane gets, taken out of the checked `workers` for the functions below
@@ -285,7 +364,7 @@ function reportFailure() {
     packageName: packageName(folder),
     folder,
     commit: commitOf(folder),
-    workers: steps.some((step) => step.name === QUICK_LANE) ? quickWorkers : undefined,
+    workers: steps.some((step) => step.name.startsWith(QUICK_LANE)) ? quickWorkers : undefined,
     flags,
     steps
   });
@@ -357,10 +436,17 @@ const skip = (kind: 'postgres' | 'tls', reason: string) => {
   skipping = { kind, reason, log };
 };
 
-// Removes the skip log's folder, its suites read or no longer wanted
-const removeSkipLog = () => {
+// The file describePostgres logs the suites that wait in, when the run has a pass on a major other
+// than the primary, where one can be skipped as waiting
+let waitingLog: string | undefined;
+
+// Removes the skip log's folder, and the waiting log's, their suites read or no longer wanted
+const removeLogs = () => {
   if (skipping !== undefined) {
     rmSync(join(skipping.log, '..'), { recursive: true, force: true });
+  }
+  if (waitingLog !== undefined) {
+    rmSync(join(waitingLog, '..'), { recursive: true, force: true });
   }
 };
 
@@ -371,12 +457,89 @@ const stopStarting = (signal: (typeof SIGNALS)[number]) => {
   if (run !== undefined) {
     removeRunContainers(run);
   }
-  removeSkipLog();
+  removeLogs();
   process.exit(SIGNAL_CODES[signal]);
 };
 
-// 2. A package whose specs use PostgreSQL: the server started for the run, or its suites skipped
-if (findPostgresSpecs(folder).length > 0) {
+// The passes the lanes of step 3 run: every pass of the plan, or the first alone where no Docker
+// runs here, as its suites are skipped (and listed once), not skipped again for each major
+let toRun: Pass[] = passes;
+
+// What a pass needs to start its server, set where Docker runs here: the machine's name, whether
+// the server has TLS, and what is made once for the run's servers (the certificates, the images),
+// which the first start makes
+let servers:
+  | {
+      host: string;
+      withTls: boolean;
+      made?: { images: Record<PostgresMajor, string>; certificates?: Certificates };
+    }
+  | undefined;
+
+// Starts the server of a pass's major in a container of the run, waits for it, checks its major,
+// and describes it to the specs (`BFLOO_TEST_POSTGRES`). The signals stop a start halfway cleanly
+// (`stopStarting`), then go back to `forward` for the tests. A failure ends the run, its container
+// removed first
+async function startServer(major: PostgresMajor): Promise<void> {
+  // 1. Only where Docker runs here: the script's own mistake otherwise
+  if (servers === undefined || run === undefined) {
+    throw new Error('A server was asked for where no Docker runs.');
+  }
+  const name = run;
+  forwardSignals(false);
+  for (const signal of SIGNALS) {
+    process.on(signal, stopStarting);
+  }
+
+  // 2. The server; any failure ends the run, its container gone
+  let server: PostgresServer;
+  try {
+    // 2a. Certificates made once, before the pull so a broken openssl fails the run without waiting
+    // for a download, and crashed runs' containers swept once
+    if (servers.made === undefined) {
+      const certificates = servers.withTls ? makeCertificates() : undefined;
+      sweepLeftovers(servers.host);
+      servers.made = {
+        images: imagesFrom(readFileSync(POSTGRES_DOCKERFILE, 'utf8')),
+        ...(certificates === undefined ? {} : { certificates })
+      };
+    }
+
+    // 2b. The pinned image of the major pulled
+    const image = servers.made.images[major];
+    await pullImage(image);
+
+    // 2c. The container started and waited for, and its major checked against its image's stage
+    server = await startPostgres(image, major, name, servers.made.certificates);
+    await waitUntilReady(server, () => hasStopped(name));
+    await requireMajor(server, major);
+  } catch (error) {
+    // A container that stopped says why in its last lines, read before it is removed
+    const said = hasStopped(name) ? lastLines(name) : '';
+    removeRunContainers(name);
+    removeLogs();
+    endFailed(
+      { name: 'PostgreSQL', exitCode: 1, output: '' },
+      `PostgreSQL didn't start, so its specs can't run. ` +
+        (major === PRIMARY_MAJOR ? '' : `It was the server of PostgreSQL ${major}. `) +
+        `${error instanceof Error ? error.message : String(error)}` +
+        (said === '' ? '' : `\nIts container's last lines:\n${said}`),
+      1
+    );
+  }
+
+  // 3. Started: the signals handed back to `forward`, for the tests, and the server described for
+  // the specs
+  for (const signal of SIGNALS) {
+    process.off(signal, stopStarting);
+  }
+  forwardSignals(true);
+  env[POSTGRES_VARIABLE] = JSON.stringify(server);
+}
+
+// 2. A package whose specs use PostgreSQL: the checks of Docker and openssl, once, and how a pass
+// starts its server; or its suites skipped
+if (postgresSpecs.length > 0) {
   // What keeps PostgreSQL from starting; in CI, no Docker fails the run, as CI runs every spec
   const problem = dockerProblem();
   if (problem !== undefined && inCi(process.env)) {
@@ -397,55 +560,26 @@ if (findPostgresSpecs(folder).length > 0) {
     );
   }
 
-  // No Docker here: every PostgreSQL suite skipped
+  // No Docker here: every PostgreSQL suite skipped, and only the first pass run, so the suites are
+  // skipped and listed once, not once for each major
   if (problem !== undefined) {
     skip('postgres', problem);
+    toRun = passes.slice(0, 1);
   } else {
     // Docker without openssl: the TLS suites skipped
     if (tlsProblem !== undefined) {
       skip('tls', tlsProblem);
     }
 
-    // The run's name, for its container's label, and the signals that stop a start halfway
+    // The run's name, for its containers' label, and what each pass's start needs; the suites that
+    // wait are logged where a pass on another major than the primary can skip one
     const host = hostname();
-    const name = runName(host, process.pid);
-    run = name;
-    forwardSignals(false);
-    for (const signal of SIGNALS) {
-      process.on(signal, stopStarting);
+    run = runName(host, process.pid);
+    servers = { host, withTls: tlsProblem === undefined };
+    if (passes.some(({ major }) => major !== PRIMARY_MAJOR)) {
+      waitingLog = join(mkdtempSync(join(tmpdir(), 'bfloo-test-waiting-')), 'waiting.txt');
+      env[WAITING_LOG_VARIABLE] = waitingLog;
     }
-
-    // The server: certificates, crashed runs' containers swept, the pinned image pulled, the
-    // container started and waited for; any failure ends the run, its container gone
-    let server: PostgresServer;
-    try {
-      // Before the pull, so a broken openssl fails the run without waiting for a download
-      const certificates = tlsProblem === undefined ? makeCertificates() : undefined;
-      sweepLeftovers(host);
-      const image = imageFrom(readFileSync(POSTGRES_DOCKERFILE, 'utf8'));
-      await pullImage(image);
-      server = await startPostgres(image, name, certificates);
-      await waitUntilReady(server, () => hasStopped(name));
-    } catch (error) {
-      // A container that stopped says why in its last lines, read before it is removed
-      const said = hasStopped(name) ? lastLines(name) : '';
-      removeRunContainers(name);
-      removeSkipLog();
-      endFailed(
-        { name: 'PostgreSQL', exitCode: 1, output: '' },
-        `PostgreSQL didn't start, so its specs can't run. ${error instanceof Error ? error.message : String(error)}` +
-          (said === '' ? '' : `\nIts container's last lines:\n${said}`),
-        1
-      );
-    }
-
-    // Started: the signals handed back to `forward`, for the tests, and the server described for
-    // the specs
-    for (const signal of SIGNALS) {
-      process.off(signal, stopStarting);
-    }
-    forwardSignals(true);
-    env[POSTGRES_VARIABLE] = JSON.stringify(server);
   }
 }
 
@@ -466,77 +600,137 @@ function sayLane(name: string, count: number, how: string) {
 // The stand-in `docker` the quick lane runs with, made when that lane runs
 let guard: DockerGuard | undefined;
 
-// 3. The tests, in two lanes. The quick lane first, with the stand-in `docker` first on its PATH;
-// then the container lane, with the real one, also when the quick lane failed, unless a signal
-// stopped the run. Each lane with no file is left out. The script's exit code is the first failed
-// lane's, or the signal's when one stopped the run, and the stand-in and the container are removed
-// however the lanes end. The files of both lanes are announced once, before the first starts, so
-// the total `verify` counts the done files against doesn't move when the second lane starts
-announceFiles(lanes.quick.length + lanes.container.length);
+// Runs one pass: the server of its major started where Docker runs here, then its lanes. The quick
+// lane first, with the stand-in `docker` first on its PATH; then, on the primary major's pass, the
+// container lane, with the real one, also when the quick lane failed, unless a signal stopped the
+// run. Each lane with no file is left out. The stand-in and the pass's container are removed
+// however its lanes end, so no more than one server of the run is up at a time.
+//
+// A lane of another major than the primary's is named for it (`Quick lane, PostgreSQL 17`), in what
+// the script says and in the failure log.
+//
+// Returns the first failed lane's exit code, 0 when none failed
+async function runPass({ major, files }: Pass): Promise<number> {
+  try {
+    // 1. The server of the pass's major, where Docker runs here
+    if (servers !== undefined) {
+      await startServer(major);
+    }
+
+    // 2. The quick lane: every file that starts no container, run together by the workers; on
+    // another major than the primary, only the tests of its version (`flagsOfPass`)
+    let quick = 0;
+    if (files.quick.length > 0) {
+      const name = laneOfPass(QUICK_LANE, major);
+      guard = makeDockerGuard();
+      sayLane(
+        name,
+        files.quick.length,
+        `${quickWorkers} ${quickWorkers === 1 ? 'worker' : 'workers'}`
+      );
+      const command = testCommand(
+        process.execPath,
+        files.quick,
+        flagsOfPass(flags, major),
+        quickWorkers
+      );
+      const ran = await runForwarding(command, withFirstOnPath(env, guard.folder));
+      quick = ran.exitCode;
+      steps.push({ name, command, exitCode: quick, output: ran.output });
+    }
+
+    // 3. The container lane: the files that start containers, one at a time, so Docker never
+    // boots more than one file's containers at once
+    let container = 0;
+    if (files.container.length > 0 && !stopped) {
+      const name = laneOfPass(CONTAINER_LANE, major);
+      sayLane(name, files.container.length, 'one at a time');
+      const command = testCommand(process.execPath, files.container, flags);
+      const ran = await runForwarding(command, env);
+      container = ran.exitCode;
+      steps.push({ name, command, exitCode: container, output: ran.output });
+    }
+    return quick === 0 ? container : quick;
+  } finally {
+    // 4. The stand-in and the pass's container gone, so the next pass starts alone
+    guard?.remove();
+    guard = undefined;
+    if (run !== undefined) {
+      removeRunContainers(run);
+    }
+  }
+}
+
+// A run given a path or `-t` says it took the primary major only when a selected file holds a suite
+// for every major: otherwise no other major could have run, and the note would be noise
+if (chosen.defaulted && everySpecs.length > 0) {
+  console.error(primaryOnlyNote());
+}
+
+// 3. The tests, in passes: each over one PostgreSQL major, in the order of the plan, the primary
+// major's first, which runs every selected file as a run on one server always did, then the other
+// majors', which run only the suites for every major, in the files that hold one. A failing lane
+// does not stop the next pass; the script's exit code is the first failed lane's, or the
+// signal's when one stopped the run. The files of every pass are announced once, before the first
+// starts, so the total `verify` counts the done files against doesn't move when another pass
+// starts
+announceFiles(countFiles(toRun));
 try {
-  // 3a. The quick lane: every file that starts no container, run together by the workers
-  let quick = 0;
-  if (lanes.quick.length > 0) {
-    guard = makeDockerGuard();
-    sayLane(
-      QUICK_LANE,
-      lanes.quick.length,
-      `${quickWorkers} ${quickWorkers === 1 ? 'worker' : 'workers'}`
-    );
-    const command = testCommand(process.execPath, lanes.quick, flags, quickWorkers);
-    const ran = await runForwarding(command, withFirstOnPath(env, guard.folder));
-    quick = ran.exitCode;
-    steps.push({ name: QUICK_LANE, command, exitCode: quick, output: ran.output });
+  // 3a. Each pass, stopped by a signal or by a script that broke itself; the first failure's code
+  let code = 0;
+  for (const pass of toRun) {
+    if (stopped) {
+      break;
+    }
+    const passed = await runPass(pass);
+    code = code === 0 ? passed : code;
   }
 
-  // 3b. The container lane: the files that start containers, one at a time, so Docker never boots
-  // more than one file's containers at once
-  let container = 0;
-  if (lanes.container.length > 0 && !stopped) {
-    sayLane(CONTAINER_LANE, lanes.container.length, 'one at a time');
-    const command = testCommand(process.execPath, lanes.container, flags);
-    const ran = await runForwarding(command, env);
-    container = ran.exitCode;
-    steps.push({ name: CONTAINER_LANE, command, exitCode: container, output: ran.output });
-  }
-
-  // 3c. The first lane that failed gives the code, unless a signal stopped the run, which keeps
+  // 3b. The first lane that failed gives the code, unless a signal stopped the run, which keeps
   // the signal's
   if (!stopped) {
-    process.exitCode = quick === 0 ? container : quick;
+    process.exitCode = code;
   }
 } catch (error) {
-  // 3d. A script that broke itself (a spawn that failed, say) is a failure with no test's name:
+  // 3c. A script that broke itself (a spawn that failed, say) is a failure with no test's name:
   // what it threw goes in the log, and the run ends with code 1 as an uncaught error would
   const said = error instanceof Error ? (error.stack ?? error.message) : String(error);
   console.error(said);
   steps.push({ name: 'The test script', exitCode: 1, output: said });
   process.exitCode = 1;
-} finally {
-  guard?.remove();
-  if (run !== undefined) {
-    removeRunContainers(run);
-  }
+}
+
+// The suites a log holds, one per line, as logged: a suite a pass over another major skips again
+// (the TLS ones) or that waits (every pass) is there once for each pass; none when no suite got as
+// far as logging
+function suitesLogged(file: string | undefined): string[] {
+  return file !== undefined && existsSync(file)
+    ? readFileSync(file, 'utf8').split('\n').filter(Boolean)
+    : [];
 }
 
 // 4. The suites skipped for want of PostgreSQL, or of its TLS, listed by name, as Bun's own summary
-// only counts them, and noted for verify's Tests line
-if (skipping !== undefined) {
-  // The suites the run logged, none when no suite got as far as logging, and the log gone
-  const suites = existsSync(skipping.log)
-    ? readFileSync(skipping.log, 'utf8').split('\n').filter(Boolean)
-    : [];
-  removeSkipLog();
+// only counts them, and noted for verify's Tests line; then the suites that wait to run on every
+// major, apart. Both logs read, then gone. The skipped ones once each here, as `skipReport` counts
+// what it is given; the waiting ones are made once by `waitingReport`
+const skippedSuites = [...new Set(suitesLogged(skipping?.log))];
+// The suites that wait, as logged, read before the logs go
+const waitingSuites = suitesLogged(waitingLog);
+removeLogs();
 
-  // The list for the person, and the note for verify's Tests line when verify runs the tests
-  if (suites.length > 0) {
-    const { list, note } = skipReport(suites, skipping.reason, skipping.kind);
-    console.log(`\n${list}`);
-    const notes = process.env[NOTES_VARIABLE];
-    if (notes !== undefined) {
-      appendFileSync(notes, `${note}\n`);
-    }
+// The list for the person, and the note for verify's Tests line when verify runs the tests
+if (skipping !== undefined && skippedSuites.length > 0) {
+  const { list, note } = skipReport(skippedSuites, skipping.reason, skipping.kind);
+  console.log(`\n${list}`);
+  const notes = process.env[NOTES_VARIABLE];
+  if (notes !== undefined) {
+    appendFileSync(notes, `${note}\n`);
   }
+}
+
+// The suites that wait, listed once, each with the TODO that says why
+if (waitingSuites.length > 0) {
+  console.log(`\n${waitingReport(waitingSuites)}`);
 }
 
 // 5. A run that failed leaves its log, whose path is the last line the script prints

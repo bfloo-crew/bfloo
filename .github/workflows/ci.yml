@@ -1,11 +1,12 @@
 # Checks a pull request on every push, and on demand from the Actions tab. `Checks` is a required
 # check on main, and a required check must report on each new commit, or the pull request waits
 # for it forever. The first run took 35 s (2026-10-16), billed as one minute; from 2026-10-18 the
-# tests also pull a PostgreSQL image of about 115 MB into the runner's Docker and start it, so a
-# run takes longer. The repository is private (as of 2026-11-23), so every run's minutes count
-# against the organisation's 3,000 free minutes a month (measured 2026-11-11, on GitHub's Team
-# plan). The PostgreSQL specs need that Docker, and their TLS specs the runner's own openssl:
-# without either, the run fails rather than skip them.
+# tests also pull a PostgreSQL image into the runner's Docker and start it (the primary major's, 16,
+# one of the four that packages/test-harness/postgres.Dockerfile pins), so a run takes longer. The
+# repository is private (as of 2026-11-23), so every run's minutes count against the
+# organisation's 3,000 free minutes a month (measured 2026-11-11, on GitHub's Team plan). The
+# PostgreSQL specs need that Docker, and their TLS specs the runner's own openssl: without either,
+# the run fails rather than skip them.
 #
 # One job on purpose: GitHub bills every job for at least a minute.
 name: CI
@@ -29,7 +30,10 @@ jobs:
     # skipped on a draft counts as passed, and a draft can't merge anyway
     if: ${{ github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # The limit stops a run that hangs. It leaves room for the PostgreSQL specs whose result
+    # depends on the server's version, which run on four majors, 15 to 18, each on a server of its
+    # own, one after the other, on a runner with fewer cores than a laptop
+    timeout-minutes: 20
     permissions:
       contents: read
     env:

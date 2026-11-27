@@ -24,7 +24,13 @@ import {
 } from './playground.ts';
 
 // A server as the playground's container gives it, its password needing encoding in an address
-const SERVER = { host: '127.0.0.1', port: 55_001, user: 'postgres', password: 'p@ss word' };
+const SERVER = {
+  host: '127.0.0.1',
+  port: 55_001,
+  user: 'postgres',
+  password: 'p@ss word',
+  major: 16
+} as const;
 
 // What one entry of a test's folder is: a folder the script marked, a folder of the person's, a
 // file, or a folder whose marker holds other words

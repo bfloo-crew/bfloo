@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { Client } from 'pg';
 
+import { imagesFrom, type PostgresMajor, PRIMARY_MAJOR } from '../harness-env.ts';
 import { describePostgres } from '../postgres.ts';
 import {
   hasImage,
@@ -16,17 +17,26 @@ import {
   labelledContainers,
   pullImage,
   removeRunContainers,
+  requireMajor,
   startPostgres,
   sweepLeftovers,
   waitUntilReady
 } from './container.ts';
-import { imageFrom, POSTGRES_DOCKERFILE, RUN_LABEL } from './plan.ts';
+import { POSTGRES_DOCKERFILE, RUN_LABEL } from './plan.ts';
 
 // A label key of the spec's own, apart from the test runs' and the playgrounds'
 const LABEL = 'bfloo-test.label-spec';
 
 // The run's image, which the test script has pulled before any spec runs
-const IMAGE = imageFrom(readFileSync(POSTGRES_DOCKERFILE, 'utf8'));
+const IMAGE = imagesFrom(readFileSync(POSTGRES_DOCKERFILE, 'utf8'))[PRIMARY_MAJOR];
+
+// A major other than the primary, which the server does not run
+const OTHER_MAJOR: PostgresMajor = PRIMARY_MAJOR === 17 ? 18 : 17;
+
+// What a failure says: its message, or the failure itself when it is no error
+function messageOf(failure: unknown): unknown {
+  return failure instanceof Error ? failure.message : failure;
+}
 
 // Docker is there wherever the run started its PostgreSQL
 describePostgres('a container labelled apart from the test runs', () => {
@@ -35,7 +45,7 @@ describePostgres('a container labelled apart from the test runs', () => {
     onTestFinished(() => {
       removeRunContainers(name, LABEL);
     });
-    await startPostgres(IMAGE, name, undefined, LABEL);
+    await startPostgres(IMAGE, PRIMARY_MAJOR, name, undefined, LABEL);
     const [started] = labelledContainers(LABEL).filter(({ value }) => value === name);
 
     sweepLeftovers(hostname());
@@ -62,7 +72,7 @@ describePostgres('a container started without certificates', () => {
     onTestFinished(() => {
       removeRunContainers(name, LABEL);
     });
-    const server = await startPostgres(IMAGE, name, undefined, LABEL);
+    const server = await startPostgres(IMAGE, PRIMARY_MAJOR, name, undefined, LABEL);
     await waitUntilReady(server, () => hasStopped(name, LABEL));
     const client = new Client({ ...server, database: 'postgres' });
     await client.connect();
@@ -71,6 +81,23 @@ describePostgres('a container started without certificates', () => {
     await client.end();
 
     expect(rows).toEqual([{ max_connections: '300' }]);
+  });
+
+  test('is accepted for the major it runs and refused for another', async () => {
+    const name = randomUUID();
+    onTestFinished(() => {
+      removeRunContainers(name, LABEL);
+    });
+    const server = await startPostgres(IMAGE, PRIMARY_MAJOR, name, undefined, LABEL);
+    await waitUntilReady(server, () => hasStopped(name, LABEL));
+
+    const accepted = await requireMajor(server, PRIMARY_MAJOR);
+    const refused = await requireMajor(server, OTHER_MAJOR).catch(messageOf);
+
+    expect({ accepted, refused }).toEqual({
+      accepted: undefined,
+      refused: expect.stringContaining(`chosen for PostgreSQL ${OTHER_MAJOR}`)
+    });
   });
 });
 
@@ -98,7 +125,7 @@ describePostgres('a removed container', () => {
     onTestFinished(() => {
       removeRunContainers(name, LABEL);
     });
-    await startPostgres(IMAGE, name, undefined, LABEL);
+    await startPostgres(IMAGE, PRIMARY_MAJOR, name, undefined, LABEL);
     const [started] = labelledContainers(LABEL).filter(({ value }) => value === name);
     const volumes = volumesOf(started?.id ?? '');
 
@@ -120,10 +147,13 @@ describePostgres('hasImage and a quiet pullImage', () => {
   });
 
   test('fails quietly with what Docker said', async () => {
-    expect(await pullImage(INVALID, true).catch((error: unknown) => error)).toEqual(
+    // The tries wait for nothing, so the spec doesn't wait out the real pauses between them
+    const failure = await pullImage(INVALID, true, async () => {}).catch((error: unknown) => error);
+
+    expect(failure).toEqual(
       new Error(
-        `docker pull ${INVALID} failed, or took more than five minutes: check the network, then ` +
-          'try again. Docker said: invalid reference format: repository name ' +
+        `docker pull ${INVALID} failed, tried 3 times (a try takes five minutes at most): check ` +
+          'the network, then try again. Docker said: invalid reference format: repository name ' +
           '(library/BFLOO_NOT_AN_IMAGE) must be lowercase'
       )
     );

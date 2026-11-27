@@ -22,10 +22,12 @@ comment that you're on it, and open a draft pull request early.
 - **Node**, at the version in `.nvmrc`, for ESLint, Prettier and the type checker, which run on
   Node.
 - **Git.** `bun install` sets up the repository's git hooks.
-- **Docker**, running, for the specs that need PostgreSQL: the tests start a PostgreSQL 16
-  container for the run, pulling its image (about 115 MB as of 2026-10-18) the first time, and
-  remove it after. Without Docker those specs are skipped, and `bun run verify` says how many; CI
-  runs them all. The playground, below, needs it too.
+- **Docker**, running, for the specs that need PostgreSQL: the tests start a PostgreSQL container
+  for each major they run on, 15 to 18, one at a time, pulling the four images the first time
+  (about 460 MB in all, as of 2026-11-25), and remove each after. A run of one file
+  (`bun run --filter … test <file>`) takes PostgreSQL 16 only;
+  `BFLOO_TEST_POSTGRES_VERSIONS=all` takes the four. Without Docker those specs are skipped, and
+  `bun run verify` says how many; CI runs them all. The playground, below, needs it too.
 - **openssl**, for the TLS specs: the tests make the server's certificates with it. macOS has
   one; on Linux, install the `openssl` package where it's missing; on Windows, put Git for
   Windows' `usr\bin` on the PATH. Without it those specs are skipped, and `bun run verify` says
@@ -35,7 +37,8 @@ comment that you're on it, and open a draft pull request early.
   another number, such as the 2 of CI's runner, set `BFLOO_TEST_WORKERS` to a positive whole number:
   `BFLOO_TEST_WORKERS=2 bun run test`. The results never depend on it, only the time. A spec that
   runs `docker` itself is named `*.docker.spec.ts` (`docs/testing/README.md`, "Lanes and
-  workers").
+  workers"). `BFLOO_TEST_POSTGRES_VERSIONS` (`all` or one major, `15` to `18`) picks the
+  PostgreSQL majors a run takes (`docs/testing/README.md`, "Lanes and workers").
 
 ## Making a change
 

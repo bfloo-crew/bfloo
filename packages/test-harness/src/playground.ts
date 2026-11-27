@@ -3,8 +3,9 @@
 // bfloo by hand. It is never part of the binary. Run bare, it:
 // 1. claims a folder, ~/bfloo-playground/<n>, the next number no folder or container holds;
 // 2. builds bfloo, so the command it prints runs the code as it is;
-// 3. starts a PostgreSQL 16 container from the harness's pinned image, pulled once, on a port
-//    Docker picks on 127.0.0.1, labelled as a playground's, so a test run's sweep never removes it;
+// 3. starts a PostgreSQL container of the primary major (`PRIMARY_MAJOR`), from the harness's
+//    pinned image, pulled once, on a port Docker picks on 127.0.0.1, labelled as a playground's,
+//    so a test run's sweep never removes it;
 // 4. makes the folder a project for it, a git repository of its own, the address in a .env;
 // 5. says where it is, how to run bfloo there, and how to clean up, then exits: the database keeps
 //    running in Docker until the clean-up.
@@ -24,6 +25,7 @@ import { styleText } from 'node:util';
 
 import { progressOn, type Task, wantsColour } from '@bfloo/terminal';
 
+import { imagesFrom, PRIMARY_MAJOR } from './harness-env.ts';
 import {
   dockerProblem,
   hasImage,
@@ -32,10 +34,11 @@ import {
   lastLines,
   pullImage,
   removeRunContainers,
+  requireMajor,
   startPostgres,
   waitUntilReady
 } from './runner/container.ts';
-import { binaryPath, imageFrom, PLAYGROUND_LABEL, POSTGRES_DOCKERFILE } from './runner/plan.ts';
+import { binaryPath, PLAYGROUND_LABEL, POSTGRES_DOCKERFILE } from './runner/plan.ts';
 import {
   claimFolder,
   makePlayground,
@@ -127,20 +130,23 @@ async function create(): Promise<void> {
     await buildBfloo();
     succeed('Built bfloo');
 
-    // 6. The image the tests pin, pulled once on this machine (about 115 MB, as of 2026-10-18)
-    const image = imageFrom(readFileSync(POSTGRES_DOCKERFILE, 'utf8'));
+    // 6. The primary major's image the tests pin, pulled once on this machine
+    const image = imagesFrom(readFileSync(POSTGRES_DOCKERFILE, 'utf8'))[PRIMARY_MAJOR];
+    const words = `PostgreSQL ${PRIMARY_MAJOR}`;
     if (!hasImage(image)) {
       const started = performance.now();
-      begin('Pulling PostgreSQL 16 (about 115 MB), once on this machine…');
+      begin(`Pulling ${words}, once on this machine…`);
       await pullImage(image, true);
-      succeed(`Pulled PostgreSQL 16 in ${Math.round((performance.now() - started) / 1000)} s`);
+      succeed(`Pulled ${words} in ${Math.round((performance.now() - started) / 1000)} s`);
     }
 
-    // 7. The database, labelled with the playground's name, and waited for
-    begin('Starting PostgreSQL 16…');
-    const server = await startPostgres(image, name, undefined, PLAYGROUND_LABEL);
+    // 7. The database, labelled with the playground's name, waited for, and checked to be the
+    // major its image was chosen for
+    begin(`Starting ${words}…`);
+    const server = await startPostgres(image, PRIMARY_MAJOR, name, undefined, PLAYGROUND_LABEL);
     await waitUntilReady(server, () => hasStopped(name, PLAYGROUND_LABEL));
-    succeed(`PostgreSQL 16 on ${server.host}:${server.port}`);
+    await requireMajor(server, PRIMARY_MAJOR);
+    succeed(`${words} on ${server.host}:${server.port}`);
 
     // 8. Its project, a git repository of its own where git is installed and works
     begin('Making the project…');

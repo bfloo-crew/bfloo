@@ -1,5 +1,9 @@
 // Test only: what the test script (run.ts) tells the spec files it runs, and what verify tells the
-// test script, through their environment, and the check the helpers make before they rely on it
+// test script, through their environment, and the check the helpers make before they rely on it;
+// and what the scripts and the specs share about the PostgreSQL images (the majors the tests run
+// on, the primary one, the reader of the Dockerfile that pins them, and the variable that picks the
+// majors a run takes), here because runner/ reads nothing else of the harness and the specs'
+// helpers read nothing of runner/
 
 /** The variable the test script sets to `1` for every spec file it runs. */
 export const HARNESS_VARIABLE = 'BFLOO_TEST_HARNESS';
@@ -9,8 +13,9 @@ export const BINARY_VARIABLE = 'BFLOO_TEST_BINARY';
 
 /**
  * The variable holding the PostgreSQL server the test script started for this run, as JSON:
- * `{ "host": "127.0.0.1", "port": 55830, "user": "postgres", "password": "…" }`, and `"tls"` with
- * `"authority"`, `"otherAuthority"`, `"names"` and `"expired"` when it has TLS.
+ * `{ "host": "127.0.0.1", "port": 55830, "user": "postgres", "password": "…", "major": 16 }`, and
+ * `"tls"` with `"authority"`, `"otherAuthority"`, `"names"` and `"expired"` when it has TLS. A run
+ * of several passes describes the server of the pass each spec file runs in.
  */
 export const POSTGRES_VARIABLE = 'BFLOO_TEST_POSTGRES';
 
@@ -47,6 +52,8 @@ export interface PostgresServer {
   user: string;
   /** The superuser's password, made for the run or the playground. */
   password: string;
+  /** The PostgreSQL major it runs, the one its container was started for. */
+  major: PostgresMajor;
   /** Its TLS, when it has it: left out when the run had no openssl to make the certificates. */
   tls?: ServerTls;
 }
@@ -68,6 +75,23 @@ export const TLS_SKIPPED_VARIABLE = 'BFLOO_TEST_TLS_SKIPPED';
  * `<spec file> > <suite>` per line, for the test script to list after the run.
  */
 export const SKIP_LOG_VARIABLE = 'BFLOO_TEST_SKIP_LOG';
+
+/**
+ * The variable holding the file where `describePostgres` adds each suite that waits, one
+ * `<spec file> > <suite>: <TODO text>` per line (the text is the suite's `waits` option), for the
+ * test script to list once, apart from the suites skipped, at the end of the run. A suite waits
+ * when it runs on every PostgreSQL major but cannot yet, and so is skipped on every major but the
+ * primary one.
+ */
+export const WAITING_LOG_VARIABLE = 'BFLOO_TEST_WAITING_LOG';
+
+/**
+ * The variable that sets which PostgreSQL majors the run takes: `all` for every one of
+ * {@link POSTGRES_MAJORS}, or one major (`15`, `16`, `17` or `18`). Left out, a whole run (no path
+ * filter and no test name pattern among the person's arguments) takes all of them, and a run
+ * given either takes the primary major only. Any other value ends the run with exit code 1.
+ */
+export const VERSIONS_VARIABLE = 'BFLOO_TEST_POSTGRES_VERSIONS';
 
 /**
  * The variable holding the file where the test script adds a line about the run that `verify`
@@ -117,10 +141,129 @@ export const WORKERS_VARIABLE = 'BFLOO_TEST_WORKERS';
 export const TEST_ROLE_PREFIX = 'bfloo_test_';
 
 /**
- * What the name of a role begins with for the server to refuse it without TLS, the test script's
- * access rules: `testRole`'s kind `tls_only`.
+ * The name of the group role the server refuses without TLS, in the test script's access rules
+ * (`hostnossl all +<group> all reject`, which every major reads): `testRole`'s kind `tls_only`
+ * makes its role a member. The container creates the group once, when it starts with TLS; it begins
+ * with {@link TEST_ROLE_PREFIX}, so a spec that reads every role leaves it out.
  */
-export const TLS_ONLY_ROLE_PREFIX = `${TEST_ROLE_PREFIX}tls_only_`;
+export const TLS_ONLY_GROUP = `${TEST_ROLE_PREFIX}tls_only`;
+
+/**
+ * The PostgreSQL majors the tests run on, in the order the Dockerfile's stages (`pg15` to `pg18`)
+ * come: the one list, which {@link PostgresMajor} and {@link imagesFrom} read.
+ */
+export const POSTGRES_MAJORS = [15, 16, 17, 18] as const;
+
+/** One of the {@link POSTGRES_MAJORS}. */
+export type PostgresMajor = (typeof POSTGRES_MAJORS)[number];
+
+/**
+ * The major a run takes where one server is meant: the version the CLI supports (as of
+ * 2026-11-25), which the specs run on by default.
+ */
+export const PRIMARY_MAJOR: PostgresMajor = 16;
+
+/**
+ * Reads a major from a value that comes from outside the code (the server's JSON, a variable).
+ *
+ * @param value - The value, such as `17` or `'17'`; any other text, number or type is no major.
+ * @returns The major of {@link POSTGRES_MAJORS} it names, or `undefined` when it names none.
+ */
+export function postgresMajorOf(value: unknown): PostgresMajor | undefined {
+  // Compared with each major's own text, so `'017'` or `'17.0'` name none
+  return POSTGRES_MAJORS.find((major) => major === value || String(major) === value);
+}
+
+/**
+ * Words the version that ends the title of a suite declared `versions: 'every'`, so a failure
+ * names its version. The one place the suffix is written: `describePostgres` appends it to the
+ * title and {@link versionPatternOf} matches it, so the two cannot drift.
+ *
+ * @param major - The major of the server the suite runs on.
+ * @returns The suffix, such as `(PostgreSQL 17)`.
+ */
+export function versionSuffixOf(major: PostgresMajor): string {
+  return `(PostgreSQL ${major})`;
+}
+
+/**
+ * Builds the test name pattern that matches the suites of one major: the {@link versionSuffixOf}
+ * of the major, escaped so Bun reads it as a regular expression that means the text itself.
+ *
+ * @param major - The major whose suites the pattern picks.
+ * @returns The pattern, such as `\(PostgreSQL 17\)`.
+ */
+export function versionPatternOf(major: PostgresMajor): string {
+  return versionSuffixOf(major).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// What a stage's image reads as: PostgreSQL's alpine image, its tag's major, pinned by digest
+const STAGE_IMAGE = /^postgres:(\d+)-alpine@sha256:[0-9a-f]{64}$/;
+
+// What a `FROM` line reads as: the image, and the stage's name when it has one
+const FROM_LINE = /^FROM\s+(\S+)(?:\s+AS\s+(\S+))?\s*$/gim;
+
+/**
+ * Reads the PostgreSQL images the harness's Dockerfile pins. It holds exactly four stages, `pg15`
+ * to `pg18` in that order, each `FROM postgres:<major>-alpine@sha256:<digest> AS pg<major>`, the
+ * tag's major the stage's own, so a digest pinned under the wrong stage is refused here and not
+ * found by a failing run. A record, not a map, so that reading one image needs no check for a
+ * missing major: the type holds all four.
+ *
+ * @param text - The Dockerfile's text.
+ * @returns The image of each major, such as `postgres:16-alpine@sha256:…`.
+ * @throws {Error} When the stages aren't exactly these four, in order, or one's image isn't as
+ * above; the message says which.
+ */
+export function imagesFrom(text: string): Record<PostgresMajor, string> {
+  // 1. Every `FROM` line, past the comments, which must be one for each major
+  const stages = [...text.matchAll(FROM_LINE)].flatMap((match) =>
+    match[1] === undefined ? [] : [{ image: match[1], name: match[2] }]
+  );
+  if (stages.length !== POSTGRES_MAJORS.length) {
+    throw new Error(
+      `The Dockerfile names ${stages.length} stages on FROM lines, not ${POSTGRES_MAJORS.length}: ` +
+        `one for each of PostgreSQL ${POSTGRES_MAJORS.join(', ')}, named ${POSTGRES_MAJORS.map((major) => `pg${major}`).join(', ')}.`
+    );
+  }
+
+  // 2. The four images, by major, each stage checked in its place (step 1 counted the stages)
+  return {
+    15: stageImage(1, 15, stages[0]),
+    16: stageImage(2, 16, stages[1]),
+    17: stageImage(3, 17, stages[2]),
+    18: stageImage(4, 18, stages[3])
+  };
+}
+
+// The image of one stage, which must be named for its major, its image pinned for that same major
+function stageImage(
+  position: number,
+  major: PostgresMajor,
+  stage: { image: string; name: string | undefined } | undefined
+): string {
+  // 1. The stage's name, which is its place in the order
+  if (stage?.name !== `pg${major}`) {
+    throw new Error(
+      `Stage ${position} of the Dockerfile is ${stage?.name === undefined ? 'unnamed' : `named ${stage.name}`}, ` +
+        `not pg${major}: the stages come in order, pg15 to pg18, each once.`
+    );
+  }
+
+  // 2. The image's form, and its tag, which must be the major written plainly (not `016`)
+  const tag = STAGE_IMAGE.exec(stage.image)?.[1];
+  if (tag === undefined) {
+    throw new Error(
+      `Stage pg${major} names ${stage.image}, not postgres:${major}-alpine@sha256:<64 hexadecimal digits>.`
+    );
+  }
+  if (tag !== String(major)) {
+    throw new Error(
+      `Stage pg${major} names ${stage.image}, an image of PostgreSQL ${tag}: a stage's tag is its own major.`
+    );
+  }
+  return stage.image;
+}
 
 /** The command that runs a package's tests through the test script. */
 export const TEST_COMMAND = 'bun run test';

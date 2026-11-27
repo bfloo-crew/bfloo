@@ -14,7 +14,7 @@ The commands these guides take their examples from are `bfloo init`, `bfloo env`
   outside it: no file written, no child process, no database, no network, no real time, and no
   environment the test didn't build. Milliseconds each. [How to write one](unit.md).
 - **Integration tests** ask: **does our code agree with the real thing?** Our modules against real
-  files in a throwaway folder, a real git, and a real PostgreSQL 16 in Docker. A test takes
+  files in a throwaway folder, a real git, and a real PostgreSQL in Docker (15 to 18 for the specs that depend on the version). A test takes
   milliseconds once the real things are up; starting them costs seconds, once per run.
   [How to write one](integration.md).
 - **Binary tests** ask: **does `bfloo`, as it ships, do what a person sees?** The compiled binary,
@@ -169,8 +169,8 @@ A test sits beside the code it covers, under `src/`, and its name says which kin
 - **What every package's tests share** lives in `@bfloo/test-harness`: the test script, the setup
   every spec file gets, and the helpers for temporary folders, PostgreSQL and the binary. When
   `bun run verify` runs the tests, the test script writes to a file `verify` names
-  (`BFLOO_TEST_PROGRESS`) how many spec files both lanes will run, once, as the first lane starts,
-  and the setup adds a line as each test ends and as each spec file ends, so `verify` can show the
+  (`BFLOO_TEST_PROGRESS`) how many spec files the lanes of all passes will run, once, before the
+  first pass starts, and the setup adds a line as each test ends and as each spec file ends, so `verify` can show the
   tests passed and the files done out of the total (`@bfloo/cli · 1,367 passed · 42 of 127 files`),
   and the path of the log of a failed run ([the log of a failed run](#the-log-of-a-failed-run));
   they write nothing otherwise.
@@ -209,8 +209,20 @@ The script lists the package's spec files itself and runs them in two lanes, eac
   file at a time**, so Docker never boots more than one file's containers at once. It runs also
   when the quick lane failed, so one run shows every failure.
 - **A lane with no file is not run.** The script's exit code is the first lane's that failed; a
-  signal stops the run, and no lane starts after it. The package's PostgreSQL container, started
-  once before both, is removed however the lanes end.
+  signal stops the run, and no lane starts after it. The primary pass's container is removed
+  however its lanes end; each other pass's container is removed before the next starts.
+- **Passes over PostgreSQL majors.** The lanes above are the pass over the primary major (16). A
+  run also makes a pass over each other major (15, 17, 18), with a server of that major, one at a
+  time, when a spec file holds a suite declared `describePostgres(…, { versions: 'every' })`: that
+  pass runs the quick-lane files that hold one, named `Quick lane, PostgreSQL 17`, and in them
+  only the tests of the suites whose title ends with its version (it adds a test name pattern,
+  joined to the person's own `-t` when there is one), so the file's other suites run on 16 only; a
+  pass with no such file is skipped, with no Docker call. A whole run (no path and no `-t`) takes
+  all four majors; a run given a path or `-t` takes 16, and says so when a selected spec file holds
+  an `every` suite; **`BFLOO_TEST_POSTGRES_VERSIONS`**, `all` or one major (`15` to `18`),
+  overrides both (empty counts as unset), and any other value is refused with exit code 1. A
+  failing lane does not stop the next pass. A suite with a `waits` option runs on 16 only, and the
+  run lists it at its end.
 - **A guard keeps docker out of the quick lane.** The quick lane runs with a stand-in `docker` first
   on its `PATH`, made in a temporary folder for the run and removed after it, which writes "This
   spec runs docker: name it \*.docker.spec.ts, so it runs in the container lane." to stderr and
@@ -227,7 +239,7 @@ The script lists the package's spec files itself and runs them in two lanes, eac
   `--pass-with-no-tests` to both lanes: a lane the pattern matches nothing in passes. The cost: a
   pattern that matches no test anywhere also exits with 0, so read the counts Bun prints.
 - **Every spec file runs at the same time as others**, so it shares nothing with them but the
-  package's one PostgreSQL server and the machine: see
+  package's PostgreSQL server of the pass and the machine: see
   [integration.md](integration.md#speed-and-flakiness) for what that asks of a spec.
 
 ### The log of a failed run
@@ -251,8 +263,9 @@ Log of this failed run: /path/to/repo/.test-failures/2026-11-23T141502Z-bfloo-cl
   the **whole** output of each step that failed, untrimmed and without colour codes.
 - **A failure with no test's name** (a build that broke, a spec file that failed to load, the
   runner crashing, no Docker in CI) gets a log too, with what it printed. A wrong
-  `BFLOO_TEST_WORKERS`, a `--parallel` flag or no spec file ends the run with a message and writes
-  no log.
+  `BFLOO_TEST_WORKERS`, a wrong `BFLOO_TEST_POSTGRES_VERSIONS`, a `--parallel` flag, a suite for
+  every major declared outside a spec file or in a `*.docker.spec.ts` one, or no spec file ends the
+  run with a message and writes no log.
 - **Plain output.** Because the script keeps each lane's output, Bun's output on a terminal is
   plain and has no per-test lines, as under `verify`.
 - **A passing run, or one a signal stopped, writes nothing and prints nothing about a log.**
