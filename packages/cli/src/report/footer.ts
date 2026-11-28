@@ -23,6 +23,12 @@ export interface FooterNotes {
    * left out for the default's and a gate's.
    */
   source?: Words;
+  /**
+   * The image the config gave the throwaway, which bfloo started it from, put after the version
+   * with where it came from (as of 2026-11-28); left out when the option, the pinned image or a
+   * database given set the throwaway.
+   */
+  image?: string;
   /** Lines to end the footer with, such as a gate's note of a config key it did not follow. */
   after?: readonly Line[];
 }
@@ -62,7 +68,10 @@ export function reportFooter(
 ): Line[] {
   // 1. The warning of submodules, then which PostgreSQL it ran on: they hold for the whole report
   const warnings: Line[] = submodules ? [[mark('warn'), ' ', ...submodulesWords()]] : [];
-  const replayed = footerLines([...warnings, replayedWords(engineVersion, notes.source)]);
+  const replayed = footerLines([
+    ...warnings,
+    replayedWords(engineVersion, notes.source, notes.image)
+  ]);
 
   // 2. A line for each table left out, and the rest counted
   const lines = leftOut

@@ -66,7 +66,9 @@ updates:
 
   # The four images in packages/test-harness/postgres.Dockerfile (PostgreSQL 15 to 18), which only
   # names them: a new build of the same tag comes as a new digest, and fails the CLI's
-  # POSTGRES_IMAGES spec until that table moves with it, on purpose
+  # POSTGRES_IMAGES spec until that table moves with it, on purpose. The folder's
+  # supabase.Dockerfile, which pins Supabase's image for the local-only Supabase spec, is read the
+  # same way: a new digest or tag is a pull request to read, and the spec is run by hand on it
   - package-ecosystem: 'docker'
     directory: '/packages/test-harness'
     schedule:
@@ -83,4 +85,8 @@ updates:
       # The stages are chosen majors (as of 2026-11-25): only their digests are updated, and a
       # major is added or dropped by a decision, never by a bump
       - dependency-name: 'postgres'
+        update-types: ['version-update:semver-major']
+      # The same for Supabase's image (as of 2026-11-28): its major is the one the Supabase spec's
+      # config says, and a newer major is chosen, not bumped into
+      - dependency-name: 'supabase/postgres'
         update-types: ['version-update:semver-major']

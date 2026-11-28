@@ -418,7 +418,7 @@ describe('readConfig', () => {
             line: 2,
             column: 30,
             path: 'databases.main.file',
-            message: "Unknown key 'file': the keys here are schemas and version."
+            message: "Unknown key 'file': the keys here are schemas, version and image."
           }
         ]
       });
@@ -433,7 +433,7 @@ describe('readConfig', () => {
             line: 2,
             column: 30,
             path: 'databases.main.port',
-            message: "Unknown keys 'port' and 'tls': the keys here are schemas and version."
+            message: "Unknown keys 'port' and 'tls': the keys here are schemas, version and image."
           }
         ]
       });
@@ -479,7 +479,7 @@ describe('readConfig', () => {
             line: 4,
             column: 5,
             path: `databases.main.${retired}`,
-            message: `Unknown key '${retired}': the keys here are schemas and version.`
+            message: `Unknown key '${retired}': the keys here are schemas, version and image.`
           }
         ]
       });
@@ -545,6 +545,69 @@ describe('readConfig', () => {
       expect(firstProblem(`${KEYED}    version: ${written}\n${ENVIRONMENTS}`)).toMatchObject({
         message: 'version must be a PostgreSQL major from 15 to 18.',
         fix: ['version: 17']
+      });
+    });
+
+    describe('image', () => {
+      test('reads the key as the image the throwaway starts from, beside version', () => {
+        expect(
+          readPlain(
+            `${KEYED}    version: 17\n    image: supabase/postgres:17.12.0.002\n${ENVIRONMENTS}`
+          )
+        ).toEqual({
+          config: {
+            databases: {
+              main: { schemas: ['public'], version: 17, image: 'supabase/postgres:17.12.0.002' }
+            },
+            environments: { local: { connections: { main: { url: { env: 'DATABASE_URL' } } } } }
+          }
+        });
+      });
+
+      test('reads a database without the key as one with no image', () => {
+        expect(readPlain(`${KEYED}${ENVIRONMENTS}`)).toEqual({
+          config: {
+            databases: { main: { schemas: ['public'] } },
+            environments: { local: { connections: { main: { url: { env: 'DATABASE_URL' } } } } }
+          }
+        });
+      });
+
+      test.each([
+        { kind: 'empty text', written: '""', echo: "''" },
+        { kind: 'text with a space', written: '"postgres 17"', echo: "'postgres 17'" },
+        { kind: 'text with a leading dash', written: '"--privileged"', echo: "'--privileged'" },
+        { kind: 'a number', written: '17', echo: "'17'" },
+        { kind: 'a boolean', written: 'true', echo: "'true'" }
+      ])('refuses image written as $kind, echoing the value, with the fix', ({ written, echo }) => {
+        expect(readPlain(`${KEYED}    image: ${written}\n${ENVIRONMENTS}`)).toEqual({
+          problems: [
+            {
+              line: 4,
+              column: 12,
+              path: 'databases.main.image',
+              message: `image must be the name of a Docker image, as text with no spaces and no leading dash, not ${echo}.`,
+              fix: ['image: postgres:17-alpine']
+            }
+          ]
+        });
+      });
+
+      test.each([
+        { kind: 'a list', written: '[postgres]' },
+        { kind: 'a mapping', written: '{ name: postgres }' }
+      ])('refuses image written as $kind, without an echo', ({ written }) => {
+        expect(firstProblem(`${KEYED}    image: ${written}\n${ENVIRONMENTS}`)).toMatchObject({
+          message:
+            'image must be the name of a Docker image, as text with no spaces and no leading dash.',
+          fix: ['image: postgres:17-alpine']
+        });
+      });
+
+      test('says no major: an image beside a version the image does not run is read as written', () => {
+        expect(
+          readPlain(`${KEYED}    version: 15\n    image: postgres:18-alpine\n${ENVIRONMENTS}`)
+        ).toMatchObject({ config: { databases: { main: { version: 15 } } } });
       });
     });
 
@@ -1488,7 +1551,7 @@ describe('readConfig', () => {
           line: 3,
           column: 38,
           path: 'databases.main.file',
-          message: "Unknown key 'file': the keys here are schemas and version."
+          message: "Unknown key 'file': the keys here are schemas, version and image."
         },
         {
           line: 7,

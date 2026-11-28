@@ -34,6 +34,12 @@ import { SOUND } from '../../test/config.fixtures.ts';
 import { fakeDocker } from '../../test/docker.fixtures.ts';
 import { recordedProgress } from '../../test/progress.fixtures.ts';
 import { MASKED_VERSION, maskedVersion, versionOf } from '../../test/server-version.fixtures.ts';
+import {
+  PLATFORM_BASE,
+  PLATFORM_MIGRATION,
+  PLATFORM_REFERENCES,
+  PLATFORM_STAND_IN
+} from '../../test/supabase.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
 // The rule above and below the entries to paste, as a pipe shows it: 30 columns, two spaces in
@@ -1200,6 +1206,52 @@ describePostgres(
         expect(outcome.exitCode).toBe(2);
         expect(outcome.stdout).toBe('');
         expect(outcome.stderr).toStartWith("✗ bfloo/config.yaml can't be read: ");
+      });
+
+      test('says, last in the footer, that the config’s image was not used when a database is given', async () => {
+        const { connection } = await freshDatabase();
+        const repo = addingATableWith(imagesConfigOf('supabase/postgres:17.12.0.002'));
+
+        const outcome = await review(argsOf(), repo, shellOf(connection));
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).toContain(
+          `\n  Replayed on PostgreSQL ${MASKED_VERSION} (BFLOO_REPLAY_DATABASE_URL).\n`
+        );
+        expect(outcome.stdout).not.toContain('on the image');
+        expect(outcome.stdout.trimEnd().split('\n').at(-1)).toBe(
+          `  • bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. ${MANUAL_FOLDER}config.md`
+        );
+      });
+
+      test('names every database that names the image in that note', async () => {
+        const { connection } = await freshDatabase();
+        const config = imagesConfigOf('postgres:17-alpine', 'postgres:17-alpine');
+
+        const outcome = await review(argsOf(), addingATableWith(config), shellOf(connection));
+
+        expect(outcome.stdout).toContain(
+          'names the image postgres:17-alpine for main and analytics; the run used'
+        );
+      });
+
+      test('says no such note when --engine-image was given, or the config names no image', async () => {
+        const first = await freshDatabase();
+        const second = await freshDatabase();
+
+        const asked = await review(
+          argsOf('--engine-image', 'postgres:17-alpine'),
+          addingATableWith(imagesConfigOf('supabase/postgres:17.12.0.002')),
+          shellOf(first.connection)
+        );
+        const unnamed = await review(
+          argsOf(),
+          addingATableWith(imagesConfigOf()),
+          shellOf(second.connection)
+        );
+
+        expect(asked.stdout).not.toContain('the image was not used');
+        expect(unnamed.stdout).not.toContain('the image was not used');
       });
 
       test('says the variable in the footer when the database given chose the major, and the option when it did', async () => {
@@ -3402,6 +3454,134 @@ describe('bfloo review, --engine-version and the config’s version', () => {
   });
 });
 
+// The config of a project with two databases, `main` and `analytics`, each with the `image` given
+// (left out for none), in one environment
+function imagesConfigOf(main?: string, analytics?: string): string {
+  const keyed = (name: string, image: string | undefined) =>
+    image === undefined
+      ? [`  ${name}: { schemas: [public] }`]
+      : [`  ${name}:`, '    schemas: [public]', `    image: ${image}`];
+  return [
+    'databases:',
+    ...keyed('main', main),
+    ...keyed('analytics', analytics),
+    'environments:',
+    '  production:',
+    '    connections:',
+    '      main: { url: { env: PRODUCTION_DATABASE_URL } }',
+    '      analytics: { url: { env: ANALYTICS_DATABASE_URL } }',
+    ''
+  ].join('\n');
+}
+
+describe('bfloo review, --engine-image and the config’s image', () => {
+  // The image of Supabase's platform and a plain one, for the examples
+  const SUPABASE = 'supabase/postgres:17.12.0.002';
+  const ALPINE = 'postgres:17-alpine';
+
+  // A review of a repository with these files, with a docker that fails and records what it is
+  // asked, so the image a run starts is read from the `run` call, and a wrong call ends before it
+  async function reviewed(args: string[], config: string) {
+    const repo = repoWith(
+      { 'migrations/001.sql': USERS, 'bfloo/config.yaml': config },
+      { 'migrations/002.sql': 'SELECT 1;' }
+    );
+    const docker = fakeDocker('exit 1');
+    const shell = { ...gitEnvironment(), PATH: `${docker.folder}:${gitEnvironment().PATH}` };
+
+    const outcome = await review(argsOf(...args), repo, shell);
+
+    return { ...outcome, docker: docker.calls() };
+  }
+
+  test('starts the image the one database that names it gives, and no pinned image', async () => {
+    const outcome = await reviewed([], imagesConfigOf(SUPABASE));
+
+    expect(outcome.exitCode).toBe(4);
+    expect(outcome.docker.join('\n')).toContain(SUPABASE);
+    expect(outcome.docker.join('\n')).not.toContain('postgres:16-alpine@sha256:');
+  });
+
+  test('starts the image the databases that agree name, one having no key', async () => {
+    const outcome = await reviewed([], imagesConfigOf(SUPABASE, undefined));
+
+    expect(outcome.docker.join('\n')).toContain(SUPABASE);
+  });
+
+  test('starts the pinned image of the major when no database names an image', async () => {
+    const outcome = await reviewed([], imagesConfigOf());
+
+    expect(outcome.docker.join('\n')).toContain('postgres:16-alpine@sha256:');
+  });
+
+  test('starts the image --engine-image names, before the config’s', async () => {
+    const outcome = await reviewed(['--engine-image', ALPINE], imagesConfigOf(SUPABASE));
+
+    expect(outcome.docker.join('\n')).toContain(ALPINE);
+    expect(outcome.docker.join('\n')).not.toContain(SUPABASE);
+  });
+
+  test('refuses databases that name different images, naming each with both ways out, before anything runs', async () => {
+    expect(await reviewed([], imagesConfigOf(SUPABASE, ALPINE))).toEqual({
+      exitCode: 2,
+      stdout: '',
+      stderr: linesOf(
+        '✗ bfloo/config.yaml names different images for the databases a review replays on one throwaway database',
+        '',
+        `  main        ${SUPABASE}`,
+        `  analytics   ${ALPINE}`,
+        '',
+        '  Next: replay one database with --db <name>, or say the image with --engine-image.',
+        `  See every config option: ${MANUAL_FOLDER}config.md`
+      ),
+      docker: []
+    });
+  });
+
+  test('says the disagreement as one message with --json', async () => {
+    const outcome = await reviewed(['--json'], imagesConfigOf(SUPABASE, ALPINE));
+
+    expect(outcome.exitCode).toBe(2);
+    expect(JSON.parse(outcome.stdout)).toEqual({
+      problems: [
+        {
+          kind: 'invalid_option',
+          message: `bfloo/config.yaml names different images for the databases a review replays on one throwaway database (main ${SUPABASE}, analytics ${ALPINE}). Next: replay one database with --db <name>, or say the image with --engine-image. See every config option: ${MANUAL_FOLDER}config.md`
+        }
+      ]
+    });
+  });
+
+  test('goes on with the image of the database --db names, whatever another says', async () => {
+    const outcome = await reviewed(['--db', 'analytics'], imagesConfigOf(SUPABASE, ALPINE));
+
+    expect(outcome.exitCode).toBe(4);
+    expect(outcome.stderr).not.toContain('different images');
+    expect(outcome.docker.join('\n')).toContain(ALPINE);
+    expect(outcome.docker.join('\n')).not.toContain(SUPABASE);
+  });
+
+  test('goes on where --engine-image says the image, the keys disagreeing', async () => {
+    const outcome = await reviewed(
+      ['--engine-image', 'postgres:18'],
+      imagesConfigOf(SUPABASE, ALPINE)
+    );
+
+    expect(outcome.exitCode).toBe(4);
+    expect(outcome.docker.join('\n')).toContain('postgres:18');
+  });
+
+  test('refuses an image written with a space, naming the key, and starts nothing', async () => {
+    const outcome = await reviewed([], imagesConfigOf('"postgres 17"'));
+
+    expect(outcome).toMatchObject({ exitCode: 2, stdout: '', docker: [] });
+    expect(outcome.stderr).toContain(
+      "image must be the name of a Docker image, as text with no spaces and no leading dash, not 'postgres 17'."
+    );
+    expect(outcome.stderr).toContain(`See every config option: ${MANUAL_FOLDER}config.md`);
+  });
+});
+
 // The config of a project whose databases list these schemas, each by name (`main` and, when its
 // list is given, `analytics`), in one environment
 function schemasConfigOf(main: string, analytics?: string): string {
@@ -3761,3 +3941,33 @@ describePostgres("the run's server", () => {
     });
   });
 });
+
+// The paths a project on Supabase's platform takes, on a plain image given a hand-made `auth`
+// schema and an `extensions` schema, on every PostgreSQL major: the migrations the local spec of
+// Supabase's own image replays (supabase.docker.spec.ts), which CI never runs (as of 2026-11-28)
+describePostgres(
+  "the run's server, a project on a platform's schemas",
+  () => {
+    test('replays migrations that refer to auth.users, use auth.uid() and add a citext column, and records the references', async () => {
+      const { connection, sql } = await freshDatabase();
+      await sql.query(PLATFORM_STAND_IN);
+      const repo = repoWith(
+        { 'migrations/001.sql': PLATFORM_BASE, 'bfloo/config.yaml': schemasConfigOf('public') },
+        { 'migrations/002.sql': PLATFORM_MIGRATION }
+      );
+
+      const outcome = await review(argsOf('--json'), repo, shellOf(connection));
+      const record = JSON.parse(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(record.changes).toMatchObject([{ type: 'table-added', table: { name: 'profiles' } }]);
+      expect(record.schemas).toEqual({
+        compared: ['public'],
+        not_compared: ['auth', 'extensions'],
+        in_no_database: []
+      });
+      expect(record.references).toEqual(PLATFORM_REFERENCES);
+    });
+  },
+  { versions: 'every' }
+);

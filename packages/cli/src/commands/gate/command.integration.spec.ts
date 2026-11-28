@@ -188,6 +188,16 @@ function keyed(repo: string, major: number): void {
   });
 }
 
+// The project's config with `main` given this image, written over the working folder's
+function imaged(repo: string, image: string): void {
+  writeFiles(repo, {
+    'bfloo/config.yaml': CONFIG.replace(
+      '  main: { schemas: [public] }',
+      `  main:\n    schemas: [public]\n    image: ${image}`
+    )
+  });
+}
+
 // A deploy that drops a column
 function droppingAColumn() {
   return deploy(
@@ -1528,6 +1538,66 @@ describePostgres(
             `  • bfloo/config.yaml says PostgreSQL ${other} for main; production runs ${target.connection.major}, which the gate replayed on. ${MANUAL_FOLDER}config.md`
           )
         );
+      });
+
+      test('starts the throwaway from the image the config gives its target’s database', async () => {
+        // No address for the throwaway, so bfloo starts one with the fake docker, which records
+        // the image it is asked to run and fails to start it
+        const { repo, shell } = await addingATable();
+        imaged(repo, 'supabase/postgres:17.12.0.002');
+        const docker = fakeDocker('exit 1');
+        const { BFLOO_REPLAY_DATABASE_URL: _given, ...others } = shell;
+
+        const outcome = await gate(argsOf(), repo, {
+          ...others,
+          PATH: `${docker.folder}:${gitEnvironment().PATH}`
+        });
+
+        expect(outcome.exitCode).toBe(4);
+        expect(docker.calls().join('\n')).toContain('supabase/postgres:17.12.0.002');
+      });
+
+      test('starts the image --engine-image names, before the config’s', async () => {
+        const { repo, shell } = await addingATable();
+        imaged(repo, 'supabase/postgres:17.12.0.002');
+        const docker = fakeDocker('exit 1');
+        const { BFLOO_REPLAY_DATABASE_URL: _given, ...others } = shell;
+
+        await gate(argsOf('--engine-image', 'postgres:17-alpine'), repo, {
+          ...others,
+          PATH: `${docker.folder}:${gitEnvironment().PATH}`
+        });
+
+        expect(docker.calls().join('\n')).toContain('postgres:17-alpine');
+        expect(docker.calls().join('\n')).not.toContain('supabase/postgres');
+      });
+
+      test('says in a note ending the footer that the config’s image was not used when a database is given', async () => {
+        const { repo, shell } = await addingATable();
+        imaged(repo, 'supabase/postgres:17.12.0.002');
+
+        const outcome = await gate(argsOf(), repo, shell);
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).not.toContain('on the image');
+        expect(outcome.stdout).toEndWith(
+          linesOf(
+            ...FOOTER_LINES,
+            '',
+            `  • bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. ${MANUAL_FOLDER}config.md`
+          )
+        );
+      });
+
+      test('says no such note when --engine-image was given', async () => {
+        const { repo, shell } = await addingATable();
+        imaged(repo, 'supabase/postgres:17.12.0.002');
+
+        const outcome = await gate(argsOf('--engine-image', 'postgres:17-alpine'), repo, shell);
+
+        expect(outcome.exitCode).toBe(0);
+        expect(outcome.stdout).not.toContain('the image was not used');
+        expect(outcome.stdout).toEndWith(linesOf(...FOOTER_LINES));
       });
 
       test('says nothing when the config names the major the target runs', async () => {

@@ -17,21 +17,21 @@ bfloo review --base <ref> --migrate <command> [options]
 
 ## Options
 
-| Option             | Value       | Default                                                         | What it does                                                                                                                                                                                 |
-| ------------------ | ----------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--base`           | `<ref>`     | required                                                        | The pull request's base, a branch or a commit. The review starts where the head branched off it.                                                                                             |
-| `--head`           | `<ref>`     | `HEAD`                                                          | The pull request's head.                                                                                                                                                                     |
-| `--migrate`        | `<command>` | required                                                        | The command that runs your migrations, run in a shell in each checkout.                                                                                                                      |
-| `--install`        | `<command>` |                                                                 | A command to run first in each checkout, such as `npm ci`.                                                                                                                                   |
-| `--url-variable`   | `<name>`    | `DATABASE_URL`                                                  | The variable your tool reads the database address from.                                                                                                                                      |
-| `--time-limit`     | `<minutes>` | `10`                                                            | Minutes each command may run, 1 to 35791.                                                                                                                                                    |
-| `--engine-image`   | `<image>`   | the pinned `postgres:<major>-alpine` of the major it replays on | The Docker image of the throwaway PostgreSQL, used when the Bfloo CLI starts the database itself (`BFLOO_REPLAY_DATABASE_URL` not set). It must run the major version the review replays on. |
-| `--engine-version` | `<major>`   | `16`                                                            | The PostgreSQL major the review replays on, 15 to 18. [Which one it takes when left out](#which-postgresql-major-it-replays-on).                                                             |
-| `--db`             | `<name>`    |                                                                 | The database this run checks, by its name in the config; its schemas and version are the ones the review uses, and only accepted dangers naming it, or no database, apply.                   |
-| `--comment`        | `<file>`    |                                                                 | Writes the pull request comment's Markdown to this file.                                                                                                                                     |
-| `--record`         | `<file>`    |                                                                 | Writes the review record's JSON to this file.                                                                                                                                                |
-| `--json`           |             |                                                                 | Prints the review record as JSON, for scripts and agents.                                                                                                                                    |
-| `-h`, `--help`     |             |                                                                 | Shows the help.                                                                                                                                                                              |
+| Option             | Value       | Default                                                         | What it does                                                                                                                                                                                                                     |
+| ------------------ | ----------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--base`           | `<ref>`     | required                                                        | The pull request's base, a branch or a commit. The review starts where the head branched off it.                                                                                                                                 |
+| `--head`           | `<ref>`     | `HEAD`                                                          | The pull request's head.                                                                                                                                                                                                         |
+| `--migrate`        | `<command>` | required                                                        | The command that runs your migrations, run in a shell in each checkout.                                                                                                                                                          |
+| `--install`        | `<command>` |                                                                 | A command to run first in each checkout, such as `npm ci`.                                                                                                                                                                       |
+| `--url-variable`   | `<name>`    | `DATABASE_URL`                                                  | The variable your tool reads the database address from.                                                                                                                                                                          |
+| `--time-limit`     | `<minutes>` | `10`                                                            | Minutes each command may run, 1 to 35791.                                                                                                                                                                                        |
+| `--engine-image`   | `<image>`   | the config's `image`, else the pinned `postgres:<major>-alpine` | The Docker image of the throwaway PostgreSQL, used when the Bfloo CLI starts the database itself (`BFLOO_REPLAY_DATABASE_URL` not set). It wins over the config's `image`, and must run the major version the review replays on. |
+| `--engine-version` | `<major>`   | `16`                                                            | The PostgreSQL major the review replays on, 15 to 18. [Which one it takes when left out](#which-postgresql-major-it-replays-on).                                                                                                 |
+| `--db`             | `<name>`    |                                                                 | The database this run checks, by its name in the config; its schemas, version and image are the ones the review uses, and only accepted dangers naming it, or no database, apply.                                                |
+| `--comment`        | `<file>`    |                                                                 | Writes the pull request comment's Markdown to this file.                                                                                                                                                                         |
+| `--record`         | `<file>`    |                                                                 | Writes the review record's JSON to this file.                                                                                                                                                                                    |
+| `--json`           |             |                                                                 | Prints the review record as JSON, for scripts and agents.                                                                                                                                                                        |
+| `-h`, `--help`     |             |                                                                 | Shows the help.                                                                                                                                                                                                                  |
 
 `--comment` and `--record` must name two different files. An empty text counts as left out for
 every option except `--time-limit`, `--db` and `--engine-version`, which refuse it.
@@ -50,7 +50,25 @@ starting with a letter. It must be one of the databases of the `bfloo/config.yam
 run in (or one above it), or the call is wrong (exit code `2`, with the nearest name). A review with
 no config is [a wrong call](#a-review-needs-a-config) before the name is looked at, and so is a
 config with problems ([here](#a-config-with-problems)). With `--db`, the review replays that
-database alone: its `version` and its `schemas` are the ones that count.
+database alone: its `version`, its `image` and its `schemas` are the ones that count.
+
+`--engine-image` is the image the throwaway is started from, and it wins over the `image` of the
+config ([which image a run starts](config.md#databases)). Where the databases a review replays name
+different images and `--engine-image` is not given, the review is a wrong call (exit code `2`) that
+names each database with its image and says to replay one database with `--db <name>`, or to say
+the image with `--engine-image`:
+
+```text
+✗ bfloo/config.yaml names different images for the databases a review replays on one throwaway database
+
+  main        supabase/postgres:17.12.0.002
+  analytics   postgres:17-alpine
+
+  Next: replay one database with --db <name>, or say the image with --engine-image.
+  See every config option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+```
+
+With `--json` it is an `invalid_option` problem whose message holds the same, the link included.
 
 ## What it reads and writes
 
@@ -86,11 +104,14 @@ pull request added. The comparison of the two structures is what the pull reques
   [refused](#another-run-is-using-the-throwaway-database), so two runs never replay on one
   database at once. Give each run its own database. The session stays open on that database for the
   whole run, so a migrate command that drops it fails with "being accessed by other users". A
-  transaction pooler (PgBouncer in transaction
-  mode, for one) does not keep a session, so the lock may not hold there: use a direct address.
-- Otherwise, a PostgreSQL the Bfloo CLI starts with Docker, from `--engine-image`. The default is
+  transaction pooler (PgBouncer in transaction mode, for one) does not keep a session, so the lock
+  may not hold there: use a direct address.
+- Otherwise, a PostgreSQL the Bfloo CLI starts with Docker, from `--engine-image`, else the `image`
+  of the databases in the config (every database, or the one `--db` names). With neither, it is
   the image of the major the review replays on ([below](#which-postgresql-major-it-replays-on)): on
-  Alpine, pinned by a digest, PostgreSQL 16 unless told otherwise. The
+  Alpine, pinned by a digest, PostgreSQL 16 unless told otherwise. When you give a database, the
+  config's `image` is not used, and the last line of the text's footer says so ([the
+  note](config.md#databases)); the pull request comment does not carry that note. The
   [GitHub Action](github-action.md) leaves this to the Bfloo CLI too. The container listens on
   `127.0.0.1` only, with a password made for the run, and is removed when the run ends, however it
   ends. A container left by an earlier run that was interrupted is removed first. The first run
@@ -110,8 +131,8 @@ Nothing else changes: the exit code is the same.
 ### Which PostgreSQL major it replays on
 
 A review has no database of yours to ask, so it is told the major, and replays on it, for the
-address in `BFLOO_REPLAY_DATABASE_URL` and for the image of `--engine-image` alike. The first of
-these that says one wins:
+address in `BFLOO_REPLAY_DATABASE_URL` and for the image the CLI starts (`--engine-image` or the
+config's `image`) alike. The first of these that says one wins:
 
 1. `--engine-version`, a whole number from 15 to 18.
 2. The `version` of the databases in [`bfloo/config.yaml`](config.md#databases) that the
@@ -125,14 +146,35 @@ these that says one wins:
 The Bfloo CLI reads the server's version once it answers, before any of your commands runs, and
 stops when it is another major version than the one chosen (for a database you gave and nothing
 else named, only a major outside 15 to 18 stops it). A team whose migrations need extensions names
-an image that has them with `--engine-image`, of the major chosen. [`bfloo gate`](gate.md) has no
-such choice: it replays on the major of the database it checks.
+an image that has them with the config's [`image`](config.md#databases) or `--engine-image`, of
+the major chosen: the image says no major, so write the image's in `version`. A config `image` of
+another major than the one chosen stops the run the same way, and its next step says to write
+`version` beside `image` or to change the `image`. [`bfloo gate`](gate.md) has no such choice: it
+replays on the major of the database it checks.
 
 The footer of the text says where the major came from when something chose it, after the version:
 `Replayed on PostgreSQL 17.4 (--engine-version).`, `(bfloo/config.yaml)`, or, for the database
 you gave, `Replayed on PostgreSQL 15.20 (BFLOO_REPLAY_DATABASE_URL).` With the default, which
 nothing said, it says only the version. The pull request comment says the same in its line of what
 was checked.
+
+When the config gave the image the throwaway was started from, the line says that too, after the
+version, with where each value came from, and says nothing of an image otherwise (`--engine-image`
+or the pinned image). The pull request comment's line of what was checked names the image too:
+
+```text
+Replayed on PostgreSQL 17.12 (bfloo/config.yaml), on the image supabase/postgres:17.12.0.002 (bfloo/config.yaml).
+```
+
+When the config names an image and you gave a database in `BFLOO_REPLAY_DATABASE_URL`, no image
+is started: the run uses your database, and the text's footer ends with a note saying so, naming
+the databases that name the image, with the link to [the config page](config.md#databases). The
+note is in the text and the job log only, not in the pull request comment. There is no such note
+with `--engine-image`, or when no database names an image:
+
+```text
+• bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+```
 
 **Keys that disagree.** Where two databases of the file say different majors, and no
 `--engine-version` is given, the review is a wrong call (exit code `2`) before anything runs. It
@@ -601,9 +643,9 @@ The review could not be made (`4`) when:
 - the throwaway database runs another major version than the one the review replays on
   ([chosen as above](#which-postgresql-major-it-replays-on): PostgreSQL 16 unless told otherwise),
   whether it is the address in `BFLOO_REPLAY_DATABASE_URL` or the container started from
-  `--engine-image` (the error says which version it runs, and the image or the address, never
-  its password), or the database in `BFLOO_REPLAY_DATABASE_URL`, given with no major named, runs a
-  major outside 15 to 18;
+  `--engine-image` or the config's `image` (the error says which version it runs, and the image
+  or the address, never its password), or the database in `BFLOO_REPLAY_DATABASE_URL`, given with
+  no major named, runs a major outside 15 to 18;
 - your install or migrate command exits with any code but 0, runs past `--time-limit`, or is ended
   by a signal. The error names the command, the commit and the last 20 lines of its output;
 - your migrate command ends with exit code 0 at both commits and made no tables in the schemas
@@ -1081,10 +1123,12 @@ PostgreSQL 17 for main` (the config's `version`, with a link to [every config
 option](config.md)). When nothing said a major (the first of these) and the image runs a major the
 Bfloo CLI works with, 15 to 18, the first step offers `--engine-version` with that major, which
 replays on the image's own. When you or the config said the major, the step offers the image of
-that major and leaving the option out only. The Bfloo CLI reads the server's version as soon as it
-answers, before your commands run, and the container it started is removed as on every exit. For
-an address in
-`BFLOO_REPLAY_DATABASE_URL` the field is `address` (`127.0.0.1:55440/replay`, the host, the port
+that major and leaving the option out only. When the image came from the config's `image`, there
+is no option to leave out: the step says to write `version` beside `image` (after
+`--engine-version`, when nothing said a major) or to change the `image`, and the problem links
+[every config option](config.md). The Bfloo CLI reads the server's version as soon as it answers,
+before your commands run, and the container it started is removed as on every exit. For an address
+in `BFLOO_REPLAY_DATABASE_URL` the field is `address` (`127.0.0.1:55440/replay`, the host, the port
 and the database, never a user or a password) and the step is `give a PostgreSQL 16 database in
 BFLOO_REPLAY_DATABASE_URL, or leave it unset so bfloo starts one.` [`bfloo gate`](gate.md) says the
 same of its own database, naming the environment: `production runs PostgreSQL 17`. The exit code is
@@ -1216,29 +1260,33 @@ databases:
   main:
     schemas: [public]
     version: 17
+    image: supabase/postgres:17.12.0.002
 ```
 
 ```bash
-bfloo review --base main \
-  --engine-image supabase/postgres:17.12.0.002 \
-  --migrate 'supabase migration up --db-url "$DATABASE_URL"'
+bfloo review --base main --migrate 'supabase migration up --db-url "$DATABASE_URL"'
 ```
 
-- `--engine-image` is the image the Bfloo CLI starts as the throwaway. Use the tag of the major your
-  project runs, and pin it by digest in CI. The image must run the major the review replays on,
-  here 17, which the config's `version: 17` says (`--engine-version 17` says it without the key,
+- `image` is the image the Bfloo CLI starts as the throwaway. Use the tag of the major your project
+  runs, and pin it by digest in CI. The key says no major: the image must run the major the review
+  replays on, here 17, which `version: 17` says (`--engine-version 17` says it without that key,
   and the Action's `engine-version` input too).
-- **In [the GitHub Action](github-action.md#inputs)** the image is the `engine-image` input, pinned
-  by digest, and the migrate command is the `migrate` input. The runner needs Docker and the
-  Supabase CLI (set it up in a step before the Action):
+- The other way is the option, which wins over the key and needs no config key:
+  `--engine-image supabase/postgres:17.12.0.002`.
+- **In [the GitHub Action](github-action.md#inputs)** the migrate command is the `migrate` input,
+  and the image is the config's `image`, which the Bfloo CLI starts (a digest can go in the key:
+  `image: supabase/postgres@sha256:<digest>`). The runner needs Docker and the Supabase CLI (set
+  it up in a step before the Action):
 
   ```yaml
   - uses: Bfloo-App/bfloo@<commit hash>
     with:
-      engine-image: supabase/postgres@sha256:<digest>
-      engine-version: 17
       migrate: supabase migration up --db-url "$DATABASE_URL"
   ```
+
+  The `engine-image` input is the alternative to the key, not an addition: it starts the container
+  itself and gives the review its address, so the config's `image` is then not used (the job
+  log says so), and `engine-version: 17` takes the place of `version: 17`.
 
 - `schemas: [public]` lists the schema your migrations make. The image holds tables of its own in
   `auth` and `vault`: they are in no listed schema, so the check that the database is empty does not
@@ -1255,6 +1303,8 @@ bfloo review --base main \
 - A review reads tables, columns, constraints, indexes and enum types. A row-level security policy
   or a function that calls `auth.uid()` is not read ([what a snapshot does not
   read](how-it-works.md#what-a-snapshot-reads)): the migration that holds it only has to run.
+  A policy on a table of the platform's own, such as `storage.objects`, or one that calls
+  `auth.jwt()`, is not among what has been checked to replay on the image.
 
 A pull request that adds a `profiles` table, with a foreign key to `auth.users` and a `citext`
 column, on a project that already has 18 such references, passes and says (the row of schemas not

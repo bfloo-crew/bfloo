@@ -11,6 +11,7 @@ import { DANGERS, entryFor } from '../../acceptance/match.fixtures.ts';
 import { CONFIG_DOCS } from '../../config/constants.ts';
 import type { Change } from '../../diff/types.ts';
 import { render } from '../../output/terminal.ts';
+import { imageNotUsedLine } from '../../report/config-notes.ts';
 import { SHOWN_FINDINGS, SHOWN_LEFT_OUT } from '../../report/constants.ts';
 import { FINDINGS_DOCS } from '../../review/constants.ts';
 import {
@@ -1201,6 +1202,49 @@ describe('renderGate: the footer', () => {
       [
         '  Wrote the record to out/record.json.',
         `  • bfloo/config.yaml says PostgreSQL 17 for main; production runs 16, which the gate replayed on. ${CONFIG_DOCS}`,
+        ''
+      ].join('\n')
+    );
+  });
+
+  test('says the image the config gave after the version', () => {
+    const text = render(
+      renderGate(gateRecordWith(), undefined, undefined, undefined, undefined, {
+        image: 'supabase/postgres:17.12.0.002'
+      }),
+      0
+    );
+
+    expect(text).toContain(
+      '  Replayed on PostgreSQL 16.11, on the image supabase/postgres:17.12.0.002 (bfloo/config.yaml).'
+    );
+  });
+
+  test('ends with the major’s note, then the note of an image not used', () => {
+    const text = render(
+      renderGate(
+        gateRecordWith(),
+        undefined,
+        undefined,
+        undefined,
+        { configured: 17, running: 16, database: 'main', environment: 'production' },
+        {
+          after: [
+            imageNotUsedLine({
+              image: 'supabase/postgres:17.12.0.002',
+              databases: ['main'],
+              variable: 'BFLOO_REPLAY_DATABASE_URL'
+            })
+          ]
+        }
+      ),
+      0
+    );
+
+    expect(text).toEndWith(
+      [
+        `  • bfloo/config.yaml says PostgreSQL 17 for main; production runs 16, which the gate replayed on. ${CONFIG_DOCS}`,
+        `  • bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. ${CONFIG_DOCS}`,
         ''
       ].join('\n')
     );

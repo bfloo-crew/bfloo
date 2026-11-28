@@ -211,9 +211,10 @@ function changeRow(entry: TreeEntry): Row {
 // and last the one that says which PostgreSQL the replay ran on. A repository with git submodules
 // has the footer's warning under them, as an italic line of its own after a blank line, its mark
 // the comment's (as of 2026-11-23). The version says where its major came from when it was not the
-// default
+// default, and the image the config gave, in the footer's words (as of 2026-11-28)
 function scopeLines(record: ReviewRecord, notes: FooterNotes): string[] {
-  const text = `_${plain(checkedWords())} ${plain(notCheckedWords())} ${plain(replayedWords(record.engineVersion, notes.source))}_`;
+  const replayed = replayedWords(record.engineVersion, notes.source, notes.image);
+  const text = `_${plain(checkedWords())} ${plain(notCheckedWords())} ${plain(replayed)}_`;
   const warnings = [
     ...(record.submodules
       ? [
@@ -401,8 +402,10 @@ function countsTable(record: ReviewRecord): string[] {
  * {@link Accepting}; its file is a path from the repository's root, which a project in a
  * subfolder has (`apps/api/bfloo/accepted-dangers.yaml`).
  * @param notes - What the run adds beyond the record (as of 2026-11-25): where the PostgreSQL
- * major came from, said in parentheses after the version ({@link FooterNotes}, of which the
- * comment takes `source`); left out: none.
+ * major came from, said in parentheses after the version, and the image the config gave, said
+ * after it ({@link FooterNotes}, of which the comment takes `source` and `image`; the lines
+ * after the footer, such as the note that the config's image was not used, are the terminal's
+ * alone, as of 2026-11-28); left out: none.
  * @returns The comment's Markdown, ending with a newline.
  */
 export function commentOf(

@@ -1,14 +1,21 @@
-// The line a report adds about the config's part in the replay's PostgreSQL major, with the link to
-// the page that tells every config option (as of 2026-11-27): the note of a key a gate did not
-// follow, and the lines of a schema the config lists that no database has. The footer places the
-// first; `bfloo review` and `bfloo gate` place the second under the Schemas block
+// The lines a report adds about the config, with the link to the page that tells every config
+// option (as of 2026-11-27): the note of a key a gate did not follow, the note of an image a
+// given database made unused (as of 2026-11-28), and the lines of a schema the config lists that
+// no database has. The footer places the first two last; `bfloo review` and `bfloo gate` place
+// the third under the Schemas block
 
 import { CONFIG_DOCS } from '../config/constants.ts';
 import { hung } from '../output/layout.ts';
 import { urlLink } from '../output/links.ts';
 import { mark } from '../output/spans.ts';
 import type { Line } from '../output/types.ts';
-import { type GateMajorNote, gateMajorNoteWords, schemaTypoWords } from './scope-words.ts';
+import {
+  type GateMajorNote,
+  gateMajorNoteWords,
+  type ImageNotUsedNote,
+  imageNotUsedWords,
+  schemaTypoWords
+} from './scope-words.ts';
 
 // How far the config's link is moved in under the words of the line above it: past a mark and its
 // space
@@ -24,6 +31,20 @@ const LINK_INDENT = 2;
  */
 export function gateMajorNoteLine(note: GateMajorNote): Line {
   return [mark('note'), ' ', ...gateMajorNoteWords(note), ' ', urlLink(CONFIG_DOCS)];
+}
+
+/**
+ * The note of a run that replayed on the database given in `BFLOO_REPLAY_DATABASE_URL` while the
+ * config names an image for the databases it replays, to end the footer (as of 2026-11-28): `•
+ * bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the
+ * database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used.` and the link to the
+ * config's page.
+ *
+ * @param note - The image and the databases that name it ({@link ImageNotUsedNote}).
+ * @returns The line.
+ */
+export function imageNotUsedLine(note: ImageNotUsedNote): Line {
+  return [mark('note'), ' ', ...imageNotUsedWords(note), ' ', urlLink(CONFIG_DOCS)];
 }
 
 /**

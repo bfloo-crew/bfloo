@@ -5,7 +5,16 @@
 
 import { majorOf, type ServerFacts } from '@bfloo/database/connection/session';
 import { placeOf, type Settings } from '@bfloo/database/connection/settings';
-import { asCommand, asName, asPath, asVariable, joinedWords, say, type Words } from '@bfloo/words';
+import {
+  asCommand,
+  asKey,
+  asName,
+  asPath,
+  asVariable,
+  joinedWords,
+  say,
+  type Words
+} from '@bfloo/words';
 
 import { CONFIG_PROBLEM_DOCS } from '../config/constants.ts';
 import { CONFIG_FILE } from '../project/constants.ts';
@@ -23,8 +32,14 @@ export type ThrowawaySource =
   | {
       /** Which source it is: a container bfloo started with Docker. */
       found: 'started';
-      /** The image it was started from, as `--engine-image` gave it or the table pinned it. */
+      /** The image it was started from. */
       image: string;
+      /**
+       * Who chose the image (as of 2026-11-28), which tells the way to change it: `option`,
+       * `--engine-image`; `config`, the `image` key of `bfloo/config.yaml`; `pinned`, the image
+       * bfloo pins for the major.
+       */
+      from: 'option' | 'config' | 'pinned';
     }
   | {
       /** Which source it is: the address in `BFLOO_REPLAY_DATABASE_URL`. */
@@ -102,7 +117,10 @@ export function followedMajor(
  * change. For an image of a major bfloo works with, where nothing said a major (the default), the
  * next step also offers the option that replays on that major, first: `say
  * --engine-version 18 to replay on it, use a PostgreSQL 16 image with --engine-image, or
- * leave the option out and bfloo starts one.` (as of 2026-11-27). The one check of the major;
+ * leave the option out and bfloo starts one.` (as of 2026-11-27). An image the config named
+ * (`from: 'config'`) has no option to leave out: the next step says to write `version: 18` beside
+ * `image`, or to change the `image`, and the problem links the config's page (as of 2026-11-28).
+ * The one check of the major;
  * the range of the versions bfloo works with is `versionProblem`'s, for targets and `ping`.
  *
  * @param server - What the throwaway said of itself (`readServer`).
@@ -129,20 +147,29 @@ export function throwawayVersionProblem(
   // 3. Where it came from, and the way to change that; a major the config said links the page
   // that tells the key
   const wanted = String(expected.major);
-  const see = expected.because.found === 'config' ? { see: CONFIG_PROBLEM_DOCS } : {};
+  const fromConfig = source.found === 'started' && source.from === 'config';
+  const see = expected.because.found === 'config' || fromConfig ? { see: CONFIG_PROBLEM_DOCS } : {};
   if (source.found === 'started') {
     // An image of a major bfloo works with, where nothing said a major, most likely means to
     // replay on it: the first way out says that (as of 2026-11-27); any other cause already said
     // a major, and an image of a major bfloo has no pinned image for has no such way
     const meant = expected.because.found === 'default' ? postgresMajorOf(major) : undefined;
-    const images = say`use a PostgreSQL ${wanted} image with ${asCommand('--engine-image')}, or leave the option out and bfloo starts one.`;
+    // The image the config named is changed in the config (or beside it, `version`); one the
+    // option gave is given again or left out (as of 2026-11-28)
+    const images = fromConfig
+      ? say`change ${asKey('image')} in ${asPath(CONFIG_FILE)} to one of PostgreSQL ${wanted}, or give one with ${asCommand('--engine-image')}.`
+      : say`use a PostgreSQL ${wanted} image with ${asCommand('--engine-image')}, or leave the option out and bfloo starts one.`;
+    const versionKey =
+      fromConfig && meant !== undefined
+        ? say`write ${asKey(`version: ${meant}`)} beside ${asKey('image')} in ${asPath(CONFIG_FILE)}, `
+        : [];
     return {
       what,
       fields: [{ label: 'image', value: [source.image] }],
       next:
         meant === undefined
           ? images
-          : say`say ${asCommand(`--engine-version ${meant}`)} to replay on it, ${images}`,
+          : say`say ${asCommand(`--engine-version ${meant}`)} to replay on it, ${versionKey}${images}`,
       ...see
     };
   }

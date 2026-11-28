@@ -93,10 +93,12 @@ function migratingAt(name: string): StepWords {
  * @param throwaway - The database's address and settings (`throwawayOf`); or `start`, for bfloo to
  * start one.
  * @param on - What the throwaway must be: `image`, the Docker image to start the database from,
- * used with `start`; and `expected`, the PostgreSQL major it must run and why it is expected
- * (`ReplayExpectation`), which the server's own is held to: for a database given with no major
- * named it is that database's own, read in step 2a, so it is no mismatch and only a major bfloo
- * has no image for is refused (`followedMajor`).
+ * used with `start`; `from`, who chose it (`ThrowawaySource`, as of 2026-11-28; the pinned
+ * image when left out), which a mismatch's next step names the way to change; and `expected`,
+ * the PostgreSQL major it must run and why it is expected (`ReplayExpectation`), which the
+ * server's own is held to: for a database given with no major named it is that database's own,
+ * read in step 2a, so it is no mismatch and only a major bfloo has no image for is refused
+ * (`followedMajor`).
  * @param shown - The run's checklist; left out, as for `--json` or in a spec: none is shown.
  * @param names - What the base's and the head's steps are called.
  * @param readVersion - What reads the server's version, `readServer`; a spec gives a fake, as no
@@ -110,7 +112,7 @@ function migratingAt(name: string): StepWords {
 export async function replayShown(
   input: Omit<ReplayInput, 'settings' | 'url' | 'onStart'>,
   throwaway: { url: string; settings: Settings } | { start: true },
-  on: { image: string; expected: ReplayExpectation },
+  on: { image: string; from?: 'option' | 'config' | 'pinned'; expected: ReplayExpectation },
   shown: Checklist | undefined,
   names: ReplayNames,
   readVersion: ServerReader = readServer,
@@ -180,7 +182,9 @@ export async function replayShown(
     const wrongMajor = throwawayVersionProblem(
       asked.server,
       database.settings,
-      started === undefined ? { found: 'given' } : { found: 'started', image: on.image },
+      started === undefined
+        ? { found: 'given' }
+        : { found: 'started', image: on.image, from: on.from ?? 'pinned' },
       major.expected
     );
     if (wrongMajor !== undefined) {

@@ -20,7 +20,7 @@ import { gateMajorNoteLine, schemaTypoLines } from '../../report/config-notes.ts
 import { SHOWN_FINDINGS } from '../../report/constants.ts';
 import { recordCounts } from '../../report/counts.ts';
 import { findingsLink } from '../../report/findings-link.ts';
-import { reportFooter } from '../../report/footer.ts';
+import { type FooterNotes, reportFooter } from '../../report/footer.ts';
 import { listed } from '../../report/listing.ts';
 import { placeOf } from '../../report/place.ts';
 import { howMany } from '../../report/plural.ts';
@@ -200,7 +200,9 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  *   ran on; the references not checked, every reference of the replayed head with the total in the
  *   heading (`gateReferencesLines`); the tables left out; what was checked and what was not (as a
  *   review's, as of 2026-11-23); and where the record was written, then the note of a key not
- *   followed.
+ *   followed, then the note of an image the config names that a given database made unused (as
+ *   of 2026-11-28). The line that says which PostgreSQL the replay ran on says the image too when
+ *   the config gave it.
  *
  * No Markdown shows: a name is bold. A finding's words for the tree are `findingParts`'s, and a
  * difference's `driftParts`'s.
@@ -215,6 +217,9 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * the target runs (as of 2026-11-25): one dim `•` line under the footer, `bfloo/config.yaml says
  * PostgreSQL 17 for main; production runs 16, which the gate replayed on.`, with the link to every
  * config option; left out: no line.
+ * @param notes - What the run adds to the footer beyond the record (as of 2026-11-28): the image
+ * the config gave, after the version, or the lines of a note to end with, which come after
+ * `note`'s ({@link FooterNotes}); left out: none.
  * @returns The lines to print.
  */
 export function renderGate(
@@ -222,7 +227,8 @@ export function renderGate(
   written?: string,
   headName: string = record.head.ref,
   accepting: Accepting = NO_ACCEPTING,
-  note?: GateMajorNote
+  note?: GateMajorNote,
+  notes: FooterNotes = {}
 ): Text {
   // 1. The verdict
   const verdict = verdictLine('gate', verdictLabel(record), verdictSentence(record));
@@ -243,7 +249,10 @@ export function renderGate(
       record.engineVersion,
       record.submodules,
       gateReferencesLines(record.references),
-      note === undefined ? {} : { after: [gateMajorNoteLine(note)] }
+      {
+        ...notes,
+        after: [...(note === undefined ? [] : [gateMajorNoteLine(note)]), ...(notes.after ?? [])]
+      }
     )
   ]);
 }

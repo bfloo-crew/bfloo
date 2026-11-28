@@ -57,24 +57,49 @@ export interface ReviewWrongCall {
   next: Words;
 }
 
-// Said when the databases' keys disagree: what is wrong, with each database and its major, and
-// both ways out; the one sentence a script reads carries them too
-function disagreement(keys: readonly (DatabaseKey & { major: PostgresMajor })[]): ReviewWrongCall {
-  const summary = say`${asPath(CONFIG_FILE)} names different PostgreSQL versions for the databases a review replays on one throwaway database`;
-  const next = say`replay one database with ${asCommand('--db <name>')}, or say the version with ${asCommand('--engine-version')}.`;
-  const listed = keys.map(({ name, major }) => `${name} ${major}`).join(', ');
+/**
+ * Says that the databases a review replays set a config key differently, as the wrong call it is
+ * (as of 2026-11-28): what is wrong, each database with its value, and the way out, in the one
+ * sentence a script reads too. What `chooseReviewMajor`, `chooseReviewImage` and
+ * `chooseReviewSchemas` share.
+ *
+ * @param call - What the call says.
+ * @param call.summary - What is wrong, as one sentence.
+ * @param call.fields - Each database and its value, in the config's order.
+ * @param call.listed - The same rows as plain text, for the script's sentence.
+ * @param call.next - The way out, or both ways.
+ * @returns The wrong call, whose problem links the config's page.
+ */
+export function disagreeingKeysCall(call: {
+  summary: Words;
+  fields: { label: string; value: Words }[];
+  listed: string;
+  next: Words;
+}): ReviewWrongCall {
+  const { summary, fields, listed, next } = call;
   return {
     problem: {
       summary,
-      fields: keys.map(({ name, major }) => ({
-        label: name,
-        value: say`PostgreSQL ${String(major)}`
-      })),
+      fields,
       messages: [`${withFullStop(`${plain(summary)} (${listed})`)} Next: ${plain(next)}`],
       see: CONFIG_PROBLEM_DOCS
     },
     next
   };
+}
+
+// Said when the databases' keys disagree: what is wrong, with each database and its major, and
+// both ways out
+function disagreement(keys: readonly (DatabaseKey & { major: PostgresMajor })[]): ReviewWrongCall {
+  return disagreeingKeysCall({
+    summary: say`${asPath(CONFIG_FILE)} names different PostgreSQL versions for the databases a review replays on one throwaway database`,
+    fields: keys.map(({ name, major }) => ({
+      label: name,
+      value: say`PostgreSQL ${String(major)}`
+    })),
+    listed: keys.map(({ name, major }) => `${name} ${major}`).join(', '),
+    next: say`replay one database with ${asCommand('--db <name>')}, or say the version with ${asCommand('--engine-version')}.`
+  });
 }
 
 /**

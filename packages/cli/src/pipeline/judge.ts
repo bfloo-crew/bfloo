@@ -130,6 +130,9 @@ export function noTablesRefusal(input: {
  * @param input.options - The options both commands share: the team's commands, the time limit, the
  * variable for the address and the image, if one was given (else the pinned image of the expected
  * major is started, `replayImageOf`); `start` is the name the first step is shown by.
+ * @param input.imageFromConfig - Whether `options.engineImage` is the config's `image` and not the
+ * option's (as of 2026-11-28), so a throwaway of another major is told how to change the config;
+ * left out for the option's.
  * @param input.expected - What the replay is told of the PostgreSQL major the throwaway must run,
  * and why (`ReplayExpectation`): the database a gate checks, or for a review what
  * `chooseReviewMajor` chose, which a database given may leave to that database's own major. It
@@ -164,6 +167,7 @@ export async function replayOrRefuse(input: {
     PipelineOptions,
     'start' | 'startOption' | 'migrate' | 'install' | 'urlVariable' | 'timeLimit' | 'engineImage'
   >;
+  imageFromConfig?: boolean;
   expected: ReplayExpectation;
   schemas: readonly string[];
   repo: string;
@@ -201,7 +205,16 @@ export async function replayOrRefuse(input: {
       ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
     },
     input.throwaway,
-    { image: replayImageOf(input.expected, options.engineImage), expected: input.expected },
+    {
+      image: replayImageOf(input.expected, options.engineImage),
+      from:
+        options.engineImage === undefined
+          ? 'pinned'
+          : input.imageFromConfig === true
+            ? 'config'
+            : 'option',
+      expected: input.expected
+    },
     shown,
     names,
     input.readVersion,

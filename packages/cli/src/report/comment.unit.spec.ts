@@ -5,7 +5,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asCommand, asVariable, say } from '@bfloo/words';
+import { asCommand, asPath, asVariable, say } from '@bfloo/words';
 
 import { type Accepting, acceptingOf, NO_ACCEPTING } from '../acceptance/accepting.ts';
 import { ACCEPTED_DANGERS_DOCS } from '../acceptance/constants.ts';
@@ -361,6 +361,17 @@ describe('commentOf', () => {
       // The line is wrapped, so the sentence may break at any of its spaces
       expect(comment.replaceAll('\n', ' ')).toContain(
         ' Replayed on PostgreSQL 17.4 (--engine-version)._ '
+      );
+    });
+
+    test('says the image the config gave, in the footer’s words, after the version', () => {
+      const comment = commentOf(recordOf({ engineVersion: '17.12' }), undefined, undefined, {
+        source: say`(${asPath('bfloo/config.yaml')})`,
+        image: 'supabase/postgres:17.12.0.002'
+      });
+
+      expect(comment.replace(/\n(?=\S)/g, ' ').replaceAll('\n', ' ')).toContain(
+        'Replayed on PostgreSQL 17.12 (bfloo/config.yaml), on the image supabase/postgres:17.12.0.002 (bfloo/config.yaml).'
       );
     });
 

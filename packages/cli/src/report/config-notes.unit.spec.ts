@@ -1,12 +1,13 @@
 // `gateMajorNoteLine`: the note of a key a gate did not follow, a line of its own mark, its words
-// and the link to every config option; `schemaTypoLines`: the line of each listed schema that no
-// database has, and the link under them
+// and the link to every config option; `imageNotUsedLine`: the note of a configured image a given
+// database made unused; `schemaTypoLines`: the line of each listed schema that no database has,
+// and the link under them
 
 import { describe, expect, test } from 'bun:test';
 
 import { CONFIG_DOCS } from '../config/constants.ts';
 import { render } from '../output/terminal.ts';
-import { gateMajorNoteLine, schemaTypoLines } from './config-notes.ts';
+import { gateMajorNoteLine, imageNotUsedLine, schemaTypoLines } from './config-notes.ts';
 
 // What a gate's note is told of: the config says 17 for `main`, and `production` runs 16
 const NOTE = { configured: 17, running: 16, database: 'main', environment: 'production' };
@@ -26,6 +27,25 @@ describe('gateMajorNoteLine', () => {
 
   test('points at the page of every config option', () => {
     expect(gateMajorNoteLine(NOTE)).toContainEqual({ link: CONFIG_DOCS, href: CONFIG_DOCS });
+  });
+});
+
+describe('imageNotUsedLine', () => {
+  test('is the note mark, the image and the databases, that the database given was used, and the link', () => {
+    expect(
+      render(
+        [
+          imageNotUsedLine({
+            image: 'supabase/postgres:17.12.0.002',
+            databases: ['main'],
+            variable: 'BFLOO_REPLAY_DATABASE_URL'
+          })
+        ],
+        0
+      )
+    ).toBe(
+      `• bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. ${CONFIG_DOCS}\n`
+    );
   });
 });
 

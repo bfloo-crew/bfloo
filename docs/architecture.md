@@ -314,7 +314,9 @@ this list: a change that adds, moves or removes a file updates it.
   major than the replay is expected to run on, said as a `RunProblem` naming the cause (the database a gate checks, by its
   environment's name, the option, the config's key with the databases that say it, or the default,
   `becauseWords`) and the image bfloo started it from or the address it was
-  given, never its password; the one check of the major, the range stays in `versionProblem`, for
+  given, never its password, and, for an image, who chose it (`ThrowawaySource`'s `from`: the
+  option, the config or the pinned table, which words the next step, as of 2026-11-28); the one
+  check of the major, the range stays in `versionProblem`, for
   targets and `ping`; and `followedMajor`, the major of a database given with none named, taken as
   the one expected unless bfloo has no image for it; as of 2026-11-25), `expected-major.ts` (pure:
   `postgresMajorOf`, a number
@@ -322,11 +324,18 @@ this list: a change that adds, moves or removes a file updates it.
   `--engine-image` or else the table's; as of 2026-11-25), `review-major.ts` (pure: which major
   a review replays on, by the option, the config's keys, the database given or the default, the
   keys that disagree a wrong call, and where it came from as the footer's words;
-  `chooseReviewMajor`, `databaseKeysOf`, `majorSourceWords`; as of 2026-11-25),
+  `chooseReviewMajor`, `databaseKeysOf`, `majorSourceWords`; as of 2026-11-25; and, as of
+  2026-11-28, `disagreeingKeysCall`, the wrong call of keys that disagree, which the image's and
+  the schemas' choices say too),
   `review-schemas.ts` (pure, beside it, the same shape: which schemas a review compares, the
   `schemas` of the databases it replays taken as sets, lists that differ a wrong call naming each
   database and its list, and a review with no config a wrong call whose next step is `bfloo init`;
   `chooseReviewSchemas`, `databaseSchemasOf`, `needsConfig`; as of 2026-11-28),
+  `review-image.ts` (pure, beside them, the same shape: which image the throwaway starts from, the
+  option, else the `image` of the databases a review replays, which must agree, a disagreement a
+  wrong call naming each database and its image, else none, so the pinned image of the major
+  stands; a gate reads its target's key itself; `chooseReviewImage`, `databaseImagesOf`; as of
+  2026-11-28),
   `compared-schemas.ts` (what both commands say of the schemas compared as words: a list of names
   said whole with commas, `commaWords`, and `noneListedProblem`, the refusal of a run in which none
   of the listed schemas is in any database it read, which the review says as a wrong call and the
@@ -431,7 +440,9 @@ this list: a change that adds, moves or removes a file updates it.
   tells each finding), `footer.ts` (which PostgreSQL the replay ran on and where its major came
   from, the references not checked, the tables left out, what was checked and what was not, the
   files written and a gate's note, in groups a blank line apart with no title, dim but the
-  references' tree, as of 2026-11-28; `FooterNotes`, what the command adds, as of 2026-11-25),
+  references' tree, as of 2026-11-28; `FooterNotes`, what the command adds: the major's `source`,
+  as of 2026-11-25, and, as of 2026-11-28, the `image` the config gave, said after the version, and
+  the lines `after` the footer),
   `reference-groups.ts` (the references into schemas not compared grouped by the schema and the
   parts of the target's name, sorted in byte order at every level, a table's own reference before
   its columns', with how a referrer and a kind are told: the one grouping both texts draw from, as
@@ -441,15 +452,18 @@ this list: a change that adds, moves or removes a file updates it.
   same groups as the comment's nested list, an item for each reference so a cut keeps whole
   references), `schemas-markdown.ts` (the comment's two lines of the schemas compared and not),
   `config-notes.ts` (the line about the config's part in the major, with the link to every config
-  option: `gateMajorNoteLine`, as of 2026-11-25; and, as of 2026-11-28, `schemaTypoLines`, the line of each listed schema that
-  no database has and the link under them), `schemas-block.ts` (the Schemas block of both
-  commands' text, `schemasLines`: the schemas compared and the ones not, each list whole and
+  option: `gateMajorNoteLine`, as of 2026-11-25; and, as of 2026-11-28, `schemaTypoLines`, the
+  line of each listed schema that no database has and the link under them, and
+  `imageNotUsedLine`, the note that a database given left the config's `image` unused, which the
+  text's footer ends with and the comment does not carry), `schemas-block.ts` (the Schemas block
+  of both commands' text, `schemasLines`: the schemas compared and the ones not, each list whole and
   wrapped under its first name, as of 2026-11-28), `scope-words.ts` (the sentences
   `Replayed on PostgreSQL 16.11.`, `Checked: ...` and `Not checked: ...`, the last two told from
   the snapshot's two lists, for the footer and the comment's italic line, as of 2026-11-23; and,
   as of 2026-11-25, the source after the version and `gateMajorNoteWords`; as of 2026-11-28, the
   labels of the schemas compared, the words of a typo and the headings of the references not
-  checked) and
+  checked, the image the config gave after the version (`replayedWords`' third argument) and
+  `imageNotUsedWords`, with its `ImageNotUsedNote`) and
   `assemble.ts` (the verdict, then each part under it, set apart by a blank line, a line marked
   `flush` staying at the margin), `place.ts` (an end of the direction line, a name and the short
   hash of its commit, the hash once when the name is that hash, as of 2026-11-23). Added on
@@ -875,7 +889,9 @@ this list: a change that adds, moves or removes a file updates it.
   CLI's own throwaway, one with `engine-version: '17'`; as of 2026-11-25) and documented in `manual/cli/github-action.md`.
   `packages/verify` holds it to the workflow-safety rules (`workflow-safety.ts`: pinned actions,
   no script injection; every GitHub Actions file passes them) and runs its shell steps under
-  bash with stand-ins (`action.integration.spec.ts`).
+  bash with stand-ins (`action.integration.spec.ts`); `dependabot.integration.spec.ts` holds that
+  Dependabot watches the Docker images the test harness pins and leaves their majors to a
+  decision (as of 2026-11-28).
 - **`lib/command.ts`**: a shell command run in a folder with a given environment, its combined
   output kept to the last bytes, the command and its children stopped at a time limit, when an
   `AbortSignal` aborts and when bfloo ends; a process that leaves the group is abandoned, not
@@ -896,7 +912,12 @@ this list: a change that adds, moves or removes a file updates it.
   holds, made from the catalog and from a snapshot), `snapshot.fixtures.ts` (the snapshot of every
   schema a test's database has, for the specs that make schemas of their own; a run never reads
   every schema), `server-version.fixtures.ts`
-  (the version of the run's server for the command specs, masked out of their expected texts), and
+  (the version of the run's server for the command specs, masked out of their expected texts),
+  `supabase.fixtures.ts` with `supabase-image.unit.spec.ts` (the image the harness's
+  `supabase.Dockerfile` pins, read from it, and the migrations of a platform project that the
+  Supabase spec replays on that image and the review command's integration spec on the plain one,
+  on every major), `role.fixtures.ts` (a script a migrate command runs to write down the role it
+  ran as, for the Supabase spec), and
   `node-trees.fixtures.ts` with `node-trees.unit.spec.ts` (a node tree written on 16 rewritten to
   read on another major, for the specs that pin stored forms). A stack's two SQL files, its schema at a
   pull request's base and its migration, are in `test/stacks/<tool>/` (folders `prisma/`,
@@ -1230,7 +1251,8 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   codes), `runner/plan.ts` (what it decides from facts: the spec files
   found, the lane of each by its name, the person's path filters and flags, the `bun test`
   commands, the number of workers, the PostgreSQL specs found by their import of
-  `describePostgres`, the path of the Dockerfile that pins the images, the skip report),
+  `describePostgres`, the path of the Dockerfile that pins the images, the skip report, the
+  report of the opt-in suites skipped),
   `runner/versions.ts` (which majors a run takes, the files that hold a suite for every major,
   the passes and the files of each, the flags of each pass, the list of waiting suites),
   `runner/docker-guard.ts` (the stand-in `docker` first on the quick lane's `PATH`),
@@ -1279,8 +1301,13 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   verify, the lane names, how a pass names its lane (`laneOfPass`) and the line a lane's start
   says, the role prefix, the TLS group and the PostgreSQL majors), `test-state.ts`,
   `temp-folder.ts`, `postgres.ts` (`describePostgres`, `forMajor`, `freshDatabase`, `testRole`),
-  `stand-in.ts` (a server that refuses TLS), `process.ts`, `git.ts`, `eventually.ts`, and `test/project.fixtures.ts` (a throwaway project on
-  disk).
+  `opt-in.ts` (`describeOptIn`: a suite that runs only where its own variable is `1`, and is
+  otherwise skipped and listed by the script, no failure; the Supabase spec's),
+  `stand-in.ts` (a server that refuses TLS), `process.ts`, `git.ts`, `eventually.ts`, and
+  `test/project.fixtures.ts` (a throwaway project on disk). Beside `src/`, `postgres.Dockerfile`
+  pins the four PostgreSQL images the specs run against, and `supabase.Dockerfile` the one image
+  of the local-only Supabase spec: a single `FROM` line that spec reads, never built or pulled by a
+  test lane.
 - **The specs** that run docker are `*.docker.spec.ts`, the container lane's:
   `run.docker.spec.ts` (the script run as a package runs it) and `runner/container.docker.spec.ts`.
   The quick lane's own: `run.integration.spec.ts` (the log the script keeps of a failed run, on
@@ -1288,7 +1315,11 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   `runner/failure-log.integration.spec.ts`, `runner/failure-json.unit.spec.ts` with
   `runner/failure-json.integration.spec.ts`, `runner/lane-end.unit.spec.ts`,
   `runner/versions.unit.spec.ts` with
-  `runner/versions.integration.spec.ts`, and `postgres-suites.integration.spec.ts` (which suites
-  `describePostgres` runs on a server of each major, read from a throwaway spec's report).
+  `runner/versions.integration.spec.ts`, `postgres-suites.integration.spec.ts` (which suites
+  `describePostgres` runs on a server of each major, read from a throwaway spec's report) and
+  `opt-in-suites.integration.spec.ts` (the same for `describeOptIn`: it runs with its variable
+  at `1`, and is skipped and logged without).
   The CLI's are `pipeline/throwaway.docker.spec.ts`, `commands/review/throwaway.docker.spec.ts`,
-  `commands/gate/throwaway.docker.spec.ts` and `lib/docker.docker.spec.ts`.
+  `commands/gate/throwaway.docker.spec.ts`, `lib/docker.docker.spec.ts` and
+  `commands/review/supabase.docker.spec.ts` (Supabase's own image, run only with
+  `BFLOO_TEST_SUPABASE=1`: docs/testing/README.md, "Supabase's image").

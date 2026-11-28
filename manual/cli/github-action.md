@@ -284,14 +284,23 @@ changes, but note that the fork's migrations are code that runs in your job (see
 | `github-token`      | the job's token                | The token that posts the comment; it needs `pull-requests: write`          |
 
 With `engine-image` left out, the Action starts no database: the Bfloo CLI starts its own, from
-the same pinned image of the major the review replays on as `bfloo review` starts when run by
-hand, so a review on your machine and one in CI use the same database. Only a team whose
-migrations need extensions gives an image: the Action then starts it (pin it by the digest you
-give) and hands the review its address in `BFLOO_REPLAY_DATABASE_URL`. That image must run the
-major the review replays on (`engine-version`, else the config's `version`, else 16);
-when the review says the throwaway database is another PostgreSQL major, change the image, or the
-major, so they agree (or the service container, if you set the variable yourself).
-`engine-version` is given to `bfloo review` as `--engine-version`, and left out when empty.
+the config's [`image`](config.md#databases) of the databases the review replays (which must
+agree), else from the same pinned image of the major the review replays on as `bfloo review`
+starts when run by hand, so a review on your machine and one in CI use the same database. A team
+whose migrations need extensions names an image in the config, which the Bfloo CLI then starts,
+or gives the `engine-image` input, which the Action starts itself (pin it by its digest) before it
+hands the review its address in `BFLOO_REPLAY_DATABASE_URL`. Either image must run the major the
+review replays on
+(`engine-version`, else the config's `version`, else 16); when the review says the throwaway
+database is another PostgreSQL major, change the image, or the major, so they agree (or the
+service container, if you set the variable yourself). `engine-version` is given to `bfloo review`
+as `--engine-version`, and left out when empty.
+
+Which of the two wins is plain: the `engine-image` input starts the container itself and gives the
+review its address, so the review runs on a database it was given, and the config's `image` is
+not used (the footer of the job log ends with a note that says so; the pull request comment does
+not carry it). A team that keeps its image in the config therefore leaves `engine-image` out.
+
 The base's history must be fetched: set `fetch-depth: 0` on the checkout, as the example does.
 
 ## Outputs

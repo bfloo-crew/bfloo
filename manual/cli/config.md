@@ -15,10 +15,13 @@ Which commands read the file:
 
 - [`bfloo env`](env.md) and [`bfloo ping`](ping.md) read it, and need it.
 - [`bfloo gate`](gate.md) reads it too: `--env` names one of its environments, the same ones
-  `env` and `ping` use, and the gate checks one database per run.
+  `env` and `ping` use, and the gate checks one database per run. Of that target's database it
+  reads [`schemas`](#databases), `version` (for a note only: the gate replays on the major its
+  target runs) and [`image`](#databases).
 - [`bfloo review`](review.md) needs it too, as it says which schemas to compare: a folder with no
-  config is [a wrong call](review.md#a-review-needs-a-config) (exit code `2`). It reads two keys of
-  a database, [`schemas`](#databases) and `version`, the PostgreSQL major it replays on. A file with
+  config is [a wrong call](review.md#a-review-needs-a-config) (exit code `2`). It reads three keys
+  of a database, [`schemas`](#databases), `version`, the PostgreSQL major it replays on, and
+  [`image`](#databases), the Docker image it starts the throwaway database from. A file with
   problems, or that can't be read, ends the review at once as
   [a wrong call](review.md#a-config-with-problems) (exit code `2`), with the problems listed.
 - [`bfloo init`](init.md) writes it.
@@ -209,16 +212,18 @@ databases:
   analytics:
     schemas: [public, app]
     version: 17
+    image: supabase/postgres:17.12.0.002
 ```
 
 A database is its name, with its keys under it, `schemas` always among them. The names are the list
 each environment's `connections` are checked against. A key a database doesn't know is refused,
 named with the one it most likely meant.
 
-| Key       | Holds                                                                       |
-| --------- | --------------------------------------------------------------------------- |
-| `schemas` | Required, with no default: the schemas the Bfloo CLI compares, at least one |
-| `version` | Optional: the PostgreSQL major your team runs, a whole number from 15 to 18 |
+| Key       | Holds                                                                          |
+| --------- | ------------------------------------------------------------------------------ |
+| `schemas` | Required, with no default: the schemas the Bfloo CLI compares, at least one    |
+| `version` | Optional: the PostgreSQL major your team runs, a whole number from 15 to 18    |
+| `image`   | Optional: the Docker image the throwaway database starts from, text, no spaces |
 
 **`schemas`** is the list of the schemas your migrations make, and so the ones the Bfloo CLI
 compares: list every one of them. A schema left out is not compared, so a change that touches only
@@ -329,6 +334,64 @@ quotes; the problem names the value written, points at it, and gives the line to
      Fix:
      │ version: 17
 ```
+
+**`image`** is the Docker image the Bfloo CLI starts the throwaway database from, when it starts
+one itself. Name one when your migrations lean on what a plain PostgreSQL does not have: the
+schemas, roles and extensions of Supabase's own image, say
+([a Supabase project](review.md#a-supabase-project) shows it). A neutral example is
+`image: postgres:17-alpine`.
+
+- It is text that is not empty, has no whitespace and does not start with a dash (Docker would
+  read that as an option), an image as Docker names it: a tag (`postgres:17-alpine`), or a digest
+  (`postgres@sha256:<digest>`). The problem names the value written, points at it, and gives the
+  line to write:
+
+  ```text
+    1  bfloo/config.yaml:4:12  databases.main.image
+       image must be the name of a Docker image, as text with no spaces and no leading dash, not 'postgres 17'.
+       Fix:
+       │ image: postgres:17-alpine
+  ```
+
+- **It says no major.** `version` does, and a run checks that the throwaway runs the major it was
+  told, as it does for any image. Write the image's major in `version` (`version: 17` for
+  `supabase/postgres:17.12.0.002`): a review with no `version` replays on PostgreSQL 16 and
+  refuses an image of another major, saying so, with a next step that names the key (write
+  `version` beside `image`, or change the `image`). [`bfloo gate`](gate.md) replays on the major
+  its target runs, so the image must run that one.
+- **Which image a run starts**, the first that says one:
+  1. the option `--engine-image` of [`review`](review.md#options) or [`gate`](gate.md#options);
+  2. the `image` of the databases the review replays: every database in the file, or the one `--db`
+     names (a database without the key has no say). The gate takes its target's database;
+  3. the pinned `postgres:<major>-alpine` image of the major the run needs.
+- **Several databases, one image.** A review replays every database it reads on one throwaway
+  database, so the keys that are set must agree. Where they don't, the review is a wrong call (exit
+  code `2`) that names each database with its image, and says to replay one database with
+  `--db <name>`, or to say the image with `--engine-image`, which wins over the key.
+- **A database you give.** The key is for a throwaway the Bfloo CLI starts. With a database in
+  `BFLOO_REPLAY_DATABASE_URL`, no image is started, so the key is not used, and the last line of
+  the text report's footer says so, ending with the link to this page (the pull request comment
+  does not carry the line):
+
+  ```text
+  • bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+  ```
+
+  There is no such line when `--engine-image` was given, or no database names an image.
+
+- **In the footer.** A run that started the throwaway from the key's image says so, with where
+  each value came from. A review's first parenthesis is the version's, the second the image's; the
+  gate's major comes from its target, so its line has the image's parenthesis alone:
+
+  ```text
+  Replayed on PostgreSQL 17.12 (bfloo/config.yaml), on the image supabase/postgres:17.12.0.002 (bfloo/config.yaml).
+  ```
+
+  A run with `--engine-image`, or the pinned image, says nothing of an image.
+
+- **In [the GitHub Action](github-action.md#inputs)**, the `engine-image` input starts the
+  container itself and gives its address, so the key is used only when that input is empty and the
+  Bfloo CLI starts the throwaway.
 
 ### Environments
 

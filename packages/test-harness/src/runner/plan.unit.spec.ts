@@ -10,6 +10,7 @@ import {
   inCi,
   lanesOf,
   leftovers,
+  optInReport,
   parallelProblem,
   picksTestsByName,
   reporterProblem,
@@ -332,6 +333,26 @@ describe('leftovers', () => {
 
   test("reads a machine name with a slash in it up to the run's last one", () => {
     expect(leftovers([{ id: 'gone', run: 'a/b/200' }], 'a/b', isRunning)).toEqual(['gone']);
+  });
+});
+
+describe('optInReport', () => {
+  test('lists one opt-in suite with the variable that runs it, and notes it', () => {
+    expect(optInReport(['src/a.docker.spec.ts > the image: BFLOO_TEST_X=1'])).toEqual({
+      list: '1 opt-in suite skipped: they run only when their variable is set, never in CI:\n  src/a.docker.spec.ts > the image: BFLOO_TEST_X=1',
+      note: '1 opt-in suite skipped: it runs only when asked'
+    });
+  });
+
+  test('lists a suite once however often it was logged, and counts in the plural', () => {
+    const report = optInReport(['a > x: A=1', 'b > y: B=1', 'a > x: A=1']);
+
+    expect(report.list.split('\n')).toEqual([
+      '2 opt-in suites skipped: they run only when their variable is set, never in CI:',
+      '  a > x: A=1',
+      '  b > y: B=1'
+    ]);
+    expect(report.note).toBe('2 opt-in suites skipped: they run only when asked');
   });
 });
 

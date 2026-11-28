@@ -52,7 +52,10 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   server), with TLS from certificates the host's `openssl` makes for the run. Without Docker,
   those suites are skipped locally and listed after the run, and so, without openssl, are the ones
   declared with `{ tls: true }`; in CI, the run fails. The image is pinned in
-  `packages/test-harness/postgres.Dockerfile`. A run that fails writes a log of the failed tests
+  `packages/test-harness/postgres.Dockerfile`. One spec runs Supabase's own image, pinned in
+  `packages/test-harness/supabase.Dockerfile`, only where `BFLOO_TEST_SUPABASE=1` is set (never in
+  CI; otherwise skipped and listed after the run, no failure: `docs/testing/README.md`, "Supabase's
+  image", as of 2026-11-28). A run that fails writes a log of the failed tests
   and the lanes' whole output in `.test-failures/` (git ignores it; the newest 20 stay) and prints
   its path as its last line (as of 2026-11-23). Arguments pass through:
   `bun run --filter @bfloo/cli test src/x.unit.spec.ts`.

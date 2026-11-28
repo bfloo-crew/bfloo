@@ -86,6 +86,33 @@ const VersionSetting = z
   .min(POSTGRES_VERSIONS.from, BAD_MAJOR)
   .max(POSTGRES_VERSIONS.to, BAD_MAJOR);
 
+// A database's key for the Docker image its throwaway database is started from, as messages name
+// it
+const IMAGE_KEY = asKey('image');
+
+// The text that writes the key, for the fixes of its messages: a neutral example to adapt
+const IMAGE_KEY_FIX = ['image: postgres:17-alpine'];
+
+// What an `image` that is no image name says, echoing the value as typed between single quotes (a
+// text, a number or a boolean; a value of another kind has no echo), as `version` does
+function imageMessage(written: unknown): string {
+  const rule = say`${IMAGE_KEY} must be the name of a Docker image, as text with no spaces and no leading dash`;
+  const scalar = ['number', 'string', 'boolean'].includes(typeof written);
+  return said(
+    scalar ? say`${rule}, not ${asTyped(String(written))}.` : say`${rule}.`,
+    IMAGE_KEY_FIX
+  );
+}
+
+// What every rule of an `image` says when it fails: the message of the value written
+const BAD_IMAGE = { error: (issue: { input?: unknown }) => imageMessage(issue.input) };
+
+// The Docker image a database's throwaway is started from: text that is not empty, holds no
+// whitespace and does not start with a dash (which `docker run` would read as an option, as of
+// 2026-11-28), which the one pattern says (so an empty text is refused once). It says no
+// PostgreSQL major: `version` does, and the run checks the throwaway's own
+const ImageSetting = z.string(BAD_IMAGE).regex(/^[^\s-]\S*$/, BAD_IMAGE);
+
 // The text that writes one environment, with its connection
 const ENVIRONMENTS_FIX = [
   'environments:',
@@ -120,13 +147,17 @@ const SchemasSetting = z
     error: said(say`${SCHEMAS_KEY} lists at least one schema.`, SCHEMAS_KEY_FIX)
   });
 
-// One database: its keys, `schemas` (which it must have) and `version` (which may be left out). An
-// empty value, `main:`, reads as the empty mapping, `main: {}`, which then lacks `schemas`, so no
-// caller deals with null
+// One database: its keys, `schemas` (which it must have), and `version` and `image` (which may be
+// left out). An empty value, `main:`, reads as the empty mapping, `main: {}`, which then lacks
+// `schemas`, so no caller deals with null
 const Database = z.preprocess(
   (value) => (value === null ? {} : value),
   strict(
-    { schemas: SchemasSetting, version: VersionSetting.optional() },
+    {
+      schemas: SchemasSetting,
+      version: VersionSetting.optional(),
+      image: ImageSetting.optional()
+    },
     {
       wrong: said(
         `A database is its keys under its name: ${DATABASE_TEXT}, or ${DATABASE_KEYED_TEXT}.`,
@@ -196,10 +227,11 @@ const Environment = strict(
  * which lacks `schemas`. Every key a database takes is held to the manual's Databases section
  * (`config/schema/databases-docs.unit.spec.ts`).
  *
- * | Key       | Rules                                                                   |
- * | --------- | ----------------------------------------------------------------------- |
- * | `schemas` | Required, no default: a list of at least one schema name, each as text  |
- * | `version` | Optional: the PostgreSQL major the team runs, a whole number 15 to 18   |
+ * | Key       | Rules                                                                    |
+ * | --------- | ------------------------------------------------------------------------ |
+ * | `schemas` | Required, no default: a list of at least one schema name, each as text   |
+ * | `version` | Optional: the PostgreSQL major the team runs, a whole number 15 to 18    |
+ * | `image`   | Optional: the Docker image the throwaway starts from, text, no spaces    |
  *
  * `schemas` is refused when it is left out, is not a list, is empty or holds an item that is no
  * text, each with `schemas: [public]` as the fix (a suggestion, never a default). What a name may
@@ -208,6 +240,11 @@ const Environment = strict(
  * `version` is refused when it is a decimal (`17.4`), text (`"17"` or `x`) or outside 15 to 18,
  * each with the value echoed and `version: 17` as the fix. What `bfloo review` does with it is
  * `chooseReviewMajor`'s, and the gate only says when it differs from its target's.
+ *
+ * `image` is refused when it is empty, holds whitespace or is no text (a number, a list), each
+ * with the value echoed where it is a scalar and `image: postgres:17-alpine` as the fix. It says
+ * no major: `version` does, and the run checks the throwaway's own major as it does without the
+ * key. What `bfloo review` and `bfloo gate` do with it is `chooseReviewImage`'s.
  *
  * **An environment:** `connections`, at least one, by the name of a database, each a
  * {@link Config_ConnectionSchema}; and its own `env_files`, optional, as above.

@@ -1,9 +1,9 @@
 // `comparedLabel`, `notComparedLabel`, `inNoDatabaseLabel`, `schemaTypoWords`,
 // `gateReferencesWords`, `reviewReferencesWords`, `checkedWords`,
-// `notCheckedWords`, `replayedWords`, `submodulesWords` and `gateMajorNoteWords`:
-// the sentences that say what a report checked and what it did not, told from the snapshot's two
-// lists, which PostgreSQL it ran on and where its major came from, that git submodules are not
-// checked out, and that a gate did not follow the config's key
+// `notCheckedWords`, `replayedWords`, `submodulesWords`, `imageNotUsedWords` and
+// `gateMajorNoteWords`: the sentences that say what a report checked and what it did not, told
+// from the snapshot's two lists, which PostgreSQL it ran on and where its major came from, that
+// git submodules are not checked out, and that a gate did not follow the config's key
 
 import { describe, expect, test } from 'bun:test';
 
@@ -15,6 +15,7 @@ import {
   comparedLabel,
   gateMajorNoteWords,
   gateReferencesWords,
+  imageNotUsedWords,
   inNoDatabaseLabel,
   notCheckedWords,
   notComparedLabel,
@@ -118,6 +119,63 @@ describe('replayedWords with a source', () => {
       text: '--engine-version',
       style: 'command'
     });
+  });
+});
+
+describe('replayedWords with an image', () => {
+  test('says the image and where it came from after the version and where it came from', () => {
+    expect(
+      plain(
+        replayedWords(
+          '17.12',
+          say`(${asPath('bfloo/config.yaml')})`,
+          'supabase/postgres:17.12.0.002'
+        )
+      )
+    ).toBe(
+      'Replayed on PostgreSQL 17.12 (bfloo/config.yaml), on the image supabase/postgres:17.12.0.002 (bfloo/config.yaml).'
+    );
+  });
+
+  test('says the image after a version nothing chose', () => {
+    expect(plain(replayedWords('16.11', undefined, 'postgres:16-alpine'))).toBe(
+      'Replayed on PostgreSQL 16.11, on the image postgres:16-alpine (bfloo/config.yaml).'
+    );
+  });
+
+  test('marks the image as a name', () => {
+    expect(replayedWords('16.11', undefined, 'postgres:16-alpine')).toContainEqual({
+      text: 'postgres:16-alpine',
+      style: 'name'
+    });
+  });
+});
+
+describe('imageNotUsedWords', () => {
+  test('says the image the config names, the databases, and that the database given was used', () => {
+    expect(
+      plain(
+        imageNotUsedWords({
+          image: 'supabase/postgres:17.12.0.002',
+          databases: ['main'],
+          variable: 'BFLOO_REPLAY_DATABASE_URL'
+        })
+      )
+    ).toBe(
+      'bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used.'
+    );
+  });
+
+  test('lists several databases as a sentence does', () => {
+    expect(
+      plain(
+        imageNotUsedWords({
+          image: 'postgres:17',
+          databases: ['main', 'logs'],
+          variable: 'BFLOO_REPLAY_DATABASE_URL'
+        })
+      )
+    ).toContain('for main and logs;');
   });
 });
 

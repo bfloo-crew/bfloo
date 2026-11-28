@@ -18,6 +18,7 @@ import {
   repositoryOf,
   throwawayOf
 } from '../../pipeline/repository.ts';
+import { chooseReviewImage, databaseImagesOf } from '../../pipeline/review-image.ts';
 import {
   chooseReviewMajor,
   databaseKeysOf,
@@ -40,6 +41,7 @@ import { optionsHelp, wrongCall } from '../../program/wrong-call.ts';
 import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
 import { commentOf } from '../../report/comment.ts';
+import { imageNotUsedLine } from '../../report/config-notes.ts';
 import type { FooterNotes } from '../../report/footer.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
 import { reviewRecordOf } from '../../review/record.ts';
@@ -82,20 +84,48 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     }
   }
 
-  // 3. The PostgreSQL major the replay runs on, from what the person and the config said, before
-  // anything slow: the option, else the `version` of the databases this run replays (every
-  // database, or the one `--db` names), which must agree, else the major of a database given in
-  // the variable, else the default. A call whose keys disagree is a wrong call
+  // 3. The PostgreSQL major the replay runs on, and the image the throwaway starts from, from what
+  // the person and the config said, before anything slow. The major: the option, else the
+  // `version` of the databases this run replays (every database, or the one `--db` names), which
+  // must agree, else the major of a database given in the variable, else the default. The image:
+  // the option, else the `image` of the same databases, which must agree too, else the pinned image
+  // of the major. A call whose keys disagree is a wrong call
+  const given = (shell[DATABASE_VARIABLE] ?? '') !== '';
   const major = chooseReviewMajor({
     ...(options.engineVersion === undefined ? {} : { option: options.engineVersion }),
     databases: databaseKeysOf(config.databases, options.database),
-    given: (shell[DATABASE_VARIABLE] ?? '') !== ''
+    given
   });
   if ('problem' in major) {
     return wrongCall([major.problem], major.next, format);
   }
+  const image = chooseReviewImage({
+    ...(options.engineImage === undefined ? {} : { option: options.engineImage }),
+    databases: databaseImagesOf(config.databases, options.database)
+  });
+  if ('problem' in image) {
+    return wrongCall([image.problem], image.next, format);
+  }
+
+  // What the footer adds: where the major came from, and, only when the config gave the image, the
+  // image it started the throwaway from, or, for a database given, a note that it was not used
   const source = majorSourceWords(major.expected);
-  const notes: FooterNotes = source === undefined ? {} : { source };
+  const fromConfig = image.found === 'config' ? image : undefined;
+  const notes: FooterNotes = {
+    ...(source === undefined ? {} : { source }),
+    ...(fromConfig === undefined || given ? {} : { image: fromConfig.image }),
+    ...(fromConfig === undefined || !given
+      ? {}
+      : {
+          after: [
+            imageNotUsedLine({
+              image: fromConfig.image,
+              databases: fromConfig.databases,
+              variable: DATABASE_VARIABLE
+            })
+          ]
+        })
+  };
 
   // 4. The schemas the replay compares: the `schemas` of the databases this run replays, which
   // must name the same ones, as one throwaway database serves them all. Lists that differ are a
@@ -163,7 +193,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   const headName = headNameOf(root, options.head, shell);
   const shown = checklistOf(format, progress);
   const replayed = await replayOrRefuse({
-    options,
+    options: image.found === 'none' ? options : { ...options, engineImage: image.image },
+    imageFromConfig: image.found === 'config',
     expected: major.expected,
     schemas,
     repo: root,
@@ -305,7 +336,12 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * `--engine-version` (15 to 18); else the `version` of the config's databases the run
  * replays (all of them, or the one `--db` names), which must agree where they are set; else the
  * major of a database given in the variable; else 16. The footer says where the major came from
- * when it is not the default (the option, the config, or the variable).
+ * when it is not the default (the option, the config, or the variable). The image bfloo starts is
+ * chosen the same way (`chooseReviewImage`, as of 2026-11-28): `--engine-image`; else the `image`
+ * of the databases the run replays, which must agree where they are set; else the pinned image of
+ * the major. The footer says where the image came from only when the config gave it; when the
+ * variable gives a database, no image is started, and a note under the footer says the config's
+ * was not used.
  * The base is the point where the head branched off `--base` (`git merge-base`), not
  * `--base`'s tip: a base that gained migrations since is not judged against what the pull request
  * never changed. The team's tool is given the address in `--url-variable` (`DATABASE_URL` when
@@ -327,7 +363,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * that alone; 2 when `--base` or `--migrate` is left out, `--time-limit` is no whole number of
  * minutes from 1 to 35791, `--engine-version` is no whole number from 15 to 18 (its value
  * echoed), the `version` of the databases the run replays are set to different majors and
- * no `--engine-version` is given, their `schemas` name different schemas, there is no config, or
+ * no `--engine-version` is given, their `image` names different images and no `--engine-image`
+ * is given, their `schemas` name different schemas, there is no config, or
  * none of the schemas listed is in the databases the replay made (as of 2026-11-28), `--db` is no
  * name by the config's rule or names a database it doesn't cover, `--comment` and `--record` are
  * one file, or the project's config has problems or can't be read (said as every command says it,

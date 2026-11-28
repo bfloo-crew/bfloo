@@ -46,7 +46,7 @@ export const REVIEW_OPTIONS: CommandOptions = {
     type: 'string',
     value: 'name',
     description:
-      'The database this run checks, by its name in the config; its schemas and version are the ones the review uses, and only accepted dangers naming it, or no database, apply'
+      'The database this run checks, by its name in the config; its schemas, version and image are the ones the review uses, and only accepted dangers naming it, or no database, apply'
   },
   comment: {
     type: 'string',

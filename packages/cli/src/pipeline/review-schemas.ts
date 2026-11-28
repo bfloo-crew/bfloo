@@ -8,7 +8,7 @@ import { CONFIG_PROBLEM_DOCS } from '../config/constants.ts';
 import { withFullStop } from '../lib/utils/english.ts';
 import { CONFIG_FILE } from '../project/constants.ts';
 import { commaWords } from './compared-schemas.ts';
-import type { ReviewWrongCall } from './review-major.ts';
+import { disagreeingKeysCall, type ReviewWrongCall } from './review-major.ts';
 
 /** One database a review replays, with the schemas its config key lists. */
 export interface DatabaseSchemas {
@@ -43,23 +43,17 @@ function sameSet(a: readonly string[], b: readonly string[]): boolean {
 }
 
 // Said when the databases' lists differ: what is wrong, each database with its list, and the way
-// out; the one sentence a script reads carries them too
+// out
 function disagreement(databases: readonly DatabaseSchemas[]): ReviewWrongCall {
-  const summary = say`${asPath(CONFIG_FILE)} lists different schemas for the databases a review replays on one throwaway database`;
-  const next = say`replay one database with ${asCommand('--db <name>')}.`;
-  const listed = databases.map(({ name, schemas }) => `${name}: ${schemas.join(', ')}`).join('; ');
-  return {
-    problem: {
-      summary,
-      fields: databases.map(({ name, schemas }) => ({
-        label: name,
-        value: commaWords(schemas.map((schema) => asName(schema)))
-      })),
-      messages: [`${withFullStop(`${plain(summary)} (${listed})`)} Next: ${plain(next)}`],
-      see: CONFIG_PROBLEM_DOCS
-    },
-    next
-  };
+  return disagreeingKeysCall({
+    summary: say`${asPath(CONFIG_FILE)} lists different schemas for the databases a review replays on one throwaway database`,
+    fields: databases.map(({ name, schemas }) => ({
+      label: name,
+      value: commaWords(schemas.map((schema) => asName(schema)))
+    })),
+    listed: databases.map(({ name, schemas }) => `${name}: ${schemas.join(', ')}`).join('; '),
+    next: say`replay one database with ${asCommand('--db <name>')}.`
+  });
 }
 
 /**

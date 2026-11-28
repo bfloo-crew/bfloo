@@ -6,7 +6,7 @@
 
 import { describe, expect, test } from 'bun:test';
 
-import { asCommand, asVariable, say } from '@bfloo/words';
+import { asCommand, asPath, asVariable, say } from '@bfloo/words';
 
 import { render } from '../output/terminal.ts';
 import type { RecordReference } from '../review/types.ts';
@@ -111,6 +111,24 @@ describe('reportFooter', () => {
     ).split('\n');
 
     expect(lines[0]).toBe('Replayed on PostgreSQL 15.20 (BFLOO_REPLAY_DATABASE_URL).');
+  });
+
+  test('says the image the config gave, with where it came from, after the version and its source', () => {
+    const lines = render(
+      reportFooter([], [], '17.12', false, [], {
+        source: say`(${asPath('bfloo/config.yaml')})`,
+        image: 'supabase/postgres:17.12.0.002'
+      }),
+      0
+    ).split('\n');
+
+    expect(lines[0]).toBe(
+      'Replayed on PostgreSQL 17.12 (bfloo/config.yaml), on the image supabase/postgres:17.12.0.002 (bfloo/config.yaml).'
+    );
+  });
+
+  test('says no word of an image when the command gives none', () => {
+    expect(render(reportFooter([], [], VERSION, false, [], {}), 0)).not.toContain('the image');
   });
 
   test('says no word of a config when the command gives no note', () => {

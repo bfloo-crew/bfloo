@@ -14,6 +14,7 @@ import type { Outcome } from '../../output/types.ts';
 import { acceptedDangersOf } from '../../pipeline/accepted-dangers.ts';
 import { checklistOf, stepped } from '../../pipeline/checklist.ts';
 import { noneListedProblem } from '../../pipeline/compared-schemas.ts';
+import { DATABASE_VARIABLE } from '../../pipeline/constants.ts';
 import { judge, noTablesRefusal, replayOrRefuse } from '../../pipeline/judge.ts';
 import { refusal } from '../../pipeline/refusal.ts';
 import { commitsOf, headNameOf, repositoryOf, throwawayOf } from '../../pipeline/repository.ts';
@@ -28,6 +29,8 @@ import { withoutConfig } from '../../program/without-config.ts';
 import { optionsHelp, wrongCall } from '../../program/wrong-call.ts';
 import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
+import { imageNotUsedLine } from '../../report/config-notes.ts';
+import type { FooterNotes } from '../../report/footer.ts';
 import { gateRecordOf } from '../../review/gate-record.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
 import { recordReferencesOf } from '../../review/references.ts';
@@ -86,6 +89,11 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
   if (schemas === undefined) {
     throw new Error(`The config lists no database '${target.database}', which the target names.`);
   }
+  // The image the config gives the target's database, which bfloo starts the throwaway from when
+  // `--engine-image` does not say another (as of 2026-11-28); the gate has one database, so no
+  // keys can disagree
+  const configuredImage = config.databases[target.database]?.image;
+  const fromConfig = options.engineImage === undefined ? configuredImage : undefined;
 
   // 4. The git repository the folder is in, and the throwaway database's settings, which must not
   // name the target
@@ -184,7 +192,8 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable })
   });
   const replayed = await replayOrRefuse({
-    options,
+    options: fromConfig === undefined ? options : { ...options, engineImage: fromConfig },
+    imageFromConfig: fromConfig !== undefined,
     expected: {
       major: checked.major,
       because: { found: 'database', environment: options.environment }
@@ -313,6 +322,22 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
           database: target.database,
           environment: options.environment
         };
+  // The footer says the image only when the config gave it and bfloo started the throwaway from
+  // it; when a database was given, no image started, and a note says the config's was not used
+  const imageNotes: FooterNotes =
+    fromConfig === undefined
+      ? {}
+      : 'start' in throwaway
+        ? { image: fromConfig }
+        : {
+            after: [
+              imageNotUsedLine({
+                image: fromConfig,
+                databases: [target.database],
+                variable: DATABASE_VARIABLE
+              })
+            ]
+          };
   const unwritten =
     failures.length === 0
       ? undefined
@@ -323,7 +348,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     stdout:
       format === 'json'
         ? json(recordJson(record))
-        : renderGate(record, written, headName, accepting, majorNote),
+        : renderGate(record, written, headName, accepting, majorNote, imageNotes),
     stderr: unwritten?.stderr ?? []
   };
 }
@@ -358,6 +383,11 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
  * which none of the listed schemas is in the deployed commit's database, the head's or the
  * target is refused after the target is read, as a problem of the config (exit 4); then a run whose
  * migrate command made no tables in the schemas listed, as one that could not be made.
+ *
+ * The throwaway bfloo starts is from `--engine-image`, else the `image` the config gives the
+ * target's database, else the pinned image of the target's major (as of 2026-11-28). The footer
+ * says the image only when the config gave it; with a database given in the variable, no image
+ * starts, and a note under the footer says the config's was not used.
  *
  * The gate takes no `--engine-version`: its target decides the major it replays on. A
  * `version` the config gives the target's database that differs from the target's major

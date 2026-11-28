@@ -6,7 +6,7 @@
 // terminal's footer (`report/footer.ts`) and the pull request comment (`report/comment.ts`) both
 // take them from here (as of 2026-11-23)
 
-import { asName, asPath, asTyped, joinedWords, say, type Words } from '@bfloo/words';
+import { asName, asPath, asTyped, asVariable, joinedWords, say, type Words } from '@bfloo/words';
 
 import { CONFIG_FILE } from '../project/constants.ts';
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
@@ -46,13 +46,49 @@ export function notCheckedWords(): Words {
  * @param engineVersion - The server's version as it names it, such as `16.11`.
  * @param source - Where the major came from, in parentheses (`majorSourceWords`); left out for the
  * default's and a gate's, which say nothing.
- * @returns The words, ended with a stop: `Replayed on PostgreSQL 16.11.`, or `Replayed on
- * PostgreSQL 17.4 (--engine-version).`
+ * @param image - The image the config gave the throwaway, which bfloo started it from (as of
+ * 2026-11-28); left out when the option or the pinned image did, or a database was given, which
+ * say nothing.
+ * @returns The words, ended with a stop: `Replayed on PostgreSQL 16.11.`, `Replayed on
+ * PostgreSQL 17.4 (--engine-version).`, or `Replayed on PostgreSQL 17.12 (bfloo/config.yaml), on
+ * the image supabase/postgres:17.12.0.002 (bfloo/config.yaml).`
  */
-export function replayedWords(engineVersion: string, source?: Words): Words {
-  return source === undefined
-    ? say`Replayed on PostgreSQL ${engineVersion}.`
-    : say`Replayed on PostgreSQL ${engineVersion} ${source}.`;
+export function replayedWords(engineVersion: string, source?: Words, image?: string): Words {
+  // 1. The version, with where its major came from when something chose it
+  const version =
+    source === undefined
+      ? say`PostgreSQL ${engineVersion}`
+      : say`PostgreSQL ${engineVersion} ${source}`;
+
+  // 2. The image, only when the config gave it: its name, then where it came from
+  return image === undefined
+    ? say`Replayed on ${version}.`
+    : say`Replayed on ${version}, on the image ${asName(image)} (${asPath(CONFIG_FILE)}).`;
+}
+
+/** What a note says of an image the config names that the run did not use. */
+export interface ImageNotUsedNote {
+  /** The image the config names. */
+  image: string;
+  /** The databases whose `image` it is, in the config's order. */
+  databases: readonly string[];
+  /** The variable that gave the database the run used (`BFLOO_REPLAY_DATABASE_URL`). */
+  variable: string;
+}
+
+/**
+ * What a run says when the config names an image for the databases it replays and the run
+ * replayed on the database given in `BFLOO_REPLAY_DATABASE_URL`, which no image started (as of
+ * 2026-11-28).
+ *
+ * @param note - The image and the databases that name it ({@link ImageNotUsedNote}).
+ * @returns The words, with a stop and no mark: `bfloo/config.yaml names the image
+ * supabase/postgres:17.12.0.002 for main; the run used the database given in
+ * BFLOO_REPLAY_DATABASE_URL, so the image was not used.`
+ */
+export function imageNotUsedWords(note: ImageNotUsedNote): Words {
+  const names = joinedWords(note.databases.map((name) => asName(name)));
+  return say`${asPath(CONFIG_FILE)} names the image ${asName(note.image)} for ${names}; the run used the database given in ${asVariable(note.variable)}, so the image was not used.`;
 }
 
 /** What a gate's note says: the major the config names for its target's database, and the target's. */

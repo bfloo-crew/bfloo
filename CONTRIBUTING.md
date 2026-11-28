@@ -39,6 +39,9 @@ comment that you're on it, and open a draft pull request early.
   runs `docker` itself is named `*.docker.spec.ts` (`docs/testing/README.md`, "Lanes and
   workers"). `BFLOO_TEST_POSTGRES_VERSIONS` (`all` or one major, `15` to `18`) picks the
   PostgreSQL majors a run takes (`docs/testing/README.md`, "Lanes and workers").
+- **Supabase's image**, only for the one spec that starts it, never in CI: set
+  `BFLOO_TEST_SUPABASE=1` to run it, and without the variable it is skipped and listed after the
+  run (`docs/testing/README.md`, "Supabase's image").
 
 ## Making a change
 
