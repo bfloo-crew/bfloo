@@ -24,8 +24,9 @@
 //    skipped locally, and listed after the run, once; without openssl, so are the suites that ask
 //    for TLS; in CI, the run fails instead;
 // 4. each pass runs `bun test` in lanes, each spec file in a fresh process state, a time limit of
-//    20 seconds a test, no `.env` file read, no libpq `PG*` variable, and the harness's setup. It
-//    lists the files itself and passes them as explicit paths. The quick lane comes first: every
+//    20 seconds a test, no `.env` file read, no libpq `PG*` variable, no `GITHUB_ACTIONS` (with it
+//    Bun prints a form of its own), and the harness's setup. It lists the files itself and passes
+//    them as explicit paths. The quick lane comes first: every
 //    file that starts no container of its own, run together by worker processes (one per core, or
 //    BFLOO_TEST_WORKERS), with a stand-in `docker` first on the PATH that fails any spec running
 //    docker, saying to name it `*.docker.spec.ts`. The container lane follows (the primary
@@ -35,27 +36,52 @@
 //    failing lane does not stop the next pass. The person's arguments pass on: a path filter
 //    selects files within each lane (a substring of the path; a `./` or `/` start names one
 //    file, or the files under a folder), a flag goes to every lane, except `--parallel`, which
-//    the script refuses, as it sets the workers itself; a test name pattern (`-t`) also passes
+//    the script refuses, as it sets the workers itself, and `--reporter` and `--reporter-outfile`,
+//    refused too, as it asks Bun for each lane's JUnit report itself: a file in a folder of the
+//    run's own in the system's temp folder, one for each pass and lane, deleted before the lane
+//    runs and removed with the run's other logs (made when the first lane is about to run: a count
+//    only run makes none); runner/junit.ts reads one. A test name pattern (`-t`) also passes
 //    `--pass-with-no-tests`, as it often matches in one lane only. A pass's container is removed
 //    after it, also when a lane fails or the run is stopped, whenever the signal comes. A
 //    container that stopped before PostgreSQL answered has its last lines shown first;
 // 5. it lists the suites it skipped, and notes them for verify's Tests line, then the suites that
 //    wait to run on every major (describePostgres's `waits`), each once. When verify runs the
 //    tests (BFLOO_TEST_PROGRESS), it also writes how many files the lanes of all passes will run,
-//    once, as the first pass starts, and the setup a line as each file ends;
+//    once, as the first pass starts, and a `lane` line with the lane's file count after each
+//    lane's `bun test` ends (also when it failed or a signal stopped it), and the setup a line as
+//    each test and each file ends; every line goes through progress-notes.ts. With
+//    BFLOO_TEST_COUNT_ONLY=1 the script ends right after that announcement, with exit code 0, as
+//    it builds, pulls, starts and runs nothing (verify's count of the run's files, in CI);
 // 6. when the run failed (a lane, the build, the binary's start, Docker in CI, PostgreSQL's start),
 //    it writes the log of the run (runner/failure-log.ts: a file in the repository's
 //    `.test-failures/`, the newest 20 kept) and says its path as its last line, and in verify's
 //    progress file. Each lane's output is shown as it comes and kept for the log, so a lane's
-//    stdout and stderr are pipes this script reads (as of 2026-11-23); a run that passes, or that a
-//    signal stops, writes nothing, and a wrong BFLOO_TEST_WORKERS or BFLOO_TEST_POSTGRES_VERSIONS,
-//    a `--parallel` flag, a suite for every major declared outside a spec file or in a
-//    `*.docker.spec.ts` one, or no spec file ends the run with a message and writes no log.
+//    stdout and stderr are pipes this script reads (as of 2026-11-23). Which tests failed is not
+//    read from that output: when a lane ends, its JUnit report is read and made, with the lane's
+//    exit code, files and output, into the lane's result (runner/lane-result.ts: the failed tests
+//    under their own files, the files that failed to load told by the console's block for each,
+//    why a report is missing or refused), which the log says (runner/failure-log.ts). Beside the
+//    log it writes the JSON of the run's failures, the same name with `.json`
+//    (runner/failure-json.ts: each step that failed and is no lane with the script's sentence, each
+//    lane that failed with the line the script said as it started, its exit code and its result),
+//    and says its path in verify's progress file as a `failures` line (PROGRESS_FAILURES; verify
+//    reads it and shows each failed test from it, `failures-file.ts`, as of 2026-11-28). The two
+//    are written apart: one that
+//    cannot be written is said and loses neither the other nor its line. A run that
+//    passes, or that a signal stops, writes nothing, and a wrong BFLOO_TEST_WORKERS or
+//    BFLOO_TEST_POSTGRES_VERSIONS, a `--parallel`, `--reporter` or `--reporter-outfile` flag, a
+//    suite for every major declared outside a spec file or in a `*.docker.spec.ts` one, or no spec
+//    file ends the run with a message and writes no log.
 // Exit codes: 0 every test passed (or a single major was asked for and no spec holds a suite for
 // every major: nothing ran); 1 a test failed, or the build, the built binary's start, PostgreSQL,
-// a wrong BFLOO_TEST_WORKERS or BFLOO_TEST_POSTGRES_VERSIONS, a `--parallel` flag or a suite for
-// every major declared outside a spec file or in a container-lane one did; 128 and the signal's
-// number when one stopped the run; another, the first failed lane's `bun test` code.
+// a wrong BFLOO_TEST_WORKERS or BFLOO_TEST_POSTGRES_VERSIONS, a `--parallel`, `--reporter` or
+// `--reporter-outfile` flag or a suite for every major declared outside a spec file or in a
+// container-lane one did; 128 and the signal's
+// number when one stopped the run; another, the first failed lane's `bun test` code. A lane whose
+// `bun test` exits 0 but prints no summary of its run (`Ran N tests across M files.`, or the line
+// that says a test name pattern matched nothing) is a failed lane with code 1: that is how a lane
+// a test ended with `process.exit(0)` looks, the files after that test never run. So is a lane
+// whose `bun test` exits 0 while its report names a failed test, which Bun's exit code would hide.
 //
 // The first line turns off Bun's own `.env` loading for this script: without it, Bun would read
 // the folder's `.env` into this process, and the environment handed to `bun test` would carry it
@@ -67,8 +93,12 @@ import { join } from 'node:path';
 
 import {
   BINARY_VARIABLE,
+  CONTAINER_LANE,
+  COUNT_ONLY_VARIABLE,
   HARNESS_VARIABLE,
   imagesFrom,
+  laneLineOf,
+  laneOfPass,
   NOTES_VARIABLE,
   POSTGRES_SKIPPED_VARIABLE,
   POSTGRES_VARIABLE,
@@ -76,8 +106,10 @@ import {
   type PostgresServer,
   PRIMARY_MAJOR,
   PROGRESS_FAILURE_LOG,
+  PROGRESS_FAILURES,
   PROGRESS_FILES,
-  PROGRESS_VARIABLE,
+  PROGRESS_LANE,
+  QUICK_LANE,
   SKIP_LOG_VARIABLE,
   TLS_SKIPPED_VARIABLE,
   VERSIONS_VARIABLE,
@@ -85,6 +117,7 @@ import {
   WORKERS_VARIABLE
 } from './harness-env.ts';
 import { packageName } from './package-name.ts';
+import { noteProgress } from './progress-notes.ts';
 import {
   dockerProblem,
   hasStopped,
@@ -97,7 +130,16 @@ import {
   waitUntilReady
 } from './runner/container.ts';
 import { type DockerGuard, makeDockerGuard, withFirstOnPath } from './runner/docker-guard.ts';
-import { commitOf, type LogStep, rootOf, writeFailureLog } from './runner/failure-log.ts';
+import { writeFailuresJson } from './runner/failure-json.ts';
+import {
+  commitOf,
+  type FailureLog,
+  type LogStep,
+  rootOf,
+  writeFailureLog
+} from './runner/failure-log.ts';
+import { endedEarly } from './runner/lane-end.ts';
+import { laneResultOf, namesFailure } from './runner/lane-result.ts';
 import {
   binaryPath,
   findBinarySpecs,
@@ -107,6 +149,7 @@ import {
   lanesOf,
   parallelProblem,
   POSTGRES_DOCKERFILE,
+  reporterProblem,
   runName,
   selectFiles,
   skipReport,
@@ -121,21 +164,12 @@ import {
   everyOutsideProblem,
   findEverySpecs,
   flagsOfPass,
-  laneOfPass,
   type Pass,
   planPasses,
   primaryOnlyNote,
   versionsOf,
   waitingReport
 } from './runner/versions.ts';
-
-// The name of the quick lane, in what the script says and in the failure log; another major's pass
-// names it `Quick lane, PostgreSQL 17` (`laneOfPass`), so a step is a quick lane when its name
-// starts with this
-const QUICK_LANE = 'Quick lane';
-
-// The name of the container lane, likewise
-const CONTAINER_LANE = 'Container lane';
 
 // The signals the script passes on to what it runs, and stops on while PostgreSQL starts
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
@@ -268,11 +302,22 @@ function exitIfStopped() {
 // The package's folder, where the script runs
 const folder = process.cwd();
 
+// Whether the run only counts its files (COUNT_ONLY_VARIABLE is `1`): it announces them and ends
+// before it builds, pulls, starts a container or runs a test
+const countOnly = process.env[COUNT_ONLY_VARIABLE] === '1';
+
 // The environment the build and the tests get: this script's, marked as the harness's. libpq's PG*
 // variables are left out: pg reads PGSSLMODE, PGPASSWORD and the rest for any option a connection
-// isn't given, so a developer's own would change how the specs reach the server
+// isn't given, so a developer's own would change how the specs reach the server. So is GitHub's
+// GITHUB_ACTIONS: with it, Bun prints a form of its own (`::group::` headers, an `::error`
+// annotation repeating each error, `::endgroup::`), where verify and the failure log expect the
+// same output on every machine (as of 2026-11-27)
 const env: Record<string, string | undefined> = {
-  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('PG'))),
+  ...Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([name]) => !name.startsWith('PG') && name !== 'GITHUB_ACTIONS'
+    )
+  ),
   [HARNESS_VARIABLE]: '1'
 };
 
@@ -292,6 +337,12 @@ const { filters, flags } = splitArguments(process.argv.slice(2));
 const parallel = parallelProblem(flags);
 if (parallel !== undefined) {
   console.error(parallel);
+  process.exit(1);
+}
+// A `--reporter` or `--reporter-outfile` would replace the JUnit report each lane is asked for
+const reporter = reporterProblem(flags);
+if (reporter !== undefined) {
+  console.error(reporter);
   process.exit(1);
 }
 // The PostgreSQL majors the run takes: a whole run all four, a run given a path or `-t` the primary
@@ -349,16 +400,21 @@ const quickWorkers = workers.workers;
 // The steps the run took (the build, the lanes), each with how it ended, for the log of a failed run
 const steps: LogStep[] = [];
 
-// Writes the log of the run if any step failed and no signal stopped it, notes its path for
-// `verify` when it asked (PROGRESS_VARIABLE), and says where it is: the script's last line
+// Writes the log of the run, and beside it the JSON of its failures, if any step failed and no
+// signal stopped it, notes each path for `verify` when it asked (PROGRESS_VARIABLE), and says where
+// the log is: the script's last line. The two are written apart, so one that cannot be written
+// loses neither the other nor its line. `verify` reads the JSON's line and the JSON
+// (`failures-file.ts`, as of 2026-11-28)
 function reportFailure() {
-  // 1. A run that passed writes nothing, and one a signal stopped is not a failure
-  if (stopped || steps.every((step) => step.exitCode === 0)) {
+  // 1. A run that passed writes nothing, one a signal stopped is not a failure, and a count only
+  // run leaves no log of its own, as it runs nothing
+  if (countOnly || stopped || steps.every((step) => step.exitCode === 0)) {
     return;
   }
 
-  // 2. The log, in the repository's logs folder
-  const written = writeFailureLog(rootOf(folder), {
+  // 2. What both are written from, and the root of the repository's logs folder
+  const root = rootOf(folder);
+  const log: FailureLog = {
     date: new Date(),
     pid: process.pid,
     packageName: packageName(folder),
@@ -367,25 +423,34 @@ function reportFailure() {
     workers: steps.some((step) => step.name.startsWith(QUICK_LANE)) ? quickWorkers : undefined,
     flags,
     steps
-  });
+  };
+
+  // 3. The JSON of the failures, its path noted for `verify`; a failure to write it is said and
+  // changes nothing else
+  const failures = writeFailuresJson(root, log);
+  if ('problem' in failures) {
+    console.error(`The failures of this failed run could not be written: ${failures.problem}`);
+  } else {
+    noteProgress(log.packageName, PROGRESS_FAILURES, failures.path);
+  }
+
+  // 4. The log, its path noted for `verify` and said last; a failure to write it is said and
+  // changes nothing else
+  const written = writeFailureLog(root, log);
   if ('problem' in written) {
     console.error(`The log of this failed run could not be written: ${written.problem}`);
     return;
   }
-
-  // 3. Its path noted for `verify`, and said last
-  const progress = process.env[PROGRESS_VARIABLE];
-  if (progress !== undefined) {
-    appendFileSync(progress, `${packageName(folder)}\t${PROGRESS_FAILURE_LOG}\t${written.path}\n`);
-  }
+  noteProgress(log.packageName, PROGRESS_FAILURE_LOG, written.path);
   console.error(`Log of this failed run: ${written.path}`);
 }
 
 // Ends the run with a failure no test caused (the build, Docker in CI, PostgreSQL's start): the
-// message said, then the log, whose path is the last line
+// message said, then the log, whose path is the last line; the message is also the step's sentence
+// in the JSON of the failures
 function endFailed(step: LogStep, message: string, code: number): never {
   console.error(message);
-  steps.push({ ...step, output: `${step.output}${message}\n` });
+  steps.push({ ...step, sentence: message, output: `${step.output}${message}\n` });
   reportFailure();
   process.exit(code);
 }
@@ -395,8 +460,8 @@ forwardSignals(true);
 
 // 1. A package with binary specs: the binary built once, with the package's own build, run once so
 // no test pays for its slow first launch, and named for the specs; a failed build, or a binary
-// that doesn't start, ends the run, and so does a signal
-if (findBinarySpecs(folder).length > 0) {
+// that doesn't start, ends the run, and so does a signal. A count only run builds nothing
+if (!countOnly && findBinarySpecs(folder).length > 0) {
   const build = [process.execPath, 'run', 'build'];
   const built = await runForwarding(build, env);
   exitIfStopped();
@@ -440,13 +505,32 @@ const skip = (kind: 'postgres' | 'tls', reason: string) => {
 // than the primary, where one can be skipped as waiting
 let waitingLog: string | undefined;
 
-// Removes the skip log's folder, and the waiting log's, their suites read or no longer wanted
+// The folder of the run's lane reports (Bun's JUnit reports), made when the first lane is about to
+// run, so a count only run, which runs none, makes none
+let reportsFolder: string | undefined;
+
+// Says where a lane's JUnit report goes: a file named for the pass's PostgreSQL major and the lane,
+// in the run's reports folder (made on the first call). Bun does not make the file's folder, and
+// two packages' scripts run at once, so the folder is the run's own, in the system's temp folder
+function reportFile(major: PostgresMajor, lane: typeof QUICK_LANE | typeof CONTAINER_LANE): string {
+  // 1. The run's folder, made once
+  reportsFolder ??= mkdtempSync(join(tmpdir(), 'bfloo-test-reports-'));
+
+  // 2. The file for this pass and lane
+  return join(reportsFolder, `pg${major}-${lane === QUICK_LANE ? 'quick' : 'container'}.xml`);
+}
+
+// Removes the skip log's folder, the waiting log's and the lane reports', their suites and reports
+// read or no longer wanted
 const removeLogs = () => {
   if (skipping !== undefined) {
     rmSync(join(skipping.log, '..'), { recursive: true, force: true });
   }
   if (waitingLog !== undefined) {
     rmSync(join(waitingLog, '..'), { recursive: true, force: true });
+  }
+  if (reportsFolder !== undefined) {
+    rmSync(reportsFolder, { recursive: true, force: true });
   }
 };
 
@@ -586,19 +670,94 @@ if (postgresSpecs.length > 0) {
 // Notes for `verify`, when it asked (PROGRESS_VARIABLE), how many spec files the run will run, so it
 // can count the files done against the total
 function announceFiles(count: number) {
-  const progress = process.env[PROGRESS_VARIABLE];
-  if (progress !== undefined) {
-    appendFileSync(progress, `${packageName(folder)}\t${PROGRESS_FILES}\t${count}\n`);
-  }
+  noteProgress(packageName(folder), PROGRESS_FILES, String(count));
 }
 
-// Says on stderr, where Bun's own lines go, which lane starts and how many files it runs
-function sayLane(name: string, count: number, how: string) {
-  console.error(`${name}: ${count} spec ${count === 1 ? 'file' : 'files'}, ${how}`);
+// Says on stderr, where Bun's own lines go, which lane starts and how many files it runs; returns
+// the line, which the lane's step keeps for the JSON of the failures
+function sayLane(name: string, count: number, how: string): string {
+  const line = laneLineOf(name, count, how);
+  console.error(line);
+  return line;
 }
 
 // The stand-in `docker` the quick lane runs with, made when that lane runs
 let guard: DockerGuard | undefined;
+
+// Reads a lane's JUnit report file: its text, or the sentence that says why there is none: Bun
+// wrote none (a lane a test ended by exiting the process, a lane whose files all failed to load,
+// as of 2026-11-28, Bun 1.4.4), or the file could not be read
+function readReport(report: string): { text: string } | { problem: string } {
+  // A missing file is the usual case and has its own words; any other failure says what it was
+  if (!existsSync(report)) {
+    return { problem: 'Bun wrote no report' };
+  }
+  try {
+    return { text: readFileSync(report, 'utf8') };
+  } catch (error) {
+    return {
+      problem: `Bun's report could not be read: ${error instanceof Error ? error.message : String(error)}`
+    };
+  }
+}
+
+// Runs one lane's `bun test` and keeps it as a step, with the exit code it ends with and its
+// result (`laneResultOf`: the failed tests its JUnit report names, the files that failed to load,
+// what is shown where nothing names the failure). A lane whose `bun test` exits 0 without Bun's
+// end-of-run line (`endedEarly`: a test called `process.exit(0)`, so the files after it never ran)
+// is a failure, 1, said on stderr and in the step's output for the log, and so is one that exits 0
+// while its report names a failed test; one a signal stopped is already a stop, so it is left as
+// it ended. However the lane's `bun test` ends (passed, failed, crashed, stopped by a signal), a
+// `lane` progress line with its file count comes after it, so after every `file` line its workers
+// wrote; a lane whose `bun test` could not be started writes none, as none of its files ran
+async function runLane(
+  name: string,
+  line: string,
+  command: string[],
+  laneEnv: Record<string, string | undefined>,
+  files: readonly string[],
+  report: string
+): Promise<number> {
+  // 1. A report left at the lane's path deleted first, so one this lane did not write is never
+  // read: a lane `bun test` ends early (a test that exits the process) writes none, and the file
+  // would stay as it was; then the lane run, its output shown as it comes. Bun's own output is kept
+  // apart: the lane's result is made from it, without the script's sentence, as the result's
+  // console is shown under a heading that already says the sentence
+  rmSync(report, { force: true });
+  const run = await runForwarding(command, laneEnv);
+  let { exitCode } = run;
+  const bunOutput = run.output;
+  let output = bunOutput;
+
+  // 2. The lane's end noted for `verify`, however `bun test` ended
+  noteProgress(packageName(folder), PROGRESS_LANE, String(files.length));
+
+  // 3. A lane that ended early with a pass turned into a failure, which says why where the person
+  // reads it; the sentence goes into the output the log's step keeps, not into the result's console
+  let sentence: string | undefined;
+  if (!stopped && endedEarly(exitCode, output, files.length)) {
+    sentence = `${name} ended without Bun's summary: a test may have ended the process`;
+    console.error(sentence);
+    exitCode = 1;
+    output = `${output}${output.endsWith('\n') || output === '' ? '' : '\n'}${sentence}\n`;
+  }
+
+  // 4. The lane's result, from its report, Bun's own output and its files; a lane that exited 0
+  // whose report names a failed test is no pass, as Bun's exit code would have hidden the failure
+  const fileReport = readReport(report);
+  let result = laneResultOf({ exitCode, files, output: bunOutput, report: fileReport, sentence });
+  if (!stopped && exitCode === 0 && namesFailure(result)) {
+    sentence = `${name} ended with exit code 0, but Bun's report names a failed test`;
+    console.error(sentence);
+    exitCode = 1;
+    output = `${output}${output.endsWith('\n') || output === '' ? '' : '\n'}${sentence}\n`;
+    result = laneResultOf({ exitCode, files, output: bunOutput, report: fileReport, sentence });
+  }
+
+  // 5. The step, for the log
+  steps.push({ name, line, command, exitCode, output, result });
+  return exitCode;
+}
 
 // Runs one pass: the server of its major started where Docker runs here, then its lanes. The quick
 // lane first, with the stand-in `docker` first on its PATH; then, on the primary major's pass, the
@@ -608,6 +767,9 @@ let guard: DockerGuard | undefined;
 //
 // A lane of another major than the primary's is named for it (`Quick lane, PostgreSQL 17`), in what
 // the script says and in the failure log.
+//
+// A lane whose `bun test` exits 0 but prints no Bun summary counts as failed, with code 1
+// (`runLane`).
 //
 // Returns the first failed lane's exit code, 0 when none failed
 async function runPass({ major, files }: Pass): Promise<number> {
@@ -623,20 +785,27 @@ async function runPass({ major, files }: Pass): Promise<number> {
     if (files.quick.length > 0) {
       const name = laneOfPass(QUICK_LANE, major);
       guard = makeDockerGuard();
-      sayLane(
+      const line = sayLane(
         name,
         files.quick.length,
         `${quickWorkers} ${quickWorkers === 1 ? 'worker' : 'workers'}`
       );
+      const report = reportFile(major, QUICK_LANE);
       const command = testCommand(
         process.execPath,
         files.quick,
         flagsOfPass(flags, major),
+        report,
         quickWorkers
       );
-      const ran = await runForwarding(command, withFirstOnPath(env, guard.folder));
-      quick = ran.exitCode;
-      steps.push({ name, command, exitCode: quick, output: ran.output });
+      quick = await runLane(
+        name,
+        line,
+        command,
+        withFirstOnPath(env, guard.folder),
+        files.quick,
+        report
+      );
     }
 
     // 3. The container lane: the files that start containers, one at a time, so Docker never
@@ -644,11 +813,10 @@ async function runPass({ major, files }: Pass): Promise<number> {
     let container = 0;
     if (files.container.length > 0 && !stopped) {
       const name = laneOfPass(CONTAINER_LANE, major);
-      sayLane(name, files.container.length, 'one at a time');
-      const command = testCommand(process.execPath, files.container, flags);
-      const ran = await runForwarding(command, env);
-      container = ran.exitCode;
-      steps.push({ name, command, exitCode: container, output: ran.output });
+      const line = sayLane(name, files.container.length, 'one at a time');
+      const report = reportFile(major, CONTAINER_LANE);
+      const command = testCommand(process.execPath, files.container, flags, report);
+      container = await runLane(name, line, command, env, files.container, report);
     }
     return quick === 0 ? container : quick;
   } finally {
@@ -675,6 +843,13 @@ if (chosen.defaulted && everySpecs.length > 0) {
 // starts, so the total `verify` counts the done files against doesn't move when another pass
 // starts
 announceFiles(countFiles(toRun));
+
+// A count only run ends here, its files announced as a real run announces them: nothing was built,
+// pulled or started, so only the logs the checks above made are left to remove
+if (countOnly) {
+  removeLogs();
+  process.exit(0);
+}
 try {
   // 3a. Each pass, stopped by a signal or by a script that broke itself; the first failure's code
   let code = 0;
@@ -696,7 +871,7 @@ try {
   // what it threw goes in the log, and the run ends with code 1 as an uncaught error would
   const said = error instanceof Error ? (error.stack ?? error.message) : String(error);
   console.error(said);
-  steps.push({ name: 'The test script', exitCode: 1, output: said });
+  steps.push({ name: 'The test script', exitCode: 1, sentence: said, output: said });
   process.exitCode = 1;
 }
 

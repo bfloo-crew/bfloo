@@ -22,6 +22,13 @@ export const TEST_NOTES_VARIABLE = 'BFLOO_TEST_NOTES';
 export const TEST_PROGRESS_VARIABLE = 'BFLOO_TEST_PROGRESS';
 
 /**
+ * The variable that makes the test script count its spec files and exit 0, running nothing, which
+ * verify sets for a run in CI before the real one (`COUNT_ONLY_VARIABLE` in the harness's
+ * harness-env.ts, which a spec holds equal).
+ */
+export const TEST_COUNT_ONLY_VARIABLE = 'BFLOO_TEST_COUNT_ONLY';
+
+/**
  * What a progress line says when a test ended (`PROGRESS_TEST` in the harness's harness-env.ts,
  * which a spec holds equal).
  */
@@ -46,6 +53,19 @@ export const TEST_PROGRESS_FILES = 'files';
 export const TEST_PROGRESS_FAILURE_LOG = 'failure-log';
 
 /**
+ * What a progress line says, before a path, when a failed run wrote the JSON of its failures
+ * beside its log (`PROGRESS_FAILURES` in the harness's harness-env.ts, which a spec holds equal);
+ * `failures-file.ts` reads that file.
+ */
+export const TEST_PROGRESS_FAILURES = 'failures';
+
+/**
+ * What a progress line says, before a number, after a lane's `bun test` ended (`PROGRESS_LANE` in
+ * the harness's harness-env.ts, which a spec holds equal).
+ */
+export const TEST_PROGRESS_LANE = 'lane';
+
+/**
  * Puts what the test script noted on a check's line in the checklist, passed or not, after its few
  * words: a skip must not pass unseen.
  *
@@ -53,11 +73,14 @@ export const TEST_PROGRESS_FAILURE_LOG = 'failure-log';
  * @param outcome - The check's outcome, with the few words of its line in `detail`.
  * @param notes - The lines noted, in order.
  * @returns The outcome, its `detail` its few words and the notes joined by `; ` when there are
- * notes.
+ * notes, a control character of a note (a `\r` the runner would read as a line's start) shown as
+ * a space.
  */
 export function withNotes<T extends { detail?: string }>(outcome: T, notes: readonly string[]): T {
-  // The words and the notes, whichever there are
-  const parts = [outcome.detail ?? '', ...notes].filter((part) => part !== '');
+  // The words and the notes, whichever there are, each on one line
+  // eslint-disable-next-line no-control-regex -- the control characters are what is replaced
+  const oneLine = (note: string) => note.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ');
+  const parts = [outcome.detail ?? '', ...notes.map(oneLine)].filter((part) => part !== '');
   return notes.length > 0 ? { ...outcome, detail: parts.join('; ') } : outcome;
 }
 

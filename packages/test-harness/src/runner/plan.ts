@@ -117,18 +117,44 @@ export function parallelProblem(flags: readonly string[]): string | undefined {
 }
 
 /**
+ * Says what is wrong with a `--reporter` or `--reporter-outfile` flag among the person's flags:
+ * the harness asks Bun for a JUnit report of every lane, written to a file of its own, to read
+ * which tests failed, and Bun takes one format and one file, so the person's would replace it or be
+ * replaced by it.
+ *
+ * @param flags - The person's flags, as {@link splitArguments} gives them.
+ * @returns The `problem` in words, naming the first such flag (with or without a value after `=`),
+ * or `undefined` when none is. A flag that only starts with the same letters is left alone.
+ */
+export function reporterProblem(flags: readonly string[]): string | undefined {
+  // 1. The first flag that is `--reporter` or `--reporter-outfile`, whatever follows an `=`
+  const found = flags
+    .map((flag) => flag.split('=')[0])
+    .find((name) => name === '--reporter' || name === '--reporter-outfile');
+
+  // 2. Said in the words of `--parallel`'s refusal, as the harness sets this flag too
+  return found === undefined
+    ? undefined
+    : `${found} is set by the harness: it asks Bun for a JUnit report of each lane, to tell which tests failed.`;
+}
+
+/**
  * Builds the `bun test` command the test script runs for one lane: every file in a fresh process
  * state (`--isolate`), {@link TEST_TIME_LIMIT} for every test, no `.env` file read, the harness's
- * settings and its setup for every file, the person's flags (such as `--test-name-pattern`), then
- * the files as explicit `./` paths, so Bun runs these and finds none of its own. When the flags
- * pick tests by name ({@link picksTestsByName}), the command also passes `--pass-with-no-tests`,
- * so a lane the pattern matches nothing in passes: a pattern that matches nothing in any lane then
- * passes too (as of 2026-11-21).
+ * settings and its setup for every file, a JUnit report written to a file of its own, the person's
+ * flags (such as `--test-name-pattern`), then the files as explicit `./` paths, so Bun runs these
+ * and finds none of its own. When the flags pick tests by name ({@link picksTestsByName}), the
+ * command also passes `--pass-with-no-tests`, so a lane the pattern matches nothing in passes: a
+ * pattern that matches nothing in any lane then passes too (as of 2026-11-21).
  *
  * @param bun - The Bun executable to run.
  * @param files - The lane's spec files, relative to the package's folder, as {@link findSpecFiles}
  * gives them.
- * @param flags - The person's flags, as {@link splitArguments} gives them.
+ * @param flags - The person's flags, as {@link splitArguments} gives them, with no `--reporter`
+ * or `--reporter-outfile` ({@link reporterProblem}).
+ * @param report - The absolute path of the file Bun writes the lane's JUnit report to, beside its
+ * console output. Bun does not make the file's folder, so the folder must exist (as of 2026-11-28,
+ * Bun 1.4.4).
  * @param workers - How many worker processes run the files together (`--parallel`); left out, the
  * files run one after another in one process.
  * @returns The command and its arguments.
@@ -137,6 +163,7 @@ export function testCommand(
   bun: string,
   files: readonly string[],
   flags: readonly string[],
+  report: string,
   workers?: number
 ): string[] {
   return [
@@ -153,6 +180,10 @@ export function testCommand(
     ...(picksTestsByName(flags) ? ['--pass-with-no-tests'] : []),
     '--preload',
     join(HARNESS_FOLDER, 'src', 'setup.ts'),
+    // JUnit is the only report Bun writes to a file, and it comes with the console's output (as of
+    // 2026-11-28, Bun 1.4.4)
+    '--reporter=junit',
+    `--reporter-outfile=${report}`,
     ...flags,
     ...files.map((file) => `./${file}`)
   ];

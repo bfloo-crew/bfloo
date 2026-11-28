@@ -36,8 +36,9 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
 - `bun run format` writes Prettier's formatting; `bun run format:check` only checks it.
 - `bun run test` — the tests, in each package with a `test` script, which is `bfloo-test`, the test
   harness's script (which the harness runs from its source, as it can't depend on itself), never a
-  bare `bun test`: it keeps `.env` files and libpq's `PG*` variables out, runs each spec file in a
-  fresh process state with the harness's setup, in two lanes (the quick lane: every file that
+  bare `bun test`: it keeps `.env` files, libpq's `PG*` variables and GitHub's `GITHUB_ACTIONS`
+  (which makes Bun print a form of its own) out, runs each spec file in a fresh process state with
+  the harness's setup, in two lanes (the quick lane: every file that
   starts no container of its own, together in worker processes, one per core or
   `BFLOO_TEST_WORKERS`; `BFLOO_TEST_POSTGRES_VERSIONS` (`all` or one major) picks the PostgreSQL
   majors; then the container lane: the `*.docker.spec.ts` files, one at a time; a
@@ -46,14 +47,15 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   specs need it, and starts one PostgreSQL container per pass where specs import `describePostgres`:
   PostgreSQL 16 for the plain suites, and on a whole run a pass for each of 15, 17 and 18 for the
   suites marked `versions: 'every'`, one server at a time; `BFLOO_TEST_POSTGRES_VERSIONS=15` picks
-  the majors (`@bfloo/cli`, `@bfloo/database` and `@bfloo/test-harness` each do this, one after
-  the other), with TLS from certificates the host's `openssl` makes for the run. Without
-  Docker, those suites are skipped locally and listed after
-  the run, and so, without openssl, are the ones declared with `{ tls: true }`; in CI, the run
-  fails. The image is pinned in `packages/test-harness/postgres.Dockerfile`. A run that fails
-  writes a log of the failed tests and the lanes' whole output in `.test-failures/` (git ignores
-  it; the newest 20 stay) and prints its path as its last line (as of 2026-11-23). Arguments pass
-  through: `bun run --filter @bfloo/cli test src/x.unit.spec.ts`.
+  the majors (`@bfloo/cli`, `@bfloo/database` and `@bfloo/test-harness` each do this, their test
+  scripts running at the same time under `bun run test`, as of 2026-11-27, each with its own
+  server), with TLS from certificates the host's `openssl` makes for the run. Without Docker,
+  those suites are skipped locally and listed after the run, and so, without openssl, are the ones
+  declared with `{ tls: true }`; in CI, the run fails. The image is pinned in
+  `packages/test-harness/postgres.Dockerfile`. A run that fails writes a log of the failed tests
+  and the lanes' whole output in `.test-failures/` (git ignores it; the newest 20 stay) and prints
+  its path as its last line (as of 2026-11-23). Arguments pass through:
+  `bun run --filter @bfloo/cli test src/x.unit.spec.ts`.
   `bun run build` — the CLI's binary, at `packages/cli/dist/bfloo`.
 - `bun run playground` — a project in `~/bfloo-playground/<n>` with a PostgreSQL 16 container of
   its own, bfloo built first, to try the binary by hand; development only, never in the binary
@@ -67,14 +69,35 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
 - `bun run verify` — the checks of the code and the lockfile, one at a time: the Bun version
   against `packageManager`, the lockfile (`bun.lock` only, every package from the npm registry, in
   step with each package.json), formatting, types, lint and the tests. A line per check, and on a
-  terminal a spinner with its time and, for the tests, the count passed so far (this run's own,
-  never one remembered from an earlier run). The output of a failed check is trimmed to the
-  failing tests and 150 lines, and a failed Tests check ends with the path of the harness's log of
-  the run (`Failed tests' full output: <path>`, `-q` too; in CI also the log, in a `::group::`).
-  `-v` shows everything, `-q` only the verdict and the failures (the
-  form for an agent). Check names run some: `bun run verify types lint`, from `bun`, `lockfile`,
-  `formatting`, `types`, `lint` and `tests`, the Bun version always first. The pre-push hook runs
-  it bare. CI runs it with the checks that need the registry or the pull request's commits:
+  terminal a spinner with its time and, for the tests, the run's percent, the spec files done out
+  of the total and the count passed so far (`56% · 170 of 302 files · 4,210 passed`, this run's
+  own, never one remembered from an earlier run; the percent never goes back, nor reaches 100
+  before the check's own line). The output of a failed check is cut to 150 lines
+  (not in CI). A failed Tests check shows each failed test from the harness's results (its JSON,
+  `docs/testing/README.md`), never from Bun's console: its package, its lane under its own line
+  (`Quick lane, PostgreSQL 18`), the test's title, its place, the lines of source around it and
+  its error whole, and nothing of what passed; a package with no results to read says so and
+  why, with its console but for its passing tests' lines. The report is cut between failures to
+  150 lines, never inside one, the failures left out named one line each (not in CI, where the
+  job's log shows all, but on the step summary); then
+  the path of the harness's log of the run (`Failed tests' full output: <path>`, `-q` too), or,
+  in CI, the log itself in a collapsed `::group::` (`docs/testing/README.md`, "In `verify`"), and
+  every text it did not write itself (a failure's report, `-v`'s streamed output) between
+  `::stop-commands::` lines, so no line of a test's message runs as a GitHub command. In
+  CI (`CI` set) it prints what a pipe does, one line per check as it ends, and, while the Tests
+  check runs, a line each time the run has done another tenth of its spec files, across all
+  packages (10% to 90%, each once, never 100%: `  – Tests        40% of spec files      <time>`),
+  against a total it counts first by running the test script once with `BFLOO_TEST_COUNT_ONLY=1`
+  (it announces its files and runs nothing); a failed check is not cut to 150 lines there (the
+  step summary holds the failure cut to 150 lines, then the log's path). `-v` shows everything,
+  in CI too, and `-q` only the verdict and the failures (the form for an agent). Check names run
+  some: `bun run verify types lint`, from `bun`, `lockfile`, `formatting`, `types`, `lint` and
+  `tests`, the Bun version always first. The Tests check first holds every package with a `test`
+  script to a `name` and the harness's `bfloo-test`, then counts the spec files, on every run and
+  in every form, and fails when the count could not be made or a package's run announces another
+  number than counted (`8,446 passed, count differs`, with a line per package); the rule and the
+  count are in `docs/testing/README.md`. The pre-push hook runs it bare. CI runs it with the
+  checks that need the registry or the pull request's commits:
   `bun audit`, the age of every package version the pull request adds, and the credential and
   sign-off checks (`.github/workflows/ci.yml`). Its files are listed in `docs/architecture.md`.
 - One package: `bun run --filter <name> <script>`.

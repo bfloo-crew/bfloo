@@ -1,12 +1,26 @@
 // Test only: the log of a failed run of the test script (run.ts), for a failure to be read after the
-// terminal scrolled away: which tests failed, the commit, the lanes' commands and the whole output
-// of the lanes that failed. This file decides its name, its text and the folder's pruning, and
-// writes it (docs/testing/README.md, "The log of a failed run")
+// terminal scrolled away: what each lane's result says (runner/lane-result.ts: the tests Bun's
+// JUnit report names as failed, each under its own file with its place; the files that failed to
+// load, with the console's block for each; why a report is missing or refused; the files that
+// registered no test or never ran), the commit, the lanes' commands and the whole output of the
+// steps that failed. This file decides its name, its text and the folder's pruning, and writes it
+// (docs/testing/README.md, "The log of a failed run"). The folder also holds, beside each log, the
+// JSON of the run's failures (runner/failure-json.ts), named from the log's name; the pruning
+// here counts a log and its JSON as one run. Which test failed is never read from the console
+// here; only the seed is
 
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { withoutEscapes } from '@bfloo/terminal';
+import { printableLine, withoutEscapes } from '@bfloo/terminal';
+
+import {
+  type LaneBlock,
+  type LaneResult,
+  namesFailure,
+  placeText,
+  titleOf
+} from './lane-result.ts';
 
 /**
  * The folder at the repository's root where the test script writes the log of each failed run, one
@@ -14,35 +28,25 @@ import { withoutEscapes } from '@bfloo/terminal';
  */
 export const FAILURE_LOG_FOLDER = '.test-failures';
 
-/** How many logs the folder keeps: after a new one is written, the newest this many stay. */
+/**
+ * How many runs the folder keeps, each a log and its JSON: after a new one is written, the newest
+ * this many stay.
+ */
 export const KEPT_LOGS = 20;
 
 // What ends a log's name
 const LOG_EXTENSION = '.log';
 
-// A log's name: the UTC date and time, the package and the process, as `writeFailureLog` makes
-// it. The folder's pruning removes only files named so, never another file someone put there
-const LOG_NAME = /^\d{4}-\d{2}-\d{2}T\d{6}Z-.+-\d+\.log$/;
+// What ends the name of the JSON of a run's failures (runner/failure-json.ts), beside its log
+const JSON_EXTENSION = '.json';
 
-// The line naming the file a block of Bun's output belongs to: `src/a.unit.spec.ts:`
-const FILE_HEADER = /^\S+\.[cm]?[jt]sx?:$/;
-
-// A failed test's line: `(fail) outer > inner > the test [1.2ms]`, the title and then the time
-const FAILED_TEST_LINE = /^\(fail\) (.*?)(?: \[\d+(?:\.\d+)?m?s\])?$/;
+// A file of a run: the UTC date and time, the package and the process, which is the run's stem,
+// then the log's extension or the JSON's, as `writeFailureLog` and `writeFailuresJson` make it. The
+// folder's pruning removes only files named so, never another file someone put there
+const RUN_FILE = /^(\d{4}-\d{2}-\d{2}T\d{6}Z-.+-\d+)\.(?:log|json)$/;
 
 // The seed Bun says when it randomises the order: `--seed=1234`
 const SEED_LINE = /--seed[= ](\d+)/;
-
-/** What a failed test's file is said to be when no file line came before it in Bun's output. */
-export const UNKNOWN_FILE = 'unknown file';
-
-/** A test that failed, as Bun's output names it. */
-export interface FailedTest {
-  /** The test's full title: its suites and its own name, joined by ` > `. */
-  title: string;
-  /** The spec file it is in, as Bun printed it, or {@link UNKNOWN_FILE} when no file line came first. */
-  file: string;
-}
 
 /** One step of a run, a lane or a step before them, with how it ended. */
 export interface LogStep {
@@ -54,6 +58,19 @@ export interface LogStep {
   exitCode: number;
   /** Everything it printed, or the script's own message for a step that has no command. */
   output: string;
+  /** What a lane made of its run; none for a step that is no lane (the build, Docker). */
+  result?: LaneResult;
+  /**
+   * The line the script printed as the lane started (`laneLineOf`); a lane's only. Left out, the
+   * JSON of the failures says none.
+   */
+  line?: string;
+  /**
+   * The harness's own sentence for a step that is no lane and failed (the build that broke, Docker
+   * missing in CI, the script that broke itself); a lane's sentence is in its result. Left out,
+   * the JSON of the failures says none.
+   */
+  sentence?: string;
 }
 
 /** What a log is written from. */
@@ -74,30 +91,6 @@ export interface FailureLog {
   flags: readonly string[];
   /** The steps the run took, in order, those that passed too. */
   steps: readonly LogStep[];
-}
-
-/**
- * Finds the tests Bun reported as failed in a lane's output, each with the spec file Bun printed
- * the block of.
- *
- * @param output - What a lane printed.
- * @returns The failed tests, in the order they were reported; none when the output names none. A
- * line a test prints that looks like Bun's file header or `(fail)` line is read as one; the list is
- * a help, the whole output is below it.
- */
-export function failedTestsIn(output: string): FailedTest[] {
-  // Each line, read in order: a file's header names the file of the failures after it
-  const failed: FailedTest[] = [];
-  let file = UNKNOWN_FILE;
-  for (const line of withoutEscapes(output).split('\n')) {
-    const title = FAILED_TEST_LINE.exec(line)?.[1];
-    if (FILE_HEADER.test(line)) {
-      file = line.slice(0, -1);
-    } else if (title !== undefined) {
-      failed.push({ title, file });
-    }
-  }
-  return failed;
 }
 
 /**
@@ -148,16 +141,90 @@ export function logName(date: Date, packageName: string, pid: number): string {
 }
 
 /**
- * Writes what the log says, as text: the facts of the run, the names of the failed tests, then the
- * whole output of each step that failed.
+ * Names the JSON of a run's failures from the run's log: the same name with the extension `.json`,
+ * so the two are found, and pruned, as a pair.
+ *
+ * @param name - A log's name, as {@link logName} makes it.
+ * @returns The JSON's name, such as `2026-11-23T141502Z-bfloo-cli-4242.json`.
+ */
+export function failuresName(name: string): string {
+  // The extension swapped; a name that is no log's gets the JSON's added, so the result is never
+  // the log's own name
+  return `${name.endsWith(LOG_EXTENSION) ? name.slice(0, -LOG_EXTENSION.length) : name}${JSON_EXTENSION}`;
+}
+
+// Indents every line of a text by a number of spaces
+function indented(text: string, spaces: number): string[] {
+  return text.split('\n').map((line) => `${' '.repeat(spaces)}${line}`);
+}
+
+// Says console blocks, each under the file it is for, as the log shows them
+function blockLines(blocks: readonly LaneBlock[]): string[] {
+  return blocks.flatMap(({ file, text }) => [`    ${printableLine(file)}`, ...indented(text, 6)]);
+}
+
+// What a lane's result says, as the log's lines, none for a result that names nothing and has
+// nothing to say (a lane that failed some other way is told by its whole output below)
+function resultLines(name: string, result: LaneResult): string[] {
+  // 1. The failed tests, each once, under its own file, with its place
+  const lines: string[] = [];
+  if (result.failed.length > 0) {
+    const files = [...new Set(result.failed.map((test) => test.file))];
+    lines.push(`  Failed tests (${result.failed.length}):`);
+    for (const file of files) {
+      lines.push(`    ${printableLine(file)}`);
+      for (const test of result.failed.filter((failed) => failed.file === file)) {
+        lines.push(`      ${titleOf(test)}  (${placeText(test)})`);
+      }
+    }
+  }
+
+  // 2. The files that failed to load and the errors outside tests under files that ran, each with
+  // the console's block, whole
+  if (result.loadFailures.length > 0) {
+    lines.push(`  Files that failed to load (${result.loadFailures.length}):`);
+    lines.push(...blockLines(result.loadFailures));
+  }
+  if (result.unhandled.length > 0) {
+    lines.push(`  Errors outside tests, under files that ran (${result.unhandled.length}):`);
+    lines.push(...blockLines(result.unhandled));
+  }
+  if (result.noTests.length > 0) {
+    lines.push(
+      `  Files with no test in the report and no error of their own (no test registered, or never run): ${result.noTests.map(printableLine).join(', ')}`
+    );
+  }
+
+  // 3. Why the report is not read, the script's own sentence, what else the result notes, and,
+  // where nothing names the failure, that the whole output below is all there is to go by
+  if (result.reportProblem !== undefined) {
+    lines.push(`  ${result.reportProblem}.`);
+  }
+  if (result.sentence !== undefined) {
+    lines.push(`  ${result.sentence}.`);
+  }
+  lines.push(...result.notes.map((note) => `  ${note}`));
+  if (result.console !== undefined) {
+    lines.push('  What it printed, but for its passing tests, is in its whole output below.');
+  }
+  return lines.length === 0 ? [] : [`${name}:`, ...lines];
+}
+
+/**
+ * Writes what the log says, as text: the facts of the run, what each lane that failed says (the
+ * failed tests by file with their place, the files that failed to load, why a report is missing),
+ * then the whole output of each step that failed.
  *
  * @param log - What the log is written from.
  * @returns The log's text.
  */
 export function logText(log: FailureLog): string {
-  // 1. The steps that failed, and the tests their output names
+  // 1. The steps that failed, and what their lanes' results say
   const failedSteps = log.steps.filter((step) => step.exitCode !== 0);
-  const failed = failedSteps.flatMap((step) => failedTestsIn(step.output));
+  const said = failedSteps
+    .flatMap((step) => (step.result === undefined ? [] : [resultLines(step.name, step.result)]))
+    .filter((lines) => lines.length > 0);
+  const named = failedSteps.some(({ result }) => result !== undefined && namesFailure(result));
 
   // 2. The facts of the run, one line each; a step with a command shows it
   const facts = [
@@ -176,14 +243,18 @@ export function logText(log: FailureLog): string {
     )
   ];
 
-  // 3. The failed tests at the top, or why there is no name
-  const names =
-    failed.length === 0
-      ? ['Failed tests: none named. The run failed some other way; what it printed is below.']
+  // 3. What the lanes say at the top, each lane apart, or that no failure is named
+  const names = [
+    ...(named
+      ? []
       : [
-          `Failed tests (${failed.length}):`,
-          ...failed.map(({ title, file }) => `  ${title}  (${file})`)
-        ];
+          // A lane's own lines below say what is known; with none, only the output tells
+          said.length > 0
+            ? 'Failed tests: none named.'
+            : 'Failed tests: none named. The run failed some other way; what it printed is below.'
+        ]),
+    ...said.flatMap((lines, index) => (index === 0 ? lines : ['', ...lines]))
+  ];
 
   // 4. The whole output of each step that failed, untrimmed, without terminal colours
   const outputs = failedSteps.map(
@@ -194,21 +265,33 @@ export function logText(log: FailureLog): string {
 }
 
 /**
- * Removes the oldest logs of a folder, leaving the newest {@link KEPT_LOGS}. Only files named as
- * a log is are looked at.
+ * Removes the oldest runs' files from a folder, leaving the newest {@link KEPT_LOGS} runs. A run is
+ * its stem (a log's name, or its JSON's, without the extension), so a log and its JSON are one run:
+ * kept together, removed together. A JSON whose log is gone (it failed to write, or someone removed
+ * it) is a run of its own by the same rule, as is a log with no JSON, and is kept or removed by its
+ * age like any. Only files named as a run's are looked at.
  *
  * @param folder - The logs' folder.
- * @param keep - The log just written, which is never removed.
+ * @param keep - The name of a file just written, whose run is never removed.
  */
 export function pruneLogs(folder: string, keep: string): void {
-  // The names, newest first (the UTC time leads each), and what is past the kept count
-  const names = readdirSync(folder)
-    .filter((name) => LOG_NAME.test(name))
-    .sort()
-    .reverse();
-  for (const name of names.slice(KEPT_LOGS)) {
-    if (name !== keep) {
-      rmSync(join(folder, name), { force: true });
+  // 1. Each file of a run grouped under its stem; the stems newest first (the UTC time leads each)
+  const files = new Map<string, string[]>();
+  for (const name of readdirSync(folder)) {
+    const stem = RUN_FILE.exec(name)?.[1];
+    if (stem !== undefined) {
+      files.set(stem, [...(files.get(stem) ?? []), name]);
+    }
+  }
+  const stems = [...files.keys()].sort().reverse();
+
+  // 2. The files of the runs past the kept count removed, but the run of the file just written
+  const keptStem = RUN_FILE.exec(keep)?.[1];
+  for (const stem of stems.slice(KEPT_LOGS)) {
+    if (stem !== keptStem) {
+      for (const name of files.get(stem) ?? []) {
+        rmSync(join(folder, name), { force: true });
+      }
     }
   }
 }
@@ -233,13 +316,18 @@ export function writeFailureLog(
   try {
     mkdirSync(folder, { recursive: true });
     writeFileSync(path, logText(log), { flag: 'wx' });
-
-    // 2. The folder pruned, after the write, so the new log counts among the newest
-    pruneLogs(folder, name);
-    return { path };
   } catch (error) {
     return { problem: error instanceof Error ? error.message : String(error) };
   }
+
+  // 2. The folder pruned, after the write, so the new log counts among the newest runs; pruning is
+  // housekeeping, so its failure never turns a written log into a problem
+  try {
+    pruneLogs(folder, name);
+  } catch {
+    // The next run's prune takes the runs this one left
+  }
+  return { path };
 }
 
 /**

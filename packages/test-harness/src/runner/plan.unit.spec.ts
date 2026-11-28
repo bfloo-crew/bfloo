@@ -12,6 +12,7 @@ import {
   leftovers,
   parallelProblem,
   picksTestsByName,
+  reporterProblem,
   runName,
   selectFiles,
   skipReport,
@@ -32,9 +33,14 @@ const FILES = [
   'src/main.binary.spec.ts'
 ];
 
+// Where a lane's report is written, as a lane's command is given it
+const REPORT = '/tmp/bfloo-test-reports-x/1-quick-lane.xml';
+
 describe('testCommand', () => {
-  test('runs bun test isolated, limited to 20 s a test, without .env, with the harness', () => {
-    expect(testCommand('/bin/bun', ['src/a.unit.spec.ts'], ['--test-name-pattern', 'x'])).toEqual([
+  test('runs bun test isolated, limited to 20 s a test, without .env, with the harness, and a report', () => {
+    expect(
+      testCommand('/bin/bun', ['src/a.unit.spec.ts'], ['--test-name-pattern', 'x'], REPORT)
+    ).toEqual([
       '/bin/bun',
       'test',
       `--config=${HARNESS}/bunfig.toml`,
@@ -44,6 +50,8 @@ describe('testCommand', () => {
       '--pass-with-no-tests',
       '--preload',
       `${HARNESS}/src/setup.ts`,
+      '--reporter=junit',
+      `--reporter-outfile=${REPORT}`,
       '--test-name-pattern',
       'x',
       './src/a.unit.spec.ts'
@@ -51,7 +59,9 @@ describe('testCommand', () => {
   });
 
   test('runs the files together in workers when given a number of them', () => {
-    expect(testCommand('/bin/bun', ['src/a.unit.spec.ts', 'src/b.unit.spec.ts'], [], 4)).toEqual([
+    expect(
+      testCommand('/bin/bun', ['src/a.unit.spec.ts', 'src/b.unit.spec.ts'], [], REPORT, 4)
+    ).toEqual([
       '/bin/bun',
       'test',
       `--config=${HARNESS}/bunfig.toml`,
@@ -61,6 +71,8 @@ describe('testCommand', () => {
       '--no-env-file',
       '--preload',
       `${HARNESS}/src/setup.ts`,
+      '--reporter=junit',
+      `--reporter-outfile=${REPORT}`,
       './src/a.unit.spec.ts',
       './src/b.unit.spec.ts'
     ]);
@@ -71,18 +83,41 @@ describe('testCommand', () => {
     { flags: ['--test-name-pattern', 'x'] },
     { flags: ['--test-name-pattern=x'] }
   ])('passes --pass-with-no-tests for the flags $flags, which pick tests by name', ({ flags }) => {
-    const command = testCommand('/bin/bun', ['src/a.unit.spec.ts'], flags, 2);
+    const command = testCommand('/bin/bun', ['src/a.unit.spec.ts'], flags, REPORT, 2);
 
     expect(command).toContain('--pass-with-no-tests');
-    expect(testCommand('/bin/bun', ['src/a.unit.spec.ts'], flags)).toContain(
+    expect(testCommand('/bin/bun', ['src/a.unit.spec.ts'], flags, REPORT)).toContain(
       '--pass-with-no-tests'
     );
   });
 
   test('leaves --pass-with-no-tests out when no flag picks tests by name', () => {
-    expect(testCommand('/bin/bun', ['src/a.unit.spec.ts'], ['--bail'])).not.toContain(
+    expect(testCommand('/bin/bun', ['src/a.unit.spec.ts'], ['--bail'], REPORT)).not.toContain(
       '--pass-with-no-tests'
     );
+  });
+});
+
+describe('reporterProblem', () => {
+  test.each([
+    { flags: ['--reporter=dots'], flag: '--reporter' },
+    { flags: ['--bail', '--reporter', 'junit'], flag: '--reporter' },
+    { flags: ['--reporter-outfile=x.xml'], flag: '--reporter-outfile' },
+    { flags: ['--reporter-outfile', 'x.xml'], flag: '--reporter-outfile' }
+  ])('refuses the flags $flags, naming $flag', ({ flags, flag }) => {
+    expect(reporterProblem(flags)).toBe(
+      `${flag} is set by the harness: it asks Bun for a JUnit report of each lane, to tell which tests failed.`
+    );
+  });
+
+  test.each([
+    { flags: [] },
+    { flags: ['--bail', '--timeout=5'] },
+    { flags: ['--reporters=x'] },
+    { flags: ['--coverage-reporter', 'lcov'] },
+    { flags: ['--dots'] }
+  ])('leaves the flags $flags alone', ({ flags }) => {
+    expect(reporterProblem(flags)).toBeUndefined();
   });
 });
 

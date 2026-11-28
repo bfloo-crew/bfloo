@@ -533,6 +533,7 @@ describePostgres('the test script, over the PostgreSQL majors', () => {
     | Promise<{
         run: Awaited<ReturnType<typeof testScript>>;
         announced: string[];
+        laneLines: string[];
         ran: string[];
         containersLeft: string;
       }>
@@ -557,10 +558,24 @@ describePostgres('the test script, over the PostgreSQL majors', () => {
           .split('\n')
           .filter((line) => line.includes('\tfiles\t'))
           .map((line) => line.replace(`${basename(folder)}\t`, '')),
+        laneLines: readFileSync(progress, 'utf8')
+          .split('\n')
+          .filter((line) => line.includes('\tlane\t'))
+          .map((line) => line.replace(`${basename(folder)}\t`, '')),
         ran,
         containersLeft: ports.map(publishing).join('')
       };
     })());
+
+  test(
+    'writes one lane line for the quick lane of each of the four passes',
+    async () => {
+      const { laneLines } = await wholeRun();
+
+      expect(laneLines).toEqual(['lane\t1', 'lane\t1', 'lane\t1', 'lane\t1']);
+    },
+    FOUR_SERVERS_TEST
+  );
 
   test(
     'runs a whole run in a pass for each major, with a lane for each, announces the files of all of them once, and leaves no container',
@@ -783,7 +798,9 @@ describePostgres('the test script, over the PostgreSQL majors', () => {
       });
 
       const run = await testScript(folder, [], dockerEnvironment(), FOUR_SERVERS);
-      const logs = readdirSync(join(folder, '.test-failures'));
+      const logs = readdirSync(join(folder, '.test-failures')).filter((name) =>
+        name.endsWith('.log')
+      );
       const log = readFileSync(join(folder, '.test-failures', logs[0] ?? ''), 'utf8');
 
       expect({
@@ -1055,7 +1072,7 @@ describe('the test script', () => {
   );
 
   test(
-    'notes the files the run will run, each test and each file that ends, by the name its package.json gives',
+    'notes the files the run will run, each test and each file that ends, and each lane that ends, by the name its package.json gives',
     async () => {
       const folder = project({
         'package.json': '{ "name": "@bfloo/fixture", "private": true }\n',
@@ -1074,6 +1091,8 @@ describe('the test script', () => {
         '@bfloo/fixture\tfile',
         '@bfloo/fixture\tfile',
         '@bfloo/fixture\tfiles\t2',
+        '@bfloo/fixture\tlane\t1',
+        '@bfloo/fixture\tlane\t1',
         '@bfloo/fixture\ttest',
         '@bfloo/fixture\ttest'
       ]);

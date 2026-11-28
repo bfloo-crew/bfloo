@@ -94,24 +94,81 @@ manual is planned to gain is listed in `docs/manual-todo.md`, never in a page.
 
 `bun run verify` is `packages/verify`'s `main.ts` (as of 2026-11-21), which runs the checks of
 `checklist.ts` in order and prints them; around it, in the order the work flows: `options.ts` (the
-call: `-v`, `-q`, `-h` and the check names, a wrong call as a value), `test-notes.ts` (the files the
-test script is given: its notes and its progress), `test-progress.ts` (how far the tests have come,
-read from the progress file the harness's `run.ts` and `setup.ts` add to (how many spec files both
-lanes will run, each test that ends, each file that ends) and from the lines `bun run --workspaces`
-carries, a package's summaries added up over its lanes; only what the run itself knows, never a
-count remembered from an earlier run, so it reads the same locally and in CI; it shows the files
-done out of the package's total, as `@bfloo/cli · 1,367 passed · 42 of 127 files`, as of
-2026-11-21; and the path of the log a failed run wrote, from a `failure-log` line, which
-`report.ts` puts at the end of the Tests failure and, in CI, prints as a collapsed group, as of
-2026-11-23), `workspace-lines.ts` (the shape of
-what `bun run test` prints, which it and `trim.ts` read), `plain-text.ts` (control codes taken
-out of what a tool printed), `trim.ts` (a failure's output cut to the failing tests and 150
-lines), `count.ts` (how many of something, in words) and `report.ts` (the words of a check's
+call: `-v`, `-q`, `-h` and the check names, a wrong call as a value), `workspace-scripts.ts` (the
+rule the Tests check holds first: every package with a `test` script has a name and runs
+`bfloo-test`, the harness's own package `bun --no-env-file` and its bin's file; it also gives the
+names the lines are told by, as of 2026-11-27), `test-notes.ts` (the files the test script is
+given: its notes and its progress, and verify's copies of the harness's words for the progress
+lines, which `test-notes.integration.spec.ts` holds equal; the stand-in's lane names are
+`test/lane-names.ts`), `test-progress.ts` (how far the tests have come,
+read from the progress file the harness's `run.ts` and `setup.ts` add to, through its one writer,
+`progress-notes.ts` (how many spec files both lanes will run, each test that ends, each file that
+ends, and a line for each lane that ends, with its file count) and from the lines
+`bun run --workspaces` carries, a package's summaries added up over its lanes; only what the run
+itself knows, never a count remembered from an earlier run, so it reads the same locally and in
+CI; a package's files done are those of its ended lanes plus its files ended since its last lane
+line, never more than it announced, so a file that dies before its end is noted is counted when
+its lane ends (as of 2026-11-27); its live line shows the run, not a package: the
+percent, the files done out of the run's total and the tests passed, as
+`56% · 170 of 302 files · 4,210 passed`, the same files and total as CI's tenths below, the
+percent never going back when the total grows and never above 99 while the run goes on (the check's
+own line ends it), and with no count the tests passed alone (as of 2026-11-28); and, for CI's
+log, which can't redraw a line, each tenth of the run's spec files done across the counted packages, against a total that is, for each
+package, what a count only run of the test script announced (`checklist.ts` makes it first, on
+every run) until the package's real run announces its own files, so the total can move: one that
+grows waits for the share to pass the next tenth, one that shrinks tells each tenth it crosses,
+told once and never back, which `main.ts` prints as a line of the checklist's look;
+`spec-count.ts` (what the count of spec files is held to: a count that could not be made, or one
+that a package's real announcement differs from, fails the Tests check with the reason or a line
+for each package; a package that counted but never announced is left out of a run that failed, its
+own failure being shown, and named when the run passed; an outcome's
+`after` holds what is added under the failure of tests that failed too); and the path of the log a
+failed run wrote, from a `failure-log` line, which
+`report.ts` puts at the end of the Tests failure, or, in CI, for a log it can read, makes a
+collapsed group fenced by `::stop-commands::<token>` (`commandFence`, the one function that makes
+a fence, for a token its text does not hold; in CI `main.ts` fences with it every text verify did
+not write itself: each failure's report, `-q` too, with `-v` each check's streamed output, and what `-v` prints under a failed check that
+did not stream),
+which `main.ts` prints after the failures and before `Everything:`, as of 2026-11-28),
+`failures-file.ts` (the reader of the JSON a failed run leaves beside its log, whose path the
+harness writes as a `failures` line of the progress file: the file read, parsed and narrowed field
+by field at run time, a version other than 1 or a field of the wrong shape refused as a
+`{ problem }` naming it; verify's copy of the shape, which
+`failures-file.integration.spec.ts` holds equal to what the harness's `failuresOf` makes, as of
+2026-11-28) and `collect-failures.ts` (which packages failed, told by their `Exited with code N`
+and their `failure-log` lines, and for each the JSON read, or why there is none to show: the
+fallback never an empty failure), `failure-report.ts` (the report of a failed Tests check, in the
+order the work flows: each package's results, or the package with none and why, made into pieces:
+the package's name, each failed lane's line, each failed test as `✗ <title>`, its place, the
+source lines around it and its error whole, a file that failed to load, a lane with no report,
+a step, a `•` note of the files with no tests, all made safe by `plain-text.ts` and painted by
+the look of the output; made twice, whole and cut; a console or an error block printed in it is
+its last 400 lines at most, and the lines of a failure a cut leaves out say their package and
+lane), `source-frame.ts` (the lines of source around a place, read only from a regular file
+inside the package's folder, links resolved, and a folder only inside the repository),
+`console-lines.ts` (what a package printed, but for its passing tests' lines, the file headers
+left with nothing under them, Bun's list of failed tests and the runner's own lines, which stands
+in for a package with no results), `failure-cut.ts` (the pieces joined, and cut between failures
+to 150 lines, the failures left out named one line each, at most 30, then `… and N more`; the
+first failure whole whatever its length; the notes that follow the last failure shown stay; in CI,
+where nothing is cut, only the whole form is shown, as of 2026-11-28), `workspace-lines.ts` (the shape of what `bun run test`
+prints, which it and `console-lines.ts`
+read: a package's lines told by the names its manifest gives, which `checklist.ts` hands to both,
+never by a pattern of what a name looks like, as of 2026-11-27), `plain-text.ts` (control codes
+taken out of what a tool printed, and `runTool`'s reading of both of its pipes into one text,
+each line after the line written before it, whichever pipe it came on), `trim.ts` (a tool's output
+cut to 150 lines, for the checks that run one: types, lint, formatting; the Tests check's report is
+cut by `failure-cut.ts` instead), `count.ts` (how many of something, in words) and
+`report.ts` (the words of a check's
 line, the verdict, a failure's heading and `-q`'s lines, and the run's plain decisions: why a check
-is not run, the exit code). It reads and draws with `@bfloo/terminal`, and its other files check the lockfile, the
-manual, the release age of the packages and the workflows. The harness's `run.ts` and `setup.ts`
-add lines to the file named by `BFLOO_TEST_PROGRESS` when `verify` sets it, and write nothing
-otherwise.
+is not run, the exit code). It reads and draws with `@bfloo/terminal`, and its other files check
+the lockfile, the manual, the release age of the packages and the workflows. Its own specs run the
+program in a throwaway repository (`src/test/fake-repository.ts`: real workspace packages
+`@bfloo/fake-<n>`, each `"test": "bfloo-test"`, and a root `node_modules/.bin/bfloo-test` that
+runs `src/test/fake-tests.ts`, the stand-in for one package's test script, run in that package's
+folder as the real one is, several at the same time). The harness's
+`run.ts` and `setup.ts` add lines to the file named by `BFLOO_TEST_PROGRESS` when `verify` sets it,
+and write nothing otherwise.
 
 `packages/verify` also holds the specs of two scripts of `.husky/checks`, the credential check
 (`no-secrets.integration.spec.ts`) and the sign-off check (`sign-off.integration.spec.ts`), and the
@@ -1094,7 +1151,9 @@ them import any test-only file.
 **Its tests.** `bun run --filter @bfloo/database test` starts its own PostgreSQL container for each major its specs ask for,
 as the CLI's does, because `connection/session.integration.spec.ts` imports `describePostgres`
 (and has a `{ tls: true }` suite); each package whose specs import `describePostgres` starts its
-own container when its tests run, and `bun run test` runs the packages one after the other.
+own container when its tests run, and `bun run test` runs the packages' test scripts at the same
+time (as of 2026-11-27, under `bun run --workspaces`), each with its own server; the passes and
+lanes inside one package's script run one at a time.
 
 ## @bfloo/test-harness
 
@@ -1110,15 +1169,32 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   commands, the number of workers, the PostgreSQL specs found by their import of
   `describePostgres`, the path of the Dockerfile that pins the images, the skip report),
   `runner/versions.ts` (which majors a run takes, the files that hold a suite for every major,
-  the passes and the files of each, the flags of each pass, the lane's name for a pass, the list of
-  waiting suites),
+  the passes and the files of each, the flags of each pass, the list of waiting suites),
   `runner/docker-guard.ts` (the stand-in `docker` first on the quick lane's `PATH`),
+  `runner/lane-end.ts` (whether a lane's `bun test` ran to its end, from Bun's summary line),
   `runner/container.ts` (the PostgreSQL container through the
   `docker` command, started with 300 connections), `runner/tls.ts` (the run's certificates),
-  `runner/failure-log.ts` (the log of a failed run in `.test-failures/`: the failed tests found in
-  Bun's output, the file's name, its text, the pruning to the newest 20, the commit and the
-  root), `package-name.ts` (the package's name, which the progress lines begin with) and the playground's
-  own `playground.ts` with `runner/playground.ts`.
+  `runner/junit.ts` (the reader of the JUnit report each lane is asked for: the files it holds and
+  the tests that failed, each with its file, line, describes and place, read with Bun's own XML
+  parser and refusing what it does not know as a `{ problem }`; `junit.fixtures.ts`, test only,
+  holds real reports for its spec), `runner/lane-result.ts` (what a lane makes of its run: its
+  report, exit code, files and console made into the failed tests under their own files, the files
+  that failed to load told by the console's own block for each when the blocks can be paired to
+  files for certain, the files with no tests, why a report is missing or refused, and the console
+  without its passing tests' lines; pure, so its spec needs no Bun run; `lane-result.fixtures.ts`,
+  test only, holds consoles Bun printed),
+  `runner/failure-log.ts` (the log of a failed run in `.test-failures/`: what each lane's result
+  says, the seed read from the console, the file's name, its text, the pruning to the newest 20, the
+  commit and the root; a log and the JSON beside it are one run to the pruning),
+  `runner/failure-json.ts` (the JSON of a failed run's failures beside its log, for `verify` to
+  read: the package and its folder, each step that failed and is no lane, each lane that failed
+  with its result, as plain JSON values, its shape stated in one doc comment; its own file because
+  it is written apart from the log, and it reads the log's name and pruning from
+  `runner/failure-log.ts`, never the other way), `package-name.ts` (the package's name, which the
+  progress lines begin with), `progress-notes.ts` (the one writer of the progress file: `run.ts` and `setup.ts` add every line
+  through it, one short append each, which holds whole where the specs run, so the lines of
+  processes writing at once do not mix) and the playground's own `playground.ts` with
+  `runner/playground.ts`.
 - **bfloo-dev** (`dev-cli.ts` and `dev-cli/`, development only: the CLI never imports it, only
   its own specs in `dev-cli/` do, and it is independent of `runner/`): the command that runs the
   CLI of any branch or folder (CONTRIBUTING.md). `dev-cli.ts` is the launcher's entry, the only file that sets an exit code
@@ -1137,7 +1213,8 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   the specs' throwaway checkout.
 - **What the specs import** (`index.ts`): `setup.ts` (the hooks every file gets, and the lines it
   adds to the progress file), `harness-env.ts` (the variables between the script, the specs and
-  verify, the role prefix, the TLS group and the PostgreSQL majors), `test-state.ts`,
+  verify, the lane names, how a pass names its lane (`laneOfPass`) and the line a lane's start
+  says, the role prefix, the TLS group and the PostgreSQL majors), `test-state.ts`,
   `temp-folder.ts`, `postgres.ts` (`describePostgres`, `forMajor`, `freshDatabase`, `testRole`),
   `stand-in.ts` (a server that refuses TLS), `process.ts`, `git.ts`, `eventually.ts`, and `test/project.fixtures.ts` (a throwaway project on
   disk).
@@ -1145,7 +1222,9 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   `run.docker.spec.ts` (the script run as a package runs it) and `runner/container.docker.spec.ts`.
   The quick lane's own: `run.integration.spec.ts` (the log the script keeps of a failed run, on
   throwaway projects), `runner/failure-log.unit.spec.ts` with
-  `runner/failure-log.integration.spec.ts`, `runner/versions.unit.spec.ts` with
+  `runner/failure-log.integration.spec.ts`, `runner/failure-json.unit.spec.ts` with
+  `runner/failure-json.integration.spec.ts`, `runner/lane-end.unit.spec.ts`,
+  `runner/versions.unit.spec.ts` with
   `runner/versions.integration.spec.ts`, and `postgres-suites.integration.spec.ts` (which suites
   `describePostgres` runs on a server of each major, read from a throwaway spec's report).
   The CLI's are `pipeline/throwaway.docker.spec.ts`, `commands/review/throwaway.docker.spec.ts`,

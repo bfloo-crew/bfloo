@@ -6,24 +6,33 @@ import { appendFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import {
+  CONTAINER_LANE,
+  COUNT_ONLY_VARIABLE,
   NOTES_VARIABLE,
   PROGRESS_FAILURE_LOG,
+  PROGRESS_FAILURES,
   PROGRESS_FILE,
   PROGRESS_FILES,
+  PROGRESS_LANE,
   PROGRESS_TEST,
-  PROGRESS_VARIABLE
+  PROGRESS_VARIABLE,
+  QUICK_LANE
 } from '@bfloo/test-harness';
 
 import {
+  TEST_COUNT_ONLY_VARIABLE,
   TEST_NOTES_VARIABLE,
   TEST_PROGRESS_FAILURE_LOG,
+  TEST_PROGRESS_FAILURES,
   TEST_PROGRESS_FILE,
   TEST_PROGRESS_FILES,
+  TEST_PROGRESS_LANE,
   TEST_PROGRESS_TEST,
   TEST_PROGRESS_VARIABLE,
   withNotes,
   withTestNotes
 } from './test-notes.ts';
+import { TEST_CONTAINER_LANE, TEST_QUICK_LANE } from './test/lane-names.ts';
 
 // The notes file a run was given
 function notesFile(env: Record<string, string>): string {
@@ -83,14 +92,32 @@ describe('withTestNotes', () => {
     expect(TEST_PROGRESS_VARIABLE).toBe(PROGRESS_VARIABLE);
   });
 
+  test('names the count only variable as the test harness reads it', () => {
+    expect(TEST_COUNT_ONLY_VARIABLE).toBe(COUNT_ONLY_VARIABLE);
+  });
+
   // A drift check: the words of the progress lines are the ones the harness writes
   test('words the progress lines as the test harness writes them', () => {
     expect([
       TEST_PROGRESS_TEST,
       TEST_PROGRESS_FILE,
       TEST_PROGRESS_FILES,
-      TEST_PROGRESS_FAILURE_LOG
-    ]).toEqual([PROGRESS_TEST, PROGRESS_FILE, PROGRESS_FILES, PROGRESS_FAILURE_LOG]);
+      TEST_PROGRESS_FAILURE_LOG,
+      TEST_PROGRESS_FAILURES,
+      TEST_PROGRESS_LANE
+    ]).toEqual([
+      PROGRESS_TEST,
+      PROGRESS_FILE,
+      PROGRESS_FILES,
+      PROGRESS_FAILURE_LOG,
+      PROGRESS_FAILURES,
+      PROGRESS_LANE
+    ]);
+  });
+
+  // A drift check: the names of the lanes are the ones the harness says as a lane starts
+  test('names the lanes as the test harness does', () => {
+    expect([TEST_QUICK_LANE, TEST_CONTAINER_LANE]).toEqual([QUICK_LANE, CONTAINER_LANE]);
   });
 
   test('gives the run a progress file of its own beside the notes', async () => {
@@ -125,6 +152,13 @@ describe('withNotes', () => {
     expect(withNotes({ passed: true, detail: '3,176 passed' }, ['1 suite skipped'])).toEqual({
       passed: true,
       detail: '3,176 passed; 1 suite skipped'
+    });
+  });
+
+  test('shows a note’s control characters as spaces, so that none starts a command', () => {
+    expect(withNotes({ passed: true, detail: '3 passed' }, ['skipped x\r::error::y'])).toEqual({
+      passed: true,
+      detail: '3 passed; skipped x ::error::y'
     });
   });
 
