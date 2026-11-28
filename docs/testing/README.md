@@ -185,8 +185,8 @@ A test sits beside the code it covers, under `src/`, and its name says which kin
   done, so a spec file that dies before it notes its end is still counted when its lane ends: a
   package's files done are those of its ended lanes plus its `file` lines since its last `lane`
   line, never more than it announced (as of 2026-11-27); `failure-log` and a path, the log of a
-  failed run; and `failures` and a path, the JSON of its failures beside the log (as of 2026-11-28;
-  `verify` does not read that word yet, its next commit does). Packages
+  failed run; and `failures` and a path, the JSON of its failures beside the log, which `verify`
+  reads (as of 2026-11-28). Packages
   run at the same time, so their lines interleave in the file; each package's own are in order.
   **`BFLOO_TEST_COUNT_ONLY=1`** makes the script announce those files and exit 0 before it builds,
   pulls, starts a container or runs a test (a package with no spec files exits 1 before
@@ -286,7 +286,8 @@ The script lists the package's spec files itself and runs them in two lanes, eac
 ### The log of a failed run
 
 A run that fails leaves a log, because what a terminal or a hook printed is gone once it scrolls,
-and `verify` cuts a failure to the files with a failing test and 150 lines (as of 2026-11-28). The script
+and `verify` shows each failed test from the run's results, cut between failures to 150 lines
+(as of 2026-11-28). The script
 shows each lane's output as it comes and keeps all of it; when the run fails, it writes one file
 and says its path as its last line:
 
@@ -368,27 +369,42 @@ Log of this failed run: /path/to/repo/.test-failures/2026-11-23T141502Z-bfloo-cl
   test, unless an AI agent's variable such as `CLAUDECODE` is set, where Bun leaves those lines
   out. `verify` shows only what failed, the same in both.
 - **A passing run, or one a signal stopped, writes nothing and prints nothing about a log.**
-- **In `verify`.** A failed Tests check shows, for each package that failed, each lane that failed
-  under its own line, in every form: each of its files in which a test failed, whole but for the
-  lines of its tests that did not fail (Bun prints a failed test's error sometimes before its
-  `(fail)` line and sometimes after it, so the file is read whole; what a passing test printed
-  itself may show with it, and always may where Bun prints no `(pass)` lines), Bun's counts for the
-  lane and what the script said at the end of the run. The list of failed tests Bun prints before
-  its counts when a run's output is long (the person's form only, as of 2026-11-28) is left out, as
-  each failure is shown under its own file already. A lane that passed, the runner's own lines
-  (`Exited with code N`, the log's `Log of this failed run`) and a passing test show nothing; a lane that failed with no failing
-  test named (a worker that died, a run that ended with no summary) shows every line it printed.
-  Then comes the log, after the failures and before `Everything:`: the line
+- **In `verify`.** A failed Tests check shows what the harness's JSON says (`failures-file.ts`
+  reads it, `failure-report.ts` lays it out), never what Bun's console says, which no rule of
+  where its lines sit could tell to a file when workers print at once. For each package that
+  failed, in the order its results came, its name; for each lane that failed, its line as the
+  script printed it; and for each failed test `✗ <title>` (its describes and name joined by `>`,
+  the name bold and whole; a failed `beforeAll`, which Bun calls `(unnamed)`, said in words), on
+  the next line its place in cyan (the error's first frame, `file:line:col`, which may be a
+  helper's file, else the test's own `file:line`, else its file), then the lines of source around
+  the place (five before it, the line, a caret under the column; dim), read from the file the
+  place names but only from inside the package's folder (a place that resolves outside it, by a
+  path or a link, shows no source, and neither does a file that can't be read or is over 2 MB),
+  then the error's whole text as Bun wrote it, with Expected and Received or the diff, two errors
+  included. A file that failed to load is `✗ <file> failed to load` and the console's block for it,
+  whole; an error outside a test under a file that ran, its own line and block; a lane that
+  ended with no report or whose report could not be read, the harness's sentence, the reason and
+  the console it kept (dim); the files with no tests, one `•` note line; a step that failed (the
+  build, PostgreSQL, Docker), `✗ <step>: <sentence>`. Everything a test wrote is made safe first
+  (control codes removed). A package whose results can't be read (none written, a file of another
+  version or with a wrong field, another package's) says so, with the reason, then shows what
+  the script printed of it but for its passing tests' lines, the list of failed tests Bun ends a
+  long run with and the runner's own lines (`Exited with code N`, the log's
+  `Log of this failed run`): never an empty failure. A passing lane and a passing test show nothing.
+  The report is cut, outside CI and on the step summary, to 150 lines, between failures and never
+  inside one (the first is always whole); the failures it leaves out are named one line each
+  (`✗ title  place`, at most 30, then `… and N more`), and a console shows its last 40 lines. In CI
+  nothing is cut. Then comes the log, after the failures and before `Everything:`: the line
   `Failed tests' full output: <path>`, also with `-q` and for a log that cannot be read; in CI,
   which has no folder to keep,
   `verify` prints the log instead in a collapsed `::group::` of the job's log with that title,
   between `::stop-commands::<token>` and `::<token>::` (a token its text does not hold), so that
-  nothing in it can end the group or make an annotation. In CI the failures' own text is fenced
+  nothing in it can end the group or make an annotation. In CI the whole report is fenced
   the same way, and with `-v` each check's streamed output (which the fence also keeps from making
   its own annotations and groups): GitHub reads a line as a command when it starts with `::` after
   any spaces, so indenting never stops one. The script tells `verify` the path through the
   progress file (`BFLOO_TEST_PROGRESS`), as a `failure-log` line, and the path of the JSON as a
-  `failures` line, which `verify` reads from its next commit on (as of 2026-11-28).
+  `failures` line, which `verify` reads (as of 2026-11-28).
 
 The log is for naming the test that failed. A test that fails once and passes on the next run is a
 flaky test, and that is a bug: [name it in the log, find its cause and fix it](unit.md#speed-order-and-flakiness),

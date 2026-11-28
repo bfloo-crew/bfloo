@@ -1,6 +1,6 @@
 // The rule about the packages' test scripts, which the Tests check holds before it runs anything:
 // every package with a `test` script runs the test harness, and has the name verify tells its lines
-// by (`trim.ts`, `test-progress.ts`)
+// by (`console-lines.ts`, `test-progress.ts`)
 
 import { isRecord } from './lockfile.ts';
 

@@ -54,8 +54,10 @@ open an issue first, so the approach is agreed before you spend time on the code
    PostgreSQL when Docker is running. On a terminal each check shows a spinner and its time while
    it runs, the Tests line the percent of the test files done, how many of them and how many
    tests have passed; a check that failed shows its output
-   trimmed (the failing tests, at most 150 lines; for the tests, each lane that failed under its
-   own line, nothing of the lanes and tests that passed, and the log's path last). In CI it prints
+   trimmed (at most 150 lines; for the tests, each failed test from the test script's results:
+   its package, its lane, its title, its place, the source around it and its error, cut between
+   failures with the ones left out named, nothing of the tests that passed, and the log's path
+   last). In CI it prints
    one line per check, a line each time the run has done another tenth of its test files (about
    fifteen lines for a passing run in all), and a failure whole, with its lane, and the log in a
    collapsed group after it; what a test printed is fenced there, so no line of it runs as a

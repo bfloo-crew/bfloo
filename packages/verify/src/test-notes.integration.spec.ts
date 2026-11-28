@@ -8,11 +8,9 @@ import { dirname } from 'node:path';
 import {
   CONTAINER_LANE,
   COUNT_ONLY_VARIABLE,
-  laneLineOf,
-  laneOfPass,
   NOTES_VARIABLE,
-  PRIMARY_MAJOR,
   PROGRESS_FAILURE_LOG,
+  PROGRESS_FAILURES,
   PROGRESS_FILE,
   PROGRESS_FILES,
   PROGRESS_LANE,
@@ -22,20 +20,19 @@ import {
 } from '@bfloo/test-harness';
 
 import {
-  TEST_CONTAINER_LANE,
   TEST_COUNT_ONLY_VARIABLE,
   TEST_NOTES_VARIABLE,
   TEST_PROGRESS_FAILURE_LOG,
+  TEST_PROGRESS_FAILURES,
   TEST_PROGRESS_FILE,
   TEST_PROGRESS_FILES,
   TEST_PROGRESS_LANE,
   TEST_PROGRESS_TEST,
   TEST_PROGRESS_VARIABLE,
-  TEST_QUICK_LANE,
   withNotes,
   withTestNotes
 } from './test-notes.ts';
-import { LANE_LINE } from './trim.ts';
+import { TEST_CONTAINER_LANE, TEST_QUICK_LANE } from './test/lane-names.ts';
 
 // The notes file a run was given
 function notesFile(env: Record<string, string>): string {
@@ -106,29 +103,21 @@ describe('withTestNotes', () => {
       TEST_PROGRESS_FILE,
       TEST_PROGRESS_FILES,
       TEST_PROGRESS_FAILURE_LOG,
+      TEST_PROGRESS_FAILURES,
       TEST_PROGRESS_LANE
-    ]).toEqual([PROGRESS_TEST, PROGRESS_FILE, PROGRESS_FILES, PROGRESS_FAILURE_LOG, PROGRESS_LANE]);
+    ]).toEqual([
+      PROGRESS_TEST,
+      PROGRESS_FILE,
+      PROGRESS_FILES,
+      PROGRESS_FAILURE_LOG,
+      PROGRESS_FAILURES,
+      PROGRESS_LANE
+    ]);
   });
 
   // A drift check: the names of the lanes are the ones the harness says as a lane starts
   test('names the lanes as the test harness does', () => {
     expect([TEST_QUICK_LANE, TEST_CONTAINER_LANE]).toEqual([QUICK_LANE, CONTAINER_LANE]);
-  });
-
-  // The matcher trim.ts tells a lane's line by must take every line the harness says
-  test.each([
-    [QUICK_LANE, PRIMARY_MAJOR, 1, 'one at a time'],
-    [QUICK_LANE, PRIMARY_MAJOR, 127, '8 workers'],
-    [QUICK_LANE, 18, 2, '4 workers'],
-    [CONTAINER_LANE, PRIMARY_MAJOR, 1, 'one at a time'],
-    [CONTAINER_LANE, 17, 3, 'one at a time']
-  ] as const)('tells the line of the %s of PostgreSQL %d, %d files', (lane, major, files, how) => {
-    expect(LANE_LINE.test(laneLineOf(laneOfPass(lane, major), files, how))).toBe(true);
-  });
-
-  test('tells no other line of the output for a lane’s line', () => {
-    expect(LANE_LINE.test('Quick lane, PostgreSQL 18: failed to start')).toBe(false);
-    expect(LANE_LINE.test('src/a.unit.spec.ts:')).toBe(false);
   });
 
   test('gives the run a progress file of its own beside the notes', async () => {

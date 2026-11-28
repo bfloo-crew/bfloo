@@ -651,6 +651,69 @@ describe('createTestProgress, failureLogs', () => {
   });
 });
 
+describe('createTestProgress, failureFiles and loggedPackages', () => {
+  test('lists the JSON of each failed run with its package, in the order the file names them', () => {
+    const progress = createTestProgress(undefined, PACKAGES);
+
+    progress.ticks(
+      `${ticks('cli', 2)}@bfloo/cli\tfailure-log\t/r/a.log\n@bfloo/cli\tfailures\t/r/a.json\n` +
+        '@bfloo/words\tfailures\t/r/b.json\n'
+    );
+
+    expect(progress.failureFiles()).toEqual([
+      { package: '@bfloo/cli', path: '/r/a.json' },
+      { package: '@bfloo/words', path: '/r/b.json' }
+    ]);
+    expect(progress.failureLogs()).toEqual(['/r/a.log']);
+  });
+
+  test('lists the packages that wrote a log, each once, whether or not they wrote a JSON', () => {
+    const progress = createTestProgress(undefined, PACKAGES);
+
+    progress.ticks(
+      '@bfloo/cli\tfailure-log\t/r/a.log\n@bfloo/words\tfailure-log\t/r/b.log\n' +
+        '@bfloo/cli\tfailure-log\t/r/c.log\n@bfloo/words\tfailures\t/r/b.json\n'
+    );
+
+    expect(progress.loggedPackages()).toEqual(['@bfloo/cli', '@bfloo/words']);
+  });
+
+  test('lists none when no run failed, or when a line has no path', () => {
+    const progress = createTestProgress(undefined, PACKAGES);
+
+    progress.ticks(`${ticks('cli', 2)}@bfloo/cli\tfailures\t\n@bfloo/cli\tfailures\n`);
+
+    expect([progress.failureFiles(), progress.loggedPackages()]).toEqual([[], []]);
+  });
+
+  test('takes the progress file as it stands, so a later reading replaces an earlier', () => {
+    const progress = createTestProgress(undefined, PACKAGES);
+    progress.ticks('@bfloo/cli\tfailure-log\t/a.log\n@bfloo/cli\tfailures\t/a.json\n');
+
+    progress.ticks('@bfloo/cli\ttest\n');
+
+    expect([progress.failureFiles(), progress.loggedPackages()]).toEqual([[], []]);
+  });
+
+  test('gives a list the caller may change without changing the reader’s', () => {
+    const progress = createTestProgress(undefined, PACKAGES);
+    progress.ticks('@bfloo/cli\tfailures\t/a.json\n');
+
+    progress.failureFiles().push({ package: 'x', path: 'y' });
+    progress.failureFiles().map((file) => Object.assign(file, { path: 'changed' }));
+
+    expect(progress.failureFiles()).toEqual([{ package: '@bfloo/cli', path: '/a.json' }]);
+  });
+
+  test('does not take a failures line for a test, a file or a lane', () => {
+    const progress = createTestProgress(undefined, PACKAGES);
+
+    progress.ticks('@bfloo/cli\tfailures\t/a.json\n');
+
+    expect(progress.live()).toBe('0 passed');
+  });
+});
+
 describe('createTestProgress, with colour', () => {
   test('counts a failure whose line Bun coloured', () => {
     const progress = createTestProgress(undefined, PACKAGES);

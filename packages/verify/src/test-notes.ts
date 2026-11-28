@@ -48,30 +48,22 @@ export const TEST_PROGRESS_FILES = 'files';
 
 /**
  * What a progress line says, before a path, when a failed run wrote its log
- * (`PROGRESS_FAILURE_LOG` in the harness's harness-env.ts, which a spec holds equal). The harness
- * also writes a `failures` line, with the path of the JSON of the run's failures
- * (`PROGRESS_FAILURES`); verify does not read that word yet, its reader of the JSON being the next
- * commit's (as of 2026-11-28).
+ * (`PROGRESS_FAILURE_LOG` in the harness's harness-env.ts, which a spec holds equal).
  */
 export const TEST_PROGRESS_FAILURE_LOG = 'failure-log';
+
+/**
+ * What a progress line says, before a path, when a failed run wrote the JSON of its failures
+ * beside its log (`PROGRESS_FAILURES` in the harness's harness-env.ts, which a spec holds equal);
+ * `failures-file.ts` reads that file.
+ */
+export const TEST_PROGRESS_FAILURES = 'failures';
 
 /**
  * What a progress line says, before a number, after a lane's `bun test` ended (`PROGRESS_LANE` in
  * the harness's harness-env.ts, which a spec holds equal).
  */
 export const TEST_PROGRESS_LANE = 'lane';
-
-/**
- * The name of the quick lane, which starts the line the test script says as the lane starts
- * (`QUICK_LANE` in the harness's harness-env.ts, which a spec holds equal).
- */
-export const TEST_QUICK_LANE = 'Quick lane';
-
-/**
- * The name of the container lane, likewise (`CONTAINER_LANE` in the harness's harness-env.ts, which
- * a spec holds equal).
- */
-export const TEST_CONTAINER_LANE = 'Container lane';
 
 /**
  * Puts what the test script noted on a check's line in the checklist, passed or not, after its few

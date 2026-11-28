@@ -8,10 +8,11 @@
 // `test` as each test ends, `file` as each spec file ends, `lane` and a number after each lane's
 // `bun test` ends (the files the lane was given, after every `file` line of that lane, also when
 // the lane failed or crashed), and, when a run failed, `failure-log` and the path of its log (as
-// of 2026-11-27). A package's files done are the files of its ended lanes plus its `file` lines
-// since its last `lane` line, never more than it announced: a file that dies before its end is
-// noted is counted when its lane ends. The packages run at the same time, so their lines
-// interleave, but each package's own are in order. Both the spinner's live line and CI's shares
+// of 2026-11-27) and `failures` and the path of the JSON of its failures (as of 2026-11-28), both
+// kept with the package that wrote them. A package's files done are the files of its ended lanes
+// plus its `file` lines since its last `lane` line, never more than it announced: a file that dies
+// before its end is noted is counted when its lane ends. The packages run at the same time, so
+// their lines interleave, but each package's own are in order. Both the spinner's live line and CI's shares
 // count the files done, across all packages, against the run's total: for each package, what a
 // count only run of the test script announced (`announcedByPackage`), replaced by the package's
 // real announcement once it comes, so the total can move as the run goes on. The live line shows
@@ -22,6 +23,7 @@
 import { withoutControlCodes } from './plain-text.ts';
 import {
   TEST_PROGRESS_FAILURE_LOG,
+  TEST_PROGRESS_FAILURES,
   TEST_PROGRESS_FILE,
   TEST_PROGRESS_FILES,
   TEST_PROGRESS_LANE,
@@ -50,6 +52,14 @@ export interface TestResult {
   packages: number;
 }
 
+/** The JSON of a failed run's failures, as the progress file names it. */
+export interface FailureFile {
+  /** The name of the package whose run failed. */
+  package: string;
+  /** The JSON's absolute path. */
+  path: string;
+}
+
 /** A reader of a test run, fed what the run writes while it runs. */
 export interface TestProgress {
   /**
@@ -63,7 +73,8 @@ export interface TestProgress {
    * Takes the progress file as it stands: a line for the files a package's run will run (the
    * package's name, `files` and their number, the lanes' of all passes, as the run starts), for
    * each test that ended (the name and `test`), for each spec file that ended (the name and
-   * `file`) and for each lane that ended (the name, `lane` and the files the lane was given), the
+   * `file`), for each lane that ended (the name, `lane` and the files the lane was given) and for
+   * each failed run (the name, `failure-log` and the log's path, `failures` and the JSON's), the
    * fields separated by a tab. A last line not yet ended is left out.
    *
    * @param text - The whole file so far.
@@ -84,6 +95,21 @@ export interface TestProgress {
    * @returns The paths, in the order the runs wrote them; none when no run failed.
    */
   failureLogs: () => string[];
+  /**
+   * Says where the JSON of each failed run's failures is, from the lines the progress file holds
+   * for them (the package's name, `failures` and the file's path), as of the last {@link ticks}.
+   *
+   * @returns The packages and paths, in the order the runs wrote them; none when no run wrote one.
+   */
+  failureFiles: () => FailureFile[];
+  /**
+   * Says which packages wrote the log of a failed run (a `failure-log` line), as of the last
+   * {@link ticks}: a package that failed whose JSON, named by a `failures` line, is missing.
+   *
+   * @returns The packages' names, each once, in the order they first wrote one; none when no run
+   * wrote a log.
+   */
+  loggedPackages: () => string[];
   /**
    * Says how far the run has come, for the Tests line while it runs.
    *
@@ -217,6 +243,8 @@ export function createTestProgress(
   let lineSeen = false;
   const tallies = new Map<string, FileTally>();
   let logs: string[] = [];
+  let logged: string[] = [];
+  let files: FailureFile[] = [];
   let toldTenth = 0;
   let shownPercent = 0;
   const summaries = new Map<string, { passed: number; failed: number }>();
@@ -292,9 +320,12 @@ export function createTestProgress(
       lineSeen = false;
       tallies.clear();
       logs = [];
+      logged = [];
+      files = [];
 
       // 2. Each line: the package, what happened, and for a run that started, how many files, for
-      // a file or a lane that ended, the files done, or for a run that failed, where its log is
+      // a file or a lane that ended, the files done, or for a run that failed, where its log and
+      // the JSON of its failures are
       for (const line of lines) {
         const [name, what, value] = line.split('\t');
         if (name === undefined || name === '') {
@@ -306,6 +337,11 @@ export function createTestProgress(
         const number = /^\d+$/.test(value ?? '') ? Number(value) : undefined;
         if (what === TEST_PROGRESS_FAILURE_LOG && value !== undefined && value !== '') {
           logs.push(value);
+          if (!logged.includes(name)) {
+            logged.push(name);
+          }
+        } else if (what === TEST_PROGRESS_FAILURES && value !== undefined && value !== '') {
+          files.push({ package: name, path: value });
         } else if (what === TEST_PROGRESS_TEST) {
           ended += 1;
         } else if (what === TEST_PROGRESS_FILE) {
@@ -333,6 +369,10 @@ export function createTestProgress(
     },
 
     failureLogs: () => [...logs],
+
+    failureFiles: () => files.map((file) => ({ ...file })),
+
+    loggedPackages: () => [...logged],
 
     live() {
       // 1. Nothing to show before the progress file holds a line

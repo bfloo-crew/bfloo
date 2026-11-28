@@ -144,7 +144,8 @@ export const PROGRESS_FAILURE_LOG = 'failure-log';
  * What a progress line says, before a path, when a failed run wrote the JSON of its failures
  * beside its log (`runner/failure-json.ts`): the file's absolute path. The line is written
  * through `noteProgress` when that file was written, whether or not the log was (the two are
- * written apart). `verify` does not read this word yet (as of 2026-11-28; its next commit does).
+ * written apart). `verify` reads that file for the Tests check's failure report
+ * (`failures-file.ts`) and holds its copy of this word equal (`test-notes.integration.spec.ts`).
  */
 export const PROGRESS_FAILURES = 'failures';
 

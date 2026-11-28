@@ -2,7 +2,9 @@
 // terminal each check shows a spinner and its time ticking while it runs, and the Tests line the
 // run's percent, its spec files done and the tests passed; where nothing can move (a pipe, a dumb
 // terminal) it is one line per check as it ends. A failing check's output follows the verdict,
-// trimmed: the files with a failing test, and at most 150 lines. Check names choose what runs (`bun run verify types lint`; the Bun version
+// trimmed to at most 150 lines; a failed Tests check shows each failed test from the harness's
+// results (`failure-report.ts`), cut between failures, never inside one, the failures left out
+// named one line each. Check names choose what runs (`bun run verify types lint`; the Bun version
 // always first), `-q` (`--quiet`) prints only the verdict and a failure's report, for an agent,
 // `-v` (`--verbose`) streams each tool's own output instead, and `-h` shows the usage. CI (the
 // `CI` variable set) is quiet the way a pipe is, and `-v` still streams there: one line per check
@@ -12,11 +14,12 @@
 // run, which is then held to what each package announces as its real run starts (a count that
 // could not be made, or that the run disagrees with, fails the Tests check); a failure is
 // not cut to 150 lines, every failing test is shown whole; in every form a failure shows the lane
-// it ran in. Exit code: 0 when every check passed, 1 when one failed, 2 for a wrong call, 130 when
-// stopped with Ctrl+C, 143 when stopped with SIGTERM. The pre-push hook runs it bare, before each
-// push, and CI on a pull request, with the checks that need the registry or the pull request's
-// commits. The checks themselves are `CHECKS`; what it says is `report.ts`, how it is asked is
-// `options.ts`, and what a failure shows is `trim.ts`. A failed Tests check is followed by the log
+// it ran in (the step summary is cut, as the page has a size limit). Exit code: 0 when every check
+// passed, 1 when one failed, 2 for a wrong call, 130 when stopped with Ctrl+C, 143 when stopped
+// with SIGTERM. The pre-push hook runs it bare, before each push, and CI on a pull request, with
+// the checks that need the registry or the pull request's commits. The checks themselves are
+// `CHECKS`; what it says is `report.ts`, how it is asked is `options.ts`, and what a failure shows
+// is `trim.ts` and `failure-report.ts`. A failed Tests check is followed by the log
 // the test script wrote of the run, which holds everything trimmed away: in CI, after the failures
 // and before `Everything:` (after the summary of a verbose run), the log's content in a collapsed
 // group, fenced so nothing in it is a command to GitHub; in every other form, and for a log that
@@ -249,11 +252,14 @@ async function run(call: Call): Promise<number> {
       // 7d. A failure kept for the report, its output pointed at when it streamed already, and
       // otherwise trimmed to what failed
       if (!outcome.passed) {
-        const shown = outcome.streamed
+        const whole = outcome.streamed
           ? '(its output is in the log, above the checklist)'
           : outcome.shaped
             ? (outcome.output ?? '')
-            : trimFailure(check.name, outcome.output ?? '', pointer, outcome.packages ?? [], ci);
+            : trimFailure(outcome.output ?? '', pointer, ci);
+        // A report of failures that is cut between them (the tests') is what a screen and the
+        // summary page show; in CI, where the job's log is all that is kept, the whole of it
+        const shown = ci ? whole : (outcome.cut ?? whole);
         // What verify itself adds under a tool's failure (the count of spec files that failed
         // too), whole and after the trimming, so it is never cut away
         const added = (text: string) =>
@@ -270,9 +276,9 @@ async function run(call: Call): Promise<number> {
         logGroups.push(...groups);
         // The same for GitHub's summary page, the failure's own text cut to 150 lines before what
         // verify adds and the lines naming the logs, so those are always there
-        const summary = plain(
-          withFailureLogs(added(capLines(plain(shown), pointer)), outcome.failureLogs ?? [])
-        );
+        const page =
+          outcome.cut === undefined ? capLines(plain(whole), pointer) : plain(outcome.cut);
+        const summary = plain(withFailureLogs(added(page), outcome.failureLogs ?? []));
         failures.push({ label: check.label, detail: outcome.detail, output, summary });
         // Verbose output streamed already, but a check of verify's own prints nothing as it runs,
         // and what verify adds under a streamed failure is not in the log above
@@ -358,10 +364,12 @@ async function run(call: Call): Promise<number> {
   const summaryFile = process.env.GITHUB_STEP_SUMMARY;
   if (summaryFile) {
     const report = failures.map(({ label, summary }) => `── ${label}\n${summary}`).join('\n\n');
-    appendFileSync(
-      summaryFile,
-      `\`\`\`\n${plain(lines.join('\n'))}\n\n  ${summary}\n${report ? `\n${report}\n` : ''}\`\`\`\n`
-    );
+    // The page's code block is fenced with more backticks than any line inside it holds in a row,
+    // so a test's message holding a fence of its own can't close the block early
+    const body = `${plain(lines.join('\n'))}\n\n  ${summary}\n${report ? `\n${report}\n` : ''}`;
+    const longest = Math.max(0, ...(body.match(/`+/g) ?? []).map((ticks) => ticks.length));
+    const ticks = '`'.repeat(Math.max(3, longest + 1));
+    appendFileSync(summaryFile, `${ticks}\n${body}${ticks}\n`);
   }
 
   // 13. The exit code

@@ -1,6 +1,6 @@
 // The shape of what `bun run test` prints, which reading the Tests line (`test-progress.ts`) and
-// trimming a failure (`trim.ts`) both depend on: a package's lines are told by the names its
-// package.json gives, never by a pattern of what a name looks like
+// showing a failed package's console (`console-lines.ts`) both depend on: a package's lines are
+// told by the names its package.json gives, never by a pattern of what a name looks like
 
 /** A line of a package's test script, split. */
 export interface PackageLine {

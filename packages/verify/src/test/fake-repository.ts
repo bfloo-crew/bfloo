@@ -75,13 +75,16 @@ export function fakeRepository(options: FakeRepositoryOptions = {}): FakeReposit
   }
 
   // 3. Verify's source, three folders below the root as in the repository, without what only
-  // specs and the test helpers hold (the stand-in apart), and the dependencies it imports from
+  // specs and the test helpers hold (the stand-in and the lane names it says apart), and the
+  // dependencies it imports from
   const verify = join(root, 'packages', 'verify');
   cpSync(join(VERIFY, 'src'), join(verify, 'src'), {
     recursive: true,
     filter: (path) =>
       !path.endsWith('.spec.ts') &&
-      (!path.includes('/src/test/') || path.endsWith('/fake-tests.ts'))
+      (!path.includes('/src/test/') ||
+        path.endsWith('/fake-tests.ts') ||
+        path.endsWith('/lane-names.ts'))
   });
   symlinkSync(join(VERIFY, 'node_modules'), join(verify, 'node_modules'));
 

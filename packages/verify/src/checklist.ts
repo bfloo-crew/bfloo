@@ -4,7 +4,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { type Colours, coloursOf } from '@bfloo/terminal';
+
+import { collectFailures } from './collect-failures.ts';
 import { count } from './count.ts';
+import { failureReport } from './failure-report.ts';
 import { lockedPackages, lockfileProblems, readManifests, strayLockfiles } from './lockfile.ts';
 import type { CheckName } from './options.ts';
 import { withoutControlCodes } from './plain-text.ts';
@@ -18,6 +22,7 @@ import {
 import {
   announcedByPackage,
   createTestProgress,
+  type FailureFile,
   type TestResult,
   testsDetail
 } from './test-progress.ts';
@@ -39,6 +44,12 @@ export interface Outcome {
   /** Whether the output is already laid out for the report, so it is shown whole, never trimmed. */
   shaped?: boolean;
   /**
+   * The shaped output cut to its limit between failures, for where nothing is kept but a person's
+   * screen and the step summary (not CI's log, which shows the whole `output`); left out where the
+   * output is no report of failures, which is then cut by its lines.
+   */
+  cut?: string;
+  /**
    * What verify itself adds under the output of a tool that failed, shown whole after the output
    * is trimmed, such as the line saying the count of spec files failed too.
    */
@@ -50,12 +61,20 @@ export interface Outcome {
    * a line for each, which is never trimmed, and a CI run prints their content.
    */
   failureLogs?: string[];
-  /**
-   * The names of the workspace packages whose lines the output holds, from their package.json:
-   * what tells a package's lines from the rest when the output is trimmed. Only the Tests check
-   * has them.
-   */
-  packages?: string[];
+}
+
+/** What the Tests check reads of a failed run besides the output of the test script. */
+export interface TestFailureSources {
+  /** The names of the packages with a test script, from their package.json. */
+  packages: readonly string[];
+  /** The JSON files of the failures the progress file names, by package. */
+  files: readonly FailureFile[];
+  /** The packages that wrote the log of a failed run. */
+  logged: readonly string[];
+  /** The repository's root, which the packages' folders are in. */
+  root: string;
+  /** How many colours the report is shown in. */
+  colours: Colours;
 }
 
 /** One check: its name, its label on the checklist, and how it runs. */
@@ -434,17 +453,32 @@ async function tests(
 
   // 4. How it ended, the count held to what each package announced as its real run started (the
   // progress file was read once more as the run ended, in `-v` too)
-  return {
-    ...finishTests(
-      result,
-      progress.result(),
-      notes,
-      beVerbose,
-      progress.failureLogs(),
-      countProblem(specs, progress.announcements(), result.passed)
-    ),
-    packages: names
-  };
+  return finishTests(
+    result,
+    progress.result(),
+    notes,
+    beVerbose,
+    progress.failureLogs(),
+    countProblem(specs, progress.announcements(), result.passed),
+    {
+      packages: names,
+      files: progress.failureFiles(),
+      logged: progress.loggedPackages(),
+      root: ROOT,
+      colours: coloursOf({ isTTY: process.stdout.isTTY === true, env: process.env })
+    }
+  );
+}
+
+// The output of a failed test run as a report of its failures, shaped, whole and cut; nothing when
+// there is nothing to show, so the script's own output stays
+function reportOf(output: string, sources: TestFailureSources): Partial<Outcome> {
+  const { failures, missing } = collectFailures({ output, ...sources });
+  const report = failureReport(
+    { failures, missing, output, packages: sources.packages },
+    { root: sources.root, colours: sources.colours }
+  );
+  return report.whole === '' ? {} : { output: report.whole, cut: report.cut, shaped: true };
 }
 
 /**
@@ -458,7 +492,12 @@ async function tests(
  * @param problem - What is wrong with the count of spec files, if anything: a run that passed then
  * fails with the problem as its output and its words on the Tests line, and a run that failed
  * keeps its detail and failure, with the problem added under them.
- * @returns The outcome, with the logs' paths when it failed.
+ * @param sources - What a failed run's report is made from, besides the script's output: the JSON
+ * of each package's failures, as the progress file names them, and where they and the sources they
+ * name sit. Left out, the run's output stays as it is, as a run that streamed has.
+ * @returns The outcome, with the logs' paths when it failed, and for a failed run that did not
+ * stream its report of the failures, shaped (whole in `output`, cut in `cut`): each failed test
+ * from the harness's results, and for a package with none, why and the script's lines of it.
  */
 export function finishTests(
   result: Outcome,
@@ -466,7 +505,8 @@ export function finishTests(
   notes: readonly string[],
   beVerbose: boolean,
   logs: readonly string[] = [],
-  problem?: CountProblem
+  problem?: CountProblem,
+  sources?: TestFailureSources
 ): Outcome {
   // 1. The logs of a failed run, which the report points at; a passed run has none to show
   const failureLogs = result.passed || logs.length === 0 ? {} : { failureLogs: [...logs] };
@@ -474,9 +514,16 @@ export function finishTests(
   // 2. The run's own outcome. Verbose output went to the terminal, so there is no count; otherwise
   // the Tests line's count: a run that failed with no test counted as failed (a build, a file that
   // didn't load) says so, or its count alone would read as a pass
-  const ended: Outcome = beVerbose
+  const counted: Outcome = beVerbose
     ? { ...result, ...failureLogs }
     : { ...result, ...failureLogs, detail: testsDetail(result.passed, summary) };
+
+  // 2b. A failed run's output replaced by the report of its failures, which says why even where
+  // the harness left no results; kept as the script printed it where there is nothing to say
+  const ended =
+    result.passed || result.streamed || sources === undefined
+      ? counted
+      : { ...counted, ...reportOf(result.output ?? '', sources) };
 
   // 3. A count that is wrong: the words join the count of a run that passed, which is now a
   // failure shown whole (even when verbose, where it was not streamed); a run that failed keeps

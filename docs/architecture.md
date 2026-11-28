@@ -99,8 +99,8 @@ rule the Tests check holds first: every package with a `test` script has a name 
 `bfloo-test`, the harness's own package `bun --no-env-file` and its bin's file; it also gives the
 names the lines are told by, as of 2026-11-27), `test-notes.ts` (the files the test script is
 given: its notes and its progress, and verify's copies of the harness's words for the progress
-lines and the lanes' names, which `test-notes.integration.spec.ts` holds equal),
-`test-progress.ts` (how far the tests have come,
+lines, which `test-notes.integration.spec.ts` holds equal; the stand-in's lane names are
+`test/lane-names.ts`), `test-progress.ts` (how far the tests have come,
 read from the progress file the harness's `run.ts` and `setup.ts` add to, through its one writer,
 `progress-notes.ts` (how many spec files both lanes will run, each test that ends, each file that
 ends, and a line for each lane that ends, with its file count) and from the lines
@@ -123,30 +123,42 @@ that a package's real announcement differs from, fails the Tests check with the 
 for each package; a package that counted but never announced is left out of a run that failed, its
 own failure being shown, and named when the run passed; an outcome's
 `after` holds what is added under the failure of tests that failed too); and the path of the log a
-failed run wrote, from a `failure-log` line (the harness also writes a `failures` line, the path of
-the JSON of the run's failures; verify does not read it yet, its next commit does, as of
-2026-11-28), which
+failed run wrote, from a `failure-log` line, which
 `report.ts` puts at the end of the Tests failure, or, in CI, for a log it can read, makes a
 collapsed group fenced by `::stop-commands::<token>` (`commandFence`, the one function that makes
 a fence, for a token its text does not hold; in CI `main.ts` fences with it every text verify did
 not write itself: each failure's report, `-q` too, with `-v` each check's streamed output, and what `-v` prints under a failed check that
 did not stream),
 which `main.ts` prints after the failures and before `Everything:`, as of 2026-11-28),
-`workspace-lines.ts` (the shape of what `bun run test` prints, which it and `trim.ts`
+`failures-file.ts` (the reader of the JSON a failed run leaves beside its log, whose path the
+harness writes as a `failures` line of the progress file: the file read, parsed and narrowed field
+by field at run time, a version other than 1 or a field of the wrong shape refused as a
+`{ problem }` naming it; verify's copy of the shape, which
+`failures-file.integration.spec.ts` holds equal to what the harness's `failuresOf` makes, as of
+2026-11-28) and `collect-failures.ts` (which packages failed, told by their `Exited with code N`
+and their `failure-log` lines, and for each the JSON read, or why there is none to show: the
+fallback never an empty failure), `failure-report.ts` (the report of a failed Tests check, in the
+order the work flows: each package's results, or the package with none and why, made into pieces:
+the package's name, each failed lane's line, each failed test as `✗ <title>`, its place, the
+source lines around it and its error whole, a file that failed to load, a lane with no report,
+a step, a `•` note of the files with no tests, all made safe by `plain-text.ts` and painted by
+the look of the output; made twice, whole and cut; a console or an error block printed in it is
+its last 400 lines at most, and the lines of a failure a cut leaves out say their package and
+lane), `source-frame.ts` (the lines of source around a place, read only from a regular file
+inside the package's folder, links resolved, and a folder only inside the repository),
+`console-lines.ts` (what a package printed, but for its passing tests' lines, the file headers
+left with nothing under them, Bun's list of failed tests and the runner's own lines, which stands
+in for a package with no results), `failure-cut.ts` (the pieces joined, and cut between failures
+to 150 lines, the failures left out named one line each, at most 30, then `… and N more`; the
+first failure whole whatever its length; the notes that follow the last failure shown stay; in CI,
+where nothing is cut, only the whole form is shown, as of 2026-11-28), `workspace-lines.ts` (the shape of what `bun run test`
+prints, which it and `console-lines.ts`
 read: a package's lines told by the names its manifest gives, which `checklist.ts` hands to both,
 never by a pattern of what a name looks like, as of 2026-11-27), `plain-text.ts` (control codes
 taken out of what a tool printed, and `runTool`'s reading of both of its pipes into one text,
-each line after the line written before it, whichever pipe it came on), `trim.ts` (a failure's
-output cut to the files with a failing test and 150 lines, in CI to those files alone: each
-package read lane by lane, the lanes told by a matcher built from the lanes' names in `test-notes.ts`, in every
-form; a lane that passed leaves nothing, a failing one shows its line, each of its files in which
-a test failed, whole from its header but for its `(pass)`, `(skip)` and `(todo)` lines (Bun
-prints a failed test's error sometimes before its `(fail)` line and sometimes after it, so the
-file is read whole), the list of failed tests Bun ends a long run with left out, and Bun's
-counts, a lane that failed with no failing test named shows every line, and the runner's own
-lines go: a package's `Exited with code N` once read for `0`, the harness's `Log of this failed
-run`, the root's `$ bun run --workspaces …` and `error: script "test" exited …`, as of
-2026-11-27), `count.ts` (how many of something, in words) and
+each line after the line written before it, whichever pipe it came on), `trim.ts` (a tool's output
+cut to 150 lines, for the checks that run one: types, lint, formatting; the Tests check's report is
+cut by `failure-cut.ts` instead), `count.ts` (how many of something, in words) and
 `report.ts` (the words of a check's
 line, the verdict, a failure's heading and `-q`'s lines, and the run's plain decisions: why a check
 is not run, the exit code). It reads and draws with `@bfloo/terminal`, and its other files check

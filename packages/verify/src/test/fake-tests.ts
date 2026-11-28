@@ -9,8 +9,10 @@
 // after the lane notes `lane` and its files; in the package that fails, each lane also prints
 // Bun's counts and `Ran` line, the failing lane has one failing test after the passing tests of
 // its last file, and the run ends, as the harness's does, with a line on standard output about
-// suites skipped and a line on standard error naming the failed run's log. It imports only
-// verify's words (test-notes.ts), which the repository copy holds beside it. What it does is told
+// suites skipped and a line on standard error naming the failed run's log, and writes the JSON of
+// the failures beside the log, named by a `failures` line of the progress file. It imports only
+// verify's words (test-notes.ts) and, as a type, the shape of that JSON (failures-file.ts), which
+// the repository copy holds beside it. What it does is told
 // by variables: `FAKE_FILES` (how many spec files each lane has, one when left out), `FAKE_LANES`
 // (how many lanes, one when left out), `FAKE_FILE_MS` (how long each file takes, none when left
 // out), `FAKE_ERROR_LINES` (the lines of a failing test's error, in the package
@@ -18,33 +20,44 @@
 // lane the failure sits in, counted from 0, the last when left out), `FAKE_NO_LOG` (a failed
 // run whose log the progress file names but that was never written, when set; the log, when
 // written, holds an `::endgroup::` line and an `::error` line, which GitHub would act on),
-// `FAKE_COMMAND_LINES` (the failing test's error holds the lines
-// `::error::x`, `  ::add-mask::x`, `::stop-commands::x` and `::x::`, which GitHub would run, and
-// its name holds one, when set), `FAKE_NO_NEWLINE` (the run ends with a last line of standard
-// output that has no newline after it, when set), `FAKE_NO_FILE_LINES` (how
-// many files of each lane's last die before noting their end, none when left out),
-// `FAKE_COUNT_DIFFERS` (how many fewer files than the real run's a count only run announces, none
-// when left out) and `FAKE_NO_ANNOUNCE` (the number of a package whose real run, not its count
+// `FAKE_COMMAND_LINES` (the failing test's error holds the lines `::error::x`, `  ::add-mask::x`,
+// `::stop-commands::x` and `::x::`, which GitHub would run, and its name holds one, when set, and
+// so do the JSON's strings), `FAKE_FAILURE_KINDS` (what the JSON of the failed run's failures
+// holds, as the harness's does (`FailuresFile`, failures-file.ts), a comma list of `test` (the
+// failing test, with a place), `load` (a file that failed to load, with the console's block),
+// `no-report` (a lane with no report, its sentence and console) and `step` (a step that failed and
+// is no lane, the build), `test` when left out), `FAKE_FAILED_TESTS` (how many failing tests the
+// `test` kind has, named `fails here`, `fails here 2`, …, one when left out), `FAKE_SOURCE` (the
+// failing tests' spec file is written in the package's folder, 30 lines of `source line N`, for
+// the report to show the lines around the place, when set), `FAKE_NO_JSON` (a failed run that
+// wrote its log and its line of the progress file but no JSON, when set), `FAKE_BAD_JSON` (a JSON
+// of a version no reader knows, when set), `FAKE_FENCE_LINES` (the failing test's text in the JSON
+// holds a fence of three backticks and one of four, when set), `FAKE_NO_NEWLINE` (the run ends
+// with a last line of standard output that has no newline after it, when set),
+// `FAKE_NO_FILE_LINES` (how many files of each lane's last die before noting their end, none when
+// left out), `FAKE_COUNT_DIFFERS` (how many fewer files than the real run's a count only run
+// announces, none when left out) and `FAKE_NO_ANNOUNCE` (the number of a package whose real run, not its count
 // only run, announces no files, none when left out). As the real script does, it only announces
 // its files and ends with exit code 0 when `BFLOO_TEST_COUNT_ONLY` is `1`; with `FAKE_COUNT_FAILS`
 // also set, that count only run fails instead, announcing nothing. With `FAKE_MARK_DIR` set, it
 // writes a `counting` file there as a count only run starts, after which it waits
 // `FAKE_COUNT_MS` milliseconds, and a `ran` file as a real run starts
 
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
+import type { FailuresFile, FailuresLane } from '../failures-file.ts';
 import {
-  TEST_CONTAINER_LANE,
   TEST_COUNT_ONLY_VARIABLE,
   TEST_PROGRESS_FAILURE_LOG,
+  TEST_PROGRESS_FAILURES,
   TEST_PROGRESS_FILE,
   TEST_PROGRESS_FILES,
   TEST_PROGRESS_LANE,
   TEST_PROGRESS_TEST,
-  TEST_PROGRESS_VARIABLE,
-  TEST_QUICK_LANE
+  TEST_PROGRESS_VARIABLE
 } from '../test-notes.ts';
+import { TEST_CONTAINER_LANE, TEST_QUICK_LANE } from './lane-names.ts';
 
 // The progress file verify gave this run, where the harness's own lines would go
 const progressFile = process.env[TEST_PROGRESS_VARIABLE];
@@ -96,6 +109,111 @@ const files = numberOf('FAKE_FILES', 1) ?? 1;
 
 // How many spec files the run has in all
 const total = lanes * files;
+
+// The lines the real harness's JSON would hold in a text that GitHub's runner would run as commands
+// (`FAKE_COMMAND_LINES`), one of them indented
+const COMMAND_TEXT = '::error::x\n  ::add-mask::x\n::stop-commands::x\n::x::';
+
+// Lines that would close a Markdown code block early (`FAKE_FENCE_LINES`): a fence of three
+// backticks, and one of four
+const FENCE_TEXT = '```\nnot code\n````';
+
+// The JSON of this package's failed run, as the harness's `failuresOf` makes it (`FailuresFile`):
+// the kinds of failure `FAKE_FAILURE_KINDS` lists, the failing test and the file that failed to
+// load in the failing lane, the lane with no report as a lane of its own, the build as a step
+function failuresOf(failingLane: number, errorLines: number, commands: boolean): FailuresFile {
+  // 1. The kinds asked for, and the failing lane with nothing in it yet
+  const kinds = (process.env.FAKE_FAILURE_KINDS ?? 'test').split(',');
+  const quick = laneName(failingLane);
+  const lane: FailuresLane = {
+    name: quick,
+    line: laneLine(quick, files),
+    exitCode: 1,
+    failed: [],
+    loadFailures: [],
+    unhandled: [],
+    noTests: [],
+    reportProblem: null,
+    sentence: null,
+    console: null,
+    notes: []
+  };
+  const lanesFailed = [lane];
+
+  // 2. A failed test of the lane's last file, with a place, its error's lines as the console has
+  // them and, when asked, the lines GitHub would run, in its text, its message and its name
+  const spec = `src/lane-${failingLane + 1}-file-${files}.unit.spec.ts`;
+  if (kinds.includes('test')) {
+    const error = Array.from({ length: errorLines }, (_, index) => `error line ${index + 1}`);
+    for (let index = 0; index < (numberOf('FAKE_FAILED_TESTS', 1) ?? 1); index += 1) {
+      lane.failed.push({
+        file: spec,
+        line: 9,
+        describes: ['thing'],
+        name: `fails here${index === 0 ? '' : ` ${index + 1}`}${commands ? ' ::error::x' : ''}`,
+        type: 'AssertionError',
+        message: commands ? COMMAND_TEXT : (error[0] ?? null),
+        text: [
+          ...error,
+          ...(commands ? [COMMAND_TEXT] : []),
+          ...(process.env.FAKE_FENCE_LINES === undefined ? [] : [FENCE_TEXT]),
+          `    at ${spec}:12:21`
+        ].join('\n'),
+        place: { file: spec, line: 12, column: 21 }
+      });
+    }
+    // The spec file the place names, in the package's folder, for the report's source lines
+    if (process.env.FAKE_SOURCE !== undefined) {
+      mkdirSync(dirname(spec), { recursive: true });
+      writeFileSync(
+        spec,
+        `${Array.from({ length: 30 }, (_, line) => `source line ${line + 1}`).join('\n')}\n`
+      );
+    }
+  }
+
+  // 3. A file that failed to load, with the console's block for it
+  if (kinds.includes('load')) {
+    lane.loadFailures.push({
+      file: 'src/broken-load.unit.spec.ts',
+      text: [
+        '# Unhandled error between tests',
+        '-------------------------------',
+        "error: Cannot find module './nothere.ts' from 'src/broken-load.unit.spec.ts'",
+        ...(commands ? [COMMAND_TEXT] : []),
+        '-------------------------------'
+      ].join('\n')
+    });
+  }
+
+  // 4. A lane of the container lane that ended with no report, its sentence and the console's lines
+  if (kinds.includes('no-report')) {
+    lanesFailed.push({
+      name: TEST_CONTAINER_LANE,
+      line: laneLine(TEST_CONTAINER_LANE, 1),
+      exitCode: 1,
+      failed: [],
+      loadFailures: [],
+      unhandled: [],
+      noTests: [],
+      reportProblem: 'Bun wrote no report',
+      sentence: `${TEST_CONTAINER_LANE} ended without Bun's summary: a test may have ended the process`,
+      console: ['src/a-exits.docker.spec.ts:', ...(commands ? [COMMAND_TEXT] : [])].join('\n'),
+      notes: ["Bun wrote no report for this lane; its output, but for its passing tests' lines:"]
+    });
+  }
+
+  // 5. A step that failed and is no lane
+  const steps = kinds.includes('step')
+    ? [{ name: 'Build', exitCode: 1, sentence: 'The build failed: exit code 1' }]
+    : [];
+  return {
+    version: 1,
+    package: { name, folder: `packages/${name.replace('@bfloo/', '')}` },
+    steps,
+    lanes: lanesFailed
+  };
+}
 
 // Marks this run's start with a file, when asked, for a spec to see which kind of run began; a
 // count only run then lasts as long as asked, for a signal to reach verify during it
@@ -183,6 +301,17 @@ if (!countOnly) {
       );
     }
     note(TEST_PROGRESS_FAILURE_LOG, log);
+    // The JSON of the failures beside the log, and its line; one of a version no reader knows when
+    // asked, and none at all when asked (a run that wrote its log and not its results)
+    if (process.env.FAKE_NO_JSON === undefined) {
+      const json = join(process.cwd(), 'failures.json');
+      const failures =
+        process.env.FAKE_BAD_JSON === undefined
+          ? failuresOf(failingLane ?? lanes - 1, errorLines ?? 0, commands)
+          : { version: 2 };
+      writeFileSync(json, `${JSON.stringify(failures, null, 2)}\n`);
+      note(TEST_PROGRESS_FAILURES, json);
+    }
     await Bun.sleep(100);
     console.log('\n1 PostgreSQL suite skipped: Docker isn’t running.');
     await Bun.sleep(100);

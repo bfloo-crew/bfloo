@@ -65,7 +65,8 @@
 //    (runner/failure-json.ts: each step that failed and is no lane with the script's sentence, each
 //    lane that failed with the line the script said as it started, its exit code and its result),
 //    and says its path in verify's progress file as a `failures` line (PROGRESS_FAILURES; verify
-//    reads it from its next commit on, as of 2026-11-28). The two are written apart: one that
+//    reads it and shows each failed test from it, `failures-file.ts`, as of 2026-11-28). The two
+//    are written apart: one that
 //    cannot be written is said and loses neither the other nor its line. A run that
 //    passes, or that a signal stops, writes nothing, and a wrong BFLOO_TEST_WORKERS or
 //    BFLOO_TEST_POSTGRES_VERSIONS, a `--parallel`, `--reporter` or `--reporter-outfile` flag, a
@@ -402,8 +403,8 @@ const steps: LogStep[] = [];
 // Writes the log of the run, and beside it the JSON of its failures, if any step failed and no
 // signal stopped it, notes each path for `verify` when it asked (PROGRESS_VARIABLE), and says where
 // the log is: the script's last line. The two are written apart, so one that cannot be written
-// loses neither the other nor its line. `verify` reads the JSON's line from its next commit on
-// (as of 2026-11-28)
+// loses neither the other nor its line. `verify` reads the JSON's line and the JSON
+// (`failures-file.ts`, as of 2026-11-28)
 function reportFailure() {
   // 1. A run that passed writes nothing, one a signal stopped is not a failure, and a count only
   // run leaves no log of its own, as it runs nothing

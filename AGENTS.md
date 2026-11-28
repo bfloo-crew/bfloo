@@ -73,8 +73,13 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   of the total and the count passed so far (`56% · 170 of 302 files · 4,210 passed`, this run's
   own, never one remembered from an earlier run; the percent never goes back, nor reaches 100
   before the check's own line). The output of a failed check is cut to 150 lines
-  (not in CI). A failed Tests check shows each lane that failed under its own line
-  (`Quick lane, PostgreSQL 18`), with its failing tests whole, and nothing of what passed; then
+  (not in CI). A failed Tests check shows each failed test from the harness's results (its JSON,
+  `docs/testing/README.md`), never from Bun's console: its package, its lane under its own line
+  (`Quick lane, PostgreSQL 18`), the test's title, its place, the lines of source around it and
+  its error whole, and nothing of what passed; a package with no results to read says so and
+  why, with its console but for its passing tests' lines. The report is cut between failures to
+  150 lines, never inside one, the failures left out named one line each (not in CI, where the
+  job's log shows all, but on the step summary); then
   the path of the harness's log of the run (`Failed tests' full output: <path>`, `-q` too), or,
   in CI, the log itself in a collapsed `::group::` (`docs/testing/README.md`, "In `verify`"), and
   every text it did not write itself (a failure's report, `-v`'s streamed output) between

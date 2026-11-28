@@ -5,7 +5,7 @@
 // and holding the count of spec files to what each package announces as its real run starts
 
 import { describe, expect, test } from 'bun:test';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { runProcess, tempFolder } from '@bfloo/test-harness';
@@ -293,14 +293,25 @@ describe('verify, a failure of the tests as each form shows it', () => {
 
     expect(run.exitCode).toBe(1);
     // The lane that failed is the second, the container lane; the first left nothing
-    expect(run.stdout).toContain('Container lane: 2 spec files, 4 workers');
+    expect(run.stdout).toContain('@bfloo/fake-1\n  Container lane: 2 spec files, 4 workers');
     expect(run.stdout).not.toContain('Quick lane');
     expect(run.stdout).not.toContain('(pass)');
+    expect(run.stdout).not.toContain('(fail)');
     expect(run.stdout).not.toContain('::group::');
+    expect(run.stdout).not.toContain('::stop-commands::');
+
+    // The failed test, its place and its error's whole text, and none of Bun's counts
+    expect(run.stdout).toContain(
+      '  ✗ thing > fails here\n    src/lane-2-file-2.unit.spec.ts:12:21\n'
+    );
+    expect(run.stdout).toContain(
+      '    error line 4\n        at src/lane-2-file-2.unit.spec.ts:12:21'
+    );
+    expect(run.stdout).not.toMatch(/Ran \d+ tests/);
 
     // After the verdict and the failure, the path once, then the pointer to everything
     const verdictAt = run.stdout.indexOf('1 of 2 checks failed');
-    const failureAt = run.stdout.indexOf('(fail) thing > fails here');
+    const failureAt = run.stdout.indexOf('✗ thing > fails here');
     const pathAt = run.stdout.indexOf("Failed tests' full output:");
     const everythingAt = run.stdout.indexOf('Everything: bun run verify tests -v');
 
@@ -314,21 +325,75 @@ describe('verify, a failure of the tests as each form shows it', () => {
     const piped = await failing({}, []);
     const inCi = await failing({ CI: 'true' }, []);
 
-    // Both show the same failure: the lane, the error, the counts and what the script said after
+    // Both show the same failure: the package, the lane, the test, its place and its error
     const failureOf = (stdout: string) =>
-      stdout.slice(stdout.indexOf('Container lane'), stdout.indexOf('suite skipped'));
+      stdout.slice(
+        stdout.indexOf('@bfloo/fake-1'),
+        stdout.indexOf('at src/lane-2-file-2.unit.spec.ts:12:21')
+      );
 
+    expect(failureOf(piped.stdout)).toContain('✗ thing > fails here');
     expect(failureOf(piped.stdout)).toBe(failureOf(inCi.stdout));
-    expect(inCi.stdout).toContain('1 PostgreSQL suite skipped');
+    // In CI the report sits between a fence's lines, which a pipe has none of
+    expect(inCi.stdout).toMatch(/^::stop-commands::[0-9a-f]{32}\n {2}@bfloo\/fake-1$/m);
   });
 
-  test('keeps the verdict and the failure, with the log by its path, with -q', async () => {
-    const run = await failing({ CI: 'true' }, ['-q']);
+  test.each([
+    ['a pipe', {}, false],
+    ['CI', { CI: 'true' }, true]
+  ])(
+    'keeps the verdict and the failure, with the log by its path, with -q, in %s',
+    async (_, env, fenced) => {
+      const run = await failing(env, ['-q']);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stdout).toMatch(/^✗ Tests: \d+ passed, 1 failed\n/);
+      expect(run.stdout).toContain('Container lane: 2 spec files, 4 workers');
+      expect(run.stdout).toContain('✗ thing > fails here');
+      expect(run.stdout).toMatch(/Failed tests' full output: \S+failure\.log/);
+      expect(run.stdout).not.toContain('::group::');
+      expect(run.stdout).toMatch(/verify failed: 1 of 2 checks in /);
+      expect(run.stdout.includes('::stop-commands::')).toBe(fenced);
+    }
+  );
+
+  test('streams the console as it is with -v, and shows none of the report', async () => {
+    const run = await failing({}, ['-v']);
 
     expect(run.exitCode).toBe(1);
-    expect(run.stdout).toContain('Container lane: 2 spec files, 4 workers');
-    expect(run.stdout).toMatch(/Failed tests' full output: \S+failure\.log/);
-    expect(run.stdout).not.toContain('::group::');
-    expect(run.stdout).toMatch(/verify failed: 1 of 2 checks in /);
+    expect(run.stdout).toContain('(fail) thing > fails here');
+    expect(run.stdout).not.toContain('✗ thing > fails here');
+    expect(run.stdout).not.toContain('No results to show');
+  });
+
+  test('puts the failure on the step summary page without colour, cut, with the log’s path', async () => {
+    const summary = join(tempFolder(), 'summary.md');
+    const { main, root } = fakeRepository();
+
+    const run = await runProcess([process.execPath, main, 'tests'], {
+      cwd: root,
+      env: {
+        FAKE_LANES: '2',
+        FAKE_FILES: '2',
+        FAKE_ERROR_LINES: '20',
+        FAKE_FAILED_TESTS: '12',
+        GITHUB_STEP_SUMMARY: summary
+      },
+      timeout: 60_000
+    });
+
+    const page = readFileSync(summary, 'utf8');
+
+    expect(run.exitCode).toBe(1);
+    expect(page).toContain('── Tests\n@bfloo/fake-1\nContainer lane: 2 spec files, 4 workers\n');
+    expect(page).toContain('✗ thing > fails here\n  src/lane-2-file-2.unit.spec.ts:12:21\n');
+    expect(page).toMatch(/\n\d+ more failures, one line each:\n✗ thing > fails here \d+ {2}src\//);
+    expect(page).toContain(
+      '\n✗ thing > fails here 12  src/lane-2-file-2.unit.spec.ts:12:21  (@bfloo/fake-1, Container lane)\n'
+    );
+    expect(page.split('\n').length).toBeLessThan(150 + 12);
+    expect(page).toMatch(/Failed tests' full output: \S+failure\.log/);
+    expect(page).not.toContain('\x1b');
+    expect(page).not.toContain('::stop-commands::');
   });
 });
