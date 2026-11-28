@@ -8,7 +8,9 @@ A Bun workspace for the `bfloo` CLI, compiled into one `bfloo` binary. Its packa
 - `words` (`@bfloo/words`): marks a word in a sentence as a path, a variable, a command, a key or
   a name.
 - `error-code` (`@bfloo/error-code`): reads the code an error carries and says it in words.
-- `database` (`@bfloo/database`, private): the connecting code, TLS and read-only sessions included, and `connection/lock.ts`, an advisory lock on a session of its own.
+- `database` (`@bfloo/database`, private): the connecting code, TLS and read-only sessions
+  included, and `connection/lock.ts`, an advisory lock held by a transaction on a connection of
+  its own.
 - `eslint-config` and `typescript-config`: the lint rules and the tsconfig bases every package uses.
 - `test-harness`: what every package's tests run with, the playground script, and `bfloo-dev`, which
   runs the CLI of any branch or folder.
@@ -55,9 +57,12 @@ anything a user sees), `CONTRIBUTING.md` (setup, the checks, the sign-off).
   `packages/test-harness/postgres.Dockerfile`. One spec runs Supabase's own image, pinned in
   `packages/test-harness/supabase.Dockerfile`, only where `BFLOO_TEST_SUPABASE=1` is set (never in
   CI; otherwise skipped and listed after the run, no failure: `docs/testing/README.md`, "Supabase's
-  image", as of 2026-11-28). A run that fails writes a log of the failed tests
-  and the lanes' whole output in `.test-failures/` (git ignores it; the newest 20 stay) and prints
-  its path as its last line (as of 2026-11-23). Arguments pass through:
+  image", as of 2026-11-28). The specs of the throwaway's lock through PgBouncer start a
+  PostgreSQL and a PgBouncer of their own in the container lane (`startPooler`, the image pinned
+  in `packages/test-harness/pgbouncer.Dockerfile`, which the first spec to need it pulls:
+  `docs/testing/README.md`, "The lock through PgBouncer"). A run that fails writes a log of the
+  failed tests and the lanes' whole output in `.test-failures/` (git ignores it; the newest 20
+  stay) and prints its path as its last line (as of 2026-11-23). Arguments pass through:
   `bun run --filter @bfloo/cli test src/x.unit.spec.ts`.
   `bun run build` — the CLI's binary, at `packages/cli/dist/bfloo`.
 - `bun run playground` — a project in `~/bfloo-playground/<n>` with a PostgreSQL 16 container of

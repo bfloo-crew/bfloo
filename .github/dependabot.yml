@@ -68,7 +68,9 @@ updates:
   # names them: a new build of the same tag comes as a new digest, and fails the CLI's
   # POSTGRES_IMAGES spec until that table moves with it, on purpose. The folder's
   # supabase.Dockerfile, which pins Supabase's image for the local-only Supabase spec, is read the
-  # same way: a new digest or tag is a pull request to read, and the spec is run by hand on it
+  # same way: a new digest or tag is a pull request to read, and the spec is run by hand on it. So
+  # is pgbouncer.Dockerfile, which pins the PgBouncer the lock's specs run through (the CLI's
+  # `*.docker.spec.ts` files, which CI runs): a pull request on it is checked by those specs
   - package-ecosystem: 'docker'
     directory: '/packages/test-harness'
     schedule:
@@ -89,4 +91,8 @@ updates:
       # The same for Supabase's image (as of 2026-11-28): its major is the one the Supabase spec's
       # config says, and a newer major is chosen, not bumped into
       - dependency-name: 'supabase/postgres'
+        update-types: ['version-update:semver-major']
+      # The same for PgBouncer's image (as of 2026-11-28): the lock's specs are written for the
+      # major its tag names, and a newer major is chosen, not bumped into
+      - dependency-name: 'edoburu/pgbouncer'
         update-types: ['version-update:semver-major']

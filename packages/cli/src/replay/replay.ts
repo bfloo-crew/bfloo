@@ -45,6 +45,14 @@ function checkoutProblem(problem: CheckoutProblem): ReplayProblem {
   }
 }
 
+// The problem of a replay the caller's `stop` ended
+const STOPPED: { problem: ReplayProblem } = { problem: { found: 'stopped' } };
+
+// Whether the caller has asked the replay to stop (`ReplayInput.stop`)
+function stopped(input: ReplayInput): boolean {
+  return input.stop?.() === true;
+}
+
 // The migrations run at one commit, in its checkout: the install command if there is one, then the
 // migrate command, then a snapshot of the database
 async function replayAt(
@@ -54,12 +62,19 @@ async function replayAt(
   input: ReplayInput,
   context: StepContext
 ): Promise<ReplayedCommit | { problem: ReplayProblem }> {
-  // 1. The caller told this run begins, and the install command, when the team has one
+  // 1. The caller told this run begins, and the install command, when the team has one, unless
+  // the caller has stopped the replay
   input.onStart?.(at);
+  if (stopped(input)) {
+    return STOPPED;
+  }
   if (input.install !== undefined) {
     const installed = await runStep('install', at, ref, input.install, folder, context);
     if ('problem' in installed) {
       return installed;
+    }
+    if (stopped(input)) {
+      return STOPPED;
     }
   }
 
@@ -69,7 +84,11 @@ async function replayAt(
     return migrated;
   }
 
-  // 3. The database's structure after it
+  // 3. The database's structure after it, unless the replay was stopped while the command ran:
+  // its result is not used
+  if (stopped(input)) {
+    return STOPPED;
+  }
   const read = await readSnapshot(input.settings, readSchemasOf(input));
   return 'problem' in read
     ? { problem: { found: 'unreadable', why: read.problem.what } }
@@ -93,10 +112,11 @@ async function replayAt(
  * output, and appear in no word of bfloo's.
  *
  * @param input - What to replay and where ({@link ReplayInput}); `onStart` is told as each
- * commit's run begins.
+ * commit's run begins, and `stop` is asked at each step's edge (as of 2026-11-28).
  * @returns The run at each commit; or why the replay stopped, as data ({@link ReplayProblem}): the
  * database holds a table in the schemas compared or can't be read, a ref names no commit, or a
- * command failed, timed out, was interrupted or was ended by a signal, with the end of its output.
+ * command failed, timed out, was interrupted or was ended by a signal, with the end of its output,
+ * or the caller's `stop` ended it (`stopped`).
  * @throws {unknown} What starting git or a command throws besides their absence or failure, such
  * as a shell that can't be started: a bug. Also an Error when a checkout was not made for each
  * commit: a bug.
@@ -110,7 +130,10 @@ export async function replayMigrations(
 
   // 2. The database as it is: without tables in the schemas compared, or the replay would run the
   // migrations on someone's data. A table in another schema (a platform's, such as Supabase's
-  // `auth`) is not looked for
+  // `auth`) is not looked for. Not read when the caller has stopped the replay already
+  if (stopped(input)) {
+    return STOPPED;
+  }
   const first = await readSnapshot(input.settings, readSchemasOf(input));
   if ('problem' in first) {
     return { problem: { found: 'unreadable', why: first.problem.what } };

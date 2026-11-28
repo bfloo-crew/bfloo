@@ -60,6 +60,14 @@ export interface ReplayInput {
    * that stops before its first run (a database that isn't empty or can't be read).
    */
   onStart?: (at: Side) => void;
+  /**
+   * Asked at each step's edge (as of 2026-11-28): before the database is first read, and in each
+   * commit's run after `onStart`, before its install command, before its migrate command and
+   * before the snapshot read after it. When it answers `true` the replay ends there with the
+   * problem `stopped`, never starting the next step; a command already running is not stopped,
+   * and its result is not used. Left out: the replay is never stopped this way.
+   */
+  stop?: () => boolean;
 }
 
 /** What one commit's run gave: the database's structure after it, and how the command ended. */
@@ -136,6 +144,7 @@ export interface EndedByInterrupt {
  * | `no_git`          | There is no `git` on the PATH                                               |
  * | `missing`         | A ref names no commit in the repository                                     |
  * | `checkout_failed` | git could not check the commits out; `message` is what it said              |
+ * | `stopped`         | The caller's `stop` said so, at a step's edge; it says why itself           |
  */
 export type ReplayProblem =
   | CommandProblem
@@ -143,7 +152,14 @@ export type ReplayProblem =
   | UnreadableProblem
   | NoGitProblem
   | MissingProblem
-  | CheckoutFailedProblem;
+  | CheckoutFailedProblem
+  | StoppedProblem;
+
+/** A replay the caller's `stop` ended at a step's edge. */
+export interface StoppedProblem {
+  /** Which problem it is. */
+  found: 'stopped';
+}
 
 /** A command that did not succeed. */
 export interface CommandProblem {
@@ -184,6 +200,12 @@ export interface UnreadableProblem {
   found: 'unreadable';
   /** Its reason as a short phrase, as `@bfloo/database` says it (`Failure.what`). */
   why: Words;
+  /**
+   * Set when the database gave no answer in time right after the run took its lock through the
+   * same address (as of 2026-11-28): a pooler may have no server connection free beside the one
+   * the lock holds. Left out for a read that failed for another reason.
+   */
+  poolMayBeFull?: true;
 }
 
 /** A PATH with no `git` on it. */

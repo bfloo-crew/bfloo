@@ -20,7 +20,7 @@ import { replayImageOf } from './expected-major.ts';
 import type { PipelineOptions } from './options.ts';
 import { refusal } from './refusal.ts';
 import { noTablesProblem } from './replay-problem.ts';
-import { type ReplayedOn, replayShown, type ServerReader } from './replaying.ts';
+import { type LockTaker, type ReplayedOn, replayShown, type ServerReader } from './replaying.ts';
 import type { EnvironmentGiven, ReplayExpectation, ReplayNames, RunCommand } from './types.ts';
 
 // How entries are matched to findings, as `acceptingOf` takes it (`exact` or `final_type`): read
@@ -157,6 +157,8 @@ export function noTablesRefusal(input: {
  * @param input.command - The command that is running.
  * @param input.readVersion - What reads the throwaway server's version (`readServer` when left
  * out); a spec gives a fake.
+ * @param input.takeLock - What takes the lock on a throwaway database that was given (`takeLock`
+ * of `@bfloo/database` when left out); a spec that gives a made-up address gives a fake.
  * @returns The database after each commit and the PostgreSQL version it ran on; or what the run
  * ends with: a run that could not be made, said in the form asked for, as a replay that stopped or
  * a throwaway on another PostgreSQL major than expected. A migrate command that made no tables is
@@ -182,6 +184,7 @@ export async function replayOrRefuse(input: {
   format: Format;
   command: RunCommand;
   readVersion?: ServerReader;
+  takeLock?: LockTaker;
 }): Promise<ReplayedOn | { outcome: Outcome }> {
   // 1. The migrations replayed from the start commit, each step a line of the checklist; the
   // replay's `base` is the end it starts from, whichever command named it
@@ -218,7 +221,9 @@ export async function replayOrRefuse(input: {
     shown,
     names,
     input.readVersion,
-    input.given
+    input.given,
+    undefined,
+    input.takeLock
   );
 
   // 2. A replay that stopped ends the run, the checklist finished first

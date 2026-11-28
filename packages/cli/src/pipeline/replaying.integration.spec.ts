@@ -2,8 +2,9 @@
 // the advisory lock two runs on one address take (as of 2026-11-23). While one replay runs, a
 // second on the same address is refused as `no_database` (another bfloo run is using it), naming
 // the address and never the password; the lock is free again once the first ends, whether it
-// passed, failed or was refused for another reason; a database of its own, another database, and
-// an address that can't be reached are no refusal for the lock
+// passed, failed or was refused for another reason; a database of its own and another database
+// are no refusal for the lock, and an address that can't be reached is refused for it (as of
+// 2026-11-28)
 
 import { describe, expect, test } from 'bun:test';
 
@@ -283,15 +284,23 @@ describePostgres("the run's server", () => {
       expect(second).not.toHaveProperty('problem');
     });
 
-    test('does not refuse an address that can not be reached for the lock, but for its own reason', async () => {
+    // An address that can't be reached gave no refusal of its own while the lock was only tried
+    // for (the version read said it, as `replay_failed`); a run never replays without the lock
+    // (as of 2026-11-28), so the lock's take says it, as `no_database`. The other locks that can't
+    // be taken are in `replaying-lock.integration.spec.ts`
+    test('refuses an address that can not be reached for the lock, with the reason the connection gave', async () => {
       const { connection } = await freshDatabase();
-      const given = givenOf(connection, await closedPort());
+      const port = await closedPort();
+      const given = givenOf(connection, port);
       const repo = twoCommits();
 
       const refused = refusalOf(await replayOn(repo, given));
 
-      expect(refused.kind).toBe('replay_failed');
-      expect(plain(refused.problem.what)).toBe('the throwaway database could not be read');
+      expect(refused.kind).toBe('no_database');
+      expect(plain(refused.problem.what)).toBe('the throwaway database could not be locked');
+      expect(refused.problem.fields?.map(({ value }) => plain(value))).toEqual([
+        `${connection.host}:${port} refused the connection`
+      ]);
     });
   });
 });

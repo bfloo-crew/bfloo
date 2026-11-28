@@ -102,10 +102,38 @@ pull request added. The comparison of the two structures is what the pull reques
   While a run uses it, the Bfloo CLI holds a PostgreSQL advisory lock on it, on a connection of its
   own that it closes when the run ends, however it ends. A second run on the same address is
   [refused](#another-run-is-using-the-throwaway-database), so two runs never replay on one
-  database at once. Give each run its own database. The session stays open on that database for the
-  whole run, so a migrate command that drops it fails with "being accessed by other users". A
-  transaction pooler (PgBouncer in transaction mode, for one) does not keep a session, so the lock
-  may not hold there: use a direct address.
+  database at once. Give each run its own database. The lock is held by a transaction that stays
+  open for the whole run, and the connection stays open on that database with it, so a migrate
+  command that drops the database fails with "being accessed by other users". The transaction
+  reads no table, so a `CREATE INDEX CONCURRENTLY` in your migrations is not made to wait for it.
+  A transaction pooler lends a server connection for as long as a transaction lasts, so the lock
+  holds through a pooled address. The Bfloo CLI's own tests run it through PgBouncer in
+  transaction mode: a second run on the pooled address is refused, the lock of a process that is
+  killed, or whose connection is cut, is gone, and a `CREATE INDEX CONCURRENTLY` in your
+  migrations goes by it. They do not run Supavisor (Supabase's pooler) or Neon's pooler, so for
+  those it is what any transaction pooler gives, not something tested. The pool needs a server
+  connection for the lock and at least one more for the run: with a pool of one the run fails once
+  the pooler's wait limit passes (PgBouncer's `query_wait_timeout`), saying the database
+  ["could not be read"](#the-throwaway-database-could-not-be-read) and that a pooler may have no
+  server connection free.
+  The run never replays on a given database without holding the lock. A lock that can't be taken
+  (an address that can't be reached, a server that refuses a setting the lock needs, PgBouncer in
+  statement mode, which forbids a transaction of several statements) ends the run before any
+  command runs, with the throwaway database
+  ["could not be locked"](#the-throwaway-database-could-not-be-locked).
+  A lock that is lost during the run (a pooler that ends a transaction left idle, such as
+  PgBouncer's `idle_transaction_timeout`, off unless set; a server that ends the connection; a
+  network that cuts it) stops the run at its next step, between its install and migrate commands
+  and the structure reads: a migrate command running when the lock was lost is let finish, and the
+  run never gives a verdict, as another run may have replayed on the database meanwhile
+  ([the lock was lost](#the-throwaway-databases-lock-was-lost)). The Bfloo CLI hears the loss from
+  the connection as it happens. A network that drops a connection without a word is heard only
+  when TCP keep-alive notices, which may take minutes, so before it gives any outcome the run asks
+  the database, on the lock's own connection and inside its transaction, whether it still holds
+  the lock, and waits only a few seconds for the answer: a lock that is not held, or an answer that
+  does not come, gives no verdict either. The question is asked when the replay failed too, so a
+  command that failed because another run's tables were in the database is not blamed on your
+  migrations: when the lock is lost, the error says so, whatever the command did.
 - Otherwise, a PostgreSQL the Bfloo CLI starts with Docker, from `--engine-image`, else the `image`
   of the databases in the config (every database, or the one `--db` names). With neither, it is
   the image of the major the review replays on ([below](#which-postgresql-major-it-replays-on)): on
@@ -1105,6 +1133,35 @@ is from a migrate command that printed `oops` and exited with code 3:
 }
 ```
 
+When `BFLOO_REPLAY_DATABASE_URL` holds an address of a transaction pooler the Bfloo CLI
+recognises, a migrate command that fails has one more sentence in its next step (not an install
+command, and not a command that was only interrupted):
+
+```text
+  Next: run the command in a clean checkout of main to see why. The address in BFLOO_REPLAY_DATABASE_URL is Neon's pooled host, a transaction pooler, which keeps no session, and many migrate tools take session-level advisory locks, which need one. Give the database's direct address there.
+```
+
+It is the same `Next:` line in the problem's `message` with `--json`, and the record has no new
+field. The Bfloo CLI recognises two addresses, by the host and the port alone:
+
+- Neon's pooled host: a host ending in `.neon.tech` whose first label ends with `-pooler`. It is
+  named `Neon's pooled host`.
+- Supabase's shared transaction pooler: a host ending in `.pooler.supabase.com` on port `6543`. It
+  is named `Supabase's pooler on port 6543`, and its sentence asks for the database's direct
+  address or its session pooler (the same host on port 5432). Supabase's direct address is IPv6
+  only, which GitHub's hosted runners lack, so the session pooler is named too.
+
+These are not recognised, and a failed command on them gets no hint: Supabase's session pooler (on
+port `5432`), which keeps a session; Supabase's dedicated pooler (the host
+`db.<project>.supabase.co` on port `6543`, on its Pro plan and above, a transaction pooler
+according to Supabase's documentation); and any other pooler, such as a PgBouncer of your own,
+which no host name tells. The hint is a pointer for a command that failed, not a finding that the
+pooler was the cause. That a transaction pooler keeps no session, and that migrations belong on a
+direct address (or Supabase's session pooler), is what Neon's and Supabase's own documentation
+say, read on 2026-11-28 and not run: the Bfloo CLI's tests ran PgBouncer in transaction mode, and
+the recognition of the two hosts is tested on host names alone, as no run reached Neon's pooler or
+Supabase's.
+
 ### A migrate command that made no tables
 
 ```bash
@@ -1178,6 +1235,85 @@ is free again. The field is the host, the port and the database, never a user or
 database the Bfloo CLI starts itself is its own to the run, so this never happens to one. The exit
 code is `4`, and with `--json` the problem has the kind `no_database`.
 
+### The throwaway database could not be locked
+
+```text
+✗ bfloo review could not be made: the throwaway database could not be locked
+
+  why   127.0.0.1:54999 answered with an error: transaction blocks not allowed in statement pooling mode
+
+  Next: check the address in BFLOO_REPLAY_DATABASE_URL, or leave it unset for bfloo to start a throwaway PostgreSQL with Docker.
+```
+
+A run on a database you gave never replays without the lock on it, so when the lock can't be taken
+the run ends before the version is read and before any command runs. `why` is the reason in a short
+phrase, as the server or the network gave it, with the host and port and never a user or a
+password. Three things end here: the address can't be reached (`refused the connection`, or
+`didn't answer in time`); the server refuses a setting the lock needs for its transaction, with
+the words it gave (for example, a role that may not call `set_config`); or a pooler refuses the
+transaction, as PgBouncer in statement mode does (the example). The exit code is `4`, and with
+`--json` the problem has the kind `no_database`.
+
+### The throwaway database could not be read
+
+```text
+✗ bfloo review could not be made: the throwaway database could not be read
+
+  why   127.0.0.1:55440 didn't answer in time, and a pooler may have no server connection free beside the one the run's lock holds
+
+  Next: give the pooler a pool of two or more server connections for this database (PgBouncer's default_pool_size), or set BFLOO_REPLAY_DATABASE_URL to the database's direct address.
+```
+
+After the lock is taken, the run reads the server's version before any command runs. A transaction
+pooler lends one server connection to the lock's transaction for the whole run, so a pooler whose
+pool for this database is one server connection has none left for that read: the read waits until
+the pooler's wait limit (PgBouncer's `query_wait_timeout`) and the pooler ends it, which the
+Bfloo CLI reports as no answer in time. The example is what a run on that pooler gives. When the
+read gets no answer in time right after the lock was taken through the same address, `why` adds
+that a pooler may have no server connection free, and `Next:` gives the two ways out: a pool of
+two or more server connections for the database, or the database's direct address. It is a
+guess, as the Bfloo CLI cannot see the pooler's pool: a database that is simply slow to answer
+says the same. A read that fails for another reason (a refused connection, a wrong password)
+keeps its own words and the `Next:` that says to check the address in `BFLOO_REPLAY_DATABASE_URL`
+or leave it unset, and so does a database the Bfloo CLI started itself, which takes no lock. A lock
+that was lost while the read waited is said as [lost](#the-throwaway-databases-lock-was-lost)
+instead. The
+exit code is `4`, and with `--json` the problem has the kind `replay_failed`.
+[`bfloo gate`](gate.md) says the same, headed by `bfloo gate could not be made`.
+
+### The throwaway database's lock was lost
+
+```text
+✗ bfloo review could not be made: the throwaway database's lock was lost
+
+  address   127.0.0.1:55440/replay
+  why       the lock's connection ended before the run finished: the server, a pooler's idle limit or the network ended it
+
+  Next: run it again, and if the lock is lost again, set BFLOO_REPLAY_DATABASE_URL to the database's direct address, or raise the pooler's idle limit for transactions (PgBouncer's idle_transaction_timeout).
+```
+
+The lock that keeps other runs off the throwaway database went while this run was replaying, so
+another run may have replayed on the database meanwhile, and what this run read is no verdict. The
+run stops at its next step and gives none, even when the migrate command that was running when the
+lock went finished, and even when a command failed: the lost lock is what the error says, as the
+failure may be another run's doing. `why` says how the loss was found out, and what that supports.
+Either the lock's connection ended or failed while the run went on (the server, a pooler's idle
+limit such as PgBouncer's `idle_transaction_timeout`, or the network ended it: the message does
+not say which), or, before the outcome, the check could not confirm that the lock is still held
+(the database said it is not, or gave no answer in time) though the connection had not said it
+ended. For that second way `why` reads:
+
+```text
+  why       the check before the outcome could not confirm that the lock is still held (not held, or no answer in time), though its connection had not said it ended: a pooler's idle limit or the network may have dropped it
+```
+
+`Next:` says to run it again, and if the lock is lost again to set `BFLOO_REPLAY_DATABASE_URL` to
+the database's direct address, or to raise the pooler's idle limit for transactions (PgBouncer's
+`idle_transaction_timeout`), as those are the likely causes. The field is the host, the port and
+the database, never a user or a password. The exit code is `4`, and with `--json` the problem has
+the kind `replay_failed`. [`bfloo gate`](gate.md) says the same, headed by
+`bfloo gate could not be made`.
+
 ### A command that runs too long
 
 ```bash
@@ -1233,16 +1369,9 @@ Docker missing, with no `BFLOO_REPLAY_DATABASE_URL` set:
   Next: start Docker, or set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database.
 ```
 
-A `BFLOO_REPLAY_DATABASE_URL` that points at a database that does not answer. `why` is a short
-phrase, with the host and port of the server and never a user or a password:
-
-```text
-✗ bfloo review could not be made: the throwaway database could not be read
-
-  why   127.0.0.1:54999 refused the connection
-
-  Next: check the address in BFLOO_REPLAY_DATABASE_URL, or leave it unset for bfloo to start a throwaway PostgreSQL with Docker.
-```
+A `BFLOO_REPLAY_DATABASE_URL` that points at a database that does not answer is said by the lock,
+which is taken first ([the lock could not be taken](#the-throwaway-database-could-not-be-locked));
+the problem has the kind `no_database`, as it does for any address the lock can't be taken on.
 
 A file that cannot be written. The review itself was made and is printed first, so the error
 starts `bfloo review could not write` and not `could not be made`:
@@ -1422,10 +1551,16 @@ BFLOO_REPLAY_DATABASE_URL='postgres://<user>:<password>@ep-quiet-wind-123456.eu-
   bfloo review --base main --migrate 'npx drizzle-kit migrate'
 ```
 
-- **Use the branch's direct address,** the host without `-pooler` in its name. The Bfloo CLI holds a
-  lock on the database for the whole run, on a connection of its own, so that two runs never replay
-  on one database. Neon's pooled address is a transaction pooler, which does not keep that
-  connection, so the lock may not hold there.
+- **Use the branch's direct address,** the host without `-pooler` in its name. The Bfloo CLI holds
+  a lock on the database for the whole run, in a transaction on a connection of its own, so that
+  two runs never replay on one database. Neon's pooled address is a transaction pooler, which
+  lends a server connection for as long as a transaction lasts, so the lock is expected to hold
+  there too. The Bfloo CLI's tests ran the lock through PgBouncer in transaction mode and do not
+  run Neon's pooler, so the direct address is the one to give. Many migrate tools need it
+  anyway, as they take session-level advisory locks, which a transaction pooler does not keep
+  (Neon's documentation tells to use a direct connection for schema migrations): when your
+  migrate command fails on a pooled address, the error says so
+  ([the hint](#a-migrate-command-that-fails)).
 - **`sslmode=verify-full`**, as for any address on another machine: an address that asks for TLS
   without checking the server is refused ([why](config.md#tls)).
 - The review replays on the major the branch runs, when nothing else names one, as for any

@@ -4,8 +4,9 @@
 // Docker is missing or the image can't be started, `replayShown` refusing a started throwaway
 // whose major is not the one expected, with the image named and the container removed (a fake
 // reader says the version), and `replayOrRefuse` doing the same for a real PostgreSQL 18 image
-// given with `--engine-image` while 16 is expected, before any migration runs. Each test removes
-// the containers it started.
+// given with `--engine-image` while 16 is expected, before any migration runs, and `replayShown`
+// keeping the plain words of a started throwaway whose read gets no answer in time (no lock is
+// taken on it, so no pool to blame). Each test removes the containers it started.
 // A second part runs with a fake docker program and no daemon, for the failures a real docker
 // does not give on demand: a start that prints nothing or times out, a port never named, a server
 // that never answers, a list that fails, and the cleanup after each. A start that timed out is
@@ -124,6 +125,45 @@ async function problemOf(
 function endedProcess(): number {
   return spawnSync(process.execPath, ['-e', '']).pid;
 }
+
+describePostgres('replayShown, a started throwaway whose read gets no answer in time', () => {
+  test(
+    'keeps the words of a database that can not be read, as it holds no lock for a pooler to hold a connection of',
+    async () => {
+      const replayed = await replayShown(
+        {
+          repo: '/',
+          base: 'a',
+          head: 'b',
+          schemas: ['public'],
+          command: 'true',
+          shell: dockerShell(),
+          environment: {},
+          timeLimit: 5000
+        },
+        { start: true },
+        { image: PINNED_IMAGE, expected: { major: 16, because: { found: 'default' } } },
+        undefined,
+        { base: 'main', startWord: 'base', head: 'feature' },
+        () =>
+          Promise.resolve({
+            problem: { what: ["127.0.0.1:6432 didn't answer in time"], timedOut: true }
+          })
+      );
+      const left = await throwawayContainers();
+
+      expect('problem' in replayed && replayed.kind).toBe('replay_failed');
+      expect('problem' in replayed && replayed.problem.fields).toEqual([
+        { label: 'why', value: ["127.0.0.1:6432 didn't answer in time"] }
+      ]);
+      expect('problem' in replayed && plain(replayed.problem.next)).toBe(
+        'check the address in BFLOO_REPLAY_DATABASE_URL, or leave it unset for bfloo to start a throwaway PostgreSQL with Docker.'
+      );
+      expect(left).toEqual([]);
+    },
+    START
+  );
+});
 
 describePostgres('replayShown, a started throwaway on another major than expected', () => {
   test(

@@ -11,14 +11,26 @@ import { replayMigrations } from '../replay/replay.ts';
 import type { Replayed, ReplayInput, ReplayProblem, Side } from '../replay/types.ts';
 import { type Checklist, stepped, type StepWords } from './checklist.ts';
 import { DATABASE_VARIABLE, REPLAY_LOCK_KEY } from './constants.ts';
+import { type PoolerName, poolerOf } from './pooler-address.ts';
 import { replayProblemOf } from './replay-problem.ts';
-import { lockedProblem } from './throwaway-lock.ts';
+import {
+  lockedProblem,
+  lockFailedProblem,
+  type LockLoss,
+  lockLostProblem
+} from './throwaway-lock.ts';
 import { followedMajor, throwawayVersionProblem } from './throwaway-version.ts';
 import { type StartedThrowaway, startThrowaway } from './throwaway.ts';
 import type { EnvironmentGiven, ReplayExpectation, ReplayNames, RunProblem } from './types.ts';
 
 /** What reads the server's facts, as `@bfloo/database`'s `readServer` does; a spec gives a fake. */
 export type ServerReader = typeof readServer;
+
+/** What takes the lock on a given database, `takeLock` of `@bfloo/database`; a spec gives one. */
+export type LockTaker = typeof takeLock;
+
+/** What says which transaction pooler an address is, as `poolerOf` does; a spec gives a fake. */
+export type PoolerRecogniser = (address: { host: string; port: number }) => PoolerName | undefined;
 
 /** What a replay gives: the database after each commit, and the PostgreSQL version it ran on. */
 export interface ReplayedOn extends Replayed {
@@ -76,12 +88,29 @@ function migratingAt(name: string): StepWords {
  * It does not finish the checklist: the command does, after its own steps, and prints the
  * replay's problem, which this only returns.
  *
- * Given an address, the replay runs on that database, after a session-level advisory lock on it
- * (`takeLock` with `REPLAY_LOCK_KEY`) is taken on a session of its own, kept open until the replay
- * ends, whatever way it ends (as of 2026-11-23): another bfloo run holding it refuses this one as
- * `no_database` (`lockedProblem`), before the database is read. The lock is no refusal when it
- * can't be tried, as the address can't be reached: the version read next says why. Behind a
- * transaction pooler the lock may keep nobody out (`takeLock` says how).
+ * Given an address, the replay runs on that database, after an advisory lock on it (`takeLock`
+ * with `REPLAY_LOCK_KEY`) is taken, held by a transaction open on a connection of its own until
+ * the replay ends, whatever way it ends (as of 2026-11-28): another bfloo run holding it refuses
+ * this one as `no_database` (`lockedProblem`), before the database is read. A transaction pooler
+ * keeps one server connection for a transaction's length, and so the lock: the specs run the
+ * replay through PgBouncer in transaction mode (`pooler.docker.spec.ts` of the review command, as
+ * of 2026-11-28), not through Supavisor or Neon's pooler.
+ *
+ * A lock that can't be taken at all (the address can't be reached, the server refuses a setting
+ * the lock needs, a pooler in statement mode refuses its transaction) refuses the run as
+ * `no_database` before any command runs (`lockFailedProblem`, as of 2026-11-28): a run never
+ * replays on a given database without holding the lock. A lock lost during the run ends it with
+ * no verdict, as `replay_failed` (`lockLostProblem`): the replay hears `HeldLock.lost` and is
+ * stopped at its next step (`ReplayInput.stop`), a migrate command running when the lock was lost
+ * is let finish and its result not used, and before any outcome, a replay that ended in a problem
+ * of its own too, the lock is asked after (`HeldLock.holds`), as a connection the network dropped
+ * silently may go unheard for minutes and a replay on a database another run used fails for
+ * reasons that are not the team's. A migrate command that fails on a given address that is a
+ * transaction pooler bfloo recognises (`poolerOf`) says in its next step that the tool may need a
+ * direct address. The read of the server's version that gets no answer in time right after the
+ * lock was taken says a pooler may have no server connection free beside the lock's, and to give
+ * it a pool of two or more or the direct address (`poolMayBeFull`, as of 2026-11-28): PgBouncer
+ * with a pool of one ends that read with its own `query_wait_timeout` error.
  *
  * Given none (`start`), bfloo starts a throwaway PostgreSQL with Docker first (`startThrowaway`),
  * which may pull the image, and removes it when the replay ends, whatever way it ends; it needs no
@@ -105,9 +134,15 @@ function migratingAt(name: string): StepWords {
  * spec starts a PostgreSQL of another version.
  * @param given - What a gate's commands were given, told as data so an error naming one says
  * what it had (`replayProblemOf`); left out for a review's, which says nothing of it.
+ * @param recognise - What says which transaction pooler the address is, `poolerOf`; a spec gives
+ * a fake, as no spec can reach a Neon or Supabase pooler or connect to a host name that is not its
+ * own machine's.
+ * @param lockWith - What takes the lock on a given database, `takeLock`; a spec that gives a
+ * made-up address gives a fake.
  * @returns The database after each commit and the PostgreSQL version it ran on; or why the replay
  * stopped, a throwaway on another major than expected (`throwawayVersionProblem`), or a
- * given one another run holds the lock of (`lockedProblem`), said as `no_database`.
+ * given one another run holds the lock of (`lockedProblem`) or whose lock could not be taken
+ * (`lockFailedProblem`), said as `no_database`; or a lock lost, said as `replay_failed`.
  */
 export async function replayShown(
   input: Omit<ReplayInput, 'settings' | 'url' | 'onStart'>,
@@ -116,11 +151,14 @@ export async function replayShown(
   shown: Checklist | undefined,
   names: ReplayNames,
   readVersion: ServerReader = readServer,
-  given?: EnvironmentGiven
+  given?: EnvironmentGiven,
+  recognise: PoolerRecogniser = poolerOf,
+  lockWith: LockTaker = takeLock
 ): Promise<ReplayedOn | ReplayFailure> {
   // 1. The database: the one given, locked against another run's use and said as used, or one
-  // started. A lock that can't be tried (the address can't be reached) is no refusal: the server's
-  // version read next says why, in its own words
+  // started. A lock that can't be taken (the address can't be reached, a setting the lock needs
+  // is refused, a pooler refuses its transaction) refuses the run, in the failure's own words: a
+  // run never replays on a given database without holding the lock
   let started: StartedThrowaway | undefined;
   let lock: HeldLock | undefined;
   let database: { url: string; settings: Settings };
@@ -133,12 +171,16 @@ export async function replayShown(
     database = made;
   } else {
     const using = shown?.task('Using the database…');
-    const locked = await takeLock(throwaway.settings, REPLAY_LOCK_KEY);
+    const locked = await lockWith(throwaway.settings, REPLAY_LOCK_KEY);
     if ('taken' in locked) {
       using?.fail(`Could not use the database in ${DATABASE_VARIABLE}`);
       return { kind: 'no_database', problem: lockedProblem(throwaway.settings) };
     }
-    lock = 'lock' in locked ? locked.lock : undefined;
+    if ('problem' in locked) {
+      using?.fail(`Could not use the database in ${DATABASE_VARIABLE}`);
+      return { kind: 'no_database', problem: lockFailedProblem(locked.problem) };
+    }
+    lock = locked.lock;
     using?.succeed(`Used the database in ${DATABASE_VARIABLE}`);
     database = throwaway;
   }
@@ -157,16 +199,38 @@ export async function replayShown(
   };
   let replayed: Replayed | { problem: ReplayProblem };
   let engineVersion: string;
+  // The loss of the lock, heard from its connection as it happens: set once, never unset, and read
+  // at each step's edge (`stop`) and at the end
+  const heard = { lost: false };
+  void lock?.lost.then(() => {
+    heard.lost = true;
+  });
   try {
     // 2a. The server asked what it is before a team's command runs, and held to the major the
     // replay is expected to run on (`throwawayVersionProblem`); a server that can't be asked is a
-    // database that can't be read, and a line of its own ends as failed for either, as no run began
+    // database that can't be read, and a line of its own ends as failed for either, as no run
+    // began. A lock lost meanwhile is the finding, as its connection's end may be what the read
+    // waited on: heard, or, for a read that got no answer in time, found by asking the lock's own
+    // connection (`HeldLock.holds`), so no event's timing decides it. Otherwise, no answer in time
+    // with the lock taken through this very address (a database bfloo started takes none) may be a
+    // pooler with no server connection free beside the lock's (`poolMayBeFull`, as of 2026-11-28)
     const asked = await readVersion(database.settings);
     if ('problem' in asked) {
       shown?.task(PREPARING.running).fail(PREPARING.failed);
+      const unanswered = lock !== undefined && asked.problem.timedOut === true;
+      if (heard.lost || (unanswered && lock !== undefined && !(await lock.holds()))) {
+        return { kind: 'replay_failed', problem: lockLostProblem(database.settings, 'connection') };
+      }
       return {
         kind: 'replay_failed',
-        problem: replayProblemOf({ found: 'unreadable', why: asked.problem.what }, names)
+        problem: replayProblemOf(
+          {
+            found: 'unreadable',
+            why: asked.problem.what,
+            ...(unanswered ? { poolMayBeFull: true as const } : {})
+          },
+          names
+        )
       };
     }
     // For a database given with no major named, the expected major is its own, read here
@@ -198,24 +262,54 @@ export async function replayShown(
       ...input,
       url: database.url,
       settings: database.settings,
-      onStart: begin
+      onStart: begin,
+      stop: () => heard.lost
     });
+
+    // 2c. Before any outcome, the lock proved still held by a query on its own connection: a
+    // connection the network dropped without a word is heard through `lost` only when TCP
+    // keep-alive hears it, which may take minutes. A replay that ended in a problem of its own is
+    // asked too: a run that saw another run's tables fails for reasons that are not the team's,
+    // and the lost lock is the finding then
+    let loss: LockLoss | undefined = heard.lost ? 'connection' : undefined;
+    if (loss === undefined && lock !== undefined) {
+      const holds = await lock.holds();
+      // A loss heard while the question was asked is the connection's, as the question then had
+      // no answer to give
+      if (!holds) {
+        loss = heard.lost ? 'connection' : 'check';
+      }
+    }
 
     // The last step ended as the replay ends, before the database is removed, so its time is the
     // migrations' alone; a replay that stopped before its first run (a database that holds a
     // table or can't be read, a ref that names no commit) had no step to fail, so its own line
-    // ends as failed
-    if (running.end === undefined && 'problem' in replayed) {
+    // ends as failed. A lost lock fails the step it was found at, and ends the run: no verdict,
+    // whatever the replay gave
+    if (running.end === undefined && ('problem' in replayed || loss !== undefined)) {
       shown?.task(PREPARING.running).fail(PREPARING.failed);
     }
-    running.end?.('problem' in replayed);
+    running.end?.('problem' in replayed || loss !== undefined);
+    if (loss !== undefined) {
+      return { kind: 'replay_failed', problem: lockLostProblem(database.settings, loss) };
+    }
   } finally {
     await started?.remove();
     await lock?.release();
   }
 
-  // 3. A replay that stopped is said by its caller, after the failed step, in words
+  // 3. A replay that stopped is said by its caller, after the failed step, in words; a failed
+  // migrate command on an address that is a transaction pooler bfloo recognises says so, as the
+  // team's tool may need the direct address (`poolerOf`)
   return 'problem' in replayed
-    ? { kind: 'replay_failed', problem: replayProblemOf(replayed.problem, names, given) }
+    ? {
+        kind: 'replay_failed',
+        problem: replayProblemOf(
+          replayed.problem,
+          names,
+          given,
+          started === undefined ? recognise(database.settings) : undefined
+        )
+      }
     : { ...replayed, engineVersion };
 }
