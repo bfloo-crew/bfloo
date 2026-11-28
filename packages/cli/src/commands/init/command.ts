@@ -30,9 +30,9 @@ import {
   type FoundConnection,
   guessConnections
 } from '../../variables/guess.ts';
-import { DEFAULT_ENVIRONMENT } from './constants.ts';
+import { DEFAULT_ENVIRONMENT, SUGGESTED_SCHEMAS } from './constants.ts';
 import { databaseNamedAfter } from './database-name.ts';
-import { askVariable, askWhichGuess, confirmPlan, withVariable } from './questions.ts';
+import { askSchemas, askVariable, askWhichGuess, confirmPlan, withVariable } from './questions.ts';
 import {
   type Ending,
   existsRefusal,
@@ -146,6 +146,8 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
     where: shownPath(cwd, root),
     config: shownPath(cwd, configOf(root)),
     database: database ?? databaseNamedAfter(root),
+    schemas: [...SUGGESTED_SCHEMAS],
+    schemasAsked: false,
     environment: environment ?? DEFAULT_ENVIRONMENT,
     connection,
     source: chosen === undefined ? 'none' : chosen.files.length === 0 ? 'shell' : 'files',
@@ -172,7 +174,17 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
     plan = withVariable(plan, answer.answer);
   }
 
-  // 9. The plan shown and confirmed, edited on `e`; never for a dry run, which writes nothing
+  // 9. With a person to answer, which schemas to compare; otherwise the suggested list stands,
+  // and the report says it is a starting point
+  if (asking !== undefined) {
+    const answer = await askSchemas(asking);
+    if ('problem' in answer) {
+      return nothingWritten(true);
+    }
+    plan = { ...plan, schemas: answer.answer, schemasAsked: true };
+  }
+
+  // 10. The plan shown and confirmed, edited on `e`; never for a dry run, which writes nothing
   const dryRun = values['dry-run'] === true;
   const confirming = asking !== undefined && !dryRun;
   if (confirming) {
@@ -184,11 +196,12 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
     plan = confirmed.plan;
   }
 
-  // 10. The config's text, which the reader must take back as the same config: one it refuses is
+  // 11. The config's text, which the reader must take back as the same config: one it refuses is
   // a bug in bfloo, never the person's
   const text = writeConfig(
     firstConfig({
       database: plan.database,
+      schemas: plan.schemas,
       environment: plan.environment,
       connection: plan.connection,
       files: plan.found.files
@@ -201,12 +214,12 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
     );
   }
 
-  // 11. A dry run ends here, what would be written shown, nothing written
+  // 12. A dry run ends here, what would be written shown, nothing written
   if (dryRun) {
     return report(plan, { written: false, confirmed: false, text }, format);
   }
 
-  // 12. The config, written whole, or refused with nothing left behind
+  // 13. The config, written whole, or refused with nothing left behind
   const written = writeNewConfig(root, text);
   if (written.found === 'exists') {
     return refused('project_exists', existsRefusal(plan.config), format, plan.config);
@@ -215,7 +228,7 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
     return refused('write_failed', failure(written.message), format);
   }
 
-  // 13. The `.env` files kept out of git, each checked again once its line is added
+  // 14. The `.env` files kept out of git, each checked again once its line is added
   plan = { ...plan, git: leaveGitignore ? plan.git : applyGit(root, plan.git, shell) };
   return report(plan, { written: true, confirmed: confirming, text }, format);
 }
@@ -227,15 +240,18 @@ async function run(values: OptionValues, { cwd, shell, ask }: Context): Promise<
  * environment, named after the project's folder (`databaseNamedAfter`) and `local` unless `--db`
  * and `--env` say otherwise; the `.env` files it lists added to the project's `.gitignore` where
  * git doesn't keep them out already, a file git tracks left as it is, with what to do. The
- * database is written as its name alone, `shop: {}`.
+ * database is written with the schemas to compare, `shop: { schemas: [public] }`: asked on a
+ * terminal, `public` otherwise, said in the report to be a starting point to check, as init
+ * never connects to read them.
  *
  * **Where:** the folder bfloo runs in, or `--dir`'s, by its real path; refused when it is in a
  * project, its own or one above, which a new project would hide.
  *
  * **Questions**, only on a terminal outside CI, never with `--yes` or `--json`: which address,
- * when several differ; the variable, when none was found; then "Write it?", `e` to edit the names,
- * answered only once the plan shows. A dry run asks only the first two. Elsewhere the likeliest
- * is taken, and the others named.
+ * when several differ; the variable, when none was found; the schemas to compare; then "Write
+ * it?", `e` to edit the names and the schemas (always offered, as no option gives the schemas),
+ * answered only once the plan shows. A dry run asks only the first three. Elsewhere the likeliest
+ * is taken, the others named, and `public` is the schemas.
  *
  * **Exit code** 0 when written, or shown with `--dry-run`; 1 when a project is here or above, a
  * folder or the config can't be read or written, the person says no or the input ends, or the

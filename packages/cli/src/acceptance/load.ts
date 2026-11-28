@@ -93,7 +93,7 @@ function tooLarge(path: string, bytes: number): Problem {
  * @param input.commit - The commit whose file is read: the head's full hash, or the base's for the
  * earlier entries.
  * @param input.databases - The names of the config's databases an entry's `database` is checked
- * against; left out where no config is known.
+ * against; left out for the base's file, whose config is not read.
  * @param input.shell - The process's environment, which git runs with.
  * @returns What was found ({@link LoadedAcceptances}).
  * @throws {unknown} What starting git throws besides its absence: a bug, not the disk's state.

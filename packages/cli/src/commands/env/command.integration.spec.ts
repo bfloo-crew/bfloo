@@ -18,7 +18,7 @@ import { COMMANDS } from '../registry.ts';
 const CONFIG = [
   'env_files: [.env]',
   'databases:',
-  '  main: {}',
+  '  main: { schemas: [public] }',
   'environments:',
   '  local:',
   '    connections:',

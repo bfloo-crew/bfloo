@@ -15,7 +15,8 @@ import {
 
 import { commitWords, shortCommit } from '../lib/git.ts';
 import { DEFAULT_URL_VARIABLE, MS_PER_MINUTE, MS_PER_SECOND } from '../replay/constants.ts';
-import type { Ended, ReplayProblem } from '../replay/types.ts';
+import type { Ended, NotEmptyProblem, ReplayProblem } from '../replay/types.ts';
+import { commaWords } from './compared-schemas.ts';
 import {
   COMMAND_OUTPUT_HEADING,
   DATABASE_VARIABLE,
@@ -67,6 +68,14 @@ function commandNext(ended: Ended, name: string): Words {
     default:
       return say`run the command in a clean checkout of ${asName(name)} to see why.`;
   }
+}
+
+// What a database that is not empty holds, as the value of the `holds` field: how many tables, in
+// the schemas compared, and every one by its qualified name, marked as a name and never cut
+function heldWords(tables: NotEmptyProblem['tables']): Words {
+  const count = tables.length === 1 ? 'a table' : `${tables.length} tables`;
+  const names = commaWords(tables.map(({ namespace, name }) => asName(`${namespace}.${name}`)));
+  return say`${count} in the schemas compared: ${names}`;
 }
 
 // The field that says what a gate's command had (as of 2026-11-23): the variables it was given,
@@ -183,10 +192,7 @@ export function replayProblemOf(
         fields: [
           { label: 'database', value: [asName(problem.database)] },
           { label: 'address', value: [problem.place] },
-          {
-            label: 'holds',
-            value: [problem.tables === 1 ? 'a table' : `${problem.tables} tables`]
-          }
+          { label: 'holds', value: heldWords(problem.tables) }
         ],
         next: say`set ${asVariable(DATABASE_VARIABLE)} to an empty PostgreSQL database: the replay runs your migrations on it.`
       };

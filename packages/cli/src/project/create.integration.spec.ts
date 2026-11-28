@@ -37,7 +37,7 @@ function unreadableWords(place: StartPlace): string {
 const realFolder = () => realpathSync(tempFolder());
 
 // The text a first config is written with
-const TEXT = 'databases:\n  main: {}\n';
+const TEXT = 'databases:\n  main: { schemas: [public] }\n';
 
 // What writeNewConfig says when something other than a config is at the config's path, its path
 // marked

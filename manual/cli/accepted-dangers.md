@@ -27,11 +27,8 @@ The file is `bfloo/accepted-dangers.yaml`, in the `bfloo/` folder of the project
   untracked or deleted), the text of `review` and `gate` says so above the next step:
   `• bfloo/accepted-dangers.yaml has changes that are not committed: the review reads the commit (drop-nickname 01ede3a)`.
   Commit the file, and run it again. The line is not in the comment, the record or `--json`.
-- **`review` finds the `bfloo/` folder from where it runs.** It takes the nearest `bfloo/` folder
-  from the folder you run in up to the root of the repository, and the root's when there is none.
-  `review` needs no config file.
-- **`gate` takes it from the config's project folder.** The folder that holds the `bfloo/config.yaml`
-  it read.
+- **`review` and `gate` read it from the folder that holds the config.** The `bfloo/config.yaml`
+  they read says which project folder it is, wherever in the project you run them from.
 - **A commit with no file accepts nothing, and the Bfloo CLI says nothing about it.**
 
 ## The file
@@ -123,8 +120,8 @@ checks that database, by its name in [the config](config.md):
 - The database of the target environment, for `gate`: the gate knows its name from the config.
 
 A project with one database writes no `database` and passes nothing. Where a config without
-problems is found (always for `gate`, for `review` when the project has one), a `database` that is
-not one of its databases is a problem, with the nearest name.
+problems is found (always, for `review` and `gate`), a `database` that is not one of its databases
+is a problem, with the nearest name.
 
 An entry that names a danger exactly but is for another database does not accept it, and it is easy
 to forget: a review with no `--db` skips every entry that has a `database`. The danger stays

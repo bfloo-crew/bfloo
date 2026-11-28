@@ -24,8 +24,8 @@ import { COMMANDS } from '../registry.ts';
 // ANALYTICS_URL, production main alone by PRODUCTION_DATABASE_URL
 const CONFIG = [
   'databases:',
-  '  main: {}',
-  '  analytics: {}',
+  '  main: { schemas: [public] }',
+  '  analytics: { schemas: [public] }',
   'environments:',
   '  local:',
   '    connections:',
@@ -439,7 +439,7 @@ describePostgres(
       const { connection } = await freshDatabase();
       const config = [
         'databases:',
-        '  main: {}',
+        '  main: { schemas: [public] }',
         'environments:',
         '  local:',
         '    connections:',

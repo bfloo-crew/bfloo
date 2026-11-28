@@ -5,8 +5,8 @@ PostgreSQL and says which steps destroy data or make a busy table wait. In a dep
 checks that the target database has not drifted from what the deployed commit makes, and blocks a
 danger nothing accepts. It never changes your database.
 
-New here? Start with [Getting started](getting-started.md). Only `bfloo review` is needed to
-start.
+New here? Start with [Getting started](getting-started.md). Only `bfloo init` and `bfloo review`
+are needed to start.
 
 ## Start
 
@@ -29,6 +29,9 @@ start.
 
 - [The config file](config.md): every option of `bfloo/config.yaml`.
 - [The GitHub Action](github-action.md): run `bfloo review` on every pull request.
+- [A Supabase project](review.md#a-supabase-project) and
+  [a Neon database](review.md#a-neon-database): how to review on a platform's own image, or on a
+  branch of the database.
 - [Findings](findings.md): every finding the review reports, and the safe way to write the step.
 - [Accepted dangers](accepted-dangers.md): let a danger through in the pull request itself, with
   `bfloo/accepted-dangers.yaml`, and make GitHub's review approve it.

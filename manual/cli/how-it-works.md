@@ -13,11 +13,14 @@ The Bfloo CLI does not read your migration files. It runs your own migrate comma
    `bfloo review`, it is the commit where the head branched off `--base` (`git merge-base`), so the
    review shows what the pull request adds, not what the base branch gained meanwhile. For
    `bfloo gate`, it is `--deployed`, the commit running on the target, used as given.
-2. It checks that the throwaway database holds no tables. It refuses to replay on a database that
-   does, because your migrations would run on someone's data. It also reads the server's version,
-   in full (`16.15`), before any of your commands runs, and refuses a major version other than the
-   one the replay is meant for: the database's own for `bfloo gate`; for `bfloo review`, the one
-   `--engine-version`, the config's `version` or the database given names, else 16
+2. It checks that the throwaway database holds no tables in the schemas the config lists (the ones
+   compared). It refuses to replay on a database that does, because your migrations would run on
+   someone's data, and names every table it found. A table in another schema, such as one a
+   platform keeps for itself, is not looked for: the guard covers the schemas compared only. It
+   also reads the server's version, in full (`16.15`), before any of your commands runs, and
+   refuses a major version other than the one the replay is meant for: the database's own for
+   `bfloo gate`; for `bfloo review`, the one `--engine-version`, the config's `version` or the
+   database given names, else 16
    ([which major a review replays on](review.md#which-postgresql-major-it-replays-on)), so a change
    is judged by the PostgreSQL it will meet. The version is shown in
    the report (`Replayed on PostgreSQL 16.15.`) and kept in the record as `engine_version`.
@@ -70,6 +73,9 @@ A snapshot is the structure of a database, read from PostgreSQL's catalogs, in m
 - Indexes.
 - Enum types and their labels.
 
+It reads these in the schemas the config lists for the database ([`schemas`](config.md#databases))
+and in no others.
+
 Each object is read with PostgreSQL's own ids (its `oid`). In one database, an id follows an object
 through a rename, so a table or column renamed is told from one dropped and added again. The
 review compares the base and the head on one database, so it can use them.
@@ -78,7 +84,9 @@ A snapshot does not read:
 
 - Rows. The Bfloo CLI cannot tell how large a table is, or whether a column holds nulls.
 - Views, functions, triggers, sequences, row-security policies, roles and grants.
-- Schemas.
+- Schemas the config does not list, and all that is in them, so a platform's own schemas never
+  show as a change or as drift. The snapshot knows their names, which the record lists as
+  `not_compared` ([JSON output](json.md#the-schemas-a-run-compared)).
 - Objects that an extension created.
 
 A migration that changes only what a snapshot does not read produces no finding, so a pass says
@@ -146,7 +154,9 @@ its snapshot after the replay. It opens a transaction that is `READ ONLY` and `R
 sets a time limit for each statement, reads, and rolls back. PostgreSQL itself refuses a write in
 that transaction, and `REPEATABLE READ` gives every query in the read one moment of the database.
 The read takes no lock on your tables beyond the shared lock any query takes. The target must run
-PostgreSQL 15 to 18.
+PostgreSQL 15 to 18. It reads the schemas the config lists for the target's database, as the
+replay does, so what a platform keeps in other schemas is never drift, and a listed schema the
+target has that your migrations never make is.
 
 Drift is a difference between the target and what your deployed commit (`--deployed`) makes. The
 gate compares the snapshot of the throwaway after the deployed commit's migrations with the

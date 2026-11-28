@@ -5,8 +5,9 @@ merged. It runs your own migrate command on a throwaway PostgreSQL database, com
 database's structure before and after the pull request's migrations, and lists each destructive or
 risky step as a finding. Use it in CI on every pull request, or by hand on a branch.
 
-It needs no `bfloo/config.yaml`, and it never connects to your own database: it works on the
-throwaway one alone.
+It needs the project's [`bfloo/config.yaml`](config.md), which says which schemas to compare
+([`schemas`](config.md#databases)), and it never connects to your own database: it works on the
+throwaway one alone. `bfloo init` writes the config.
 
 ## Usage
 
@@ -26,7 +27,7 @@ bfloo review --base <ref> --migrate <command> [options]
 | `--time-limit`     | `<minutes>` | `10`                                                            | Minutes each command may run, 1 to 35791.                                                                                                                                                    |
 | `--engine-image`   | `<image>`   | the pinned `postgres:<major>-alpine` of the major it replays on | The Docker image of the throwaway PostgreSQL, used when the Bfloo CLI starts the database itself (`BFLOO_REPLAY_DATABASE_URL` not set). It must run the major version the review replays on. |
 | `--engine-version` | `<major>`   | `16`                                                            | The PostgreSQL major the review replays on, 15 to 18. [Which one it takes when left out](#which-postgresql-major-it-replays-on).                                                             |
-| `--db`             | `<name>`    |                                                                 | The database this run checks, by its name in the config; only accepted dangers naming it, or no database, apply.                                                                             |
+| `--db`             | `<name>`    |                                                                 | The database this run checks, by its name in the config; its schemas and version are the ones the review uses, and only accepted dangers naming it, or no database, apply.                   |
 | `--comment`        | `<file>`    |                                                                 | Writes the pull request comment's Markdown to this file.                                                                                                                                     |
 | `--record`         | `<file>`    |                                                                 | Writes the review record's JSON to this file.                                                                                                                                                |
 | `--json`           |             |                                                                 | Prints the review record as JSON, for scripts and agents.                                                                                                                                    |
@@ -45,10 +46,11 @@ empty text) is a wrong call (exit code `2`) that says the value as you typed it:
 ```
 
 `--db` is a name by the rule the config's names keep to: lowercase letters, digits, `-` and `_`,
-starting with a letter. The review needs no config, but where the folder you run in (or one above
-it) has a sound `bfloo/config.yaml`, the name must be one of its databases, or the call is wrong
-(exit code `2`, with the nearest name). Without a config the name is not checked, and a config with
-problems is [a wrong call](#a-config-with-problems) before the name is looked at.
+starting with a letter. It must be one of the databases of the `bfloo/config.yaml` in the folder you
+run in (or one above it), or the call is wrong (exit code `2`, with the nearest name). A review with
+no config is [a wrong call](#a-review-needs-a-config) before the name is looked at, and so is a
+config with problems ([here](#a-config-with-problems)). With `--db`, the review replays that
+database alone: its `version` and its `schemas` are the ones that count.
 
 ## What it reads and writes
 
@@ -75,8 +77,10 @@ pull request added. The comparison of the two structures is what the pull reques
 **The database is a throwaway one, and it must be empty.** It is one of two:
 
 - The one at the address in `BFLOO_REPLAY_DATABASE_URL`, if the variable is set. The database must
-  hold no tables, or the run stops: it will not run your migrations on someone's data. The Bfloo
-  CLI leaves the tables your migrations made in it, so the next run needs it emptied or replaced.
+  hold no tables in the schemas compared, or the run stops and names them: it will not run your
+  migrations on someone's data. A table in a schema the config does not list is not looked for
+  ([which schemas](#which-schemas-it-compares)). The Bfloo CLI leaves the tables your migrations
+  made in it, so the next run needs it emptied or replaced.
   While a run uses it, the Bfloo CLI holds a PostgreSQL advisory lock on it, on a connection of its
   own that it closes when the run ends, however it ends. A second run on the same address is
   [refused](#another-run-is-using-the-throwaway-database), so two runs never replay on one
@@ -146,9 +150,86 @@ names each database with its major, and the two ways out:
 
 With `--json` it is an `invalid_option` problem whose message holds the same, the link included.
 
+### A review needs a config
+
+The config says which schemas to compare, and a review has no default for it. Run where no
+`bfloo/config.yaml` is, in the folder or any folder above it, the review is a wrong call (exit code
+`2`) that ends at once, before it starts Docker or checks out anything:
+
+```text
+✗ bfloo review needs bfloo/config.yaml: it says which schemas to compare
+
+  Next: bfloo init writes one.
+  See every config option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+```
+
+With `--json` it is a `no_project` problem whose message holds the same, the link included.
+
+### Which schemas it compares
+
+Each database of the config lists its [`schemas`](config.md#databases), and the review compares
+those and no others: the tables, columns, constraints, indexes and enum types in them. A table in
+another schema is no change and no finding, so the schemas a platform keeps for itself (Supabase's
+`auth` and `vault`, say) can stay out of the list, and a migration that references them still
+runs: it is the throwaway's own database that holds them
+([the Supabase recipe](#a-supabase-project)).
+
+A review replays every database it reads on one throwaway database, so it takes one list. The
+databases it reads are every database in the file, or the one `--db` names. Their lists must name
+the same schemas (the order is only how a row is shown). Where they don't, the review is a wrong
+call (exit code `2`) before anything runs. It names each database with its list, and the way out:
+
+```text
+✗ bfloo/config.yaml lists different schemas for the databases a review replays on one throwaway database
+
+  main        public
+  analytics   app
+
+  Next: replay one database with --db <name>.
+  See every config option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+```
+
+With `--json` it is an `invalid_option` problem whose message holds the same, the link included.
+
+The throwaway database must hold no table in the schemas it compares. One that does is refused
+(exit code `4`), naming every table it found, a migration tool's and an extension's included,
+which the guard counts too:
+
+```text
+✗ bfloo review could not be made: the throwaway database is not empty
+
+  database   test_db
+  address    127.0.0.1:54329
+  holds      2 tables in the schemas compared: public.orders, public.profiles
+
+  Next: set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database: the replay runs your migrations on it.
+```
+
+A table in a schema the config does not list does not count: the guard covers the schemas compared
+only.
+
+**A name no database has.** The record's `schemas` lists which schemas the review compared, which
+the base's and the head's databases have and it did not compare, and which listed ones neither has
+([JSON output](json.md#the-schemas-a-run-compared)). When none of the listed schemas is in either
+database, a name is misspelt (or a schema is never made), and a review of nothing would pass for
+ever. It is refused after the migrations ran, as a wrong call (exit code `2`, a `config` problem
+with `--json`), quoting the names as written:
+
+```text
+✗ none of the schemas bfloo/config.yaml lists is in the databases: 'pubic', 'ap'
+
+  migrations   ran at both commits
+
+  Next: check the names of the schemas in bfloo/config.yaml, then run it again.
+  See every config option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+```
+
+If only some of the names are missing, the review goes on and the record says which, in
+`in_no_database`.
+
 ### A config with problems
 
-A review needs no config, but a `bfloo/config.yaml` that is there must be one it can use. When the
+A `bfloo/config.yaml` that is there must be one the review can use. When the
 file has problems (a key it cannot use, such as `version: 19`, or text that is not YAML)
 or cannot be read, the review is a wrong call (exit code `2`) and ends at once, before it starts
 Docker or checks out anything, as a key in it, such as `version`, would not take part.
@@ -158,7 +239,7 @@ its place and the text that puts it right, and the link to [every config option]
 ```text
 ✗ bfloo/config.yaml has 1 problem
 
-  1  bfloo/config.yaml:3:14  databases.main.version
+  1  bfloo/config.yaml:4:14  databases.main.version
      version must be a PostgreSQL major from 15 to 18, not '19'.
      Fix:
      │ version: 17
@@ -169,13 +250,13 @@ its place and the text that puts it right, and the link to [every config option]
 
 With `--json` the problems are the same document of `config` problems every command prints (one for
 each problem, with its `file`, `line`, `column`, `path` and `fix`), or one `unreadable` problem for
-a file that cannot be read, and the exit code is `2`. A project with no `bfloo/config.yaml` is
-unchanged: the review runs without one.
+a file that cannot be read, and the exit code is `2`.
 
 ### What it compares and what it writes
 
-**What it compares.** Tables, columns, constraints, indexes and enum types. It leaves out the
-tables it cannot judge as your schema, and lists them at the end of its report:
+**What it compares.** Tables, columns, constraints, indexes and enum types, in the schemas the
+config lists ([which](#which-schemas-it-compares)). It leaves out the tables it cannot judge as
+your schema, and lists them at the end of its report:
 
 - the tables of the `bfloo` schema,
 - the tables an extension created,
@@ -405,13 +486,13 @@ checking the server is refused. Use `sslmode=verify-full`, or a database on `loc
 
 ## Exit codes
 
-| Code | When                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | The review was made and the check passes.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `1`  | The review was made and the check fails: a `danger` finding that is not accepted. This code is for that alone.                                                                                                                                                                                                                                                                                                                                                                     |
-| `2`  | The call is wrong: `--base` or `--migrate` is left out, `--time-limit` is not a whole number of minutes from 1 to 35791, `--engine-version` is not a whole number from 15 to 18, the config's databases name different `version`s and no `--engine-version` is given, `--db` is not a name or names a database the config does not have, `--comment` and `--record` name one file, or the project's `bfloo/config.yaml` [has problems or cannot be read](#a-config-with-problems). |
-| `3`  | The Bfloo CLI crashed: a bug, said on stderr with its stack.                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `4`  | The review could not be made. The reason is said on stderr.                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Code | When                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | The review was made and the check passes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `1`  | The review was made and the check fails: a `danger` finding that is not accepted. This code is for that alone.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `2`  | The call is wrong: `--base` or `--migrate` is left out, `--time-limit` is not a whole number of minutes from 1 to 35791, `--engine-version` is not a whole number from 15 to 18, the config's databases name different `version`s and no `--engine-version` is given or different `schemas` ([which](#which-schemas-it-compares)), `--db` is not a name or names a database the config does not have, `--comment` and `--record` name one file, the folder has [no `bfloo/config.yaml`](#a-review-needs-a-config), the project's `bfloo/config.yaml` [has problems or cannot be read](#a-config-with-problems), or none of the schemas the config lists is in the databases the migrations made ([a name no database has](#which-schemas-it-compares)). |
+| `3`  | The Bfloo CLI crashed: a bug, said on stderr with its stack.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `4`  | The review could not be made. The reason is said on stderr.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 The review could not be made (`4`) when:
 
@@ -426,7 +507,8 @@ The review could not be made (`4`) when:
   `--json`), or git cannot show that file at the head commit. A file of more than 1 MiB is such a
   problem (`bfloo/accepted-dangers.yaml is 3.2 MiB; the limit is 1 MiB.`), and the list shows its
   first 20 problems and counts the rest;
-- the throwaway database is not empty or cannot be reached;
+- the throwaway database holds a table in the schemas compared (the error names every one), or
+  cannot be reached;
 - another run of the Bfloo CLI is using the throwaway database at the address in
   `BFLOO_REPLAY_DATABASE_URL` (the error names the address and says to give each run its own);
 - the throwaway database runs another major version than the one the review replays on
@@ -437,10 +519,12 @@ The review could not be made (`4`) when:
   major outside 15 to 18;
 - your install or migrate command exits with any code but 0, runs past `--time-limit`, or is ended
   by a signal. The error names the command, the commit and the last 20 lines of its output;
-- your migrate command ends with exit code 0 at both commits and made no tables: neither commit
-  has a table, nor a migration tool's own table (`schema_migrations`, `_prisma_migrations`). A
-  command that does nothing would otherwise pass for ever. A first migration (no tables at the base,
-  tables at the head) and a project whose tool made only its own table are not this;
+- your migrate command ends with exit code 0 at both commits and made no tables in the schemas
+  compared: neither commit has a table there, nor a migration tool's own table
+  (`schema_migrations`, `_prisma_migrations`) if the tool keeps it in one of them. A command that
+  does nothing would otherwise pass for ever. A first migration (no tables at the base, tables at
+  the head) and a project whose tool made only its own table in a schema compared are not this. A
+  run in which none of the listed schemas exists is refused before it, as a wrong call;
 - a file asked for with `--comment` or `--record` cannot be written. The review is still printed,
   and the other file is still written.
 
@@ -469,6 +553,11 @@ that drops one column, formatted here for reading:
   "database": null,
   "engine_version": "16.15",
   "submodules": false,
+  "schemas": {
+    "compared": ["public"],
+    "not_compared": [],
+    "in_no_database": []
+  },
   "changes": [
     {
       "type": "column-removed",
@@ -558,6 +647,7 @@ that drops one column, formatted here for reading:
 | `base`           | `ref`, the base as you typed it, and `commit`, the full hash of the merge base.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `head`           | `ref`, the head as you typed it, and `commit`, its full hash.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `database`       | The database the run checked, the name `--db` gave; `null` when it gave none.                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `schemas`        | The schemas the run compared and did not: `compared`, the config's list; `not_compared`, every other schema the base's and the head's databases have; `in_no_database`, the listed ones neither has ([JSON output](json.md#the-schemas-a-run-compared)).                                                                                                                                                                                                                                                                                                |
 | `changes`        | Every change between the two structures, each with a `type` and what it is about.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `findings`       | The destructive and risky steps among the changes, each with its `code`, `severity`, the `changes` it is made of, its `facts`, its `sentence` (the line the text shows), its `docs` link to [Findings](findings.md) and `accepted`: `null`, or, for a danger the project's `bfloo/accepted-dangers.yaml` accepts, `by`: `"file"`, `match` (always `"exact"` in a review) and `entry`, the file's `path` from the repository's root, the `line` the entry starts on, its `reason` and `new`, `false` when the merge base's file already holds the entry. |
 | `left_out`       | The tables left out, with `why`: `bfloo`, `extension` or `bookkeeping`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -784,7 +874,7 @@ On a database that holds tables, it stops with exit code `4` and this on stderr:
 
   database   replay
   address    localhost:54329
-  holds      2 tables
+  holds      2 tables in the schemas compared: public.orders, public.profiles
 
   Next: set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database: the replay runs your migrations on it.
 ```
@@ -842,12 +932,14 @@ bfloo review --base main --migrate 'true'
   See what a migrate command must do: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/migrate-command.md
 ```
 
-The command ran at both commits and ended with exit code 0, but left the database with no table
-(and none of a migration tool's own): there is nothing to compare, and a review that passed would
-say nothing. The usual causes are a command that reads another variable than the one the Bfloo CLI
-gives the address in (the `DATABASE_URL` in the step is the variable `--url-variable` names), and
-one that only generates files. [Writing a migrate command](migrate-command.md#a-migrate-command-that-made-no-tables)
-lists them. The exit code is `4`, and with `--json` the problem has the kind `replay_failed`.
+The command ran at both commits and ended with exit code 0, but left the schemas compared with no
+table (and none of a migration tool's own that is kept in one of them): there is nothing to
+compare, and a review that passed would say nothing. A project whose tables are all in a schema the
+config does not list meets it too: add the schema to `schemas`. The usual causes are a command that
+reads another variable than the one the Bfloo CLI gives the address in (the `DATABASE_URL` in the
+step is the variable `--url-variable` names), and one that only generates files.
+[Writing a migrate command](migrate-command.md#a-migrate-command-that-made-no-tables) lists them.
+The exit code is `4`, and with `--json` the problem has the kind `replay_failed`.
 
 ### A throwaway on another PostgreSQL
 
@@ -991,6 +1083,86 @@ bfloo review --base main --migrate x --time-limit 0 --comment a --record a
 
 The exit code is `2`. With `--json`, a wrong value or a missing required option is a problems
 document on stdout (`invalid_option`, [JSON output](json.md)), and the exit code is the same.
+
+### A Supabase project
+
+A Supabase project's migrations lean on what the platform provides: a foreign key to `auth.users`,
+a row-level security policy that calls `auth.uid()`, the roles `anon`, `authenticated` and
+`service_role`. A plain PostgreSQL image has none of them, so such a migration cannot replay on it.
+Give the review Supabase's own image, which does, and list only your own schema:
+
+```yaml
+databases:
+  main:
+    schemas: [public]
+    version: 17
+```
+
+```bash
+bfloo review --base main \
+  --engine-image supabase/postgres:17.12.0.002 \
+  --migrate 'supabase migration up --db-url "$DATABASE_URL"'
+```
+
+- `--engine-image` is the image the Bfloo CLI starts as the throwaway. Use the tag of the major your
+  project runs, and pin it by digest in CI. The image must run the major the review replays on,
+  here 17, which the config's `version: 17` says (`--engine-version 17` says it without the key,
+  and the Action's `engine-version` input too).
+- **In [the GitHub Action](github-action.md#inputs)** the image is the `engine-image` input, pinned
+  by digest, and the migrate command is the `migrate` input. The runner needs Docker and the
+  Supabase CLI (set it up in a step before the Action):
+
+  ```yaml
+  - uses: Bfloo-App/bfloo@<commit hash>
+    with:
+      engine-image: supabase/postgres@sha256:<digest>
+      engine-version: 17
+      migrate: supabase migration up --db-url "$DATABASE_URL"
+  ```
+
+- `schemas: [public]` lists the schema your migrations make. The image holds tables of its own in
+  `auth` and `vault`: they are in no listed schema, so the check that the database is empty does not
+  count them, and they are never a change.
+- The record's `schemas.not_compared` lists the schemas the image has and the review did not
+  compare, such as `auth`, `storage` and `vault`, and `supabase_migrations`, where Supabase's
+  migration tool keeps its history. The record is the list to go by.
+- List every schema your migrations make: if they make one of their own besides `public`, add it,
+  or a change that touches only it passes without a word.
+- A review reads tables, columns, constraints, indexes and enum types. A row-level security policy
+  or a function that calls `auth.uid()` is not read ([what a snapshot does not
+  read](how-it-works.md#what-a-snapshot-reads)): the migration that holds it only has to run.
+
+### A Neon database
+
+Neon makes a branch of a database in seconds, so each pull request can have its own throwaway
+database. Keep one branch whose database was never migrated, and make each run's branch from it:
+a branch is a copy of its parent, so a parent with tables in the schemas the config lists makes a
+branch the review refuses as not empty. For each pull request:
+
+1. Make a branch from that empty parent (Neon's console, its CLI, its API or its GitHub Action all
+   do), named for the pull request.
+2. Read the branch's direct connection string, and give it in `BFLOO_REPLAY_DATABASE_URL`.
+3. Run the review.
+4. Delete the branch, as the last step, even when the review failed.
+
+Neon's own documentation has the commands for steps 1, 2 and 4; they are Neon's, and may change.
+Step 3, with the address of the branch:
+
+```bash
+BFLOO_REPLAY_DATABASE_URL='postgres://<user>:<password>@ep-quiet-wind-123456.eu-central-1.aws.neon.tech/neondb?sslmode=verify-full' \
+  bfloo review --base main --migrate 'npx drizzle-kit migrate'
+```
+
+- **Use the branch's direct address,** the host without `-pooler` in its name. The Bfloo CLI holds a
+  lock on the database for the whole run, on a connection of its own, so that two runs never replay
+  on one database. Neon's pooled address is a transaction pooler, which does not keep that
+  connection, so the lock may not hold there.
+- **`sslmode=verify-full`**, as for any address on another machine: an address that asks for TLS
+  without checking the server is refused ([why](config.md#tls)).
+- The review replays on the major the branch runs, when nothing else names one, as for any
+  database you give. One that is not 15 to 18 is refused.
+- The Bfloo CLI leaves the tables your migrations made in the branch: delete the branch when the
+  pull request's run ends, and make a new one for the next.
 
 ## See also
 

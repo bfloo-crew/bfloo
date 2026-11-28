@@ -12,13 +12,13 @@ import { type DatabaseConnection, describePostgres, freshDatabase } from '@bfloo
 import { plain } from '@bfloo/words';
 
 import { diffSnapshots } from '../diff/compare.ts';
-import { readSnapshotOfAllSchemas } from '../snapshot/all-schemas.ts';
 import type { Snapshot } from '../snapshot/types.ts';
+import { readSnapshotOfEverySchema } from '../test/snapshot.fixtures.ts';
 import { findingsOf } from './rules.ts';
 
 // The snapshot of a test's database, read as the CLI reads it, or the test fails with why not
 async function snapshotOf(connection: DatabaseConnection): Promise<Snapshot> {
-  const read = await readSnapshotOfAllSchemas(settingsOf(connection));
+  const read = await readSnapshotOfEverySchema(settingsOf(connection));
   if ('problem' in read) {
     throw new Error(plain(failureSentence(read.problem)));
   }

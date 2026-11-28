@@ -15,14 +15,21 @@ import { said } from './said.ts';
 // The text that writes one connection, for the fixes below
 const CONNECTION_FIX = ['connections:', '  main: { url: { env: DATABASE_URL } }'];
 
-// The text that writes one database with no keys
-const DATABASE_TEXT = 'main: {}';
+// A database's key for the schemas it compares, as messages name it
+const SCHEMAS_KEY = asKey('schemas');
+
+// The text that writes the key, for the fixes of its messages: a suggestion to adapt, never a
+// default (a config without the key is refused)
+const SCHEMAS_KEY_FIX = ['schemas: [public]'];
+
+// The text that writes one database with the one key it must have
+const DATABASE_TEXT = 'main: { schemas: [public] }';
 
 // The major the examples and fixes of `version` write: one value, inside the range
 const EXAMPLE_MAJOR = 17;
 
-// The text that writes one database that names the PostgreSQL major its team runs
-const DATABASE_KEYED_TEXT = `main: { version: ${EXAMPLE_MAJOR} }`;
+// The text that writes one database that also names the PostgreSQL major its team runs
+const DATABASE_KEYED_TEXT = `main: { schemas: [public], version: ${EXAMPLE_MAJOR} }`;
 
 // The text that writes one database, under its key, for the fixes below
 const DATABASES_FIX = ['databases:', `  ${DATABASE_TEXT}`];
@@ -94,12 +101,32 @@ const EnvFiles = z.array(z.string({ error: FILE_RULE }).min(1, { error: FILE_RUL
   error: said(say`${asKey('env_files')} lists .env files.`, ['env_files: [.env]'])
 });
 
-// One database: the one key it takes, `version`, which may be left out. An empty value, `main:`,
-// reads as the empty mapping, `main: {}`, so no caller deals with null
+// What an item of a database's `schemas` that is no text says
+const SCHEMA_RULE = said(
+  say`${SCHEMAS_KEY} lists each schema by its name, as text.`,
+  SCHEMAS_KEY_FIX
+);
+
+// The schemas a database compares: a list of at least one name, each text, with no default. What
+// a name may not be is checked beside the schema (`config/rules/`), as it takes the whole list
+const SchemasSetting = z
+  .array(z.string({ error: SCHEMA_RULE }).min(1, { error: SCHEMA_RULE }), {
+    error: (issue) =>
+      issue.input === undefined
+        ? said(say`A database lists the schemas to compare under ${SCHEMAS_KEY}.`, SCHEMAS_KEY_FIX)
+        : said(say`${SCHEMAS_KEY} is a list of the schemas to compare.`, SCHEMAS_KEY_FIX)
+  })
+  .min(1, {
+    error: said(say`${SCHEMAS_KEY} lists at least one schema.`, SCHEMAS_KEY_FIX)
+  });
+
+// One database: its keys, `schemas` (which it must have) and `version` (which may be left out). An
+// empty value, `main:`, reads as the empty mapping, `main: {}`, which then lacks `schemas`, so no
+// caller deals with null
 const Database = z.preprocess(
   (value) => (value === null ? {} : value),
   strict(
-    { version: VersionSetting.optional() },
+    { schemas: SchemasSetting, version: VersionSetting.optional() },
     {
       wrong: said(
         `A database is its keys under its name: ${DATABASE_TEXT}, or ${DATABASE_KEYED_TEXT}.`,
@@ -164,13 +191,19 @@ const Environment = strict(
  * | `databases`    | At least one, by name; each a {@link Database}                 |
  * | `environments` | At least one, by name; each an {@link Environment}             |
  *
- * **A database:** a name and, optionally, its keys: `main: {}` or `main: { version: 17 }`.
- * `main:` with nothing after it reads as `main: {}`. Every key a database takes is held to the
- * manual's Databases section (`config/schema/databases-docs.unit.spec.ts`).
+ * **A database:** a name and its keys: `main: { schemas: [public] }` or
+ * `main: { schemas: [public], version: 17 }`. `main:` with nothing after it reads as `main: {}`,
+ * which lacks `schemas`. Every key a database takes is held to the manual's Databases section
+ * (`config/schema/databases-docs.unit.spec.ts`).
  *
  * | Key       | Rules                                                                   |
  * | --------- | ----------------------------------------------------------------------- |
+ * | `schemas` | Required, no default: a list of at least one schema name, each as text  |
  * | `version` | Optional: the PostgreSQL major the team runs, a whole number 15 to 18   |
+ *
+ * `schemas` is refused when it is left out, is not a list, is empty or holds an item that is no
+ * text, each with `schemas: [public]` as the fix (a suggestion, never a default). What a name may
+ * not be, and a name listed twice, `readConfig` checks beside the schema (`config/rules/`).
  *
  * `version` is refused when it is a decimal (`17.4`), text (`"17"` or `x`) or outside 15 to 18,
  * each with the value echoed and `version: 17` as the fix. What `bfloo review` does with it is
@@ -190,7 +223,7 @@ export const Config_Schema = strict(
     databases: named(Database, {
       missing: said(say`The config lists its databases under ${DATABASES}.`, DATABASES_FIX),
       wrong: said(
-        say`${DATABASES} maps each database's name to its keys, {} for none.`,
+        say`${DATABASES} maps each database's name to its keys, which list its ${SCHEMAS_KEY}.`,
         DATABASES_FIX
       ),
       empty: said(say`The config lists at least one database under ${DATABASES}.`, DATABASES_FIX)

@@ -539,7 +539,7 @@ describe('the gallery of help', () => {
         '      --time-limit <minutes>     Minutes each command may run; 10 when left out',
         "      --engine-image <image>     The throwaway PostgreSQL's image; the pinned postgres image of the major the replay needs when left out",
         "      --engine-version <major>   The PostgreSQL major to replay on, 15 to 18; when left out, the config's, the given database's, else 16",
-        '      --db <name>                The database this run checks, by its name in the config; only accepted dangers naming it, or no database, apply',
+        '      --db <name>                The database this run checks, by its name in the config; its schemas and version are the ones the review uses, and only accepted dangers naming it, or no database, apply',
         "      --comment <file>           Write the pull request comment's Markdown to this file",
         "      --record <file>            Write the review record's JSON to this file",
         '      --json                     Print it as JSON, for scripts and agents',

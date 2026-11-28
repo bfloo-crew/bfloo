@@ -1,12 +1,13 @@
 // `bfloo init`'s questions with a scripted `ask`: which address, the variable when none was found,
-// and the plan confirmed, refused, left unanswered or edited, never asking a name an option gave,
-// and taking only an answer typed once the plan shows
+// which schemas to compare, and the plan confirmed, refused, left unanswered or edited (its names
+// and schemas), never asking a name an option gave, and taking only an answer typed once the plan
+// shows
 
 import { describe, expect, test } from 'bun:test';
 
 import { scriptedAsk } from '../../test/ask.fixtures.ts';
 import { planWith, planWithNothingFound } from './plan.fixtures.ts';
-import { askVariable, askWhichGuess, confirmPlan, withVariable } from './questions.ts';
+import { askSchemas, askVariable, askWhichGuess, confirmPlan, withVariable } from './questions.ts';
 
 // Neither name given by an option
 const NONE_GIVEN = { database: false, environment: false };
@@ -18,6 +19,7 @@ const BOTH_GIVEN = { database: true, environment: true };
 const PLAN_SHOWN = [
   'bfloo init will write bfloo/config.yaml',
   '  database      shop',
+  '  schemas       public',
   '  environment   local, reads DATABASE_URL from .env.local',
   '  .gitignore    gets .env.local'
 ];
@@ -73,6 +75,75 @@ describe('askVariable', () => {
   });
 });
 
+describe('askSchemas', () => {
+  test('says above it that the list is the person’s to write, and offers public', async () => {
+    const scripted = scriptedAsk('');
+
+    const answer = await askSchemas(scripted.ask);
+
+    expect(answer).toEqual({ answer: ['public'] });
+    expect(scripted.shown().split('\n')).toEqual([
+      'List every schema your migrations make: bfloo review and bfloo gate compare these and no others.',
+      "bfloo init never connects to your database, so it can't read them for you.",
+      '? Which schemas should bfloo compare? (separate several with commas) (public) '
+    ]);
+  });
+
+  test('takes the names between commas as typed, spaces around them trimmed', async () => {
+    const scripted = scriptedAsk('public,  App ,a"b, x.y z');
+
+    const answer = await askSchemas(scripted.ask);
+
+    expect(answer).toEqual({ answer: ['public', 'App', 'a"b', 'x.y z'] });
+  });
+
+  test.each([
+    {
+      case: 'a name PostgreSQL keeps',
+      typed: 'pg_catalog',
+      problem:
+        "'pg_catalog' can't be listed: bfloo never compares the schemas PostgreSQL keeps for itself, whose names start with pg_."
+    },
+    {
+      case: "PostgreSQL's information schema",
+      typed: 'information_schema',
+      problem:
+        "'information_schema' can't be listed: it is PostgreSQL's own, which bfloo never compares."
+    },
+    {
+      case: "bfloo's own schema",
+      typed: 'bfloo',
+      problem:
+        "'bfloo' can't be listed: it is the schema bfloo keeps its own tables in, which it never compares."
+    },
+    {
+      case: 'an empty name',
+      typed: 'public,',
+      problem: "A schema's name can't be empty: separate the names with commas."
+    },
+    {
+      case: 'a name listed twice',
+      typed: 'app, app',
+      problem: "'app' is listed twice: list each schema once."
+    }
+  ])('asks again, with why, for $case', async ({ typed, problem }) => {
+    const scripted = scriptedAsk(typed, 'app');
+
+    const answer = await askSchemas(scripted.ask);
+
+    expect(answer).toEqual({ answer: ['app'] });
+    expect(scripted.shown()).toContain(
+      `? Which schemas should bfloo compare? (separate several with commas) (public) ✗ ${problem}`
+    );
+  });
+
+  test('ends with why when no answer comes', async () => {
+    const answer = await askSchemas(scriptedAsk().ask);
+
+    expect(answer).toEqual({ problem: expect.any(String) });
+  });
+});
+
 describe('confirmPlan', () => {
   test('shows the plan above "Write it?", and gives it back for yes', async () => {
     const scripted = scriptedAsk('');
@@ -107,38 +178,47 @@ describe('confirmPlan', () => {
 
   test.each([
     { case: 'at "Write it?"', lines: [] },
-    { case: 'while e asks a name', lines: ['e', 'shop'] }
+    { case: 'while e asks a name', lines: ['e', 'shop'] },
+    { case: 'while e asks the schemas', lines: ['e', 'shop', 'dev'] }
   ])('says no answer came when the input ends $case', async ({ lines }) => {
     expect(await confirmPlan(planWith(), NONE_GIVEN, scriptedAsk(...lines).ask)).toEqual({
       found: 'unanswered'
     });
   });
 
-  test('asks both names on e, then shows the plan again before writing', async () => {
-    const scripted = scriptedAsk('e', 'shop', 'dev', 'y');
+  test('asks both names and the schemas on e, then shows the plan again before writing', async () => {
+    const scripted = scriptedAsk('e', 'shop', 'dev', 'public, app', 'y');
 
     const confirmed = await confirmPlan(planWith(), NONE_GIVEN, scripted.ask);
 
     expect(confirmed).toEqual({
       found: 'confirmed',
-      plan: planWith({ database: 'shop', environment: 'dev' })
+      plan: planWith({ database: 'shop', environment: 'dev', schemas: ['public', 'app'] })
     });
-    expect(
-      scripted
-        .shown()
-        .split('\n')
-        .slice(PLAN_SHOWN.length, PLAN_SHOWN.length + 4)
-    ).toEqual([
-      '? Write it? (Y/n, e to edit) ? Database name (shop) ? Environment name (local) bfloo init will write bfloo/config.yaml',
-      '  database      shop',
-      '  environment   dev, reads DATABASE_URL from .env.local',
-      '  .gitignore    gets .env.local'
-    ]);
+    expect(scripted.shown()).toContain('  schemas       public and app');
     expect(scripted.left()).toBe(0);
   });
 
-  test('asks only the name no option gave', async () => {
-    const scripted = scriptedAsk('e', 'dev', 'y');
+  test('re-asks the schemas on e with the plan’s list as the default', async () => {
+    const scripted = scriptedAsk('e', '', '', '', 'y');
+
+    const confirmed = await confirmPlan(
+      planWith({ schemas: ['app', 'auth'] }),
+      NONE_GIVEN,
+      scripted.ask
+    );
+
+    expect(confirmed).toEqual({
+      found: 'confirmed',
+      plan: planWith({ schemas: ['app', 'auth'] })
+    });
+    expect(scripted.shown()).toContain(
+      '? Which schemas should bfloo compare? (separate several with commas) (app, auth) '
+    );
+  });
+
+  test('asks only the name no option gave, and the schemas', async () => {
+    const scripted = scriptedAsk('e', 'dev', '', 'y');
 
     const confirmed = await confirmPlan(
       planWith(),
@@ -150,12 +230,13 @@ describe('confirmPlan', () => {
     expect(scripted.questions().map(({ text }) => text)).toEqual([
       'Write it?',
       'Environment name',
+      'Which schemas should bfloo compare? (separate several with commas)',
       'Write it?'
     ]);
   });
 
   test('asks the variable too on e when no address was found', async () => {
-    const scripted = scriptedAsk('e', 'SHOP_URL', 'y');
+    const scripted = scriptedAsk('e', 'SHOP_URL', '', 'y');
 
     const confirmed = await confirmPlan(planWithNothingFound(), BOTH_GIVEN, scripted.ask);
 
@@ -165,19 +246,22 @@ describe('confirmPlan', () => {
     });
   });
 
-  test('offers no e when nothing can be edited, and asks again for one', async () => {
-    const scripted = scriptedAsk('e', 'y');
+  test('offers e even when both names were given, as no option gives the schemas', async () => {
+    const scripted = scriptedAsk('e', 'app', 'y');
 
-    await confirmPlan(planWith(), BOTH_GIVEN, scripted.ask);
+    const confirmed = await confirmPlan(planWith(), BOTH_GIVEN, scripted.ask);
 
-    expect(scripted.shown().split('\n').slice(PLAN_SHOWN.length)).toEqual([
-      '? Write it? (Y/n) ✗ Type y or n, or press Enter for y.',
-      '? Write it? (Y/n) '
+    expect(confirmed).toEqual({ found: 'confirmed', plan: planWith({ schemas: ['app'] }) });
+    expect(scripted.shown().split('\n')[PLAN_SHOWN.length]).toContain('(Y/n, e to edit)');
+    expect(scripted.questions().map(({ text }) => text)).toEqual([
+      'Write it?',
+      'Which schemas should bfloo compare? (separate several with commas)',
+      'Write it?'
     ]);
   });
 
   test('refuses a name that breaks the rule, asking it again', async () => {
-    const scripted = scriptedAsk('e', 'My Shop', 'shop', '', 'y');
+    const scripted = scriptedAsk('e', 'My Shop', 'shop', '', '', 'y');
 
     const confirmed = await confirmPlan(planWith(), NONE_GIVEN, scripted.ask);
 

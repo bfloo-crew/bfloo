@@ -68,8 +68,8 @@ const USERS = 'CREATE TABLE users (id integer PRIMARY KEY, email text NOT NULL);
 // The project's config: production reaches its one database by a variable, and `both` lists two
 const CONFIG = [
   'databases:',
-  '  main: {}',
-  '  analytics: {}',
+  '  main: { schemas: [public] }',
+  '  analytics: { schemas: [public] }',
   'environments:',
   '  production:',
   '    connections:',
@@ -177,7 +177,10 @@ function otherMajor(major: number): number {
 // reads the config from the folder it runs in, not from a commit)
 function keyed(repo: string, major: number): void {
   writeFiles(repo, {
-    'bfloo/config.yaml': CONFIG.replace('  main: {}', `  main:\n    version: ${major}`)
+    'bfloo/config.yaml': CONFIG.replace(
+      '  main: { schemas: [public] }',
+      `  main:\n    schemas: [public]\n    version: ${major}`
+    )
   });
 }
 
@@ -335,6 +338,7 @@ describePostgres("the run's server", () => {
         database: 'main',
         engine_version: await versionOf(throwaway.connection),
         submodules: false,
+        schemas: { compared: ['public'], not_compared: [], in_no_database: [] },
         changes: written.changes,
         findings: [],
         left_out: [
@@ -670,6 +674,7 @@ describePostgres("the run's server", () => {
         database: 'main',
         engine_version: MASKED_VERSION,
         submodules: false,
+        schemas: { compared: ['public'], not_compared: [], in_no_database: [] },
         changes: printed.changes,
         findings: printed.findings,
         left_out: printed.left_out,
@@ -1553,6 +1558,7 @@ describePostgres(
           'left_out',
           'not_checked',
           'outcome',
+          'schemas',
           'submodules'
         ]);
       });
@@ -1652,7 +1658,7 @@ describePostgres("the run's server", () => {
       expectNoAddress(text.stderr + asJson.stdout, next.connection);
     });
 
-    test('refuses a migrate command that made no tables, before it reads the target, writing no record', async () => {
+    test('refuses a migrate command that made no tables, once it has read the target, writing no record', async () => {
       const { repo, shell } = await addingATable();
 
       const outcome = await refusedGate(argsWith('true'), repo, shell);
@@ -1675,7 +1681,7 @@ describePostgres("the run's server", () => {
       });
     });
 
-    test('finishes the checklist after the two replays and never starts the step that reads the target', async () => {
+    test('finishes the checklist after the two replays and the step that reads the target', async () => {
       const { repo, shell } = await addingATable();
       const shown = recordedProgress();
 
@@ -1695,6 +1701,8 @@ describePostgres("the run's server", () => {
         'succeed Ran the migrations at main~1',
         'task Running the migrations at main…',
         'succeed Ran the migrations at main',
+        'task Reading production…',
+        'succeed Read production',
         'finish'
       ]);
     });
@@ -2488,7 +2496,7 @@ describePostgres("the run's server", () => {
     });
 
     test('leaves the database out of the entry to paste when the config has only one', async () => {
-      const oneDatabase = CONFIG.replace('  analytics: {}\n', '').replace(
+      const oneDatabase = CONFIG.replace('  analytics: { schemas: [public] }\n', '').replace(
         '      analytics: { url: { env: ANALYTICS_DATABASE_URL } }\n',
         ''
       );
@@ -2821,6 +2829,143 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(1);
       expect(render(outcome.stdout, 0)).toContain("names 'integer': did you mean bigint?");
+    });
+  });
+
+  describe('bfloo gate, the schemas it compares', () => {
+    // The config with the target's database given this list of schemas
+    const listing = (schemas: string) =>
+      CONFIG.replace('  main: { schemas: [public] }', `  main: { schemas: [${schemas}] }`);
+
+    // A deploy that only adds a table, in a project with this config
+    const addingATableIn = (config: string) =>
+      deploy(
+        { 'migrations/001.sql': USERS },
+        { 'migrations/002.sql': 'CREATE TABLE posts (id integer PRIMARY KEY);' },
+        config
+      );
+
+    test('reports no drift for a platform’s own tables, which the config does not list', async () => {
+      const { repo, shell, target } = await addingATableIn(listing('public'));
+      await target.sql.query(`CREATE SCHEMA auth; CREATE SCHEMA vault;
+        CREATE TABLE auth.users (id uuid PRIMARY KEY);
+        CREATE TABLE vault.secrets (id uuid PRIMARY KEY)`);
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+      const record = JSON.parse(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(record.drift).toEqual([]);
+      expect(record.outcome).toBe('passed');
+      expect(record.schemas).toEqual({
+        compared: ['public'],
+        not_compared: ['auth', 'vault'],
+        in_no_database: []
+      });
+    });
+
+    test('reports as drift the tables production holds in a listed schema the migrations never make', async () => {
+      const { repo, shell, target } = await addingATableIn(listing('public, app'));
+      await target.sql.query('CREATE SCHEMA app; CREATE TABLE app.extra (id integer)');
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+      const record = JSON.parse(outcome.stdout);
+
+      expect(outcome.exitCode).toBe(1);
+      expect(record.outcome).toBe('blocked');
+      expect(record.drift).toMatchObject([
+        { type: 'table-added', table: { namespace: 'app', name: 'extra' } }
+      ]);
+      expect(record.schemas).toEqual({
+        compared: ['public', 'app'],
+        not_compared: [],
+        in_no_database: []
+      });
+    });
+
+    test('takes the list of its target’s database, whatever another database lists', async () => {
+      const config = CONFIG.replace(
+        '  analytics: { schemas: [public] }',
+        '  analytics: { schemas: [other] }'
+      );
+      const { repo, shell } = await addingATableIn(config);
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(JSON.parse(outcome.stdout).schemas.compared).toEqual(['public']);
+    });
+
+    test('refuses a run in which none of the schemas listed exists, after the target is read, exit code 4', async () => {
+      const { repo, shell } = await addingATableIn(listing('pubic, ap'));
+
+      const outcome = await refusedGate(argsOf(), repo, shell);
+
+      expect(outcome).toEqual({
+        exitCode: 4,
+        stdout: '',
+        stderr: linesOf(
+          "✗ bfloo gate could not be made: none of the schemas bfloo/config.yaml lists is in the databases: 'pubic', 'ap'",
+          '',
+          '  migrations   ran at both commits',
+          '',
+          '  Next: check the names of the schemas in bfloo/config.yaml, then run it again.',
+          `  See every config option: ${MANUAL_FOLDER}config.md`
+        ),
+        wrote: false
+      });
+    });
+
+    test('says that refusal as a config problem with --json, with the same exit code', async () => {
+      const { repo, shell } = await addingATableIn(listing('pubic'));
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+
+      expect(outcome.exitCode).toBe(4);
+      expect(JSON.parse(outcome.stdout)).toEqual({
+        problems: [
+          {
+            kind: 'config',
+            message: `bfloo gate could not be made: none of the schemas bfloo/config.yaml lists is in the databases: 'pubic'. migrations: ran at both commits. Check the names of the schemas in bfloo/config.yaml, then run it again. See every config option: ${MANUAL_FOLDER}config.md`
+          }
+        ]
+      });
+    });
+
+    test('refuses a migrate command that made no tables as that, never as drift from a listed schema only the target has', async () => {
+      const { repo, shell, target } = await addingATableIn(listing('app'));
+      await target.sql.query('CREATE SCHEMA app; CREATE TABLE app.extra (id integer)');
+
+      const text = await refusedGate(argsWith('true'), repo, shell);
+      const asJson = await gate(argsWith('true', '--json'), repo, shell);
+
+      expect(text.exitCode).toBe(4);
+      expect(text.stdout).toBe('');
+      expect(text.stderr).toContain(
+        '✗ bfloo gate could not be made: the migrate command made no tables'
+      );
+      expect(text.wrote).toBe(false);
+      expect(asJson.exitCode).toBe(4);
+      expect(JSON.parse(asJson.stdout).problems[0].kind).toBe('replay_failed');
+    });
+
+    test('names the tables a throwaway database holds in the schemas compared, and not those of its other schemas', async () => {
+      const { repo, shell, throwaway } = await addingATableIn(listing('public'));
+      await throwaway.sql.query(
+        'CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY)'
+      );
+
+      // The first run goes through, as the platform's table is not counted, and leaves the
+      // tables of its replay on the throwaway database
+      const first = await gate(argsOf('--json'), repo, shell);
+      const second = await gate(argsOf(), repo, shell);
+
+      expect(first.exitCode).toBe(0);
+      expect(second.exitCode).toBe(4);
+      expect(second.stderr).toContain(
+        '  holds      3 tables in the schemas compared: public.posts, public.schema_migrations, public.users\n'
+      );
+      expect(second.stderr).not.toContain('auth.users');
     });
   });
 

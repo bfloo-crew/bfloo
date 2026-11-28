@@ -125,6 +125,23 @@ export interface RecordCounts extends Record<FindingSeverity, number> {
   accepted: number;
 }
 
+/**
+ * The schemas a run compared and the ones it did not (as of 2026-11-28), each a list of names
+ * (never an object keyed by a name). Made by `schemasOf` from the config's list and the schemas
+ * the snapshots the run read have.
+ */
+export interface RecordSchemas {
+  /** The schemas the config lists for the run's database, in the config's order. */
+  compared: string[];
+  /**
+   * Every schema the databases the run read have, empty ones included, less the compared ones, in
+   * byte order. PostgreSQL's own and bfloo's are never in it.
+   */
+  notCompared: string[];
+  /** The listed schemas that none of the databases the run read has, in the config's order. */
+  inNoDatabase: string[];
+}
+
 /** What `reviewRecordOf` is given. */
 export interface ReviewInput {
   /** The version of bfloo that ran, as the `program` area has it (that area is not imported). */
@@ -140,6 +157,8 @@ export interface ReviewInput {
    * check submodules out, ran no migration inside one (as of 2026-11-23).
    */
   submodules: boolean;
+  /** The schemas the run compared and did not (`schemasOf`). */
+  schemas: RecordSchemas;
   /** The diff's changes, from `diffSnapshots`. */
   changes: Change[];
   /** The findings of those changes, from `findingsOf`. */
@@ -235,6 +254,12 @@ export interface ReviewRecord {
    * 2026-11-23). `false` when neither commit holds one.
    */
   submodules: boolean;
+  /**
+   * The schemas the run compared (the config's list for the run's database), the ones the databases
+   * it read have and it did not compare, and the listed ones none of them has (as of 2026-11-28).
+   * `format_version` stays 1: a field added.
+   */
+  schemas: RecordSchemas;
   /** Every change between the two snapshots, in the diff's order. */
   changes: Change[];
   /**

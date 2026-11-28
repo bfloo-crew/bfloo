@@ -26,6 +26,14 @@ import { loadConfig } from '../../project/load.ts';
 import { scriptedAsk } from '../../test/ask.fixtures.ts';
 import { COMMANDS } from '../registry.ts';
 
+// The question that asks which schemas to compare
+const SCHEMAS_QUESTION = 'Which schemas should bfloo compare? (separate several with commas)';
+
+// What the report says when the schemas were not asked: a starting point to check, as init never
+// connects
+const STARTING_POINT =
+  'The schemas to compare, public, are a starting point, not read from your database (bfloo init never connects): check them in bfloo/config.yaml, and list every schema your migrations make';
+
 // A password in a `.env`, which no output or file may ever hold
 const SECRET = 'hunter2-secret';
 
@@ -95,13 +103,28 @@ function configIn(folder: string): unknown {
 // `shop` unless another name is given
 function configReading(connection: object, files: string[], database = 'shop') {
   return {
-    databases: { [database]: {} },
+    databases: { [database]: { schemas: ['public'] } },
     environments: {
       local: {
         connections: { [database]: connection },
         ...(files.length === 0 ? {} : { env_files: files })
       }
     }
+  };
+}
+
+// A scripted `ask` that lets another init win the race: its config appears as "Write it?" is
+// asked, after the schemas were answered
+function askLosingTheRace(
+  repo: string,
+  scripted: ReturnType<typeof scriptedAsk>
+): NonNullable<Context['ask']> {
+  return (question) => {
+    if (question.text === 'Write it?') {
+      mkdirSync(join(repo, 'bfloo'));
+      writeFileSync(join(repo, 'bfloo', 'config.yaml'), 'the other init\n');
+    }
+    return scripted.ask(question);
   };
 }
 
@@ -180,9 +203,12 @@ describe('bfloo init', () => {
     expect(ran).toEqual({
       exitCode: 0,
       stdout: [
-        'bfloo init · done · wrote bfloo/config.yaml',
+        'bfloo init · done, with a warning · wrote bfloo/config.yaml',
+        '',
+        `  ⚠ ${STARTING_POINT}`,
         '',
         '  database      shop',
+        '  schemas       public',
         '  environment   local, reads DATABASE_URL from .env.local',
         '  ✓ .gitignore made, with .env.local',
         '',
@@ -205,7 +231,7 @@ describe('bfloo init', () => {
     const text = readFileSync(join(repo, 'bfloo', 'config.yaml'), 'utf8');
 
     expect(text).toContain(
-      '# Each database, by a name you choose: each environment below says how to reach it.\ndatabases:\n  shop: {}\n'
+      '# Each database, by a name you choose: each environment below says how to reach it.\ndatabases:\n  shop:\n    # The schemas bfloo review and bfloo gate compare: list every schema your migrations make.\n    schemas:\n      - public\n'
     );
     expect(readdirSync(join(repo, 'bfloo'))).toEqual(['config.yaml']);
   });
@@ -225,7 +251,7 @@ describe('bfloo init', () => {
       configReading({ url: { env: 'DATABASE_URL' } }, ['.env.local'], database)
     );
     expect(readFileSync(join(repo, 'bfloo', 'config.yaml'), 'utf8')).toContain(
-      `databases:\n  ${database}: {}\n`
+      `databases:\n  ${database}:\n    # The schemas bfloo review and bfloo gate compare: list every schema your migrations make.\n    schemas:\n      - public\n`
     );
   });
 
@@ -247,7 +273,9 @@ describe('bfloo init', () => {
     const ran = await init(['--dry-run'], repo);
 
     expect(ran.stdout).toContain('  database      my-shop\n');
-    expect(ran.stdout).toContain('  │ databases:\n  │   my-shop: {}\n');
+    expect(ran.stdout).toContain(
+      '  │ databases:\n  │   my-shop:\n  │     # The schemas bfloo review and bfloo gate compare: list every schema your migrations make.\n  │     schemas:\n  │       - public\n'
+    );
     expect(ran.stdout).toContain('  │       my-shop:\n  │         url: { env: DATABASE_URL }\n');
   });
 
@@ -443,6 +471,7 @@ describe('bfloo init', () => {
         written: true,
         engine: { name: 'postgresql' },
         database: 'shop',
+        schemas: { names: ['public'], source: 'starting_point' },
         environment: 'local',
         connection: {
           found: 'files',
@@ -482,7 +511,7 @@ describe('bfloo init', () => {
       '.env.local': 'DATABASE_URL=postgres://app@localhost/shop\n',
       '.env': 'POSTGRES_URL=postgres://app@db.example.com/shop\n'
     });
-    const scripted = scriptedAsk('2', 'y');
+    const scripted = scriptedAsk('2', '', 'y');
 
     const ran = await init([], repo, { ask: scripted.ask });
 
@@ -506,7 +535,7 @@ describe('bfloo init', () => {
   test('asks the variable when none is found, and writes the one given', async () => {
     const repo = repoWith({ '.env': 'NODE_ENV=development\n' });
 
-    const ran = await init([], repo, { ask: scriptedAsk('SHOP_DATABASE_URL', 'y').ask });
+    const ran = await init([], repo, { ask: scriptedAsk('SHOP_DATABASE_URL', '', 'y').ask });
 
     expect(ran.exitCode).toBe(0);
     expect(configIn(repo)).toEqual(configReading({ url: { env: 'SHOP_DATABASE_URL' } }, ['.env']));
@@ -530,22 +559,85 @@ describe('bfloo init', () => {
     });
   });
 
-  test('asks no "Write it?" in a dry run, only which address', async () => {
+  test('asks no "Write it?" in a dry run, only which address and which schemas', async () => {
     const repo = repoWith({
       '.env.local': 'DATABASE_URL=postgres://app@localhost/shop\n',
       '.env': 'POSTGRES_URL=postgres://app@db.example.com/shop\n'
     });
-    const scripted = scriptedAsk('1');
+    const scripted = scriptedAsk('1', '');
 
     await init(['--dry-run'], repo, { ask: scripted.ask });
 
     expect(scripted.questions().map(({ text }) => text)).toEqual([
-      'Several addresses found: which should bfloo read?'
+      'Several addresses found: which should bfloo read?',
+      SCHEMAS_QUESTION
     ]);
   });
 
+  test('asks which schemas to compare, offering public, and writes the list typed exactly', async () => {
+    const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
+    const scripted = scriptedAsk('public, App, a"b, my.schema x', 'y');
+
+    const ran = await init([], repo, { ask: scripted.ask });
+
+    expect(ran.exitCode).toBe(0);
+    expect(scripted.questions().map(({ text }) => text)).toEqual([SCHEMAS_QUESTION, 'Write it?']);
+    expect(ran.stdout).not.toContain('starting point');
+    expect(configIn(repo)).toEqual({
+      ...configReading({ url: { env: 'DATABASE_URL' } }, ['.env.local']),
+      databases: { shop: { schemas: ['public', 'App', 'a"b', 'my.schema x'] } }
+    });
+  });
+
+  test('asks the schemas again for a name the config refuses, an empty one or a repeat', async () => {
+    const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
+    const scripted = scriptedAsk('public, pg_catalog', 'public,, app', 'app, app', 'app', 'y');
+
+    const ran = await init([], repo, { ask: scripted.ask });
+
+    expect(ran.exitCode).toBe(0);
+    expect(scripted.shown()).toContain("✗ 'pg_catalog' can't be listed:");
+    expect(scripted.shown()).toContain("✗ A schema's name can't be empty");
+    expect(scripted.shown()).toContain("✗ 'app' is listed twice: list each schema once.");
+    expect(configIn(repo)).toMatchObject({ databases: { shop: { schemas: ['app'] } } });
+  });
+
+  test('asks nothing about the schemas with --yes, and says the list is a starting point', async () => {
+    const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
+
+    const ran = await init(['--yes'], repo);
+
+    expect(ran.exitCode).toBe(0);
+    expect(ran.stdout).toContain('bfloo init · done, with a warning · wrote bfloo/config.yaml');
+    expect(ran.stdout).toContain(STARTING_POINT);
+    expect(configIn(repo)).toMatchObject({ databases: { shop: { schemas: ['public'] } } });
+  });
+
   test.each([
-    { case: 'the person says no', lines: ['n'], said: '– Nothing written: you answered no\n' },
+    { case: '--yes', args: ['--yes'] },
+    { case: '--json', args: ['--json'] },
+    { case: 'no terminal', args: [] }
+  ])('writes schemas: [public] for $case, never asking', async ({ args }) => {
+    const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
+
+    const ran = await init(args, repo);
+
+    expect(ran.exitCode).toBe(0);
+    expect(readFileSync(join(repo, 'bfloo', 'config.yaml'), 'utf8')).toContain(
+      '    schemas:\n      - public\n'
+    );
+  });
+
+  test('says in its JSON that the schemas were asked, or are a starting point', async () => {
+    const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
+
+    const dry = JSON.parse((await init(['--json', '--dry-run'], repo)).stdout);
+
+    expect(dry.schemas).toEqual({ names: ['public'], source: 'starting_point' });
+  });
+
+  test.each([
+    { case: 'the person says no', lines: ['', 'n'], said: '– Nothing written: you answered no\n' },
     { case: 'the input ends', lines: [], said: '– Nothing written: no answer came\n' }
   ])('writes nothing when $case', async ({ lines, said }) => {
     const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
@@ -559,12 +651,7 @@ describe('bfloo init', () => {
 
   test('loses a race to another init with exit code 1, the other config whole', async () => {
     const repo = repoWith({ '.env.local': `DATABASE_URL=${ADDRESS}\n` });
-    const scripted = scriptedAsk('y');
-    const ask: NonNullable<Context['ask']> = (question) => {
-      mkdirSync(join(repo, 'bfloo'));
-      writeFileSync(join(repo, 'bfloo', 'config.yaml'), 'the other init\n');
-      return scripted.ask(question);
-    };
+    const ask = askLosingTheRace(repo, scriptedAsk('', 'y'));
 
     const ran = await init([], repo, { ask });
 

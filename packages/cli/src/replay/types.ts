@@ -3,7 +3,7 @@
 import type { Settings } from '@bfloo/database/connection/settings';
 import type { Words } from '@bfloo/words';
 
-import type { Snapshot } from '../snapshot/types.ts';
+import type { LeftOutPlace, Snapshot } from '../snapshot/types.ts';
 
 /** What a replay is given. */
 export interface ReplayInput {
@@ -20,8 +20,15 @@ export interface ReplayInput {
   command: string;
   /** A command run in each checkout before the migrate command, such as `npm ci`; left out: none. */
   install?: string;
-  /** How to reach the throwaway database, which must be empty. */
+  /** How to reach the throwaway database, which must be empty of tables in the schemas below. */
   settings: Settings;
+  /**
+   * The schemas the replay compares: the config's list for the database, by exact name. Every
+   * snapshot it reads takes them, with bfloo's own namespace beside them (so bfloo's tables are
+   * listed as left out), and the emptiness check counts the tables in them alone (as of
+   * 2026-11-28).
+   */
+  schemas: readonly string[];
   /** The database's address as text, which the team's tool is given. It may hold a password. */
   url: string;
   /** The variable the address is passed in; left out: `DATABASE_URL`. */
@@ -124,7 +131,7 @@ export interface EndedByInterrupt {
  * | `found`           | When                                                                        |
  * | ----------------- | --------------------------------------------------------------------------- |
  * | `command`         | A command failed, ran past its time limit, was ended by a signal or stopped |
- * | `not_empty`       | The database holds a table, so the migrations would run on someone's data   |
+ * | `not_empty`       | The database holds a table in the schemas compared                          |
  * | `unreadable`      | The database could not be read; `why` is its reason, in words               |
  * | `no_git`          | There is no `git` on the PATH                                               |
  * | `missing`         | A ref names no commit in the repository                                     |
@@ -156,7 +163,7 @@ export interface CommandProblem {
   output: string;
 }
 
-/** A database that holds tables. */
+/** A database that holds tables in the schemas compared. */
 export interface NotEmptyProblem {
   /** Which problem it is. */
   found: 'not_empty';
@@ -164,8 +171,11 @@ export interface NotEmptyProblem {
   database: string;
   /** Where its server is, as `host:port`. */
   place: string;
-  /** How many tables it holds, the ones left out of every comparison included. */
-  tables: number;
+  /**
+   * The tables it holds in the schemas compared, the ones left out of every comparison included
+   * (a migration tool's and an extension's), ordered by schema and then name; at least one.
+   */
+  tables: LeftOutPlace[];
 }
 
 /** A database that could not be read. */

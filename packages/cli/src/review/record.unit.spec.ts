@@ -44,6 +44,7 @@ describe('reviewRecordOf', () => {
       database: null,
       engineVersion: '16.11',
       submodules: false,
+      schemas: { compared: ['public'], notCompared: [], inNoDatabase: [] },
       changes: [],
       findings: [],
       leftOut: [],
@@ -339,6 +340,16 @@ describe('reviewRecordOf', () => {
     // Byte order puts capitals, then `_`, before lower case; a locale order would put `_x` first
     expect(record.leftOut.map((item) => item.name)).toEqual(['Zeta', '_x', 'alpha']);
     expect([...names].sort((a, b) => a.localeCompare(b))).not.toEqual(['Zeta', '_x', 'alpha']);
+  });
+
+  test('holds the schemas the run compared and did not, as the run gave them', () => {
+    const schemas = {
+      compared: ['public', 'pubic'],
+      notCompared: ['auth'],
+      inNoDatabase: ['pubic']
+    };
+
+    expect(recordOf({ schemas }).schemas).toEqual(schemas);
   });
 
   test('survives a JSON round trip unchanged', () => {

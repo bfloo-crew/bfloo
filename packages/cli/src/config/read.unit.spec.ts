@@ -8,7 +8,7 @@ import { asKey, asTyped, plain, say } from '@bfloo/words';
 import { readConfig } from './read.ts';
 
 // Lines 1-2: one database, `main`
-const DATABASES = 'databases:\n  main: {}\n';
+const DATABASES = 'databases:\n  main: { schemas: [public] }\n';
 // Lines 3-6 after DATABASES: one environment, `local`, reaching `main` by its URL
 const ENVIRONMENTS =
   'environments:\n  local:\n    connections:\n      main: { url: { env: DATABASE_URL } }\n';
@@ -22,7 +22,13 @@ function connection(...lines: string[]): string {
 const PARTS = ['host: db', 'name: app', 'user: app'];
 
 // The fix that writes one database
-const DATABASES_FIX = ['databases:', '  main: {}'];
+const DATABASES_FIX = ['databases:', '  main: { schemas: [public] }'];
+
+// The fix that writes a database's schemas: a suggestion, never a default
+const SCHEMAS_FIX = ['schemas: [public]'];
+
+// Lines 1-3: `main`, with its schemas written under it, for a text that goes on with its other keys
+const KEYED = 'databases:\n  main:\n    schemas: [public]\n';
 
 // The fix that writes one connection
 const CONNECTION_FIX = ['connections:', '  main: { url: { env: DATABASE_URL } }'];
@@ -68,6 +74,12 @@ function readPlain(text: string) {
     : result;
 }
 
+// The key paths of every problem a text has, in the order given; none for a sound config
+function pathsOf(text: string): (string | undefined)[] {
+  const result = readConfig(text);
+  return 'problems' in result ? result.problems.map(({ path }) => path) : [];
+}
+
 // The first problem `readPlain` finds in a text, its message as text; none for a sound config
 function firstProblem(text: string) {
   const result = readPlain(text);
@@ -105,7 +117,7 @@ describe('readConfig', () => {
     expect(readPlain(text)).toEqual({
       config: {
         env_files: ['.env'],
-        databases: { main: {} },
+        databases: { main: { schemas: ['public'] } },
         environments: {
           local: { connections: { main: { url: { env: 'DATABASE_URL' } } } },
           production: {
@@ -345,7 +357,7 @@ describe('readConfig', () => {
             line: 1,
             column: 12,
             path: 'databases',
-            message: "databases maps each database's name to its keys, {} for none.",
+            message: "databases maps each database's name to its keys, which list its schemas.",
             fix: DATABASES_FIX
           }
         ]
@@ -367,7 +379,7 @@ describe('readConfig', () => {
     });
 
     test('refuses a name that is not lowercase letters, digits, - and _', () => {
-      expect(readPlain(`${DATABASES}  Analytics: {}\n${ENVIRONMENTS}`)).toEqual({
+      expect(readPlain(`${DATABASES}  Analytics: { schemas: [public] }\n${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
             line: 3,
@@ -383,46 +395,55 @@ describe('readConfig', () => {
       { kind: 'an empty mapping', text: 'databases:\n  main: {}\n' },
       { kind: 'an empty value', text: 'databases:\n  main:\n' },
       { kind: 'a null', text: 'databases:\n  main: null\n' }
-    ])('reads a database written as $kind as an empty mapping', ({ text }) => {
+    ])('refuses a database written as $kind, which lacks its schemas', ({ text }) => {
       expect(readPlain(`${text}${ENVIRONMENTS}`)).toEqual({
-        config: {
-          databases: { main: {} },
-          environments: { local: { connections: { main: { url: { env: 'DATABASE_URL' } } } } }
-        }
-      });
-    });
-
-    test('refuses a database with a file key as an unknown key, at the key', () => {
-      expect(readPlain(`databases:\n  main: { file: main.yaml }\n${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
             line: 2,
-            column: 11,
-            path: 'databases.main.file',
-            message: "Unknown key 'file': the keys here are version."
+            column: 3,
+            path: 'databases.main.schemas',
+            message: 'A database lists the schemas to compare under schemas.',
+            fix: SCHEMAS_FIX
           }
         ]
       });
     });
 
-    test('names every unknown key of a database, with the key it takes', () => {
-      expect(readPlain(`databases:\n  main: { port: 1, tls: true }\n${ENVIRONMENTS}`)).toEqual({
+    test('refuses a database with a file key as an unknown key, at the key', () => {
+      expect(
+        readPlain(`databases:\n  main: { schemas: [public], file: main.yaml }\n${ENVIRONMENTS}`)
+      ).toEqual({
         problems: [
           {
             line: 2,
-            column: 11,
+            column: 30,
+            path: 'databases.main.file',
+            message: "Unknown key 'file': the keys here are schemas and version."
+          }
+        ]
+      });
+    });
+
+    test('names every unknown key of a database, with the keys it takes', () => {
+      expect(
+        readPlain(`databases:\n  main: { schemas: [public], port: 1, tls: true }\n${ENVIRONMENTS}`)
+      ).toEqual({
+        problems: [
+          {
+            line: 2,
+            column: 30,
             path: 'databases.main.port',
-            message: "Unknown keys 'port' and 'tls': the keys here are version."
+            message: "Unknown keys 'port' and 'tls': the keys here are schemas and version."
           }
         ]
       });
     });
 
     test('offers the key a misspelt one was most likely meant as, with the line that renames it', () => {
-      expect(readPlain(`databases:\n  main:\n    verison: 17\n${ENVIRONMENTS}`)).toEqual({
+      expect(readPlain(`${KEYED}    verison: 17\n${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
-            line: 3,
+            line: 4,
             column: 5,
             path: 'databases.main.verison',
             message: "Unknown key 'verison': did you mean version?",
@@ -432,34 +453,51 @@ describe('readConfig', () => {
       });
     });
 
-    test("refuses postgres_version, the key's earlier name, as an unknown key, with no alias", () => {
-      const retired = 'postgres_version';
-
-      expect(readPlain(`databases:\n  main:\n    ${retired}: 17\n${ENVIRONMENTS}`)).toEqual({
+    test.each([
+      { typed: 'schema', written: 'public' },
+      { typed: 'schemass', written: 'public' }
+    ])('offers schemas for $typed, with the line that renames it', ({ typed, written }) => {
+      expect(readPlain(`databases:\n  main:\n    ${typed}: ${written}\n${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
             line: 3,
             column: 5,
+            path: `databases.main.${typed}`,
+            message: `Unknown key '${typed}': did you mean schemas?`,
+            fix: ['schemas:', '  - public']
+          }
+        ]
+      });
+    });
+
+    test("refuses postgres_version, the key's earlier name, as an unknown key, with no alias", () => {
+      const retired = 'postgres_version';
+
+      expect(readPlain(`${KEYED}    ${retired}: 17\n${ENVIRONMENTS}`)).toEqual({
+        problems: [
+          {
+            line: 4,
+            column: 5,
             path: `databases.main.${retired}`,
-            message: `Unknown key '${retired}': the keys here are version.`
+            message: `Unknown key '${retired}': the keys here are schemas and version.`
           }
         ]
       });
     });
 
     test.each([15, 16, 17, 18])('reads version %i as the database’s major', (major) => {
-      expect(readPlain(`databases:\n  main:\n    version: ${major}\n${ENVIRONMENTS}`)).toEqual({
+      expect(readPlain(`${KEYED}    version: ${major}\n${ENVIRONMENTS}`)).toEqual({
         config: {
-          databases: { main: { version: major } },
+          databases: { main: { schemas: ['public'], version: major } },
           environments: { local: { connections: { main: { url: { env: 'DATABASE_URL' } } } } }
         }
       });
     });
 
-    test('reads a database without the key as one with no major', () => {
+    test('reads a database without a version as one with no major', () => {
       expect(readPlain(`${DATABASES}${ENVIRONMENTS}`)).toEqual({
         config: {
-          databases: { main: {} },
+          databases: { main: { schemas: ['public'] } },
           environments: { local: { connections: { main: { url: { env: 'DATABASE_URL' } } } } }
         }
       });
@@ -472,10 +510,10 @@ describe('readConfig', () => {
       { kind: 'text', written: 'latest', echo: "'latest'" },
       { kind: 'a boolean', written: 'true', echo: "'true'" }
     ])('refuses version as $kind, echoing the value, with the fix', ({ written, echo }) => {
-      expect(readPlain(`databases:\n  main:\n    version: ${written}\n${ENVIRONMENTS}`)).toEqual({
+      expect(readPlain(`${KEYED}    version: ${written}\n${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
-            line: 3,
+            line: 4,
             column: 14,
             path: 'databases.main.version',
             message: `version must be a PostgreSQL major from 15 to 18, not ${echo}.`,
@@ -486,10 +524,10 @@ describe('readConfig', () => {
     });
 
     test('says the quotes are the fault of a major written as text, with the number to write', () => {
-      expect(readPlain(`databases:\n  main:\n    version: "17"\n${ENVIRONMENTS}`)).toEqual({
+      expect(readPlain(`${KEYED}    version: "17"\n${ENVIRONMENTS}`)).toEqual({
         problems: [
           {
-            line: 3,
+            line: 4,
             column: 14,
             path: 'databases.main.version',
             message: 'version is a number: "17" in quotes is text.',
@@ -504,9 +542,7 @@ describe('readConfig', () => {
       { kind: 'a list', written: '[17]' },
       { kind: 'a mapping', written: '{ major: 17 }' }
     ])('refuses version written with $kind, without an echo', ({ written }) => {
-      expect(
-        firstProblem(`databases:\n  main:\n    version: ${written}\n${ENVIRONMENTS}`)
-      ).toMatchObject({
+      expect(firstProblem(`${KEYED}    version: ${written}\n${ENVIRONMENTS}`)).toMatchObject({
         message: 'version must be a PostgreSQL major from 15 to 18.',
         fix: ['version: 17']
       });
@@ -523,10 +559,197 @@ describe('readConfig', () => {
             line: 2,
             column,
             path: 'databases.main',
-            message: 'A database is its keys under its name: main: {}, or main: { version: 17 }.',
-            fix: ['main: {}']
+            message:
+              'A database is its keys under its name: main: { schemas: [public] }, or main: { schemas: [public], version: 17 }.',
+            fix: ['main: { schemas: [public] }']
           }
         ]
+      });
+    });
+
+    describe('schemas', () => {
+      test('refuses a database without the key, at the database, with the line to write', () => {
+        expect(readPlain(`databases:\n  main: { version: 17 }\n${ENVIRONMENTS}`)).toEqual({
+          problems: [
+            {
+              line: 2,
+              column: 3,
+              path: 'databases.main.schemas',
+              message: 'A database lists the schemas to compare under schemas.',
+              fix: SCHEMAS_FIX
+            }
+          ]
+        });
+      });
+
+      test.each([
+        { kind: 'text', written: 'public' },
+        { kind: 'a mapping', written: '{ a: 1 }' },
+        { kind: 'a number', written: '3' },
+        { kind: 'no value', written: '' }
+      ])('refuses the key written as $kind, with the line to write', ({ written }) => {
+        expect(
+          readPlain(`databases:\n  main:\n    schemas: ${written}\n${ENVIRONMENTS}`)
+        ).toMatchObject({
+          problems: [
+            {
+              line: 3,
+              path: 'databases.main.schemas',
+              message: 'schemas is a list of the schemas to compare.',
+              fix: SCHEMAS_FIX
+            }
+          ]
+        });
+      });
+
+      test('refuses an empty list', () => {
+        expect(readPlain(`databases:\n  main: { schemas: [] }\n${ENVIRONMENTS}`)).toEqual({
+          problems: [
+            {
+              line: 2,
+              column: 20,
+              path: 'databases.main.schemas',
+              message: 'schemas lists at least one schema.',
+              fix: SCHEMAS_FIX
+            }
+          ]
+        });
+      });
+
+      test.each([
+        { kind: 'a number', item: '3' },
+        { kind: 'an empty text', item: '""' },
+        { kind: 'a mapping', item: '{ a: 1 }' },
+        { kind: 'a list', item: '[a]' }
+      ])('refuses an item that is $kind, at the item', ({ item }) => {
+        expect(
+          readPlain(`databases:\n  main: { schemas: [public, ${item}] }\n${ENVIRONMENTS}`)
+        ).toMatchObject({
+          problems: [
+            {
+              line: 2,
+              path: 'databases.main.schemas[1]',
+              message: 'schemas lists each schema by its name, as text.',
+              fix: SCHEMAS_FIX
+            }
+          ]
+        });
+      });
+
+      test('takes a name exactly as written: mixed case, a quote, a dot and a space', () => {
+        const text = `databases:\n  main:\n    schemas: ["Billing", 'a"b', "my.schema x", public]\n${ENVIRONMENTS}`;
+
+        expect(readPlain(text)).toEqual({
+          config: {
+            databases: { main: { schemas: ['Billing', 'a"b', 'my.schema x', 'public'] } },
+            environments: { local: { connections: { main: { url: { env: 'DATABASE_URL' } } } } }
+          }
+        });
+      });
+
+      test('keeps the list in the order written', () => {
+        expect(
+          readPlain(`databases:\n  main: { schemas: [b, a, c] }\n${ENVIRONMENTS}`)
+        ).toMatchObject({ config: { databases: { main: { schemas: ['b', 'a', 'c'] } } } });
+      });
+
+      test('refuses a name listed twice, at the second, with the list once as the fix', () => {
+        expect(
+          readPlain(`databases:\n  main: { schemas: [public, app, public] }\n${ENVIRONMENTS}`)
+        ).toEqual({
+          problems: [
+            {
+              line: 2,
+              column: 34,
+              path: 'databases.main.schemas[2]',
+              message: "'public' is listed twice in schemas: list each schema once.",
+              fix: ['schemas: [public, app]']
+            }
+          ]
+        });
+      });
+
+      test('takes two names that differ only by case as two schemas', () => {
+        expect(
+          readPlain(`databases:\n  main: { schemas: [App, app] }\n${ENVIRONMENTS}`)
+        ).toMatchObject({ config: { databases: { main: { schemas: ['App', 'app'] } } } });
+      });
+
+      test.each([
+        {
+          name: 'pg_catalog',
+          message:
+            "'pg_catalog' can't be listed in schemas: bfloo never compares the schemas PostgreSQL keeps for itself, whose names start with pg_."
+        },
+        {
+          name: 'pg_toast',
+          message:
+            "'pg_toast' can't be listed in schemas: bfloo never compares the schemas PostgreSQL keeps for itself, whose names start with pg_."
+        },
+        {
+          name: 'pg_temp_3',
+          message:
+            "'pg_temp_3' can't be listed in schemas: bfloo never compares the schemas PostgreSQL keeps for itself, whose names start with pg_."
+        },
+        {
+          name: 'information_schema',
+          message:
+            "'information_schema' can't be listed in schemas: it is PostgreSQL's own, which bfloo never compares."
+        },
+        {
+          name: 'bfloo',
+          message:
+            "'bfloo' can't be listed in schemas: it is the schema bfloo keeps its own tables in, which it never compares."
+        }
+      ])('refuses $name, quoted, with the list without it as the fix', ({ name, message }) => {
+        expect(
+          readPlain(`databases:\n  main: { schemas: [public, ${name}] }\n${ENVIRONMENTS}`)
+        ).toEqual({
+          problems: [
+            {
+              line: 2,
+              column: 29,
+              path: 'databases.main.schemas[1]',
+              message,
+              fix: ['schemas: [public]']
+            }
+          ]
+        });
+      });
+
+      test('suggests public when every name listed is refused', () => {
+        expect(
+          firstProblem(`databases:\n  main: { schemas: [pg_catalog] }\n${ENVIRONMENTS}`)
+        ).toMatchObject({
+          fix: ['schemas: [public]']
+        });
+      });
+
+      test('quotes in the fix a name YAML would read as another kind', () => {
+        const fix = firstProblem(
+          `databases:\n  main: { schemas: ["a b", Billing, "true", pg_x, "q\\"t"] }\n${ENVIRONMENTS}`
+        )?.fix;
+
+        expect(fix).toEqual(['schemas: ["a b", Billing, "true", "q\\"t"]']);
+      });
+
+      test('refuses a name starting pg_ only as a prefix, so pgbouncer and a_pg_x stand', () => {
+        expect(
+          readPlain(
+            `databases:\n  main: { schemas: [pgbouncer, a_pg_x, bfloo_extra] }\n${ENVIRONMENTS}`
+          )
+        ).toEqual({
+          config: {
+            databases: { main: { schemas: ['pgbouncer', 'a_pg_x', 'bfloo_extra'] } },
+            environments: { local: { connections: { main: { url: { env: 'DATABASE_URL' } } } } }
+          }
+        });
+      });
+
+      test('says each refusal once for each database that lists the name', () => {
+        const text = `databases:\n  main: { schemas: [pg_x] }\n  logs: { schemas: [pg_x] }\n${ENVIRONMENTS}`;
+
+        expect(pathsOf(text)).toEqual(['databases.main.schemas[0]', 'databases.logs.schemas[0]']);
       });
     });
   });
@@ -765,7 +988,7 @@ describe('readConfig', () => {
 
       expect(result).toEqual({
         config: {
-          databases: { main: {} },
+          databases: { main: { schemas: ['public'] } },
           environments: {
             local: {
               connections: { main: { host: 'db', name: 'app', user: 'app', port: accepted } }
@@ -949,7 +1172,7 @@ describe('readConfig', () => {
 
       expect(result).toEqual({
         config: {
-          databases: { main: {} },
+          databases: { main: { schemas: ['public'] } },
           environments: {
             local: {
               connections: { main: { host: 'db', name: 'app', user: 'app', tls: { mode } } }
@@ -1133,7 +1356,7 @@ describe('readConfig', () => {
 
       expect(result).toEqual({
         config: {
-          databases: { main: {} },
+          databases: { main: { schemas: ['public'] } },
           environments: {
             local: {
               connections: { main: { host: 'postgres://db/app', name: 'app', user: 'app' } }
@@ -1145,7 +1368,7 @@ describe('readConfig', () => {
   });
 
   test('refuses a key named __proto__, which zod would pass over', () => {
-    const text = `${DATABASES}  __proto__: {}\n${ENVIRONMENTS}`;
+    const text = `${DATABASES}  __proto__: { schemas: [public] }\n${ENVIRONMENTS}`;
 
     expect(readPlain(text)).toEqual({
       problems: [
@@ -1166,7 +1389,7 @@ describe('readConfig', () => {
           line: 1,
           column: 1,
           path: 'databases',
-          message: "databases maps each database's name to its keys, {} for none.",
+          message: "databases maps each database's name to its keys, which list its schemas.",
           fix: DATABASES_FIX
         }
       ]
@@ -1197,6 +1420,11 @@ describe('readConfig', () => {
     { value: 'databases: { main: { file: a.yaml, port: 1 } }' },
     { value: 'databases: { main: [] }' },
     { value: 'databases: { main: text }' },
+    { value: 'databases: { main: {} }' },
+    { value: 'databases: { main: { schemas: [] } }' },
+    { value: 'databases: { main: { schemas: 3 } }' },
+    { value: 'databases: { main: { schemas: [3] } }' },
+    { value: 'databases: { main: { schemas: [""] } }' },
     { value: 'databases: { 1: {} }' },
     { value: 'environments: { local: { connections: [] } }' },
     { value: 'environments: { local: { connections: { main: [] } } }' },
@@ -1232,7 +1460,7 @@ describe('readConfig', () => {
     const text = [
       'colour: red',
       'databases:',
-      '  main: { file: a.yaml }',
+      '  main: { schemas: [public, public], file: a.yaml }',
       'environments:',
       '  local:',
       '    connections:',
@@ -1251,9 +1479,16 @@ describe('readConfig', () => {
         },
         {
           line: 3,
-          column: 11,
+          column: 29,
+          path: 'databases.main.schemas[1]',
+          message: "'public' is listed twice in schemas: list each schema once.",
+          fix: ['schemas: [public]']
+        },
+        {
+          line: 3,
+          column: 38,
           path: 'databases.main.file',
-          message: "Unknown key 'file': the keys here are version."
+          message: "Unknown key 'file': the keys here are schemas and version."
         },
         {
           line: 7,

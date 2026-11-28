@@ -151,7 +151,7 @@ describe('makePlayground', () => {
         '# repository',
         'env_files: [.env]',
         'databases:',
-        '  main: {}',
+        '  main: { schemas: [public] }',
         'environments:',
         '  local:',
         '    connections:',

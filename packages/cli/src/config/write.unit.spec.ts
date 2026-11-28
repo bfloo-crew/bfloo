@@ -9,7 +9,7 @@ import { writeConfig } from './write.ts';
 
 // A project's first config, as `bfloo init` writes it when it finds DATABASE_URL in .env.local
 const FOUND_URL = {
-  databases: { main: {} },
+  databases: { main: { schemas: ['public'] } },
   environments: {
     local: { env_files: ['.env.local'], connections: { main: { url: { env: 'DATABASE_URL' } } } }
   }
@@ -18,7 +18,10 @@ const FOUND_URL = {
 // A config with every part: the project's .env files, two databases, and a connection by parts
 const EVERY_PART = {
   env_files: ['.env'],
-  databases: { main: {}, analytics: {} },
+  databases: {
+    main: { schemas: ['public', 'app'], version: 17 },
+    analytics: { schemas: ['public'] }
+  },
   environments: {
     local: {
       connections: {
@@ -45,7 +48,7 @@ const CONNECTIONS = { main: { url: { env: 'DATABASE_URL' } } };
 
 // Two environments holding the same object, which YAML would otherwise write as an alias
 const SHARED_CONNECTIONS = {
-  databases: { main: {} },
+  databases: { main: { schemas: ['public'] } },
   environments: { local: { connections: CONNECTIONS }, ci: { connections: CONNECTIONS } }
 };
 
@@ -59,7 +62,10 @@ describe('writeConfig', () => {
         '',
         '# Each database, by a name you choose: each environment below says how to reach it.',
         'databases:',
-        '  main: {}',
+        '  main:',
+        '    # The schemas bfloo review and bfloo gate compare: list every schema your migrations make.',
+        '    schemas:',
+        '      - public',
         '',
         '# Where the databases run: how each environment reaches them, by name.',
         'environments:',
@@ -87,9 +93,14 @@ describe('writeConfig', () => {
     expect(readConfig(writeConfig(config))).toEqual({ config });
   });
 
-  test("comments the project's .env files, and every environment's keys", () => {
+  test("comments the project's .env files, every database's schemas and every environment's keys", () => {
     const text = writeConfig(EVERY_PART);
 
+    expect(
+      text.match(
+        /# The schemas bfloo review and bfloo gate compare: list every schema your migrations make\./g
+      )
+    ).toHaveLength(2);
     expect(text).toContain(
       '# .env files every environment reads variables from, relative to the folder that holds bfloo/.'
     );

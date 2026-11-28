@@ -112,10 +112,8 @@ export const BFLOO_NAMESPACE = 'bfloo';
  * left out and the prefix left out. `information_schema` and bfloo's own namespace are left out by
  * name; PostgreSQL reserves the `pg_` prefix to itself (`pg_catalog`, `pg_toast`, `pg_temp_N`,
  * `pg_toast_temp_N`), so every name that starts with it is left out too. The one place of this
- * rule: `readSnapshotIn` and the queries read it, and the config's refusal of these names must
- * too, so the two never differ.
- *
- * TODO(snapshot): the config's refusal of these names reads this constant (a later commit of #70).
+ * rule: `readSnapshotIn` and the queries read it, and so does the config's refusal of these names
+ * (`schemaNameProblem`), so the two never differ (held by the spec of `listed-schemas.ts`).
  */
 export const OWN_SCHEMAS: { names: readonly string[]; prefix: string } = {
   names: ['information_schema', BFLOO_NAMESPACE],

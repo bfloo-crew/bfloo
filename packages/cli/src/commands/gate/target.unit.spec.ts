@@ -26,7 +26,7 @@ import {
 function configWith(connections: Record<string, { url: { env: string } }>) {
   return {
     env_files: ['.env'],
-    databases: { main: {}, analytics: {} },
+    databases: { main: { schemas: ['public'] }, analytics: { schemas: ['public'] } },
     environments: { production: { connections } }
   };
 }

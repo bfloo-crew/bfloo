@@ -19,6 +19,7 @@ import {
 
 import { CONFIG_DOCS } from './config/constants.ts';
 import { BFLOO_HELP as HELP } from './program/help.fixtures.ts';
+import { SOUND } from './test/config.fixtures.ts';
 
 // A project reaching its database by DATABASE_URL, which the config reads from the files listed in
 // `envFiles`, and a `.env` in its folder setting it
@@ -27,7 +28,7 @@ function envProject(envFiles: string): string {
   mkdirSync(join(folder, 'bfloo'));
   writeFileSync(
     join(folder, 'bfloo', 'config.yaml'),
-    `env_files: ${envFiles}\ndatabases:\n  main: {}\n` +
+    `env_files: ${envFiles}\ndatabases:\n  main: { schemas: [public] }\n` +
       'environments:\n  local:\n    connections:\n      main: { url: { env: DATABASE_URL } }\n'
   );
   writeFileSync(join(folder, '.env'), 'DATABASE_URL=postgres://app:secret@db/app\n');
@@ -56,7 +57,7 @@ describe('the compiled bfloo', () => {
     mkdirSync(join(folder, 'bfloo'));
     writeFileSync(
       join(folder, 'bfloo', 'config.yaml'),
-      'databases:\n  main: {}\n' +
+      'databases:\n  main: { schemas: [public] }\n' +
         'environments:\n  local:\n    connections:\n      main: { url: { env: DATABASE_URL } }\n'
     );
 
@@ -77,7 +78,7 @@ describe('the compiled bfloo', () => {
       join(folder, 'bfloo', 'config.yaml'),
       [
         'databases:',
-        '  main: {}',
+        '  main: { schemas: [public] }',
         'environments:',
         '  local:',
         '    conections:',
@@ -151,9 +152,12 @@ describe('the compiled bfloo', () => {
   });
 
   test('ends a review that could not be made on stderr, with exit code 4', async () => {
-    const run = await runBfloo(['review', '--base', 'main', '--migrate', 'true'], {
-      cwd: tempFolder()
-    });
+    // A folder with a config, which a review needs, and no git repository
+    const folder = tempFolder();
+    mkdirSync(join(folder, 'bfloo'));
+    writeFileSync(join(folder, 'bfloo', 'config.yaml'), SOUND);
+
+    const run = await runBfloo(['review', '--base', 'main', '--migrate', 'true'], { cwd: folder });
 
     expect({ exitCode: run.exitCode, signal: run.signal, stdout: run.stdout }).toEqual({
       exitCode: 4,
@@ -261,9 +265,12 @@ describe('bfloo init', () => {
       exitCode: 0,
       signal: null,
       stdout: [
-        'bfloo init · done · wrote bfloo/config.yaml',
+        'bfloo init · done, with a warning · wrote bfloo/config.yaml',
+        '',
+        '  ⚠ The schemas to compare, public, are a starting point, not read from your database (bfloo init never connects): check them in bfloo/config.yaml, and list every schema your migrations make',
         '',
         '  database      shop',
+        '  schemas       public',
         '  environment   local, reads DATABASE_URL from .env.local',
         '  ✓ .gitignore made, with .env.local',
         '',

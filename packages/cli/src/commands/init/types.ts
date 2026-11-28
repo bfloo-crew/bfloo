@@ -74,6 +74,14 @@ export interface Plan {
   config: string;
   /** The database's name. */
   database: string;
+  /** The schemas the database compares: at least one, each checked by the config's rules. */
+  schemas: string[];
+  /**
+   * Whether the person was asked which schemas to compare. When not (`--yes`, `--json` or no
+   * terminal), `schemas` is `SUGGESTED_SCHEMAS`, a starting point to check: init never connects,
+   * so it never read them from the database.
+   */
+  schemasAsked: boolean;
   /** The environment's name. */
   environment: string;
   /** How the environment reaches the database, as the config writes it. */

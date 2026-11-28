@@ -1,7 +1,5 @@
-// `nearestProjectFolder` and `folderInRepository`: where a project's folder is in a git repository,
-// told by real paths on a real folder tree: the nearest `bfloo/` from where bfloo runs up to the
-// repository's root (the root when none has one), and a folder's path from the root with `/`, also
-// through symbolic links on either side
+// `folderInRepository`: where a project's folder is in a git repository, told by real paths on a
+// real folder tree: its path from the root with `/`, also through symbolic links on either side
 
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -9,7 +7,7 @@ import { join } from 'node:path';
 
 import { tempFolder } from '@bfloo/test-harness';
 
-import { folderInRepository, nearestProjectFolder } from './in-repository.ts';
+import { folderInRepository } from './in-repository.ts';
 
 // A folder tree made of these folders, each with a `.keep` file so it stays; the root is real, as
 // git gives it
@@ -21,58 +19,6 @@ function treeOf(...folders: string[]): string {
   }
   return root;
 }
-
-describe('nearestProjectFolder', () => {
-  test('gives the folder bfloo runs in when it holds a bfloo folder', () => {
-    const root = treeOf('apps/api/bfloo');
-
-    expect(nearestProjectFolder(root, join(root, 'apps/api'))).toBe(join(root, 'apps/api'));
-  });
-
-  test('gives the nearest folder above that holds one', () => {
-    const root = treeOf('apps/api/bfloo', 'apps/api/src/deep');
-
-    expect(nearestProjectFolder(root, join(root, 'apps/api/src/deep'))).toBe(
-      join(root, 'apps/api')
-    );
-  });
-
-  test('gives the nearest of two projects, the inner one', () => {
-    const root = treeOf('bfloo', 'apps/api/bfloo');
-
-    expect(nearestProjectFolder(root, join(root, 'apps/api'))).toBe(join(root, 'apps/api'));
-    expect(nearestProjectFolder(root, join(root, 'apps'))).toBe(root);
-  });
-
-  test("gives the repository's root when no folder up to it holds one", () => {
-    const root = treeOf('apps/api/src');
-
-    expect(nearestProjectFolder(root, join(root, 'apps/api/src'))).toBe(root);
-    expect(nearestProjectFolder(root, root)).toBe(root);
-  });
-
-  test('stops at the root: a bfloo folder above the repository is not its project', () => {
-    const outer = treeOf('bfloo', 'repo/apps');
-    const root = join(outer, 'repo');
-
-    expect(nearestProjectFolder(root, join(root, 'apps'))).toBe(root);
-  });
-
-  test('does not count a file named bfloo', () => {
-    const root = treeOf('apps/api');
-    writeFileSync(join(root, 'apps/api/bfloo'), 'not a folder');
-
-    expect(nearestProjectFolder(root, join(root, 'apps/api'))).toBe(root);
-  });
-
-  test('gives real paths: from a folder reached through a link, the real folder', () => {
-    const root = treeOf('apps/api/bfloo');
-    const reached = join(tempFolder(), 'link');
-    symlinkSync(join(root, 'apps/api'), reached);
-
-    expect(nearestProjectFolder(root, reached)).toBe(join(root, 'apps/api'));
-  });
-});
 
 describe('folderInRepository', () => {
   test("gives an empty path for the repository's root itself", () => {

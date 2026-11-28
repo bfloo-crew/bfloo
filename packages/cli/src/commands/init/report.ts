@@ -118,8 +118,9 @@ export function planNotes(plan: Plan): Line[] {
  *   is a warning or a failure; `dry run` in yellow with `--dry-run`) and `wrote` the config, or
  *   `would write` it;
  * - the notes that are failures, then those that are warnings, right under it;
- * - the rows (database, environment) and the other notes (what was found, what git says and init
- *   did), unless the person confirmed the plan, which showed what was found and the rows (a
+ * - the rows (database, schemas, environment) and the other notes (what was found, that the
+ *   schemas are a starting point when the person wasn't asked which, what git says and init did),
+ *   unless the person confirmed the plan, which showed what was found and the rows (a
  *   confirmed run shows only what git said once the config was written);
  * - with `--dry-run`, the file's text, a line each behind an edge and never wrapped, and a dim
  *   line that nothing was written;
@@ -136,7 +137,7 @@ export function planNotes(plan: Plan): Line[] {
 export function renderInit(plan: Plan, ending: Ending): Text {
   // 1. Every note: what was found, then what git said, and init did. The person who confirmed
   // the plan saw the first; the verdict still counts them
-  const found = notesBefore(plan);
+  const found = [...notesBefore(plan), ...schemaNotes(plan)];
   const git = gitNotes(plan);
   const shown = ending.confirmed ? git : [...found, ...git];
   const worrying = (note: Note) => note.mark === 'fail' || note.mark === 'warn';
@@ -262,6 +263,20 @@ export interface JsonEngine {
   name: 'postgresql';
 }
 
+/**
+ * The schemas a project's database compares, in `bfloo init --json`. Never read from the database:
+ * init never connects, so a list that was not asked for is a starting point to check.
+ */
+export interface JsonSchemas {
+  /** The schemas, as the config lists them. */
+  names: string[];
+  /**
+   * Where the list came from: `asked`, the person chose it on a terminal; `starting_point`, init
+   * wrote `public` (with `--yes`, `--json` or no terminal) for the person to check.
+   */
+  source: 'asked' | 'starting_point';
+}
+
 /** The document `bfloo init --json` gives once it could plan the config. */
 export interface InitJson {
   /** The project's folder, absolute. */
@@ -274,6 +289,8 @@ export interface InitJson {
   engine: JsonEngine;
   /** The database's name. */
   database: string;
+  /** The schemas the database compares, and where the list came from. */
+  schemas: JsonSchemas;
   /** The environment's name. */
   environment: string;
   /** The connection, as found and chosen. */
@@ -325,6 +342,7 @@ export function initJson(plan: Plan, ending: Ending): InitJson {
     written: ending.written,
     engine: { name: 'postgresql' },
     database: plan.database,
+    schemas: { names: plan.schemas, source: plan.schemasAsked ? 'asked' : 'starting_point' },
     environment: plan.environment,
     connection: {
       found: plan.source,
@@ -432,6 +450,7 @@ function rows(plan: Plan): Row[] {
         : ' (not set yet)';
   return [
     ['database', [asName(plan.database)]],
+    ['schemas', [...joinedWords(plan.schemas.map(asName))]],
     [
       'environment',
       [
@@ -444,6 +463,19 @@ function rows(plan: Plan): Row[] {
       ]
     ]
   ];
+}
+
+// The note about the schemas, when the person wasn't asked which to compare: the list is a starting
+// point to check, as init never connects and so never read the schemas from the database
+function schemaNotes(plan: Plan): Note[] {
+  return plan.schemasAsked
+    ? []
+    : [
+        {
+          mark: 'warn',
+          words: say`The schemas to compare, ${joinedWords(plan.schemas.map(asName))}, are a starting point, not read from your database (${asCommand('bfloo init')} never connects): check them in ${asPath(plan.config)}, and list every schema your migrations make`
+        }
+      ];
 }
 
 // The notes about what was found, which a person reads before saying yes: what couldn't be read,

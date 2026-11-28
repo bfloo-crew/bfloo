@@ -75,8 +75,8 @@ inputs:
     default: ''
   database:
     description: >-
-      The database this run checks, by its name in the project's config; only accepted dangers
-      naming it, or no database, apply.
+      The database this run checks, by its name in the project's config; its schemas and version
+      are the ones the review uses, and only accepted dangers naming it, or no database, apply.
     required: false
     default: ''
   github-token:
@@ -221,7 +221,8 @@ runs:
         if [ -n "$ENGINE_VERSION" ]; then args+=(--engine-version "$ENGINE_VERSION"); fi
 
         # 3. The run, its exit code kept so the steps after it still run: 0 passed, 1 failed (a
-        # danger nothing accepts), 2 a wrong call (a bad option, a config with problems), 4 a
+        # danger nothing accepts), 2 a wrong call (a bad option, no config or a config with
+        # problems, databases that list different schemas, none of the listed schemas found), 4 a
         # review that could not be made. What it says on stderr goes to a file first, then to the
         # log
         cd "$WORKING_DIRECTORY"

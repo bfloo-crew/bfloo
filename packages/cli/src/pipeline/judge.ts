@@ -1,9 +1,10 @@
 // What `bfloo review` and `bfloo gate` both do between finding the commits and building their
-// record, in the two halves the gate's target read separates (as of 2026-11-23): the migrations
-// replayed, or the run ended as one that could not be made (a replay that stopped, or one that made
-// no tables, as of 2026-11-23); and what the head's migrations did judged. Each command's own
-// steps (the gate reaching its target first and reading it after, the review's merge base, files
-// and comment) stay in the command, around these
+// record, in the halves the gate's target read separates (as of 2026-11-23): the migrations
+// replayed, or the run ended as one that could not be made (a replay that stopped); the run ended
+// when the replay made no tables, which a command asks once every database is read (as of
+// 2026-11-28); and what the head's migrations did judged. Each command's own steps (the gate
+// reaching its target first and reading it after, the review's merge base, files and comment) stay
+// in the command, around these
 
 import { type Acceptance, acceptingOf } from '../acceptance/accepting.ts';
 import { diffSnapshots } from '../diff/compare.ts';
@@ -43,22 +44,80 @@ export interface Judged extends Acceptance {
 
 /**
  * Tells a replay that made nothing to compare: neither snapshot, the base's or the head's, holds a
- * table or a table left out (a migration tool's own bookkeeping table is one, so a project whose
- * tool made only that is not this). A migrate command that does nothing, or one that migrates a
- * database other than the one it was given, ends like this at both commits with exit code 0 and
- * would pass for ever. A first migration (tables at the head alone) and tables dropped (at the
- * base alone) are not this. Enum types are not looked at: a migrate command whose only work is
- * `CREATE TYPE` is refused too (a choice, as of 2026-11-23: a project's migrations make tables).
- * Pure.
+ * table or a table left out, in the schemas compared (a migration tool's own bookkeeping table is
+ * one when it is kept in one of them, so a project whose tool made only that is not this; a table
+ * in a schema the config does not list is not seen, and nor is one in bfloo's own namespace, which
+ * every read takes beside the list and which a throwaway given may hold). A migrate command that
+ * does nothing, or one that migrates a database other than the one it was given, ends like this at
+ * both commits with exit code 0 and would pass for ever. A first migration (tables at the head
+ * alone) and tables dropped (at the base alone) are not this. Enum types are not looked at: a
+ * migrate command whose only work is `CREATE TYPE` is refused too (a choice, as of 2026-11-23: a
+ * project's migrations make tables). Pure.
  *
  * @param replayed - The database after each commit (`replayShown`).
+ * @param schemas - The schemas compared: the config's list for the run's database.
  * @returns `true` when the four lists, the tables and the left-out tables at each commit, are all
- * empty.
+ * empty once only the tables in `schemas` are counted.
  */
-export function madeNoTables(replayed: Replayed): boolean {
+export function madeNoTables(replayed: Replayed, schemas: readonly string[]): boolean {
+  // A table counts when its schema is one of those compared
+  const compared = new Set(schemas);
   return [replayed.before, replayed.after].every(
-    ({ snapshot }) => snapshot.tables.length === 0 && snapshot.leftOut.length === 0
+    ({ snapshot }) =>
+      !snapshot.tables.some(({ namespace }) => compared.has(namespace)) &&
+      !snapshot.leftOut.some(({ namespace }) => compared.has(namespace))
   );
+}
+
+/**
+ * Ends a run whose migrate command made no tables in the schemas compared (`madeNoTables`) as one
+ * that could not be made: exit 4, `replay_failed`, since a command that does nothing is no pass
+ * and there is nothing to compare. A command calls it after `replayOrRefuse` and after its own
+ * refusal of a run in which none of the schemas listed is in a database read (a name misspelt, or
+ * a schema never made), so that refusal comes first; a gate calls it once its target is read too,
+ * so a target that holds a listed schema does not turn a command that does nothing into drift (as
+ * of 2026-11-28). The checklist is finished by the command first. Pure.
+ *
+ * @param input - What the run has.
+ * @param input.replayed - The database after each commit (`replayOrRefuse`).
+ * @param input.schemas - The schemas compared: the config's list for the run's database.
+ * @param input.options - The options the problem names: the migrate command, the name of the start
+ * and the variable the address was passed in.
+ * @param input.startCommit - Where the replay started.
+ * @param input.headCommit - The head's full hash.
+ * @param input.headName - The head as the report names it.
+ * @param input.given - What a gate's commands were given, as data; left out for a review.
+ * @param input.format - `text` for a person, `json` when the command was given `--json`.
+ * @param input.command - The command that is running.
+ * @param input.checklistShown - Whether a checklist was shown, so the error follows a blank line.
+ * @returns The refusal, said in the form asked for; or `undefined` when the replay made tables in
+ * the schemas compared.
+ */
+export function noTablesRefusal(input: {
+  replayed: Replayed;
+  schemas: readonly string[];
+  options: Pick<PipelineOptions, 'start' | 'migrate' | 'urlVariable'>;
+  startCommit: string;
+  headCommit: string;
+  headName: string;
+  given?: EnvironmentGiven;
+  format: Format;
+  command: RunCommand;
+  checklistShown: boolean;
+}): Outcome | undefined {
+  // Tables were made: nothing to refuse
+  if (!madeNoTables(input.replayed, input.schemas)) return undefined;
+
+  // A command that made none is the run's problem, said as a replay that failed
+  const { options } = input;
+  const problem = noTablesProblem({
+    command: options.migrate,
+    base: { name: options.start, commit: input.startCommit },
+    head: { name: input.headName, commit: input.headCommit },
+    ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable }),
+    ...(input.given === undefined ? {} : { given: input.given })
+  });
+  return refusal('replay_failed', [problem], input.format, input.command, input.checklistShown);
 }
 
 /**
@@ -75,6 +134,9 @@ export function madeNoTables(replayed: Replayed): boolean {
  * and why (`ReplayExpectation`): the database a gate checks, or for a review what
  * `chooseReviewMajor` chose, which a database given may leave to that database's own major. It
  * chooses the image bfloo starts and is what the throwaway's own major is held to.
+ * @param input.schemas - The schemas to compare: the config's list for the database the run
+ * checks, which every snapshot of the replay reads and the emptiness check counts the tables of
+ * (as of 2026-11-28).
  * @param input.repo - The repository's root.
  * @param input.startCommit - Where the replay starts: the merge base for a review, the commit
  * deployed for a gate.
@@ -93,9 +155,9 @@ export function madeNoTables(replayed: Replayed): boolean {
  * @param input.readVersion - What reads the throwaway server's version (`readServer` when left
  * out); a spec gives a fake.
  * @returns The database after each commit and the PostgreSQL version it ran on; or what the run
- * ends with: a run that could not be made, said in the form asked for, as a replay that stopped,
- * a throwaway on another PostgreSQL major than expected, or a migrate command that made no tables
- * (`madeNoTables`: exit 4, `replay_failed`).
+ * ends with: a run that could not be made, said in the form asked for, as a replay that stopped or
+ * a throwaway on another PostgreSQL major than expected. A migrate command that made no tables is
+ * not judged here: the command does it once every database is read (`noTablesRefusal`).
  */
 export async function replayOrRefuse(input: {
   options: Pick<
@@ -103,6 +165,7 @@ export async function replayOrRefuse(input: {
     'start' | 'startOption' | 'migrate' | 'install' | 'urlVariable' | 'timeLimit' | 'engineImage'
   >;
   expected: ReplayExpectation;
+  schemas: readonly string[];
   repo: string;
   startCommit: string;
   headCommit: string;
@@ -129,6 +192,7 @@ export async function replayOrRefuse(input: {
       repo: input.repo,
       base: input.startCommit,
       head: input.headCommit,
+      schemas: input.schemas,
       command: options.migrate,
       shell: input.shell,
       environment: input.environment,
@@ -158,27 +222,8 @@ export async function replayOrRefuse(input: {
     };
   }
 
-  // 3. A replay that made no tables at either commit ends the run the same way: a command that
-  // does nothing is no pass, and there is nothing to compare
-  if (madeNoTables(replayed)) {
-    await shown?.finish();
-    const problem = noTablesProblem({
-      command: options.migrate,
-      base: { name: options.start, commit: input.startCommit },
-      head: { name: input.headName, commit: input.headCommit },
-      ...(options.urlVariable === undefined ? {} : { urlVariable: options.urlVariable }),
-      ...(input.given === undefined ? {} : { given: input.given })
-    });
-    return {
-      outcome: refusal(
-        'replay_failed',
-        [problem],
-        input.format,
-        input.command,
-        shown?.shows() === true
-      )
-    };
-  }
+  // 3. A replay that made tables or not is judged by the command once every database is read
+  // (`noTablesRefusal`)
   return replayed;
 }
 

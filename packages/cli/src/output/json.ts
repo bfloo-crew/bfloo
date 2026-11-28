@@ -14,13 +14,13 @@ import type { Text } from './types.ts';
  *
  * | `kind`                | When                                                      |
  * | --------------------- | --------------------------------------------------------- |
- * | `no_project`          | No `bfloo/config.yaml` in the folder or any above it      |
+ * | `no_project`          | No `bfloo/config.yaml` in the folder or any above it (a `bfloo review` needs one, as of 2026-11-28) |
  * | `unreadable`          | The config, or a folder on the way to it, can't be read   |
- * | `config`              | The config breaks a rule                                  |
+ * | `config`              | The config breaks a rule, or none of the schemas it lists is in the databases a `bfloo review` or `bfloo gate` replayed and read |
  * | `invalid_acceptances` | `bfloo/accepted-dangers.yaml` breaks a rule, read by `bfloo review` or `bfloo gate` |
  * | `unknown_environment` | `--env` names an environment the config doesn't have      |
  * | `unknown_database`    | `--db` names a database no environment covered lists      |
- * | `invalid_option`      | An option's value breaks its rule, as a name or a folder  |
+ * | `invalid_option`      | An option's value breaks its rule, as a name or a folder; a `bfloo review` whose databases name different PostgreSQL majors or schemas |
  * | `project_exists`      | `bfloo init` where a project is already                   |
  * | `inside_project`      | `bfloo init` in a folder of another project, above        |
  * | `write_failed`        | `bfloo init` couldn't write the config, or `bfloo review` or `bfloo gate` a file |

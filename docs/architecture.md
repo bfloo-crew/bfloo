@@ -214,8 +214,9 @@ this list: a change that adds, moves or removes a file updates it.
   shows, pure; `ping`'s takes each connection's `Checked`, whose `next` is what to do about a
   failure). A command that asks holds its questions too, as `init` does: `constants.ts` (its defaults and fallback), `types.ts` (the plan its
   files share), `database-name.ts` (the first database's name, made from the project's folder's
-  name to fit the config's rule for a name), `questions.ts` (the questions, given `ask`), then `report.ts` and `command.ts`.
-  `review/` holds `options.ts` (the options
+  name to fit the config's rule for a name), `questions.ts` (the questions, given `ask`: the
+  address, the variable, the schemas to compare, the plan confirmed), then `report.ts` and
+  `command.ts`. `review/` holds `options.ts` (the options
   checked, pure, on top of `pipeline`'s), `report.ts` (the text of a review, built from the
   `output` and `report` pieces: the verdict, the direction, the counts, the tree, the next step
   and the footer; and the exit code of its record) and `command.ts` (`bfloo review`: the
@@ -223,11 +224,13 @@ this list: a change that adds, moves or removes a file updates it.
   base, where the replay starts, then the replay and the judgment (`diff`, `findings` and the
   accepted dangers, `pipeline`'s `judge.ts`) and the record (`review`), the files written;
   the head's name shown is the current branch for a head given as `HEAD`; its checklist on stderr
-  is `pipeline`'s). It needs no config: one found from where it runs, if sound, is used to
-  check `--db` and the databases the accepted dangers name (as of 2026-11-23, with the option
-  `--db` in `options.ts`) and to supply each database's `version`, which `pipeline`'s
-  `review-major.ts` chooses the major from (`options.ts` also holds `--engine-version`; as of
-  2026-11-25); a config with problems or that can't be read ends the run at once as a wrong call,
+  is `pipeline`'s). It needs the config, found from where it runs (as of 2026-11-28; a folder with
+  none is a wrong call, `pipeline`'s `review-schemas.ts`): it checks `--db` and the databases the
+  accepted dangers name (as of 2026-11-23, with the option `--db` in `options.ts`) and supplies
+  each database's `version`, which `pipeline`'s `review-major.ts` chooses the major from
+  (`options.ts` also holds `--engine-version`; as of 2026-11-25), and its `schemas`, which
+  `review-schemas.ts` chooses the list from, and which every snapshot of the run reads; a config
+  with problems or that can't be read ends the run at once as a wrong call,
   exit code 2, said as every command says it (`program/without-config.ts`; as of 2026-11-27). The
   accepted dangers are read and checked after the commits are found and before the replay. What
   its text shares with the gate's is in `report` (as of 2026-11-20).
@@ -319,7 +322,15 @@ this list: a change that adds, moves or removes a file updates it.
   `--engine-image` or else the table's; as of 2026-11-25), `review-major.ts` (pure: which major
   a review replays on, by the option, the config's keys, the database given or the default, the
   keys that disagree a wrong call, and where it came from as the footer's words;
-  `chooseReviewMajor`, `databaseKeysOf`, `majorSourceWords`; as of 2026-11-25), `types.ts`
+  `chooseReviewMajor`, `databaseKeysOf`, `majorSourceWords`; as of 2026-11-25),
+  `review-schemas.ts` (pure, beside it, the same shape: which schemas a review compares, the
+  `schemas` of the databases it replays taken as sets, lists that differ a wrong call naming each
+  database and its list, and a review with no config a wrong call whose next step is `bfloo init`;
+  `chooseReviewSchemas`, `databaseSchemasOf`, `needsConfig`; as of 2026-11-28),
+  `compared-schemas.ts` (what both commands say of the schemas compared as words: a list of names
+  said whole with commas, `commaWords`, and `noneListedProblem`, the refusal of a run in which none
+  of the listed schemas is in any database it read, which the review says as a wrong call and the
+  gate as a run that could not be made; as of 2026-11-28), `types.ts`
   (`PostgresMajor`, the four majors; `ExpectedMajor`, the major a replay must run on and its
   `MajorCause`, a tagged union; `ReplayExpectation`, that or `follows` a database given, whose
   major is read when it answers; as of 2026-11-25; `RunProblem`: a run
@@ -335,23 +346,25 @@ this list: a change that adds, moves or removes a file updates it.
   written as a `--json` message, exit code 4; a blank line first when a checklist was shown),
   `write.ts` (a file written, or why not, as a problem of its own), `accepted-dangers.ts` (the
   project's accepted dangers read before anything slow runs, as of 2026-11-23: the project's folder
-  in the repository, from its config for the gate and by the nearest `bfloo/` from where a review
-  runs, the file read as the head commit holds it through `acceptance`, and a run ended with exit
+  in the repository, the folder of the config the command read for the gate and the review alike,
+  the file read as the head commit holds it through `acceptance`, and a run ended with exit
   code 4 for a file with problems, as the numbered list of `output`'s `problem-list.ts` or as
   `invalid_acceptances` in `--json`; the base's file read too, only to tell which entries the head
   holds that the base already did, `earlier`, which never stops a run; it also reports `exists`
   (the head holds the file) and `uncommitted` (the working folder's file differs from the head
   commit's, through `lib/git.ts`'s `differsFromCommit`; as of 2026-11-23)), and `judge.ts`, the
-  steps both commands take after they have found the commits, in the two halves the gate's target
+  steps both commands take after they have found the commits, in the halves the gate's target
   read separates (as of 2026-11-23): `replayOrRefuse`, the migrations replayed through
   `replaying.ts` on the major it is given (`expected`: the major and why, the gate's database or
   the default for a review, as of 2026-11-25; it chooses the image: the person's, else the
-  table's) or the run ended as one that could not be made (a replay that stopped, a throwaway on
-  another major than expected, or one that made no tables at either commit, `madeNoTables`:
-  neither snapshot holds a table or a left-out table; as of 2026-11-23), with the checklist
-  finished (it is given the shell bfloo's own programs run with and the environment the team's
-  commands start from apart, and, for a gate, the names it gave as data, which an error that
-  names a command says: `EnvironmentGiven`, in `types.ts`; as of 2026-11-23); and `judge`, pure,
+  table's) or the run ended as one that could not be made (a replay that stopped, or a throwaway
+  on another major than expected), with the checklist finished (it is given the shell bfloo's own
+  programs run with and the environment the team's commands start from apart, and, for a gate,
+  the names it gave as data, which an error that names a command says: `EnvironmentGiven`, in
+  `types.ts`; as of 2026-11-23); `noTablesRefusal`, which each command asks once every database is
+  read, after its refusal of a run with none of the listed schemas: a migrate command that made no
+  tables at either commit (`madeNoTables`: neither snapshot holds a table or a left-out table in
+  the schemas compared), so the gate reads its target first (as of 2026-11-28); and `judge`, pure,
   the two snapshots compared as one database, the findings, the accepted dangers matched to them
   through `acceptance` (the gate asks for a match by the final type of a type change, as data
   given to `judge`; as of 2026-11-23), each snapshot's left-out tables and the server's version,
@@ -506,7 +519,11 @@ this list: a change that adds, moves or removes a file updates it.
   `said`, `mappings` (`strict`, `named`, and `unknownKeys`, what a mapping says of a key it doesn't
   know), `renamed` (the fix that renames an unknown key), `values`, `connection`, `file`, and
   `issues`, a schema's issues as problems placed where a person looks, which the accepted dangers'
-  reader uses too, as of 2026-11-23), `rules.ts` (what the schema can't see),
+  reader uses too, as of 2026-11-23), `rules/` (what the schema can't see, as of 2026-11-28: a
+  `registry.ts`, the table of the rules in the order `readConfig` runs them, `types.ts` (what a row
+  is) and one file a rule: `unlisted-databases.ts`, `listed-schemas.ts`, among it the schema names
+  a database may not list, read from the snapshot's `OWN_SCHEMAS` so the two are one rule,
+  `reserved-keys.ts` and `addresses-with-passwords.ts`),
   `read.ts` (YAML, then the schema, then the rules), `first.ts` (a project's first config, built
   from its names and connection), `write.ts` (a config as the file's text, with its comments).
 - **`acceptance`** (as of 2026-11-23), the file of dangers a project accepts,
@@ -551,15 +568,15 @@ this list: a change that adds, moves or removes a file updates it.
   `REASON_MAX_LENGTH`; as of 2026-11-23), and
   `real-findings.unit.spec.ts` (the spec that takes the findings from `findingsOf` over real
   changes, `findings/danger-changes.fixtures.ts`, so a fact a rule renames breaks matching there).
-  It uses `config`'s schema helpers, so a file's problems read as the config's do, and `pipeline/accepted-dangers.ts` finds the project's folder
-  and ends a run with the problems.
+  It uses `config`'s schema helpers, so a file's problems read as the config's do, and
+  `pipeline/accepted-dangers.ts` finds the project's folder and ends a run with the problems.
 - **`project`**: `constants.ts` (the folder a project keeps its files in, and where the config
   sits), `find.ts` (the config found upward from
   the folder bfloo runs in, what a path in it means, and a path as a person is shown it),
   `load.ts` (the config read through `config`), `targets.ts` (the environments and databases a
   command covers, as `--env` and `--db` choose), `in-repository.ts` (where a project's folder is
-  in a repository by real paths: the nearest folder with a `bfloo/` for a run with no config, and
-  a folder's path from the root with `/`, as of 2026-11-23), `create.ts` (a new project on disk:
+  in a repository by real paths: a folder's path from the root with `/`, as of 2026-11-23),
+  `create.ts` (a new project on disk:
   where it may start, its first config written whole or not at all, and the `.env` files of the
   folders above it), `gitignore.ts` (what git says of a project's file, and the `.gitignore` given
   lines, through `lib/git.ts`).
@@ -613,13 +630,13 @@ this list: a change that adds, moves or removes a file updates it.
   references, in `references`. `readSnapshot` and `readSnapshotIn` have no every-schema path: the
   list is their argument; a name PostgreSQL owns in it reads nothing), `order.ts` (`byBytes`, the
   byte order names are sorted in, which the diff, the review and the references use),
-  `all-schemas.ts` (transitional, until the config's list of schemas replaces it in the next
-  commit of #70, which deletes it: the one every-schema read, the snapshot of every schema the
-  database has, the schemas read first in the same transaction, which the replay and the gate's
-  target read use). What a change committed during the read can still do is in `readSnapshotIn`'s
-  doc. The snapshot leaves out the built-in list every comparison
-  leaves out (bfloo's namespace, the tables and enum types extensions created, the migration
-  tools' bookkeeping tables) and records the tables in `leftOut` (as of 2026-11-12). An index that
+  What a change committed during the read can still do is in `readSnapshotIn`'s doc. Every read of
+  a run takes the config's list and bfloo's own namespace beside it (`replay` and the gate's
+  target read); the every-schema read of the specs that make schemas of their own is
+  `test/snapshot.fixtures.ts`'s (as of 2026-11-28). The snapshot leaves out the built-in list every
+  comparison leaves out (bfloo's namespace, the tables and enum types extensions created, the
+  migration tools' bookkeeping tables) and records the tables in `leftOut` (as of 2026-11-12). An
+  index that
   a primary key, a unique or an exclusion constraint made is left out, as the constraint tells it
   (the constraint keeps the oid of that index, so a diff within one database tells an index
   adopted by `ADD CONSTRAINT ... USING INDEX` from one dropped),
@@ -640,9 +657,13 @@ this list: a change that adds, moves or removes a file updates it.
   caller says they start from, never from the shell git and docker run with, as of 2026-11-23, and
   the address and password blanked out of their output by `@bfloo/database`'s `hideSecrets`, as of
   2026-11-21), `step.ts` (one command run in a checkout, and a failure told as data: which command,
-  where, how it ended, its output; `pipeline/replay-problem.ts` says it in words, as of 2026-11-21), `replay.ts` (`replayMigrations`: the database checked to hold no tables, the base and
-  head checked out, the team's install and migrate commands run at each, a snapshot read after
-  each; a schema, type, view or function the database holds besides is not looked for; an
+  where, how it ended, its output; `pipeline/replay-problem.ts` says it in words, as of
+  2026-11-21), `replay.ts` (`replayMigrations`: the database checked to hold no tables in the
+  schemas compared, every one named in the problem, a migration tool's and an extension's included,
+  as of
+  2026-11-28; the base and head checked out, the team's install and migrate commands run at each,
+  a snapshot read after each, of the schemas compared and bfloo's own namespace; a table in
+  another schema, a type, view or function the database holds besides is not looked for; an
   `onStart` the caller gives is told as each commit's run begins, which is how `pipeline` shows a
   step of the checklist for each; the checkouts of a killed run swept first, by
   `lib/worktree.ts`'s `sweepCheckouts`, as of 2026-11-23). It sits
@@ -801,6 +822,8 @@ this list: a change that adds, moves or removes a file updates it.
   (`match`), its entry's path, line, reason, whether it is new and, for a final-type match, the
   entry's `from`, and the database the run checked, as of 2026-11-23;
   `countsOf`, the counts including how many were accepted, which the gate's record reuses),
+  `schemas.ts` (`schemasOf`: which schemas a run compared, which the databases it read have and it
+  did not compare, and which listed ones none has, the record's `schemas`, as of 2026-11-28),
   `record-json.ts`
   (`recordJson`: either record as the JSON document of `--json` and `--record`, every key at
   every depth in snake_case, `formatVersion` as `format_version`, values untouched; the record's
@@ -854,7 +877,9 @@ this list: a change that adds, moves or removes a file updates it.
   processes shows (as of 2026-11-12).
 - **`test`**, test only: the fixtures shared across folders, such as `stacks.fixtures.ts`
   (what every stack's spec shares: a stack's SQL read as text, and a listing of what a database
-  holds, made from the catalog and from a snapshot), `server-version.fixtures.ts`
+  holds, made from the catalog and from a snapshot), `snapshot.fixtures.ts` (the snapshot of every
+  schema a test's database has, for the specs that make schemas of their own; a run never reads
+  every schema), `server-version.fixtures.ts`
   (the version of the run's server for the command specs, masked out of their expected texts), and
   `node-trees.fixtures.ts` with `node-trees.unit.spec.ts` (a node tree written on 16 rewritten to
   read on another major, for the specs that pin stored forms). A stack's two SQL files, its schema at a
@@ -865,7 +890,7 @@ this list: a change that adds, moves or removes a file updates it.
   words, as of 2026-11-21), `read.ts` (the reading), `write.ts` (a value as text, with comments).
 - **`lib/utils`**, one topic a file: `constants.ts` (their settings), `english.ts` (text written as
   a sentence is), `mapping.ts` (a value read from a file that is a mapping), `nearest.ts` (what a
-  mistyped word meant).
+  mistyped word meant), `nodes.ts` (every value of a document with its path).
 
 ## What each area may import
 
@@ -884,7 +909,7 @@ keeps to the areas, but is free of the modules column.
 | `lib/worktree.ts` | lib/git.ts, lib/process.ts                                                                                                            | `node:fs`, `node:os`, `node:path`, `node:process`                                                                                |
 | `output`          | lib/problems.ts                                                                                                                       | `@bfloo/terminal`, `@bfloo/words`                                                                                                |
 | `manual`          | nothing                                                                                                                               |                                                                                                                                  |
-| `config`          | manual, output, lib/yaml, lib/problems.ts, lib/utils                                                                                  | `@bfloo/database`, `@bfloo/words`, `zod`                                                                                         |
+| `config`          | manual, output, lib/yaml, lib/problems.ts, lib/utils, snapshot                                                                        | `@bfloo/database`, `@bfloo/words`, `zod`                                                                                         |
 | `acceptance`      | config, findings, review, project, manual, output, lib/git.ts, lib/yaml, lib/problems.ts, lib/utils                                   | `@bfloo/words`, `zod`                                                                                                            |
 | `project`         | config, lib/problems.ts, lib/git.ts, lib/utils                                                                                        | `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:path`                                                                      |
 | `variables`       | config, project                                                                                                                       | `@bfloo/database`, `@bfloo/error-code`, `@bfloo/words`, `node:fs`, `node:util`                                                   |
@@ -946,7 +971,7 @@ keeps to the areas, but is free of the modules column.
 | Those versions in words, `16` or `15 to 18`     | `variables/version-range.ts`                                   |
 | What `--env` and `--db` cover                   | `project/targets.ts`                                           |
 | Where the config is found, read, and checked    | `project/find.ts`, `project/load.ts`, then `config/read.ts`    |
-| A config message                                | beside its rule: `config/schema/`, or `config/rules.ts`        |
+| A config message                                | beside its rule: `config/schema/`, or `config/rules/`          |
 | How many problems are shown                     | `output/constants.ts`                                          |
 | The folder of the manual                        | `manual/constants.ts` (`MANUAL_FOLDER`)                        |
 | What an exit code means                         | `output/types.ts`                                              |
@@ -1049,8 +1074,9 @@ says so (as of 2026-11-22).
   `task?.succeed('Pulled in 14 s')`, and `await shown?.finish()` before the command returns. A
   question is one line too: `await context.ask?.(textQuestion({ text: 'Name', default: 'main' }))`,
   `undefined` where no one can answer, so the command takes its option or its guess instead.
-- **A config rule**: a function in `config/rules.ts`, run by `readConfig`. A fourth rule turns the
-  file into a `rules/` folder: a `registry.ts` and one file per rule.
+- **A config rule**: a file in `config/rules/` named for it, and a row in its `registry.ts`, which
+  `readConfig` runs (four since #70: the databases a connection names, the schemas a database
+  lists, the reserved keys and the passwords).
 - **An area**: a decision, made in the table of `packages/cli/eslint.config.js` and on this page
   together. Code moves up into an area only when a second area needs it, and no folder exists
   before its first file.

@@ -1,10 +1,11 @@
-// `readSnapshot` (here `readSnapshotOfAllSchemas`) on the three things PostgreSQL 18 adds to a column and a constraint, which the
-// snapshot reads as fields (as of 2026-11-25): a generated column's kind (`generatedKind`, stored or
-// virtual) and its expression for a virtual column too, the validity of a column's NOT NULL
-// (`notNullValidated`) and whether a constraint is enforced (`enforced`). The first suite runs on
-// every major and proves what 15 to 17 read (a stored column's kind, a NOT NULL that is validated,
-// a constraint that is enforced), the second on 18 and later, which have the kinds themselves. What
-// PostgreSQL does with each kind is `postgres-18.integration.spec.ts`'s
+// `readSnapshot` (here `readSnapshotOfEverySchema`) on the three things PostgreSQL 18 adds to a
+// column and a constraint, which the snapshot reads as fields (as of 2026-11-25): a generated
+// column's kind (`generatedKind`, stored or virtual) and its expression for a virtual column too,
+// the validity of a column's NOT NULL (`notNullValidated`) and whether a constraint is enforced
+// (`enforced`). The first suite runs on every major and proves what 15 to 17 read (a stored
+// column's kind, a NOT NULL that is validated, a constraint that is enforced), the second on 18 and
+// later, which have the kinds themselves. What PostgreSQL does with each kind is
+// `postgres-18.integration.spec.ts`'s
 
 import { describe, expect, test } from 'bun:test';
 
@@ -13,12 +14,12 @@ import { settingsOf } from '@bfloo/database/test/postgres.fixtures';
 import { type DatabaseConnection, describePostgres, freshDatabase } from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
-import { readSnapshotOfAllSchemas } from './all-schemas.ts';
+import { readSnapshotOfEverySchema } from '../test/snapshot.fixtures.ts';
 import type { SnapshotTable } from './types.ts';
 
 // The table of a test's database named so, read as the CLI reads it, or the test fails with why
 async function tableOf(connection: DatabaseConnection, name: string): Promise<SnapshotTable> {
-  const read = await readSnapshotOfAllSchemas(settingsOf(connection));
+  const read = await readSnapshotOfEverySchema(settingsOf(connection));
   if ('problem' in read) {
     throw new Error(plain(failureSentence(read.problem)));
   }

@@ -23,7 +23,7 @@ import { plain } from '@bfloo/words';
 
 import { diffSnapshots } from '../diff/compare.ts';
 import { onServer } from '../test/node-trees.fixtures.ts';
-import { readSnapshotOfAllSchemas } from './all-schemas.ts';
+import { readSnapshotOfEverySchema } from '../test/snapshot.fixtures.ts';
 import { CONSTRAINTS } from './catalog.ts';
 import { PRINT_SETTINGS } from './constants.ts';
 import { readSchemasIn, readSnapshot, readSnapshotIn } from './read.ts';
@@ -45,7 +45,7 @@ async function snapshotOf(
   connection: DatabaseConnection,
   login: { user?: string; password?: string } = {}
 ): Promise<Snapshot> {
-  const read = await readSnapshotOfAllSchemas(settingsOf(connection, undefined, login));
+  const read = await readSnapshotOfEverySchema(settingsOf(connection, undefined, login));
   if ('problem' in read) {
     throw new Error(plain(failureSentence(read.problem)));
   }

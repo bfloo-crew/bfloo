@@ -5,10 +5,14 @@ migration tool (Prisma, Drizzle, Rails, Django, plain SQL); the Action replays y
 throwaway PostgreSQL, compares the database's structure before and after, and comments on the pull
 request what they do. A migration that loses data or can fail a deploy fails the check.
 
-The Action runs [`bfloo review`](review.md) for you. It needs no `bfloo/config.yaml`, but one that
-is there must be sound: a config with problems ends the review at once as
-[a wrong call](review.md#a-config-with-problems), and the step fails with the problems listed. It
-has no mode for [`bfloo gate`](gate.md): the gate belongs in your deploy pipeline, which you write.
+The Action runs [`bfloo review`](review.md) for you. It needs your project's
+[`bfloo/config.yaml`](config.md) in the repository, committed: it says which schemas to compare
+([`bfloo init`](init.md) writes it). A repository with none ends the review at once as
+[a wrong call](review.md#a-review-needs-a-config), and a config with problems as
+[another](review.md#a-config-with-problems); the step fails with the reason listed. A config that
+lists different schemas for its databases does too, unless the `database` input names one
+([which schemas](review.md#which-schemas-it-compares)). The Action has no mode for
+[`bfloo gate`](gate.md): the gate belongs in your deploy pipeline, which you write.
 
 ## What it does
 
@@ -85,15 +89,6 @@ dangers:
 - `-` **`nickname`**: column removed
 
 </details>
-
-<details>
-<summary>Not compared (1)</summary>
-
-bfloo did not compare these tables.
-
-- `drizzle.__drizzle_migrations`: named as a migration tool's own table (`Drizzle`).
-
-</details>
 ````
 
 The first line is a marker GitHub does not show, which the Action finds its comment by, so each
@@ -139,15 +134,6 @@ triggers, sequences, policies, roles, grants and rows. Replayed on PostgreSQL 16
 ### `users`
 
 - `-` **`nickname`**: column removed
-
-</details>
-
-<details>
-<summary>Not compared (1)</summary>
-
-bfloo did not compare these tables.
-
-- `drizzle.__drizzle_migrations`: named as a migration tool's own table (`Drizzle`).
 
 </details>
 ```
@@ -343,6 +329,9 @@ What your migrate command must do is on [its own page](migrate-command.md).
 ## See also
 
 - [`bfloo review`](review.md), the command the Action runs.
+- [A Supabase project](review.md#a-supabase-project) and
+  [a Neon database](review.md#a-neon-database): the platform's image or branch as the throwaway
+  database.
 - [Findings](findings.md), every finding the comment can hold.
 - [Exit codes](exit-codes.md) and [JSON output](json.md).
 - [How it works](how-it-works.md).

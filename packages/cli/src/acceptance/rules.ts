@@ -104,8 +104,8 @@ export function dangerSignature(
  *
  * @param file - The accepted dangers' file, read as YAML.
  * @param databases - The names of the config's databases, which an entry's `database` must be one
- * of; left out where no config is found, as `bfloo review` needs none: no name is checked then,
- * beside the naming rule.
+ * of; left out for the base's file, whose config is not read: no name is checked then, beside the
+ * naming rule.
  * @returns The entries that have no problem, in the order of the file, and every problem, in the
  * order of the file; the entries are all the file holds only when there is no problem.
  */

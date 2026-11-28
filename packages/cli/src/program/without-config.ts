@@ -32,7 +32,7 @@ export const NO_PROJECT = say`No Bfloo project here: no ${asPath(CONFIG_FILE)} i
  *
  * | `found`      | Says                                                         | JSON `kind`  |
  * | ------------ | ------------------------------------------------------------ | ------------ |
- * | `none`       | {@link NO_PROJECT}, and how to start one (text only)         | `no_project` |
+ * | `none`       | {@link NO_PROJECT}, and how to start one (text only; a review says it itself) | `no_project` |
  * | `unreadable` | What can't be read, its path from where bfloo runs, and why  | `unreadable` |
  * | `problems`   | Every problem, numbered, as an error that ends with the link to every option (`renderProblems`), its file relative to the folder bfloo runs in | `config`     |
  *

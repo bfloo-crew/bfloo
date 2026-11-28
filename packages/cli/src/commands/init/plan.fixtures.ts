@@ -5,8 +5,8 @@ import type { Plan } from './types.ts';
 
 /**
  * Makes a plan: `shop` and `local` in a project at `/work/shop`, run there, reading DATABASE_URL
- * from `.env.local`, which git doesn't keep out yet, nothing else found; any field replaced by the
- * one given.
+ * from `.env.local`, which git doesn't keep out yet, nothing else found, comparing `public`, which
+ * the person was asked; any field replaced by the one given.
  *
  * @param changes - The fields to replace.
  * @returns The plan.
@@ -17,6 +17,8 @@ export function planWith(changes: Partial<Plan> = {}): Plan {
     where: '.',
     config: 'bfloo/config.yaml',
     database: 'shop',
+    schemas: ['public'],
+    schemasAsked: true,
     environment: 'local',
     connection: { url: { env: 'DATABASE_URL' } },
     source: 'files',

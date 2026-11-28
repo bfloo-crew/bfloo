@@ -48,6 +48,7 @@ const KEYS = [
   'column',
   'columns',
   'commit',
+  'compared',
   'constraint',
   'counts',
   'danger',
@@ -79,6 +80,7 @@ const KEYS = [
   'generation',
   'head',
   'identity',
+  'in_no_database',
   'includes',
   'index',
   'kind',
@@ -93,6 +95,7 @@ const KEYS = [
   'new',
   'no_inherit',
   'not_checked',
+  'not_compared',
   'not_null',
   'not_null_validated',
   'note',
@@ -117,6 +120,7 @@ const KEYS = [
   'references_namespace',
   'retyped',
   'rewrites',
+  'schemas',
   'sentence',
   'severity',
   'submodules',
@@ -356,6 +360,7 @@ describe('recordJson', () => {
       database: null,
       engine_version: '16.11',
       submodules: false,
+      schemas: { compared: ['public'], not_compared: [], in_no_database: [] },
       changes: [],
       findings: [],
       left_out: [],
@@ -372,6 +377,16 @@ describe('recordJson', () => {
       ],
       counts: { danger: 0, warning: 0, note: 0, accepted: 0 },
       outcome: 'passed'
+    });
+  });
+
+  test('writes the schemas as three lists of names, never an object keyed by a name', () => {
+    const schemas = { compared: ['public', 'Zed'], notCompared: ['auth'], inNoDatabase: ['Zed'] };
+
+    const json = recordJson(recordOf({ schemas }));
+
+    expect(json).toMatchObject({
+      schemas: { compared: ['public', 'Zed'], not_compared: ['auth'], in_no_database: ['Zed'] }
     });
   });
 
@@ -450,6 +465,7 @@ describe('recordJson', () => {
       database: null,
       engine_version: '16.11',
       submodules: false,
+      schemas: { compared: ['public'], not_compared: [], in_no_database: [] },
       changes: [],
       findings: [],
       left_out: [],

@@ -100,6 +100,7 @@ export function reviewRecordOf(input: ReviewInput): ReviewRecord {
     database: input.database ?? null,
     engineVersion: input.engineVersion,
     submodules: input.submodules,
+    schemas: input.schemas,
     changes: input.changes,
     findings,
     leftOut: mergedLeftOut(input.baseLeftOut, input.headLeftOut),

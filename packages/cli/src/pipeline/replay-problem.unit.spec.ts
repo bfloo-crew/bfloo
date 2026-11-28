@@ -140,7 +140,15 @@ describe('replayProblemOf: a command that failed', () => {
 describe('replayProblemOf: the other ways a replay stops', () => {
   test('says a database that isn’t empty, naming it and its place, never an address with a user', () => {
     const problem = replayProblemOf(
-      { found: 'not_empty', database: 'scratch', place: 'localhost:5432', tables: 2 },
+      {
+        found: 'not_empty',
+        database: 'scratch',
+        place: 'localhost:5432',
+        tables: [
+          { namespace: 'public', name: 'profiles' },
+          { namespace: 'public', name: 'orders' }
+        ]
+      },
       NAMES
     );
 
@@ -148,20 +156,45 @@ describe('replayProblemOf: the other ways a replay stops', () => {
     expect(fieldsOf(problem)).toEqual([
       ['database', 'scratch'],
       ['address', 'localhost:5432'],
-      ['holds', '2 tables']
+      ['holds', '2 tables in the schemas compared: public.profiles, public.orders']
     ]);
     expect(plain(problem.next)).toBe(
       'set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database: the replay runs your migrations on it.'
     );
   });
 
-  test('says one table in the singular', () => {
+  test('says one table in the singular, with its name', () => {
     const problem = replayProblemOf(
-      { found: 'not_empty', database: 'd', place: 'h:1', tables: 1 },
+      {
+        found: 'not_empty',
+        database: 'd',
+        place: 'h:1',
+        tables: [{ namespace: 'public', name: 'profiles' }]
+      },
       NAMES
     );
 
-    expect(fieldsOf(problem)[2]).toEqual(['holds', 'a table']);
+    expect(fieldsOf(problem)[2]).toEqual([
+      'holds',
+      'a table in the schemas compared: public.profiles'
+    ]);
+  });
+
+  test('names every table whole, however many, each marked as a name', () => {
+    const tables = Array.from({ length: 30 }, (_, index) => ({
+      namespace: 'app',
+      name: `table_${index}`
+    }));
+
+    const problem = replayProblemOf(
+      { found: 'not_empty', database: 'd', place: 'h:1', tables },
+      NAMES
+    );
+    const holds = problem.fields?.find(({ label }) => label === 'holds')?.value ?? [];
+
+    expect(plain(holds)).toContain('30 tables in the schemas compared: app.table_0, app.table_1,');
+    expect(plain(holds)).toEndWith('app.table_29');
+    expect(holds).toContainEqual({ text: 'app.table_29', style: 'name' });
   });
 
   test('says a database that could not be read, with the reason as it was given', () => {

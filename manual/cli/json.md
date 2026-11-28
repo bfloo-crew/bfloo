@@ -92,27 +92,28 @@ Every `kind`:
 
 | `kind`                | When                                                                                                                                                                                                                                                       |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `no_project`          | No `bfloo/config.yaml` in the folder or any folder above it                                                                                                                                                                                                |
+| `no_project`          | No `bfloo/config.yaml` in the folder or any folder above it (a `review` needs one: it says which schemas to compare)                                                                                                                                       |
 | `unreadable`          | The config, or a folder on the way to it, can't be read                                                                                                                                                                                                    |
-| `config`              | The config breaks a rule                                                                                                                                                                                                                                   |
+| `config`              | The config breaks a rule, or none of the schemas it lists is in the databases a `review` or `gate` replayed and read (the migrations ran)                                                                                                                  |
 | `invalid_acceptances` | `review` or `gate` found `bfloo/accepted-dangers.yaml` at the head commit breaking a rule                                                                                                                                                                  |
 | `unknown_environment` | `--env` names an environment the config doesn't have                                                                                                                                                                                                       |
 | `unknown_database`    | `--db` names a database no environment covered lists                                                                                                                                                                                                       |
-| `invalid_option`      | An option's value breaks its rule, as a name or a folder, or a required option is left out                                                                                                                                                                 |
+| `invalid_option`      | An option's value breaks its rule, as a name or a folder, or a required option is left out; a `review` whose databases name different PostgreSQL majors or different schemas to replay on one throwaway database                                           |
 | `project_exists`      | `bfloo init` where a project is already                                                                                                                                                                                                                    |
 | `inside_project`      | `bfloo init` in a folder of another project, above                                                                                                                                                                                                         |
 | `write_failed`        | `bfloo init` couldn't write the config; `review` or `gate` a file                                                                                                                                                                                          |
 | `no_repository`       | `review` or `gate` where no git repository is, or git can't say                                                                                                                                                                                            |
 | `no_database`         | `review` or `gate` where the throwaway database's address is unusable or in use by another run, or unset and Docker can't start one, or the throwaway runs another PostgreSQL major than the database's (`gate`) or the one a review replays on (`review`) |
 | `unknown_ref`         | `review` or `gate` where `--base`, `--deployed` or `--head` names no commit                                                                                                                                                                                |
-| `replay_failed`       | The replay stopped: a database that isn't empty, a command that failed, or a migrate command that made no tables                                                                                                                                           |
+| `replay_failed`       | The replay stopped: a database that holds a table in the schemas compared, a command that failed, or a migrate command that made no tables                                                                                                                 |
 | `target_failed`       | `gate` couldn't read its target: not set up here, unusable settings, unreachable, or a PostgreSQL other than 15 to 18                                                                                                                                      |
 
 The exit code goes with the problem. A wrong call (`unknown_environment`, `unknown_database`,
-`invalid_option`) ends with `2`, and so does a `config` or `unreadable` problem of `review`, which a
-config it can't use makes a wrong call. Any other problem of `review` or `gate`,
-`invalid_acceptances` included, ends with `4`, and of the other commands with `1`. A script should
-treat a `kind` it doesn't know as a problem, not as a crash: more kinds may be added.
+`invalid_option`) ends with `2`, and so does a `no_project`, `config` or `unreadable` problem of
+`review`, which a config it can't use or can't find makes a wrong call. Any other problem of
+`review` or `gate`, `invalid_acceptances` and a `gate`'s `config` problem included, ends with `4`,
+and of the other commands with `1`. A script should treat a `kind` it doesn't know as a problem,
+not as a crash: more kinds may be added.
 
 ## The review record
 
@@ -135,6 +136,11 @@ drops a column, from a real run (written over several lines here):
   "database": null,
   "engine_version": "16.15",
   "submodules": false,
+  "schemas": {
+    "compared": ["public"],
+    "not_compared": [],
+    "in_no_database": []
+  },
   "changes": [
     {
       "type": "column-removed",
@@ -245,6 +251,7 @@ The top-level fields:
 | `database`       | string or null  | The database the run checked: the name `--db` gave, `null` when it gave none                                  |
 | `engine_version` | string          | The PostgreSQL version the migrations were replayed on, in full as the server names it: `16.15`               |
 | `submodules`     | boolean         | Whether the base or the head holds a `.gitmodules` file: the replay does not check submodules out             |
+| `schemas`        | object          | The schemas the run compared and did not ([below](#the-schemas-a-run-compared))                               |
 | `changes`        | list of objects | Every change between the two structures, in the diff's order                                                  |
 | `findings`       | list of objects | The risky steps among the changes, in the changes' order                                                      |
 | `left_out`       | list of objects | The tables not compared, ordered by schema and name                                                           |
@@ -255,6 +262,25 @@ The top-level fields:
 
 For a review, `base.commit` is the merge base: the point where the head branched off the base you
 named, not that base's tip. `ref` is what you typed.
+
+### The schemas a run compared
+
+`schemas` says which schemas the run compared and which it did not, each as a list of names (never
+an object keyed by a name, so a schema called anything is one more item):
+
+| Field            | Type            | Holds                                                                                                                                                                      |
+| ---------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `compared`       | list of strings | The schemas [`bfloo/config.yaml`](config.md#databases) lists for the database the run checked, in the file's order                                                         |
+| `not_compared`   | list of strings | Every other schema the databases the run read have, empty ones included, in byte order. PostgreSQL's own schemas and `bfloo`'s are never listed                            |
+| `in_no_database` | list of strings | The listed schemas that none of those databases has, in the file's order: a name misspelt, or a schema your migrations never make. Empty when each listed schema is in one |
+
+The databases the run read are, for a review, the replay's database at the base and at the head,
+and for a gate, the one at the deployed commit, the one at the head and the target. `not_compared`
+and [`left_out`](#the-review-record) are two lists: `left_out` holds tables of the schemas
+compared that are not compared (a migration tool's own table, say), `not_compared` holds whole
+schemas. A run in which `in_no_database` would hold every name in `compared` is refused, as a
+problem of kind [`config`](#problems), and writes no record. Which schemas are compared is
+[`schemas`](config.md#databases) in the config.
 
 ### Accepted dangers
 

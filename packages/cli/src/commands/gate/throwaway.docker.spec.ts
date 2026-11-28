@@ -65,7 +65,7 @@ const MIGRATE = [
 // The project's config: production reaches its one database by a variable
 const CONFIG = [
   'databases:',
-  '  main: {}',
+  '  main: { schemas: [public] }',
   'environments:',
   '  production:',
   '    connections:',

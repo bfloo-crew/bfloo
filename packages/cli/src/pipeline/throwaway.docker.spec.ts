@@ -134,6 +134,7 @@ describePostgres('replayShown, a started throwaway on another major than expecte
           repo: '/',
           base: 'a',
           head: 'b',
+          schemas: ['public'],
           command: 'true',
           shell: dockerShell(),
           environment: {},
@@ -180,6 +181,7 @@ async function refusedOnEighteen(marker: string): Promise<Outcome> {
       engineImage: PINNED_IMAGES[18]
     },
     expected: { major: 16, because: { found: 'default' } },
+    schemas: ['public'],
     repo: '/',
     startCommit: 'a'.repeat(40),
     headCommit: 'b'.repeat(40),

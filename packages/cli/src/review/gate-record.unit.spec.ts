@@ -26,6 +26,12 @@ function withWords(finding: Finding, accepted: RecordFinding['accepted'] = null)
 }
 
 describe('gateRecordOf', () => {
+  test('holds the schemas the run compared and did not, as the run gave them', () => {
+    const schemas = { compared: ['public'], notCompared: ['auth', 'vault'], inNoDatabase: [] };
+
+    expect(gateRecordWith({ schemas }).schemas).toEqual(schemas);
+  });
+
   test('holds whether the repository has git submodules, as the review record does', () => {
     expect(gateRecordWith({ submodules: true }).submodules).toBe(true);
     expect(gateRecordWith().submodules).toBe(false);
@@ -49,6 +55,7 @@ describe('gateRecordOf', () => {
       database: null,
       engineVersion: '16.11',
       submodules: false,
+      schemas: { compared: ['public'], notCompared: [], inNoDatabase: [] },
       changes: [],
       findings: [],
       leftOut: [],

@@ -44,18 +44,22 @@ export function databaseKeysOf(
 
 /**
  * A review that is a wrong call: the problem, which links the config's page, and the one next step
- * to put it right.
+ * to put it right. What a choice that can't be made (`chooseReviewMajor`, `chooseReviewSchemas`)
+ * and a folder with no config (`needsConfig`) give.
  */
-export interface Disagreement {
-  /** What is wrong, with a field for each database and its major; a script's message holds all. */
+export interface ReviewWrongCall {
+  /**
+   * What is wrong, with the fields that tell it (for databases that disagree, each one and its
+   * major or its schemas); a script's message holds all.
+   */
   problem: CallProblem;
-  /** What to do: both ways out. */
+  /** What to do: the one step, or both ways out when there are two. */
   next: Words;
 }
 
 // Said when the databases' keys disagree: what is wrong, with each database and its major, and
 // both ways out; the one sentence a script reads carries them too
-function disagreement(keys: readonly (DatabaseKey & { major: PostgresMajor })[]): Disagreement {
+function disagreement(keys: readonly (DatabaseKey & { major: PostgresMajor })[]): ReviewWrongCall {
   const summary = say`${asPath(CONFIG_FILE)} names different PostgreSQL versions for the databases a review replays on one throwaway database`;
   const next = say`replay one database with ${asCommand('--db <name>')}, or say the version with ${asCommand('--engine-version')}.`;
   const listed = keys.map(({ name, major }) => `${name} ${major}`).join(', ');
@@ -90,16 +94,16 @@ function disagreement(keys: readonly (DatabaseKey & { major: PostgresMajor })[])
  * @param input - What the run has.
  * @param input.option - The major `--engine-version` gave; left out when it was not given.
  * @param input.databases - The databases the review replays, in the config's order, each with its
- * key if it has one; empty for a folder without a sound config.
+ * key if it has one; at least one, as a sound config lists a database (`databaseKeysOf`).
  * @param input.given - Whether the throwaway is a database given in `BFLOO_REPLAY_DATABASE_URL`.
  * @returns What the replay is told of the major (`ReplayExpectation`); or the wrong call of keys
- * that do not agree ({@link Disagreement}).
+ * that do not agree ({@link ReviewWrongCall}).
  */
 export function chooseReviewMajor(input: {
   option?: PostgresMajor;
   databases: readonly DatabaseKey[];
   given: boolean;
-}): { expected: ReplayExpectation } | Disagreement {
+}): { expected: ReplayExpectation } | ReviewWrongCall {
   // 1. The option wins over everything
   if (input.option !== undefined) {
     return { expected: { major: input.option, because: { found: 'option' } } };

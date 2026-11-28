@@ -61,7 +61,11 @@ const NOTHING_FOUND = '• No PostgreSQL address in .env.local, .env.development
 const DONE = 'bfloo init · done · wrote bfloo/config.yaml';
 
 // The rows every summary of the common plan shows
-const ROWS = ['  database      shop', '  environment   local, reads DATABASE_URL from .env.local'];
+const ROWS = [
+  '  database      shop',
+  '  schemas       public',
+  '  environment   local, reads DATABASE_URL from .env.local'
+];
 
 // What to run next once an address was found
 const NEXT = [
@@ -193,6 +197,7 @@ describe('planLines', () => {
     expect(planLines(plan)).toEqual([
       say`bfloo init will write ${asPath('bfloo/config.yaml')}`,
       ['  ', 'database', '      ', HANG, asName('shop')],
+      ['  ', 'schemas', '       ', HANG, asName('public')],
       [
         '  ',
         'environment',
@@ -218,6 +223,7 @@ describe('planLines', () => {
     expect(shown(planLines(planWithNothingFound(), false))).toEqual([
       'bfloo init will write bfloo/config.yaml',
       '  database      shop',
+      '  schemas       public',
       '  environment   local, reads DATABASE_URL from .env.local (not set yet)',
       '  .gitignore    gets .env.local'
     ]);
@@ -255,6 +261,7 @@ describe('renderInit', () => {
       ],
       [],
       ['  ', 'database', '      ', HANG, asName('shop')],
+      ['  ', 'schemas', '       ', HANG, asName('public')],
       [
         '  ',
         'environment',
@@ -374,11 +381,35 @@ describe('renderInit', () => {
     expect(lines).toContain('\x1b[2mNothing written (--dry-run).\x1b[22m');
   });
 
+  test('lists the schemas, each as a name', () => {
+    const plan = planWith({ schemas: ['public', 'App', 'a b'] });
+
+    expect(summary(plan, WRITTEN)).toContain('  schemas       public, App and a b');
+  });
+
+  test('warns that the schemas are a starting point when the person was not asked, naming them', () => {
+    const plan = planWith({ schemasAsked: false, git: repository([]) });
+
+    expect(summary(plan, WRITTEN).slice(0, 4)).toEqual([
+      'bfloo init · done, with a warning · wrote bfloo/config.yaml',
+      '',
+      '  ⚠ The schemas to compare, public, are a starting point, not read from your database (bfloo init never connects): check them in bfloo/config.yaml, and list every schema your migrations make',
+      ''
+    ]);
+  });
+
+  test('says nothing of the schemas as a starting point when the person was asked', () => {
+    const plan = planWith({ schemasAsked: true });
+
+    expect(summary(plan, WRITTEN).join('\n')).not.toContain('starting point');
+  });
+
   test('says where it looked when nothing was found, and the line to add first', () => {
     expect(summary({ ...planWithNothingFound(), git: KEPT_OUT }, WRITTEN)).toEqual([
       DONE,
       '',
       '  database      shop',
+      '  schemas       public',
       '  environment   local, reads DATABASE_URL from .env.local (not set yet)',
       `  ${NOTHING_FOUND}`,
       '  ✓ .env.local is kept out of git',
@@ -404,6 +435,7 @@ describe('renderInit', () => {
       "  ⚠ .env can't be read: permission denied, so it wasn't looked in",
       '',
       '  database      shop',
+      '  schemas       public',
       "  environment   local, reads DATABASE_URL from .env (can't be read)",
       '  • No PostgreSQL address in the files bfloo could read, or your shell',
       '  ✓ .env is kept out of git',
@@ -629,6 +661,7 @@ describe('initJson', () => {
       written: true,
       engine: { name: 'postgresql' },
       database: 'shop',
+      schemas: { names: ['public'], source: 'asked' },
       environment: 'local',
       connection: {
         found: 'files',
@@ -695,6 +728,20 @@ describe('initJson', () => {
         ],
         config_ignored_by: '*.yaml (.gitignore)'
       }
+    });
+  });
+
+  test('says the schemas were asked, or are a starting point when the person was not', () => {
+    const asked = planWith({ schemas: ['public', 'app'], schemasAsked: true });
+    const unasked = planWith({ schemas: ['public'], schemasAsked: false });
+
+    expect(initJson(asked, WRITTEN).schemas).toEqual({
+      names: ['public', 'app'],
+      source: 'asked'
+    });
+    expect(initJson(unasked, WRITTEN).schemas).toEqual({
+      names: ['public'],
+      source: 'starting_point'
     });
   });
 

@@ -20,9 +20,10 @@ const PARTS = {
 };
 
 describe('firstConfig', () => {
-  test('writes the database as its name alone, and lists the files above the connection', () => {
+  test('writes the database with its schemas, and lists the files above the connection', () => {
     const config = firstConfig({
       database: 'shop',
+      schemas: ['public', 'app'],
       environment: 'dev',
       connection: URL,
       files: ['.env.local', '.env']
@@ -31,7 +32,11 @@ describe('firstConfig', () => {
     expect(writeConfig(config).split('\n').slice(4)).toEqual([
       '# Each database, by a name you choose: each environment below says how to reach it.',
       'databases:',
-      '  shop: {}',
+      '  shop:',
+      '    # The schemas bfloo review and bfloo gate compare: list every schema your migrations make.',
+      '    schemas:',
+      '      - public',
+      '      - app',
       '',
       '# Where the databases run: how each environment reaches them, by name.',
       'environments:',
@@ -55,16 +60,28 @@ describe('firstConfig', () => {
     { kind: 'a whole address read from a file', connection: URL, files: ['.env'] },
     { kind: 'parts read from the shell alone', connection: PARTS, files: [] }
   ])('builds a config readConfig reads back the same, for $kind', ({ connection, files }) => {
-    const config = firstConfig({ database: 'main', environment: 'local', connection, files });
+    const config = firstConfig({
+      database: 'main',
+      schemas: ['public'],
+      environment: 'local',
+      connection,
+      files
+    });
 
     expect(readConfig(writeConfig(config))).toEqual({ config });
   });
 
   test('lists no .env files for variables from the shell alone', () => {
     expect(
-      firstConfig({ database: 'main', environment: 'local', connection: URL, files: [] })
+      firstConfig({
+        database: 'main',
+        schemas: ['public'],
+        environment: 'local',
+        connection: URL,
+        files: []
+      })
     ).toEqual({
-      databases: { main: {} },
+      databases: { main: { schemas: ['public'] } },
       environments: { local: { connections: { main: URL } } }
     });
   });

@@ -43,6 +43,16 @@ environment with none or several. The config is found as every command finds it,
 you run in or any folder above it; without one the gate cannot be made (exit code 4). How the
 address is written in the config is in [the config file](config.md).
 
+**It compares the schemas the target's database lists.** That database's
+[`schemas`](config.md#databases) are the schemas the replay reads, the target is read in, and the
+emptiness check counts the tables of: a table in another schema, such as one a platform keeps for
+itself (Supabase's `auth`, say), is no drift and no change. A schema the config lists that the
+target has and your migrations never make is drift. The lists of other databases in the config are
+not read. The record's `schemas` says which schemas the run compared, which the deployed commit's
+database, the head's and the target have and it did not, and which listed ones none of them has
+([JSON output](json.md#the-schemas-a-run-compared)); when none of the listed schemas is in any of
+them, the gate could not be made ([below](#the-gate-could-not-be-made)).
+
 **It reads the target without writing.** The Bfloo CLI makes the connection as
 [`bfloo ping`](ping.md) does (variables from your shell first, then the `.env` files the
 environment lists), checks that the server runs PostgreSQL 15 to 18, and reads the structure in a
@@ -714,7 +724,11 @@ The gate could not be made (`4`) when:
   (`invalid_acceptances` with `--json`), or git cannot show that file at that commit. A file of
   more than 1 MiB is such a problem (`bfloo/accepted-dangers.yaml is 3.2 MiB; the limit is
 1 MiB.`), and the list shows its first 20 problems and counts the rest;
-- the throwaway database is not empty;
+- the throwaway database holds a table in the schemas compared (the error names every one it
+  found, as [`review`](review.md#which-schemas-it-compares) does);
+- none of the schemas the target's database lists is in any database the run read: the deployed
+  commit's, the head's or the target (the migrations ran, so a name may be misspelt). It is said
+  after the target is read, as a problem of the config (`config` with `--json`);
 - another run of the Bfloo CLI is using the throwaway database at the address in
   `BFLOO_REPLAY_DATABASE_URL` (the error names the address and says to give each run its own);
 - the throwaway database runs another major version than the target's, whether it is the address
@@ -723,10 +737,12 @@ The gate could not be made (`4`) when:
   `the throwaway database is PostgreSQL 16, and production runs PostgreSQL 17` (`production` is
   the environment `--env` names), and what to change;
 - your install or migrate command fails, runs past `--time-limit` or is ended by a signal;
-- your migrate command ends with exit code 0 at both commits and made no tables, not even a
-  migration tool's own: there is nothing to compare, and the gate would pass for ever. It is said
-  before the target is read. A first migration and a project whose tool made only its own table
-  are not this; see
+- your migrate command ends with exit code 0 at both commits and made no tables in the schemas
+  compared, not even a migration tool's own kept in one of them: there is nothing to compare, and
+  the gate would pass for ever. It is said after the target is read, and after the refusal above
+  of a run in which none of the listed schemas exists, which comes first, so a target that holds a
+  listed schema is never shown as drift against a command that did nothing. A first migration and a
+  project whose tool made only its own table in a schema compared are not this; see
   [A migrate command that made no tables](migrate-command.md#a-migrate-command-that-made-no-tables);
 - the file asked for with `--record` cannot be written. The gate is still printed.
 
@@ -759,6 +775,11 @@ here for reading:
   "database": "main",
   "engine_version": "16.15",
   "submodules": false,
+  "schemas": {
+    "compared": ["public"],
+    "not_compared": [],
+    "in_no_database": []
+  },
   "changes": [
     {
       "type": "index-added",
@@ -852,7 +873,8 @@ here for reading:
 
 The other fields are those of the review record: `format_version`, `bfloo_version`, `head`,
 `engine_version` (the version the migrations were replayed on, as `16.15`), `submodules`
-(whether the repository has git submodules the replay did not check out), `changes`,
+(whether the repository has git submodules the replay did not check out), `schemas` (the schemas
+compared and not, from the three databases the gate read), `changes`,
 `findings`, `left_out`, `checked`, `not_checked` and `counts`. The target's left-out
 tables are in `left_out` with the others. `checked` and `not_checked` name what the gate looked at
 and what it did not, as in the review record. The full shape is in [JSON output](json.md).
@@ -1221,6 +1243,32 @@ written is `✗ bfloo gate could not write <file>`.
 ✗ No Bfloo project here: no bfloo/config.yaml in this folder or any folder above it
 
   Next: bfloo init starts one.
+```
+
+A throwaway database that holds a table in the schemas compared. The error names every table, as
+[a review's](review.md#which-schemas-it-compares) does:
+
+```text
+✗ bfloo gate could not be made: the throwaway database is not empty
+
+  database   replay
+  address    localhost:54329
+  holds      2 tables in the schemas compared: public.orders, public.profiles
+
+  Next: set BFLOO_REPLAY_DATABASE_URL to an empty PostgreSQL database: the replay runs your migrations on it.
+```
+
+None of the schemas the target's database lists is in the database the deployed commit made, the
+one the head made or the target: a name misspelt, or a schema your migrations never make. The
+migrations ran, and the names are quoted as written:
+
+```text
+✗ bfloo gate could not be made: none of the schemas bfloo/config.yaml lists is in the databases: 'pubic', 'ap'
+
+  migrations   ran at both commits
+
+  Next: check the names of the schemas in bfloo/config.yaml, then run it again.
+  See every config option: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
 ```
 
 ### A call that is wrong

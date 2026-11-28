@@ -69,6 +69,21 @@ jobs:
             full_name text
           );
           SQL
+
+          # The project's config, which a review needs: two databases that list the same schema,
+          # `analytics` the one the accepted danger of step 6 names, and an environment that
+          # connects both (the config requires one, and `database: analytics` must be covered by it)
+          mkdir bfloo
+          cat > bfloo/config.yaml <<'YAML'
+          databases:
+            main: { schemas: [public] }
+            analytics: { schemas: [public] }
+          environments:
+            production:
+              connections:
+                main: { url: { env: MAIN_DATABASE_URL } }
+                analytics: { url: { env: ANALYTICS_DATABASE_URL } }
+          YAML
           git add -A
           git commit --quiet --message base
           git tag base
@@ -100,7 +115,6 @@ jobs:
           # its own pull request, tagged `accepted`
           git checkout --quiet -b accepted base
           echo 'ALTER TABLE users DROP COLUMN nickname;' > migrations/002.sql
-          mkdir bfloo
           cat > bfloo/accepted-dangers.yaml <<'YAML'
           dangers:
             - code: column-dropped
