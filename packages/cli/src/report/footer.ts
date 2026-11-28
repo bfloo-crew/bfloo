@@ -8,9 +8,16 @@ import { footerLines } from '../output/footer.ts';
 import { mark } from '../output/spans.ts';
 import type { Line } from '../output/types.ts';
 import type { SnapshotLeftOut } from '../snapshot/types.ts';
+import { imageNotUsedLine } from './config-notes.ts';
 import { SHOWN_LEFT_OUT } from './constants.ts';
 import { leftOutName, leftOutReason } from './report-words.ts';
-import { checkedWords, notCheckedWords, replayedWords, submodulesWords } from './scope-words.ts';
+import {
+  checkedWords,
+  type ImageNotUsedNote,
+  notCheckedWords,
+  replayedWords,
+  submodulesWords
+} from './scope-words.ts';
 
 /**
  * What a footer says beyond a record's own facts, which the command knows and the record does not
@@ -31,6 +38,13 @@ export interface FooterNotes {
   image?: string;
   /** Lines to end the footer with, such as a gate's note of a config key it did not follow. */
   after?: readonly Line[];
+  /**
+   * The image the config names that the run did not use, as it replayed on the database given in
+   * `BFLOO_REPLAY_DATABASE_URL` (as of 2026-11-28). The footer ends with its line, after
+   * `after`'s (`imageNotUsedLine`), and the pull request comment says it after its scope line
+   * (`imageNotUsedMarkdown`).
+   */
+  imageNotUsed?: ImageNotUsedNote;
 }
 
 /**
@@ -44,7 +58,8 @@ export interface FooterNotes {
  *    `reviewReferencesLines`): a dim heading and the trees under it, outside the dim;
  * 3. a line for each table left out (the first {@link SHOWN_LEFT_OUT}, the rest counted);
  * 4. the two lines that say what was checked and what was not;
- * 5. a line for each file written, then the lines the command ends the footer with.
+ * 5. a line for each file written, then the lines the command ends the footer with, then the note
+ *    of an image the run did not use.
  *
  * All is dim but the marks of the warnings and the note, and the references' trees.
  *
@@ -80,10 +95,14 @@ export function reportFooter(
   const more = leftOut.length - SHOWN_LEFT_OUT;
   if (more > 0) lines.push([`and ${more} more`]);
 
-  // 3. What was checked and what was not, then the files written and last what the command ends
-  // the footer with
+  // 3. What was checked and what was not, then the files written, what the command ends
+  // the footer with and last the note of an image the run did not use
   const scope = [checkedWords(), notCheckedWords()];
-  const ending = [...files, ...(notes.after ?? [])];
+  const ending = [
+    ...files,
+    ...(notes.after ?? []),
+    ...(notes.imageNotUsed === undefined ? [] : [imageNotUsedLine(notes.imageNotUsed)])
+  ];
 
   // 4. The groups that have anything, a blank line between two; the references are already drawn
   // and are not dimmed again

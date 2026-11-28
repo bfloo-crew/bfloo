@@ -18,7 +18,6 @@ import type { Change } from '../../diff/types.ts';
 import { FINDING_CODES } from '../../findings/codes.fixtures.ts';
 import type { Finding } from '../../findings/types.ts';
 import { render } from '../../output/terminal.ts';
-import { imageNotUsedLine } from '../../report/config-notes.ts';
 import { SHOWN_FINDINGS, SHOWN_LEFT_OUT } from '../../report/constants.ts';
 import { FINDINGS_DOCS } from '../../review/constants.ts';
 import {
@@ -924,13 +923,11 @@ describe('renderReview: the footer', () => {
   test('ends with the note of an image not used, after the files written, with the link', () => {
     const text = render(
       renderReview(recordOf(), { record: 'out/record.json' }, undefined, undefined, {
-        after: [
-          imageNotUsedLine({
-            image: 'supabase/postgres:17.12.0.002',
-            databases: ['main'],
-            variable: 'BFLOO_REPLAY_DATABASE_URL'
-          })
-        ]
+        imageNotUsed: {
+          image: 'supabase/postgres:17.12.0.002',
+          databases: ['main'],
+          variable: 'BFLOO_REPLAY_DATABASE_URL'
+        }
       }),
       0
     );

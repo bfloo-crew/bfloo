@@ -110,8 +110,8 @@ pull request added. The comparison of the two structures is what the pull reques
   of the databases in the config (every database, or the one `--db` names). With neither, it is
   the image of the major the review replays on ([below](#which-postgresql-major-it-replays-on)): on
   Alpine, pinned by a digest, PostgreSQL 16 unless told otherwise. When you give a database, the
-  config's `image` is not used, and the last line of the text's footer says so ([the
-  note](config.md#databases)); the pull request comment does not carry that note. The
+  config's `image` is not used, and the last line of the text's footer says so, and the pull
+  request comment too ([the note](#which-postgresql-major-it-replays-on)). The
   [GitHub Action](github-action.md) leaves this to the Bfloo CLI too. The container listens on
   `127.0.0.1` only, with a password made for the run, and is removed when the run ends, however it
   ends. A container left by an earlier run that was interrupted is removed first. The first run
@@ -169,11 +169,19 @@ Replayed on PostgreSQL 17.12 (bfloo/config.yaml), on the image supabase/postgres
 When the config names an image and you gave a database in `BFLOO_REPLAY_DATABASE_URL`, no image
 is started: the run uses your database, and the text's footer ends with a note saying so, naming
 the databases that name the image, with the link to [the config page](config.md#databases). The
-note is in the text and the job log only, not in the pull request comment. There is no such note
-with `--engine-image`, or when no database names an image:
+pull request comment has the note too, as a line of its own with `ℹ️` after its line of what was
+checked. There is no such note with `--engine-image`, or when no database names an image:
 
 ```text
 • bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+```
+
+In the pull request comment:
+
+```text
+ℹ️ `bfloo/config.yaml` names the image `supabase/postgres:17.12.0.002` for `main`; the run used the
+database given in `BFLOO_REPLAY_DATABASE_URL`, so the image was not used.
+[Every config option](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md)
 ```
 
 **Keys that disagree.** Where two databases of the file say different majors, and no
@@ -294,6 +302,19 @@ bfloo review · passed · no destructive or risky steps found in what was checke
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
 ```
 
+The pull request comment marks it on its Schemas line and has the same line under its Schemas
+lines, with the link once:
+
+```text
+**Schemas compared (2):** `public` · `pubic` ⚠️ _in no database_ _(bfloo/config.yaml)_
+
+_Schemas not compared (1): `app`_
+
+⚠️ '`pubic`' is in `bfloo/config.yaml` but in none of the databases: check its spelling.
+
+[Every config option](https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md)
+```
+
 A schema the pull request creates is in the head's database, so it is never marked. One that
 production has and the migrations never make is not a typo: [`bfloo gate`](gate.md) reports it as
 drift.
@@ -359,8 +380,9 @@ Under it:
   its width, 100 columns at most, and a pipe keeps it on one line. A listed schema that no database
   has, the base's or the head's, is marked on its row (`pubic ⚠ in no database`), with a line under
   the block that says to check its spelling and the link to [the config](config.md)
-  ([an example](#which-schemas-it-compares)). It is outside the counts and leaves the verdict as it
-  is. A schema the pull request creates is in the head's database, so it is not marked.
+  ([an example](#which-schemas-it-compares)); the pull request comment has the same line under its
+  Schemas lines. It is outside the counts and leaves the verdict as it is. A schema the pull
+  request creates is in the head's database, so it is not marked.
 - The counts, each with its mark: `✗` danger, `⚠` warning, `•` note.
 - The findings as a tree by table, the tables holding a danger first, and within a table the
   gravest first. Each row has its mark, what it is about (a column, an index, a constraint, or
@@ -528,8 +550,8 @@ dangers:
 
 bfloo did not compare these tables.
 
-- `schema_migrations`: named as a migration tool's own table
-  (`Rails, golang-migrate, dbmate and Ecto`).
+- `schema_migrations`: named as a migration tool's own table (Rails, golang-migrate, dbmate or
+  Ecto).
 
 </details>
 ````
@@ -547,7 +569,9 @@ Its parts, in order:
   `(bfloo/config.yaml)` in italics, and in italics `Schemas not compared (8):` and the other
   schemas, in byte order. A listed schema that no database has is followed by `⚠️` and
   `in no database` in italics. A paragraph with no schema is left out, and a long list is
-  wrapped, never cut.
+  wrapped, never cut. Under them, a paragraph for each listed schema that no database has, with the
+  text's words with `⚠️` before them and each name in a code span, then one paragraph with the link
+  to [the config](config.md).
 - The counts as a table, a zero shown as `0`. The dangers add how many were accepted, as in
   `1 (1 accepted)`.
 - One line in italics under the counts, saying what the review checked and what it did not, as the
@@ -556,6 +580,10 @@ Its parts, in order:
   `(BFLOO_REPLAY_DATABASE_URL)` included, as the text has it). In a repository with git
   submodules, a second line in italics under it:
   `_⚠️ this repository has git submodules; the replay does not check them out, so migrations inside one are not run_`.
+  When the config names an `image` and you gave a database in `BFLOO_REPLAY_DATABASE_URL`, a last
+  paragraph under these lines starts with `ℹ️`, says the text's note that the image was not used,
+  and ends with a line that links [the config](config.md)
+  ([the note](#which-postgresql-major-it-replays-on)).
 - The findings by table, the tables holding a danger first, then a warning, then only notes, and
   within a table the gravest first. Each has its mark (`❌` danger, `⚠️` warning, `ℹ️` note), what it
   is about in bold, what happens to it, and its code, a link to its section of
@@ -1273,6 +1301,13 @@ bfloo review --base main --migrate 'supabase migration up --db-url "$DATABASE_UR
   and the Action's `engine-version` input too).
 - The other way is the option, which wins over the key and needs no config key:
   `--engine-image supabase/postgres:17.12.0.002`.
+- **A database you start yourself** from that image goes in `BFLOO_REPLAY_DATABASE_URL` as the
+  image's own `postgres` database, never a database made inside the container, such as one made
+  with `CREATE DATABASE replay`: the schemas of the platform, `auth` among them, are in `postgres`
+  only, so a migration that refers to `auth.users` fails in another database (SQLSTATE `3F000`,
+  schema does not exist). The emptiness check looks only at the schemas the config lists, so the
+  platform's own tables in `auth` and the like do not count: keep those schemas out of `schemas`. Or
+  leave the variable unset and let the Bfloo CLI start the image from the config's `image`.
 - **In [the GitHub Action](github-action.md#inputs)** the migrate command is the `migrate` input,
   and the image is the config's `image`, which the Bfloo CLI starts (a digest can go in the key:
   `image: supabase/postgres@sha256:<digest>`). The runner needs Docker and the Supabase CLI (set

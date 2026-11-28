@@ -41,7 +41,6 @@ import { optionsHelp, wrongCall } from '../../program/wrong-call.ts';
 import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
 import { commentOf } from '../../report/comment.ts';
-import { imageNotUsedLine } from '../../report/config-notes.ts';
 import type { FooterNotes } from '../../report/footer.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
 import { reviewRecordOf } from '../../review/record.ts';
@@ -117,13 +116,11 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     ...(fromConfig === undefined || !given
       ? {}
       : {
-          after: [
-            imageNotUsedLine({
-              image: fromConfig.image,
-              databases: fromConfig.databases,
-              variable: DATABASE_VARIABLE
-            })
-          ]
+          imageNotUsed: {
+            image: fromConfig.image,
+            databases: fromConfig.databases,
+            variable: DATABASE_VARIABLE
+          }
         })
   };
 

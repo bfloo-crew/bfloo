@@ -49,8 +49,8 @@ command may run as long as `--time-limit` allows, 10 minutes when left out.
 
 The throwaway database is one of two:
 
-- The one at the address in `BFLOO_REPLAY_DATABASE_URL`, if you set it. It must be empty and
-  separate from your target. The Bfloo CLI leaves it as the migrations made it.
+- The one at the address in `BFLOO_REPLAY_DATABASE_URL`, if you set it. It must be empty in the
+  schemas compared and separate from your target. The Bfloo CLI leaves it as the migrations made it.
 - Otherwise a PostgreSQL the Bfloo CLI starts with Docker (`--engine-image`, else the config's
   `image`, else the pinned image of the major the replay needs: for a review the one it replays
   on, 16 unless told otherwise

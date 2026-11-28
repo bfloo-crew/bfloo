@@ -413,7 +413,8 @@ this list: a change that adds, moves or removes a file updates it.
   `drift-words.ts` (a sentence for every type of change as drift, with every name in a code span)
   and `drift-parts.ts` (the same in short parts for the terminal's tree, naming the environment,
   with no Markdown), `report-words.ts` (a left-out table told in short words for the footer and
-  as a sentence with every name in a code span for the comment, and the line over them),
+  as a sentence for the comment, its table and an extension's or schema's name in code spans and a
+  bookkeeping table's tools plain, joined with `or`, and the line over them),
   `tree-entries.ts` (the rows of a tree: the findings grouped by
   table and ordered gravest first, an accepted one ending with how it was accepted and the file's
   line (`accepted earlier` with a note under its row for an entry the base already held; a gate
@@ -442,7 +443,9 @@ this list: a change that adds, moves or removes a file updates it.
   files written and a gate's note, in groups a blank line apart with no title, dim but the
   references' tree, as of 2026-11-28; `FooterNotes`, what the command adds: the major's `source`,
   as of 2026-11-25, and, as of 2026-11-28, the `image` the config gave, said after the version, and
-  the lines `after` the footer),
+  the lines `after` the footer, and `imageNotUsed`, the note of an image a given database left
+  unused, carried as data (`ImageNotUsedNote`): the footer draws it last and the comment draws it
+  after its scope line),
   `reference-groups.ts` (the references into schemas not compared grouped by the schema and the
   parts of the target's name, sorted in byte order at every level, a table's own reference before
   its columns', with how a referrer and a kind are told: the one grouping both texts draw from, as
@@ -450,12 +453,17 @@ this list: a change that adds, moves or removes a file updates it.
   dim heading and a tree for each schema, never cut; `gateReferencesLines` lists every reference
   and `reviewReferencesLines` the added ones and counts the rest), `references-markdown.ts` (the
   same groups as the comment's nested list, an item for each reference so a cut keeps whole
-  references), `schemas-markdown.ts` (the comment's two lines of the schemas compared and not),
+  references), `schemas-markdown.ts` (the comment's two lines of the schemas compared and not, and, as of
+  2026-11-28, under them a warning line for each listed schema in no database, with the link
+  once),
   `config-notes.ts` (the line about the config's part in the major, with the link to every config
   option: `gateMajorNoteLine`, as of 2026-11-25; and, as of 2026-11-28, `schemaTypoLines`, the
   line of each listed schema that no database has and the link under them, and
   `imageNotUsedLine`, the note that a database given left the config's `image` unused, which the
-  text's footer ends with and the comment does not carry), `schemas-block.ts` (the Schemas block
+  text's footer ends with, drawn from `FooterNotes.imageNotUsed`), `config-notes-markdown.ts` (the
+  same two as the comment says them, as of 2026-11-28: `schemaTypoMarkdown` under its Schemas
+  lines, and `imageNotUsedMarkdown` after its line of what was checked, each name in a code span
+  and the link as the comment writes links), `schemas-block.ts` (the Schemas block
   of both commands' text, `schemasLines`: the schemas compared and the ones not, each list whole and
   wrapped under its first name, as of 2026-11-28), `scope-words.ts` (the sentences
   `Replayed on PostgreSQL 16.11.`, `Checked: ...` and `Not checked: ...`, the last two told from

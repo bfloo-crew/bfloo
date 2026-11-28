@@ -370,14 +370,20 @@ schemas, roles and extensions of Supabase's own image, say
   `--db <name>`, or to say the image with `--engine-image`, which wins over the key.
 - **A database you give.** The key is for a throwaway the Bfloo CLI starts. With a database in
   `BFLOO_REPLAY_DATABASE_URL`, no image is started, so the key is not used, and the last line of
-  the text report's footer says so, ending with the link to this page (the pull request comment
-  does not carry the line):
+  the text report's footer says so, ending with the link to this page (the review's pull request
+  comment carries the line too, after its line of what was checked, with `ℹ️` for the mark):
 
   ```text
   • bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
   ```
 
-  There is no such line when `--engine-image` was given, or no database names an image.
+  There is no such line when `--engine-image` was given, or no database names an image. A database
+  you start from a platform's image, Supabase's say, goes in the variable as the image's own
+  `postgres` database: the platform's schemas are in it only, not in a database made inside the
+  container (`CREATE DATABASE replay`), where a migration that refers to `auth.users` fails
+  ([a Supabase project](review.md#a-supabase-project)). The emptiness check looks only at the
+  schemas the config lists, so the platform's own tables do not count: keep their schemas out of
+  `schemas`. Or leave the variable unset, and the Bfloo CLI starts the image from the key.
 
 - **In the footer.** A run that started the throwaway from the key's image says so, with where
   each value came from. A review's first parenthesis is the version's, the second the image's; the

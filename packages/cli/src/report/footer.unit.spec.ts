@@ -146,6 +146,28 @@ describe('reportFooter', () => {
     expect(lines.slice(-4)).toEqual(['', 'Wrote the record to out.json.', '• a note', '']);
   });
 
+  test('draws the note of an unused image from its data, last, after the command’s lines', () => {
+    const lines = render(
+      reportFooter([], [['Wrote the record to out.json.']], VERSION, false, [], {
+        after: [['• a note']],
+        imageNotUsed: {
+          image: 'supabase/postgres:17.12.0.002',
+          databases: ['main'],
+          variable: 'BFLOO_REPLAY_DATABASE_URL'
+        }
+      }),
+      0
+    ).split('\n');
+
+    expect(lines.slice(-4, -1)).toEqual([
+      'Wrote the record to out.json.',
+      '• a note',
+      expect.stringMatching(
+        /^• bfloo\/config\.yaml names the image supabase\/postgres:17\.12\.0\.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used\. https:/
+      )
+    ]);
+  });
+
   test('says the version as the server named it, a blank line before the Checked line', () => {
     const lines = render(reportFooter([], [], '16.4', false, []), 0).split('\n');
 

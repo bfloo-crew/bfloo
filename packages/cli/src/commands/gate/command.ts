@@ -29,7 +29,6 @@ import { withoutConfig } from '../../program/without-config.ts';
 import { optionsHelp, wrongCall } from '../../program/wrong-call.ts';
 import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
-import { imageNotUsedLine } from '../../report/config-notes.ts';
 import type { FooterNotes } from '../../report/footer.ts';
 import { gateRecordOf } from '../../review/gate-record.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
@@ -330,13 +329,11 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
       : 'start' in throwaway
         ? { image: fromConfig }
         : {
-            after: [
-              imageNotUsedLine({
-                image: fromConfig,
-                databases: [target.database],
-                variable: DATABASE_VARIABLE
-              })
-            ]
+            imageNotUsed: {
+              image: fromConfig,
+              databases: [target.database],
+              variable: DATABASE_VARIABLE
+            }
           };
   const unwritten =
     failures.length === 0

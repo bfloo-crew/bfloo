@@ -13,6 +13,7 @@ import { DANGERS, entryFor } from '../acceptance/match.fixtures.ts';
 import { matchDangers } from '../acceptance/match.ts';
 import { readAcceptances } from '../acceptance/read.ts';
 import type { AcceptedDanger } from '../acceptance/types.ts';
+import { CONFIG_DOCS } from '../config/constants.ts';
 import type { Change } from '../diff/types.ts';
 import { FINDING_CODES } from '../findings/codes.fixtures.ts';
 import type { Finding } from '../findings/types.ts';
@@ -373,6 +374,32 @@ describe('commentOf', () => {
       expect(comment.replace(/\n(?=\S)/g, ' ').replaceAll('\n', ' ')).toContain(
         'Replayed on PostgreSQL 17.12 (bfloo/config.yaml), on the image supabase/postgres:17.12.0.002 (bfloo/config.yaml).'
       );
+    });
+
+    test('says the note of an unused image after the scope line, with the link', () => {
+      const comment = commentOf(recordOf({ engineVersion: '17.12' }), undefined, undefined, {
+        source: say`(${asVariable('BFLOO_REPLAY_DATABASE_URL')})`,
+        imageNotUsed: {
+          image: 'supabase/postgres:17.12.0.002',
+          databases: ['main'],
+          variable: 'BFLOO_REPLAY_DATABASE_URL'
+        }
+      });
+      // The paragraphs, each wrapped line joined into the one line it is on the page
+      const paragraphs = comment.split('\n\n').map((paragraph) => paragraph.replaceAll('\n', ' '));
+      const scope = paragraphs.findIndex((paragraph) => paragraph.startsWith('_Checked:'));
+
+      expect(paragraphs[scope + 1]).toBe(
+        `ℹ️ \`bfloo/config.yaml\` names the image \`supabase/postgres:17.12.0.002\` for \`main\`; the run used the database given in \`BFLOO_REPLAY_DATABASE_URL\`, so the image was not used. [Every config option](${CONFIG_DOCS})`
+      );
+    });
+
+    test('says no such note when the run has none', () => {
+      const comment = commentOf(recordOf(), undefined, undefined, {
+        image: 'supabase/postgres:17.12.0.002'
+      });
+
+      expect(comment).not.toContain('so the image was not used');
     });
 
     test('says nothing of a config when it was read, nor of where the major came from by default', () => {
@@ -805,7 +832,7 @@ describe('commentOf', () => {
       expect(comment).toContain('bfloo did not compare these tables.');
       expect(comment).toContain("- `bfloo.runs`: bfloo's own table.");
       expect(comment).toContain(
-        "- `_prisma_migrations`: named as a migration tool's own table (`Prisma`)."
+        "- `_prisma_migrations`: named as a migration tool's own table (Prisma)."
       );
       expect(comment).toContain('- `spatial_ref_sys`: created by the extension `postgis`.');
     });
@@ -824,7 +851,7 @@ describe('commentOf', () => {
       expect(lines[1]).toStartWith('  ');
       expect(lines[1]).not.toStartWith('   ');
       expect(lines.slice(0, 2).every((line) => line.length <= COMMENT_WRAP_WIDTH)).toBe(true);
-      expect(comment).toContain(`(${inlineCode(tool)})`);
+      expect(flat(comment)).toContain(`(${tool})`);
     });
 
     test('name every tool that shares a left-out table name', () => {
@@ -842,7 +869,7 @@ describe('commentOf', () => {
       );
 
       expect(flat(comment)).toContain(
-        "- `schema_migrations`: named as a migration tool's own table (`Rails, golang-migrate, dbmate and Ecto`)."
+        "- `schema_migrations`: named as a migration tool's own table (Rails, golang-migrate, dbmate or Ecto)."
       );
     });
 
@@ -1793,6 +1820,52 @@ describe('commentOf: the schemas and the references not checked (as of 2026-11-2
       '**Schemas compared (2):** `public` · `pubic` ⚠️ _in no database_ _(bfloo/config.yaml)_'
     );
     expect(comment).not.toContain('Schemas not compared');
+  });
+
+  test('says a line for a schema in no database under the schemas lines, with the link', () => {
+    const comment = commentOf(
+      recordOf({
+        schemas: { compared: ['public', 'pubic'], notCompared: ['app'], inNoDatabase: ['pubic'] }
+      })
+    );
+
+    expect(comment).toContain(
+      [
+        '_Schemas not compared (1): `app`_',
+        '',
+        "⚠️ '`pubic`' is in `bfloo/config.yaml` but in none of the databases: check its spelling.",
+        '',
+        `[Every config option](${CONFIG_DOCS})`,
+        '',
+        '| Changes'
+      ].join('\n')
+    );
+  });
+
+  test('says a line for each schema in no database and the link once', () => {
+    const comment = commentOf(
+      recordOf({
+        schemas: {
+          compared: ['pubic', 'ap'],
+          notCompared: [],
+          inNoDatabase: ['pubic', 'ap']
+        }
+      })
+    );
+
+    expect(comment.match(/is in `bfloo\/config\.yaml` but in none of the databases/g)).toHaveLength(
+      2
+    );
+    expect(comment.split('[Every config option]')).toHaveLength(2);
+  });
+
+  test('says no such line when every listed schema is in a database', () => {
+    const comment = commentOf(
+      recordOf({ schemas: { compared: ['public'], notCompared: [], inNoDatabase: [] } })
+    );
+
+    expect(comment).not.toContain('check its spelling');
+    expect(comment).not.toContain('Every config option');
   });
 
   test('lists a long list of schemas whole, wrapped at the comment’s width, never cut', () => {

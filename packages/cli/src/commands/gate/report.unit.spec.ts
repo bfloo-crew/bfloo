@@ -11,7 +11,6 @@ import { DANGERS, entryFor } from '../../acceptance/match.fixtures.ts';
 import { CONFIG_DOCS } from '../../config/constants.ts';
 import type { Change } from '../../diff/types.ts';
 import { render } from '../../output/terminal.ts';
-import { imageNotUsedLine } from '../../report/config-notes.ts';
 import { SHOWN_FINDINGS, SHOWN_LEFT_OUT } from '../../report/constants.ts';
 import { FINDINGS_DOCS } from '../../review/constants.ts';
 import {
@@ -1229,13 +1228,11 @@ describe('renderGate: the footer', () => {
         undefined,
         { configured: 17, running: 16, database: 'main', environment: 'production' },
         {
-          after: [
-            imageNotUsedLine({
-              image: 'supabase/postgres:17.12.0.002',
-              databases: ['main'],
-              variable: 'BFLOO_REPLAY_DATABASE_URL'
-            })
-          ]
+          imageNotUsed: {
+            image: 'supabase/postgres:17.12.0.002',
+            databases: ['main'],
+            variable: 'BFLOO_REPLAY_DATABASE_URL'
+          }
         }
       ),
       0

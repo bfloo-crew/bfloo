@@ -63,6 +63,19 @@ describe('leftOutSentence', () => {
         why: 'bookkeeping',
         tool: 'Rails'
       })
-    ).toBe("`schema_migrations`: named as a migration tool's own table (`Rails`).");
+    ).toBe("`schema_migrations`: named as a migration tool's own table (Rails).");
+  });
+
+  test('lists several tools plainly, with or as the terminal does, in no code span', () => {
+    expect(
+      leftOutSentence({
+        namespace: 'public',
+        name: 'schema_migrations',
+        why: 'bookkeeping',
+        tool: 'Rails, golang-migrate, dbmate and Ecto'
+      })
+    ).toBe(
+      "`schema_migrations`: named as a migration tool's own table (Rails, golang-migrate, dbmate or Ecto)."
+    );
   });
 });

@@ -1,10 +1,11 @@
 // The schemas a run compared and did not, as the pull request comment says them under the
 // direction (as of 2026-11-28): the terminal's Schemas block in two lines of Markdown, each name in
-// a code span
+// a code span, and under them the lines of a listed schema that no database has
 
 import { CONFIG_FILE } from '../project/constants.ts';
 import { inlineCode } from '../review/inline-code.ts';
 import type { RecordSchemas } from '../review/types.ts';
+import { schemaTypoMarkdown } from './config-notes-markdown.ts';
 import { COMMENT_MARKS, COMMENT_WRAP_WIDTH } from './constants.ts';
 import { wrappedMarkdown } from './markdown-wrap.ts';
 import { comparedLabel, inNoDatabaseLabel, notComparedLabel } from './scope-words.ts';
@@ -25,7 +26,8 @@ function comparedName(name: string, inNoDatabase: readonly string[]): string {
  * `**Schemas compared (2):** `public` · `app` _(bfloo/config.yaml)_`, the names in the config's
  * order, one that no database has marked (`` `pubic` ⚠️ _in no database_ ``), then, in italic,
  * `_Schemas not compared (8): `auth` · `extensions` · …_`, in byte order, each list whole. A line
- * with no schema is left out.
+ * with no schema is left out. Under them, after a blank line, a warning line for each schema that
+ * no database has and the link to the config's page once (`schemaTypoMarkdown`).
  *
  * @param schemas - The schemas the run compared and did not ({@link RecordSchemas}).
  * @returns The lines, none when the run has no schema to name.
@@ -50,8 +52,12 @@ export function schemasMarkdown(schemas: RecordSchemas): string[] {
         ];
 
   // 2. Wrapped as the comment's other lines are, a blank line between the two
-  return [...compared, ...others].flatMap((text, index) => [
+  const lines = [...compared, ...others].flatMap((text, index) => [
     ...(index === 0 ? [] : ['']),
     ...wrappedMarkdown(text, COMMENT_WRAP_WIDTH, '')
   ]);
+
+  // 3. The lines of a listed schema in no database, a blank line under the two
+  const typos = schemaTypoMarkdown(schemas.inNoDatabase);
+  return typos.length === 0 ? lines : [...lines, '', ...typos];
 }

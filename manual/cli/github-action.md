@@ -298,8 +298,13 @@ as `--engine-version`, and left out when empty.
 
 Which of the two wins is plain: the `engine-image` input starts the container itself and gives the
 review its address, so the review runs on a database it was given, and the config's `image` is
-not used (the footer of the job log ends with a note that says so; the pull request comment does
-not carry it). A team that keeps its image in the config therefore leaves `engine-image` out.
+not used (the footer of the job log ends with a note that says so, and the pull request comment
+carries it after its line of what was checked). A team that keeps its image in the config
+therefore leaves `engine-image` out. The database the Action gives from `engine-image` is the
+image's own `postgres` database, which holds the schemas of a platform's image such as Supabase's;
+a service container you start yourself from such an image must be given the same way, as its
+`postgres` database and not one made inside it ([a Supabase
+project](review.md#a-supabase-project)).
 
 The base's history must be fetched: set `fetch-depth: 0` on the checkout, as the example does.
 

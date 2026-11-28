@@ -923,8 +923,8 @@ describePostgres(
             '',
             'bfloo did not compare these tables.',
             '',
-            "- `schema_migrations`: named as a migration tool's own table",
-            '  (`Rails, golang-migrate, dbmate and Ecto`).',
+            "- `schema_migrations`: named as a migration tool's own table (Rails, golang-migrate, dbmate or",
+            '  Ecto).',
             '',
             '</details>'
           )
@@ -1222,6 +1222,41 @@ describePostgres(
         expect(outcome.stdout.trimEnd().split('\n').at(-1)).toBe(
           `  • bfloo/config.yaml names the image supabase/postgres:17.12.0.002 for main; the run used the database given in BFLOO_REPLAY_DATABASE_URL, so the image was not used. ${MANUAL_FOLDER}config.md`
         );
+      });
+
+      test('says the note in the comment too, after the line of what was checked, with the link', async () => {
+        const { connection } = await freshDatabase();
+        const repo = addingATableWith(imagesConfigOf('supabase/postgres:17.12.0.002'));
+        const comment = join(tempFolder(), 'comment.md');
+
+        await review(argsOf('--comment', comment), repo, shellOf(connection));
+
+        const written = readFileSync(comment, 'utf8').replace(/(?<!\n)\n(?!\n)/g, ' ');
+
+        expect(written).toContain(
+          `(BFLOO_REPLAY_DATABASE_URL)._\n\nℹ️ \`bfloo/config.yaml\` names the image \`supabase/postgres:17.12.0.002\` for \`main\`; the run used the database given in \`BFLOO_REPLAY_DATABASE_URL\`, so the image was not used. [Every config option](${MANUAL_FOLDER}config.md)\n`
+        );
+      });
+
+      test('says no note in the comment with --engine-image, or when the config names no image', async () => {
+        const first = await freshDatabase();
+        const second = await freshDatabase();
+        const asked = join(tempFolder(), 'asked.md');
+        const unnamed = join(tempFolder(), 'unnamed.md');
+
+        await review(
+          argsOf('--engine-image', 'postgres:17-alpine', '--comment', asked),
+          addingATableWith(imagesConfigOf('supabase/postgres:17.12.0.002')),
+          shellOf(first.connection)
+        );
+        await review(
+          argsOf('--comment', unnamed),
+          addingATableWith(imagesConfigOf()),
+          shellOf(second.connection)
+        );
+
+        expect(readFileSync(asked, 'utf8')).not.toContain('the image was not used');
+        expect(readFileSync(unnamed, 'utf8')).not.toContain('the image was not used');
       });
 
       test('names every database that names the image in that note', async () => {
@@ -3884,6 +3919,26 @@ describePostgres("the run's server", () => {
       );
       expect(outcome.stdout).toStartWith(
         'bfloo review · passed · no destructive or risky steps found in what was checked'
+      );
+    });
+
+    test('says the comment’s line for a listed schema no database has, under its Schemas lines', async () => {
+      const { connection } = await freshDatabase();
+      const repo = addingATableWith(schemasConfigOf('public, pubic'));
+      const comment = join(tempFolder(), 'comment.md');
+
+      await review(argsOf('--comment', comment), repo, shellOf(connection));
+
+      expect(readFileSync(comment, 'utf8')).toContain(
+        [
+          '**Schemas compared (2):** `public` · `pubic` ⚠️ _in no database_ _(bfloo/config.yaml)_',
+          '',
+          "⚠️ '`pubic`' is in `bfloo/config.yaml` but in none of the databases: check its spelling.",
+          '',
+          `[Every config option](${MANUAL_FOLDER}config.md)`,
+          '',
+          '| Changes |'
+        ].join('\n')
       );
     });
 

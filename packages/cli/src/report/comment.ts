@@ -17,6 +17,7 @@ import { CODE_MARKS } from '../review/finding-marks.ts';
 import { inlineCode } from '../review/inline-code.ts';
 import type { AcceptedWay, ReviewRecord } from '../review/types.ts';
 import { fileLines } from './accepting.ts';
+import { imageNotUsedMarkdown } from './config-notes-markdown.ts';
 import {
   ACCEPT_DANGER_FLAG,
   BLOCK_RESERVE_CHARS,
@@ -211,7 +212,8 @@ function changeRow(entry: TreeEntry): Row {
 // and last the one that says which PostgreSQL the replay ran on. A repository with git submodules
 // has the footer's warning under them, as an italic line of its own after a blank line, its mark
 // the comment's (as of 2026-11-23). The version says where its major came from when it was not the
-// default, and the image the config gave, in the footer's words (as of 2026-11-28)
+// default, and the image the config gave, in the footer's words (as of 2026-11-28). Last, as a
+// paragraph of its own, the note of an image the config names that the run did not use
 function scopeLines(record: ReviewRecord, notes: FooterNotes): string[] {
   const replayed = replayedWords(record.engineVersion, notes.source, notes.image);
   const text = `_${plain(checkedWords())} ${plain(notCheckedWords())} ${plain(replayed)}_`;
@@ -226,9 +228,11 @@ function scopeLines(record: ReviewRecord, notes: FooterNotes): string[] {
         ]
       : [])
   ];
+  const imageNotUsed =
+    notes.imageNotUsed === undefined ? [] : [imageNotUsedMarkdown(notes.imageNotUsed)];
   return [
     ...wrappedMarkdown(text, COMMENT_WRAP_WIDTH, ''),
-    ...warnings.flatMap((warning) => ['', ...warning])
+    ...[...warnings, ...imageNotUsed].flatMap((paragraph) => ['', ...paragraph])
   ];
 }
 
@@ -345,7 +349,9 @@ function countsTable(record: ReviewRecord): string[] {
  *   branched off the base;
  * - the schemas (`schemasMarkdown`, as of 2026-11-28): `**Schemas compared (2):** `public` · `app`
  *   _(bfloo/config.yaml)_`, a schema in no database marked `` `pubic` ⚠️ _in no database_ ``,
- *   then, after a blank line, the italic `_Schemas not compared (8): `auth` · `extensions` · …_`;
+ *   then, after a blank line, the italic `_Schemas not compared (8): `auth` · `extensions` · …_`,
+ *   and, under them, a warning line for each schema in no database and the link to the config's
+ *   page once;
  * - the counts as a one-row table, a zero shown as 0, and under it one italic line saying what was
  *   checked and what was not (`_Checked: tables, columns, constraints, indexes and enum types. Not
  *   checked: views, functions, triggers, sequences, policies, roles, grants and rows. Replayed on
@@ -389,11 +395,12 @@ function countsTable(record: ReviewRecord): string[] {
  * A bullet is wrapped at `COMMENT_WRAP_WIDTH` with two spaces under its text.
  *
  * The body stays within `COMMENT_MAX_CHARS`, as GitHub refuses a longer one. The marker, heading,
- * direction, counts and next step always stay. The findings come first, the gravest first, and are
- * cut if they alone are too many; the changes, then the tables not compared, then the references
- * (drawn above the changes, but fitted last) fill what room is left. A list that is cut ends with
- * `- and N more, see the review record`, and the references' with `- and N more references, see
- * the review record`.
+ * direction, counts and next step always stay, and so do the schemas lines, the warning lines under
+ * them and the image note, a long list of them wrapped, never cut. The findings come first, the
+ * gravest first, and are cut if they alone are too many; the changes, then the tables not
+ * compared, then the references (drawn above the changes, but fitted last) fill what room is left.
+ * A list that is cut ends with `- and N more, see the review record`, and the references' with
+ * `- and N more references, see the review record`.
  *
  * @param record - The review record.
  * @param headName - The name to show for the head: the current branch for a head given as `HEAD`,
@@ -403,9 +410,9 @@ function countsTable(record: ReviewRecord): string[] {
  * subfolder has (`apps/api/bfloo/accepted-dangers.yaml`).
  * @param notes - What the run adds beyond the record (as of 2026-11-25): where the PostgreSQL
  * major came from, said in parentheses after the version, and the image the config gave, said
- * after it ({@link FooterNotes}, of which the comment takes `source` and `image`; the lines
- * after the footer, such as the note that the config's image was not used, are the terminal's
- * alone, as of 2026-11-28); left out: none.
+ * after it ({@link FooterNotes}, of which the comment takes `source`, `image` and `imageNotUsed`,
+ * the last as a note line of its own after the scope lines, as of 2026-11-28; the other lines
+ * after the footer are the terminal's alone); left out: none.
  * @returns The comment's Markdown, ending with a newline.
  */
 export function commentOf(
