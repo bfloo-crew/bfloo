@@ -13,6 +13,7 @@ import {
   failureLogLine,
   failureLogReport,
   fenced,
+  indentedLines,
   notRunReason,
   quietFailure,
   quietVerdict,
@@ -154,6 +155,16 @@ describe('exitCode', () => {
     { stopped: 'SIGTERM', passed: false, code: 143 }
   ] as const)('is $code for stopped: $stopped, passed: $passed', (row) => {
     expect(exitCode(row.stopped, row.passed)).toBe(row.code);
+  });
+});
+
+describe('indentedLines', () => {
+  test('indents a line of text by two spaces', () => {
+    expect(indentedLines('a\n  b')).toBe('  a\n    b');
+  });
+
+  test('leaves an empty line empty', () => {
+    expect(indentedLines('a\n\nb\n')).toBe('  a\n\n  b\n');
   });
 });
 

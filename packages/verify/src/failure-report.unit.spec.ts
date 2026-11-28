@@ -321,7 +321,7 @@ describe('failureReport, other failures', () => {
       reportProblem: 'Bun wrote no report',
       sentence: "Container lane ended without Bun's summary: a test may have ended the process",
       console: 'src/a-exits.docker.spec.ts:\nline two',
-      notes: ['Bun wrote no report for this lane; its output, but for its passing tests:']
+      notes: []
     };
 
     const report = reportOf(inLane(lane), ROOT);
@@ -331,7 +331,8 @@ describe('failureReport, other failures', () => {
         '@bfloo/words',
         'Container lane: 2 spec files, one at a time',
         "✗ Container lane ended without Bun's summary: a test may have ended the process",
-        '  Bun wrote no report for this lane; its output, but for its passing tests:',
+        '  Bun wrote no report',
+        "  Its output, but for its passing tests' lines:",
         '  src/a-exits.docker.spec.ts:',
         '  line two'
       ].join('\n')
@@ -344,7 +345,29 @@ describe('failureReport, other failures', () => {
     const report = reportOf(inLane(lane), ROOT);
 
     expect(report).toContain('✗ Quick lane failed with exit code 1');
-    expect(report).toContain("  Bun's report could not be read: bad\n  out");
+    expect(report).toContain(
+      "  Bun's report could not be read: bad\n  Its output, but for its passing tests' lines:\n  out"
+    );
+  });
+
+  test("cuts the package's absolute folder from the paths in a block, and only that", () => {
+    const text = [
+      '# Unhandled error between tests',
+      '-----',
+      'error: boom',
+      `    at ${ROOT}/${FOLDER}/src/broken.unit.spec.ts:7:32`,
+      `    at ${ROOT}/other/src/x.ts:1:1`,
+      '-----'
+    ].join('\n');
+
+    const report = reportOf(
+      inLane({ loadFailures: [{ file: 'src/broken.unit.spec.ts', text }] }),
+      ROOT
+    );
+
+    expect(report).toContain('\n      at src/broken.unit.spec.ts:7:32\n');
+    expect(report).toContain(`\n      at ${ROOT}/other/src/x.ts:1:1\n`);
+    expect(report).not.toContain(`${ROOT}/${FOLDER}/`);
   });
 
   test('says a lane that failed and names nothing, so no failure is empty', () => {

@@ -51,6 +51,7 @@ import {
   failureHeading,
   failureLogReport,
   fenced,
+  indentedLines,
   notRunReason,
   quietFailure,
   quietVerdict,
@@ -284,7 +285,7 @@ async function run(call: Call): Promise<number> {
         // and what verify adds under a streamed failure is not in the log above
         if (verbose && (!outcome.streamed || outcome.after !== undefined)) {
           const text = outcome.streamed ? (outcome.after ?? '') : added(outcome.output ?? '');
-          console.log(`✗ ${check.label}:\n${fence(text.replace(/^/gm, '  '))}`);
+          console.log(`✗ ${check.label}:\n${fence(indentedLines(text))}`);
         }
       }
     }
@@ -347,7 +348,7 @@ async function run(call: Call): Promise<number> {
     for (const { label, output } of failures) {
       const rule = looked(failureHeading(label), 'bold');
       console.log(`\n  ${rule}`);
-      console.log(fence(output.replace(/^/gm, '  ')));
+      console.log(fence(indentedLines(output)));
     }
     for (const group of logGroups) {
       console.log(`\n${group}`);

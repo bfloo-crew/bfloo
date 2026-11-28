@@ -611,6 +611,17 @@ describe('the test script, on a lane that a test ended with exit code 0', () => 
       expect(run.exitCode).toBe(1);
       expect(run.stderr).toContain(sentence);
       expect(theLog(folder)).toContain(sentence);
+
+      // The result's console, which `verify` prints under a heading, is Bun's own: the sentence is
+      // in the log and the result's `sentence`, never in the console
+      const failures = theFailures(folder);
+
+      expect(failures).toMatchObject({
+        lanes: [{ name: 'Container lane', sentence, console: expect.any(String) }]
+      });
+      expect(failures).toMatchObject({
+        lanes: [{ console: expect.not.stringContaining(sentence) }]
+      });
     },
     SLOW
   );

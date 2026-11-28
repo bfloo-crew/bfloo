@@ -720,15 +720,20 @@ async function runLane(
 ): Promise<number> {
   // 1. A report left at the lane's path deleted first, so one this lane did not write is never
   // read: a lane `bun test` ends early (a test that exits the process) writes none, and the file
-  // would stay as it was; then the lane run, its output shown as it comes
+  // would stay as it was; then the lane run, its output shown as it comes. Bun's own output is kept
+  // apart: the lane's result is made from it, without the script's sentence, as the result's
+  // console is shown under a heading that already says the sentence
   rmSync(report, { force: true });
-  let { exitCode, output } = await runForwarding(command, laneEnv);
+  const run = await runForwarding(command, laneEnv);
+  let { exitCode } = run;
+  const bunOutput = run.output;
+  let output = bunOutput;
 
   // 2. The lane's end noted for `verify`, however `bun test` ended
   noteProgress(packageName(folder), PROGRESS_LANE, String(files.length));
 
   // 3. A lane that ended early with a pass turned into a failure, which says why where the person
-  // reads it and in the log
+  // reads it; the sentence goes into the output the log's step keeps, not into the result's console
   let sentence: string | undefined;
   if (!stopped && endedEarly(exitCode, output, files.length)) {
     sentence = `${name} ended without Bun's summary: a test may have ended the process`;
@@ -737,16 +742,16 @@ async function runLane(
     output = `${output}${output.endsWith('\n') || output === '' ? '' : '\n'}${sentence}\n`;
   }
 
-  // 4. The lane's result, from its report, its console and its files; a lane that exited 0 whose
-  // report names a failed test is no pass, as Bun's exit code would have hidden the failure
+  // 4. The lane's result, from its report, Bun's own output and its files; a lane that exited 0
+  // whose report names a failed test is no pass, as Bun's exit code would have hidden the failure
   const fileReport = readReport(report);
-  let result = laneResultOf({ exitCode, files, output, report: fileReport, sentence });
+  let result = laneResultOf({ exitCode, files, output: bunOutput, report: fileReport, sentence });
   if (!stopped && exitCode === 0 && namesFailure(result)) {
     sentence = `${name} ended with exit code 0, but Bun's report names a failed test`;
     console.error(sentence);
     exitCode = 1;
     output = `${output}${output.endsWith('\n') || output === '' ? '' : '\n'}${sentence}\n`;
-    result = laneResultOf({ exitCode, files, output, report: fileReport, sentence });
+    result = laneResultOf({ exitCode, files, output: bunOutput, report: fileReport, sentence });
   }
 
   // 5. The step, for the log

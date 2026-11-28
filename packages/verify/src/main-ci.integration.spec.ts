@@ -432,8 +432,9 @@ describe('verify in CI', () => {
     expect(run.stdout).toContain(
       "✗ Container lane ended without Bun's summary: a test may have ended the process"
     );
-    expect(run.stdout).toContain('  Bun wrote no report for this lane;');
-    expect(run.stdout).toContain('  src/a-exits.docker.spec.ts:');
+    expect(run.stdout).toContain(
+      "    Bun wrote no report\n    Its output, but for its passing tests' lines:\n    src/a-exits.docker.spec.ts:"
+    );
   });
 
   test('shows a package whose results file is missing by its console, never an empty failure', async () => {
@@ -441,7 +442,7 @@ describe('verify in CI', () => {
 
     expect(run.exitCode).toBe(1);
     expect(run.stdout).toMatch(
-      /@bfloo\/fake-1\n {2}\n {2}✗ No results to show: its failed run wrote a log but no results file\n/
+      /@bfloo\/fake-1\n\n {2}✗ No results to show: its failed run wrote a log but no results file\n/
     );
     expect(run.stdout).toContain("    Its output, but for its passing tests' lines:");
     expect(run.stdout).toContain('    error line 3');

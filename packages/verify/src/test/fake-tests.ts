@@ -199,7 +199,7 @@ function failuresOf(failingLane: number, errorLines: number, commands: boolean):
       reportProblem: 'Bun wrote no report',
       sentence: `${TEST_CONTAINER_LANE} ended without Bun's summary: a test may have ended the process`,
       console: ['src/a-exits.docker.spec.ts:', ...(commands ? [COMMAND_TEXT] : [])].join('\n'),
-      notes: ["Bun wrote no report for this lane; its output, but for its passing tests' lines:"]
+      notes: []
     });
   }
 

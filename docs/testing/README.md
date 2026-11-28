@@ -354,8 +354,9 @@ Log of this failed run: /path/to/repo/.test-failures/2026-11-23T141502Z-bfloo-cl
     (`Bun's report could not be read: <why>`, for instance a test name holding U+FFFE, which makes
     the XML unreadable, or a report naming a file the lane was not given): the log says so, and
     the lane's whole output below is all there is to go by. A lane that exited 0 is a pass
-    whatever its report, and writes no log. The result also keeps the lane's console
-    without its passing tests' lines (`(pass)`, `(skip)`, `(todo)`, and the list of failed tests
+    whatever its report, and writes no log. The result also keeps the lane's console, Bun's own
+    output without the sentence the script adds (which the log has), without its passing tests'
+    lines (`(pass)`, `(skip)`, `(todo)`, and the list of failed tests
     Bun ends a long run with), for what reads the result, and so does a lane that failed with
     nothing named. A lane that exits 0 while its report names a failed test is made a failure.
   - Each lane's report is deleted before the lane runs, so a stale one is never read.

@@ -156,6 +156,17 @@ export function exitCode(stopped: 'SIGINT' | 'SIGTERM' | undefined, passed: bool
 }
 
 /**
+ * Indents a text's lines by two spaces, but for the empty ones, which stay empty so that no line
+ * of the report ends in spaces alone.
+ *
+ * @param text - The text, of any number of lines.
+ * @returns The text with each line that has something on it indented.
+ */
+export function indentedLines(text: string): string {
+  return text.replace(/^(?=.)/gm, '  ');
+}
+
+/**
  * What `--quiet` prints for a failed check: its label and detail, then its output indented.
  *
  * @param mark - The failure's mark, painted if the caller likes.
@@ -174,7 +185,7 @@ export function quietFailure(
   fence: (text: string) => string = (text) => text
 ): string {
   const head = `${mark} ${label}: ${detail === undefined || detail === '' ? 'failed' : detail}`;
-  return output === '' ? head : `${head}\n${fence(output.replace(/^/gm, '  '))}`;
+  return output === '' ? head : `${head}\n${fence(indentedLines(output))}`;
 }
 
 // A new word to fence with: 128 random bits, which no tool's output can know before it is made

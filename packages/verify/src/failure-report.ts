@@ -10,6 +10,8 @@
 // first (plain-text.ts), so no name or message can act on the terminal; the layout is
 // `docs/architecture.md`'s, "verify"
 
+import { join, sep } from 'node:path';
+
 import { type Colours, type Look, MARKS, paint } from '@bfloo/terminal';
 
 import type { MissingFailures } from './collect-failures.ts';
@@ -181,15 +183,30 @@ function testPiece(test: FailuresTest, folder: string, whose: string, make: Make
   };
 }
 
-// An error Bun printed outside a test: a heading, then the console's block for it, its last lines
-function blockPiece(heading: string, block: FailuresBlock, whose: string, make: Maker): Piece {
+// An error Bun printed outside a test: a heading, then the console's block for it, its last lines,
+// with the package's absolute folder cut from the paths Bun wrote in it, so they read as the rest of
+// the report's do, relative to the package; `folder` is the package's as its results file names it
+function blockPiece(
+  heading: string,
+  block: FailuresBlock,
+  folder: string,
+  whose: string,
+  make: Maker
+): Piece {
   const file = make.looked(oneLine(block.file), 'cyan');
   const title = `${make.fail} ${heading.replace('<file>', file)}`;
+  const prefix = `${join(make.root, folder)}${sep}`;
+  const text = block.text.split(prefix).join('');
   return {
-    lines: [title, ...indented(tailOf(linesOf(block.text), MAX_PRINTED_LINES), make)],
+    lines: [title, ...indented(tailOf(linesOf(text), MAX_PRINTED_LINES), make)],
     blank: true,
     summary: summaryOf(title, whose, make)
   };
+}
+
+// The line that says what the console shown below it is, or that there is none to show
+function consoleIntro(empty: boolean): string {
+  return empty ? 'It printed nothing.' : "Its output, but for its passing tests' lines:";
 }
 
 // What went wrong with a lane as a whole: the harness's sentence (or that it failed, with its exit
@@ -224,12 +241,17 @@ function laneProblemPiece(
       ? []
       : [oneLine(lane.reportProblem)];
 
-  // 3. The console the harness kept, dim; a lane that is only this has no failure before it to set
-  // it apart from, its line is enough
+  // 3. The console the harness kept, dim, after the line that says what it is; a lane that is only
+  // this has no failure before it to set it apart from, its line is enough
   const printed = lane.console === null ? [] : consoleTail(linesOf(lane.console), make.cut);
+  const intro = lane.console === null ? [] : [consoleIntro(lane.console.trim() === '')];
   const title = `${make.fail} ${head}`;
   return {
-    lines: [title, ...indented([...reason, ...notes], make), ...indented(printed, make, 'dim')],
+    lines: [
+      title,
+      ...indented([...reason, ...notes, ...intro], make),
+      ...indented(printed, make, 'dim')
+    ],
     blank: named,
     summary: summaryOf(title, whose, make)
   };
@@ -275,9 +297,11 @@ function packagePieces(file: FailuresFile, make: Maker): Piece[] {
     });
     const failures = [
       ...lane.failed.map((test) => testPiece(test, folder, whose, make)),
-      ...lane.loadFailures.map((block) => blockPiece('<file> failed to load', block, whose, make)),
+      ...lane.loadFailures.map((block) =>
+        blockPiece('<file> failed to load', block, folder, whose, make)
+      ),
       ...lane.unhandled.map((block) =>
-        blockPiece('error outside a test, in <file>', block, whose, make)
+        blockPiece('error outside a test, in <file>', block, folder, whose, make)
       )
     ];
     const problem = laneProblemPiece(lane, failures.length > 0, whose, make);
@@ -305,8 +329,7 @@ function consolePiece(
   make: Maker
 ): Piece {
   const shown = consoleTail(lines, make.cut);
-  const intro =
-    lines.length === 0 ? 'It printed nothing.' : "Its output, but for its passing tests' lines:";
+  const intro = consoleIntro(lines.length === 0);
   const head = `${make.fail} ${title}`;
   return {
     lines: [head, ...indented([intro], make), ...indented(shown, make, 'dim')],
