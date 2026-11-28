@@ -1,19 +1,14 @@
-// What the log of a failed run says and what it is called: the failed tests found in Bun's output,
-// the order the tests ran in, the file's name and the text of the log
+// What the log of a failed run says and what it is called: what each lane's result says (the failed
+// tests under their files with their place, the files that failed to load, why a report is
+// missing), the order the tests ran in, the file's name and the text of the log
 
 import { describe, expect, test } from 'bun:test';
 
-import {
-  failedTestsIn,
-  type FailureLog,
-  logName,
-  type LogStep,
-  logText,
-  orderOf,
-  UNKNOWN_FILE
-} from './failure-log.ts';
+import { type FailureLog, logName, type LogStep, logText, orderOf } from './failure-log.ts';
+import { LOADS_CONSOLE, LOADS_FILES, LOADS_REPORT } from './lane-result.fixtures.ts';
+import { type LaneResult, laneResultOf } from './lane-result.ts';
 
-// What Bun prints for a lane where two tests of one file and one of another failed, as it prints it
+// What Bun printed for a lane where two tests of one file and one of another failed
 const OUTPUT = [
   'bun test v1.4.4 (5d9cc0f4f) 12x PARALLEL',
   '',
@@ -31,78 +26,63 @@ const OUTPUT = [
   ' 3 fail'
 ].join('\n');
 
-// The failed test's error in the two runs below, as Bun printed it
-const PARALLEL_ERROR = [
-  '15 |   });',
-  '16 | ',
-  "17 |   test('lists three tables with a comma before the last', () => {",
-  "18 |     const tables = joinedWords([asName('users'), asName('orders'), asName('invoices')]);",
-  '19 | ',
-  "20 |     expect(plain(tables)).toBe('users, orders, and invoices');",
-  '                               ^',
-  'error: expect(received).toBe(expected)',
-  '',
-  'Expected: "users, orders, and invoices"',
-  'Received: "users, orders and invoices"',
-  '',
-  '      at <anonymous> (/repo/src/demo-failure.unit.spec.ts:20:27)'
-];
+// A result with the given fields and nothing else to say
+function resultWith(fields: Partial<LaneResult>): LaneResult {
+  return {
+    failed: [],
+    loadFailures: [],
+    unhandled: [],
+    noTests: [],
+    reportProblem: undefined,
+    sentence: undefined,
+    console: undefined,
+    notes: [],
+    ...fields
+  };
+}
 
-// What Bun printed for a lane of two files in 12 workers, the first with a failing test, the second
-// passing (its 26 `(pass)` lines cut to two), in the person's form, as the failure logs of
-// 2026-11-27 hold it: the `(fail)` line BEFORE its error, and, the output being long, the list of
-// failed tests before the counts, which repeats the test
-const PARALLEL_FAIL_FIRST = [
-  'bun test v1.4.4 (5d9cc0f4f) 12x PARALLEL',
-  '',
-  'src/demo-failure.unit.spec.ts:',
-  '(pass) joinedWords > lists one table alone [0.35ms]',
-  '(pass) joinedWords > lists two tables with "and" [0.07ms]',
-  '(fail) joinedWords > lists three tables with a comma before the last [0.17ms]',
-  ...PARALLEL_ERROR,
-  '',
-  'src/words.unit.spec.ts:',
-  '(pass) marks > read back as plain text with the name unquoted [0.39ms]',
-  '(pass) plain > reads a sentence back as text, its marks dropped [0.04ms]',
-  '',
-  '1 tests failed:',
-  '(fail) joinedWords > lists three tables with a comma before the last [0.17ms]',
-  '',
-  ' 28 pass',
-  ' 1 fail',
-  ' 32 expect() calls',
-  'Ran 29 tests across 2 files. [49.00ms]'
-].join('\n');
+// A failed test of a report, as the reader makes it
+function failedTest(
+  fields: Partial<LaneResult['failed'][number]> & { file: string; name: string }
+): LaneResult['failed'][number] {
+  return {
+    line: 4,
+    describes: [],
+    type: 'AssertionError',
+    message: 'expect(received).toBe(expected)',
+    text: '',
+    place: undefined,
+    ...fields
+  };
+}
 
-// The same lane as Bun printed it on another run: the error BEFORE the `(fail)` line
-const PARALLEL_ERROR_FIRST = [
-  'bun test v1.4.4 (5d9cc0f4f) 12x PARALLEL',
-  '',
-  'src/demo-failure.unit.spec.ts:',
-  '(pass) joinedWords > lists one table alone [0.55ms]',
-  '(pass) joinedWords > lists two tables with "and" [0.07ms]',
-  ...PARALLEL_ERROR,
-  '(fail) joinedWords > lists three tables with a comma before the last [0.33ms]',
-  '',
-  'src/words.unit.spec.ts:',
-  '(pass) marks > read back as plain text with the name unquoted [0.10ms]',
-  '(pass) plain > reads a sentence back as text, its marks dropped [7.98ms]',
-  '',
-  '1 tests failed:',
-  '(fail) joinedWords > lists three tables with a comma before the last [0.33ms]',
-  '',
-  ' 28 pass',
-  ' 1 fail',
-  ' 32 expect() calls',
-  'Ran 29 tests across 2 files. [71.00ms]'
-].join('\n');
+// The result of a lane in which two tests of one file and one of another failed, one in a nested
+// describe, one with a place in a helper's file
+const failedResult = resultWith({
+  failed: [
+    failedTest({
+      file: 'src/a.unit.spec.ts',
+      describes: ['outer', 'inner'],
+      name: 'fails here',
+      place: { file: 'src/a.unit.spec.ts', line: 9, column: 21 }
+    }),
+    failedTest({
+      file: 'src/a.unit.spec.ts',
+      name: 'top fails',
+      line: 20,
+      place: { file: 'src/helper.ts', line: 2, column: 32 }
+    }),
+    failedTest({ file: 'src/b.unit.spec.ts', name: 'each 2', line: 7 })
+  ]
+});
 
 // A failed lane
 const failedLane: LogStep = {
   name: 'Quick lane',
   command: ['bun', 'test', '--isolate', './src/a.unit.spec.ts'],
   exitCode: 1,
-  output: OUTPUT
+  output: OUTPUT,
+  result: failedResult
 };
 
 // A log of a run whose quick lane failed and whose container lane passed
@@ -120,70 +100,11 @@ const log: FailureLog = {
       name: 'Container lane',
       command: ['bun', 'test', './src/c.docker.spec.ts'],
       exitCode: 0,
-      output: 'container lane output\n'
+      output: 'container lane output\n',
+      result: resultWith({})
     }
   ]
 };
-
-describe('failedTestsIn', () => {
-  test('names each failed test with its full title and the file Bun printed it under', () => {
-    expect(failedTestsIn(OUTPUT)).toEqual([
-      { title: 'outer > inner > fails here', file: 'src/a.unit.spec.ts' },
-      { title: 'top fails', file: 'src/a.unit.spec.ts' },
-      { title: 'each 2', file: 'src/b.unit.spec.ts' }
-    ]);
-  });
-
-  test('names none for output with no failed test', () => {
-    expect(failedTestsIn('error: Cannot find module "x"\n(pass) fine [1ms]')).toEqual([]);
-  });
-
-  test('says unknown file for a failure before any file line', () => {
-    expect(failedTestsIn('(fail) lonely [1ms]')).toEqual([{ title: 'lonely', file: UNKNOWN_FILE }]);
-  });
-
-  test('reads a line Bun coloured', () => {
-    expect(
-      failedTestsIn('\x1b[1msrc/a.unit.spec.ts:\x1b[0m\n\x1b[31m(fail) x\x1b[0m [1ms]')
-    ).toEqual([{ title: 'x', file: 'src/a.unit.spec.ts' }]);
-  });
-
-  test.each([
-    { order: 'the `(fail)` line before its error', output: PARALLEL_FAIL_FIRST },
-    { order: 'the error before its `(fail)` line', output: PARALLEL_ERROR_FIRST }
-  ])(
-    'names a failure once under its own file, with $order, the list Bun ends with not read',
-    ({ output }) => {
-      expect(failedTestsIn(output)).toEqual([
-        {
-          title: 'joinedWords > lists three tables with a comma before the last',
-          file: 'src/demo-failure.unit.spec.ts'
-        }
-      ]);
-    }
-  );
-
-  test('reads each failure of a run with a list of two, under its own file', () => {
-    const output = [
-      'a.unit.spec.ts:',
-      '(fail) one [0.1ms]',
-      '',
-      'b.unit.spec.ts:',
-      '(fail) two [0.1ms]',
-      '',
-      '2 tests failed:',
-      '(fail) one [0.1ms]',
-      '(fail) two [0.1ms]',
-      '',
-      ' 2 fail'
-    ].join('\n');
-
-    expect(failedTestsIn(output)).toEqual([
-      { title: 'one', file: 'a.unit.spec.ts' },
-      { title: 'two', file: 'b.unit.spec.ts' }
-    ]);
-  });
-});
 
 describe('orderOf', () => {
   test("is the files' own order when no flag asks for a random one", () => {
@@ -276,32 +197,122 @@ describe('logText', () => {
     expect(text).toContain('Container lane: passed\n  Command: bun test ./src/c.docker.spec.ts');
   });
 
-  test('names the failed tests before the output', () => {
+  test("names the lane's failed tests under their own files, each once, with its place", () => {
     const text = logText(log);
 
     expect(text).toContain(
-      'Failed tests (3):\n' +
-        '  outer > inner > fails here  (src/a.unit.spec.ts)\n' +
-        '  top fails  (src/a.unit.spec.ts)\n' +
-        '  each 2  (src/b.unit.spec.ts)'
+      'Quick lane:\n' +
+        '  Failed tests (3):\n' +
+        '    src/a.unit.spec.ts\n' +
+        '      outer > inner > fails here  (src/a.unit.spec.ts:9:21)\n' +
+        '      top fails  (src/helper.ts:2:32)\n' +
+        '    src/b.unit.spec.ts\n' +
+        '      each 2  (src/b.unit.spec.ts:7)\n'
     );
     expect(text.indexOf('Failed tests (3):')).toBeLessThan(text.indexOf('====='));
+    expect(text).not.toContain('Failed tests: none named.');
   });
 
-  test.each([
-    { order: 'the `(fail)` line before its error', output: PARALLEL_FAIL_FIRST },
-    { order: 'the error before its `(fail)` line', output: PARALLEL_ERROR_FIRST }
-  ])(
-    'counts a failed test once where Bun printed the list of failed tests, with $order',
-    ({ output }) => {
-      const text = logText({ ...log, steps: [{ ...failedLane, output }] });
+  test('says each lane that failed apart, with a blank line between', () => {
+    const text = logText({
+      ...log,
+      steps: [
+        failedLane,
+        {
+          name: 'Container lane',
+          exitCode: 1,
+          output: 'x\n',
+          result: resultWith({ failed: [failedTest({ file: 'src/c.docker.spec.ts', name: 'c' })] })
+        }
+      ]
+    });
 
-      expect(text).toContain(
-        'Failed tests (1):\n' +
-          '  joinedWords > lists three tables with a comma before the last  (src/demo-failure.unit.spec.ts)\n\n'
-      );
-    }
-  );
+    expect(text).toContain(
+      '      each 2  (src/b.unit.spec.ts:7)\n\nContainer lane:\n  Failed tests (1):\n    src/c.docker.spec.ts\n      c  (src/c.docker.spec.ts:4)\n'
+    );
+  });
+
+  test('says the files that failed to load with the console block of each, and the files with no tests', () => {
+    const result = laneResultOf({
+      exitCode: 1,
+      files: LOADS_FILES,
+      output: LOADS_CONSOLE,
+      report: { text: LOADS_REPORT },
+      sentence: undefined
+    });
+
+    const text = logText({ ...log, steps: [{ ...failedLane, output: LOADS_CONSOLE, result }] });
+
+    expect(text).toContain(
+      '  Files that failed to load (3):\n' +
+        '    miss.spec.ts\n' +
+        '      # Unhandled error between tests\n' +
+        '      -------------------------------\n' +
+        "      error: Cannot find module './nowhere.ts' from '/repo/miss.spec.ts'\n" +
+        '      -------------------------------\n' +
+        '    syn.spec.ts\n'
+    );
+    expect(text).toContain(
+      '  Files with no test in the report and no error of their own (no test registered, or never run): empty.spec.ts\n'
+    );
+    expect(text).not.toContain('Failed tests: none named.');
+  });
+
+  test('says an error outside tests under a file that ran', () => {
+    const text = logText({
+      ...log,
+      steps: [
+        {
+          ...failedLane,
+          result: resultWith({
+            unhandled: [
+              {
+                file: 'src/a.unit.spec.ts',
+                text: '# Unhandled error between tests\n-----\nerror: x\n-----'
+              }
+            ]
+          })
+        }
+      ]
+    });
+
+    expect(text).toContain(
+      '  Errors outside tests, under files that ran (1):\n    src/a.unit.spec.ts\n      # Unhandled error between tests\n'
+    );
+  });
+
+  test('says why no report was read, the lane saying nothing else, and none named', () => {
+    const text = logText({
+      ...log,
+      steps: [
+        {
+          ...failedLane,
+          result: resultWith({
+            reportProblem: 'Bun wrote no report',
+            sentence: "Quick lane ended without Bun's summary: a test may have ended the process",
+            console: 'bun test'
+          })
+        }
+      ]
+    });
+
+    expect(text).toContain(
+      'Failed tests: none named.\n' +
+        'Quick lane:\n' +
+        '  Bun wrote no report.\n' +
+        "  Quick lane ended without Bun's summary: a test may have ended the process.\n" +
+        '  What it printed, but for its passing tests, is in its whole output below.\n'
+    );
+  });
+
+  test('says a note of the result, such as why the console is shown', () => {
+    const text = logText({
+      ...log,
+      steps: [{ ...failedLane, result: resultWith({ notes: ['A note.'], console: 'x' }) }]
+    });
+
+    expect(text).toContain('Quick lane:\n  A note.\n');
+  });
 
   test('holds the whole output of a failed lane, and none of a lane that passed', () => {
     const text = logText(log);
@@ -328,10 +339,37 @@ describe('logText', () => {
     expect(text).not.toContain('Workers:');
   });
 
+  test('does not read a failed test from the console, only from the result', () => {
+    const text = logText({
+      ...log,
+      steps: [{ ...failedLane, result: resultWith({}), output: '(fail) from the console [1ms]' }]
+    });
+
+    expect(text).toContain('Failed tests: none named.');
+    expect(text).not.toContain('Failed tests (');
+  });
+
   test('takes the terminal colours out of the output', () => {
     const text = logText({ ...log, steps: [{ ...failedLane, output: '\x1b[31m(fail) x\x1b[0m' }] });
 
     expect(text).not.toContain('\x1b');
+  });
+
+  test('writes a control character of a name or a file as its code', () => {
+    const text = logText({
+      ...log,
+      steps: [
+        {
+          ...failedLane,
+          result: resultWith({ failed: [failedTest({ file: 'a\x1b[31m.ts', name: 'b\x07' })] })
+        }
+      ]
+    });
+
+    const said = text.split('===== ')[0] ?? '';
+
+    expect([said.includes('\x1b'), said.includes('\x07')]).toEqual([false, false]);
+    expect(said).toContain('a\\u001b[31m.ts');
   });
 
   test('gives the flags and the random order the run had', () => {

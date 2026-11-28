@@ -15,7 +15,6 @@ import {
   logName,
   pruneLogs,
   rootOf,
-  UNKNOWN_FILE,
   writeFailureLog
 } from './failure-log.ts';
 
@@ -64,7 +63,7 @@ describe('writeFailureLog', () => {
     const written = writeFailureLog(root, failureLog('@bfloo/cli', 7));
 
     expect('path' in written && readFileSync(written.path, 'utf8')).toContain(
-      `Failed tests (1):\n  it broke  (${UNKNOWN_FILE})`
+      'Failed tests: none named. The run failed some other way; what it printed is below.'
     );
   });
 

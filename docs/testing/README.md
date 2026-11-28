@@ -271,7 +271,9 @@ The script lists the package's spec files itself and runs them in two lanes, eac
   lane: a substring of the file's path, except a word that starts with `./` or `/`, which names
   one file exactly (or, for a folder, the files under it). A filter that selects no file ends the
   run with exit code 1, running nothing. The flags (`--test-name-pattern`, `--randomize`,
-  `--timings=…`) go to both lanes, except `--parallel`, refused as above. A test name pattern
+  `--timings=…`) go to both lanes, except `--parallel`, refused as above, and `--reporter` and
+  `--reporter-outfile`, refused too (the script asks for each lane's JUnit report itself, see
+  [the log of a failed run](#the-log-of-a-failed-run)). A test name pattern
   (`-t`, `--test-name-pattern`) usually matches in one lane only, so the script adds
   `--pass-with-no-tests` to both lanes: a lane the pattern matches nothing in passes. The cost: a
   pattern that matches no test anywhere also exits with 0, so read the counts Bun prints.
@@ -295,16 +297,53 @@ Log of this failed run: /path/to/repo/.test-failures/2026-11-23T141502Z-bfloo-cl
   never overwrite each other. The newest 20 stay; older ones are removed. Outside a repository the
   folder is the package's own.
 - **What it holds.** The date, the commit (`abc1234, clean`, or `with uncommitted changes`), the
-  package, the worker count, the order (the seed when it was random, which runs it again), each
-  step's command and exit code, the failed tests by full title and spec file at the top (each
-  once, under the file whose header comes before its `(fail)` line, never the list of failed tests
-  Bun prints before its counts when a run's output is long), then the **whole** output of each
-  step that failed, untrimmed and without colour codes.
-- **A failure with no test's name** (a build that broke, a spec file that failed to load, the
-  runner crashing, no Docker in CI) gets a log too, with what it printed. A wrong
-  `BFLOO_TEST_WORKERS`, a wrong `BFLOO_TEST_POSTGRES_VERSIONS`, a `--parallel` flag, a suite for
-  every major declared outside a spec file or in a `*.docker.spec.ts` one, or no spec file ends the
-  run with a message and writes no log.
+  package, the worker count, the order (the seed when it was random, which runs it again, the one
+  thing still read from Bun's console), each step's command and exit code, then what each lane
+  that failed says (below), then the **whole** output of each step that failed, untrimmed and
+  without colour codes.
+- **How the failed tests are found: Bun's JUnit report, not its console.** Each lane is run with
+  `--reporter=junit --reporter-outfile=<file>`, beside the console, in a folder of the run's own
+  in the system's temporary folder (removed with the run's other logs; a `--reporter` or
+  `--reporter-outfile` flag of your own is refused, as `--parallel` is). With several workers Bun
+  prints an error wherever a worker's message lands, at times under another file's header, so the
+  console cannot say for certain which file a failure belongs to; the report holds one suite for
+  each file that ran a test, each test with its file, line and describes, and each failure's whole
+  text, where it happened (its first stack frame, which may be a helper's file) included.
+  `runner/junit.ts` reads it with Bun's own XML parser and refuses, as a `{ problem }`, whatever it
+  does not know (an element, a count that differs from the root's, a file in two suites); and
+  `runner/lane-result.ts` makes one **result** for the lane of the report, the lane's exit code,
+  its files and its console. What it says, by rule (as of 2026-11-28, Bun 1.4.4):
+  - **The failed tests**, each once under its own file, with its place: the error's first frame
+    (`file:line:col`), else the test's own line. A failed `beforeAll` or `afterAll` is `(unnamed)`
+    in the report, and the log says `(a beforeAll or an afterAll)`.
+  - **Files that failed to load** (a syntax error, a missing import, a helper that throws as the
+    file loads): the report has no suite for such a file, so the console's own block for it
+    (`# Unhandled error between tests`) under the file's header is kept whole. This is done only
+    when the blocks can be paired to files for certain: the count of blocks must be the one Bun's
+    summary states, every block must sit under the header of a file of the lane, none may be cut
+    short, and a block under a file that ran must not leave a file with no block of its own (it
+    could be that file's, printed under another's header). Otherwise the lane's console is shown
+    instead of a guess, and a note says why.
+  - **Files with no test in the report and no error of their own**: a file the report lacks with
+    no block of its own is a note, never a failure. It registered no test, or never ran: a lane
+    that bailed out (`--bail`) stops before its later files, and the log cannot tell the two apart.
+  - **A title may differ from the test's name**: Bun's writer drops control characters from a name
+    instead of escaping them, and an empty name is written `(no name)`.
+  - **No report** (`Bun wrote no report`: a lane run one file at a time that a test ended with
+    `process.exit(0)`, or one whose files all failed to load) or **a refused report**
+    (`Bun's report could not be read: <why>`, for instance a test name holding U+FFFE, which makes
+    the XML unreadable, or a report naming a file the lane was not given): the log says so, and
+    the lane's whole output below is all there is to go by. A lane that exited 0 is a pass
+    whatever its report, and writes no log. The result also keeps the lane's console
+    without its passing tests' lines (`(pass)`, `(skip)`, `(todo)`, and the list of failed tests
+    Bun ends a long run with), for what reads the result, and so does a lane that failed with
+    nothing named. A lane that exits 0 while its report names a failed test is made a failure.
+  - Each lane's report is deleted before the lane runs, so a stale one is never read.
+- **A failure with no test's name** (a build that broke, the runner crashing, no Docker in CI) gets
+  a log too, with what it printed: `Failed tests: none named.` A wrong `BFLOO_TEST_WORKERS`, a
+  wrong `BFLOO_TEST_POSTGRES_VERSIONS`, a `--parallel`, `--reporter` or `--reporter-outfile` flag,
+  a suite for every major declared outside a spec file or in a `*.docker.spec.ts` one, or no spec
+  file ends the run with a message and writes no log.
 - **One form of output.** The script runs Bun without `GITHUB_ACTIONS`, so Bun prints the same
   form on every machine (no `::group::` or `::error` lines of its own): a `(pass)` line for each
   test, unless an AI agent's variable such as `CLAUDECODE` is set, where Bun leaves those lines

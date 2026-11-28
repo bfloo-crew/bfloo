@@ -1160,9 +1160,18 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   `runner/lane-end.ts` (whether a lane's `bun test` ran to its end, from Bun's summary line),
   `runner/container.ts` (the PostgreSQL container through the
   `docker` command, started with 300 connections), `runner/tls.ts` (the run's certificates),
-  `runner/failure-log.ts` (the log of a failed run in `.test-failures/`: the failed tests found in
-  Bun's output, the file's name, its text, the pruning to the newest 20, the commit and the
-  root), `package-name.ts` (the package's name, which the progress lines begin with),
+  `runner/junit.ts` (the reader of the JUnit report each lane is asked for: the files it holds and
+  the tests that failed, each with its file, line, describes and place, read with Bun's own XML
+  parser and refusing what it does not know as a `{ problem }`; `junit.fixtures.ts`, test only,
+  holds real reports for its spec), `runner/lane-result.ts` (what a lane makes of its run: its
+  report, exit code, files and console made into the failed tests under their own files, the files
+  that failed to load told by the console's own block for each when the blocks can be paired to
+  files for certain, the files with no tests, why a report is missing or refused, and the console
+  without its passing tests' lines; pure, so its spec needs no Bun run; `lane-result.fixtures.ts`,
+  test only, holds consoles Bun printed),
+  `runner/failure-log.ts` (the log of a failed run in `.test-failures/`: what each lane's result
+  says, the seed read from the console, the file's name, its text, the pruning to the newest 20, the
+  commit and the root), `package-name.ts` (the package's name, which the progress lines begin with),
   `progress-notes.ts` (the one writer of the progress file: `run.ts` and `setup.ts` add every line
   through it, one short append each, which holds whole where the specs run, so the lines of
   processes writing at once do not mix) and the playground's own `playground.ts` with

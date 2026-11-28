@@ -2,7 +2,10 @@
 // and for a run that fails with no test's name, never for a passing run, its path the script's last
 // line and in verify's progress file, the whole output of the failed lane in it, the folder pruned,
 // two runs never overwriting each other; a lane a test ended with exit code 0, which fails; and
-// the count only run (BFLOO_TEST_COUNT_ONLY), which announces its files and ends. No spec here
+// the count only run (BFLOO_TEST_COUNT_ONLY), which announces its files and ends; and the JUnit
+// report each lane is asked for, its flags refused and its folder removed; and what the log says of
+// each lane's result (runner/lane-result.ts): failed tests, files that failed to load, files with
+// no tests, a lane with no report and one with a refused report. No spec here
 // starts a container, so it runs in the quick lane; the script's other behaviour is in
 // run.docker.spec.ts
 
@@ -86,7 +89,7 @@ describe('the test script, on a failing run', () => {
       expect(run.exitCode).toBe(1);
       expect(logsOf(folder)).toHaveLength(1);
       expect(theLog(folder)).toContain(
-        'Failed tests (1):\n  outer > breaks here  (src/a.unit.spec.ts)'
+        'Quick lane:\n  Failed tests (1):\n    src/a.unit.spec.ts\n      outer > breaks here  (src/a.unit.spec.ts:4:41)\n'
       );
       // The lane's output was shown as it came, not only kept
       expect(run.stderr + run.stdout).toContain('breaks here');
@@ -654,6 +657,326 @@ describe('the test script, only counting its files', () => {
       expect(asked.length).toBeGreaterThan(0);
       expect(asked.every((call) => call.startsWith('info '))).toBe(true);
       expect(announcementsIn(progress)).toEqual(['@bfloo/fixture\tfiles\t2']);
+    },
+    SLOW
+  );
+});
+
+// The folders the test script made for its lanes' reports, in a temporary folder, as their names
+function reportFoldersIn(tmp: string): string[] {
+  return readdirSync(tmp).filter((name) => name.startsWith('bfloo-test-reports-'));
+}
+
+describe("the test script, asking Bun for each lane's JUnit report", () => {
+  test.each([
+    { flag: '--reporter=dots', name: '--reporter' },
+    { flag: '--reporter-outfile=x.xml', name: '--reporter-outfile' }
+  ])(
+    'refuses $flag before it runs anything',
+    async ({ flag, name }) => {
+      const folder = project({
+        'src/a.unit.spec.ts':
+          "import { expect, test } from 'bun:test';\n" +
+          "import { writeFileSync } from 'node:fs';\n" +
+          "test('ran', () => { writeFileSync('a.ran', ''); expect(1).toBe(1); });\n"
+      });
+
+      const run = await testScript(folder, [flag]);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toBe(
+        `${name} is set by the harness: it asks Bun for a JUnit report of each lane, to tell which tests failed.\n`
+      );
+      expect(existsSync(join(folder, 'a.ran'))).toBe(false);
+      expect(logsOf(folder)).toEqual([]);
+    },
+    SLOW
+  );
+
+  test(
+    "names the report's file in the lane's command, in a folder of the run's own that the run removes",
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': FAILING_SPEC });
+      const tmp = tempFolder();
+
+      const run = await testScript(folder, [], { TMPDIR: tmp });
+
+      // The log's command holds the report's file, in the temporary folder the run was given
+      expect(run.exitCode).toBe(1);
+      expect(theLog(folder)).toContain(
+        ` --reporter=junit --reporter-outfile=${tmp}/bfloo-test-reports-`
+      );
+      expect(theLog(folder)).toMatch(/--reporter-outfile=\S+\/pg16-quick\.xml /);
+      expect(reportFoldersIn(tmp)).toEqual([]);
+    },
+    SLOW
+  );
+
+  test(
+    'leaves no folder of reports behind a passing run or a count only run',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': PASSING_SPEC });
+      const tmp = tempFolder();
+
+      const passed = await testScript(folder, [], { TMPDIR: tmp });
+      const counted = await testScript(folder, [], { TMPDIR: tmp, BFLOO_TEST_COUNT_ONLY: '1' });
+
+      expect([passed.exitCode, counted.exitCode]).toEqual([0, 0]);
+      expect(reportFoldersIn(tmp)).toEqual([]);
+    },
+    SLOW * 2
+  );
+});
+
+// A spec whose test fails in a helper's file, which the failure's first frame names
+const HELPER_FAILING_SPEC =
+  "import { test } from 'bun:test';\n" +
+  "import { boom } from './helper.ts';\n" +
+  "test('fails in a helper', () => { boom(); });\n";
+
+// The part of a project's log before the steps' whole output: what the lanes' results say
+function saidByLanes(folder: string): string {
+  return theLog(folder).split('\n===== ')[0] ?? '';
+}
+
+describe("the test script, telling each lane's failures from Bun's report", () => {
+  test(
+    'names each failed test under its own file, with its place, and each once',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts': FAILING_SPEC,
+        'src/b.unit.spec.ts': FAILING_SPEC.replace('breaks here', 'breaks there')
+      });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(1);
+
+      const said = saidByLanes(folder);
+
+      expect(said).toContain(
+        '  Failed tests (2):\n' +
+          '    src/a.unit.spec.ts\n' +
+          '      outer > breaks here  (src/a.unit.spec.ts:4:41)\n' +
+          '    src/b.unit.spec.ts\n' +
+          '      outer > breaks there  (src/b.unit.spec.ts:4:42)\n'
+      );
+      expect(said).not.toContain('none named');
+    },
+    SLOW
+  );
+
+  test(
+    "names a failure from a helper's file by the helper's place, under the spec's file",
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts': HELPER_FAILING_SPEC,
+        'src/helper.ts': 'export function boom() { throw new Error("from helper"); }\n'
+      });
+
+      await testScript(folder);
+
+      expect(saidByLanes(folder)).toContain(
+        '    src/a.unit.spec.ts\n      fails in a helper  (src/helper.ts:1:'
+      );
+    },
+    SLOW
+  );
+
+  test(
+    'passes a lane whose files register no test, and writes no log',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts': "import './helper.ts';\n",
+        'src/helper.ts': 'export {};\n'
+      });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(0);
+      expect(existsSync(join(folder, FAILURE_LOG_FOLDER))).toBe(false);
+    },
+    SLOW
+  );
+
+  test(
+    'notes a file with no tests beside a failing one, as a note and not a failure',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts': "import './helper.ts';\n",
+        'src/helper.ts': 'export {};\n',
+        'src/b.unit.spec.ts': FAILING_SPEC
+      });
+
+      await testScript(folder);
+
+      const said = saidByLanes(folder);
+
+      expect(said).toContain('  Failed tests (1):\n    src/b.unit.spec.ts\n');
+      expect(said).toContain(
+        '  Files with no test in the report and no error of their own (no test registered, or never run): src/a.unit.spec.ts\n'
+      );
+      expect(said).not.toContain('failed to load');
+    },
+    SLOW
+  );
+
+  test.each([
+    {
+      cause: 'a syntax error',
+      spec: "import { test } from 'bun:test';\nconst x = => 1;\n",
+      message: 'error: Unexpected =>'
+    },
+    {
+      cause: 'a missing import',
+      spec: "import { gone } from './nowhere.ts';\ngone();\n",
+      message: "error: Cannot find module './nowhere.ts'"
+    },
+    {
+      cause: 'a helper that throws as it loads',
+      spec: "import './helper.ts';\nimport { test } from 'bun:test';\ntest('x', () => {});\n",
+      message: 'error: helper at load'
+    }
+  ])(
+    'names a file that failed to load, with its block, beside a failing test: $cause',
+    async ({ spec, message }) => {
+      const folder = project({
+        'src/a.unit.spec.ts': spec,
+        'src/helper.ts': "throw new Error('helper at load');\n",
+        'src/b.unit.spec.ts': FAILING_SPEC
+      });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(1);
+
+      const said = saidByLanes(folder);
+
+      expect(said).toContain('  Failed tests (1):\n    src/b.unit.spec.ts\n');
+      expect(said).toContain(
+        '  Files that failed to load (1):\n    src/a.unit.spec.ts\n      # Unhandled error between tests\n'
+      );
+      expect(said).toContain(`      ${message}`);
+      expect(said).not.toContain('Files with no test in the report');
+    },
+    SLOW
+  );
+
+  test(
+    'names a file that failed to load beside a passing one, with no failed test',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts': BROKEN_SPEC,
+        'src/b.unit.spec.ts': PASSING_SPEC
+      });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(1);
+      expect(saidByLanes(folder)).toContain(
+        'Quick lane:\n  Files that failed to load (1):\n    src/a.unit.spec.ts\n'
+      );
+      expect(saidByLanes(folder)).not.toContain('none named');
+    },
+    SLOW
+  );
+
+  test(
+    'says Bun wrote no report and gives the lane whole, for a lane of files that all failed to load',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': BROKEN_SPEC });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(1);
+      expect(saidByLanes(folder)).toContain(
+        'Failed tests: none named.\nQuick lane:\n  Bun wrote no report.\n'
+      );
+      expect(theLog(folder)).toContain('nowhere.ts');
+    },
+    SLOW
+  );
+
+  test(
+    'says Bun wrote no report for a lane run one file at a time that a test ended with exit code 0',
+    async () => {
+      const folder = project({
+        'src/a.docker.spec.ts': PASSING_SPEC,
+        'src/b.docker.spec.ts': EXITING_SPEC
+      });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(1);
+      expect(saidByLanes(folder)).toContain(
+        'Container lane:\n  Bun wrote no report.\n' +
+          "  Container lane ended without Bun's summary: a test may have ended the process.\n"
+      );
+    },
+    SLOW
+  );
+
+  test(
+    'says why a report could not be read, for a test whose name holds a character XML refuses',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts':
+          "import { expect, test } from 'bun:test';\n" +
+          "test('name with \\uFFFE inside', () => {});\n" +
+          "test('breaks', () => { expect(1).toBe(2); });\n"
+      });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(1);
+
+      const said = saidByLanes(folder);
+
+      expect(said).toContain(
+        "Quick lane:\n  Bun's report could not be read: the report is not readable XML"
+      );
+      expect(said).toContain('none named');
+      expect(theLog(folder)).toContain('(fail) breaks');
+    },
+    SLOW
+  );
+
+  test(
+    "never reads the quick lane's report for the container lane that follows it",
+    async () => {
+      // The quick lane fails and leaves a report; the container lane then ends with no report of
+      // its own, and must say so rather than show the quick lane's
+      const folder = project({
+        'src/a.unit.spec.ts': FAILING_SPEC,
+        'src/b.docker.spec.ts': EXITING_SPEC
+      });
+
+      const run = await testScript(folder);
+
+      expect(run.exitCode).toBe(1);
+
+      const said = saidByLanes(folder);
+
+      expect(said).toContain('Quick lane:\n  Failed tests (1):\n    src/a.unit.spec.ts\n');
+      expect(said).toContain('Container lane:\n  Bun wrote no report.\n');
+      expect(said).not.toContain('src/b.docker.spec.ts\n      outer');
+    },
+    SLOW
+  );
+
+  test(
+    'tells a failed test in the lane run one file at a time from its own report',
+    async () => {
+      const folder = project({
+        'src/a.docker.spec.ts': PASSING_SPEC,
+        'src/b.docker.spec.ts': FAILING_SPEC
+      });
+
+      await testScript(folder);
+
+      expect(saidByLanes(folder)).toContain(
+        'Container lane:\n  Failed tests (1):\n    src/b.docker.spec.ts\n      outer > breaks here  (src/b.docker.spec.ts:4:41)\n'
+      );
     },
     SLOW
   );
