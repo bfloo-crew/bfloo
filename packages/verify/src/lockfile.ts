@@ -29,8 +29,13 @@ export function strayLockfiles(files: readonly string[]): string[] {
   return files.filter((path) => OTHER_LOCKFILES.includes(path.split('/').at(-1) ?? ''));
 }
 
-// Whether a parsed JSON value is an object of keys, not a list or `null`
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+/**
+ * Whether a parsed JSON value is an object of keys, not a list or `null`.
+ *
+ * @param value - The value.
+ * @returns Whether it is.
+ */
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 // A package.json, parsed, with its path in the error when it can't be read

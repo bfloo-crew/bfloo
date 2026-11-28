@@ -1,28 +1,25 @@
 // Test only: the setup every spec file gets, loaded by the test script (run.ts) with --preload.
 // Under --isolate, and under --parallel, it runs again for each file, so each file gets its own
 // copy of these hooks. When `verify` runs the tests it also asks (PROGRESS_VARIABLE) for a line in a
-// file as each test ends and as each spec file ends
+// file as each test ends and as each spec file ends, written through progress-notes.ts
 
 import { afterAll, afterEach, beforeEach, expect, jest, mock, setSystemTime } from 'bun:test';
-import { appendFileSync } from 'node:fs';
 
-import { PROGRESS_FILE, PROGRESS_TEST, PROGRESS_VARIABLE } from './harness-env.ts';
+import { PROGRESS_FILE, PROGRESS_TEST } from './harness-env.ts';
 import { packageName } from './package-name.ts';
+import { noteProgress, progressAsked } from './progress-notes.ts';
 import { removeFolders } from './temp-folder.ts';
 import { beginTest, endTest } from './test-state.ts';
 
-// Where each test's and each file's end is noted for `verify`, when it asked: the file
-const progressFile = process.env[PROGRESS_VARIABLE];
-
 // The start of every line noted, the name of the package the run is in. It is read now, as a test
 // may change the working folder, and only when `verify` asked: otherwise nothing is read
-const progressName = progressFile === undefined ? undefined : packageName(process.cwd());
+const progressName = progressAsked() ? packageName(process.cwd()) : undefined;
 
 // Notes in the progress file, when `verify` asked, that a test or a spec file ended: one short
-// append, so the lines of spec files running in other processes never mix
+// append (`noteProgress`), so the lines of spec files running in other processes never mix
 function noteEnd(what: typeof PROGRESS_TEST | typeof PROGRESS_FILE): void {
-  if (progressFile !== undefined && progressName !== undefined) {
-    appendFileSync(progressFile, `${progressName}\t${what}\n`);
+  if (progressName !== undefined) {
+    noteProgress(progressName, what);
   }
 }
 

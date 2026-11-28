@@ -1,8 +1,8 @@
 // What the test script decides about PostgreSQL majors from facts: which majors a run takes (a
 // whole run, a path, a test name pattern, the variable's values, a wrong one), whether a file's
 // text declares a suite for every major, the passes and the files each runs, the count of files,
-// the name of a pass's lane, the flags of a pass (a version's test name pattern, joined to the
-// person's), and the words of the lines the script prints
+// the flags of a pass (a version's test name pattern, joined to the person's), and the words of the
+// lines the script prints
 
 import { describe, expect, test } from 'bun:test';
 
@@ -13,7 +13,6 @@ import {
   everyOutsideProblem,
   flagsOfPass,
   holdsEverySuite,
-  laneOfPass,
   planPasses,
   primaryOnlyNote,
   versionsOf,
@@ -265,17 +264,6 @@ describe('countFiles', () => {
 
   test('counts nothing for no pass', () => {
     expect(countFiles([])).toBe(0);
-  });
-});
-
-describe('laneOfPass', () => {
-  test.each([
-    { major: 16, name: 'Quick lane' },
-    { major: 15, name: 'Quick lane, PostgreSQL 15' },
-    { major: 17, name: 'Quick lane, PostgreSQL 17' },
-    { major: 18, name: 'Quick lane, PostgreSQL 18' }
-  ] as const)('names the quick lane of the pass over $major $name', ({ major, name }) => {
-    expect(laneOfPass('Quick lane', major)).toBe(name);
   });
 });
 
