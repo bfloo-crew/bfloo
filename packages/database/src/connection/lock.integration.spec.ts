@@ -1,18 +1,47 @@
-// `takeLock` against the run's PostgreSQL 16: the first taker of a key gets the lock, a second is
-// told it is taken until the first releases, another key and another database are never in the
-// way, a lock dies with its session, and a database that can't be reached is said in words
+// `takeLock` against the run's PostgreSQL, on every major (the settings that end an idle
+// transaction differ from one major to the next): the first taker of a key gets the lock,
+// a second is told it is taken until the first releases, another key and another database are
+// never in the way, the lock is a transaction's that no snapshot of its own and no idle limit of
+// the server touches, a lock dies with its connection and its holder hears it go, however it
+// went, and a release is no loss; and a database that can't be reached, a statement that is cut
+// and a setting the server refuses are said in words
 
 import { describe, expect, test } from 'bun:test';
+import { Client } from 'pg';
 
-import { describePostgres, freshDatabase } from '@bfloo/test-harness';
+import {
+  type DatabaseConnection,
+  describePostgres,
+  eventually,
+  freshDatabase,
+  testRole
+} from '@bfloo/test-harness';
 import { plain } from '@bfloo/words';
 
-import { closedPort, settingsOf } from '../test/postgres.fixtures.ts';
+import { closedPort, cuttingRelay, settingsOf } from '../test/postgres.fixtures.ts';
+import { IDLE_TRANSACTION_SETTINGS } from './constants.ts';
 import { failureSentence } from './explain.ts';
 import { type HeldLock, takeLock } from './lock.ts';
 
 // A key of these specs' own
 const KEY = 0x62_66_6c_6f;
+
+// The time limits of PostgreSQL 15 to 18 that don't end an idle transaction (as of 2026-11-28):
+// for a statement or a wait, a session outside a transaction, a server's background work, a
+// replica or a replication slot
+const LEAVING_IDLE_TRANSACTION_BE = [
+  'archive_timeout',
+  'authentication_timeout',
+  'checkpoint_timeout',
+  'deadlock_timeout',
+  'idle_replication_slot_timeout',
+  'idle_session_timeout',
+  'lock_timeout',
+  'statement_timeout',
+  'tcp_user_timeout',
+  'wal_receiver_timeout',
+  'wal_sender_timeout'
+];
 
 // The lock a take gave; the test fails with what it gave instead
 function held(taken: Awaited<ReturnType<typeof takeLock>>): HeldLock {
@@ -30,87 +59,371 @@ function reasonOf(taken: Awaited<ReturnType<typeof takeLock>>): string {
   return plain(failureSentence(taken.problem));
 }
 
-describePostgres("the run's server", () => {
-  describe('takeLock', () => {
-    test('gives the lock to the first taker, tells the second it is taken, and frees it when the first releases', async () => {
-      const { connection } = await freshDatabase();
-      const settings = settingsOf(connection);
-
-      const first = held(await takeLock(settings, KEY));
-      const second = await takeLock(settings, KEY);
-      await first.release();
-      const third = held(await takeLock(settings, KEY));
-      await third.release();
-
-      expect(second).toEqual({ taken: true });
-    });
-
-    test('lets a different key be taken beside the first, and each be released on its own', async () => {
-      const { connection } = await freshDatabase();
-      const settings = settingsOf(connection);
-
-      const first = held(await takeLock(settings, KEY));
-      const other = held(await takeLock(settings, KEY + 1));
-      const again = await takeLock(settings, KEY);
-      await other.release();
-      await first.release();
-
-      expect(again).toEqual({ taken: true });
-    });
-
-    test('lets the same key be taken on another database, as a lock is per database', async () => {
-      const first = await freshDatabase();
-      const second = await freshDatabase();
-
-      const one = held(await takeLock(settingsOf(first.connection), KEY));
-      const two = await takeLock(settingsOf(second.connection), KEY);
-      await one.release();
-
-      expect(two).toHaveProperty('lock');
-
-      await held(two).release();
-    });
-
-    test('is dropped by the server when the session ends, with no release', async () => {
-      const { connection, sql } = await freshDatabase();
-      const settings = settingsOf(connection);
-      held(await takeLock(settings, KEY));
-
-      // The holder's session ended by the server, as a killed program's would be
-      await sql.query(
-        `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-         WHERE datname = current_database() AND pid <> pg_backend_pid() AND application_name = 'bfloo'`
-      );
-      const next = await takeLock(settings, KEY);
-
-      expect(next).toHaveProperty('lock');
-
-      await held(next).release();
-    });
-
-    test('releases twice, and after its session ended, without a word or a failure', async () => {
-      const { connection } = await freshDatabase();
-      const lock = held(await takeLock(settingsOf(connection), KEY));
-
-      await lock.release();
-
-      await expect(lock.release()).resolves.toBeUndefined();
-    });
-
-    test('says in words why a database that can not be reached gives no lock', async () => {
-      const { connection } = await freshDatabase();
-      const port = await closedPort();
-
-      const taken = await takeLock({ ...settingsOf(connection), port }, KEY);
-
-      expect(reasonOf(taken)).toContain('refused the connection');
-    });
-
-    test('refuses a key that is no whole number, before anything is sent', async () => {
-      const { connection } = await freshDatabase();
-
-      await expect(takeLock(settingsOf(connection), 1.5)).rejects.toThrow('whole number');
-      await expect(takeLock(settingsOf(connection), Number.NaN)).rejects.toThrow('whole number');
-    });
+// Watches a lock's loss: what `heard()` says is whether it has been told so far, for a test that
+// holds that it never is
+function watching(lock: HeldLock): { heard: () => boolean } {
+  let told = false;
+  void lock.lost.then(() => {
+    told = true;
   });
-});
+  return { heard: () => told };
+}
+
+// Ends every session of the program under test on the test's database, as a server killing them
+// would
+async function killHolders(sql: Client): Promise<void> {
+  await sql.query(
+    `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+     WHERE datname = current_database() AND pid <> pg_backend_pid() AND application_name = 'bfloo'`
+  );
+}
+
+// Runs `work` while another connection holds a snapshot of the table (a repeatable-read
+// transaction that has read it), and ends that connection however the work ends, so its open
+// transaction never keeps the test's database
+async function whileHoldingSnapshot<T>(
+  connection: DatabaseConnection,
+  table: string,
+  work: () => Promise<T>
+): Promise<T> {
+  // 1. The connection, from explicit fields, with its errors left to the test's own checks
+  const other = new Client({
+    host: connection.host,
+    port: connection.port,
+    user: connection.user,
+    password: connection.password,
+    database: connection.database
+  });
+  other.on('error', () => {});
+  await other.connect();
+
+  // 2. The snapshot taken, the work run, and the connection ended after either
+  try {
+    await other.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+    await other.query(`SELECT count(*) FROM ${table}`);
+    return await work();
+  } finally {
+    await other.end();
+  }
+}
+
+// For each limit, one at a time: the database's limit set to 300 milliseconds, the lock taken and
+// held until its transaction has been open for more than three times that, and what then is seen
+// of it: a second take told it is taken, and whether the holder heard it lost
+async function holdPastEach(
+  connection: DatabaseConnection,
+  sql: Client,
+  limits: string[]
+): Promise<{ limit: string; second: unknown; heard: boolean }[]> {
+  const settings = settingsOf(connection);
+  const results = [];
+  for (const limit of limits) {
+    await sql.query(`ALTER DATABASE "${connection.database}" SET ${limit} = '300ms'`);
+    const lock = held(await takeLock(settings, KEY));
+    const watched = watching(lock);
+    await eventually(async () => {
+      const { rows } = await sql.query(
+        `SELECT 1 FROM pg_stat_activity
+         WHERE datname = current_database() AND application_name = 'bfloo'
+           AND xact_start < now() - interval '1 second'`
+      );
+
+      expect(rows).toHaveLength(1);
+    });
+    const second = await takeLock(settings, KEY);
+    // A second lock, taken if the first was lost, is given back too, so none outlives the test
+    if ('lock' in second) {
+      await second.lock.release();
+    }
+    await lock.release();
+    await sql.query(`ALTER DATABASE "${connection.database}" RESET ${limit}`);
+    results.push({ limit, second, heard: watched.heard() });
+  }
+  return results;
+}
+
+// For each limit, one at a time: the database's limit set to 20 milliseconds, and the lock taken
+// over a link of 30 milliseconds each way (a round trip three times the limit), then given back;
+// what each take gave, `lock` or `no lock`
+async function takeOverSlowLink(
+  connection: DatabaseConnection,
+  sql: Client,
+  limits: string[]
+): Promise<{ limit: string; gave: string }[]> {
+  const relay = await cuttingRelay(connection, undefined, 30);
+  const settings = { ...settingsOf(connection), host: relay.host, port: relay.port };
+  const results = [];
+  for (const limit of limits) {
+    await sql.query(`ALTER DATABASE "${connection.database}" SET ${limit} = '20ms'`);
+    const taken = await takeLock(settings, KEY);
+    if ('lock' in taken) {
+      await taken.lock.release();
+    }
+    await sql.query(`ALTER DATABASE "${connection.database}" RESET ${limit}`);
+    results.push({ limit, gave: 'lock' in taken ? 'lock' : 'no lock' });
+  }
+  return results;
+}
+
+describePostgres(
+  "the run's server",
+  () => {
+    describe('takeLock', () => {
+      test('gives the lock to the first taker, tells the second it is taken, and frees it when the first releases', async () => {
+        const { connection } = await freshDatabase();
+        const settings = settingsOf(connection);
+
+        const first = held(await takeLock(settings, KEY));
+        const second = await takeLock(settings, KEY);
+        await first.release();
+        const third = held(await takeLock(settings, KEY));
+        await third.release();
+
+        expect(second).toEqual({ taken: true });
+      });
+
+      test('lets a different key be taken beside the first, and each be released on its own', async () => {
+        const { connection } = await freshDatabase();
+        const settings = settingsOf(connection);
+
+        const first = held(await takeLock(settings, KEY));
+        const other = held(await takeLock(settings, KEY + 1));
+        const again = await takeLock(settings, KEY);
+        await other.release();
+        await first.release();
+
+        expect(again).toEqual({ taken: true });
+      });
+
+      test('lets the same key be taken on another database, as a lock is per database', async () => {
+        const first = await freshDatabase();
+        const second = await freshDatabase();
+
+        const one = held(await takeLock(settingsOf(first.connection), KEY));
+        const two = await takeLock(settingsOf(second.connection), KEY);
+        await one.release();
+
+        expect(two).toHaveProperty('lock');
+
+        await held(two).release();
+      });
+
+      test('is dropped by the server when its connection ends, with no release, and its holder hears it', async () => {
+        const { connection, sql } = await freshDatabase();
+        const settings = settingsOf(connection);
+        const lock = held(await takeLock(settings, KEY));
+
+        // The holder's connection ended by the server, as a killed program's would be
+        await killHolders(sql);
+
+        await expect(lock.lost).resolves.toBeUndefined();
+
+        // The server frees the lock once its backend has gone, which is just after it says so
+        const next = await eventually(async () => held(await takeLock(settings, KEY)));
+        await next.release();
+      });
+
+      test('is heard lost when the connection is cut with no word from the server, and is free after', async () => {
+        const { connection } = await freshDatabase();
+        const relay = await cuttingRelay(connection, undefined);
+        const lock = held(
+          await takeLock({ ...settingsOf(connection), host: relay.host, port: relay.port }, KEY)
+        );
+
+        relay.cut();
+
+        await expect(lock.lost).resolves.toBeUndefined();
+
+        // The server frees the lock once it sees the session gone, which it does on its own clock
+        const next = await eventually(async () =>
+          held(await takeLock(settingsOf(connection), KEY))
+        );
+        await next.release();
+        await lock.release();
+      });
+
+      test('is no loss when it is released, once or twice, nor after', async () => {
+        const { connection, sql } = await freshDatabase();
+        const lock = held(await takeLock(settingsOf(connection), KEY));
+        const watched = watching(lock);
+
+        await lock.release();
+        await lock.release();
+        // A round trip to the server, so every event the release caused has been heard
+        await sql.query('SELECT 1');
+
+        expect(watched.heard()).toBe(false);
+      });
+
+      test('is heard lost when the connection ends before it is released, and releasing then says nothing', async () => {
+        const { connection, sql } = await freshDatabase();
+        const lock = held(await takeLock(settingsOf(connection), KEY));
+
+        await killHolders(sql);
+        await lock.lost;
+
+        await expect(lock.release()).resolves.toBeUndefined();
+      });
+
+      test('says in words why a database that can not be reached gives no lock', async () => {
+        const { connection } = await freshDatabase();
+        const port = await closedPort();
+
+        const taken = await takeLock({ ...settingsOf(connection), port }, KEY);
+
+        expect(reasonOf(taken)).toContain('refused the connection');
+      });
+
+      test('refuses a key that is no whole number, before anything is sent', async () => {
+        const { connection } = await freshDatabase();
+
+        await expect(takeLock(settingsOf(connection), 1.5)).rejects.toThrow('whole number');
+        await expect(takeLock(settingsOf(connection), Number.NaN)).rejects.toThrow('whole number');
+      });
+
+      test('gives no lock, and leaves none, when the connection is cut while the lock is tried for', async () => {
+        const { connection } = await freshDatabase();
+        const relay = await cuttingRelay(connection, 'pg_try_advisory_xact_lock');
+
+        const taken = await takeLock(
+          { ...settingsOf(connection), host: relay.host, port: relay.port },
+          KEY
+        );
+
+        expect(reasonOf(taken)).toContain('closed the connection partway');
+
+        await eventually(async () => {
+          await held(await takeLock(settingsOf(connection), KEY)).release();
+        });
+      });
+
+      test('gives no lock, with the reason the server gave, when it refuses a setting, and leaves none', async () => {
+        const { connection, sql } = await freshDatabase();
+        // A role that may not call set_config, as a locked-down server may make it
+        await sql.query(
+          'REVOKE EXECUTE ON FUNCTION pg_catalog.set_config(text, text, boolean) FROM PUBLIC'
+        );
+        const role = await testRole(connection, sql, 'app');
+
+        const taken = await takeLock(settingsOf(connection, undefined, role), KEY);
+
+        expect(reasonOf(taken)).toContain('permission denied for function set_config');
+
+        await held(await takeLock(settingsOf(connection), KEY)).release();
+      });
+    });
+
+    describe('takeLock, held in a transaction', () => {
+      test('stops no concurrent index build in its database, whatever isolation the database defaults to', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE items (id integer)');
+        await sql.query('INSERT INTO items SELECT generate_series(1, 100)');
+        // A database that would give a transaction a snapshot for its whole length; the harness's
+        // own connection, open before this, keeps its own isolation
+        await sql.query(
+          `ALTER DATABASE "${connection.database}" SET default_transaction_isolation = 'repeatable read'`
+        );
+        const lock = held(await takeLock(settingsOf(connection), KEY));
+
+        // The build waits for any transaction that holds a snapshot; a limit turns the wait into
+        // a failure instead of a hang
+        await sql.query("SET statement_timeout = '3s'");
+        await sql.query('CREATE INDEX CONCURRENTLY items_id ON items (id)');
+        // The reason it was not held up: the lock's backend holds no snapshot and no transaction id
+        const horizon = await sql.query<{ free: boolean }>(
+          `SELECT backend_xmin IS NULL AND backend_xid IS NULL AS free FROM pg_stat_activity
+           WHERE datname = current_database() AND application_name = 'bfloo'`
+        );
+        await lock.release();
+
+        const { rows } = await sql.query<{ valid: boolean }>(
+          "SELECT indisvalid AS valid FROM pg_index WHERE indexrelid = 'items_id'::regclass"
+        );
+
+        expect(horizon.rows).toEqual([{ free: true }]);
+        expect(rows).toEqual([{ valid: true }]);
+      });
+
+      test('stops no reindex, vacuum or schema change in its database, whatever it holds', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE items (id integer)');
+        await sql.query('INSERT INTO items SELECT generate_series(1, 1000)');
+        await sql.query('CREATE INDEX items_id ON items (id)');
+        // Rows dead before the lock is taken, which a vacuum can remove only while the lock's
+        // transaction holds no snapshot older than their deletion
+        await sql.query('DELETE FROM items WHERE id <= 500');
+        const lock = held(await takeLock(settingsOf(connection), KEY));
+        const notices: string[] = [];
+        sql.on('notice', (notice) => notices.push(notice.message ?? ''));
+
+        // Each statement waits for any transaction that holds a snapshot or a conflicting lock; a
+        // limit turns the wait into a failure instead of a hang
+        await sql.query("SET statement_timeout = '3s'");
+        await sql.query('REINDEX INDEX CONCURRENTLY items_id');
+        await sql.query('VACUUM (VERBOSE) items');
+        await sql.query('DROP INDEX CONCURRENTLY items_id');
+        await sql.query('ALTER TABLE items ADD COLUMN name text');
+        await lock.release();
+
+        // The vacuum took every dead row, none held back as not yet removable
+        expect(notices.join('\n')).toContain('0 are dead but not yet removable');
+      });
+
+      test('is the premise: a transaction that holds a snapshot does block the index build', async () => {
+        const { connection, sql } = await freshDatabase();
+        await sql.query('CREATE TABLE items (id integer)');
+        await sql.query("SET statement_timeout = '500ms'");
+
+        const build = whileHoldingSnapshot(connection, 'items', () =>
+          sql.query('CREATE INDEX CONCURRENTLY items_id ON items (id)')
+        );
+
+        await expect(build).rejects.toThrow('statement timeout');
+      });
+
+      test('is held past every limit that ends an idle transaction, which the server has set short', async () => {
+        const { connection, sql } = await freshDatabase();
+        // The limits that end a transaction left idle, as far as this major has them (the
+        // transaction one is from 17); and the idle-session one, which leaves a transaction be
+        const { rows } = await sql.query<{ name: string }>(
+          'SELECT name FROM pg_settings WHERE name = ANY($1) ORDER BY name',
+          [IDLE_TRANSACTION_SETTINGS]
+        );
+        const limits = [...rows.map((row) => row.name), 'idle_session_timeout'];
+
+        const results = await holdPastEach(connection, sql, limits);
+
+        expect(results).toEqual(
+          limits.map((limit) => ({ limit, second: { taken: true }, heard: false }))
+        );
+      });
+
+      test('is held when a limit on an idle transaction is shorter than a round trip to the server', async () => {
+        const { connection, sql } = await freshDatabase();
+        const { rows } = await sql.query<{ name: string }>(
+          'SELECT name FROM pg_settings WHERE name = ANY($1) ORDER BY name',
+          [IDLE_TRANSACTION_SETTINGS]
+        );
+        const limits = rows.map((row) => row.name);
+
+        const results = await takeOverSlowLink(connection, sql, limits);
+
+        expect(results).toEqual(limits.map((limit) => ({ limit, gave: 'lock' })));
+      });
+
+      test('is turned off for every setting of the server that could end an idle transaction', async () => {
+        const { sql } = await freshDatabase();
+
+        // Every time limit of this major, less the ones named in the lock and the ones known to
+        // leave an idle transaction be: a limit a new major adds is in neither, and fails here
+        const { rows } = await sql.query<{ name: string }>(
+          `SELECT name FROM pg_settings WHERE name LIKE '%timeout%' AND name <> ALL($1) ORDER BY name`,
+          [[...IDLE_TRANSACTION_SETTINGS, ...LEAVING_IDLE_TRANSACTION_BE]]
+        );
+
+        expect(rows).toEqual([]);
+      });
+    });
+  },
+  { versions: 'every' }
+);

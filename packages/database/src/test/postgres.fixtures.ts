@@ -1,6 +1,7 @@
 // Test only: the settings of a test's database, a closed port and a relay that cuts a connection,
 // for the specs and test-only files that reach the run's PostgreSQL
-// (connection/session.integration.spec.ts, cutting-relay.integration.spec.ts,
+// (connection/session.integration.spec.ts, connection/lock.integration.spec.ts,
+// cutting-relay.integration.spec.ts,
 // snapshot/read.integration.spec.ts, and other packages' specs and fixtures, which import it
 // as `@bfloo/database/test/postgres.fixtures`)
 
@@ -99,15 +100,20 @@ export async function closedPort(): Promise<number> {
  * plaintext (with TLS the text is encrypted and never matches).
  *
  * @param connection - The test's database, from `freshDatabase`.
- * @param cutOn - The text whose arrival in a client's message ends the connection, unsent.
+ * @param cutOn - The text whose arrival in a client's message ends the connection, unsent;
+ * `undefined` for a relay that cuts only when `cut` is called, for a client that sends nothing
+ * more once it is connected.
+ * @param delayMillis - How long each message waits, in either direction, before it is passed on:
+ * a slow link, for a test of what a round trip costs; none by default.
  * @returns Where the relay listens: `127.0.0.1`, and a port the system picked, to give the
- * settings.
+ * settings; and `cut`, which ends every connection through the relay at once, in the same way.
  * @throws {Error} When the relay has no TCP address.
  */
 export async function cuttingRelay(
   connection: DatabaseConnection,
-  cutOn: string
-): Promise<{ host: string; port: number }> {
+  cutOn: string | undefined,
+  delayMillis = 0
+): Promise<{ host: string; port: number; cut: () => void }> {
   // 1. Each client's connection joined to one to the database, what the client says watched for
   // the text, and every socket kept so the close can end them
   const sockets = new Set<Socket>();
@@ -118,25 +124,36 @@ export async function cuttingRelay(
       socket.on('close', () => sockets.delete(socket));
       socket.on('error', () => {});
     }
+    // A message passed on after the delay, each way alike so the order of messages holds
+    const pass = (to: Socket, chunk: string | Uint8Array) => {
+      if (delayMillis === 0) {
+        to.write(chunk);
+      } else {
+        setTimeout(() => to.write(chunk), delayMillis);
+      }
+    };
     client.on('data', (chunk) => {
-      if (chunk.includes(cutOn)) {
+      if (cutOn !== undefined && chunk.includes(cutOn)) {
         client.destroy();
         upstream.destroy();
         return;
       }
-      upstream.write(chunk);
+      pass(upstream, chunk);
     });
-    upstream.on('data', (chunk) => client.write(chunk));
+    upstream.on('data', (chunk) => pass(client, chunk));
     upstream.on('close', () => client.destroy());
     client.on('close', () => upstream.destroy());
   });
 
   // 2. Closed when the test ends, its connections ended first, as a server closes only once none
   // is left
-  onTestFinished(async () => {
+  const cut = () => {
     for (const socket of sockets) {
       socket.destroy();
     }
+  };
+  onTestFinished(async () => {
+    cut();
     await new Promise<void>((done) => relay.close(() => done()));
   });
 
@@ -146,5 +163,5 @@ export async function cuttingRelay(
   if (typeof address !== 'object' || address === null) {
     throw new Error('The relay had no TCP address.');
   }
-  return { host: '127.0.0.1', port: address.port };
+  return { host: '127.0.0.1', port: address.port, cut };
 }

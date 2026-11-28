@@ -102,10 +102,15 @@ pull request added. The comparison of the two structures is what the pull reques
   While a run uses it, the Bfloo CLI holds a PostgreSQL advisory lock on it, on a connection of its
   own that it closes when the run ends, however it ends. A second run on the same address is
   [refused](#another-run-is-using-the-throwaway-database), so two runs never replay on one
-  database at once. Give each run its own database. The session stays open on that database for the
-  whole run, so a migrate command that drops it fails with "being accessed by other users". A
-  transaction pooler (PgBouncer in transaction mode, for one) does not keep a session, so the lock
-  may not hold there: use a direct address.
+  database at once. Give each run its own database. The lock is held by a transaction that stays
+  open for the whole run, and the connection stays open on that database with it, so a migrate
+  command that drops the database fails with "being accessed by other users". The transaction
+  reads no table, so a `CREATE INDEX CONCURRENTLY` in your migrations is not made to wait for it.
+  A transaction pooler (PgBouncer in transaction mode, for one) keeps a server connection for as
+  long as a transaction lasts, so the lock is expected to hold through a pooled address; the Bfloo
+  CLI's own tests run against PostgreSQL directly, and a pooled address is not yet tested. A
+  pooler or a server that ends a transaction left idle ends the lock, and the run does not yet
+  notice.
 - Otherwise, a PostgreSQL the Bfloo CLI starts with Docker, from `--engine-image`, else the `image`
   of the databases in the config (every database, or the one `--db` names). With neither, it is
   the image of the major the review replays on ([below](#which-postgresql-major-it-replays-on)): on
@@ -1422,10 +1427,11 @@ BFLOO_REPLAY_DATABASE_URL='postgres://<user>:<password>@ep-quiet-wind-123456.eu-
   bfloo review --base main --migrate 'npx drizzle-kit migrate'
 ```
 
-- **Use the branch's direct address,** the host without `-pooler` in its name. The Bfloo CLI holds a
-  lock on the database for the whole run, on a connection of its own, so that two runs never replay
-  on one database. Neon's pooled address is a transaction pooler, which does not keep that
-  connection, so the lock may not hold there.
+- **Use the branch's direct address,** the host without `-pooler` in its name. The Bfloo CLI holds
+  a lock on the database for the whole run, in a transaction on a connection of its own, so that
+  two runs never replay on one database. Neon's pooled address is a transaction pooler, which
+  keeps a server connection for as long as a transaction lasts, so the lock is expected to hold
+  there too; that is not yet tested, so the direct address is the one to give.
 - **`sslmode=verify-full`**, as for any address on another machine: an address that asks for TLS
   without checking the server is refused ([why](config.md#tls)).
 - The review replays on the major the branch runs, when nothing else names one, as for any

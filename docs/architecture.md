@@ -300,13 +300,13 @@ this list: a change that adds, moves or removes a file updates it.
   `checklist.ts` (the checklist a person watches on stderr: started for the text format only, as
   a transient progress kept as a checklist, and `stepped`, one step of it ended as done or failed),
   `replaying.ts` (the database given or started, a database given locked first through
-  `@bfloo/database`'s `takeLock` with `REPLAY_LOCK_KEY` on a session of its own, kept open until
-  the replay ends, so a second run on one address is refused as `no_database`; its PostgreSQL
-  version read through `@bfloo/database`'s `readServer` once it answers and before any command
-  runs, and `replayMigrations` with a step of the checklist for each: the database, the migrations
-  at the base, the migrations at the head; the started container removed and the lock released
-  after on every path, a refused version included; it gives the version beside the two snapshots,
-  as of 2026-11-23), `throwaway-lock.ts` (pure: `lockedProblem`, another run using the throwaway
+  `@bfloo/database`'s `takeLock` with `REPLAY_LOCK_KEY`, held by a transaction open on a
+  connection of its own until the replay ends, so a second run on one address is refused as
+  `no_database`; its PostgreSQL version read through `@bfloo/database`'s `readServer` once it
+  answers and before any command runs, and `replayMigrations` with a step of the checklist for
+  each: the database, the migrations at the base, the migrations at the head; the started container
+  removed and the lock released after on every path, a refused version included; it gives the
+  version beside the two snapshots, as of 2026-11-23), `throwaway-lock.ts` (pure: `lockedProblem`, another run using the throwaway
   database as a `RunProblem` with its address, never its user or password, and the two ways out;
   as of 2026-11-23), `submodules.ts` (`hasSubmodules`: whether the base or the head holds a
   `.gitmodules` file at its root, read through `lib/git.ts`'s `showFile`; the commands put the
@@ -1215,9 +1215,14 @@ needs.
   only, as of 2026-11-13; `majorOf`, the major a server runs, the one place in product code that
   reads it from `server_version_num`; and whether bfloo works with a version, among the versions
   it is given),
-  `lock.ts` (a session-level advisory lock tried for, never waited for, on a connection of its own
-  kept open until it is released, so two runs of a program keep off one database; as of
-  2026-11-23),
+  `lock.ts` (an advisory lock tried for, never waited for, held by a transaction kept open on a
+  connection of its own until it is released, so two runs of a program keep off one database,
+  and a transaction pooler is expected to keep it on one server connection (not yet run through
+  one); the transaction is read committed and turns off the settings that end an idle one, in the
+  one simple query that begins it, so it holds no snapshot and no idle limit of the server ends it,
+  and holds besides the advisory lock only a share lock on `pg_settings` and its own virtual
+  transaction id, which no migration waits on; the holder hears the lock lost through
+  `HeldLock.lost`, which no caller reads yet; as of 2026-11-28),
   `explain.ts` (a failure as a `Failure`: a short phrase, what to do and the code that told it
   apart, with every name marked and never quoted; and `failureSentence`, which makes one a
   sentence for a `--json` message, as of 2026-11-21), `secret.ts` (`hideSecrets`: the one rule a
@@ -1225,13 +1230,13 @@ needs.
   wherever it appears, a shorter one only where it stands alone, as of 2026-11-21),
   `constants.ts` (the name, the local hosts, the neutral words for messages when the settings give
   none, the code PostgreSQL refuses a password with, the length from which a secret is hidden
-  anywhere, the largest time limit PostgreSQL takes).
+  anywhere, the settings that end an idle transaction, the largest time limit PostgreSQL takes).
 - **`lib/postgres.ts`**: what PostgreSQL and libpq define: the TLS modes, channel binding, the
   schemes of an address and the default port.
 - **`test`**, test only: `postgres.fixtures.ts` (a test database's settings, a port nothing
-  listens on, and a relay that cuts a connection when a client says a given text), which other
-  packages' specs import, and the specs of its own, `closed-port.integration.spec.ts` and
-  `cutting-relay.integration.spec.ts`.
+  listens on, and a relay that cuts a connection when a client says a given text, or when told
+  to), which other packages' specs and `connection/lock.integration.spec.ts` import, and the specs
+  of its own, `closed-port.integration.spec.ts` and `cutting-relay.integration.spec.ts`.
 
 **What a package exposes.** `exports` in its `package.json` has one key for each file another
 package imports, extensionless (`"./connection/session": "./src/connection/session.ts"`), as

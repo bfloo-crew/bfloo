@@ -49,7 +49,7 @@ each common tool. If your command meets every rule below, the Bfloo CLI can use 
    reads the server's version before your command runs and stops on another major version, saying,
    for example,
    `the throwaway database is PostgreSQL 18, and bfloo replays on PostgreSQL 16 unless told otherwise`.
-   While `BFLOO_REPLAY_DATABASE_URL` is given, the Bfloo CLI keeps one session open on that
+   While `BFLOO_REPLAY_DATABASE_URL` is given, the Bfloo CLI keeps one connection open on that
    database, so a migrate command that drops it fails with "being accessed by other users".
 10. **It makes tables.** Run at the base commit and at the head commit, it must leave at least one
     table in the schemas the config lists, a migration tool's own table included when it is kept

@@ -76,12 +76,15 @@ function migratingAt(name: string): StepWords {
  * It does not finish the checklist: the command does, after its own steps, and prints the
  * replay's problem, which this only returns.
  *
- * Given an address, the replay runs on that database, after a session-level advisory lock on it
- * (`takeLock` with `REPLAY_LOCK_KEY`) is taken on a session of its own, kept open until the replay
- * ends, whatever way it ends (as of 2026-11-23): another bfloo run holding it refuses this one as
- * `no_database` (`lockedProblem`), before the database is read. The lock is no refusal when it
- * can't be tried, as the address can't be reached: the version read next says why. Behind a
- * transaction pooler the lock may keep nobody out (`takeLock` says how).
+ * Given an address, the replay runs on that database, after an advisory lock on it (`takeLock`
+ * with `REPLAY_LOCK_KEY`) is taken, held by a transaction open on a connection of its own until
+ * the replay ends, whatever way it ends (as of 2026-11-28): another bfloo run holding it refuses
+ * this one as `no_database` (`lockedProblem`), before the database is read. The lock is no
+ * refusal when it can't be tried, as the address can't be reached: the version read next says
+ * why. A transaction pooler is expected to keep one server connection for a transaction's
+ * length, and so the lock; no spec has run one yet (as of 2026-11-28). The replay does not read
+ * `HeldLock.lost` yet.
+ * TODO(replay): stop the run when the lock is lost (as of 2026-11-28; card #90, third commit).
  *
  * Given none (`start`), bfloo starts a throwaway PostgreSQL with Docker first (`startThrowaway`),
  * which may pull the image, and removes it when the replay ends, whatever way it ends; it needs no
