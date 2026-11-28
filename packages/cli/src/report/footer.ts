@@ -1,6 +1,6 @@
 // The facts a report ends with, dim: the warning of a repository with git submodules, which
-// PostgreSQL it ran on and where its major came from, what was checked and what was not, the
-// tables left out, the files written and a gate's note
+// PostgreSQL it ran on and where its major came from, the references not checked, the tables left
+// out, what was checked and what was not, the files written and a gate's note
 
 import { asPath, say, type Words } from '@bfloo/words';
 
@@ -28,38 +28,41 @@ export interface FooterNotes {
 }
 
 /**
- * The footer of a report: for a repository with git submodules, the warning that the replay does
- * not check them out (`⚠ this repository has git submodules; …`, as of 2026-11-23), once and
- * above the rest; the line that says which PostgreSQL it was replayed on, with where the major
- * came from when it is not the default, the two that say what was checked and what was not (as of
- * 2026-11-23), a line for each table left out (the first {@link SHOWN_LEFT_OUT}, the rest
- * counted), then a line for each file written, then the lines the command ends it with, all dim
- * but the marks of the warnings and the note.
+ * The footer of a report, in groups with a blank line between two and no title over any (as of
+ * 2026-11-28), in this order, each left out when it has nothing to say:
+ *
+ * 1. the warning of a repository with git submodules (`⚠ this repository has git submodules; …`,
+ *    once and above the rest), then the line that says which PostgreSQL the replay ran on, with
+ *    where the major came from when it is not the default;
+ * 2. the references not checked, which the command drew (`gateReferencesLines`,
+ *    `reviewReferencesLines`): a dim heading and the trees under it, outside the dim;
+ * 3. a line for each table left out (the first {@link SHOWN_LEFT_OUT}, the rest counted);
+ * 4. the two lines that say what was checked and what was not;
+ * 5. a line for each file written, then the lines the command ends the footer with.
+ *
+ * All is dim but the marks of the warnings and the note, and the references' trees.
  *
  * @param leftOut - The tables a record left out, with why.
  * @param files - What was written, as `Wrote the record to <path>.` lines.
  * @param engineVersion - The version the replay ran on, as the server names it (`16.11`).
  * @param submodules - Whether the repository has git submodules (`ReviewRecord.submodules`).
+ * @param references - The references not checked, already drawn, a heading line and its trees:
+ * the lines `gateReferencesLines` or `reviewReferencesLines` drew; none for none.
  * @param notes - What the command adds ({@link FooterNotes}); left out: none.
- * @returns The lines: always the three of the replay and what was checked, as a report that was
- * made says them whatever its verdict, and the warnings above them when there are any.
+ * @returns The lines: always the version's and the two of what was checked, as a report that was
+ * made says them whatever its verdict, and the other groups when there is anything for them.
  */
 export function reportFooter(
   leftOut: readonly SnapshotLeftOut[],
   files: readonly Line[],
   engineVersion: string,
   submodules: boolean,
+  references: readonly Line[],
   notes: FooterNotes = {}
 ): Line[] {
-  // 1. The warning of submodules, then which PostgreSQL it ran on, and what was checked and what
-  // was not, first: they hold for the whole report
+  // 1. The warning of submodules, then which PostgreSQL it ran on: they hold for the whole report
   const warnings: Line[] = submodules ? [[mark('warn'), ' ', ...submodulesWords()]] : [];
-  const scope = [
-    ...warnings,
-    replayedWords(engineVersion, notes.source),
-    checkedWords(),
-    notCheckedWords()
-  ];
+  const replayed = footerLines([...warnings, replayedWords(engineVersion, notes.source)]);
 
   // 2. A line for each table left out, and the rest counted
   const lines = leftOut
@@ -68,6 +71,14 @@ export function reportFooter(
   const more = leftOut.length - SHOWN_LEFT_OUT;
   if (more > 0) lines.push([`and ${more} more`]);
 
-  // 3. The files written, after them, and last what the command ends the footer with
-  return footerLines([...scope, ...lines, ...files, ...(notes.after ?? [])]);
+  // 3. What was checked and what was not, then the files written and last what the command ends
+  // the footer with
+  const scope = [checkedWords(), notCheckedWords()];
+  const ending = [...files, ...(notes.after ?? [])];
+
+  // 4. The groups that have anything, a blank line between two; the references are already drawn
+  // and are not dimmed again
+  return [replayed, references, footerLines(lines), footerLines(scope), footerLines(ending)]
+    .filter((group) => group.length > 0)
+    .flatMap((group, index): Line[] => (index === 0 ? [...group] : [[], ...group]));
 }

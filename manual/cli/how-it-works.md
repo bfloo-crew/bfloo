@@ -85,24 +85,60 @@ A snapshot does not read:
 - Rows. The Bfloo CLI cannot tell how large a table is, or whether a column holds nulls.
 - Views, functions, triggers, sequences, row-security policies, roles and grants.
 - Schemas the config does not list, and all that is in them, so a platform's own schemas never
-  show as a change or as drift. The snapshot knows their names, which the record lists as
-  `not_compared` ([JSON output](json.md#the-schemas-a-run-compared)).
+  show as a change or as drift. The snapshot knows their names, which the report's `Schemas` block
+  lists as not compared and the record as `not_compared`
+  ([JSON output](json.md#the-schemas-a-run-compared)); what the objects it reads refer to in them
+  is [listed as references not checked](#references-into-schemas-not-compared).
 - Objects that an extension created.
 
 A migration that changes only what a snapshot does not read produces no finding, so a pass says
 nothing of it. A review that finds nothing says so only for what was checked
 (`no destructive or risky steps found in what was checked`), and every report of `bfloo review` and
-`bfloo gate`, whatever its outcome, states both lists. The text ends with two dim lines, after a
-third that names the PostgreSQL the migrations were replayed on; the pull request comment has them
-in one line in italics under the counts, the version as its last sentence; and the record holds
+`bfloo gate`, whatever its outcome, states both lists. The text's footer holds, in groups a blank
+line apart and in this order: the line that names the PostgreSQL the migrations were replayed on,
+the references not checked (when there are any), a line for each table left out (when there are
+any), and the two dim lines `Checked:` and `Not checked:`. The pull request comment has the two
+lists in one line in italics under the counts, the version as its last sentence. The record holds
 them as `checked` and `not_checked`, each a list of names that do not change
-([JSON output](json.md)), with the version as `engine_version`:
+([JSON output](json.md)), with the version as `engine_version`. A report that has no references
+and leaves no table out ends:
 
 ```text
 Replayed on PostgreSQL 16.15.
+
 Checked: tables, columns, constraints, indexes and enum types.
 Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
 ```
+
+### References into schemas not compared
+
+A snapshot also notes what the tables it reads refer to in a schema that is not compared: a foreign
+key to `auth.users`, a column whose type is `citext` made in `extensions`, a default that calls a
+function in `util`. It reads them from PostgreSQL's dependency records, never from the text of a
+definition, so a type that prints without its schema (`extensions` is on Supabase's search path) is
+still found in the schema it lives in. A reference names what refers (a table, with the columns
+when it is a column's or a foreign key's, and the name of the constraint or index when it is one's),
+what is referred to (its schema, and its name in parts: a table and its column, a type, a function
+with its argument types) and how it refers, in one of eleven kinds:
+
+| The words              | What refers, and how                                                                                                                                      |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `foreign key <name>`   | A foreign key points at a table there, and at its columns                                                                                                 |
+| `column type`          | A column's type is made there; for an array, its element's type, and for a domain made in a compared schema, its base type                                |
+| `default`              | A column's default uses something there: a function, a type or a sequence                                                                                 |
+| `generated expression` | A generated column's expression uses something there                                                                                                      |
+| `collation`            | A column's collation is made there                                                                                                                        |
+| `check <name>`         | A check constraint's expression uses something there                                                                                                      |
+| `index <name>`         | An index uses something there: an operator class, a collation, an expression or a predicate                                                               |
+| `partition`            | The table is a partition of a table there                                                                                                                 |
+| `inherits`             | The table inherits from a table there (`INHERITS`)                                                                                                        |
+| `table type`           | The table is a typed table (`CREATE TABLE ... OF`), its type made there                                                                                   |
+| `depends on it`        | Any other dependency PostgreSQL records, such as an exclusion constraint's operator or a partition key's expression, so that no reference is ever dropped |
+
+What an identity or serial column makes for itself, and anything on a table an extension created,
+are not references. A reference is not a finding and changes no verdict: it says what a pass leaves
+to the schemas the run did not compare. The record lists every reference of the head as
+`references` ([JSON output](json.md#the-references-into-schemas-not-compared)).
 
 ### Tables it leaves out
 

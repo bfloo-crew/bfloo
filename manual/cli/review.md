@@ -225,7 +225,36 @@ with `--json`), quoting the names as written:
 ```
 
 If only some of the names are missing, the review goes on and the record says which, in
-`in_no_database`.
+`in_no_database`, and the report marks each one on its row and under the block, outside the counts
+(`pubic` is a typo for `public`, and `app` a schema the databases have and the config does not
+list):
+
+```text
+bfloo review · passed · no destructive or risky steps found in what was checked
+
+  main 66fa02b ──▶ add-posts 4f00ccd
+  from where add-posts branched off main
+
+  Schemas
+    ✓ compared (2)       public · pubic ⚠ in no database   (bfloo/config.yaml)
+    – not compared (1)   app
+
+  ⚠ 'pubic' is in bfloo/config.yaml but in none of the databases: check its spelling.
+    https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/config.md
+
+  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes
+
+  + posts   table added
+
+  Replayed on PostgreSQL 16.15.
+
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+```
+
+A schema the pull request creates is in the head's database, so it is never marked. One that
+production has and the migrations never make is not a typo: [`bfloo gate`](gate.md) reports it as
+drift.
 
 ### A config with problems
 
@@ -280,6 +309,16 @@ Under it:
 
 - The two sides compared, `base ──▶ head`, each as a name and a short commit hash, and where the
   head branched off.
+- The `Schemas` block: a row of the schemas compared (`✓ compared (2)`), in the config's order,
+  with `(bfloo/config.yaml)` after them, and a dim row of the schemas not compared
+  (`– not compared (8)`): every other schema the databases the review read have, empty ones
+  included, in byte order. PostgreSQL's own schemas and the `bfloo` schema are never listed, and a
+  row with nothing in it is left out. A long list is listed whole, never cut: a terminal wraps it at
+  its width, 100 columns at most, and a pipe keeps it on one line. A listed schema that no database
+  has, the base's or the head's, is marked on its row (`pubic ⚠ in no database`), with a line under
+  the block that says to check its spelling and the link to [the config](config.md)
+  ([an example](#which-schemas-it-compares)). It is outside the counts and leaves the verdict as it
+  is. A schema the pull request creates is in the head's database, so it is not marked.
 - The counts, each with its mark: `✗` danger, `⚠` warning, `•` note.
 - The findings as a tree by table, the tables holding a danger first, and within a table the
   gravest first. Each row has its mark, what it is about (a column, an index, a constraint, or
@@ -289,15 +328,20 @@ Under it:
   `~` changed.
 - After a failed review, `Next:` and the step to take. When there are findings, a line points to
   [Findings](findings.md), which tells what each code means and the safe way to write the step.
-- Three dim lines: which PostgreSQL the migrations were replayed on, in full as the server names it
-  (`Replayed on PostgreSQL 16.15.`, and when the major was not the default, where it came from:
-  `Replayed on PostgreSQL 17.4 (--engine-version).`, `(bfloo/config.yaml)` or
-  `(BFLOO_REPLAY_DATABASE_URL)`), and what the review checked and what it did
-  not (`Checked:` and `Not checked:`, the same in every review). Above them, in a repository with
-  git submodules, one more:
-  `⚠ this repository has git submodules; the replay does not check them out, so migrations inside one are not run`.
-  Then the tables left out (`Not compared`), the first 20 listed and the rest counted, then the
-  files written.
+- The footer, in groups a blank line apart, with no title over any, in this order:
+  - which PostgreSQL the migrations were replayed on, in full as the server names it
+    (`Replayed on PostgreSQL 16.15.`, and when the major was not the default, where it came from:
+    `Replayed on PostgreSQL 17.4 (--engine-version).`, `(bfloo/config.yaml)` or
+    `(BFLOO_REPLAY_DATABASE_URL)`), and above it, in a repository with git submodules, one more
+    line:
+    `⚠ this repository has git submodules; the replay does not check them out, so migrations inside one are not run`;
+  - the [references not checked](#references-not-checked);
+  - the tables left out (`Not compared`), the first 20 listed and the rest counted;
+  - what the review checked and what it did not (`Checked:` and `Not checked:`, the same in every
+    review);
+  - the files written.
+
+  All of it is dim but the references' tree.
 
 On a terminal, the steps that ran are shown as a checklist on stderr while the command works, and
 the colours mark what a word is: paths, commands, names. In a pipe, or with `NO_COLOR` set, the
@@ -305,6 +349,34 @@ text is plain.
 
 The check fails (`failed`, exit code 1) when there is a `danger` finding that nothing accepts. A
 `warning` or a `note` is shown and never fails it.
+
+### References not checked
+
+A pass speaks for the schemas compared. What their tables refer to in a schema that is not
+compared (a foreign key to `auth.users`, a column of a type made in `extensions`) is no finding and
+changes no verdict, but a pass would leave it unsaid, so the footer lists it: a tree for each
+schema the references point into, the target's name split at its dots, and under its last part each
+reference, whole and qualified (`public.profiles.id` for a column, `public.posts` for a table,
+`public.event_notes (event_id, event_occurred_at)` for a key of several columns), with the words for
+how it refers. Names are bold and the branches dim. The tree is sorted by name at every level, a
+table's own reference (a partition) before its columns, and is never cut. The words are
+[the table in How it works](how-it-works.md#references-into-schemas-not-compared).
+
+A review lists the references the change adds, and counts the rest. A reference counts as added
+when the base has none with the same names, so a table, column, constraint or index that the
+change renames adds the references it carries. The heading says both:
+
+```text
+  References not checked, as their schemas are not compared: 2 this change adds, 18 more unchanged
+```
+
+A part that is zero is dropped: `20 unchanged` alone, with no tree, when the change adds none, and
+`2 this change adds` when none is left unchanged. With no reference at all there is no line. The
+pull request comment lists the same references in a block folded away until opened, and the record
+lists every one, each with `added`
+([JSON output](json.md#the-references-into-schemas-not-compared)).
+[`bfloo gate`](gate.md) lists every reference of the head it replayed, with the total in its
+heading.
 
 ### A danger the project accepts
 
@@ -365,6 +437,8 @@ and adds a table:
 
 _from where `drop-nickname` branched off `main`_
 
+**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+
 | Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |
 | ------- | ---------- | ----------- | -------- |
 | 3       | 1          | 0           | 1        |
@@ -408,7 +482,7 @@ dangers:
 </details>
 
 <details>
-<summary>Not compared (1)</summary>
+<summary>Tables not compared (1)</summary>
 
 bfloo did not compare these tables.
 
@@ -426,6 +500,12 @@ Its parts, in order:
   line has.
 - The two sides compared: the base as the merge base's commit, then the head, each name in a code
   span, and where the head branched off.
+- The schemas, under them, as the text's `Schemas` block says them, in two paragraphs:
+  `**Schemas compared (2):**` and the names in code spans in the config's order, then
+  `(bfloo/config.yaml)` in italics, and in italics `Schemas not compared (8):` and the other
+  schemas, in byte order. A listed schema that no database has is followed by `⚠️` and
+  `in no database` in italics. A paragraph with no schema is left out, and a long list is
+  wrapped, never cut.
 - The counts as a table, a zero shown as `0`. The dangers add how many were accepted, as in
   `1 (1 accepted)`.
 - One line in italics under the counts, saying what the review checked and what it did not, as the
@@ -450,9 +530,16 @@ Its parts, in order:
 - `Next:` after a failed review, the same step the text gives, then what goes into the file as a
   block of YAML (the entries two spaces in, and `dangers:` first for a new file), then a link to
   [Accepted dangers](accepted-dangers.md). The block has no rules: its fence sets it apart.
-- Every change by table, and the tables left out, each folded away until opened. A long list is
-  cut to what GitHub allows in one comment (65,536 characters) and ends with
-  `- and N more, see the review record`.
+- The [references not checked](#references-not-checked) that the change adds, folded away until
+  opened, under the heading the text has: a nested list, each schema in bold with the number of its
+  references, the parts of the target's name under it, and each reference as
+  `` `public.profiles.id`: foreign key `profiles_id_fkey` ``. With none added and some unchanged,
+  the heading stands alone in italics, with no block.
+- Every change by table, and the tables left out (`Tables not compared`), each folded away until
+  opened. A long list is cut to what GitHub allows in one comment (65,536 characters) and ends with
+  `- and N more, see the review record`; the references end with
+  `- and N more references, see the review record` (`reference` for one), and the record holds
+  them all.
 
 Every name from your database, a table, a column, an index or a type, is in a code span, so a name
 that holds Markdown or HTML shows as it is written. The record and `--json` do not change.
@@ -558,6 +645,7 @@ that drops one column, formatted here for reading:
     "not_compared": [],
     "in_no_database": []
   },
+  "references": [],
   "changes": [
     {
       "type": "column-removed",
@@ -648,6 +736,7 @@ that drops one column, formatted here for reading:
 | `head`           | `ref`, the head as you typed it, and `commit`, its full hash.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `database`       | The database the run checked, the name `--db` gave; `null` when it gave none.                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `schemas`        | The schemas the run compared and did not: `compared`, the config's list; `not_compared`, every other schema the base's and the head's databases have; `in_no_database`, the listed ones neither has ([JSON output](json.md#the-schemas-a-run-compared)).                                                                                                                                                                                                                                                                                                |
+| `references`     | The references into schemas not compared: the head's, each with its `target`, `from`, `kind` and, in a review, `added` ([JSON output](json.md#the-references-into-schemas-not-compared)).                                                                                                                                                                                                                                                                                                                                                               |
 | `changes`        | Every change between the two structures, each with a `type` and what it is about.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `findings`       | The destructive and risky steps among the changes, each with its `code`, `severity`, the `changes` it is made of, its `facts`, its `sentence` (the line the text shows), its `docs` link to [Findings](findings.md) and `accepted`: `null`, or, for a danger the project's `bfloo/accepted-dangers.yaml` accepts, `by`: `"file"`, `match` (always `"exact"` in a review) and `entry`, the file's `path` from the repository's root, the `line` the entry starts on, its `reason` and `new`, `false` when the merge base's file already holds the entry. |
 | `left_out`       | The tables left out, with `why`: `bfloo`, `extension` or `bookkeeping`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -673,6 +762,9 @@ bfloo review · failed · 1 danger blocks this pull request
   main 8dacecd ──▶ drop-nickname 13b02a8
   from where drop-nickname branched off main
 
+  Schemas
+    ✓ compared (1)   public   (bfloo/config.yaml)
+
   3 changes   ✗ 1 danger   ⚠ 0 warnings   • 1 note
 
   users
@@ -694,9 +786,12 @@ dangers:
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+
   Wrote the comment to comment.md.
   Wrote the record to record.json.
 ```
@@ -717,6 +812,9 @@ bfloo review · failed · 1 danger blocks this pull request
 
   main 82c6972 ──▶ drop-nickname 01ede3a
   from where drop-nickname branched off main
+
+  Schemas
+    ✓ compared (1)   public   (bfloo/config.yaml)
 
   1 change   ✗ 1 danger   ⚠ 0 warnings   • 0 notes
 
@@ -740,9 +838,11 @@ dangers:
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
 The line ends with the head's name and its short hash. The file is not in the commit, so the review
@@ -771,6 +871,9 @@ bfloo review · passed · 1 danger accepted
   main 5c7c1ac ──▶ drop-nickname e333b48
   from where drop-nickname branched off main
 
+  Schemas
+    ✓ compared (1)   public   (bfloo/config.yaml)
+
   3 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
 
   users
@@ -780,9 +883,11 @@ bfloo review · passed · 1 danger accepted
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
 The exit code is `0`. The head's id differs from the sample above because the file is part of the
@@ -800,6 +905,9 @@ bfloo review · passed · 1 danger accepted earlier
   main aa424af ──▶ drop-nickname a03b12a
   from where drop-nickname branched off main
 
+  Schemas
+    ✓ compared (1)   public   (bfloo/config.yaml)
+
   3 changes   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 1 note
 
   users
@@ -810,9 +918,11 @@ bfloo review · passed · 1 danger accepted earlier
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
 The exit code is `0`, and the record has `"new": false` in that finding's `entry`.
@@ -829,12 +939,17 @@ bfloo review · passed · no changes found in what was checked
   HEAD 5c7c1ac ──▶ main 5c7c1ac
   from where main branched off HEAD
 
+  Schemas
+    ✓ compared (1)   public   (bfloo/config.yaml)
+
   0 changes   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes
 
   Replayed on PostgreSQL 16.15.
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
 The exit code is `0`. A pass speaks only for what was checked: a migration that changes a view, a
@@ -850,14 +965,19 @@ bfloo review · passed · no destructive or risky steps found in what was checke
   main 66fa02b ──▶ add-posts 4f00ccd
   from where add-posts branched off main
 
+  Schemas
+    ✓ compared (1)   public   (bfloo/config.yaml)
+
   1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes
 
   + posts   table added
 
   Replayed on PostgreSQL 16.15.
+
+  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
-  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)
 ```
 
 ### Use a database you started yourself
@@ -1123,14 +1243,78 @@ bfloo review --base main \
 - `schemas: [public]` lists the schema your migrations make. The image holds tables of its own in
   `auth` and `vault`: they are in no listed schema, so the check that the database is empty does not
   count them, and they are never a change.
-- The record's `schemas.not_compared` lists the schemas the image has and the review did not
-  compare, such as `auth`, `storage` and `vault`, and `supabase_migrations`, where Supabase's
-  migration tool keeps its history. The record is the list to go by.
+- The report's `Schemas` block lists the schemas the image has and the review did not compare,
+  such as `auth`, `storage` and `vault`, and `supabase_migrations`, where Supabase's migration tool
+  keeps its history, and the record's `schemas.not_compared` holds the same list. It is the list
+  to go by.
+- What your tables refer to in those schemas, a foreign key to `auth.users`, a column of a type
+  made in `extensions`, is listed as [references not checked](#references-not-checked), so a pass
+  says what it leaves to the platform.
 - List every schema your migrations make: if they make one of their own besides `public`, add it,
   or a change that touches only it passes without a word.
 - A review reads tables, columns, constraints, indexes and enum types. A row-level security policy
   or a function that calls `auth.uid()` is not read ([what a snapshot does not
   read](how-it-works.md#what-a-snapshot-reads)): the migration that holds it only has to run.
+
+A pull request that adds a `profiles` table, with a foreign key to `auth.users` and a `citext`
+column, on a project that already has 18 such references, passes and says (the row of schemas not
+compared is wrapped as a terminal 100 columns wide wraps it; a pipe prints it on one line):
+
+```text
+bfloo review · passed · no destructive or risky steps found in what was checked
+
+  main 66fa02b ──▶ add-profiles 4f00ccd
+  from where add-profiles branched off main
+
+  Schemas
+    ✓ compared (1)       public   (bfloo/config.yaml)
+    – not compared (9)   auth · extensions · graphql · graphql_public · pgbouncer · realtime
+                         · storage · supabase_migrations · vault
+
+  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes
+
+  + profiles   table added
+
+  Replayed on PostgreSQL 17.12 (bfloo/config.yaml).
+
+  References not checked, as their schemas are not compared: 2 this change adds, 18 more unchanged
+    auth (1)
+    └─ users
+       └─ id
+          └─ public.profiles.id   foreign key profiles_id_fkey
+
+    extensions (1)
+    └─ citext
+       └─ public.profiles.handle   column type
+
+  Checked: tables, columns, constraints, indexes and enum types.
+  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
+```
+
+The pull request comment says the same, under the direction and after the findings, with the
+references folded away until opened:
+
+```text
+**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+
+_Schemas not compared (9): `auth` · `extensions` · `graphql` · `graphql_public` · `pgbouncer` ·
+`realtime` · `storage` · `supabase_migrations` · `vault`_
+
+…
+
+<details>
+<summary>References not checked, as their schemas are not compared: 2 this change adds, 18 more unchanged</summary>
+
+- **`auth`** (1)
+  - `users`
+    - `id`
+      - `public.profiles.id`: foreign key `profiles_id_fkey`
+- **`extensions`** (1)
+  - `citext`
+    - `public.profiles.handle`: column type
+
+</details>
+```
 
 ### A Neon database
 

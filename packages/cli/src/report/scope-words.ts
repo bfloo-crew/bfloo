@@ -1,11 +1,12 @@
 // What a report says about what the run checked and what it did not, once, for both of its texts:
 // the two sentences, told from the snapshot's two lists (`snapshot/constants.ts`), the sentence
 // that says which PostgreSQL the replay ran on and where its major came from, the warning of a
-// repository with git submodules and the note of a config key a gate did not follow. The
+// repository with git submodules, the note of a config key a gate did not follow and the words of
+// the schemas a run compared and did not and the headings of the references not checked. The
 // terminal's footer (`report/footer.ts`) and the pull request comment (`report/comment.ts`) both
 // take them from here (as of 2026-11-23)
 
-import { asName, asPath, joinedWords, say, type Words } from '@bfloo/words';
+import { asName, asPath, asTyped, joinedWords, say, type Words } from '@bfloo/words';
 
 import { CONFIG_FILE } from '../project/constants.ts';
 import { SNAPSHOT_CHECKED, SNAPSHOT_NOT_CHECKED } from '../snapshot/constants.ts';
@@ -78,6 +79,79 @@ export interface GateMajorNote {
 export function gateMajorNoteWords(note: GateMajorNote): Words {
   const { configured, running, database, environment } = note;
   return say`${asPath(CONFIG_FILE)} says PostgreSQL ${String(configured)} for ${asName(database)}; ${asName(environment)} runs ${String(running)}, which the gate replayed on.`;
+}
+
+/**
+ * The label of the schemas a run compared, before its names: `compared (2)`. The terminal's row
+ * puts its mark before it (as of 2026-11-28).
+ *
+ * @param count - How many schemas.
+ * @returns The label, plain text.
+ */
+export function comparedLabel(count: number): string {
+  return `compared (${count})`;
+}
+
+/**
+ * The label of the schemas a run did not compare: `not compared (8)`.
+ *
+ * @param count - How many schemas.
+ * @returns The label, plain text.
+ */
+export function notComparedLabel(count: number): string {
+  return `not compared (${count})`;
+}
+
+/**
+ * What a report says beside a compared schema that none of the databases has: `in no database`.
+ *
+ * @returns The words, plain text.
+ */
+export function inNoDatabaseLabel(): string {
+  return 'in no database';
+}
+
+/**
+ * What a report says of a schema the config lists that is in none of the databases the run read,
+ * a typo or a schema no migration makes (as of 2026-11-28): the value quoted as one that bfloo
+ * could not use, the config's path marked.
+ *
+ * @param name - The schema, as the config lists it.
+ * @returns The words, ended with a stop: `'pubic' is in bfloo/config.yaml but in none of the
+ * databases: check its spelling.`
+ */
+export function schemaTypoWords(name: string): Words {
+  return say`${asTyped(asName(name))} is in ${asPath(CONFIG_FILE)} but in none of the databases: check its spelling.`;
+}
+
+/**
+ * The heading over a gate's references not checked, which lists every reference of the replayed
+ * head (as of 2026-11-28).
+ *
+ * @param total - How many references there are, in every schema they point into.
+ * @returns The words, ended with a colon: `References not checked (4), as their schemas are not
+ * compared:`
+ */
+export function gateReferencesWords(total: number): Words {
+  return say`References not checked (${String(total)}), as their schemas are not compared:`;
+}
+
+/**
+ * The heading over a review's references not checked, which lists the ones the change adds and
+ * counts the rest (as of 2026-11-28). A part that is zero is dropped.
+ *
+ * @param added - How many references the change adds.
+ * @param unchanged - How many references the base already had.
+ * @returns The words, with no stop: `References not checked, as their schemas are not compared: 2
+ * this change adds, 18 more unchanged`, or `20 unchanged` after the colon when the change adds
+ * none, or `2 this change adds` when it leaves none unchanged.
+ */
+export function reviewReferencesWords(added: number, unchanged: number): Words {
+  const parts = [
+    ...(added > 0 ? [`${added} this change adds`] : []),
+    ...(unchanged > 0 ? [`${unchanged} ${added > 0 ? 'more ' : ''}unchanged`] : [])
+  ];
+  return say`References not checked, as their schemas are not compared: ${parts.join(', ')}`;
 }
 
 /**

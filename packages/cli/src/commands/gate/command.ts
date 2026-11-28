@@ -30,6 +30,7 @@ import { loadConfig } from '../../project/load.ts';
 import { targetsOf } from '../../project/targets.ts';
 import { gateRecordOf } from '../../review/gate-record.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
+import { recordReferencesOf } from '../../review/references.ts';
 import { schemasOf } from '../../review/schemas.ts';
 import { gateEnvironmentOf, targetVariableProblems } from './environment.ts';
 import { GATE_OPTIONS, optionsOf } from './options.ts';
@@ -276,6 +277,7 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     ...judged,
     submodules: hasSubmodules(root, [commits.startCommit, commits.headCommit], shell),
     schemas: compared,
+    references: recordReferencesOf(replayed.after.snapshot.references),
     database: target.database,
     targetLeftOut: read.snapshot.leftOut,
     drift,

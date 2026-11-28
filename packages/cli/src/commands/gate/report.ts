@@ -16,7 +16,7 @@ import type { ExitCode, Line, Text } from '../../output/types.ts';
 import { verdictLine } from '../../output/verdict.ts';
 import { acceptingAdvice, uncommittedNote } from '../../report/accepting.ts';
 import { assembled, type FlushLine } from '../../report/assemble.ts';
-import { gateMajorNoteLine } from '../../report/config-notes.ts';
+import { gateMajorNoteLine, schemaTypoLines } from '../../report/config-notes.ts';
 import { SHOWN_FINDINGS } from '../../report/constants.ts';
 import { recordCounts } from '../../report/counts.ts';
 import { findingsLink } from '../../report/findings-link.ts';
@@ -24,7 +24,9 @@ import { reportFooter } from '../../report/footer.ts';
 import { listed } from '../../report/listing.ts';
 import { placeOf } from '../../report/place.ts';
 import { howMany } from '../../report/plural.ts';
+import { gateReferencesLines } from '../../report/references-lines.ts';
 import { acceptedWords } from '../../report/review-words.ts';
+import { schemasLines } from '../../report/schemas-block.ts';
 import type { GateMajorNote } from '../../report/scope-words.ts';
 import { changeEntries, driftEntries, findingEntries } from '../../report/tree-entries.ts';
 import type { GateRecord } from '../../review/types.ts';
@@ -159,6 +161,8 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  * - the direction, two lines: the target against the deployed commit (`production ≠ main
  *   ea37cc3` and the number of differences at the right, or `production matches main ea37cc3` and
  *   `✓ no drift`), then the deployed commit against the head, an arrow between;
+ * - the Schemas block (`schemasLines`, as of 2026-11-28), as a review's, and under it a line for
+ *   each listed schema that is in no database (`schemaTypoLines`), outside the counts;
  * - the counts: the changes and each severity, a zero dim, the dangers saying how many were
  *   accepted when any were;
  * - the drift, under the heading `Drift on <environment>`, as a tree by table: each difference
@@ -191,9 +195,12 @@ function advice(record: GateRecord, accepting: Accepting): (Line | FlushLine)[] 
  *   bars, never wrapped, `dangers:` first at column 0 for a new file), a blank line, the way at
  *   deploy (`bfloo gate --accept-danger`) and the link to how to accept a danger), and when
  *   there is a finding, the link to the page that tells each;
- * - the footer, dim: the warning of git submodules when the repository has any (as a review's, as
- *   of 2026-11-23), which PostgreSQL the replay ran on, what was checked and what was not (as a
- *   review's, as of 2026-11-23), the tables left out, and where the record was written.
+ * - the footer, dim, in groups a blank line apart (as a review's, as of 2026-11-28): the warning of
+ *   git submodules when the repository has any (as of 2026-11-23) and which PostgreSQL the replay
+ *   ran on; the references not checked, every reference of the replayed head with the total in the
+ *   heading (`gateReferencesLines`); the tables left out; what was checked and what was not (as a
+ *   review's, as of 2026-11-23); and where the record was written, then the note of a key not
+ *   followed.
  *
  * No Markdown shows: a name is bold. A finding's words for the tree are `findingParts`'s, and a
  * difference's `driftParts`'s.
@@ -223,6 +230,8 @@ export function renderGate(
   // 2. Each part that has anything to say, under it
   return assembled(verdict, [
     direction(record, headName),
+    schemasLines(record.schemas),
+    schemaTypoLines(record.schemas.inNoDatabase),
     [recordCounts(record)],
     driftPart(record),
     findingsPart(record, accepting),
@@ -233,6 +242,7 @@ export function renderGate(
       written === undefined ? [] : [say`Wrote the record to ${asPath(written)}.`],
       record.engineVersion,
       record.submodules,
+      gateReferencesLines(record.references),
       note === undefined ? {} : { after: [gateMajorNoteLine(note)] }
     )
   ]);

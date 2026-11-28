@@ -6,7 +6,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { asName } from '@bfloo/words';
 
-import { asCode, asDim, asTogether, mark } from './spans.ts';
+import { asCode, asDim, asDimTogether, asTogether, mark } from './spans.ts';
 import { render } from './terminal.ts';
 
 describe('asName, asCode and asDim', () => {
@@ -38,6 +38,21 @@ describe('asTogether', () => {
   test('moves to the next line whole where it does not fit, never broken at its spaces', () => {
     expect(render([['go: ', asTogether('1 a danger')]], 0, 10)).toBe('go:\n1 a danger\n');
     expect(render([['go: ', asDim('1 a danger')]], 0, 10)).toBe('go: 1 a\ndanger\n');
+  });
+});
+
+describe('asDimTogether', () => {
+  test('marks the text as dim and whole', () => {
+    expect(asDimTogether('· my schema')).toEqual({ text: '· my schema', style: 'dim-together' });
+  });
+
+  test('paints dim in colour, plain without', () => {
+    expect(render([[asDimTogether('a b')]], 16)).toBe('\x1b[2ma b\x1b[22m\n');
+    expect(render([[asDimTogether('a b')]], 0)).toBe('a b\n');
+  });
+
+  test('moves to the next line whole where it does not fit, as dim text that is not whole does not', () => {
+    expect(render([['go: ', asDimTogether('1 a danger')]], 0, 10)).toBe('go:\n1 a danger\n');
   });
 });
 

@@ -15,7 +15,7 @@ import type { GateInput, GateRecord, RecordFinding } from './types.ts';
  * severity that fails the check and neither way accepts it.
  *
  * @param input - The run's version, revisions, changes, findings, accepted dangers, database,
- * drift and left-out lists.
+ * drift, left-out lists, the schemas compared and the references into the ones not.
  * @returns The record, plain data that survives `JSON.stringify` and `JSON.parse` unchanged.
  */
 export function gateRecordOf(input: GateInput): GateRecord {

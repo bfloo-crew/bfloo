@@ -1,8 +1,10 @@
 // The pull request comment, in Markdown, rendered from a review record in the design of the
 // terminal's report (as of 2026-11-22): a heading with the verdict, the direction, the counts as a
 // table, the findings (or the changes) grouped by table, the next step, and the rest collapsed.
-// Its words are the terminal's (`report/review-words.ts`, `finding-parts.ts`, `change-parts.ts`);
-// here every name is in a code span and the marks are emoji
+// Under the direction come the schemas compared and not; after the next step, the references not
+// checked, the changes and the tables not compared, each collapsed. Its words are the terminal's
+// (`report/review-words.ts`, `finding-parts.ts`, `change-parts.ts`); here every name is in a code
+// span and the marks are emoji
 
 import { displayWidth } from '@bfloo/terminal';
 import { plain } from '@bfloo/words';
@@ -30,10 +32,18 @@ import type { TreeEntry } from './grouped-tree.ts';
 import { codeFence, markdownText, markdownWords } from './markdown-words.ts';
 import { wrappedMarkdown } from './markdown-wrap.ts';
 import { placeOf } from './place.ts';
-import { howMany } from './plural.ts';
+import { howMany, wordFor } from './plural.ts';
+import { referenceItems } from './references-markdown.ts';
 import { LEFT_OUT_INTRO, leftOutSentence } from './report-words.ts';
 import { acceptedTally, branchNote, nextWords, verdictSentence } from './review-words.ts';
-import { checkedWords, notCheckedWords, replayedWords, submodulesWords } from './scope-words.ts';
+import { schemasMarkdown } from './schemas-markdown.ts';
+import {
+  checkedWords,
+  notCheckedWords,
+  replayedWords,
+  reviewReferencesWords,
+  submodulesWords
+} from './scope-words.ts';
 import { changeEntries, findingEntries } from './tree-entries.ts';
 
 // One bullet of a list, wrapped, with the table it is under. Its fields: `key`, which table or enum
@@ -51,14 +61,20 @@ function moreLine(count: number): string {
   return `- and ${count} more, see the review record`;
 }
 
+// The line that stands for the references a cut list of them leaves out, saying the record holds
+// every one (as of 2026-11-28)
+function moreReferencesLine(count: number): string {
+  return `- and ${count} more ${wordFor(count, 'reference')}, see the review record`;
+}
+
 // How many leading items fit in the room, with space kept for the "more" line when some are cut
-function fitCount(items: string[], room: number): number {
+function fitCount(items: string[], room: number, more: (count: number) => string): number {
   // 1. Everything fits
   const total = items.reduce((sum, item) => sum + item.length + 1, 0);
   if (total <= room) return items.length;
 
   // 2. The leading items that fit beside the "more" line (counted for all items: never too short)
-  const limit = room - moreLine(items.length).length - 1;
+  const limit = room - more(items.length).length - 1;
   let used = 0;
   let count = 0;
   for (const item of items) {
@@ -70,10 +86,14 @@ function fitCount(items: string[], room: number): number {
 }
 
 // The items that fit in the room, then a "more" line for the rest when some were cut
-function fitted(items: string[], room: number): string[] {
-  const count = fitCount(items, room);
+function fitted(
+  items: string[],
+  room: number,
+  more: (count: number) => string = moreLine
+): string[] {
+  const count = fitCount(items, room, more);
   if (count === items.length) return items;
-  return [...items.slice(0, count), moreLine(items.length - count)];
+  return [...items.slice(0, count), more(items.length - count)];
 }
 
 // The room left for items in the comment so far, with the given number of collapsed blocks still
@@ -322,6 +342,9 @@ function countsTable(record: ReviewRecord): string[] {
  *   mark, `bfloo review`, the outcome and the terminal's verdict sentence (`verdictSentence`);
  * - the direction, `` `main` 6d062a8 → `drop-nickname` 751f309 ``, and the note that the head
  *   branched off the base;
+ * - the schemas (`schemasMarkdown`, as of 2026-11-28): `**Schemas compared (2):** `public` · `app`
+ *   _(bfloo/config.yaml)_`, a schema in no database marked `` `pubic` ⚠️ _in no database_ ``,
+ *   then, after a blank line, the italic `_Schemas not compared (8): `auth` · `extensions` · …_`;
  * - the counts as a one-row table, a zero shown as 0, and under it one italic line saying what was
  *   checked and what was not (`_Checked: tables, columns, constraints, indexes and enum types. Not
  *   checked: views, functions, triggers, sequences, policies, roles, grants and rows. Replayed on
@@ -343,8 +366,11 @@ function countsTable(record: ReviewRecord): string[] {
  *   to paste, by a fenced `yaml` block holding exactly what goes into the file (the entries two
  *   spaces in; for a new file `dangers:` first) and a line `[How to accept a danger](<the
  *   page>)`; no rules, the fence sets it apart (as of 2026-11-24);
- * - every change, by table, collapsed, when there are findings above it; and the tables left out,
- *   collapsed.
+ * - the references not checked (as of 2026-11-28): the ones the change adds, in a closed
+ *   `<details>` under the terminal's heading, a nested list of them by what they refer to; with
+ *   none added and some unchanged, the heading alone in italic;
+ * - every change, by table, collapsed, when there are findings above it; and the tables not
+ *   compared (`Tables not compared (N)`), collapsed.
  *
  * A danger the project's file accepts (as of 2026-11-23) changes the rest: the heading has the
  * mark `⚠️` and says `passed: 1 danger accepted` (`acceptedWords` says earlier entries too; a
@@ -363,8 +389,10 @@ function countsTable(record: ReviewRecord): string[] {
  *
  * The body stays within `COMMENT_MAX_CHARS`, as GitHub refuses a longer one. The marker, heading,
  * direction, counts and next step always stay. The findings come first, the gravest first, and are
- * cut if they alone are too many; the changes and the left-out tables fill what room is left. A
- * list that is cut ends with `- and N more, see the review record`.
+ * cut if they alone are too many; the changes, then the tables not compared, then the references
+ * (drawn above the changes, but fitted last) fill what room is left. A list that is cut ends with
+ * `- and N more, see the review record`, and the references' with `- and N more references, see
+ * the review record`.
  *
  * @param record - The review record.
  * @param headName - The name to show for the head: the current branch for a head given as `HEAD`,
@@ -383,13 +411,15 @@ export function commentOf(
   accepting: Accepting = NO_ACCEPTING,
   notes: FooterNotes = {}
 ): string {
-  // 1. The marker, the heading, the direction and the counts
+  // 1. The marker, the heading, the direction, the schemas compared and the counts
+  const schemas = schemasMarkdown(record.schemas);
   const lines = [
     COMMENT_MARKER,
     headingLine(record),
     '',
     ...directionMarkdown(record, headName),
     '',
+    ...(schemas.length === 0 ? [] : [...schemas, '']),
     ...countsTable(record),
     '',
     ...scopeLines(record, notes),
@@ -401,9 +431,9 @@ export function commentOf(
   // none they are the list, so no block repeats them
   const nextLines = [...reviewerLines(record), ...nextLinesOf(record, accepting)];
   const findings = record.findings.length > 0;
-  const blocks = [findings && record.changes.length > 0, record.leftOut.length > 0].filter(
-    Boolean
-  ).length;
+  const added = record.references.filter((reference) => reference.added === true);
+  const changesBlock = findings && record.changes.length > 0;
+  const blocks = [added.length > 0, changesBlock, record.leftOut.length > 0].filter(Boolean).length;
 
   // 3. The findings, or the changes when there are none, or why there is nothing to list
   if (record.changes.length === 0 && !findings) {
@@ -423,25 +453,51 @@ export function commentOf(
   }
   lines.push(...nextLines);
 
-  // 4. Every change, collapsed, as many as the room holds
-  if (findings && record.changes.length > 0) {
+  // 4. Every change, collapsed, as many as the room holds: fitted before the references, which
+  // are drawn above it, so a long list of them never leaves the changes one row (as of 2026-11-28)
+  const changesLines: string[] = [];
+  if (changesBlock) {
     const rows = changeEntries(record.changes, CODE_MARKS).map(changeRow);
-    lines.push(
+    changesLines.push(
       ...details(`All changes (${record.changes.length})`, listLines(rows, roomLeft(lines, blocks)))
     );
   }
 
-  // 5. What the snapshots left out, collapsed, as many as the room holds
+  // 5. What the snapshots left out, collapsed, as many as the room holds, with the references'
+  // room kept back
+  const leftOutLines: string[] = [];
   if (record.leftOut.length > 0) {
     const out = record.leftOut.map((item) =>
       wrappedMarkdown(`- ${leftOutSentence(item)}`, COMMENT_WRAP_WIDTH, COMMENT_CONTINUATION).join(
         '\n'
       )
     );
-    const shown = fitted(out, roomLeft(lines, 1));
-    lines.push(
-      ...details(`Not compared (${record.leftOut.length})`, [LEFT_OUT_INTRO, '', ...shown, ''])
+    const shown = fitted(out, roomLeft([...lines, ...changesLines], added.length > 0 ? 2 : 1));
+    leftOutLines.push(
+      ...details(`Tables not compared (${record.leftOut.length})`, [
+        LEFT_OUT_INTRO,
+        '',
+        ...shown,
+        ''
+      ])
     );
   }
+
+  // 6. The references not checked (as of 2026-11-28): the ones the change adds, collapsed, as many
+  // as the room left by the blocks below holds and the rest counted, under the heading the
+  // terminal's footer has; with none added, the heading alone, in italic
+  const unchanged = record.references.length - added.length;
+  const referencesWords = plain(reviewReferencesWords(added.length, unchanged));
+  const referencesLines: string[] = [];
+  if (added.length > 0) {
+    const room = roomLeft([...lines, ...changesLines, ...leftOutLines], 1);
+    const shown = fitted(referenceItems(added), room, moreReferencesLine);
+    referencesLines.push(...details(referencesWords, [...shown, '']));
+  } else if (unchanged > 0) {
+    referencesLines.push(`_${referencesWords}_`, '');
+  }
+
+  // 7. The blocks in the order they are read: the references, the changes, what was left out
+  lines.push(...referencesLines, ...changesLines, ...leftOutLines);
   return `${lines.join('\n').trimEnd()}\n`;
 }

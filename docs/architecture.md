@@ -429,13 +429,27 @@ this list: a change that adds, moves or removes a file updates it.
   `accepted-dangers-link.ts` (the line to the page that tells how to accept a danger, as of
   2026-11-24), `plural.ts` (a count and its word), `findings-link.ts` (the line to the page that
   tells each finding), `footer.ts` (which PostgreSQL the replay ran on and where its major came
-  from, what was checked and what was not, the tables left out, the files written and a gate's
-  note, dim; `FooterNotes`, what the command adds, as of 2026-11-25), `config-notes.ts` (the line
-  about the config's part in the major, with the link to every config option: `gateMajorNoteLine`,
-  as of 2026-11-25), `scope-words.ts` (the sentences
+  from, the references not checked, the tables left out, what was checked and what was not, the
+  files written and a gate's note, in groups a blank line apart with no title, dim but the
+  references' tree, as of 2026-11-28; `FooterNotes`, what the command adds, as of 2026-11-25),
+  `reference-groups.ts` (the references into schemas not compared grouped by the schema and the
+  parts of the target's name, sorted in byte order at every level, a table's own reference before
+  its columns', with how a referrer and a kind are told: the one grouping both texts draw from, as
+  of 2026-11-28), `references-lines.ts` (the references as the terminal's footer shows them: a
+  dim heading and a tree for each schema, never cut; `gateReferencesLines` lists every reference
+  and `reviewReferencesLines` the added ones and counts the rest), `references-markdown.ts` (the
+  same groups as the comment's nested list, an item for each reference so a cut keeps whole
+  references), `schemas-markdown.ts` (the comment's two lines of the schemas compared and not),
+  `config-notes.ts` (the line about the config's part in the major, with the link to every config
+  option: `gateMajorNoteLine`, as of 2026-11-25; and, as of 2026-11-28, `schemaTypoLines`, the line of each listed schema that
+  no database has and the link under them), `schemas-block.ts` (the Schemas block of both
+  commands' text, `schemasLines`: the schemas compared and the ones not, each list whole and
+  wrapped under its first name, as of 2026-11-28), `scope-words.ts` (the sentences
   `Replayed on PostgreSQL 16.11.`, `Checked: ...` and `Not checked: ...`, the last two told from
   the snapshot's two lists, for the footer and the comment's italic line, as of 2026-11-23; and,
-  as of 2026-11-25, the source after the version and `gateMajorNoteWords`) and
+  as of 2026-11-25, the source after the version and `gateMajorNoteWords`; as of 2026-11-28, the
+  labels of the schemas compared, the words of a typo and the headings of the references not
+  checked) and
   `assemble.ts` (the verdict, then each part under it, set apart by a blank line, a line marked
   `flush` staying at the margin), `place.ts` (an end of the direction line, a name and the short
   hash of its commit, the hash once when the name is that hash, as of 2026-11-23). Added on
@@ -490,12 +504,13 @@ this list: a change that adds, moves or removes a file updates it.
   rendered safely for a stream, each line wrapped to its width; how many colours it shows, how
   wide a line may be, the wrapping and the painting are `@bfloo/terminal`'s). Then the pieces every
   command's output is built from (as of 2026-11-20), each a pure function returning lines or
-  spans, in the order a report reads: `spans.ts` (`asCode`, `asDim`, and `mark`, one of the five
-  marks; a name is `@bfloo/words`' `asName`, and a value the person typed that bfloo could not
-  use is `@bfloo/words`' `asTyped`, between single quotes), `verdict.ts` (`bfloo <command>`, a
-  label, one sentence), `direction.ts` (from and to, `──▶` for a change, `≠` for drift, a dim note under
-  it, a part at the right), `counts.ts` (counted things, a zero dim, a mark before a count), `tree.ts` (nodes with a mark,
-  a name that may keep a look of its own, a text, a code at the right, lines after them and
+  spans, in the order a report reads: `spans.ts` (`asCode`, `asDim`, `asDimTogether`, and `mark`,
+  one of the five marks; a name is `@bfloo/words`' `asName`, and a value the person typed that
+  bfloo could not use is `@bfloo/words`' `asTyped`, between single quotes), `verdict.ts`
+  (`bfloo <command>`, a label, one sentence), `direction.ts` (from and to, `──▶` for a change,
+  `≠` for drift, a dim note under it, a part at the right), `counts.ts` (counted things, a zero
+  dim, a mark before a count), `tree.ts` (nodes with a mark, a name that may keep a look of its
+  own and a count after a root's name, a text, a code at the right, lines after them and
   children, drawn with `├─ ` and `└─ `, a wrapped text carrying the branch on, the names lined up
   among siblings or across a whole depth), `error-block.ts`
   (rustc's shape: what happened, labelled fields, the end of a tool's output behind a `│`, which
@@ -824,7 +839,8 @@ this list: a change that adds, moves or removes a file updates it.
   `countsOf`, the counts including how many were accepted, which the gate's record reuses),
   `schemas.ts` (`schemasOf`: which schemas a run compared, which the databases it read have and it
   did not compare, and which listed ones none has, the record's `schemas`, as of 2026-11-28),
-  `record-json.ts`
+  `references.ts` (`recordReferencesOf`: the head's references in the record's shape, `added` true or
+  false in a review and `null` in a gate, as of 2026-11-28), `record-json.ts`
   (`recordJson`: either record as the JSON document of `--json` and `--record`, every key at
   every depth in snake_case, `formatVersion` as `format_version`, values untouched; the record's
   format version stays 1, as of 2026-11-19), `inline-code.ts` (what a team wrote, in a code

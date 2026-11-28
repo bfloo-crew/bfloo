@@ -12,13 +12,16 @@ import type { ExitCode, Line, Text } from '../../output/types.ts';
 import { verdictLine } from '../../output/verdict.ts';
 import { acceptingAdvice, uncommittedNote } from '../../report/accepting.ts';
 import { assembled, type FlushLine } from '../../report/assemble.ts';
+import { schemaTypoLines } from '../../report/config-notes.ts';
 import { SHOWN_FINDINGS } from '../../report/constants.ts';
 import { recordCounts } from '../../report/counts.ts';
 import { findingsLink } from '../../report/findings-link.ts';
 import { type FooterNotes, reportFooter } from '../../report/footer.ts';
 import { listed } from '../../report/listing.ts';
 import { placeOf } from '../../report/place.ts';
+import { reviewReferencesLines } from '../../report/references-lines.ts';
 import { branchNote, verdictSentence } from '../../report/review-words.ts';
+import { schemasLines } from '../../report/schemas-block.ts';
 import { changeEntries, findingEntries } from '../../report/tree-entries.ts';
 import type { ReviewRecord } from '../../review/types.ts';
 
@@ -68,8 +71,9 @@ function verdictLabel(record: ReviewRecord): Label {
   return { label: 'passed', tone: record.counts.accepted > 0 ? 'yellow' : 'green' };
 }
 
-// The footer's facts: the warning of git submodules when there are any, the PostgreSQL it ran on
-// and where its major came from, what was checked, the tables left out, then the files written
+// The footer's facts, in its order: the warning of git submodules when there are any, the
+// PostgreSQL it ran on and where its major came from, the references not checked (the ones the
+// change adds, the rest counted), the tables left out, what was checked, then the files written
 function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes): Line[] {
   const files = [
     ...(written.comment === undefined
@@ -77,7 +81,14 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
       : [say`Wrote the comment to ${asPath(written.comment)}.`]),
     ...(written.record === undefined ? [] : [say`Wrote the record to ${asPath(written.record)}.`])
   ];
-  return reportFooter(record.leftOut, files, record.engineVersion, record.submodules, notes);
+  return reportFooter(
+    record.leftOut,
+    files,
+    record.engineVersion,
+    record.submodules,
+    reviewReferencesLines(record.references),
+    notes
+  );
 }
 
 /**
@@ -87,6 +98,10 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
  *
  * - the direction: the base's name and the merge base's commit, an arrow, the head's name and
  *   commit, and a dim line saying the head branched off the base;
+ * - the Schemas block (`schemasLines`, as of 2026-11-28): the schemas compared, in the config's
+ *   order, and the ones not compared, dim, in byte order, each list whole; a listed schema that is
+ *   in no database is marked on its row and has a line of its own under the block
+ *   (`schemaTypoLines`), outside the counts;
  * - the counts: the changes and each severity, a zero dim;
  * - the findings as a tree by table, the tables holding a danger first, then a warning, then only
  *   notes, and within a table the gravest first (the first {@link SHOWN_FINDINGS}, the rest
@@ -107,13 +122,16 @@ function footer(record: ReviewRecord, written: WrittenFiles, notes: FooterNotes)
  *   spaces in, no bars, never wrapped, and `dangers:` first at column 0 for a new file), a blank
  *   line, the link to how to accept a danger, and when there is a finding, the link to the page
  *   that tells each. A review never names `--accept-danger`;
- * - the footer, dim: for a repository with git submodules, once, the warning `⚠ this repository
- *   has git submodules; the replay does not check them out, so migrations inside one are not run`
- *   (as of 2026-11-23); which PostgreSQL the replay ran on (`Replayed on PostgreSQL 16.11.`), what
- *   was checked and what was not (`Checked: tables, columns, constraints, indexes and enum types.`
- *   and `Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.`,
- *   as of 2026-11-23), the tables left out (the first `SHOWN_LEFT_OUT`, the rest counted), and
- *   where the files were written.
+ * - the footer, dim, in groups a blank line apart with no title over any (as of 2026-11-28): for a
+ *   repository with git submodules, once, the warning `⚠ this repository has git submodules; the
+ *   replay does not check them out, so migrations inside one are not run` (as of 2026-11-23),
+ *   and which PostgreSQL the replay ran on (`Replayed on PostgreSQL 16.11.`); the references not
+ *   checked, a heading with the counts (`reviewReferencesLines`: the ones the change adds, drawn
+ *   as a tree for each schema they point into outside the dim, and how many more are
+ *   unchanged); the tables left out (the first `SHOWN_LEFT_OUT`, the rest counted); what was
+ *   checked and what was not (`Checked: tables, columns, constraints, indexes and enum types.` and
+ *   `Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.`, as of
+ *   2026-11-23); and where the files were written.
  *
  * A review that passed by accepting dangers is a yellow `passed`, as a pass someone should know
  * the cost of; one that failed is red, whatever else was accepted.
@@ -152,6 +170,8 @@ export function renderReview(
       kind: 'change',
       note: branchNote(headName, record.base.ref)
     }),
+    schemasLines(record.schemas),
+    schemaTypoLines(record.schemas.inNoDatabase),
     [recordCounts(record)],
     listing(record, accepting),
     uncommittedNote(accepting, 'review', headName, record.head.commit),

@@ -125,9 +125,9 @@ export const OWN_SCHEMAS: { names: readonly string[]; prefix: string } = {
  * (as of 2026-11-28): under a column, a foreign key, its column type, default, generated
  * expression and collation; under a table, a check, an index, a partition, an `INHERITS` parent
  * and a table type; and `depends_on` for every other dependency PostgreSQL records, so none is
- * dropped. A `named` kind's words end with the name of the constraint or index.
- *
- * TODO(snapshot): hold the manual's table of these words to this one, when the manual has it.
+ * dropped. A `named` kind's words end with the name of the constraint or index. The manual's two
+ * tables of them (`how-it-works.md`'s words, `json.md`'s `kind` values) are held equal to this one
+ * (`report/references-docs.unit.spec.ts`).
  */
 export const REFERENCE_KINDS: readonly ReferenceKindRow[] = [
   { kind: 'foreign_key', words: 'foreign key', named: true },

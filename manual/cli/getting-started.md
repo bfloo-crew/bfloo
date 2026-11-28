@@ -213,6 +213,10 @@ bfloo review · failed · 1 danger blocks this pull request
   main 6791f70 ──▶ drop-nickname 6987068
   from where drop-nickname branched off main
 
+  Schemas
+    ✓ compared (1)       public   (bfloo/config.yaml)
+    – not compared (1)   drizzle
+
   1 change   ✗ 1 danger   ⚠ 0 warnings   • 0 notes
 
   users
@@ -233,6 +237,7 @@ dangers:
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
 ```
@@ -260,9 +265,10 @@ schema file says.
   [Exit codes](exit-codes.md) lists all of them.
 - `column-dropped` is the finding's code. Its page, [Findings](findings.md#column-dropped), says why
   it matters and what to do instead.
-- The Bfloo CLI compared only the schemas the config lists, `public`. Drizzle keeps its own
-  bookkeeping table in a schema of its own, `drizzle`, which the config does not list, so it is
-  never read: the record's `schemas` says so.
+- The `Schemas` block says the Bfloo CLI compared only the schemas the config lists, `public`.
+  Drizzle keeps its own bookkeeping table in a schema of its own, `drizzle`, which the config does
+  not list, so it is never read: the block shows it as not compared, and so does the record's
+  `schemas`.
 
 To keep the result, ask for the pull request comment and the review record. Both are files:
 
@@ -280,6 +286,10 @@ bfloo review --base main --install "npm ci" --migrate "npx drizzle-kit migrate" 
 `main` 6791f70 → `drop-nickname` 6987068
 
 _from where `drop-nickname` branched off `main`_
+
+**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+
+_Schemas not compared (1): `drizzle`_
 
 | Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |
 | ------- | ---------- | ----------- | -------- |
@@ -309,10 +319,12 @@ dangers:
 ...
 ````
 
-On GitHub it shows as a heading, a table of counts, a line in italics that says what was checked
-and what was not, and one list of findings under each table, so the dangers are the first thing a
-reviewer sees. Below them, a folded section lists every change and, when the review left tables
-out of the comparison, a second one lists them.
+On GitHub it shows as a heading, the schemas compared and those not, a table of counts, a line in
+italics that says what was checked and what was not, and one list of findings under each table, so
+the dangers are the first thing a reviewer sees. Below them, when there are references into schemas
+not compared, a folded section lists the ones the pull request adds (with only unchanged
+references, a single italic line says so); then a folded section lists every change and, when the
+review left tables out of the comparison, a second one, `Tables not compared`, lists them.
 [`bfloo review`](review.md#the-pull-request-comment) describes each part.
 
 `record.json` is the same review for programs. Its start and end:
@@ -337,6 +349,7 @@ out of the comparison, a second one lists them.
     "not_compared": ["drizzle"],
     "in_no_database": []
   },
+  "references": [],
   "changes": [
     ...
   ],
@@ -374,7 +387,8 @@ out of the comparison, a second one lists them.
 `ref` is the name you gave on the command line, so `base` shows `main` and `head`, which you did not
 give, shows `HEAD`. `commit` is the full hash each one pointed to. `engine_version` is the
 PostgreSQL the migrations were replayed on, `schemas` the schemas the review compared (the ones
-the config lists), and `checked` and `not_checked` say what the review compared and what it did
+the config lists) and the ones it did not, `references` what the compared tables refer to in
+those (nothing here), and `checked` and `not_checked` say what the review compared and what it did
 not. [JSON output](json.md) describes every field.
 
 Both files are written into the folder; delete them, or ignore them, before the next step.
@@ -449,6 +463,10 @@ bfloo gate · blocked · 1 danger is not accepted
   local matches main 6791f70  ✓ no drift
   main 6791f70 ──▶ drop-nickname 6987068
 
+  Schemas
+    ✓ compared (1)       public   (bfloo/config.yaml)
+    – not compared (1)   drizzle
+
   1 change   ✗ 1 danger   ⚠ 0 warnings   • 0 notes
 
   users
@@ -470,6 +488,7 @@ dangers:
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
 ```
@@ -492,6 +511,10 @@ bfloo gate · passed · 1 danger accepted
   local matches main 6791f70  ✓ no drift
   main 6791f70 ──▶ drop-nickname 6987068
 
+  Schemas
+    ✓ compared (1)       public   (bfloo/config.yaml)
+    – not compared (1)   drizzle
+
   1 change   ✗ 1 danger (1 accepted)   ⚠ 0 warnings   • 0 notes
 
   users
@@ -500,6 +523,7 @@ bfloo gate · passed · 1 danger accepted
   What each finding means: https://github.com/Bfloo-App/bfloo/blob/main/manual/cli/findings.md
 
   Replayed on PostgreSQL 16.15.
+
   Checked: tables, columns, constraints, indexes and enum types.
   Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.
 ```

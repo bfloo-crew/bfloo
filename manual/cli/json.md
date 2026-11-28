@@ -141,6 +141,7 @@ drops a column, from a real run (written over several lines here):
     "not_compared": [],
     "in_no_database": []
   },
+  "references": [],
   "changes": [
     {
       "type": "column-removed",
@@ -252,6 +253,7 @@ The top-level fields:
 | `engine_version` | string          | The PostgreSQL version the migrations were replayed on, in full as the server names it: `16.15`               |
 | `submodules`     | boolean         | Whether the base or the head holds a `.gitmodules` file: the replay does not check submodules out             |
 | `schemas`        | object          | The schemas the run compared and did not ([below](#the-schemas-a-run-compared))                               |
+| `references`     | list of objects | The references into schemas not compared ([below](#the-references-into-schemas-not-compared))                 |
 | `changes`        | list of objects | Every change between the two structures, in the diff's order                                                  |
 | `findings`       | list of objects | The risky steps among the changes, in the changes' order                                                      |
 | `left_out`       | list of objects | The tables not compared, ordered by schema and name                                                           |
@@ -281,6 +283,67 @@ compared that are not compared (a migration tool's own table, say), `not_compare
 schemas. A run in which `in_no_database` would hold every name in `compared` is refused, as a
 problem of kind [`config`](#problems), and writes no record. Which schemas are compared is
 [`schemas`](config.md#databases) in the config.
+
+### The references into schemas not compared
+
+`references` lists what the tables of the schemas compared refer to in schemas that are not
+compared (a foreign key to `auth.users`, a column of type `citext` made in `extensions`): the head's
+references, in the order the snapshot reads them (by the target's schema and name, then the
+referrer's), as a list, never an object keyed by a name. A reference is no finding: it changes no
+count and no outcome. It is what a pass leaves to the schemas the run did not compare
+([how it is read](how-it-works.md#references-into-schemas-not-compared)):
+
+```json
+{
+  "target": { "schema": "auth", "name": ["users", "id"] },
+  "from": {
+    "schema": "public",
+    "table": "profiles",
+    "columns": ["id"],
+    "name": "profiles_id_fkey"
+  },
+  "kind": "foreign_key",
+  "added": true
+}
+```
+
+| Field    | Type            | Holds                                                                                                                                                          |
+| -------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `target` | object          | What is referred to: its `schema` and its `name`, a list of parts                                                                                              |
+| `from`   | object          | What refers: its `schema`, its `table`, its `columns` (of a column or a foreign key; else empty) and its `name` (of the constraint or index; `null` otherwise) |
+| `kind`   | string          | How it refers, one of the values below                                                                                                                         |
+| `added`  | boolean or null | In a review, whether the change adds the reference; in a gate, `null`                                                                                          |
+
+A target's `name` is one part for a table alone, a type (`["citext"]`), a function with its argument
+types (`["is_slug(text)"]`) or a collation, and two for the column of a table (`["users", "id"]`);
+the columns of a key of several are one part (`["users", "(id, tenant_id)"]`).
+
+A review's `added` is `true` when the base has no reference with the same names: the referrer's
+schema, table, columns and constraint or index name, the kind, and the target's schema and name.
+A table, column, constraint or index that was renamed is a new referrer, so what it refers to is
+`added`; a key dropped and made again under its name is not. A gate lists the references of the
+replayed head, which is what the deploy makes, so there is nothing to compare with and `added` is
+`null` in every one.
+
+The `kind` values, each with the words the text says it in
+([what each means](how-it-works.md#references-into-schemas-not-compared)):
+
+| `kind`                 | The words              |
+| ---------------------- | ---------------------- |
+| `foreign_key`          | `foreign key <name>`   |
+| `column_type`          | `column type`          |
+| `default`              | `default`              |
+| `generated_expression` | `generated expression` |
+| `collation`            | `collation`            |
+| `check`                | `check <name>`         |
+| `index`                | `index <name>`         |
+| `partition`            | `partition`            |
+| `inherits`             | `inherits`             |
+| `table_type`           | `table type`           |
+| `depends_on`           | `depends on it`        |
+
+A new kind is a field added: it does not raise the [format version](#format-version), so a script
+should treat a `kind` it does not know as `depends_on`.
 
 ### Accepted dangers
 
@@ -498,7 +561,9 @@ of the deployed commit's migrations to the head's. `drift` is written in the sam
 from the deployed commit's structure to the target's: a `column-added` in it is a column that
 exists only on the target. In a gate `database` is the name of the target's database in the
 config, and a finding's `accepted` says whether the file accepted it (`by` `file`) or
-`--accept-danger` let it through (`by` `flag`), as [described above](#accepted-dangers).
+`--accept-danger` let it through (`by` `flag`), as [described above](#accepted-dangers). Its
+`references` are those of the replayed head, each with `added` `null`
+([above](#the-references-into-schemas-not-compared)).
 
 ## Format version
 

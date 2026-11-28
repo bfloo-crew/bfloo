@@ -49,18 +49,22 @@ const MIGRATOR = join(import.meta.dirname, '../../test/migrator.fixtures.ts');
 // The command that runs the test migrator, with the bun that runs the tests
 const MIGRATE = `"${process.execPath}" "${MIGRATOR}"`;
 
-// What the text's footer says first, after a blank line: which PostgreSQL it ran on (masked), what
-// was checked and what was not, in every report that was made (as of 2026-11-23)
-const SCOPE_LINES = [
+// What the text's footer says first, after a blank line, in groups a blank line apart (as of
+// 2026-11-28): which PostgreSQL it ran on (masked), the tables left out (every run here leaves out
+// the migration tool's table the test migrator keeps), then what was checked and what was not, in
+// every report that was made (as of 2026-11-23)
+const FOOTER_LINES = [
   `  Replayed on PostgreSQL ${MASKED_VERSION}.`,
+  '',
+  "  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)",
+  '',
   '  Checked: tables, columns, constraints, indexes and enum types.',
   '  Not checked: views, functions, triggers, sequences, policies, roles, grants and rows.'
 ];
 
-// What the text says of the tables left out, in its footer: every run here leaves out the
-// migration tool's table the test migrator keeps
-const LEFT_OUT_LINE =
-  "  Not compared: schema_migrations (a migration tool's own table: Rails, golang-migrate, dbmate or Ecto)";
+// The Schemas block of a gate on a project that lists `public` and whose databases hold no other
+// schema, after a blank line (as of 2026-11-28)
+const SCHEMAS_LINES = ['', '  Schemas', '    ✓ compared (1)   public   (bfloo/config.yaml)'];
 
 // The first migration of the projects below: users with an id and an email
 const USERS = 'CREATE TABLE users (id integer PRIMARY KEY, email text NOT NULL);';
@@ -315,13 +319,14 @@ describePostgres("the run's server", () => {
           '',
           `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift`,
           `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
+          ...SCHEMAS_LINES,
           '',
           '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
           '',
           '  + posts   table added',
           '',
-          ...SCOPE_LINES,
-          LEFT_OUT_LINE,
+          ...FOOTER_LINES,
+          '',
           `  Wrote the record to ${record}.`
         ),
         stderr: ''
@@ -339,6 +344,7 @@ describePostgres("the run's server", () => {
         engine_version: await versionOf(throwaway.connection),
         submodules: false,
         schemas: { compared: ['public'], not_compared: [], in_no_database: [] },
+        references: [],
         changes: written.changes,
         findings: [],
         left_out: [
@@ -392,13 +398,13 @@ describePostgres("the run's server", () => {
           '',
           `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift`,
           `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
+          ...SCHEMAS_LINES,
           '',
           '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
           '',
           '  + posts   table added',
           '',
-          ...SCOPE_LINES,
-          LEFT_OUT_LINE
+          ...FOOTER_LINES
         ),
         stderr: ''
       });
@@ -515,6 +521,7 @@ describePostgres("the run's server", () => {
           '',
           `  production ≠ main~1 ${shortOf(repo, 'main~1')}  ✗ 1 difference`,
           `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
+          ...SCHEMAS_LINES,
           '',
           '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
           '',
@@ -527,8 +534,7 @@ describePostgres("the run's server", () => {
           '',
           `  Next: put production right, or deploy what it holds. Nothing lets drift through. If production is not at main~1 ${shortOf(repo, 'main~1')}, give the commit deployed there with --deployed.`,
           '',
-          ...SCOPE_LINES,
-          LEFT_OUT_LINE
+          ...FOOTER_LINES
         )
       );
     });
@@ -558,6 +564,7 @@ describePostgres("the run's server", () => {
           '',
           `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift`,
           `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
+          ...SCHEMAS_LINES,
           '',
           '  1 change   ✗ 1 danger   ⚠ 0 warnings   • 0 notes',
           '',
@@ -675,6 +682,7 @@ describePostgres("the run's server", () => {
         engine_version: MASKED_VERSION,
         submodules: false,
         schemas: { compared: ['public'], not_compared: [], in_no_database: [] },
+        references: [],
         changes: printed.changes,
         findings: printed.findings,
         left_out: printed.left_out,
@@ -1398,6 +1406,7 @@ describePostgres(
           '',
           `  production ≠ main~1 ${shortOf(repo, 'main~1')}  ✗ 1 difference`,
           `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
+          ...SCHEMAS_LINES,
           '',
           '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes',
           '',
@@ -1409,8 +1418,7 @@ describePostgres(
           '',
           `  Next: put production right, or deploy what it holds. Nothing lets drift through. If production is not at main~1 ${shortOf(repo, 'main~1')}, give the commit deployed there with --deployed.`,
           '',
-          ...SCOPE_LINES,
-          LEFT_OUT_LINE
+          ...FOOTER_LINES
         );
       }
 
@@ -1480,9 +1488,7 @@ describePostgres(
         const version = await versionOf(throwaway.connection);
 
         expect(version).toMatch(new RegExp(`^${throwaway.connection.major}\\.\\d+$`));
-        expect(render(outcome.stdout, 0)).toContain(
-          `\n  Replayed on PostgreSQL ${version}.\n  Checked:`
-        );
+        expect(render(outcome.stdout, 0)).toContain(`\n  Replayed on PostgreSQL ${version}.\n\n`);
         expect(JSON.parse(readFileSync(record, 'utf8')).engine_version).toBe(version);
       });
 
@@ -1517,8 +1523,8 @@ describePostgres(
         expect(outcome.exitCode).toBe(0);
         expect(outcome.stdout).toEndWith(
           linesOf(
-            ...SCOPE_LINES,
-            LEFT_OUT_LINE,
+            ...FOOTER_LINES,
+            '',
             `  • bfloo/config.yaml says PostgreSQL ${other} for main; production runs ${target.connection.major}, which the gate replayed on. ${MANUAL_FOLDER}config.md`
           )
         );
@@ -1532,7 +1538,7 @@ describePostgres(
 
         expect(outcome.exitCode).toBe(0);
         expect(outcome.stdout).not.toContain('bfloo/config.yaml says');
-        expect(outcome.stdout).toEndWith(linesOf(...SCOPE_LINES, LEFT_OUT_LINE));
+        expect(outcome.stdout).toEndWith(linesOf(...FOOTER_LINES));
       });
 
       test('says nothing, and keeps the record as it is, when the config has no key', async () => {
@@ -1558,6 +1564,7 @@ describePostgres(
           'left_out',
           'not_checked',
           'outcome',
+          'references',
           'schemas',
           'submodules'
         ]);
@@ -1793,7 +1800,7 @@ describePostgres("the run's server", () => {
 
       expect(outcome.exitCode).toBe(0);
       expect(outcome.stdout).toContain(
-        `\n  ⚠ this repository has git submodules; the replay does not check them out, so migrations inside one are not run\n  Replayed on PostgreSQL ${MASKED_VERSION}.\n  Checked:`
+        `\n  ⚠ this repository has git submodules; the replay does not check them out, so migrations inside one are not run\n  Replayed on PostgreSQL ${MASKED_VERSION}.\n\n`
       );
       expect(outcome.stdout.split('git submodules')).toHaveLength(2);
       expect(JSON.parse(readFileSync(record, 'utf8')).submodules).toBe(true);
@@ -2881,6 +2888,78 @@ describePostgres("the run's server", () => {
         not_compared: [],
         in_no_database: []
       });
+    });
+
+    // A deploy that adds `profiles`, whose key refers to `auth.users`, which the throwaway holds
+    // before the replay, as a platform's image does
+    const referringToAuth = async () => {
+      const made = await deploy(
+        { 'migrations/001.sql': USERS },
+        {
+          'migrations/002.sql':
+            'CREATE TABLE profiles (id uuid PRIMARY KEY REFERENCES auth.users (id));'
+        },
+        listing('public')
+      );
+      await made.throwaway.sql.query(
+        'CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY)'
+      );
+      return made;
+    };
+
+    test('shows the Schemas block under the two direction lines, the others in their own row', async () => {
+      const { repo, shell } = await referringToAuth();
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toContain(
+        linesOf(
+          `  production matches main~1 ${shortOf(repo, 'main~1')}  ✓ no drift`,
+          `  main~1 ${shortOf(repo, 'main~1')} ──▶ main ${shortOf(repo, 'main')}`,
+          '',
+          '  Schemas',
+          '    ✓ compared (1)       public   (bfloo/config.yaml)',
+          '    – not compared (1)   auth',
+          '',
+          '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes'
+        )
+      );
+    });
+
+    test('records the references of the replayed head, each with `added` null', async () => {
+      const { repo, shell } = await referringToAuth();
+
+      const outcome = await gate(argsOf('--json'), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(JSON.parse(outcome.stdout).references).toEqual([
+        {
+          target: { schema: 'auth', name: ['users', 'id'] },
+          from: { schema: 'public', table: 'profiles', columns: ['id'], name: 'profiles_id_fkey' },
+          kind: 'foreign_key',
+          added: null
+        }
+      ]);
+    });
+
+    test('marks a listed schema no database has and says it under the block, leaving the verdict', async () => {
+      const { repo, shell } = await addingATableIn(listing('public, pubic'));
+
+      const outcome = await gate(argsOf(), repo, shell);
+
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.stdout).toContain(
+        linesOf(
+          '  Schemas',
+          '    ✓ compared (2)   public · pubic ⚠ in no database   (bfloo/config.yaml)',
+          '',
+          "  ⚠ 'pubic' is in bfloo/config.yaml but in none of the databases: check its spelling.",
+          `    ${MANUAL_FOLDER}config.md`,
+          '',
+          '  1 change   ✗ 0 dangers   ⚠ 0 warnings   • 0 notes'
+        )
+      );
     });
 
     test('takes the list of its target’s database, whatever another database lists', async () => {

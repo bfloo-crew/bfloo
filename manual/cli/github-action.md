@@ -43,10 +43,13 @@ On each run, in your job:
 ## What the comment looks like
 
 The comment is the one [`bfloo review --comment`](review.md#the-pull-request-comment) writes: the
-verdict as a heading, the two sides compared, the counts as a table, a line in italics saying
-what was checked and what was not and which PostgreSQL the migrations were replayed on, the
-findings under the table each is about, and what to do next, with the entry to paste. For a pull
-request that drops a column:
+verdict as a heading, the two sides compared, the schemas compared and the ones not, the counts as
+a table, a line in italics saying what was checked and what was not and which PostgreSQL the
+migrations were replayed on, the findings under the table each is about, what to do next with the
+entry to paste, and, when the pull request adds references into schemas not compared, those in a
+folded block ([References not checked](review.md#references-not-checked)), then every change in a
+folded block and, when tables were left out of the comparison, `Tables not compared` in another.
+For a pull request that drops a column:
 
 ````text
 <!-- bfloo:review -->
@@ -55,6 +58,10 @@ request that drops a column:
 `main` c0606e7 → `drop-nickname` a07a26e
 
 _from where `drop-nickname` branched off `main`_
+
+**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+
+_Schemas not compared (1): `drizzle`_
 
 | Changes | ❌ Dangers | ⚠️ Warnings | ℹ️ Notes |
 | ------- | ---------- | ----------- | -------- |
@@ -111,6 +118,10 @@ checks that the reason still holds. [Accepted dangers](accepted-dangers.md#old-e
 `main` c0606e7 → `drop-nickname` 84f4dfd
 
 _from where `drop-nickname` branched off `main`_
+
+**Schemas compared (1):** `public` _(bfloo/config.yaml)_
+
+_Schemas not compared (1): `drizzle`_
 
 | Changes | ❌ Dangers     | ⚠️ Warnings | ℹ️ Notes |
 | ------- | -------------- | ----------- | -------- |

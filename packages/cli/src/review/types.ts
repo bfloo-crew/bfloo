@@ -7,7 +7,12 @@
 
 import type { Change } from '../diff/types.ts';
 import type { Finding, FindingSeverity } from '../findings/types.ts';
-import type { SnapshotLeftOut } from '../snapshot/types.ts';
+import type {
+  ReferenceKind,
+  ReferenceReferrer,
+  ReferenceTarget,
+  SnapshotLeftOut
+} from '../snapshot/types.ts';
 
 /** One side of a pull request: the ref as given and the commit it was at. */
 export interface ReviewRevision {
@@ -142,6 +147,27 @@ export interface RecordSchemas {
   inNoDatabase: string[];
 }
 
+/**
+ * A reference from an object of a compared schema onto an object in a schema that is not compared,
+ * as a record holds it (as of 2026-11-28): the snapshot's reference with its referrer named
+ * `from`, and, for a review, whether the change adds it. In the JSON the record's list is
+ * `references`, a list and never an object keyed by a name.
+ */
+export interface RecordReference {
+  /** What is referred to, in a schema not compared. */
+  target: ReferenceTarget;
+  /** What refers, in a schema compared. */
+  from: ReferenceReferrer;
+  /** How it refers. */
+  kind: ReferenceKind;
+  /**
+   * Whether the change adds the reference, matched by name (`addedReferences`: a renamed referrer
+   * is a new one), in a review; `null` in a gate, which lists what the replayed head makes, not
+   * what a change adds.
+   */
+  added: boolean | null;
+}
+
 /** What `reviewRecordOf` is given. */
 export interface ReviewInput {
   /** The version of bfloo that ran, as the `program` area has it (that area is not imported). */
@@ -159,6 +185,8 @@ export interface ReviewInput {
   submodules: boolean;
   /** The schemas the run compared and did not (`schemasOf`). */
   schemas: RecordSchemas;
+  /** The head's references into schemas not compared (`recordReferencesOf`), in the snapshot's order. */
+  references: RecordReference[];
   /** The diff's changes, from `diffSnapshots`. */
   changes: Change[];
   /** The findings of those changes, from `findingsOf`. */
@@ -260,6 +288,13 @@ export interface ReviewRecord {
    * `format_version` stays 1: a field added.
    */
   schemas: RecordSchemas;
+  /**
+   * The references from the compared schemas onto objects in schemas not compared (as of
+   * 2026-11-28): a review's are the head's, each with `added` true or false; a gate's are the
+   * replayed head's, what the deploy makes, each with `added` null. In the snapshot's order.
+   * `format_version` stays 1: a field added.
+   */
+  references: RecordReference[];
   /** Every change between the two snapshots, in the diff's order. */
   changes: Change[];
   /**

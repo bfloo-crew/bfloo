@@ -43,6 +43,7 @@ import { commentOf } from '../../report/comment.ts';
 import type { FooterNotes } from '../../report/footer.ts';
 import { recordJson, recordText } from '../../review/record-json.ts';
 import { reviewRecordOf } from '../../review/record.ts';
+import { recordReferencesOf } from '../../review/references.ts';
 import { schemasOf } from '../../review/schemas.ts';
 import { optionsOf, REVIEW_OPTIONS } from './options.ts';
 import { exitCodeOf, renderReview, type WrittenFiles } from './report.ts';
@@ -237,6 +238,10 @@ async function run(values: OptionValues, { cwd, shell, progress }: Context): Pro
     ...judged,
     submodules: hasSubmodules(root, [mergeBase, commits.headCommit], shell),
     schemas: compared,
+    references: recordReferencesOf(
+      replayed.after.snapshot.references,
+      replayed.before.snapshot.references
+    ),
     ...(options.database === undefined ? {} : { database: options.database })
   });
 

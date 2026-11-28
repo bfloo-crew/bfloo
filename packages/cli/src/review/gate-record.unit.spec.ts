@@ -32,6 +32,19 @@ describe('gateRecordOf', () => {
     expect(gateRecordWith({ schemas }).schemas).toEqual(schemas);
   });
 
+  test('holds the references it was given, each with `added` null, as the run gave them', () => {
+    const references = [
+      {
+        target: { schema: 'auth', name: ['users', 'id'] },
+        from: { schema: 'public', table: 'profiles', columns: ['id'], name: 'profiles_id_fkey' },
+        kind: 'foreign_key' as const,
+        added: null
+      }
+    ];
+
+    expect(gateRecordWith({ references }).references).toEqual(references);
+  });
+
   test('holds whether the repository has git submodules, as the review record does', () => {
     expect(gateRecordWith({ submodules: true }).submodules).toBe(true);
     expect(gateRecordWith().submodules).toBe(false);
@@ -56,6 +69,7 @@ describe('gateRecordOf', () => {
       engineVersion: '16.11',
       submodules: false,
       schemas: { compared: ['public'], notCompared: [], inNoDatabase: [] },
+      references: [],
       changes: [],
       findings: [],
       leftOut: [],

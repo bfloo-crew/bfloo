@@ -31,7 +31,8 @@ const LOOK_OF: Readonly<Record<Exclude<Style, 'together'>, StyleLook>> = {
   note: { look: 'gray' },
   name: { look: 'bold', whole: true },
   code: { look: 'dim' },
-  dim: { look: 'dim' }
+  dim: { look: 'dim' },
+  'dim-together': { look: 'dim', whole: true }
 };
 
 // What plain text kept whole is shown in: no look at all, and never broken by wrapping

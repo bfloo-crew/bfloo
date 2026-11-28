@@ -136,6 +136,12 @@ describe('looks', () => {
     ]);
   });
 
+  test('marks dim text kept together dim and whole', () => {
+    expect(looks([{ text: '· my schema', style: 'dim-together' }])).toEqual([
+      { text: '· my schema', look: 'dim', whole: true }
+    ]);
+  });
+
   test('marks plain text kept together whole, with no look of its own', () => {
     expect(looks([{ text: '1 a danger', style: 'together' }])).toEqual([
       { text: '1 a danger', look: [], whole: true }
