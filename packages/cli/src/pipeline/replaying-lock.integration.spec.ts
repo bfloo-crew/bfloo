@@ -5,7 +5,9 @@
 // lock lost while a command runs (its connection cut, or dropped by a network that says nothing)
 // stops the run at its next step and gives no verdict, even when the command finishes, as
 // `replay_failed`; and a lock gone with nothing heard is caught by the check before the outcome,
-// a failed command's too
+// a failed command's too; a read of the server's version that gets no answer in time right after
+// the lock was taken says a pooler may have no server connection free (the lock lost meanwhile is
+// said as lost instead), and any other failed read keeps its words
 
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
@@ -56,16 +58,17 @@ function givenOf(
 
 // A replay of `main~1` and `main` on a given database by the commands given; `onVersion` runs as
 // the server's version is read, the last moment before any command, for a test to arrange what
-// happens while they run
+// happens while they run; `reading` is what reads it, `readServer` unless a test gives its own
 function replayOn(
   repo: string,
   given: ReturnType<typeof givenOf>,
   commands: { migrate: string; install?: string },
-  onVersion?: () => void
+  onVersion?: () => void,
+  reading: ServerReader = readServer
 ): Promise<Replay> {
   const readVersion: ServerReader = async (settings) => {
     onVersion?.();
-    return readServer(settings);
+    return reading(settings);
   };
   return replayShown(
     {
@@ -178,7 +181,9 @@ describePostgres("the run's server", () => {
         `address: ${relay.host}:${relay.port}/${connection.database}`,
         "why: the lock's connection ended before the run finished: the server, a pooler's idle limit or the network ended it"
       ]);
-      expect(plain(problem.next)).toBe('run it again, with a database of its own for each run.');
+      expect(plain(problem.next)).toBe(
+        "run it again, and if the lock is lost again, set BFLOO_REPLAY_DATABASE_URL to the database's direct address, or raise the pooler's idle limit for transactions (PgBouncer's idle_transaction_timeout)."
+      );
       // The command that was running was let finish, and nothing ran after it: the head's run
       // never began
       expect(readFileSync(slow.ran, 'utf8')).toBe('run\n');
@@ -299,6 +304,87 @@ describePostgres("the run's server", () => {
       });
 
       expect(replayed).not.toHaveProperty('problem');
+    });
+  });
+
+  describe('replayShown, a read that gets no answer after the lock was taken', () => {
+    test('says a pooler may have no server connection free, and to give it a pool of two or more or the direct address, when the read timed out', async () => {
+      const { connection } = await freshDatabase();
+      const slow = slowCommand();
+      // What PgBouncer's wait limit gives a pool of one server connection the lock holds
+      // (`query_wait_timeout`, measured on 2026-11-28): no answer in time
+      const unanswered: ServerReader = async () => ({
+        problem: { what: ["127.0.0.1:6432 didn't answer in time"], timedOut: true }
+      });
+
+      const { kind, problem } = problemOf(
+        await replayOn(
+          twoCommits(),
+          givenOf(connection),
+          { migrate: slow.command },
+          undefined,
+          unanswered
+        )
+      );
+
+      expect(kind).toBe('replay_failed');
+      expect(plain(problem.what)).toBe('the throwaway database could not be read');
+      expect(fieldsOf(problem)).toEqual([
+        "why: 127.0.0.1:6432 didn't answer in time, and a pooler may have no server connection free beside the one the run's lock holds"
+      ]);
+      expect(plain(problem.next)).toBe(
+        "give the pooler a pool of two or more server connections for this database (PgBouncer's default_pool_size), or set BFLOO_REPLAY_DATABASE_URL to the database's direct address."
+      );
+      expect(existsSync(slow.started)).toBe(false);
+    });
+
+    test('says the lock was lost, not that a pool may be full, when the lock was lost while the read waited', async () => {
+      const { connection, sql } = await freshDatabase();
+      const relay = await cuttingRelay(connection, undefined);
+      // A read whose wait ends with the lock's connection cut, as a pooler's idle limit on the
+      // lock's transaction would, before the wait limit ends the read
+      const lostWhileWaiting: ServerReader = async () => {
+        relay.cut();
+        // The server's side ending is seen through its own query, which comes after the lock's
+        // holder heard its socket close
+        await noLockHeld(sql);
+        return { problem: { what: ["127.0.0.1:6432 didn't answer in time"], timedOut: true } };
+      };
+
+      const { kind, problem } = problemOf(
+        await replayOn(
+          twoCommits(),
+          givenOf(connection, relay),
+          { migrate: slowCommand().command },
+          undefined,
+          lostWhileWaiting
+        )
+      );
+
+      expect(kind).toBe('replay_failed');
+      expect(plain(problem.what)).toBe("the throwaway database's lock was lost");
+    });
+
+    test('keeps its words for a read that failed for another reason', async () => {
+      const { connection } = await freshDatabase();
+      const refused: ServerReader = async () => ({
+        problem: { what: ['127.0.0.1:6432 refused the connection'] }
+      });
+
+      const { problem } = problemOf(
+        await replayOn(
+          twoCommits(),
+          givenOf(connection),
+          { migrate: slowCommand().command },
+          undefined,
+          refused
+        )
+      );
+
+      expect(fieldsOf(problem)).toEqual(['why: 127.0.0.1:6432 refused the connection']);
+      expect(plain(problem.next)).toBe(
+        'check the address in BFLOO_REPLAY_DATABASE_URL, or leave it unset for bfloo to start a throwaway PostgreSQL with Docker.'
+      );
     });
   });
 });

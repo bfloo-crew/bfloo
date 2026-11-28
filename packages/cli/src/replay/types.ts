@@ -200,6 +200,12 @@ export interface UnreadableProblem {
   found: 'unreadable';
   /** Its reason as a short phrase, as `@bfloo/database` says it (`Failure.what`). */
   why: Words;
+  /**
+   * Set when the database gave no answer in time right after the run took its lock through the
+   * same address (as of 2026-11-28): a pooler may have no server connection free beside the one
+   * the lock holds. Left out for a read that failed for another reason.
+   */
+  poolMayBeFull?: true;
 }
 
 /** A PATH with no `git` on it. */

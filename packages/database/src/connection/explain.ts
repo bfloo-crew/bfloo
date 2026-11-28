@@ -22,15 +22,19 @@ import { unverified } from './tls.ts';
 /**
  * Why a connection failed, as a short phrase and what to do about it.
  *
- * | Field  | Holds                                                                            |
- * | ------ | -------------------------------------------------------------------------------- |
- * | `what` | What happened, as a phrase to read in a row or after a label: its first letter   |
- * |        | lowercase unless an address or a marked name starts it, no full stop, every name |
- * |        | (host, role, database, server name) marked `asName`, never quoted                |
- * | `next` | What to do, a lowercase phrase with no full stop; left out where there is        |
- * |        | nothing to do but try again, or where a program's own next step says it better   |
- * | `code` | The code that told the failure apart, when one did (`28P01`), for a program that |
- * |        | says more of one failure than the words do; left out for the rest                |
+ * | Field      | Holds                                                                        |
+ * | ---------- | ---------------------------------------------------------------------------- |
+ * | `what`     | What happened, as a phrase to read in a row or after a label: its first      |
+ * |            | letter lowercase unless an address or a marked name starts it, no full stop, |
+ * |            | every name (host, role, database, server name) marked `asName`, never quoted |
+ * | `next`     | What to do, a lowercase phrase with no full stop; left out where there is    |
+ * |            | nothing to do but try again, or where a program's own next step says it      |
+ * |            | better                                                                       |
+ * | `code`     | The code that told the failure apart, when one did (`28P01`), for a program  |
+ * |            | that says more of one failure than the words do; left out for the rest       |
+ * | `timedOut` | `true` when the server gave no answer in time (as of 2026-11-28): pg's own   |
+ * |            | limit, the server's `statement_timeout` (57014) or a pooler's wait error     |
+ * |            | (PgBouncer's `query_wait_timeout`, 08P01); left out for the rest             |
  */
 export interface Failure {
   /** What happened, as above. */
@@ -39,6 +43,8 @@ export interface Failure {
   next?: Words;
   /** The code that told the failure apart; left out when none did. */
   code?: string;
+  /** Whether the server gave no answer in time, as above; left out when it did not. */
+  timedOut?: true;
 }
 
 // What a failure says before its code is known: its phrase, and what to do
@@ -114,7 +120,7 @@ const BY_CODE = new Map<string, (settings: Settings, place: string) => Said>([
     })
   ],
   // The server's own time limit on a statement, `statement_timeout`
-  ['57014', (_, place) => ({ what: [`${place} didn't answer in time`] })],
+  ['57014', (_, place) => ({ what: [`${place} didn't answer in time`], timedOut: true })],
   [
     '57P01',
     (_, place) => ({
@@ -191,7 +197,8 @@ const BY_CODE = new Map<string, (settings: Settings, place: string) => Said>([
 function timedOut(place: string): Said {
   return {
     what: [`${place} didn't answer in time`],
-    next: ['check the host and port, or the network']
+    next: ['check the host and port, or the network'],
+    timedOut: true
   };
 }
 

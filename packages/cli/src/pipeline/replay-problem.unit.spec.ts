@@ -208,6 +208,33 @@ describe('replayProblemOf: the other ways a replay stops', () => {
 
     expect(plain(problem.what)).toBe('the throwaway database could not be read');
     expect(fieldsOf(problem)).toEqual([['why', 'localhost:1 refused the connection']]);
+    expect(plain(problem.next)).toBe(
+      'check the address in BFLOO_REPLAY_DATABASE_URL, or leave it unset for bfloo to start a throwaway PostgreSQL with Docker.'
+    );
+  });
+
+  test('says a pooler may have no server connection free, and the two ways out, for a read that got no answer after the lock', () => {
+    const problem = replayProblemOf(
+      {
+        found: 'unreadable',
+        why: say`localhost:6432 didn't answer in time`,
+        poolMayBeFull: true
+      },
+      NAMES
+    );
+
+    expect(plain(problem.what)).toBe('the throwaway database could not be read');
+    expect(fieldsOf(problem)).toEqual([
+      [
+        'why',
+        "localhost:6432 didn't answer in time, and a pooler may have no server connection free beside the one the run's lock holds"
+      ]
+    ]);
+    expect(plain(problem.next)).toBe(
+      "give the pooler a pool of two or more server connections for this database (PgBouncer's default_pool_size), or set BFLOO_REPLAY_DATABASE_URL to the database's direct address."
+    );
+    expect(problem.next).toContainEqual({ text: 'BFLOO_REPLAY_DATABASE_URL', style: 'variable' });
+    expect(problem.next).toContainEqual({ text: 'default_pool_size', style: 'key' });
   });
 
   test('says there is no git, and to install it', () => {

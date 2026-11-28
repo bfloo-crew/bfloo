@@ -77,7 +77,8 @@ describe('explain', () => {
     {
       code: 'ETIMEDOUT',
       what: ["db.example.com:5432 didn't answer in time"],
-      next: ['check the host and port, or the network']
+      next: ['check the host and port, or the network'],
+      timedOut: true
     },
     {
       code: 'EHOSTUNREACH',
@@ -119,7 +120,7 @@ describe('explain', () => {
       next: ['try again in a moment']
     },
     // The server's own time limit on a statement, `statement_timeout`: nothing to do but try again
-    { code: '57014', what: ["db.example.com:5432 didn't answer in time"] },
+    { code: '57014', what: ["db.example.com:5432 didn't answer in time"], timedOut: true },
     {
       code: '57P01',
       what: ['db.example.com:5432 ended the session, as an administrator or a shutdown stopped it'],
@@ -145,11 +146,11 @@ describe('explain', () => {
       what: ["db.example.com:5432 doesn't speak TLS as PostgreSQL does"],
       next: ['check that it is a PostgreSQL server']
     }
-  ])('says what $code means', ({ code, what, next }) => {
+  ])('says what $code means', ({ code, what, next, timedOut }) => {
     const said = explain(failure(code), PARTS);
 
-    // `toEqual` takes a `next` left out and an undefined one for the same
-    expect(said).toEqual({ what, next, code });
+    // `toEqual` takes a `next` or a `timedOut` left out and an undefined one for the same
+    expect(said).toEqual({ what, next, code, timedOut });
     // A phrase, not a sentence: no full stop
     expect(plain(said.what)).not.toMatch(/\.$/);
   });
@@ -313,10 +314,26 @@ describe('explain', () => {
     ({ message }) => {
       expect(explain(new Error(message), PARTS)).toEqual({
         what: ["db.example.com:5432 didn't answer in time"],
-        next: ['check the host and port, or the network']
+        next: ['check the host and port, or the network'],
+        timedOut: true
       });
     }
   );
+
+  // PgBouncer's own wait error, measured on 2026-11-28: a FATAL with code 08P01 and the message
+  // `query_wait_timeout`, sent when a pool has no server connection free for its wait limit
+  test("says a pooler's wait error, code 08P01, didn't answer in time", () => {
+    expect(explain(failure('08P01', 'query_wait_timeout'), PARTS)).toEqual({
+      what: ["db.example.com:5432 didn't answer in time"],
+      next: ['check the host and port, or the network'],
+      timedOut: true
+    });
+  });
+
+  test('leaves timedOut out of a failure that is not a time limit', () => {
+    expect(explain(failure('ECONNREFUSED'), PARTS)).not.toHaveProperty('timedOut');
+    expect(explain(failure('XX000', 'something unforeseen'), PARTS)).not.toHaveProperty('timedOut');
+  });
 
   test("passes on anything else in the error's own words, as what the server answered", () => {
     expect(explain(failure('XX000', 'something unforeseen'), PARTS)).toEqual({

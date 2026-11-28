@@ -187,7 +187,7 @@ describePostgres("the run's server", () => {
           `  address   ${relay.host}:<port>/${connection.database}`,
           "  why       the lock's connection ended before the run finished: the server, a pooler's idle limit or the network ended it",
           '',
-          '  Next: run it again, with a database of its own for each run.',
+          "  Next: run it again, and if the lock is lost again, set BFLOO_REPLAY_DATABASE_URL to the database's direct address, or raise the pooler's idle limit for transactions (PgBouncer's idle_transaction_timeout).",
           ''
         ].join('\n')
       });

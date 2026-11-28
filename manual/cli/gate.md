@@ -74,10 +74,12 @@ difference: `--deployed` is used as it is, not a merge base. It is the commit th
 in review, the lock is held by a transaction open for the whole run, which a transaction pooler
 keeps on one server connection: the Bfloo CLI's tests ran it through PgBouncer in transaction
 mode, not through Supavisor or Neon's pooler ([what was run](review.md#what-it-reads-and-writes)),
-so give a direct address where you have one. As in review, a lock that can't be taken refuses the
-run before any command, and a lock lost during the run stops it with no verdict
-([the two errors](#the-gate-could-not-be-made)); a migrate command that fails on a recognised
-pooler says that many migrate commands need a direct address
+so give a direct address where you have one, or a pooler whose pool for the database is two or more
+server connections: the run needs one beside the lock's, or its read of the server's version gets no
+answer ([the error](review.md#the-throwaway-database-could-not-be-read)). As in review, a lock
+that can't be taken refuses the run before any command, and a lock lost during the run stops it
+with no verdict ([the two errors](#the-gate-could-not-be-made)); a migrate command that fails on a
+recognised pooler says that many migrate commands need a direct address
 ([the hint](review.md#a-migrate-command-that-fails)).
 
 If `BFLOO_REPLAY_DATABASE_URL` is set, it must name another database than the target (the same host,
@@ -809,6 +811,8 @@ The gate could not be made (`4`) when:
   the server refuses a setting the lock needs, a pooler refuses its transaction), which ends the
   run before any command runs, or is lost while the replay runs, which stops it at its next step
   with no verdict, even when the command that was running finished;
+- the throwaway database can't be read right after the lock is taken, with no answer in time (a
+  pooler whose pool for the database is one server connection has none free beside the lock's);
 - the throwaway database runs another major version than the target's, whether it is the address
   in `BFLOO_REPLAY_DATABASE_URL` or the container started from `--engine-image` or the config's
   `image` (read before your commands run). The error says both,
@@ -1363,7 +1367,21 @@ the kind `replay_failed`
   address   127.0.0.1:55440/replay
   why       the lock's connection ended before the run finished: the server, a pooler's idle limit or the network ended it
 
-  Next: run it again, with a database of its own for each run.
+  Next: run it again, and if the lock is lost again, set BFLOO_REPLAY_DATABASE_URL to the database's direct address, or raise the pooler's idle limit for transactions (PgBouncer's idle_transaction_timeout).
+```
+
+The throwaway database could not be read, which is not the read of the target, but of the database
+the migrations are replayed on. A pooler whose pool for it is one server connection has none free
+for the read of the server's version, which comes right after the lock is taken, so the read gets
+no answer in time. Exit code `4`, and with `--json` the problem has the kind `replay_failed`
+([what it says and why](review.md#the-throwaway-database-could-not-be-read)):
+
+```text
+✗ bfloo gate could not be made: the throwaway database could not be read
+
+  why   127.0.0.1:55440 didn't answer in time, and a pooler may have no server connection free beside the one the run's lock holds
+
+  Next: give the pooler a pool of two or more server connections for this database (PgBouncer's default_pool_size), or set BFLOO_REPLAY_DATABASE_URL to the database's direct address.
 ```
 
 The throwaway database runs another major version than the target (the field is `address` for a

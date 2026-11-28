@@ -2,8 +2,8 @@
 // run holds it: that another bfloo run is using the database, its address with no user and no
 // password, and the two ways out. `lockFailedProblem` (as of 2026-11-28): it could not be taken,
 // with the failure's own words and the address to check. `lockLostProblem`: it was lost during the
-// run, how that was found out, the address with no user and no password, and to run it again with
-// a database of its own
+// run, how that was found out, the address with no user and no password, and to run it again and,
+// if the lock is lost again, to give the direct address or raise the pooler's idle limit
 
 import { describe, expect, test } from 'bun:test';
 
@@ -100,11 +100,18 @@ describe('lockLostProblem', () => {
   });
 
   test.each([{ how: 'connection' as const }, { how: 'check' as const }])(
-    'says to run it again with a database of its own for each run, when found out by $how',
+    'says to run it again, then to give the direct address or raise the idle limit, when found out by $how',
     ({ how }) => {
       expect(plain(lockLostProblem(GIVEN, how).next)).toBe(
-        'run it again, with a database of its own for each run.'
+        "run it again, and if the lock is lost again, set BFLOO_REPLAY_DATABASE_URL to the database's direct address, or raise the pooler's idle limit for transactions (PgBouncer's idle_transaction_timeout)."
       );
     }
   );
+
+  test('marks the variable as a variable and the setting as a key', () => {
+    const { next } = lockLostProblem(GIVEN, 'connection');
+
+    expect(next).toContainEqual({ text: 'BFLOO_REPLAY_DATABASE_URL', style: 'variable' });
+    expect(next).toContainEqual({ text: 'idle_transaction_timeout', style: 'key' });
+  });
 });

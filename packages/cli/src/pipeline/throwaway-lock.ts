@@ -5,7 +5,7 @@
 
 import type { Failure } from '@bfloo/database/connection/explain';
 import { placeOf, type Settings } from '@bfloo/database/connection/settings';
-import { asVariable, say } from '@bfloo/words';
+import { asKey, asVariable, say } from '@bfloo/words';
 
 import { DATABASE_VARIABLE } from './constants.ts';
 import type { RunProblem } from './types.ts';
@@ -46,8 +46,9 @@ export type LockLoss = 'connection' | 'check';
  * @param settings - How the throwaway database is reached, for its address.
  * @param how - How the loss was found out.
  * @returns The problem: `the throwaway database's lock was lost`, its address (no user, no
- * password), why, and to run it again with a database of its own for each run; it ends the run as
- * `replay_failed`.
+ * password), why, and to run it again and, if the lock is lost again, to give the database's
+ * direct address or raise the pooler's idle limit for transactions (as of 2026-11-28); it ends the
+ * run as `replay_failed`.
  */
 export function lockLostProblem(settings: Settings, how: LockLoss): RunProblem {
   return {
@@ -66,7 +67,7 @@ export function lockLostProblem(settings: Settings, how: LockLoss): RunProblem {
               ]
       }
     ],
-    next: say`run it again, with a database of its own for each run.`
+    next: say`run it again, and if the lock is lost again, set ${asVariable(DATABASE_VARIABLE)} to the database's direct address, or raise the pooler's idle limit for transactions (PgBouncer's ${asKey('idle_transaction_timeout')}).`
   };
 }
 

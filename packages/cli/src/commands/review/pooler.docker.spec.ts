@@ -4,9 +4,10 @@
 // on that address, started while the first replays, is refused as another run using the throwaway
 // database, and its lock is free once the first ends; a pool of one server connection, which the
 // lock's transaction holds, ends the run in a stated failure within PgBouncer's wait limit, never
-// a hang; a pooler's idle transaction limit shorter than the migrate command ends the lock, and the
-// run stops with no verdict (as of 2026-11-28); and in statement mode, which forbids a transaction
-// of several statements, the run stops before any migration, saying the lock could not be taken.
+// a hang, saying a pooler may have no server connection free (as of 2026-11-28); a pooler's idle
+// transaction limit shorter than the migrate command ends the lock, and the run stops with no
+// verdict (as of 2026-11-28); and in statement mode, which forbids a transaction of several
+// statements, the run stops before any migration, saying the lock could not be taken.
 // Each test starts a pooler of its own, which is removed as the test ends
 // (test/pooler.fixtures.ts)
 
@@ -254,7 +255,7 @@ describePostgres('bfloo review through PgBouncer', () => {
             `  address   127.0.0.1:<port>/${database.pooled.database}`,
             "  why       the lock's connection ended before the run finished: the server, a pooler's idle limit or the network ended it",
             '',
-            '  Next: run it again, with a database of its own for each run.',
+            "  Next: run it again, and if the lock is lost again, set BFLOO_REPLAY_DATABASE_URL to the database's direct address, or raise the pooler's idle limit for transactions (PgBouncer's idle_transaction_timeout).",
             ''
           ].join('\n')
         });
@@ -294,9 +295,9 @@ describePostgres('bfloo review through PgBouncer', () => {
           stderr: [
             '✗ bfloo review could not be made: the throwaway database could not be read',
             '',
-            "  why   127.0.0.1:<port> didn't answer in time",
+            "  why   127.0.0.1:<port> didn't answer in time, and a pooler may have no server connection free beside the one the run's lock holds",
             '',
-            '  Next: check the address in BFLOO_REPLAY_DATABASE_URL, or leave it unset for bfloo to start a throwaway PostgreSQL with Docker.',
+            "  Next: give the pooler a pool of two or more server connections for this database (PgBouncer's default_pool_size), or set BFLOO_REPLAY_DATABASE_URL to the database's direct address.",
             ''
           ].join('\n')
         });

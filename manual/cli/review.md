@@ -112,8 +112,10 @@ pull request added. The comparison of the two structures is what the pull reques
   killed, or whose connection is cut, is gone, and a `CREATE INDEX CONCURRENTLY` in your
   migrations goes by it. They do not run Supavisor (Supabase's pooler) or Neon's pooler, so for
   those it is what any transaction pooler gives, not something tested. The pool needs a server
-  connection for the lock and at least one more for the run: with a pool of one the run fails,
-  saying the database "didn't answer in time", once the pooler's wait limit passes.
+  connection for the lock and at least one more for the run: with a pool of one the run fails once
+  the pooler's wait limit passes (PgBouncer's `query_wait_timeout`), saying the database
+  ["could not be read"](#the-throwaway-database-could-not-be-read) and that a pooler may have no
+  server connection free.
   The run never replays on a given database without holding the lock. A lock that can't be taken
   (an address that can't be reached, a server that refuses a setting the lock needs, PgBouncer in
   statement mode, which forbids a transaction of several statements) ends the run before any
@@ -1252,6 +1254,33 @@ the words it gave (for example, a role that may not call `set_config`); or a poo
 transaction, as PgBouncer in statement mode does (the example). The exit code is `4`, and with
 `--json` the problem has the kind `no_database`.
 
+### The throwaway database could not be read
+
+```text
+✗ bfloo review could not be made: the throwaway database could not be read
+
+  why   127.0.0.1:55440 didn't answer in time, and a pooler may have no server connection free beside the one the run's lock holds
+
+  Next: give the pooler a pool of two or more server connections for this database (PgBouncer's default_pool_size), or set BFLOO_REPLAY_DATABASE_URL to the database's direct address.
+```
+
+After the lock is taken, the run reads the server's version before any command runs. A transaction
+pooler lends one server connection to the lock's transaction for the whole run, so a pooler whose
+pool for this database is one server connection has none left for that read: the read waits until
+the pooler's wait limit (PgBouncer's `query_wait_timeout`) and the pooler ends it, which the
+Bfloo CLI reports as no answer in time. The example is what a run on that pooler gives. When the
+read gets no answer in time right after the lock was taken through the same address, `why` adds
+that a pooler may have no server connection free, and `Next:` gives the two ways out: a pool of
+two or more server connections for the database, or the database's direct address. It is a
+guess, as the Bfloo CLI cannot see the pooler's pool: a database that is simply slow to answer
+says the same. A read that fails for another reason (a refused connection, a wrong password)
+keeps its own words and the `Next:` that says to check the address in `BFLOO_REPLAY_DATABASE_URL`
+or leave it unset, and so does a database the Bfloo CLI started itself, which takes no lock. A lock
+that was lost while the read waited is said as [lost](#the-throwaway-databases-lock-was-lost)
+instead. The
+exit code is `4`, and with `--json` the problem has the kind `replay_failed`.
+[`bfloo gate`](gate.md) says the same, headed by `bfloo gate could not be made`.
+
 ### The throwaway database's lock was lost
 
 ```text
@@ -1260,7 +1289,7 @@ transaction, as PgBouncer in statement mode does (the example). The exit code is
   address   127.0.0.1:55440/replay
   why       the lock's connection ended before the run finished: the server, a pooler's idle limit or the network ended it
 
-  Next: run it again, with a database of its own for each run.
+  Next: run it again, and if the lock is lost again, set BFLOO_REPLAY_DATABASE_URL to the database's direct address, or raise the pooler's idle limit for transactions (PgBouncer's idle_transaction_timeout).
 ```
 
 The lock that keeps other runs off the throwaway database went while this run was replaying, so
@@ -1278,9 +1307,12 @@ ended. For that second way `why` reads:
   why       the check before the outcome could not confirm that the lock is still held (not held, or no answer in time), though its connection had not said it ended: a pooler's idle limit or the network may have dropped it
 ```
 
-The field is the host, the port and the database, never a user or a password. The exit code is
-`4`, and with `--json` the problem has the kind `replay_failed`. [`bfloo gate`](gate.md) says the
-same, headed by `bfloo gate could not be made`.
+`Next:` says to run it again, and if the lock is lost again to set `BFLOO_REPLAY_DATABASE_URL` to
+the database's direct address, or to raise the pooler's idle limit for transactions (PgBouncer's
+`idle_transaction_timeout`), as those are the likely causes. The field is the host, the port and
+the database, never a user or a password. The exit code is `4`, and with `--json` the problem has
+the kind `replay_failed`. [`bfloo gate`](gate.md) says the same, headed by
+`bfloo gate could not be made`.
 
 ### A command that runs too long
 

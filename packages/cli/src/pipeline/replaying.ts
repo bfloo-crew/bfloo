@@ -107,7 +107,10 @@ function migratingAt(name: string): StepWords {
  * silently may go unheard for minutes and a replay on a database another run used fails for
  * reasons that are not the team's. A migrate command that fails on a given address that is a
  * transaction pooler bfloo recognises (`poolerOf`) says in its next step that the tool may need a
- * direct address.
+ * direct address. The read of the server's version that gets no answer in time right after the
+ * lock was taken says a pooler may have no server connection free beside the lock's, and to give
+ * it a pool of two or more or the direct address (`poolMayBeFull`, as of 2026-11-28): PgBouncer
+ * with a pool of one ends that read with its own `query_wait_timeout` error.
  *
  * Given none (`start`), bfloo starts a throwaway PostgreSQL with Docker first (`startThrowaway`),
  * which may pull the image, and removes it when the replay ends, whatever way it ends; it needs no
@@ -205,13 +208,29 @@ export async function replayShown(
   try {
     // 2a. The server asked what it is before a team's command runs, and held to the major the
     // replay is expected to run on (`throwawayVersionProblem`); a server that can't be asked is a
-    // database that can't be read, and a line of its own ends as failed for either, as no run began
+    // database that can't be read, and a line of its own ends as failed for either, as no run
+    // began. A lock lost meanwhile is the finding, as its connection's end may be what the read
+    // waited on: heard, or, for a read that got no answer in time, found by asking the lock's own
+    // connection (`HeldLock.holds`), so no event's timing decides it. Otherwise, no answer in time
+    // with the lock taken through this very address (a database bfloo started takes none) may be a
+    // pooler with no server connection free beside the lock's (`poolMayBeFull`, as of 2026-11-28)
     const asked = await readVersion(database.settings);
     if ('problem' in asked) {
       shown?.task(PREPARING.running).fail(PREPARING.failed);
+      const unanswered = lock !== undefined && asked.problem.timedOut === true;
+      if (heard.lost || (unanswered && lock !== undefined && !(await lock.holds()))) {
+        return { kind: 'replay_failed', problem: lockLostProblem(database.settings, 'connection') };
+      }
       return {
         kind: 'replay_failed',
-        problem: replayProblemOf({ found: 'unreadable', why: asked.problem.what }, names)
+        problem: replayProblemOf(
+          {
+            found: 'unreadable',
+            why: asked.problem.what,
+            ...(unanswered ? { poolMayBeFull: true as const } : {})
+          },
+          names
+        )
       };
     }
     // For a database given with no major named, the expected major is its own, read here

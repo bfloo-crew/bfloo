@@ -5,6 +5,7 @@
 import { withoutEscapes } from '@bfloo/terminal';
 import {
   asCommand,
+  asKey,
   asName,
   asVariable,
   joinedWords,
@@ -184,7 +185,10 @@ export function noTablesProblem(input: {
  * when it printed nothing, what it had (`environment`, a gate's only), and the last lines of its
  * output (`LINES_SHOWN`). For a failed migrate command on a pooler, its next step also says that
  * many migrate commands need a direct address (not for the install command, nor for a command
- * that was only interrupted).
+ * that was only interrupted). For a database that gave no answer in time right after the run's
+ * lock was taken through the same address (`poolMayBeFull`, as of 2026-11-28), its `why` adds that
+ * a pooler may have no server connection free beside the one the lock holds, and its next step
+ * is a pool of two or more server connections or the direct address.
  */
 export function replayProblemOf(
   problem: ReplayProblem,
@@ -230,6 +234,23 @@ export function replayProblemOf(
         next: say`set ${asVariable(DATABASE_VARIABLE)} to an empty PostgreSQL database: the replay runs your migrations on it.`
       };
     case 'unreadable':
+      // A read that got no answer right after the lock was taken through the same address: a
+      // pooler with one server connection has none free beside the one the lock holds
+      if (problem.poolMayBeFull === true) {
+        return {
+          what: say`the throwaway database could not be read`,
+          fields: [
+            {
+              label: 'why',
+              value: sentence([
+                problem.why,
+                ", and a pooler may have no server connection free beside the one the run's lock holds"
+              ])
+            }
+          ],
+          next: say`give the pooler a pool of two or more server connections for this database (PgBouncer's ${asKey('default_pool_size')}), or set ${asVariable(DATABASE_VARIABLE)} to the database's direct address.`
+        };
+      }
       return {
         what: say`the throwaway database could not be read`,
         fields: [{ label: 'why', value: problem.why }],
