@@ -53,6 +53,12 @@ const LOUD_SPEC =
 // A spec that fails to load, so the run fails with no failed test to name
 const BROKEN_SPEC = "import { missing } from './nowhere.ts';\nmissing();\n";
 
+// The environment of a nested run of two or more files where one fails to load, and the spec reads
+// where its console block was paired: one worker, so Bun prints each file's output in order and the
+// block sits under its own file's header. With several workers Bun may print it under another
+// file's, which `pairBlocks` (runner/lane-result.ts) rightly refuses to pair
+const ONE_WORKER = { BFLOO_TEST_WORKERS: '1' };
+
 // The files a run left in a project's logs folder with an extension, as their names
 function filesOf(folder: string, extension: '.log' | '.json'): string[] {
   const logs = join(folder, FAILURE_LOG_FOLDER);
@@ -480,7 +486,7 @@ describe("the test script, writing the JSON of a failed run's failures", () => {
         'src/b.unit.spec.ts': BROKEN_SPEC
       });
 
-      await testScript(folder);
+      await testScript(folder, [], ONE_WORKER);
 
       const failures = theFailures(folder);
 
@@ -1052,7 +1058,7 @@ describe("the test script, telling each lane's failures from Bun's report", () =
         'src/b.unit.spec.ts': FAILING_SPEC
       });
 
-      const run = await testScript(folder);
+      const run = await testScript(folder, [], ONE_WORKER);
 
       expect(run.exitCode).toBe(1);
 
@@ -1076,7 +1082,7 @@ describe("the test script, telling each lane's failures from Bun's report", () =
         'src/b.unit.spec.ts': PASSING_SPEC
       });
 
-      const run = await testScript(folder);
+      const run = await testScript(folder, [], ONE_WORKER);
 
       expect(run.exitCode).toBe(1);
       expect(saidByLanes(folder)).toContain(

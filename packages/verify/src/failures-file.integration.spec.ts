@@ -44,10 +44,13 @@ async function failedRunsJson(specs: Record<string, string>): Promise<string> {
   }
 
   // 2. The real script run on it, as a package's test command does, with a progress file of its own
+  // and one worker: Bun then prints each file's output in order, so the console block of the file
+  // that fails to load sits under its own header. With several workers Bun may print it under
+  // another file's, which `pairBlocks` (the harness's runner/lane-result.ts) rightly refuses to pair
   const progress = join(tempFolder(), 'progress.txt');
   const run = await runProcess(['bun', '--no-env-file', RUN_SCRIPT], {
     cwd: folder,
-    env: { [PROGRESS_VARIABLE]: progress },
+    env: { [PROGRESS_VARIABLE]: progress, BFLOO_TEST_WORKERS: '1' },
     timeout: 30_000
   });
 
