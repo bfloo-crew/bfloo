@@ -1,10 +1,18 @@
 // What the log of a failed run says and what it is called: what each lane's result says (the failed
 // tests under their files with their place, the files that failed to load, why a report is
-// missing), the order the tests ran in, the file's name and the text of the log
+// missing), the order the tests ran in, the file's name, the name of the JSON beside it and the text
+// of the log
 
 import { describe, expect, test } from 'bun:test';
 
-import { type FailureLog, logName, type LogStep, logText, orderOf } from './failure-log.ts';
+import {
+  type FailureLog,
+  failuresName,
+  logName,
+  type LogStep,
+  logText,
+  orderOf
+} from './failure-log.ts';
 import { LOADS_CONSOLE, LOADS_FILES, LOADS_REPORT } from './lane-result.fixtures.ts';
 import { type LaneResult, laneResultOf } from './lane-result.ts';
 
@@ -170,6 +178,18 @@ describe('logName', () => {
 
   test('turns a package name with odd characters into a safe file name', () => {
     expect(logName(log.date, '../@x y/z', 1)).toBe('2026-11-23T141502Z-x-y-z-1.log');
+  });
+});
+
+describe('failuresName', () => {
+  test("is the log's name with the extension .json", () => {
+    expect(failuresName(logName(log.date, '@bfloo/cli', 4242))).toBe(
+      '2026-11-23T141502Z-bfloo-cli-4242.json'
+    );
+  });
+
+  test("never gives the log's own name, even for a name that is no log's", () => {
+    expect(failuresName('odd')).toBe('odd.json');
   });
 });
 

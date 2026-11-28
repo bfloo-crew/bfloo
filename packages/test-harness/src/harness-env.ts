@@ -106,12 +106,13 @@ export const NOTES_VARIABLE = 'BFLOO_TEST_NOTES';
  * and what happened: {@link PROGRESS_TEST} as a test ends, {@link PROGRESS_FILE} as a spec file
  * ends, {@link PROGRESS_FILES}, a tab and a number as the run starts, the files its lanes will
  * run, {@link PROGRESS_LANE}, a tab and a number as a lane's `bun test` ends, the files the lane
- * was given, and {@link PROGRESS_FAILURE_LOG}, a tab and a path when a failed run has written its
- * log (as of 2026-11-23). Every line goes through `noteProgress` (`progress-notes.ts`), one short
- * append, which holds whole on the systems the specs run on (`progress-notes.integration.spec.ts`
- * measures it), so the packages' test scripts, which run at the same time under
- * `bun run --workspaces` (as of 2026-11-27), and the spec files' workers add to one file without
- * mixing lines.
+ * was given, {@link PROGRESS_FAILURE_LOG}, a tab and a path when a failed run has written its
+ * log (as of 2026-11-23), and {@link PROGRESS_FAILURES}, a tab and a path when it has written the
+ * JSON of its failures (as of 2026-11-28). Every line goes through `noteProgress`
+ * (`progress-notes.ts`), one short append, which holds whole on the systems the specs run on
+ * (`progress-notes.integration.spec.ts` measures it), so the packages' test scripts, which run at
+ * the same time under `bun run --workspaces` (as of 2026-11-27), and the spec files' workers add
+ * to one file without mixing lines.
  */
 export const PROGRESS_VARIABLE = 'BFLOO_TEST_PROGRESS';
 
@@ -138,6 +139,14 @@ export const PROGRESS_FILES = 'files';
  * path, which `verify` shows with the Tests check's failure.
  */
 export const PROGRESS_FAILURE_LOG = 'failure-log';
+
+/**
+ * What a progress line says, before a path, when a failed run wrote the JSON of its failures
+ * beside its log (`runner/failure-json.ts`): the file's absolute path. The line is written
+ * through `noteProgress` when that file was written, whether or not the log was (the two are
+ * written apart). `verify` does not read this word yet (as of 2026-11-28; its next commit does).
+ */
+export const PROGRESS_FAILURES = 'failures';
 
 /**
  * What a progress line says, before a number, after a lane's `bun test` ended: how many spec files

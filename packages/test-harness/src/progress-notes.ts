@@ -6,6 +6,7 @@ import { appendFileSync } from 'node:fs';
 
 import {
   PROGRESS_FAILURE_LOG,
+  PROGRESS_FAILURES,
   PROGRESS_FILE,
   PROGRESS_FILES,
   PROGRESS_LANE,
@@ -16,6 +17,7 @@ import {
 /** What a progress line can say happened: one of the `PROGRESS_` words of `harness-env.ts`. */
 export type ProgressWord =
   | typeof PROGRESS_FAILURE_LOG
+  | typeof PROGRESS_FAILURES
   | typeof PROGRESS_FILE
   | typeof PROGRESS_FILES
   | typeof PROGRESS_LANE

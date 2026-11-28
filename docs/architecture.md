@@ -123,7 +123,9 @@ that a package's real announcement differs from, fails the Tests check with the 
 for each package; a package that counted but never announced is left out of a run that failed, its
 own failure being shown, and named when the run passed; an outcome's
 `after` holds what is added under the failure of tests that failed too); and the path of the log a
-failed run wrote, from a `failure-log` line, which
+failed run wrote, from a `failure-log` line (the harness also writes a `failures` line, the path of
+the JSON of the run's failures; verify does not read it yet, its next commit does, as of
+2026-11-28), which
 `report.ts` puts at the end of the Tests failure, or, in CI, for a log it can read, makes a
 collapsed group fenced by `::stop-commands::<token>` (`commandFence`, the one function that makes
 a fence, for a token its text does not hold; in CI `main.ts` fences with it every text verify did
@@ -1171,8 +1173,13 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   test only, holds consoles Bun printed),
   `runner/failure-log.ts` (the log of a failed run in `.test-failures/`: what each lane's result
   says, the seed read from the console, the file's name, its text, the pruning to the newest 20, the
-  commit and the root), `package-name.ts` (the package's name, which the progress lines begin with),
-  `progress-notes.ts` (the one writer of the progress file: `run.ts` and `setup.ts` add every line
+  commit and the root; a log and the JSON beside it are one run to the pruning),
+  `runner/failure-json.ts` (the JSON of a failed run's failures beside its log, for `verify` to
+  read: the package and its folder, each step that failed and is no lane, each lane that failed
+  with its result, as plain JSON values, its shape stated in one doc comment; its own file because
+  it is written apart from the log, and it reads the log's name and pruning from
+  `runner/failure-log.ts`, never the other way), `package-name.ts` (the package's name, which the
+  progress lines begin with), `progress-notes.ts` (the one writer of the progress file: `run.ts` and `setup.ts` add every line
   through it, one short append each, which holds whole where the specs run, so the lines of
   processes writing at once do not mix) and the playground's own `playground.ts` with
   `runner/playground.ts`.
@@ -1203,7 +1210,8 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   `run.docker.spec.ts` (the script run as a package runs it) and `runner/container.docker.spec.ts`.
   The quick lane's own: `run.integration.spec.ts` (the log the script keeps of a failed run, on
   throwaway projects), `runner/failure-log.unit.spec.ts` with
-  `runner/failure-log.integration.spec.ts`, `runner/lane-end.unit.spec.ts`,
+  `runner/failure-log.integration.spec.ts`, `runner/failure-json.unit.spec.ts` with
+  `runner/failure-json.integration.spec.ts`, `runner/lane-end.unit.spec.ts`,
   `runner/versions.unit.spec.ts` with
   `runner/versions.integration.spec.ts`, and `postgres-suites.integration.spec.ts` (which suites
   `describePostgres` runs on a server of each major, read from a throwaway spec's report).

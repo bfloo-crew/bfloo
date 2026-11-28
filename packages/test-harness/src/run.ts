@@ -60,7 +60,13 @@
 //    read from that output: when a lane ends, its JUnit report is read and made, with the lane's
 //    exit code, files and output, into the lane's result (runner/lane-result.ts: the failed tests
 //    under their own files, the files that failed to load told by the console's block for each,
-//    why a report is missing or refused), which the log says (runner/failure-log.ts). A run that
+//    why a report is missing or refused), which the log says (runner/failure-log.ts). Beside the
+//    log it writes the JSON of the run's failures, the same name with `.json`
+//    (runner/failure-json.ts: each step that failed and is no lane with the script's sentence, each
+//    lane that failed with the line the script said as it started, its exit code and its result),
+//    and says its path in verify's progress file as a `failures` line (PROGRESS_FAILURES; verify
+//    reads it from its next commit on, as of 2026-11-28). The two are written apart: one that
+//    cannot be written is said and loses neither the other nor its line. A run that
 //    passes, or that a signal stops, writes nothing, and a wrong BFLOO_TEST_WORKERS or
 //    BFLOO_TEST_POSTGRES_VERSIONS, a `--parallel`, `--reporter` or `--reporter-outfile` flag, a
 //    suite for every major declared outside a spec file or in a `*.docker.spec.ts` one, or no spec
@@ -99,6 +105,7 @@ import {
   type PostgresServer,
   PRIMARY_MAJOR,
   PROGRESS_FAILURE_LOG,
+  PROGRESS_FAILURES,
   PROGRESS_FILES,
   PROGRESS_LANE,
   QUICK_LANE,
@@ -122,7 +129,14 @@ import {
   waitUntilReady
 } from './runner/container.ts';
 import { type DockerGuard, makeDockerGuard, withFirstOnPath } from './runner/docker-guard.ts';
-import { commitOf, type LogStep, rootOf, writeFailureLog } from './runner/failure-log.ts';
+import { writeFailuresJson } from './runner/failure-json.ts';
+import {
+  commitOf,
+  type FailureLog,
+  type LogStep,
+  rootOf,
+  writeFailureLog
+} from './runner/failure-log.ts';
 import { endedEarly } from './runner/lane-end.ts';
 import { laneResultOf, namesFailure } from './runner/lane-result.ts';
 import {
@@ -385,8 +399,11 @@ const quickWorkers = workers.workers;
 // The steps the run took (the build, the lanes), each with how it ended, for the log of a failed run
 const steps: LogStep[] = [];
 
-// Writes the log of the run if any step failed and no signal stopped it, notes its path for
-// `verify` when it asked (PROGRESS_VARIABLE), and says where it is: the script's last line
+// Writes the log of the run, and beside it the JSON of its failures, if any step failed and no
+// signal stopped it, notes each path for `verify` when it asked (PROGRESS_VARIABLE), and says where
+// the log is: the script's last line. The two are written apart, so one that cannot be written
+// loses neither the other nor its line. `verify` reads the JSON's line from its next commit on
+// (as of 2026-11-28)
 function reportFailure() {
   // 1. A run that passed writes nothing, one a signal stopped is not a failure, and a count only
   // run leaves no log of its own, as it runs nothing
@@ -394,8 +411,9 @@ function reportFailure() {
     return;
   }
 
-  // 2. The log, in the repository's logs folder
-  const written = writeFailureLog(rootOf(folder), {
+  // 2. What both are written from, and the root of the repository's logs folder
+  const root = rootOf(folder);
+  const log: FailureLog = {
     date: new Date(),
     pid: process.pid,
     packageName: packageName(folder),
@@ -404,22 +422,34 @@ function reportFailure() {
     workers: steps.some((step) => step.name.startsWith(QUICK_LANE)) ? quickWorkers : undefined,
     flags,
     steps
-  });
+  };
+
+  // 3. The JSON of the failures, its path noted for `verify`; a failure to write it is said and
+  // changes nothing else
+  const failures = writeFailuresJson(root, log);
+  if ('problem' in failures) {
+    console.error(`The failures of this failed run could not be written: ${failures.problem}`);
+  } else {
+    noteProgress(log.packageName, PROGRESS_FAILURES, failures.path);
+  }
+
+  // 4. The log, its path noted for `verify` and said last; a failure to write it is said and
+  // changes nothing else
+  const written = writeFailureLog(root, log);
   if ('problem' in written) {
     console.error(`The log of this failed run could not be written: ${written.problem}`);
     return;
   }
-
-  // 3. Its path noted for `verify`, and said last
-  noteProgress(packageName(folder), PROGRESS_FAILURE_LOG, written.path);
+  noteProgress(log.packageName, PROGRESS_FAILURE_LOG, written.path);
   console.error(`Log of this failed run: ${written.path}`);
 }
 
 // Ends the run with a failure no test caused (the build, Docker in CI, PostgreSQL's start): the
-// message said, then the log, whose path is the last line
+// message said, then the log, whose path is the last line; the message is also the step's sentence
+// in the JSON of the failures
 function endFailed(step: LogStep, message: string, code: number): never {
   console.error(message);
-  steps.push({ ...step, output: `${step.output}${message}\n` });
+  steps.push({ ...step, sentence: message, output: `${step.output}${message}\n` });
   reportFailure();
   process.exit(code);
 }
@@ -642,9 +672,12 @@ function announceFiles(count: number) {
   noteProgress(packageName(folder), PROGRESS_FILES, String(count));
 }
 
-// Says on stderr, where Bun's own lines go, which lane starts and how many files it runs
-function sayLane(name: string, count: number, how: string) {
-  console.error(laneLineOf(name, count, how));
+// Says on stderr, where Bun's own lines go, which lane starts and how many files it runs; returns
+// the line, which the lane's step keeps for the JSON of the failures
+function sayLane(name: string, count: number, how: string): string {
+  const line = laneLineOf(name, count, how);
+  console.error(line);
+  return line;
 }
 
 // The stand-in `docker` the quick lane runs with, made when that lane runs
@@ -678,6 +711,7 @@ function readReport(report: string): { text: string } | { problem: string } {
 // wrote; a lane whose `bun test` could not be started writes none, as none of its files ran
 async function runLane(
   name: string,
+  line: string,
   command: string[],
   laneEnv: Record<string, string | undefined>,
   files: readonly string[],
@@ -715,7 +749,7 @@ async function runLane(
   }
 
   // 5. The step, for the log
-  steps.push({ name, command, exitCode, output, result });
+  steps.push({ name, line, command, exitCode, output, result });
   return exitCode;
 }
 
@@ -745,7 +779,7 @@ async function runPass({ major, files }: Pass): Promise<number> {
     if (files.quick.length > 0) {
       const name = laneOfPass(QUICK_LANE, major);
       guard = makeDockerGuard();
-      sayLane(
+      const line = sayLane(
         name,
         files.quick.length,
         `${quickWorkers} ${quickWorkers === 1 ? 'worker' : 'workers'}`
@@ -758,7 +792,14 @@ async function runPass({ major, files }: Pass): Promise<number> {
         report,
         quickWorkers
       );
-      quick = await runLane(name, command, withFirstOnPath(env, guard.folder), files.quick, report);
+      quick = await runLane(
+        name,
+        line,
+        command,
+        withFirstOnPath(env, guard.folder),
+        files.quick,
+        report
+      );
     }
 
     // 3. The container lane: the files that start containers, one at a time, so Docker never
@@ -766,10 +807,10 @@ async function runPass({ major, files }: Pass): Promise<number> {
     let container = 0;
     if (files.container.length > 0 && !stopped) {
       const name = laneOfPass(CONTAINER_LANE, major);
-      sayLane(name, files.container.length, 'one at a time');
+      const line = sayLane(name, files.container.length, 'one at a time');
       const report = reportFile(major, CONTAINER_LANE);
       const command = testCommand(process.execPath, files.container, flags, report);
-      container = await runLane(name, command, env, files.container, report);
+      container = await runLane(name, line, command, env, files.container, report);
     }
     return quick === 0 ? container : quick;
   } finally {
@@ -824,7 +865,7 @@ try {
   // what it threw goes in the log, and the run ends with code 1 as an uncaught error would
   const said = error instanceof Error ? (error.stack ?? error.message) : String(error);
   console.error(said);
-  steps.push({ name: 'The test script', exitCode: 1, output: said });
+  steps.push({ name: 'The test script', exitCode: 1, sentence: said, output: said });
   process.exitCode = 1;
 }
 

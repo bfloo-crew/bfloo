@@ -4,8 +4,10 @@
 // load, with the console's block for each; why a report is missing or refused; the files that
 // registered no test or never ran), the commit, the lanes' commands and the whole output of the
 // steps that failed. This file decides its name, its text and the folder's pruning, and writes it
-// (docs/testing/README.md, "The log of a failed run"). Which test failed is never read from the
-// console here; only the seed is
+// (docs/testing/README.md, "The log of a failed run"). The folder also holds, beside each log, the
+// JSON of the run's failures (runner/failure-json.ts), named from the log's name; the pruning
+// here counts a log and its JSON as one run. Which test failed is never read from the console
+// here; only the seed is
 
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,15 +28,22 @@ import {
  */
 export const FAILURE_LOG_FOLDER = '.test-failures';
 
-/** How many logs the folder keeps: after a new one is written, the newest this many stay. */
+/**
+ * How many runs the folder keeps, each a log and its JSON: after a new one is written, the newest
+ * this many stay.
+ */
 export const KEPT_LOGS = 20;
 
 // What ends a log's name
 const LOG_EXTENSION = '.log';
 
-// A log's name: the UTC date and time, the package and the process, as `writeFailureLog` makes
-// it. The folder's pruning removes only files named so, never another file someone put there
-const LOG_NAME = /^\d{4}-\d{2}-\d{2}T\d{6}Z-.+-\d+\.log$/;
+// What ends the name of the JSON of a run's failures (runner/failure-json.ts), beside its log
+const JSON_EXTENSION = '.json';
+
+// A file of a run: the UTC date and time, the package and the process, which is the run's stem,
+// then the log's extension or the JSON's, as `writeFailureLog` and `writeFailuresJson` make it. The
+// folder's pruning removes only files named so, never another file someone put there
+const RUN_FILE = /^(\d{4}-\d{2}-\d{2}T\d{6}Z-.+-\d+)\.(?:log|json)$/;
 
 // The seed Bun says when it randomises the order: `--seed=1234`
 const SEED_LINE = /--seed[= ](\d+)/;
@@ -51,6 +60,17 @@ export interface LogStep {
   output: string;
   /** What a lane made of its run; none for a step that is no lane (the build, Docker). */
   result?: LaneResult;
+  /**
+   * The line the script printed as the lane started (`laneLineOf`); a lane's only. Left out, the
+   * JSON of the failures says none.
+   */
+  line?: string;
+  /**
+   * The harness's own sentence for a step that is no lane and failed (the build that broke, Docker
+   * missing in CI, the script that broke itself); a lane's sentence is in its result. Left out,
+   * the JSON of the failures says none.
+   */
+  sentence?: string;
 }
 
 /** What a log is written from. */
@@ -118,6 +138,19 @@ export function logName(date: Date, packageName: string, pid: number): string {
   // 2. The package's name as a file name's part
   const slug = packageName.replace(/[^A-Za-z0-9._]+/g, '-').replace(/^[-.]+|[-.]+$/g, '');
   return `${stamp}-${slug === '' ? 'package' : slug}-${pid}${LOG_EXTENSION}`;
+}
+
+/**
+ * Names the JSON of a run's failures from the run's log: the same name with the extension `.json`,
+ * so the two are found, and pruned, as a pair.
+ *
+ * @param name - A log's name, as {@link logName} makes it.
+ * @returns The JSON's name, such as `2026-11-23T141502Z-bfloo-cli-4242.json`.
+ */
+export function failuresName(name: string): string {
+  // The extension swapped; a name that is no log's gets the JSON's added, so the result is never
+  // the log's own name
+  return `${name.endsWith(LOG_EXTENSION) ? name.slice(0, -LOG_EXTENSION.length) : name}${JSON_EXTENSION}`;
 }
 
 // Indents every line of a text by a number of spaces
@@ -232,21 +265,33 @@ export function logText(log: FailureLog): string {
 }
 
 /**
- * Removes the oldest logs of a folder, leaving the newest {@link KEPT_LOGS}. Only files named as
- * a log is are looked at.
+ * Removes the oldest runs' files from a folder, leaving the newest {@link KEPT_LOGS} runs. A run is
+ * its stem (a log's name, or its JSON's, without the extension), so a log and its JSON are one run:
+ * kept together, removed together. A JSON whose log is gone (it failed to write, or someone removed
+ * it) is a run of its own by the same rule, as is a log with no JSON, and is kept or removed by its
+ * age like any. Only files named as a run's are looked at.
  *
  * @param folder - The logs' folder.
- * @param keep - The log just written, which is never removed.
+ * @param keep - The name of a file just written, whose run is never removed.
  */
 export function pruneLogs(folder: string, keep: string): void {
-  // The names, newest first (the UTC time leads each), and what is past the kept count
-  const names = readdirSync(folder)
-    .filter((name) => LOG_NAME.test(name))
-    .sort()
-    .reverse();
-  for (const name of names.slice(KEPT_LOGS)) {
-    if (name !== keep) {
-      rmSync(join(folder, name), { force: true });
+  // 1. Each file of a run grouped under its stem; the stems newest first (the UTC time leads each)
+  const files = new Map<string, string[]>();
+  for (const name of readdirSync(folder)) {
+    const stem = RUN_FILE.exec(name)?.[1];
+    if (stem !== undefined) {
+      files.set(stem, [...(files.get(stem) ?? []), name]);
+    }
+  }
+  const stems = [...files.keys()].sort().reverse();
+
+  // 2. The files of the runs past the kept count removed, but the run of the file just written
+  const keptStem = RUN_FILE.exec(keep)?.[1];
+  for (const stem of stems.slice(KEPT_LOGS)) {
+    if (stem !== keptStem) {
+      for (const name of files.get(stem) ?? []) {
+        rmSync(join(folder, name), { force: true });
+      }
     }
   }
 }
@@ -271,13 +316,18 @@ export function writeFailureLog(
   try {
     mkdirSync(folder, { recursive: true });
     writeFileSync(path, logText(log), { flag: 'wx' });
-
-    // 2. The folder pruned, after the write, so the new log counts among the newest
-    pruneLogs(folder, name);
-    return { path };
   } catch (error) {
     return { problem: error instanceof Error ? error.message : String(error) };
   }
+
+  // 2. The folder pruned, after the write, so the new log counts among the newest runs; pruning is
+  // housekeeping, so its failure never turns a written log into a problem
+  try {
+    pruneLogs(folder, name);
+  } catch {
+    // The next run's prune takes the runs this one left
+  }
+  return { path };
 }
 
 /**

@@ -184,7 +184,9 @@ A test sits beside the code it covers, under `src/`, and its name says which kin
   ends; `lane` and a number after each lane's `bun test` ends, which it counts as that many files
   done, so a spec file that dies before it notes its end is still counted when its lane ends: a
   package's files done are those of its ended lanes plus its `file` lines since its last `lane`
-  line, never more than it announced (as of 2026-11-27); and `failure-log` and a path. Packages
+  line, never more than it announced (as of 2026-11-27); `failure-log` and a path, the log of a
+  failed run; and `failures` and a path, the JSON of its failures beside the log (as of 2026-11-28;
+  `verify` does not read that word yet, its next commit does). Packages
   run at the same time, so their lines interleave in the file; each package's own are in order.
   **`BFLOO_TEST_COUNT_ONLY=1`** makes the script announce those files and exit 0 before it builds,
   pulls, starts a container or runs a test (a package with no spec files exits 1 before
@@ -292,10 +294,27 @@ and says its path as its last line:
 Log of this failed run: /path/to/repo/.test-failures/2026-11-23T141502Z-bfloo-cli-4242.log
 ```
 
-- **Where.** `.test-failures/` at the repository's root, which git ignores: one file a run, named
+- **Where.** `.test-failures/` at the repository's root, which git ignores: one log a run, named
   by the UTC date and time, the package and the process, so two packages, and two runs at once,
-  never overwrite each other. The newest 20 stay; older ones are removed. Outside a repository the
-  folder is the package's own.
+  never overwrite each other. Beside each log is a `.json` of the same name, the run's failures
+  for `verify` to read (below). The newest 20 runs stay, a log and its JSON together; older ones
+  are removed. A JSON whose log is gone (it could not be written, or someone removed it) is a run
+  of its own, kept or removed by its age by the same count, as is a log with no JSON. Only files
+  named as a run's are looked at. Outside a repository the folder is the package's own.
+- **The JSON of the failures.** `.test-failures/<the log's name, with .json>`, written for a failed
+  run only, as the log is, and written apart from it: one that cannot be written is said, with
+  why, and the other is still written and still noted in the progress file. It is plain JSON (every
+  field present, `null` where a value is absent), `version` 1, with every string as the harness
+  has it and none cut, so a reader that prints one makes it safe and cuts it first. It holds the package's name and its folder relative to the
+  repository's root (`.` for the root), `steps`, each step that failed and is no lane (the build,
+  the built binary's start, PostgreSQL, Docker or openssl in CI, the script breaking itself) with
+  its name, exit code and the harness's sentence, and `lanes`, each lane that failed with its name,
+  the line the script printed as it started, its exit code and its result as the log says it: the
+  failed tests (file, line, describes, name, type, message, text and place), the files that failed
+  to load and the errors outside tests with the console's block for each, the files with no test,
+  why no report was read, the harness's sentence, the console shown when nothing names the
+  failure, and the notes. The shape is stated, field by field, in the doc comment of
+  `FailuresFile` (`runner/failure-json.ts`).
 - **What it holds.** The date, the commit (`abc1234, clean`, or `with uncommitted changes`), the
   package, the worker count, the order (the seed when it was random, which runs it again, the one
   thing still read from Bun's console), each step's command and exit code, then what each lane
@@ -368,7 +387,8 @@ Log of this failed run: /path/to/repo/.test-failures/2026-11-23T141502Z-bfloo-cl
   the same way, and with `-v` each check's streamed output (which the fence also keeps from making
   its own annotations and groups): GitHub reads a line as a command when it starts with `::` after
   any spaces, so indenting never stops one. The script tells `verify` the path through the
-  progress file (`BFLOO_TEST_PROGRESS`), as a `failure-log` line.
+  progress file (`BFLOO_TEST_PROGRESS`), as a `failure-log` line, and the path of the JSON as a
+  `failures` line, which `verify` reads from its next commit on (as of 2026-11-28).
 
 The log is for naming the test that failed. A test that fails once and passes on the next run is a
 flaky test, and that is a bug: [name it in the log, find its cause and fix it](unit.md#speed-order-and-flakiness),

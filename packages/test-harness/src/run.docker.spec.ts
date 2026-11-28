@@ -798,7 +798,9 @@ describePostgres('the test script, over the PostgreSQL majors', () => {
       });
 
       const run = await testScript(folder, [], dockerEnvironment(), FOUR_SERVERS);
-      const logs = readdirSync(join(folder, '.test-failures'));
+      const logs = readdirSync(join(folder, '.test-failures')).filter((name) =>
+        name.endsWith('.log')
+      );
       const log = readFileSync(join(folder, '.test-failures', logs[0] ?? ''), 'utf8');
 
       expect({

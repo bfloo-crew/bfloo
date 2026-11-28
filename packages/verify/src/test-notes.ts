@@ -48,7 +48,10 @@ export const TEST_PROGRESS_FILES = 'files';
 
 /**
  * What a progress line says, before a path, when a failed run wrote its log
- * (`PROGRESS_FAILURE_LOG` in the harness's harness-env.ts, which a spec holds equal).
+ * (`PROGRESS_FAILURE_LOG` in the harness's harness-env.ts, which a spec holds equal). The harness
+ * also writes a `failures` line, with the path of the JSON of the run's failures
+ * (`PROGRESS_FAILURES`); verify does not read that word yet, its reader of the JSON being the next
+ * commit's (as of 2026-11-28).
  */
 export const TEST_PROGRESS_FAILURE_LOG = 'failure-log';
 

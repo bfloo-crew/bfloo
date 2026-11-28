@@ -5,7 +5,8 @@
 // the count only run (BFLOO_TEST_COUNT_ONLY), which announces its files and ends; and the JUnit
 // report each lane is asked for, its flags refused and its folder removed; and what the log says of
 // each lane's result (runner/lane-result.ts): failed tests, files that failed to load, files with
-// no tests, a lane with no report and one with a refused report. No spec here
+// no tests, a lane with no report and one with a refused report; and the JSON of the run's failures
+// written beside the log (runner/failure-json.ts), with its progress line. No spec here
 // starts a container, so it runs in the quick lane; the script's other behaviour is in
 // run.docker.spec.ts
 
@@ -52,15 +53,35 @@ const LOUD_SPEC =
 // A spec that fails to load, so the run fails with no failed test to name
 const BROKEN_SPEC = "import { missing } from './nowhere.ts';\nmissing();\n";
 
-// The logs a run left in a project's logs folder, as their names
-function logsOf(folder: string): string[] {
+// The files a run left in a project's logs folder with an extension, as their names
+function filesOf(folder: string, extension: '.log' | '.json'): string[] {
   const logs = join(folder, FAILURE_LOG_FOLDER);
-  return existsSync(logs) ? readdirSync(logs).sort() : [];
+  return existsSync(logs)
+    ? readdirSync(logs)
+        .filter((name) => name.endsWith(extension))
+        .sort()
+    : [];
 }
 
-// Fills a project's logs folder with old logs, one for each minute of an hour in January, and
-// gives their names, the oldest first
-function writeOldLogs(folder: string, count: number): string[] {
+// The logs a run left in a project's logs folder, as their names
+function logsOf(folder: string): string[] {
+  return filesOf(folder, '.log');
+}
+
+// The JSONs of failures a run left beside its logs, as their names
+function jsonsOf(folder: string): string[] {
+  return filesOf(folder, '.json');
+}
+
+// The JSON of failures the one failed run of a project left, read
+function theFailures(folder: string): unknown {
+  const [name = ''] = jsonsOf(folder);
+  return JSON.parse(readFileSync(join(folder, FAILURE_LOG_FOLDER, name), 'utf8'));
+}
+
+// Fills a project's logs folder with old logs, one for each minute of an hour in January, a JSON
+// of failures beside each when asked, and gives the logs' names, the oldest first
+function writeOldLogs(folder: string, count: number, withJson = false): string[] {
   const logs = join(folder, FAILURE_LOG_FOLDER);
   mkdirSync(logs);
   const names = Array.from({ length: count }, (_, minute) =>
@@ -68,6 +89,9 @@ function writeOldLogs(folder: string, count: number): string[] {
   );
   for (const name of names) {
     writeFileSync(join(logs, name), 'old log\n');
+    if (withJson) {
+      writeFileSync(join(logs, name.replace(/\.log$/, '.json')), '{ "old": true }\n');
+    }
   }
   return names;
 }
@@ -330,6 +354,7 @@ describe('the test script, on a failing run', () => {
 
       // Each log's commit line, sorted, as the two runs of one second have no order a name gives
       const commits = readdirSync(join(repo, FAILURE_LOG_FOLDER))
+        .filter((name) => name.endsWith('.log'))
         .map((name) => readFileSync(join(repo, FAILURE_LOG_FOLDER, name), 'utf8'))
         .map((text) => /^Commit: (.*)$/m.exec(text)?.[1])
         .sort();
@@ -353,6 +378,176 @@ describe('the test script, on a passing run', () => {
       expect(existsSync(join(folder, FAILURE_LOG_FOLDER))).toBe(false);
       expect(run.stdout + run.stderr).not.toContain('Log of this failed run');
       expect(readFileSync(progress, 'utf8')).not.toContain('failure-log');
+      expect(readFileSync(progress, 'utf8')).not.toContain('\tfailures\t');
+      expect(jsonsOf(folder)).toEqual([]);
+    },
+    SLOW
+  );
+});
+
+describe("the test script, writing the JSON of a failed run's failures", () => {
+  test(
+    'writes it beside the log, under the log name with the extension .json, and says its path',
+    async () => {
+      const folder = project({
+        'package.json': '{ "name": "@bfloo/fixture", "private": true }\n',
+        'src/a.unit.spec.ts': FAILING_SPEC
+      });
+      const progress = join(tempFolder(), 'progress.txt');
+
+      await testScript(folder, [], { BFLOO_TEST_PROGRESS: progress });
+
+      const [log = ''] = logsOf(folder);
+      const json = join(folder, FAILURE_LOG_FOLDER, log.replace(/\.log$/, '.json'));
+
+      expect(jsonsOf(folder)).toEqual([log.replace(/\.log$/, '.json')]);
+      expect(readFileSync(progress, 'utf8').split('\n')).toContain(
+        `@bfloo/fixture\tfailures\t${json}`
+      );
+    },
+    SLOW
+  );
+
+  test(
+    "holds the package, and the lane's line, exit code and failed tests with their place",
+    async () => {
+      const folder = project({
+        'package.json': '{ "name": "@bfloo/fixture", "private": true }\n',
+        'src/a.unit.spec.ts': FAILING_SPEC
+      });
+
+      await testScript(folder, [], { BFLOO_TEST_WORKERS: '2' });
+
+      const failures = theFailures(folder);
+
+      expect(failures).toMatchObject({
+        version: 1,
+        package: { name: '@bfloo/fixture', folder: '.' },
+        steps: [],
+        lanes: [
+          {
+            name: 'Quick lane',
+            line: 'Quick lane: 1 spec file, 2 workers',
+            exitCode: 1,
+            failed: [
+              {
+                file: 'src/a.unit.spec.ts',
+                describes: ['outer'],
+                name: 'breaks here',
+                type: 'AssertionError',
+                place: { file: 'src/a.unit.spec.ts', line: 4, column: 41 }
+              }
+            ],
+            loadFailures: [],
+            unhandled: [],
+            noTests: [],
+            reportProblem: null,
+            sentence: null,
+            console: null,
+            notes: []
+          }
+        ]
+      });
+    },
+    SLOW
+  );
+
+  test(
+    "says the package's folder relative to the repository's root",
+    async () => {
+      const repo = createRepo();
+      mkdirSync(join(repo, 'packages', 'fixture', 'src'), { recursive: true });
+      const folder = join(repo, 'packages', 'fixture');
+      writeFileSync(join(folder, 'src', 'a.unit.spec.ts'), FAILING_SPEC);
+
+      await testScript(folder);
+
+      const [name = ''] = jsonsOf(repo);
+
+      expect(name).not.toBe('');
+      expect(JSON.parse(readFileSync(join(repo, FAILURE_LOG_FOLDER, name), 'utf8'))).toMatchObject({
+        package: { folder: 'packages/fixture' }
+      });
+    },
+    SLOW
+  );
+
+  test(
+    'says a file that failed to load, with the console block for it',
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts': PASSING_SPEC,
+        'src/b.unit.spec.ts': BROKEN_SPEC
+      });
+
+      await testScript(folder);
+
+      const failures = theFailures(folder);
+
+      expect(failures).toMatchObject({
+        lanes: [
+          {
+            name: 'Quick lane',
+            exitCode: 1,
+            failed: [],
+            loadFailures: [{ file: 'src/b.unit.spec.ts' }],
+            noTests: []
+          }
+        ]
+      });
+      expect(JSON.stringify(failures)).toContain('# Unhandled error between tests');
+    },
+    SLOW
+  );
+
+  test(
+    "says a step that is no lane by its name, exit code and the script's sentence",
+    async () => {
+      const folder = project({
+        'src/a.unit.spec.ts':
+          "import { describePostgres } from '@bfloo/test-harness';\n" +
+          "describePostgres('db', () => {});\n"
+      });
+
+      await testScript(folder, [], { CI: 'true', DOCKER_HOST: 'unix:///nonexistent/docker.sock' });
+
+      const failures = theFailures(folder);
+
+      expect(failures).toMatchObject({
+        steps: [{ name: 'Docker', exitCode: 1 }],
+        lanes: []
+      });
+      expect(JSON.stringify(failures)).toContain('the run needs Docker');
+    },
+    SLOW
+  );
+
+  test(
+    'is the same run as its log: one run leaves one of each',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': FAILING_SPEC });
+
+      await Promise.all([testScript(folder), testScript(folder)]);
+
+      expect(logsOf(folder).map((name) => name.replace(/\.log$/, ''))).toEqual(
+        jsonsOf(folder).map((name) => name.replace(/\.json$/, ''))
+      );
+    },
+    SLOW
+  );
+
+  test(
+    'is pruned with its log: the newest runs stay as pairs and the older go as pairs',
+    async () => {
+      const folder = project({ 'src/a.unit.spec.ts': FAILING_SPEC });
+      writeOldLogs(folder, KEPT_LOGS + 4, true);
+
+      await testScript(folder);
+
+      const logs = logsOf(folder);
+
+      expect(logs).toHaveLength(KEPT_LOGS);
+      expect(jsonsOf(folder)).toEqual(logs.map((name) => name.replace(/\.log$/, '.json')));
     },
     SLOW
   );

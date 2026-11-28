@@ -1,8 +1,9 @@
 // The log of a failed run on disk: where it is written, that no run overwrites another's, how the
-// folder is pruned, and the commit and the root a real git gives
+// folder is pruned (a log and the JSON beside it are one run), and the commit and the root a real
+// git gives
 
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createRepo, git } from '../git.ts';
@@ -11,6 +12,7 @@ import {
   commitOf,
   FAILURE_LOG_FOLDER,
   type FailureLog,
+  failuresName,
   KEPT_LOGS,
   logName,
   pruneLogs,
@@ -42,6 +44,20 @@ function logsFolderWith(count: number): { folder: string; names: string[] } {
     writeFileSync(join(folder, name), 'old log\n');
   }
   return { folder, names };
+}
+
+// Writes the JSON of failures beside each of the given logs of a folder
+function writeJsonsBeside(folder: string, logs: string[]): void {
+  for (const name of logs) {
+    writeFileSync(join(folder, failuresName(name)), '{}\n');
+  }
+}
+
+// Removes the given logs from a folder, leaving whatever is beside them
+function removeLogs(folder: string, logs: string[]): void {
+  for (const name of logs) {
+    rmSync(join(folder, name));
+  }
 }
 
 describe('writeFailureLog', () => {
@@ -144,6 +160,55 @@ describe('pruneLogs', () => {
         .filter((name) => !name.startsWith('2026'))
         .sort()
     ).toEqual(['a.log', 'notes.txt']);
+  });
+
+  test('counts a log and its JSON as one run: kept together, removed together', () => {
+    const { folder, names } = logsFolderWith(KEPT_LOGS + 3);
+    writeJsonsBeside(folder, names);
+
+    pruneLogs(folder, '');
+
+    expect(readdirSync(folder).sort()).toEqual(
+      names.slice(3).flatMap((name) => [failuresName(name), name])
+    );
+  });
+
+  test('counts a JSON whose log is gone as a run of its own, kept or removed by its age', () => {
+    const { folder, names } = logsFolderWith(KEPT_LOGS + 2);
+    // The oldest run and the newest lost their logs: each JSON alone is still a run
+    const oldest = names[0] ?? '';
+    const newest = names.at(-1) ?? '';
+    writeJsonsBeside(folder, [oldest, newest]);
+    removeLogs(folder, [oldest, newest]);
+
+    pruneLogs(folder, '');
+
+    // 22 runs, so the two oldest go, the orphan JSON among them, and the newest orphan stays
+    expect(existsSync(join(folder, failuresName(oldest)))).toBe(false);
+    expect(existsSync(join(folder, failuresName(newest)))).toBe(true);
+    expect(readdirSync(folder)).toHaveLength(KEPT_LOGS);
+  });
+
+  test('keeps the run of the file it was told to keep, both files, among the oldest', () => {
+    const { folder, names } = logsFolderWith(KEPT_LOGS + 2);
+    const oldest = names[0] ?? '';
+    writeFileSync(join(folder, failuresName(oldest)), '{}\n');
+
+    pruneLogs(folder, failuresName(oldest));
+
+    expect([
+      existsSync(join(folder, oldest)),
+      existsSync(join(folder, failuresName(oldest)))
+    ]).toEqual([true, true]);
+  });
+
+  test('never removes a .json that is not named as a run', () => {
+    const { folder } = logsFolderWith(KEPT_LOGS + 2);
+    writeFileSync(join(folder, 'notes.json'), '{}\n');
+
+    pruneLogs(folder, '');
+
+    expect(existsSync(join(folder, 'notes.json'))).toBe(true);
   });
 
   test('never removes the log it was told to keep, even when it is among the oldest', () => {
