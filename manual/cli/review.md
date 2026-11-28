@@ -106,11 +106,18 @@ pull request added. The comparison of the two structures is what the pull reques
   open for the whole run, and the connection stays open on that database with it, so a migrate
   command that drops the database fails with "being accessed by other users". The transaction
   reads no table, so a `CREATE INDEX CONCURRENTLY` in your migrations is not made to wait for it.
-  A transaction pooler (PgBouncer in transaction mode, for one) keeps a server connection for as
-  long as a transaction lasts, so the lock is expected to hold through a pooled address; the Bfloo
-  CLI's own tests run against PostgreSQL directly, and a pooled address is not yet tested. A
-  pooler or a server that ends a transaction left idle ends the lock, and the run does not yet
-  notice.
+  A transaction pooler lends a server connection for as long as a transaction lasts, so the lock
+  holds through a pooled address. The Bfloo CLI's own tests run it through PgBouncer in
+  transaction mode: a second run on the pooled address is refused, the lock of a process that is
+  killed, or whose connection is cut, is gone, and a `CREATE INDEX CONCURRENTLY` in your
+  migrations goes by it. They do not run Supavisor (Supabase's pooler) or Neon's pooler, so for
+  those it is what any transaction pooler gives, not something tested. The pool needs a server
+  connection for the lock and at least one more for the run: with a pool of one the run fails,
+  saying the database "didn't answer in time", once the pooler's wait limit passes. PgBouncer in
+  statement mode forbids a transaction of several statements: it refuses the lock, and the run
+  stops with the database "could not be read", before any migration runs. A pooler that ends a
+  transaction left idle (PgBouncer's `idle_transaction_timeout`, off unless set) ends the lock,
+  and the run does not yet notice.
 - Otherwise, a PostgreSQL the Bfloo CLI starts with Docker, from `--engine-image`, else the `image`
   of the databases in the config (every database, or the one `--db` names). With neither, it is
   the image of the major the review replays on ([below](#which-postgresql-major-it-replays-on)): on
@@ -1430,8 +1437,9 @@ BFLOO_REPLAY_DATABASE_URL='postgres://<user>:<password>@ep-quiet-wind-123456.eu-
 - **Use the branch's direct address,** the host without `-pooler` in its name. The Bfloo CLI holds
   a lock on the database for the whole run, in a transaction on a connection of its own, so that
   two runs never replay on one database. Neon's pooled address is a transaction pooler, which
-  keeps a server connection for as long as a transaction lasts, so the lock is expected to hold
-  there too; that is not yet tested, so the direct address is the one to give.
+  lends a server connection for as long as a transaction lasts, so the lock is expected to hold
+  there too. The Bfloo CLI's tests ran the lock through PgBouncer in transaction mode and do not
+  run Neon's pooler, so the direct address is the one to give.
 - **`sslmode=verify-full`**, as for any address on another machine: an address that asks for TLS
   without checking the server is refused ([why](config.md#tls)).
 - The review replays on the major the branch runs, when nothing else names one, as for any

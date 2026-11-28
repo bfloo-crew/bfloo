@@ -72,7 +72,9 @@ replay does not check out: a migration inside one is not run, and the gate says 
 warning line above `Replayed on …` in the footer, with `submodules: true` in the record. One
 difference: `--deployed` is used as it is, not a merge base. It is the commit the target is at. As
 in review, the lock is held by a transaction open for the whole run, which a transaction pooler
-is expected to keep on one server connection; that is not yet tested, so give a direct address.
+keeps on one server connection: the Bfloo CLI's tests ran it through PgBouncer in transaction
+mode, not through Supavisor or Neon's pooler ([what was run](review.md#what-it-reads-and-writes)),
+so give a direct address where you have one.
 
 If `BFLOO_REPLAY_DATABASE_URL` is set, it must name another database than the target (the same host,
 port and database is refused before anything runs). The Bfloo CLI compares the names as written,

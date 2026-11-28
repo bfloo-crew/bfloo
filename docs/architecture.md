@@ -925,7 +925,14 @@ this list: a change that adds, moves or removes a file updates it.
   `supabase.Dockerfile` pins, read from it, and the migrations of a platform project that the
   Supabase spec replays on that image and the review command's integration spec on the plain one,
   on every major), `role.fixtures.ts` (a script a migrate command runs to write down the role it
-  ran as, for the Supabase spec), and
+  ran as, for the Supabase spec), `pooler.fixtures.ts` with `pooler-image.unit.spec.ts` and
+  `pooler.docker.spec.ts` (`startPooler`: a PostgreSQL and a PgBouncer on a Docker network of their
+  own, labelled with the run and removed however the test ends, and what a killed run left swept by
+  the process's first start, which the lock's specs in
+  `pipeline/pooler-lock.docker.spec.ts` and `commands/review/pooler.docker.spec.ts` run through;
+  the PgBouncer image is read from the harness's `pgbouncer.Dockerfile`; as of 2026-11-28),
+  `lock-holder.fixtures.ts` (a program that holds the lock until it is killed, for the spec that
+  kills a holder), and
   `node-trees.fixtures.ts` with `node-trees.unit.spec.ts` (a node tree written on 16 rewritten to
   read on another major, for the specs that pin stored forms). A stack's two SQL files, its schema at a
   pull request's base and its migration, are in `test/stacks/<tool>/` (folders `prisma/`,
@@ -1217,8 +1224,9 @@ needs.
   it is given),
   `lock.ts` (an advisory lock tried for, never waited for, held by a transaction kept open on a
   connection of its own until it is released, so two runs of a program keep off one database,
-  and a transaction pooler is expected to keep it on one server connection (not yet run through
-  one); the transaction is read committed and turns off the settings that end an idle one, in the
+  and a transaction pooler keeps it on one server connection (run through PgBouncer in transaction
+  mode by the CLI package's `*.docker.spec.ts` files that start a pooler, not through Supabase's or
+  Neon's); the transaction is read committed and turns off the settings that end an idle one, in the
   one simple query that begins it, so it holds no snapshot and no idle limit of the server ends it,
   and holds besides the advisory lock only a share lock on `pg_settings` and its own virtual
   transaction id, which no migration waits on; the holder hears the lock lost through
@@ -1318,9 +1326,11 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   otherwise skipped and listed by the script, no failure; the Supabase spec's),
   `stand-in.ts` (a server that refuses TLS), `process.ts`, `git.ts`, `eventually.ts`, and
   `test/project.fixtures.ts` (a throwaway project on disk). Beside `src/`, `postgres.Dockerfile`
-  pins the four PostgreSQL images the specs run against, and `supabase.Dockerfile` the one image
-  of the local-only Supabase spec: a single `FROM` line that spec reads, never built or pulled by a
-  test lane.
+  pins the four PostgreSQL images the specs run against, `supabase.Dockerfile` the one image of the
+  local-only Supabase spec, and `pgbouncer.Dockerfile` the PgBouncer of the lock's specs: a single
+  `FROM` line each that its spec or helper reads, never built, and pulled by no test lane (the
+  PgBouncer helper pulls its own image when a spec first starts it). A spec in `packages/verify`
+  (`dependabot.integration.spec.ts`) holds every `FROM` of every Dockerfile there to a digest.
 - **The specs** that run docker are `*.docker.spec.ts`, the container lane's:
   `run.docker.spec.ts` (the script run as a package runs it) and `runner/container.docker.spec.ts`.
   The quick lane's own: `run.integration.spec.ts` (the log the script keeps of a failed run, on
@@ -1333,6 +1343,9 @@ hand, the playground and bfloo-dev. Its files, the script's first, in the order 
   `opt-in-suites.integration.spec.ts` (the same for `describeOptIn`: it runs with its variable
   at `1`, and is skipped and logged without).
   The CLI's are `pipeline/throwaway.docker.spec.ts`, `commands/review/throwaway.docker.spec.ts`,
-  `commands/gate/throwaway.docker.spec.ts`, `lib/docker.docker.spec.ts` and
+  `commands/gate/throwaway.docker.spec.ts`, `lib/docker.docker.spec.ts`,
+  `pipeline/pooler-lock.docker.spec.ts` (the lock through PgBouncer),
+  `commands/review/pooler.docker.spec.ts` (a review on a pooled address),
+  `test/pooler.docker.spec.ts` (the pooler helper's own) and
   `commands/review/supabase.docker.spec.ts` (Supabase's own image, run only with
   `BFLOO_TEST_SUPABASE=1`: docs/testing/README.md, "Supabase's image").

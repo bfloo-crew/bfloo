@@ -1,6 +1,7 @@
 // An advisory lock on one database, held by a transaction kept open on a connection of its own for
 // as long as a program needs it: the way two runs of one program keep off a database neither owns,
-// through a direct address, and, it is expected, a transaction pooler (as of 2026-11-28)
+// through a direct address and through a transaction pooler (run through PgBouncer in transaction
+// mode, as of 2026-11-28)
 
 import { IDLE_TRANSACTION_SETTINGS } from './constants.ts';
 import { explain, type Failure } from './explain.ts';
@@ -54,10 +55,15 @@ function lockedOf(answer: unknown): boolean | undefined {
  * until {@link HeldLock.release}, and the lock with it: the lock is the transaction's, not a
  * session's, so a transaction pooler (PgBouncer in transaction mode, Supabase's pooler on its
  * transaction port, Neon's pooled hosts), which lends a server connection for the length of a
- * transaction, is expected to keep this one on the same server connection for as long as the
- * transaction lasts (no spec has run one yet, as of 2026-11-28). The lock is per database and is
- * told apart by its key, so it never meets a lock another program takes with another key, and it
- * stops no query: it only tells a second taker that the first is there.
+ * transaction, keeps this one on the same server connection for as long as the transaction lasts.
+ * The CLI package's specs run it through PgBouncer in transaction mode (as of 2026-11-28, on
+ * PostgreSQL 16, in `pipeline/pooler-lock.docker.spec.ts`): the lock holds, a killed or cut holder
+ * leaves none, and a `CREATE INDEX CONCURRENTLY` goes by it. PgBouncer in statement mode forbids a
+ * transaction of several statements, so there the try ends as a problem, never as a lock; and a
+ * pool of one server connection, which the lock's transaction holds, leaves the next connection
+ * waiting for the pooler's own limit. Supabase's pooler and Neon's are not run live. The lock is
+ * per database and is told apart by its key, so it never meets a lock another program takes with
+ * another key, and it stops no query: it only tells a second taker that the first is there.
  *
  * The transaction does nothing else, and is `READ COMMITTED` whatever the server's, the
  * database's or the role's `default_transaction_isolation` says, so each statement takes a

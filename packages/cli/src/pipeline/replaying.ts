@@ -81,9 +81,10 @@ function migratingAt(name: string): StepWords {
  * the replay ends, whatever way it ends (as of 2026-11-28): another bfloo run holding it refuses
  * this one as `no_database` (`lockedProblem`), before the database is read. The lock is no
  * refusal when it can't be tried, as the address can't be reached: the version read next says
- * why. A transaction pooler is expected to keep one server connection for a transaction's
- * length, and so the lock; no spec has run one yet (as of 2026-11-28). The replay does not read
- * `HeldLock.lost` yet.
+ * why. A transaction pooler keeps one server connection for a transaction's length, and so the
+ * lock: the specs run the replay through PgBouncer in transaction mode (`pooler.docker.spec.ts` of
+ * the review command, as of 2026-11-28), not through Supavisor or Neon's pooler. The replay does
+ * not read `HeldLock.lost` yet.
  * TODO(replay): stop the run when the lock is lost (as of 2026-11-28; card #90, third commit).
  *
  * Given none (`start`), bfloo starts a throwaway PostgreSQL with Docker first (`startThrowaway`),

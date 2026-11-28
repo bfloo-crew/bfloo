@@ -319,6 +319,55 @@ adds; and the replay runs as the image's `postgres` role, which is no superuser 
   (`test/supabase.fixtures.ts`), so there is no second constant to keep equal. Nothing is built
   from the file and no test lane pulls it; Dependabot watches the folder (`.github/dependabot.yml`).
 
+### The lock through PgBouncer
+
+The throwaway database's lock is a transaction kept open for the whole run, which a transaction
+pooler must keep on one server connection (as of 2026-11-28). Three spec files in the CLI package
+run it through PgBouncer, in the container lane, so they need Docker and, in CI, run:
+`pipeline/pooler-lock.docker.spec.ts` (`takeLock` through the pooler),
+`commands/review/pooler.docker.spec.ts` (`bfloo review` on a pooled address) and
+`test/pooler.docker.spec.ts` (the helper itself).
+
+- **What they hold:** through PgBouncer in transaction mode, a second take is told the lock is
+  taken, through the pooler or straight; a holder killed (a process of its own, with SIGKILL) or
+  cut off (`cuttingRelay`) leaves no lock, said by `pg_locks` on PostgreSQL directly, never
+  through the pooler, and the cut one is heard (`HeldLock.lost`); a pooler that ends an idle
+  transaction (`idle_transaction_timeout`) ends the lock, heard the same way; a concurrent index
+  build (`CREATE INDEX CONCURRENTLY`) through the pooler finishes beside the lock; a pool of one
+  server connection, which the lock's transaction holds, ends what comes next (a second take, the
+  review's read of the server) in a stated failure after PgBouncer's wait limit
+  (`query_wait_timeout`, set to three seconds in the spec), never a hang; a review on a pooled
+  address passes, and a second review started while it replays is refused as another run using the
+  database. In statement mode, which forbids a transaction of several statements, the take is a
+  problem, never a lock, and a review stops before any migration. Supavisor and Neon's pooler are
+  not run live.
+- **The helper** is `startPooler` (`test/pooler.fixtures.ts`): a Docker network of its own, a
+  PostgreSQL of the harness's pinned images (the primary major unless given) and a PgBouncer on it,
+  its mode, pool size and any other setting given by the spec, each published on `127.0.0.1` alone,
+  and a wait until a query goes through PgBouncer. Every container and the network carry the label
+  `bfloo-test.pooler-run` with the run (`<host>/<pid>`) and one of the start's own. It is called
+  inside a test, which removes everything as it ends, whether it passed, failed, threw or timed out;
+  a start that fails removes what it made before it throws, and a start the test's end cuts removes
+  what it makes after it (`test/pooler.docker.spec.ts` holds each, naming an image that does not
+  exist, a PgBouncer that stops and one that never answers). A run that is killed, or whose
+  machine stops, runs no removal, so the first start of the next process sweeps the containers and
+  networks of runs of this machine whose process has ended (`sweepPoolerLeftovers`, held by the
+  same spec on containers and networks it plants), and keeps a live run's. The image pulls of one
+  start share two minutes, so a slow registry ends in the pull's own error, and every query has a
+  limit, so a server that takes a connection and stalls ends in an error, not the test's timeout.
+  `test/pooler-image.unit.spec.ts` holds the reading of `pgbouncer.Dockerfile`, in the quick lane,
+  with no Docker.
+- **Its image is written once**, in `packages/test-harness/pgbouncer.Dockerfile`, one `FROM` line
+  pinned by the digest of the tag's multi-platform index (linux/amd64 and linux/arm64). The helper
+  reads it and pulls the image the first time a spec starts it: the test script pulls only the
+  PostgreSQL images. Dependabot watches the folder (`.github/dependabot.yml`), and a spec in
+  `packages/verify` holds every `FROM` of every Dockerfile in it to a digest.
+- **How to run them,** with Docker running:
+
+  ```sh
+  bun run --filter @bfloo/cli test src/pipeline/pooler-lock.docker.spec.ts
+  ```
+
 ### The log of a failed run
 
 A run that fails leaves a log, because what a terminal or a hook printed is gone once it scrolls,

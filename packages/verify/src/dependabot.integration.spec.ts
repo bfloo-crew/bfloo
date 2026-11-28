@@ -1,10 +1,11 @@
 // `.github/dependabot.yml`: the claims other files rest on, which nothing else holds (as of
 // 2026-11-28): Dependabot watches the Docker images pinned in the test harness's folder
-// (`postgres.Dockerfile` and `supabase.Dockerfile`), and a major of either image is a decision, not
-// a bump
+// (`postgres.Dockerfile`, `supabase.Dockerfile` and `pgbouncer.Dockerfile`), and a major of any
+// image is a decision, not a bump; and every `FROM` of every Dockerfile in that folder is pinned by
+// a digest, so a tag that moves changes nothing a run pulls
 
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ROOT } from './test/checks.ts';
@@ -34,7 +35,7 @@ describe('dependabot.yml', () => {
     expect(harnessImagesUpdate()['package-ecosystem']).toBe('docker');
   });
 
-  test.each(['postgres', 'supabase/postgres'])(
+  test.each(['postgres', 'supabase/postgres', 'edoburu/pgbouncer'])(
     'leaves a major of %s to a decision, never a bump',
     (name) => {
       const ignore = harnessImagesUpdate().ignore;
@@ -45,4 +46,50 @@ describe('dependabot.yml', () => {
       });
     }
   );
+});
+
+// The folder Dependabot watches for Docker images
+const HARNESS = join(ROOT, 'packages', 'test-harness');
+
+// What a pinned FROM line reads as: an image with a tag and a sha256 digest, and a stage's name
+// when it has one. The tag is the part after the image's last `/`, so a registry's port (`host:5000/`)
+// is no tag
+const PINNED_FROM = /^FROM\s+(?:[^\s@/]+\/)*[^\s@/:]+:[^\s@/]+@sha256:[0-9a-f]{64}(\s+AS\s+\S+)?$/i;
+
+// The FROM lines of a Dockerfile's text, comments left out, each trimmed
+function fromLinesOf(text: string): string[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => /^FROM\s/i.test(line));
+}
+
+describe('the Dockerfiles of packages/test-harness', () => {
+  const files = readdirSync(HARNESS).filter((name) => name.endsWith('.Dockerfile'));
+
+  test('are the three that name the images the specs run', () => {
+    expect(files.sort()).toEqual([
+      'pgbouncer.Dockerfile',
+      'postgres.Dockerfile',
+      'supabase.Dockerfile'
+    ]);
+  });
+
+  test.each(files)('%s pins every FROM by a digest', (name) => {
+    const froms = fromLinesOf(readFileSync(join(HARNESS, name), 'utf8'));
+
+    expect(froms.length).toBeGreaterThan(0);
+    expect(froms.filter((line) => !PINNED_FROM.test(line))).toEqual([]);
+  });
+
+  test('refuses a FROM that names a tag alone, or a digest that is cut short, or no tag', () => {
+    const digest = `sha256:${'a'.repeat(64)}`;
+
+    expect(
+      fromLinesOf(
+        `# FROM c:3\nFROM a:1\nFROM b:2@sha256:abc\nFROM d:4@${digest}\nFROM e:5@${digest} AS five\n` +
+          `FROM host:5000/f@${digest}\nFROM host:5000/g:6@${digest}\n`
+      ).filter((line) => !PINNED_FROM.test(line))
+    ).toEqual(['FROM a:1', 'FROM b:2@sha256:abc', `FROM host:5000/f@${digest}`]);
+  });
 });
